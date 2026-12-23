@@ -1,0 +1,154 @@
+// The identities of the legacy cases that cases.lr reads: the shape of a
+// case ID and of the legacy IDs in each role, and the register that keeps
+// every case ID once and every case of a shard in the shard's family.
+// Link after cases.lr, whose helpers and reader these use.
+
+let legacy_capitals :=
+  | (value : bytes) (i : u32) : u32 -> match legacy_at_in value i 65 90 with
+    | true  -> legacy_capitals value (i + 1)
+    | false -> i
+
+// DOMAIN.FAMILY.NNN, as lyren/.x/tests/README.md gives new IDs.
+let legacy_case_id :=
+  | (value : bytes) : bool -> (
+    let domain := legacy_capitals value 0;
+    let family := legacy_capitals value (domain + 1);
+    let serial := family + 1;
+    let dotted := match legacy_at_in value domain 46 46 with
+      | true  -> legacy_at_in value family 46 46
+      | false -> false;
+    match true with
+      | _ when domain < 2                   -> false
+      | _ when family < (domain + 2)        -> false
+      | _ when (size value) == (serial + 3) -> match dotted with
+        | true  -> legacy_digits value serial (serial + 3)
+        | false -> false
+      | _                                   -> false
+  )
+
+// A capital letter and digits to stop.
+let legacy_numbered :=
+  | (value : bytes) (letter stop : u32) : bool ->
+    match legacy_at_in value 0 letter letter with
+      | true  -> legacy_digits value 1 stop
+      | false -> false
+
+// R and three digits, as the rule index numbers its laws.
+let legacy_law_id :=
+  | (value : bytes) : bool -> match (size value) == 4 with
+    | true  -> legacy_numbered value 82 4
+    | false -> false
+
+// P, two digits, then a for the accepted half or b for the rejected one.
+let legacy_pair_id :=
+  | (value : bytes) : bool -> match (size value) == 4 with
+    | false -> false
+    | true  -> match legacy_numbered value 80 3 with
+      | true  -> legacy_at_in value 3 97 98
+      | false -> false
+
+// The families of boundary inputs: U, X and T for the 256 byte values, I
+// and N for integers, C for Unicode scalars and F for float bit patterns.
+let legacy_boundary_family :=
+  | (85 : u32) : bool -> true
+  | (88 : u32) : bool -> true
+  | (84 : u32) : bool -> true
+  | (73 : u32) : bool -> true
+  | (78 : u32) : bool -> true
+  | (67 : u32) : bool -> true
+  | (70 : u32) : bool -> true
+  | (_ : u32)  : bool -> false
+
+let legacy_id_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when c == 95              -> true
+    | _ when legacy_in c 48 57    -> true
+    | _ when legacy_in c 65 90    -> true
+    | _                           -> legacy_in c 97 122
+
+let legacy_id_bytes :=
+  | (value : bytes) (i : u32) : bool -> match i < (size value) with
+    | false -> true
+    | true  -> match legacy_id_byte (get (value, i)) with
+      | true  -> legacy_id_bytes value (i + 1)
+      | false -> false
+
+// An ID of a boundary family, such as U255, I1037, C00d800 or F64_1.
+let legacy_boundary_id :=
+  | (value : bytes) : bool -> match legacy_in (size value) 4 7 with
+    | false -> false
+    | true  -> match legacy_boundary_family (get (value, 0)) with
+      | true  -> legacy_id_bytes value 1
+      | false -> false
+
+let legacy_role_id :=
+  | (role value : bytes) : bool -> match true with
+    | _ when legacy_same role "law"  -> legacy_law_id value
+    | _ when legacy_same role "pair" -> legacy_pair_id value
+    | _                              -> legacy_boundary_id value
+
+// DOMAIN.FAMILY. of an ID, which every case of a shard shares.
+let legacy_family :=
+  | (id : bytes) : bytes -> (
+    let domain := legacy_capitals id 0;
+    legacy_slice id 0 ((legacy_capitals id (domain + 1)) + 1)
+  )
+
+// The IDs of the cases read so far, each followed by a line break, and a
+// cursor at their end. 32 KiB holds more IDs than the corpus has.
+let legacy_taken := new (bytes, bytes)
+
+let legacy_none_taken :=
+  | (_ : u32) : legacy_taken -> (
+    let cursor := alloc 4;
+    let _ := save (cursor, 0, 0);
+    legacy_taken (alloc 32768, cursor)
+  )
+
+let legacy_after_line :=
+  | (text : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match get (text, i) with
+      | 10 -> i + 1
+      | _  -> legacy_after_line text (i + 1) stop
+
+// Whether one of the IDs in names before stop is id.
+let legacy_seen :=
+  | (names id : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> (
+      let next := legacy_after_line names i stop;
+      match (next - i) == ((size id) + 1) with
+        | true  -> match equal (names, i, id, 0, size id) with
+          | true  -> true
+          | false -> legacy_seen names id next stop
+        | false -> legacy_seen names id next stop
+    )
+
+let legacy_claim :=
+  | (r : legacy_reader) (taken : legacy_taken) (id : bytes) : u32 -> (
+    let legacy_taken (names, cursor) := taken;
+    let stop := word (cursor, 0);
+    let _ := match legacy_seen names id 0 stop with
+      | true  -> legacy_refuse r (legacy_at r) "a case ID that an earlier case has"
+      | false -> 0;
+    let room := (stop + (size id)) < (size names);
+    let _ := legacy_require r room "more cases than the reader holds";
+    let end := legacy_copy names stop id 0 (size id);
+    let _ := put (names, end, 10);
+    save (cursor, 0, end + 1)
+  )
+
+// Read the next case of a shard, whose first case gave family, and take
+// its ID. family is empty for the first case.
+let legacy_next_case :=
+  | (r : legacy_reader) (taken : legacy_taken) (family : bytes) : legacy_case -> (
+    let c := legacy_read r;
+    let legacy_case (id, ids, form, context, digest, source, expected) := c;
+    let shared := match size family with
+      | 0 -> true
+      | _ -> legacy_same (legacy_family id) family;
+    let _ := legacy_require r shared "a case of another family than the shard's";
+    let _ := legacy_claim r taken id;
+    c
+  )

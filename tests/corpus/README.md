@@ -48,7 +48,7 @@ cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
 chmod 700 "$work/bind" "$work/link" "$work/trim"
 cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
   lyren/lsp/{common,json}.lr .x/audit.lr tests/corpus/{compare,request,verify}.lr \
-  lyren/.x/runner/legacy/{cases,rows}.lr tests/corpus/run.lr |
+  lyren/.x/runner/legacy/{cases,ids,rows}.lr tests/corpus/run.lr |
   "$work/trim" | "$work/bind" | "$work/link" > "$work/runner"
 chmod 700 "$work/runner"
 "$work/runner" "$work" --verify
