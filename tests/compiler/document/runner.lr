@@ -322,23 +322,78 @@ let conformance_shard :=
 // Run cases.lr with a request on one shard, in a fresh process so the
 // arena holds a single shard.
 let conformance_cases :=
-  | (cases : u32, request : bytes, shard : u32) -> (
+  | (cases : u32, request : u32, shard : u32) -> (
     let path := append (literal "lyren/.x/tests/", literal (conformance_shard shard));
-    run_filter (cases, append (literal request, file path))
+    run_filter (cases, append (request, file path))
   )
 
-// Check and list every shard from shard with request T, then replay what
-// request R writes for it, and append each list to lists.
-let conformance_shards :=
-  | (cases : u32, replay : u32, shard : u32, lists : u32) : u32 ->
-    match size (conformance_shard shard) with
-      | 0 -> lists
+// The line that a filter of lyren/elaborate prints for an input, or its
+// exit status when it fails, which is no verdict.
+let conformance_line :=
+  | (tools : u32, filter : u32, input : u32) : u32 -> (
+    let path := under (tools, "case-input");
+    let _ := save (path, input);
+    let code := capture_in (filter, path, 0);
+    let _ := stream 2;
+    let line := stream 1;
+    match code with
+      | 0 -> line
+      | _ -> cat (literal "exit ", digits code, lf 0)
+  )
+
+// What the group filter and the checker print for each check case of a
+// shard from case, two lines a case, appended to seen. Request S gives the
+// source, which the parse filter turns into the image that both read.
+let conformance_checks :=
+  | (
+    tools : u32,
+    cases : u32,
+    parse : u32,
+    groups : u32,
+    check : u32,
+    shard : u32,
+    case : u32,
+    seen : u32
+  ) : u32 -> (
+    let number := cat (literal "S", digits case, lf 0);
+    let source := conformance_cases (cases, number, shard);
+    match length source with
+      | 0 -> seen
       | _ -> (
-        let listed := conformance_cases (cases, "T", shard);
-        let _ := out listed;
-        let _ := out (run_filter (replay, conformance_cases (cases, "R", shard)));
-        conformance_shards (cases, replay, shard + 1, append (lists, listed))
+        let image := run_filter (parse, append (literal "I", source));
+        let grouped := conformance_line (tools, groups, append (literal "G", image));
+        let checked := conformance_line (tools, check, append (literal "C", image));
+        let lines := cat (seen, grouped, checked);
+        conformance_checks (tools, cases, parse, groups, check, shard, case + 1, lines)
       )
+  )
+
+// Check and list every shard from shard with request T, replay what
+// request R writes for it, then pair its check cases with what the
+// checkers observe, and append each list to lists.
+let conformance_shards :=
+  | (
+    tools : u32,
+    cases : u32,
+    parse : u32,
+    groups : u32,
+    check : u32,
+    replay : u32,
+    shard : u32,
+    lists : u32
+  ) : u32 -> match size (conformance_shard shard) with
+    | 0 -> lists
+    | _ -> (
+      let listed := conformance_cases (cases, literal "T", shard);
+      let _ := out listed;
+      let _ := out (run_filter (replay, conformance_cases (cases, literal "R", shard)));
+      let seen :=
+        conformance_checks (tools, cases, parse, groups, check, shard, 0, literal "");
+      let observed := append (literal "O", seen);
+      let _ := out (conformance_cases (cases, append (observed, lf 0), shard));
+      let more := append (lists, listed);
+      conformance_shards (tools, cases, parse, groups, check, replay, shard + 1, more)
+    )
 
 // A program of lyren/.x/runner/ in a slot of its own, so cases.lr and the
 // replay both stay built while every shard runs through them.
@@ -349,10 +404,23 @@ let conformance_program :=
     under (tools, slot)
   )
 
+// The group filter of lyren/elaborate after the tree loader, as the
+// recursion and inference replays join it.
+let group_filter :=
+  | (loader : u32) -> (
+    let named := append (loader, elaborate_pair ("words.lr\t", "print.lr\t"));
+    let scoped := append (named, elaborate_pair ("arena.lr\t", "scope.lr\t"));
+    let grouped := append (scoped, elaborate_pair ("report.lr\t", "groups.lr\t"));
+    let parts := elaborate_pair ("references.lr\t", "components.lr\t");
+    let checks := elaborate_pair ("positivity.lr\t", "termination.lr\t");
+    cat (grouped, append (parts, checks), elaborate_path "recursion.lr")
+  )
+
 // Case data stays in the next dialect, and cases.lr alone reads it, with
 // the lexer. It lists every case once each is checked, writes what the
-// replay must observe, and requires each ID once across the lists. The
-// replay takes the parser to compare trees and contexts.
+// replay must observe, pairs each check case with what the next-dialect
+// checkers observe of its source, and requires each ID once across the
+// lists. The replay takes the parser to compare trees and contexts.
 let conformance_suite :=
   | (tools : u32) -> (
     let arena := next_syntax_path "arena.lr\t";
@@ -363,6 +431,14 @@ let conformance_suite :=
     let checking := append (decoded, reader);
     let cases := conformance_program (tools, checking, "case-check", "cases.lr");
     let parser := next_parser arena;
+    let parse_unit := append (parser, elaborate_path "parse.lr");
+    let _ := assemble (tools, "case-parse", parse_unit);
+    let loader := append (arena, elaborate_path "tree.lr\t");
+    let _ := assemble (tools, "case-groups", group_filter loader);
+    let _ := assemble (tools, "case-checker", next_checker loader);
+    let parse := under (tools, "case-parse");
+    let groups := under (tools, "case-groups");
+    let check := under (tools, "case-checker");
     let parsed := append (parser, next_syntax_path "output.lr\t");
     let seen := append (parsed, next_syntax_path "observe.lr\t");
     let helpers := "tests/compiler/syntax/checks.lr\ttests/compiler/syntax/trees.lr\t";
@@ -370,7 +446,8 @@ let conformance_suite :=
     let product := program (tools, observing, "lyren/.x/runner/matrix.lr");
     let _ := out (must_run (product, 0, 0));
     let replay := conformance_program (tools, observing, "case-replay", "replay.lr");
-    let lists := conformance_shards (cases, replay, 0, literal "U");
+    let lists :=
+      conformance_shards (tools, cases, parse, groups, check, replay, 0, literal "U");
     let unique := run_filter (cases, lists);
     let _ := out unique;
     let counted := "conformance: 120 unique IDs\n";

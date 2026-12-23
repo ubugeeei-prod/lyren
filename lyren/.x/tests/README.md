@@ -140,6 +140,18 @@ shard in a fresh process. A shard holds at most 65,535 bytes and each
 decoded string 8,184. A longer one stops the reader, never a truncated
 copy. Never trim an input to evade a resource limit.
 
+Every check source also goes to the next-dialect checkers of
+[lyren/elaborate](../../elaborate/README.md). Request `S` with a number
+writes the source of that check case. The parse filter turns it into a
+tree image, and the group filter and the checker each print one line for
+it. Request `O` takes those two lines for every check case and pairs
+them, as in
+`INF.APP.014 observed groups accepted, check unsupported type at 2:10`,
+where a trailing source offset reads as a line and column. A filter that
+fails shows its exit status, never a verdict. An observation is evidence,
+not a claim: the claims stay pending until the checker prints the type of
+`target` and the rule a rejection breaks.
+
 ## Reproduce
 
 The [document runner](../../../tests/compiler/document/runner.lr) includes these
@@ -164,7 +176,15 @@ cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/replay.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
-chmod 700 "$work/cases" "$work/replay" "$work/matrix"
+e=lyren/elaborate
+cat "${common[@]::5}" "$e/parse.lr" | "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
+cat lyren/syntax/arena.lr "$e"/{tree,words,print,arena,scope,report,groups}.lr \
+  "$e"/{references,components,positivity,termination,recursion}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/groups"
+cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.lr \
+  "$e"/{expressions,guards,declarations,print,report,records,main}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/check"
+chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}
 "$work/matrix"
 printf U > "$work/lists"
 families=(inference/{application,constructors,indices} ownership/evidence)
@@ -172,6 +192,15 @@ for shard in "${families[@]/#/lyren/.x/tests/}"/*.lr; do
   printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
   printf R | cat - "$shard" | "$work/cases" > "$work/requests"
   "$work/replay" < "$work/requests"
+  printf O > "$work/observed"
+  for ((k = 0; ; k++)); do
+    printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
+    test -s "$work/source" || break
+    printf I | cat - "$work/source" | "$work/parse" > "$work/image"
+    printf G | cat - "$work/image" | "$work/groups" >> "$work/observed"
+    printf C | cat - "$work/image" | "$work/check" >> "$work/observed"
+  done
+  printf '\n' | cat "$work/observed" - "$shard" | "$work/cases"
 done
 "$work/cases" < "$work/lists"
 ```
