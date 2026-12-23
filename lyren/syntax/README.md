@@ -658,9 +658,9 @@ thirty-five kinds, up to the hole, which the editor reads, and a row of
 effects travels unchecked. The editor reports
 a scope's missing body with the message for a clause body and an open
 bracket as an open parenthesis. The specification ranks no range operator yet, so a byte
-range such as `s[i..j]` keeps its dots as an error. The `cleanup` row of
-[usage.jsonl](../../tests/elaboration/usage.jsonl), written before the
+range such as `s[i..j]` keeps its dots as an error. The `cleanup` case
+[INF.USE.012](../.x/tests/inference/usage/contracts.lr), written before the
 handler rules, spells `let _ := with defer (finish x);`, which rule 13
 reads as a scope around `finish x`. Its callback reading needs
-`with (defer (finish x));`, and the row awaits that decision.
+`with (defer (finish x));`, and the case awaits that decision.
 See [the syntax tests](../../tests/compiler/syntax/README.md).

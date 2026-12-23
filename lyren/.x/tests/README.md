@@ -74,6 +74,7 @@ own reader.
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |
 | TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lr) |
 | TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lr) |
+| INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lr), [calls](inference/usage/calls.lr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr) |
 
 Start with the first pending observation you can independently check.
@@ -126,7 +127,12 @@ replaces a row of an older suite names that row's ID as `legacy`, after
 its own. A source in the earlier full language of
 [02-language](../spec/02-language.md) says `dialect := draft` before it,
 as in TYP.IDENT.002. No adapter reads that dialect, so such a case claims
-no tree, no checker sees its source and its check stays pending.
+no tree, no checker sees its source and its check stays pending. An
+expression checked in a context that has no syntax yet, such as a linear
+owner already in scope, names it as `environment := linear` before its
+source, and the shard's comments define it, as for INF.USE. No adapter
+supplies an environment, so no checker sees that source either, but the
+replay still parses it.
 
 ```lr
 let output := (
@@ -166,7 +172,9 @@ let output := (
   also give the `identity` of a declaration, as `identity := (name :=
   "user_id", origin := fresh)` for a new nominal origin or `origin :=
   "u64"` for that of u64, compared by origin, not by name. No adapter
-  observes an identity yet, so such a check stays pending. Reject adds the
+  observes an identity yet, so such a check stays pending. An accept may
+  also say in prose what elaboration must show, as `observation := "one
+  consumption per path"`, until an adapter compares it. Reject adds the
   failed obligation as `rule`, where it fails as `at` and an
   illustrative `message`. A parser error, crash, timeout, unsupported
   feature or unrelated error never satisfies a negative case. A check
@@ -176,9 +184,10 @@ let output := (
 - `execute := (status, value)` and `editor := (status, at, preview,
   message)` follow only an accepted check. Run compares the resulting
   value. Keep effects, drops and allocation traces separate when
-  observable. Preview checks the original type, then the specified edits
-  in order against clean sessions. Check surviving candidates after
-  evidence disappears.
+  observable: a run that records events gives them in order as
+  `trace := ("g",)` instead of a value, as INF.USE.021 does. Preview
+  checks the original type, then the specified edits in order against
+  clean sessions. Check surviving candidates after evidence disappears.
 - `at := (line, text)` counts lines from 1 in the decoded source and
   names the first occurrence of `text` on that line.
 
@@ -439,7 +448,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 34 pass and 381 pending, ...`, and the
+`phases: syntax 76 pass, check 34 pass and 403 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

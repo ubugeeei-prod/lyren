@@ -138,19 +138,15 @@ let check_accepts :=
     check_same verdict "accept" 0
 
 // A run or an editor preview follows an accepted check. The reader already
-// required the preview and the message.
+// required the run's value or trace and the preview and the message.
 let validate_follow :=
-  | (id source : bytes) (checked : check_claim)
-    (execute_claim (run, value) : execute_claim)
+  | (id source : bytes) (checked : check_claim) (run : bytes)
     (editor_claim (edit, at) : editor_claim) : u32 -> (
     let alone := both (left_out run) (left_out edit);
     let allowed := either (check_accepts checked) alone;
     let _ := case_require id allowed "needs an accepted check";
     let _ := pending_only id run;
     let _ := pending_only id edit;
-    let _ := match present run with
-      | false -> 0
-      | true  -> case_require id (0 < (size value)) "missing value";
     match present edit with
       | false -> 0
       | true  -> located id source at
@@ -252,7 +248,7 @@ let validate_paired :=
 // adapter observes the identity of a declaration yet.
 let validate :=
   | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
-    (ran : execute_claim) (edited : editor_claim) : u32 -> (
+    (ran : bytes) (edited : editor_claim) : u32 -> (
     let _ := validate_follow id source checked ran edited;
     let pending := left_out (checker_of checked);
     let unseen := either (left_out (identity_of checked)) pending;
@@ -301,11 +297,12 @@ let put_identity :=
 // The claims of a case, as in INF.APP.010 check pending reject
 // ambiguous_input, then the phases that follow them.
 let put_claims :=
-  | (id legacy dialect : bytes) (parsed : syntax_claim) (checked : check_claim)
-    (execute_claim (run, value) : execute_claim)
-    (editor_claim (edit, at) : editor_claim) : u32 -> (
+  | (id legacy dialect environment : bytes) (parsed : syntax_claim)
+    (checked : check_claim) (run : bytes) (editor_claim (edit, at) : editor_claim)
+    : u32 -> (
     let _ := put_identity id legacy;
     let _ := put_phase " dialect " dialect;
+    let _ := put_phase " environment " environment;
     let _ := put_syntax parsed;
     let _ := put_check checked;
     let _ := put_phase "; execute " run;
@@ -379,7 +376,7 @@ let model_only :=
 // A model case claims nothing else. List it for T or write its model for R.
 let list_model :=
   | (request : u32) (id legacy source model : bytes) (parsed : syntax_claim)
-    (checked : check_claim) (ran : execute_claim) (edited : editor_claim) : u32 -> (
+    (checked : check_claim) (ran : bytes) (edited : editor_claim) : u32 -> (
     let _ := case_require id (model_only parsed checked) "model with other claim";
     let _ := validate_follow id source checked ran edited;
     match request with
@@ -393,6 +390,14 @@ let list_model :=
       | _  -> 0
   )
 
+// A case that claims a check which no adapter can observe keeps it
+// pending.
+let pending_check :=
+  | (id : bytes) (checked : check_claim) (why : bytes) : u32 -> (
+    let check_claim (status, _, _, _, _, _, _, _) := checked;
+    case_require id (check_same status "pending" 0) why
+  )
+
 // No adapter reads a source of the draft dialect, so its case claims no
 // tree, and its check stays pending.
 let validate_draft :=
@@ -400,25 +405,29 @@ let validate_draft :=
     let _ := match claims_tree parsed with
       | true  -> case_fail id "a draft source has no tree here"
       | false -> 0;
-    let check_claim (status, _, _, _, _, _, _, _) := checked;
-    case_require id (check_same status "pending" 0) "no adapter reads the draft dialect"
+    pending_check id checked "no adapter reads the draft dialect"
   )
 
 // Check the claims of any other case, then list them for T or write what
-// the replay must observe for R, which reads the next dialect alone.
+// the replay must observe for R, which reads the next dialect alone. The
+// parser needs no environment, but no adapter supplies one to a checker.
 let list_claims :=
-  | (request : u32) (id legacy dialect source : bytes) (parsed : syntax_claim)
-    (checked : check_claim) (ran : execute_claim) (edited : editor_claim) : u32 -> (
+  | (request : u32) (id legacy dialect environment source : bytes)
+    (parsed : syntax_claim) (checked : check_claim) (ran : bytes)
+    (edited : editor_claim) : u32 -> (
     let _ := validate id source parsed checked ran edited;
     let next := left_out dialect;
     let _ := match next with
       | true  -> 0
       | false -> validate_draft id parsed checked;
+    let _ := match present environment with
+      | true  -> pending_check id checked "no adapter supplies an environment"
+      | false -> 0;
     match request with
       | 82 -> match next with
         | true  -> put_request id source parsed checked
         | false -> 0
-      | 84 -> put_claims id legacy dialect parsed checked ran edited
+      | 84 -> put_claims id legacy dialect environment parsed checked ran edited
       | _  -> 0
   )
 
@@ -426,11 +435,12 @@ let list_claims :=
 // request for R. Every case of a shard shares the family prefix of the
 // first one, which this returns. The cases of each kind have a helper,
 // since a whole case fills most of a frame. A model reads no source of the
-// draft dialect.
+// draft dialect and needs no environment.
 let list_case :=
   | (request : u32) (family : bytes) (n : u32)
-    (fixture (id, legacy, dialect, source, parsed, checked, ran, edited, model)
-      : fixture)
+    (fixture (
+      id, legacy, dialect, environment, source, parsed, checked, ran, edited, model
+    ) : fixture)
     : bytes -> (
     let _ := well_formed id;
     let serial := serial_start id;
@@ -439,12 +449,14 @@ let list_case :=
       | _ -> family;
     let same := both ((size prefix) == serial) (occurs_at id prefix 0 0);
     let _ := case_require id same "family differs from the shard";
+    let plain := both (left_out dialect) (left_out environment);
     let _ := match present model with
       | true  -> (
-        let _ := case_require id (left_out dialect) "a model of a draft source";
+        let _ := case_require id plain "a model of a draft source or an environment";
         list_model request id legacy source model parsed checked ran edited
       )
-      | false -> list_claims request id legacy dialect source parsed checked ran edited;
+      | false -> list_claims request id legacy dialect environment source
+        parsed checked ran edited;
     prefix
   )
 
