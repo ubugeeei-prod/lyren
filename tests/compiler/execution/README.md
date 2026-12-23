@@ -120,7 +120,7 @@ Each case changes one thing next to a row or another case.
 | [capture_caller](cases/capture_caller.lr) | capture_escape | The caller's local of the same name only becomes the argument. |
 | [capture_shadow](cases/capture_shadow.lr) | capture_escape | The clause's own input shadows its capture. |
 | [capture_hidden_owner](cases/capture_hidden_owner.lr) | capture_shadow | An arm's binder `h` hides the maker's input `h`, a handle, which stays with the maker: `drops check`. |
-| [capture_input_owner](cases/capture_input_owner.lr) | capture_hidden_owner | The clause value's own input `f` hides the maker's handle `f`, which the spelling walk cannot tell apart: `unsupported 5`. |
+| [capture_input_owner](cases/capture_input_owner.lr) | capture_hidden_owner | The clause value's own input `f` hides the maker's handle `f` in its one clause, so the handle stays with the maker: `drops hold`. |
 | [capture_nested](cases/capture_nested.lr) | capture_escape | A clause made inside a running clause captures what that one captured. |
 | [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
@@ -254,6 +254,9 @@ Each of these changes made the replay fail when its cases were added.
 - Not asking whether an input of the clause value spells an owner's
   name. Case capture_input_owner then moves the handle that the input
   hides into the clause value, and `give`'s frame drops it: `drops give`.
+- Asking only whether an input spells it, as #1164 did, not whether
+  every clause binds it. Case capture_input_owner then stops as
+  `unsupported 5`.
 - Before captures, the cases that use a capture stopped as
   `unsupported 1`, and capture_resource, whose clause is never called,
   completed with the handle dropped by `spend`.
@@ -443,6 +446,6 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 21.8 s
+Mach-O objects with the system linker, ran the whole suite in 23.6 s
 while the six other evaluator suites ran, including five compilations
 and 130 programs.
