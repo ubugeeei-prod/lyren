@@ -196,6 +196,14 @@ then build check.lr and respace.lr each after the `lyren/syntax`
 sources, like any C0 unit. The runner's `main` assembles both with
 the Linux filter, so replace it with one that takes their paths as the
 third and fourth arguments. On Apple silicon both scans over 547 sources
-took 64 s, mostly in process start-up. A source starts `lr` twice in the
-first scan and the checker once, and in the second a `t` or `b` variant
-starts both one more time. Each `lr` starts its filter.
+took 64 s, mostly in process start-up, and over 1,287 sources 1:56. A
+source starts `lr` twice in the first scan and the checker once, and in
+the second a `t` or `b` variant starts both one more time. Each `lr`
+starts its filter.
+
+The runner's arena is never freed and its fuel is one budget, so each
+scan runs in a child of the runner and forks a child of its own for each
+source, which judges it and exits with its verdict. When both scans kept
+every source in the runner itself, the corpus of 1,124 laid-out sources
+stopped the runner without a word in the second scan, and with one child
+per scan two variants scans in one process stopped the same way.
