@@ -326,16 +326,20 @@ native lowerer links it, and it runs on no input. Its lines, joined by
 spaces, are the fourth line, as in
 `native heap 0 success value 3, native pass` for RUN.UNIT.001. A unit
 that the collect filter or the generator refuses shows its verdict, as
-`native unsupported name at 2:13` at the `str` of RUN.UNIT.002, and a
-program that fails shows its exit status.
+`native unsupported name at 2:13` at the `str` of RUN.UNIT.002. A
+program that C0 rejects shows `compile`, the code and the byte of the
+runtime and program where C0 stopped, as in `compile E17 at byte 15873`,
+so the remaining units still run. A program that fails shows its exit
+status.
 
 - A native run says `pass` under the same conditions as a run. For a
   value its line must end in `success`, then ` value ` and the claimed
   value. For a trace it must begin with one `log` and the text of each
   event, in order, then `heap`, and report `success`, as in `native log
   start log note heap 0 success value 5` for RUN.UNIT.012. A refusal, a
-  failed or a trapped program, `fail oom`, another value, other entries
-  or any other event before `heap` never earn a pass.
+  rejected compile, a failed or a trapped program, `fail oom`, another
+  value, other entries or any other event before `heap` never earn a
+  pass.
 - The generator reports a word in decimal and unit as `()` and refuses
   any other value, so a native run of text stays `pending`.
 
