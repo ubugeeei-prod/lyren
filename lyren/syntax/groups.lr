@@ -294,15 +294,16 @@ let parse_string :=
 
 // Link each hole of the literal from i after last and return the first.
 // An escape skips its next byte, so \${ stays text. The lexer matched
-// every brace already, so lex_hole finds where each hole closes.
+// every brace already, so lex_hole finds where each hole closes, or the
+// line break of a multiline string that left it open.
 let parse_holes :=
   | (b : bytes) (i end first last : u32) : u32 -> match i < end with
     | false -> first
     | true  -> match source_byte b i with
       | 92 -> parse_holes b (i + 2) end first last
       | 36 when (source_byte b (i + 1)) == 123 -> (
-        let (_, close) := lex_hole b (i + 2) end 0;
-        let hole := link_after b last (parse_hole b i close);
+        let (kind, close) := lex_hole b (i + 2) end 0;
+        let hole := link_after b last (parse_hole b i close (kind == hole_open));
         let head := match first with
           | 0 -> hole
           | _ -> first;
@@ -312,20 +313,40 @@ let parse_holes :=
 
 // Lex the hole from open to close after the token table, behind a token
 // for ${ so that a missing operand sits right after it, and parse it as a
-// standalone expression. Then the table drops those tokens again, and
-// register 48 keeps them in the step budget.
+// standalone expression. A hole left open at its line break keeps a
+// missing close after everything it holds. Then the table drops those
+// tokens again, and register 48 keeps them in the step budget.
 let parse_hole :=
-  | (b : bytes) (open close : u32) : u32 -> (
+  | (b : bytes) (open close : u32) (left_open : bool) : u32 -> (
     let saved := cursor b;
     let first := token_count b;
+    let inside := match left_open with
+      | true  -> close
+      | false -> close - 1;
     let _ := add_token b 123 open (open + 2);
-    let _ := lex_tokens b (open + 2) (close - 1);
+    let _ := lex_tokens b (open + 2) inside;
     let _ := store_word b 16 (first + 1);
     let inner := parse_standalone b missing_operand;
+    let _ := match true with
+      | _ when inner == 0 -> 0
+      | _ when left_open  -> (
+        let absent := parse_missing b missing_close;
+        link_after b (last_sibling b inner) absent
+      )
+      | _ -> 0;
     let _ := store_word b 48 (((load_word b 48) + (token_count b)) - first);
     let _ := store_word b 12 first;
     let _ := store_word b 16 saved;
     adopt b (new_node b tree_hole 0 open close) inner
+  )
+
+// The last node of the sibling list that starts at node.
+let last_sibling :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let next := next_sibling b node;
+    match next with
+      | 0 -> node
+      | _ -> last_sibling b next
   )
 
 // A separate .name is a projection function. Look only at tokens and their

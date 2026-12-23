@@ -217,9 +217,9 @@ line keep `raw` or `raws` a name.
 Five read holes in multiline strings. A hole holding a string is one
 token with its literal, and a multiline string embedded in a hole closes
 itself, so its closing line followed by `}` does not close the string
-around it. `\${` stays text. A hole open at the end of its line makes the
-literal one error token up to that line break, and the closing run after
-it is an error of its own. A raw multiline string reads `${` as text.
+around it. `\${` stays text. A hole open at the end of its line leaves the
+literal one string token to its closing line, so `let g := 2` after it
+lexes as before. A raw multiline string reads `${` as text.
 Three more read names in holes: `raw` before a quote in a hole makes a
 raw string, whose backslash then escapes nothing and whose `${` is text,
 while `braw "x"` is a name and an ordinary string.
@@ -432,7 +432,7 @@ the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
 
 ## Holes
 
-[holes.lr](holes.lr) pins 21 located trees written from rule 17 of the
+[holes.lr](holes.lr) pins 25 located trees written from rule 17 of the
 [syntax library](../../../lyren/syntax/README.md), in a process of its
 own. The rule cases come from [lyren/.x/tests](../../../lyren/.x/tests/): R220 renders
 `(+ 1 2)` in a hole, R212 a pipeline, R221 nests a literal with a hole of
@@ -445,13 +445,20 @@ clause list and a multiline string's line. Eight broken holes must
 recover: a missing operand after `+`, a lone `)`, an empty hole, `let`,
 junk after an application, a clause whose arrow is missing, an empty hole
 in a multiline string and a hole the lexer cannot close, which stays one
-error token. None of them may be laid out. Every complete case lays out
-at a fixed point, and two layouts keep the bytes of a hole and keep a
-match in a hole from breaking the group around it.
+error token. Four more leave a hole of a multiline string open at its
+line break: `x` before the break keeps `(missing close@20)` and the
+declaration after the literal keeps `(let g 2)`, an empty hole keeps a
+missing operand and a missing close, junk after an application stays
+before the missing close, and an open hole in the multiline string of a
+closed hole recovers inside it. The main lexer made the first literal an
+error token up to its open hole, and its closing run opened a string that
+swallowed `let g := 2`. None of them may be laid out. Every complete case
+lays out at a fixed point, and two layouts keep the bytes of a hole and
+keep a match in a hole from breaking the group around it.
 
 Copies of the library that read strings as leaves, laid out a clause list in a hole
 or let a match in a hole break its group each failed one of these checks. The
-runner checks `holes: 21 cases, 2 layouts at a fixed point`. The step budget and
+runner checks `holes: 25 cases, 2 layouts at a fixed point`. The step budget and
 the token limit of holes run with the other [limits](#limits) in their own process.
 
 [edits.lr](edits.lr) follows `syntax_edit` at the tree level, without the

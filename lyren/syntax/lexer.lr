@@ -1,6 +1,5 @@
-// Token kinds. Single-byte punctuation uses its own ASCII code, so a bare
-// bar is 124 and an opening parenthesis is 40. Compound tokens and words
-// take the small codes below.
+// Token kinds. Single-byte punctuation keeps its ASCII code, as a bare bar
+// 124 and ( 40, and compound tokens and words take the small codes below.
 let token_eof := 0
 
 let token_name := 1
@@ -37,8 +36,7 @@ let token_at_least := 16
 
 let token_and := 17
 
-// The quantifier glyphs read as names whose canonical spelling is forall
-// and exist.
+// The quantifier glyphs read as the names forall and exist.
 let token_forall := 18
 
 let token_exist := 19
@@ -183,10 +181,9 @@ let packed :=
     low + (high * 65536)
   )
 
-// The words of the keywords and of the raw prefix as packed computes them
-// from their letters: let, with, when, the first four bytes of match and
-// raw. Literal words cost a name nothing to classify, and
-// tests/compiler/syntax/tokens.lr checks each one against packed.
+// The words of let, with, when, the first four bytes of match and raw as
+// packed computes them, which cost a name nothing to classify, and which
+// tests/compiler/syntax/tokens.lr checks against packed.
 let word_let := 7628140
 
 let word_with := 1752459639
@@ -267,11 +264,15 @@ let lex_interpolation :=
       (kind, end)
     )
 
+// A hole that a line break ends before its brace, which never names a token.
+let hole_open := 24
+
 // A hole ends at the brace that matches its opening one, where the literal
-// around it reads on as a string. Braces inside nest, a quote opens an
-// embedded literal with holes of its own, a name reads whole so that raw
-// before a quote makes it raw, and a line comment runs to the end of the
-// line, so neither a quote nor a brace in them closes anything.
+// around it reads on as a string, or open at a line break, where an ordinary
+// string fails and a multiline one reads on, so its closing line keeps the
+// rest of the source apart. Braces nest, a quote opens an embedded literal
+// with holes of its own, a name reads whole so that raw before a quote makes
+// it raw, and a line comment, which hides the rest of its line, fails it.
 let lex_hole :=
   | (b : bytes) (i n braces : u32) : (u32, u32) -> match i == n with
     | true  -> (token_error, n)
@@ -294,7 +295,7 @@ let lex_hole :=
             | true  -> (token_error, end)
             | false -> lex_hole b end n braces
         )
-        | _ when lex_line_break c -> (token_error, i)
+        | _ when lex_line_break c -> (hole_open, i)
         | _ when 127 < c -> (
           let end := lex_sequence_end b i;
           match end == i with
@@ -648,13 +649,14 @@ let lex_bom_end :=
     )
     | _ -> i
 
-// The table ends with one end token at the source length.
+// The table ends with one end token at n, the source length or the end of a
+// hole, also when trivia runs on past the line break that left a hole open.
 let lex_tokens :=
   | (b : bytes) (i n : u32) : u32 -> (
     let start := lex_trivia b (lex_bom_end b i) n;
-    match start == n with
-      | true  -> add_token b token_eof n n
-      | false -> (
+    match start < n with
+      | false -> add_token b token_eof n n
+      | true  -> (
         let (kind, end) := lex_token b start n;
         let _ := add_token b kind start end;
         match syntax_failed b with
