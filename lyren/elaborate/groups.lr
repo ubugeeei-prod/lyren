@@ -433,21 +433,23 @@ let declare_sums :=
       declare_sums b e g (index + 1) stop
     )
 
-// A name of a type: a type declaration or a prelude type, never a local.
+// A name of a type: a type declaration, a prelude type or a type parameter
+// written with its sort, never another local.
 let names_type :=
   | (b e g : bytes) (node : u32) : bool -> match (node_kind b node) == tree_name with
     | false -> false
     | true  -> (
+      let local := find_local b e node;
       let found := find_declaration b e node;
       match true with
-        | _ when 0 < (find_local b e node) -> false
+        | _ when 0 < local -> (binding_type e (local - 1)) == 1
         | _ when 0 < found -> type_form (decide_alias b e g (found - 1))
         | _ -> prelude_type b node
     )
 
-// Whether an expression denotes a type: an arrow, a type's name or an
-// application of one. A lone local is a value, so | x -> x stays a
-// function.
+// Whether an expression denotes a type: an arrow, a product of types, a
+// type's name or an application of one. A lone local is a value, so
+// | x -> x stays a function, while | (a : type) -> (a, a) is a family.
 let denotes_type :=
   | (b e g : bytes) (node : u32) : bool -> match descend e (node_start b node) with
     | false -> false
@@ -463,10 +465,19 @@ let denotes_type :=
         | 8 -> match single with
           | true  -> denotes_type b e g inner
           | false -> false
+        | 9 -> all_types b e g inner
         | _ -> false;
       let _ := ascend e 0;
       found
     )
+
+// Whether each part of a product, from node on, denotes a type.
+let all_types :=
+  | (b e g : bytes) (node : u32) : bool -> match node with
+    | 0 -> true
+    | _ -> match denotes_type b e g node with
+      | true  -> all_types b e g (next_sibling b node)
+      | false -> false
 
 // A sort of types: type, or a function between sorts such as
 // type -> type, nested at most depth times.
@@ -495,16 +506,22 @@ let parameter_name :=
       | _ -> 0
   )
 
-// Bind each type parameter and tell whether every input is one.
+// Bind each type parameter and tell whether every input is one. A
+// parameter written with its sort takes type word 1, so a name of it
+// denotes a type. references.lr keeps sizes in that word only for the
+// locals of a function whose calls are read, never in scope with these.
 let type_parameters :=
   | (b e : bytes) (pattern : u32) : bool -> match pattern with
     | 0 -> true
     | _ -> (
       let label := parameter_name b pattern;
+      let sorted := match label == pattern with
+        | true  -> 0
+        | false -> 1;
       match label with
         | 0 -> false
         | _ -> (
-          let _ := push_binding b e label 0;
+          let _ := push_binding b e label sorted;
           type_parameters b e (next_sibling b pattern)
         )
     )
