@@ -47,6 +47,9 @@ let conformance_cases :=
   | (cases : u32, request : u32, shard : u32) ->
     run_filter (cases, append (request, file shard))
 
+let exit_line :=
+  | (code : u32) : u32 -> cat (literal "exit ", digits code, lf 0)
+
 // The line that a filter of lyren/elaborate prints for an input, or its
 // exit status when it fails, which is no verdict.
 let conformance_line :=
@@ -58,7 +61,7 @@ let conformance_line :=
     let line := stream 1;
     match code with
       | 0 -> line
-      | _ -> cat (literal "exit ", digits code, lf 0)
+      | _ -> exit_line code
   )
 
 // What the reference evaluator prints when it runs the image of a unit
@@ -70,15 +73,86 @@ let conformance_run :=
       | true  -> conformance_line (tools, evaluate, append (literal "R", image))
       | false -> literal "unchecked\n"
 
-// What the group filter, the checker and the evaluator print for each
-// check case of a shard from case, three lines a case, appended to seen.
-// Request S gives the source, which the parse filter turns into the image
-// that all three read.
+// The bytes of text up to n, each line break a space.
+let spaced :=
+  | (text : bytes, line : bytes, i : u32, n : u32) : u32 -> match i < n with
+    | false -> n
+    | true  -> (
+      let c := get (text, i);
+      let _ := match c with
+        | 10 -> put (line, i, 32)
+        | _  -> put (line, i, c);
+      spaced (text, line, i + 1, n)
+    )
+
+// What a program printed, as one observation line: each line break inside
+// it a space, ended by one LF, or the exit status when it printed nothing.
+let one_line :=
+  | (code : u32, output : u32) : u32 -> (
+    let text := buffer output;
+    let n := length output;
+    let kept := match n with
+      | 0 -> 0
+      | _ -> match get (text, n - 1) with
+        | 10 -> n - 1
+        | _  -> n;
+    match kept with
+      | 0 -> exit_line code
+      | _ -> (
+        let line := alloc kept;
+        let _ := spaced (text, line, 0, kept);
+        append (literal line, lf 0)
+      )
+  )
+
+// The program that the generator wrote, joined with its runtime, compiled
+// by C0, lowered by the tools' filter and run on no input: what it printed
+// on one line, or its exit status when it failed.
+let conformance_compiled :=
+  | (tools : u32, generated : u32) : u32 -> (
+    let source := under (tools, "case-program.lr");
+    let _ := save (source, generated);
+    let runtime := literal "lyren/generate/runtime.lr\t";
+    let image := compile_sources (tools, append (runtime, source));
+    let native := under (tools, "case-native");
+    let _ := save_mode (native, run_filter (under (tools, "filter"), image), 448);
+    let code := capture_in (native, 0, 0);
+    let _ := stream 2;
+    let output := stream 1;
+    match code with
+      | 0 -> one_line (code, output)
+      | _ -> exit_line code
+  )
+
+// What the program that the generator writes with request V for the image
+// of a unit that the checker accepted prints when it runs natively, as in
+// heap 0 success value 3, or the verdict of a generator that refuses the
+// unit, as in rejected scope@25. Nothing runs a unit that the checker
+// refused, whose line reads unchecked.
+let conformance_native :=
+  | (tools : u32, generate : u32, image : u32, checked : u32) : u32 ->
+    match is (checked, "accepted\n") with
+      | false -> literal "unchecked\n"
+      | true  -> (
+        let path := under (tools, "case-input");
+        let _ := save (path, append (literal "V", image));
+        let code := capture_in (generate, path, 0);
+        let _ := stream 2;
+        let generated := stream 1;
+        match code with
+          | 0 -> conformance_compiled (tools, generated)
+          | _ -> one_line (code, generated)
+      )
+
+// What the group filter, the checker, the evaluator and the native run
+// print for each check case of a shard from case, four lines a case,
+// appended to seen. Request S gives the source, which the parse filter
+// turns into the image that all of them read.
 let conformance_checks :=
   | (
     tools : u32,
     cases : u32,
-    stages : (u32, u32, u32, u32),
+    stages : (u32, u32, u32, u32, u32),
     shard : u32,
     case : u32,
     seen : u32
@@ -88,12 +162,13 @@ let conformance_checks :=
     match length source with
       | 0 -> seen
       | _ -> (
-        let (parse, groups, check, evaluate) := stages;
+        let (parse, groups, check, evaluate, generate) := stages;
         let image := run_filter (parse, append (literal "I", source));
         let grouped := conformance_line (tools, groups, append (literal "G", image));
         let checked := conformance_line (tools, check, append (literal "C", image));
         let ran := conformance_run (tools, evaluate, image, checked);
-        let lines := append (cat (seen, grouped, checked), ran);
+        let native := conformance_native (tools, generate, image, checked);
+        let lines := cat (cat (seen, grouped, checked), ran, native);
         conformance_checks (tools, cases, stages, shard, case + 1, lines)
       )
   )
@@ -129,7 +204,7 @@ let conformance_shards :=
   | (
     tools : u32,
     cases : u32,
-    checkers : (u32, u32, u32, u32, u32),
+    checkers : (u32, u32, u32, u32, u32, u32),
     replay : u32,
     shards : (u32, bytes),
     at : u32,
@@ -140,12 +215,12 @@ let conformance_shards :=
       | 0 -> lists
       | _ -> (
         let shard := shard_path (list, text, at);
-        let (parse, groups, check, evaluate, dependent) := checkers;
+        let (parse, groups, check, evaluate, generate, dependent) := checkers;
         let listed := conformance_cases (cases, literal "T", shard);
         let _ := out listed;
         let requests := conformance_cases (cases, literal "R", shard);
         let _ := out (run_filter (replay, requests));
-        let stages := (parse, groups, check, evaluate);
+        let stages := (parse, groups, check, evaluate, generate);
         let seen := conformance_checks (tools, cases, stages, shard, 0, literal "");
         let observed := append (literal "O", seen);
         let _ := out (conformance_cases (cases, append (observed, lf 0), shard));
@@ -196,24 +271,46 @@ let evaluator_unit :=
     cat (made, append (terms, runs), entry)
   )
 
+let generate_path :=
+  | (leaf : bytes) -> append (literal "lyren/generate/", literal leaf)
+
+let generate_pair :=
+  | (first : bytes, second : bytes) ->
+    append (generate_path first, generate_path second)
+
+// The generator of lyren/generate after the tree loader, in the order of
+// its README.
+let generator_unit :=
+  | (loader : u32) -> (
+    let tables := append (loader, generate_pair ("arena.lr\t", "emit.lr\t"));
+    let names := generate_pair ("declarations.lr\t", "expressions.lr\t");
+    let calls := generate_pair ("applications.lr\t", "handlers.lr\t");
+    let units := generate_pair ("functions.lr\t", "regions.lr\t");
+    let shapes := generate_pair ("boxes.lr\t", "matches.lr\t");
+    let lowered := append (units, shapes);
+    cat (cat (tables, names, calls), lowered, generate_path "main.lr")
+  )
+
 // The filters that a case's source goes through, each in a slot of its
-// own: the parse filter, the group filter, the checker, the evaluator and
-// the dependent checker.
+// own: the parse filter, the group filter, the checker, the evaluator, the
+// generator and the dependent checker.
 let conformance_filters :=
-  | (tools : u32, arena : u32) : (u32, u32, u32, u32, u32) -> (
+  | (tools : u32, arena : u32) : (u32, u32, u32, u32, u32, u32) -> (
     let parse_unit := append (next_parser arena, elaborate_path "parse.lr");
     let _ := assemble (tools, "case-parse", parse_unit);
     let loader := append (arena, elaborate_path "tree.lr\t");
     let _ := assemble (tools, "case-groups", group_filter loader);
     let _ := assemble (tools, "case-checker", next_checker loader);
     let _ := assemble (tools, "case-evaluator", evaluator_unit loader);
+    let _ := assemble (tools, "case-generator", generator_unit loader);
     let _ := assemble (tools, "case-dependent", executable_unit 0);
     let parse := under (tools, "case-parse");
     let groups := under (tools, "case-groups");
     let check := under (tools, "case-checker");
     let evaluate := under (tools, "case-evaluator");
+    let generate := under (tools, "case-generator");
     let dependent := under (tools, "case-dependent");
-    (parse, groups, check, evaluate, dependent)
+    (parse, groups, check, evaluate, generate, dependent)
   )
 
 // Case data stays in the next dialect, and cases.lr alone reads it, with
@@ -254,7 +351,7 @@ let conformance_suite :=
     let _ := out unique;
     let ids := literal "conformance: 958 unique IDs\nphases: syntax 76 pass, ";
     let checks := literal "check 45 pass and 470 pending, ";
-    let runs := literal "execute 2 pass and 47 pending, ";
+    let runs := literal "execute 2 pass and 47 pending, native 1 pass and 4 pending, ";
     let others := literal "editor 9 pending, model 382 pass\n";
     let counted := cat (ids, append (checks, runs), others);
     let _ := ensure (same (unique, counted), "Conformance case IDs changed.\n");
