@@ -29,6 +29,24 @@ ordered links and book anchors with the index, and checks that a duplicate
 last ID fails without producing a partial page. The anchor check depends
 on the draft's double-quoted ID spelling. It does not parse arbitrary HTML.
 
+### Rule items in the next dialect
+
+[next/rule_item.lr](next/rule_item.lr) writes the same list item in the
+next dialect: a rule record and a multiline literal whose holes read its
+fields. A unit is that file and a `main` that logs `item` of a rule. Run
+it through the parse filter and the checker of
+[lyren/elaborate](../elaborate/), then request `L` of the run filter and
+the observer of [lyren/interpret](../interpret/).
+[tests/compiler/book/items.lr](../../tests/compiler/book/items.lr), part
+of suite 23, builds those four tools, logs the item of every rule of the
+index and requires the observer's line to spell exactly the 269 items of
+`rules.html`. It splits the rules into two mains of 135 and 134, since a
+run keeps at most 4,096 values, which a main of all 269 items passes,
+and records at most 512 events, two per rule. Nothing escapes HTML here:
+no field of the index needs a character reference, and the next dialect
+has no text operation yet. The generator reads neither a record nor a
+literal with holes yet, so no native rule item runs.
+
 ## Migrating the draft
 
 Keep the offline book intact while migrating one chapter at a time. Inventory
