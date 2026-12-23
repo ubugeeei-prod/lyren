@@ -139,15 +139,17 @@ whole subject. Any arm may have a guard.
   must spell an integer within the type, so `u8 256`, `u32 4294967296`
   and `1.5` are type errors. Its digits compare with the largest value
   one at a time, so a numeral of any length is checked exactly and never
-  truncated.
+  truncated. No word holds the largest `u64`, so a numeral checked
+  against `u64` must fit a `u32` here: `u64 4294967296` and `1.5` there
+  are unsupported, never out of range.
   Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
   and this fragment has no such type. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
-- **Addition.** Both operands of `+` have one integer type, `u8` or
-  `u32`, which the addition has too, and it wraps at that width. The
+- **Addition.** Both operands of `+` have one integer type, `u8`, `u32`
+  or `u64`, which the addition has too, and it wraps at that width. The
   left operand, checked first as it runs first, gives the type, so in
   `u8 255 + 1` the numeral is an octet, while `u8 255 + 256` and
   `u8 1 + u32 2` are type errors at the right operand. A truth value
@@ -170,9 +172,9 @@ whole subject. Any arm may have a guard.
   and so is a raw literal such as `raw "\d+"`, which keeps its
   backslashes. Byte literals are unsupported,
   so naming `bytes` is never an unknown name. So is an integer scalar
-  other than `u8` and `u32`, such as `i8` or `u128`, unless the unit
-  declares that name, as a type and as a value: `u64 3` and
-  `let wide := u64` are unsupported too.
+  other than `u8`, `u32` and `u64`, such as `i8` or `u128`, unless the
+  unit declares that name, as a type and as a value. `u64` is a type
+  but no value here, so `u64 3` is unsupported too.
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
   signature cannot hide a `log` of its body, and a mismatch only in

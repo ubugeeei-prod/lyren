@@ -84,6 +84,7 @@ fails.
 | --- | --- |
 | inference_head | Accepted: the meters input selects the meters candidate. |
 | inference_alias | A coverage error at the `word` clause: a transparent alias of u32 has u32's head, so the two clauses form one group, and chapter 04 rejects the shadowed clause. |
+| inference_range | Rejected as `ambiguous` at `256`: chapter 42 says an untyped numeral cannot split u8 from u64 by range and asks for the ambiguity even for 256, which only u64 holds. |
 | inference_annotated | A type error: `u8 256` chooses u8, and the range check of that candidate rejects the numeral. |
 | inference_guard | A coverage error at the guard: chapter 42 checks the u8 group apart, and its one clause has a guard, which never establishes coverage. |
 | inference_result | Rejected as `ambiguous`: chapter 42 forbids a bare result type to supply an input. |
@@ -108,9 +109,12 @@ a rejection.
 | [alias_split](cases/alias_split.lr) | inference_alias | Aliases of bool and u32 split as the scalars do, and `word 3` selects the u32 candidate. |
 | [alias_range](cases/alias_range.lr) | inference_annotated | `byte 256` for an alias of u8 is the type error of `u8 256`. |
 | [numeral](cases/numeral.lr) | inference_range | A bare 256 between u8 and u32 is ambiguous, although only u32 holds it. |
-| [wide](cases/wide.lr) | inference_range | A u64 input is unsupported, which keeps the row pending. |
-| [wide_argument](cases/wide_argument.lr) | inference_range | So is the call `u64 3` as an argument, never an unknown name. |
-| [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u64`, an alias in full Lyren, is unsupported, never an unknown name. |
+| [wide_choice](cases/wide_choice.lr) | inference_range | A typed `big : u64` selects the u64 candidate, which holds 256. |
+| [wide_unmatched](cases/wide_unmatched.lr) | inference_range | A u64 argument selects neither a u8 nor a u32 candidate: a type error, never a widening. |
+| [wide_bound](cases/wide_bound.lr) | inference_range | `4294967295` is the largest numeral that this checker bounds at u64. |
+| [wide_numeral](cases/wide_numeral.lr) | inference_range | `4294967296` is a u64 in full Lyren that no word here holds: unsupported, never out of range. |
+| [wide_argument](cases/wide_argument.lr) | inference_range | u64 is a type here but no value, so the call `u64 3` as an argument is unsupported, never an unknown name. |
+| [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u128`, an alias in full Lyren, is unsupported, never an unknown name. |
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
 | [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
 | [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
@@ -184,11 +188,10 @@ The hole cases sit next to chapter 14's rule that a hole holds an
 expression with ordinary inference rather than next to a row of
 inference.jsonl, which has none for string holes.
 
-Row inference_range stays pending until the next-dialect checker reads
-u64. That checker chooses a candidate by an expected function type only
-in sets of one input each, so the arrow row, whose candidates split at
-their second input, is decided by the dependent checker alone. The other
-three rows need imports, edit sessions and previews.
+The next-dialect checker chooses a candidate by an expected function
+type only in sets of one input each, so the arrow row, whose candidates
+split at their second input, is decided by the dependent checker alone.
+The three pending rows need imports, edit sessions and previews.
 
 ## Controls
 
