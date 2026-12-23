@@ -61,6 +61,8 @@ the checker.
 | [future_held](cases/future_held.lr) | unknown | The prelude's `future` keeps its parameter positive, like `option`. |
 | [mut_opaque](cases/mut_opaque.lr) | unknown | `mut` has no summary either: `mut tree` is rejected. |
 | [cell_opaque](cases/cell_opaque.lr) | unknown | Nor has `cell`: `cell tree` is rejected. |
+| [labeled_payload](cases/labeled_payload.lr) | tree | `node (left : tree, right : tree)`: labeled parts are checked by their types. |
+| [labeled_negative](cases/labeled_negative.lr) | negative | A label hides nothing: `visit : tree -> u32` puts `tree` in a domain. |
 | [either_positive](cases/either_positive.lr) | tree | Each side of a binary sum is checked, so `tree \| u32` is positive. |
 | [either_negative](cases/either_negative.lr) | negative | `(tree -> u32) \| u32` puts `tree` in a domain on one side. |
 | [effect_codomain](cases/effect_codomain.lr) | field | The effects in `u32 -> tree / log` are no type: `tree` is in the codomain. |
@@ -192,6 +194,9 @@ Each of these changes made the replay fail.
 - Checking the payloads of a family over a value as if its parameter
   were a type: case value_family becomes `accepted inductive nat
   inductive vec`, `verdict: names another rule`.
+- Reading a labeled part of a payload as no type, as the filter did:
+  case labeled_payload is `rejected positivity at tree`; reading every
+  labeled part as positive accepts labeled_negative.
 - Asking only a group's first member whether it requests a total
   signature: case diverge_first becomes `accepted diverge g,f`, and the
   checker then rejects `f` for `effect`, `verdict: names another rule`.
@@ -294,8 +299,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,814 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,909 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 115
+other builds shared the machine, including six compilations and 117
 programs.
