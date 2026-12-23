@@ -435,32 +435,35 @@ under `+`, and the `xs[0]` reads of `frame_length` without its shift.
 Brackets in clause headers are atoms. Four broken inputs keep a missing
 close inside an index, an unclosed literal and a literal closed by `)`,
 and `let xs[0] := 1` misses its `:=`, since a declaration name takes no
-index. Three more read rule 15: `(request ()?; finish x)` from
-[usage.jsonl](../../elaboration/usage.jsonl) tries `request ()`,
-`-f x?? + g y? * 2` puts each `?` inside the prefix and the operators,
-and a lone `?` is an error. `u8 3` still applies `u8`, while the
-superseded `(0 x : nat)` of `binder_prefix` in
-[binders.jsonl](../../elaboration/binders.jsonl) keeps `(error 0 x)`,
-since a number takes no arguments. Shifts bind between `&` and `+`, a
-spaced `a < < b` is a chain whose middle operand is missing, and the whole
+index. `u8 3` still applies `u8`, while the superseded `(0 x : nat)` of
+`binder_prefix` in [binders.jsonl](../../elaboration/binders.jsonl) keeps
+`(error 0 x)`, since a number takes no arguments, and the whole
 `frame_length` declaration of the
 [design notes](../../../lyren/.x/spec/00-design.md), written with `:=`,
-parses completely. Four read comparison chains: `0 < mark 3 < mark 5`
-from [R229](../../cases/R229.lr) shares `mark 3` between two links, a
-chain of `<`, `<=` and `==` sits under `&&`, `(a < b) < c` stays one
-comparison of a group, and `a < b <` keeps a missing operand in its last
-link. Three read `**`: `a ** b ** c` from [R232](../../cases/R232.lr)
-nests to the right, `2 * x ** 2 + y * z` binds it tightest, and a spaced
-`a * * b` stays two multiplications with a missing operand. Eight read
+parses completely. Eight read
 spreads from rule 16: `(..base, y := 2)` from [R169](../../cases/R169.lr),
 `(..p, 0)` from [R171](../../cases/R171.lr),
 `buf (..x, data := [1, 2, 3])` from [R178](../../cases/R178.lr) and
 named arguments `f {..defaults, size := 4}` complete, while a lone
 `(..a)` misses its comma, `(..a; b)` and `[..xs, 1]` keep the dots as an
-error, and `(.., a)` misses the spread operand.
+error, and `(.., a)` misses the spread operand. Every complete case also
+lays out at a fixed point. The runner checks the summary line,
+`brackets: 29 cases at a fixed point`.
 
-Every complete case also lays out at a fixed point. The runner checks
-the summary line, `brackets: 41 cases at a fixed point`.
+[operators.lr](operators.lr) pins 12 more in a process of its own. Three
+read rule 15: `(request ()?; finish x)` from
+[usage.jsonl](../../elaboration/usage.jsonl) tries `request ()`,
+`-f x?? + g y? * 2` puts each `?` inside the prefix and the operators,
+and a lone `?` is an error. Shifts bind between `&` and `+`, and a
+spaced `a < < b` is a chain whose middle operand is missing. Four read
+comparison chains: `0 < mark 3 < mark 5`
+from [R229](../../cases/R229.lr) shares `mark 3` between two links, a
+chain of `<`, `<=` and `==` sits under `&&`, `(a < b) < c` stays one
+comparison of a group, and `a < b <` keeps a missing operand in its last
+link. Three read `**`: `a ** b ** c` from [R232](../../cases/R232.lr)
+nests to the right, `2 * x ** 2 + y * z` binds it tightest, and a spaced
+`a * * b` stays two multiplications with a missing operand. The runner
+checks `operators: 12 cases at a fixed point`.
 
 [aligned.lr](aligned.lr) pins seven layouts of these forms in its own
 process: `visit [7,8] f` keeps the space before its
