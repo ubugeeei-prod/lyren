@@ -14,7 +14,7 @@ unit carries only what its program uses.
 | Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [layouts.lr](layouts.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
-| Settled | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [settled.lr](settled.lr), without the observation | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Settled | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [settled.lr](settled.lr), without the observation | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr), without the layout | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s`, `t` or `h` |
 | Drawn | [kept.lr](kept.lr), [drawn.lr](drawn.lr), without the observation | None |
@@ -33,7 +33,7 @@ unit carries only what its program uses.
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Constructors | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [constructors.lr](constructors.lr) | None |
 | Effects | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [effects.lr](effects.lr), without the layout | None |
-| Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [corpora.lr](corpora.lr), without the observation | One of two [elaboration corpora](../../elaboration/), or the requests of the [usage](../../../lyren/.x/tests/types/usage/), [erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/), [runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/), [relation](../../../lyren/.x/tests/evidence/relations/), [name](../../../lyren/.x/tests/inference/names/) or [term](../../../lyren/.x/tests/types/terms/) shards, per run |
+| Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [corpora.lr](corpora.lr), without the observation | One of two [elaboration corpora](../../elaboration/), or the requests of the [usage](../../../lyren/.x/tests/types/usage/), [erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/), [runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/), [relation](../../../lyren/.x/tests/evidence/relations/), [name](../../../lyren/.x/tests/inference/names/), [term](../../../lyren/.x/tests/types/terms/) or [identity](../../../lyren/.x/tests/types/identity/) shards, per run |
 
 ## Room
 

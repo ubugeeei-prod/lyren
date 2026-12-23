@@ -69,6 +69,7 @@ own reader.
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |
 | TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lr) |
+| TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr) |
 
 Start with the first pending observation you can independently check.
@@ -118,7 +119,10 @@ a byte fixture in the [binary-safe corpus](../../../tests/README.md).
 A case is an ID, a source and one product for each phase it observes,
 in this order. A phase without a product does not apply. A case that
 replaces a row of an older suite names that row's ID as `legacy`, after
-its own.
+its own. A source in the earlier full language of
+[02-language](../spec/02-language.md) says `dialect := draft` before it,
+as in TYP.IDENT.002. No adapter reads that dialect, so such a case claims
+no tree, no checker sees its source and its check stays pending.
 
 ```lr
 let output := (
@@ -154,7 +158,11 @@ let output := (
   exact `inferred` type of `target`, compared by conversion, unless the
   rules leave that type open. It may add `zero := ("n", "h")`, the inputs
   of target's own telescope that are erased, written or inferred, or
-  `zero := ()` for none. A check of a unit adds neither. Reject adds the
+  `zero := ()` for none. A check of a unit adds neither. An accept may
+  also give the `identity` of a declaration, as `identity := (name :=
+  "user_id", origin := fresh)` for a new nominal origin or `origin :=
+  "u64"` for that of u64, compared by origin, not by name. No adapter
+  observes an identity yet, so such a check stays pending. Reject adds the
   failed obligation as `rule`, where it fails as `at` and an
   illustrative `message`. A parser error, crash, timeout, unsupported
   feature or unrelated error never satisfies a negative case. A check
@@ -401,8 +409,9 @@ chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 printf U > "$work/lists"
 families=(inference/{application,constructors,indices,patterns,rank,names}
   ownership/{evidence,resources,projections}
-  syntax/{inputs,bindings} effects/{failure,batch} types/{usage,erasure,indices,terms}
-  evidence/relations operations/traversal)
+  syntax/{inputs,bindings} effects/{failure,batch}
+  types/{usage,erasure,indices,terms} evidence/relations operations/traversal
+  types/identity)
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
@@ -432,7 +441,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 64 pass, check 34 pass and 349 pending, ...`, and the
+`phases: syntax 64 pass, check 34 pass and 357 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

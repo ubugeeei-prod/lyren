@@ -20,29 +20,19 @@ The same source can be replayed directly, for example
 | [unknown domain](../dependent/reject/unknown_domain.lr) | Reject dispatch on a generic value, even with a single concrete caller. |
 | [unused arm](../dependent/reject/unused_arm.lr) | Reject the unused clause that promises a type but returns a Boolean value. |
 
-## Pending full-language adapter
+## Cases moved to the conformance tree
 
-[cases.jsonl](cases.jsonl) is a separate corpus. Each row contains an
-independent UTF-8 module fragment. Use the recorded dialect and the
-corresponding standard prelude. `legacy-draft` denotes the earlier full
-language in [language.md](../../lyren/.x/spec/02-language.md), not S0. `next` denotes
-the adopted contract. No entry point, cross-row scope or execution is needed.
-
-Compare `expect.status` after complete elaboration and evidence checking.
-If present, `expect.identity` requires a new nominal origin (`fresh`) or
-the canonical underlying origin (`u64`). Compare origins, not printed
-names. The `property` explains the semantic difference for reviewers.
-Do not match error prose. A rejection requires the indicated failed
-obligation. Parse failures on unsupported syntax, crashes, exhausted budgets
-and missing capabilities never count as successful negative tests.
-
-The same source in `legacy_head` and `next_head` must yield different
-identities. Migrate the former to `migrated_head` and compare the client
-in `legacy_identity` with `migrated_identity`. Both clients must still fail.
-The `alias` client exercises the intentionally different new meaning.
-
-These rows are pending until a dialect-aware adapter can observe their
-contracts. Keep them outside the existing R-series pass count.
+The rows of the former cases.jsonl are conformance cases with their IDs
+as `legacy`. The eight rows of [binding and identity](../../lyren/.x/spec/10-elaboration.md#binding-and-identity),
+from `alias` to `migrated_head`, are TYP.IDENT.001 to 008 in the
+[identity shard](../../lyren/.x/tests/types/identity/origins.lr). Their
+`property` notes are its comments. The two rows of the earlier full
+language say `dialect := draft`, which no adapter reads, and the three
+declarations alone claim their `identity`, a new nominal origin
+(`fresh`) or that of `u64`, compared by origin, not by name. All stay
+pending. The same source in `legacy_head` and `next_head` must yield
+different identities, `migrated_head` migrates the former, and both
+clients, `legacy_identity` and `migrated_identity`, must still fail.
 
 The rows of [omitted names](../../lyren/.x/spec/10-elaboration.md#which-names-can-be-omitted),
 from `latin` to `later`, are now INF.NAME.001 to 012 in the
@@ -51,13 +41,13 @@ rows of the [steps to an explicit term](../../lyren/.x/spec/10-elaboration.md#fr
 from `inferred` to `escape`, are TYP.TERM.001 to 013 in the
 [term shard](../../lyren/.x/tests/types/terms/steps.lr), with their former
 IDs as `legacy`. Each claims the check of its unit, and each rejection a
-rule and place. The eight binding and identity rows stay here.
+rule and place.
 
 ## Runtime indices
 
 The cases of the [runtime index rules](../../lyren/.x/spec/10-elaboration.md#runtime-indices)
 are [TYP.INDEX](../../lyren/.x/tests/types/indices/reads.lr). They replace
-the `runtime_` rows of cases.jsonl, keep those IDs as `legacy` and
+the `runtime_` rows of the former cases.jsonl, keep those IDs as `legacy` and
 name the rule that each rejection breaks.
 
 ## Borrowed views

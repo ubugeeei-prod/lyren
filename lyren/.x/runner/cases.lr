@@ -134,14 +134,15 @@ let pending_only :=
     | true  -> case_require id (check_same status "pending" 0) "unsupported phase claim"
 
 let check_accepts :=
-  | (check_claim (_, _, _, verdict, _, _, _) : check_claim) : bool ->
+  | (check_claim (_, _, _, verdict, _, _, _, _) : check_claim) : bool ->
     check_same verdict "accept" 0
 
-// A run or an editor preview follows an accepted check.
+// A run or an editor preview follows an accepted check. The reader already
+// required the preview and the message.
 let validate_follow :=
   | (id source : bytes) (checked : check_claim)
     (execute_claim (run, value) : execute_claim)
-    (editor_claim (edit, at, preview, message) : editor_claim) : u32 -> (
+    (editor_claim (edit, at) : editor_claim) : u32 -> (
     let alone := both (left_out run) (left_out edit);
     let allowed := either (check_accepts checked) alone;
     let _ := case_require id allowed "needs an accepted check";
@@ -152,11 +153,7 @@ let validate_follow :=
       | true  -> case_require id (0 < (size value)) "missing value";
     match present edit with
       | false -> 0
-      | true  -> (
-        let _ := located id source at;
-        let _ := case_require id (0 < (size preview)) "missing preview";
-        case_require id (0 < (size message)) "missing message"
-      )
+      | true  -> located id source at
   )
 
 // The parser has an adapter, so a tree claims pass. A recovered source
@@ -183,7 +180,7 @@ let validate_tree :=
 // zero list.
 let validate_check :=
   | (id source : bytes)
-    (check_claim (status, checker, context, verdict, inferred, erased, refused)
+    (check_claim (status, checker, context, verdict, inferred, erased, _, refused)
       : check_claim)
     : u32 -> (
     let _ := case_require id (present status) "missing expectation";
@@ -211,11 +208,16 @@ let validate_check :=
   )
 
 let claims_check :=
-  | (check_claim (status, _, _, _, _, _, _) : check_claim) : bool -> present status
+  | (check_claim (status, _, _, _, _, _, _, _) : check_claim) : bool -> present status
 
 // The checker that a passing check names, or empty text.
 let checker_of :=
-  | (check_claim (_, checker, _, _, _, _, _) : check_claim) : bytes -> checker
+  | (check_claim (_, checker, _, _, _, _, _, _) : check_claim) : bytes -> checker
+
+// The identity that an accepted check claims, as user_id fresh, or empty
+// text.
+let identity_of :=
+  | (check_claim (_, _, _, _, _, _, identity, _) : check_claim) : bytes -> identity
 
 let recovered_tree :=
   | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> (
@@ -224,7 +226,7 @@ let recovered_tree :=
   )
 
 let checks_target :=
-  | (check_claim (_, _, context, _, _, _, _) : check_claim) : bool -> (
+  | (check_claim (_, _, context, _, _, _, _, _) : check_claim) : bool -> (
     let check_scope (targeted, declared) := context;
     targeted
   )
@@ -246,11 +248,15 @@ let validate_paired :=
         validate_check id source checked
       )
 
-// A case observes a tree, which the replay compares, a check, or both.
+// A case observes a tree, which the replay compares, a check, or both. No
+// adapter observes the identity of a declaration yet.
 let validate :=
   | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
     (ran : execute_claim) (edited : editor_claim) : u32 -> (
     let _ := validate_follow id source checked ran edited;
+    let pending := left_out (checker_of checked);
+    let unseen := either (left_out (identity_of checked)) pending;
+    let _ := case_require id unseen "no adapter observes identity";
     match claims_tree parsed with
       | true  -> (
         let _ := validate_tree id source parsed;
@@ -275,11 +281,13 @@ let put_syntax :=
   )
 
 let put_check :=
-  | (check_claim (status, checker, _, verdict, _, _, refused) : check_claim) : u32 -> (
+  | (check_claim (status, checker, _, verdict, _, _, identity, refused) : check_claim)
+    : u32 -> (
     let finding (rule, at) := refused;
     let _ := put_phase " check " status;
     let _ := put_phase " by " checker;
     let _ := put_phase " " verdict;
+    let _ := put_phase " identity " identity;
     put_phase " " rule
   )
 
@@ -293,10 +301,11 @@ let put_identity :=
 // The claims of a case, as in INF.APP.010 check pending reject
 // ambiguous_input, then the phases that follow them.
 let put_claims :=
-  | (id legacy : bytes) (parsed : syntax_claim) (checked : check_claim)
+  | (id legacy dialect : bytes) (parsed : syntax_claim) (checked : check_claim)
     (execute_claim (run, value) : execute_claim)
-    (editor_claim (edit, at, preview, message) : editor_claim) : u32 -> (
+    (editor_claim (edit, at) : editor_claim) : u32 -> (
     let _ := put_identity id legacy;
+    let _ := put_phase " dialect " dialect;
     let _ := put_syntax parsed;
     let _ := put_check checked;
     let _ := put_phase "; execute " run;
@@ -364,7 +373,7 @@ let put_request :=
 
 let model_only :=
   | (syntax_claim (syn, tree, recovered) : syntax_claim)
-    (check_claim (status, _, _, _, _, _, _) : check_claim) : bool ->
+    (check_claim (status, _, _, _, _, _, _, _) : check_claim) : bool ->
     both (left_out syn) (left_out status)
 
 // A model case claims nothing else. List it for T or write its model for R.
@@ -384,25 +393,44 @@ let list_model :=
       | _  -> 0
   )
 
+// No adapter reads a source of the draft dialect, so its case claims no
+// tree, and its check stays pending.
+let validate_draft :=
+  | (id : bytes) (parsed : syntax_claim) (checked : check_claim) : u32 -> (
+    let _ := match claims_tree parsed with
+      | true  -> case_fail id "a draft source has no tree here"
+      | false -> 0;
+    let check_claim (status, _, _, _, _, _, _, _) := checked;
+    case_require id (check_same status "pending" 0) "no adapter reads the draft dialect"
+  )
+
 // Check the claims of any other case, then list them for T or write what
-// the replay must observe for R.
+// the replay must observe for R, which reads the next dialect alone.
 let list_claims :=
-  | (request : u32) (id legacy source : bytes) (parsed : syntax_claim)
+  | (request : u32) (id legacy dialect source : bytes) (parsed : syntax_claim)
     (checked : check_claim) (ran : execute_claim) (edited : editor_claim) : u32 -> (
     let _ := validate id source parsed checked ran edited;
+    let next := left_out dialect;
+    let _ := match next with
+      | true  -> 0
+      | false -> validate_draft id parsed checked;
     match request with
-      | 82 -> put_request id source parsed checked
-      | 84 -> put_claims id legacy parsed checked ran edited
+      | 82 -> match next with
+        | true  -> put_request id source parsed checked
+        | false -> 0
+      | 84 -> put_claims id legacy dialect parsed checked ran edited
       | _  -> 0
   )
 
 // Check one case, then list its claims for request T or write its replay
 // request for R. Every case of a shard shares the family prefix of the
 // first one, which this returns. The cases of each kind have a helper,
-// since a whole case fills most of a frame.
+// since a whole case fills most of a frame. A model reads no source of the
+// draft dialect.
 let list_case :=
   | (request : u32) (family : bytes) (n : u32)
-    (fixture (id, legacy, source, parsed, checked, ran, edited, model) : fixture)
+    (fixture (id, legacy, dialect, source, parsed, checked, ran, edited, model)
+      : fixture)
     : bytes -> (
     let _ := well_formed id;
     let serial := serial_start id;
@@ -412,8 +440,11 @@ let list_case :=
     let same := both ((size prefix) == serial) (occurs_at id prefix 0 0);
     let _ := case_require id same "family differs from the shard";
     let _ := match present model with
-      | true  -> list_model request id legacy source model parsed checked ran edited
-      | false -> list_claims request id legacy source parsed checked ran edited;
+      | true  -> (
+        let _ := case_require id (left_out dialect) "a model of a draft source";
+        list_model request id legacy source model parsed checked ran edited
+      )
+      | false -> list_claims request id legacy dialect source parsed checked ran edited;
     prefix
   )
 
