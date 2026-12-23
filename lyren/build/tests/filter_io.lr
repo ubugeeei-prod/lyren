@@ -1,9 +1,13 @@
 let elapsed_us :=
   | (start : u32, ns : u32, stop : u32, end : u32) -> (
     let _ := ensure ((stop - start) < 3600, "Invalid sample interval.\n");
+
     let later := ((stop - start) * 1000000) + (end / 1000);
+
     let earlier := ns / 1000;
+
     let _ := ensure (earlier < (later + 1), "Clock went backwards.\n");
+
     later - earlier
   )
 
@@ -12,11 +16,17 @@ let elapsed_us :=
 let filter_sample :=
   | (exe : u32, input : u32, expected : u32, status : u32) : u32 -> (
     let (start, ns) := host_monotonic 0;
+
     let code := capture_in (exe, input, 0);
+
     let (stop, end) := host_monotonic 0;
+
     let _ := ensure (code == status, "Unexpected copy exit.\n");
+
     let _ := ensure (same (stream 1, expected), "Copy changed the payload.\n");
+
     let _ := ensure ((length (stream 2)) == 0, "Unexpected copy diagnostic.\n");
+
     elapsed_us (start, ns, stop, end)
   )
 
@@ -24,9 +34,13 @@ let filter_sample :=
 let page_case :=
   | (exe : u32, input : u32, payload : u32, n : u32) : u32 -> (
     let expected := slice (payload, 0, n);
+
     let _ := save (input, append (literal "\x01", expected));
+
     let _ := filter_sample (exe, input, expected, 0);
+
     let _ := save (input, append (literal "\x00", expected));
+
     filter_sample (exe, input, expected, 1)
   )
 
@@ -37,6 +51,7 @@ let insert_time :=
     | _ when (load_word (times, i - 4)) < us -> store_word (times, i, us)
     | _ -> (
       let _ := store_word (times, i, load_word (times, i - 4));
+
       insert_time (times, i - 4, us)
     )
 
@@ -47,23 +62,36 @@ let sample_pair :=
     | 28 -> 0
     | _  -> (
       let _ := insert_time (a, offset, filter_sample (first, input, expected, 0));
+
       let _ := insert_time (b, offset, filter_sample (second, input, expected, 0));
+
       sample_pair (second, first, input, expected, b, a, offset + 4)
     )
 
 let compare_copy :=
   | (plain : u32, buffered : u32, input : u32, payload : u32) : u32 -> (
     let expected := slice (payload, 0, 65536);
+
     let _ := save (input, append (literal "\x01", expected));
+
     let _ := filter_sample (plain, input, expected, 0);
+
     let _ := filter_sample (buffered, input, expected, 0);
+
     let a := alloc 28;
+
     let b := alloc 28;
+
     let _ := sample_pair (plain, buffered, input, expected, a, b, 0);
+
     let label := literal "64 KiB copy median us (7 pairs), ordinary / buffered: ";
+
     let ordinary := decimal (load_word (a, 12));
+
     let batched := decimal (load_word (b, 12));
+
     let times := cat (ordinary, literal " / ", batched);
+
     out (cat (label, times, lf 0))
   )
 
@@ -74,32 +102,47 @@ let compact_slots :=
     | 17 -> 0
     | _ -> (
       let selector := alloc 1;
+
       let _ := put (selector, 0, mode);
+
       let image := filter_case (tools, "slots", literal selector, 0);
+
       let elf := filter_case (tools, "filter", image, 0);
+
       let _ := save_mode (under (tools, "slot"), elf, 448);
+
       let status := match mode with
         | _ when mode < 8  -> (mode % 4) / 2
         | _ when mode < 11 -> 0
         | 14 -> 0
         | 15 -> 0
         | _  -> 1;
+
       let expected := match status with
         | 0 -> "X\x01"
         | _ -> "X";
+
       let data := filter_case (tools, "slot", 0, status);
+
       let _ := ensure (is (data, expected), "Compact slot output changed.\n");
+
       compact_slots (tools, mode + 1)
     )
 
 let compact_suite :=
   | (tools : u32) -> (
     let base := append (core_inputs 0, literal "\t");
+
     let cases := literal "lyren/compiler/backends/native/slot_cases.lr";
+
     let _ := assemble (tools, "slots", append (base, cases));
+
     let _ := compact_slots (tools, 0);
+
     let invalid := literal "LB0\x01\x0c\x01\x00\x00\x00";
+
     let rejected := filter_case (tools, "filter", invalid, 1);
+
     ensure ((length rejected) == 0, "Invalid target emitted a partial ELF.\n")
   )
 
@@ -108,51 +151,83 @@ let compact_suite :=
 let record_comparisons :=
   | (_ : u32) -> (
     let text := alloc 32769;
+
     let _ := put (text, 32767, 128);
+
     let _ := put (text, 32768, 255);
+
     let data := literal text;
+
     let copy := literal text;
+
     let end := extent (data_fd 0);
+
     let _ := ensure (same (data, copy), "Record windows differ.\n");
+
     let _ := ensure (is (0, ""), "Empty record differs.\n");
+
     let _ := ensure (is (data, text), "Literal windows differ.\n");
+
     let _ := put (text, 32768, 0);
+
     let _ := match is (data, text) with
       | true  -> fail "Ignored the final byte.\n"
       | false -> 0;
+
     let _ := match is (data, "") with
       | true  -> fail "Ignored the record length.\n"
       | false -> 0;
+
     ensure ((extent (data_fd 0)) == end, "Comparison appended a record.\n")
   )
 
 let filter_suite :=
   | (tools : u32) : u32 -> (
     let _ := record_comparisons 0;
+
     let _ := compact_suite tools;
+
     let paths := literal "lyren/build/tests/filter_copy.lr";
+
     let image := compile_sources (tools, paths);
+
     let _ := install_image (tools, "copy", image, under (tools, "filter"));
+
     let buffered := under (tools, "copy");
+
     let plain := under (tools, "ordinary");
+
     let elf := run_filter (under (tools, "lower"), image);
+
     let _ := save_mode (plain, elf, 448);
+
 
     // 161 blocks of code, seven helper blocks and the ELF header and trap.
     let expected := 323 + ((161 + 7) * 64);
 
+
     let compact := length (file buffered);
+
 
     let _ := ensure (compact == expected, "Unexpected compact filter size.\n");
 
+
     let _ := ensure (compact < (length elf), "No filter size reduction.\n");
 
+
     let input := under (tools, "copy.in");
+
     let payload := file (literal "lyren/bootstrap/c0/core/compiler.b0");
+
     let _ := page_case (buffered, input, payload, 0);
+
     let _ := page_case (buffered, input, payload, 4095);
+
     let _ := page_case (buffered, input, payload, 4096);
+
     let _ := page_case (buffered, input, payload, 4097);
+
     let _ := page_case (buffered, input, payload, 12291);
+
     compare_copy (plain, buffered, input, payload)
   )
