@@ -76,11 +76,11 @@ harness or host self-test entry belongs in this translation unit.
 | 72–75 | Real root, bootstrap and compiler records. Exact planner selectors W, 1, 2 and 3, flags and example path |
 | 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
-| 88–95 | C0's word load by Call, by Jump with no saved address and with no offset, at depths 4,093 and 4,094, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
-| 96–102 | The word store then the load, stores that overwrite the frame byte and byte 1, an offset of 256, a store with no value, and depths 4,093 and 4,094 |
+| 88–95 | C0's word load by Const and Call, which lowers as one whole call, by Jump with no saved address and by a Call with no offset, at depths 4,093 and 4,094, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
+| 96–102 | The word store then the load, stores that overwrite the frame byte and byte 1, an offset of 256, a store with no value, and depths 4,093 and 4,094, each by a whole call |
 | 103–108 | C0's frame steps: two enters and a called leave that returns, an enter from frames 254 and 255, a called leave from frames 1 and 0, and a near enter with Const 2 that must stay record by record |
 | 109–113 | A Jump into an enter, an enter at depths 4,093 and 4,094, and an enter that ends the image, whole and without its Store |
-| 114–118 | Calls of the word load and store after 4,095 and 4,096 return addresses, and a Call of the load's second record, which must stay an ordinary Call |
+| 114–118 | Whole calls of the word load and store after 4,095 and 4,096 return addresses, where the Call would find no room for its own, and a Call of the load's second record, which must stay an ordinary Call |
 | 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
 | 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
 | 125–139 | Fuel runs in the engine: the programs of cases 76, 88, 97 and 103 with a budget on each side of every Write and the Halt |
@@ -103,8 +103,10 @@ direct call's index as a canonical unsigned LEB. The guard check belongs
 to the address helper itself. [sequences.lr](sequences.lr) spells C0's
 word load and store from the pieces that the calling convention names
 and both frame steps. The fixtures place them, and the reader expects
-the slot helper or frame step body exactly where one starts and a direct
-call of the helper's function from every Call of its first record. These
+the slot helper or frame step body exactly where one starts, a direct
+call of the helper's function from every Call of its first record and a
+whole call from the Const just before such a Call. It spells shared
+functions 9 and 10 for those whole calls from the same pieces. These
 assertions deliberately pin this emitter's encoding. A change to another
 valid encoding may require updating expectations. Only the probe links
 the reader, so the replay's unit stays well within what C0 reads.
@@ -122,9 +124,10 @@ case states from the B0 draft. Halt is status 0 and a trap status 1. The
 execution cases in [cases.lr](cases.lr) centre on Call and Return: values
 left on the operand stack, nested and recursive calls, returns past the
 image or with no saved address, both 4,096-entry stacks, and C0's slot
-helpers, their direct calls and frame steps at each boundary of their
-single-function lowering. Both modules of every execution case also pass
-the static reader, which knows where a slot helper or frame step starts.
+helpers, their direct and whole calls and frame steps at each boundary
+of their single-function lowering. Both modules of every execution case
+also pass the static reader, which knows where a slot helper or frame
+step starts.
 
 The engine is the C0 unit [engine_state.lr](engine_state.lr),
 [engine_run.lr](engine_run.lr), [engine_calls.lr](engine_calls.lr),
@@ -154,7 +157,7 @@ Write still shows the byte. The engine costs about 20,000 B0
 instructions per Wasm instruction, so its instruction budget keeps it
 below its own native budget. That budget ends a run long before a guest
 could spend its five billion units of B0 fuel. The 65,536-record images
-exceed the budget and run only natively. The tree example takes 86,193
+exceed the budget and run only natively. The tree example takes 71,379
 instructions as wasm1.
 
 Cases 125 to 139 observe fuel exhaustion instead. Each lowers the
@@ -165,7 +168,7 @@ units in the same five LEB bytes, and runs it in the engine. Every B0
 record costs one unit, so a program traps at the first record that
 finds none left, after the output written before it. The budgets sit
 on both sides of each Write and the Halt, after a plain Call and
-Return, a direct call of each slot helper, two enters and a called
+Return, a whole call of each slot helper, two enters and a called
 leave. A body that charged one record too many or too few would move a
 byte of output. These runs are engine-only, because LOWER0's budget is
 fixed.

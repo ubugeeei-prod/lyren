@@ -107,10 +107,12 @@ let imports :=
       append_bytes (input, output)
     )
 
+// The runtime, the two whole calls of the slot helpers and, in a WASI
+// command, its two adapters.
 let helper_count :=
   | (wasi : bool) : u32 -> match wasi with
-    | false -> 7
-    | true  -> 9
+    | false -> 9
+    | true  -> 11
 
 let operation_types :=
   | (n used : u32) : u32 -> match used == n with
@@ -121,7 +123,7 @@ let functions :=
   | (n : u32) (wasi : bool) : u32 -> (
     let length := section 3;
     let count := field (n + (helper_count wasi));
-    let common := exact "\x01\x00\x01\x00\x03\x03\x02";
+    let common := exact "\x01\x00\x01\x00\x03\x03\x02\x01\x01";
     let adapters := match wasi with
       | true  -> exact "\x00\x01"
       | false -> 0;
@@ -247,19 +249,65 @@ let writer_body :=
     store + (call + short)
   )
 
+// Functions 9 and 10 do a whole call of a slot helper for the Const that
+// pushes its offset, which they take as their argument. Each adds a flag
+// for a full return stack, which the Call would trap on, to the
+// helper's peak check.
+let return_room :=
+  | (_ : u32) : u32 -> exact "\x23\x02\x41\x80\x80\x01\x4f\x6a\x04\x40\x00\x0b"
+
+// Each then steps past the Call and charges it with the helper's records.
+let past_call :=
+  | (charge : u32) : u32 -> (
+    let step := exact "\x23\x00\x41\x01\x6a\x24\x00";
+    (step + (octet 65)) + ((octet charge) + (exact "\x24\x03\x0b"))
+  )
+
+// The read checks the word's first and last byte against 1 MiB, then
+// pushes the word. Each piece reads on from the last.
+let local_read_body :=
+  | (_ : u32) : u32 -> (
+    let peak := exact "\x01\x01\x7f\x23\x01\x41\x10\x6a\x41\x80\x80\x01\x4b";
+    let room := return_room 0;
+    let frame := exact "\x41\x00\x2d\x00\x00\x41\x80\x02\x6c\x20\x00\x6a";
+    let first := exact "\x22\x01\x41\x80\x80\xc0\x00\x4f";
+    let last := exact "\x20\x01\x41\x03\x6a\x41\x80\x80\xc0\x00\x4f\x6a";
+    let trap := exact "\x04\x40\x00\x0b";
+    let word := exact "\x23\x01\x20\x01\x28\x00\x00\x36\x02\x80\x80\x40";
+    let pushed := exact "\x23\x01\x41\x04\x6a\x24\x01";
+    let past := past_call 32;
+    ((peak + room) + (frame + first)) + ((last + trap) + ((word + pushed) + past))
+  )
+
+// The write pops the value, then stores the offset in byte 1 and the
+// four bytes as the word store does.
+let local_write_body :=
+  | (_ : u32) : u32 -> (
+    let pop := exact "\x01\x01\x7f\x10\x03\x21\x01";
+    let peak := exact "\x23\x01\x41\x14\x6a\x41\x80\x80\x01\x4b";
+    let room := return_room 0;
+    let offset := exact "\x41\x01\x20\x00\x10\x07\x3a\x00\x00";
+    let low := (byte_body 0) + (byte_body 1);
+    let high := (byte_body 2) + (byte_body 3);
+    let past := past_call 62;
+    ((pop + peak) + (room + offset)) + ((low + high) + past)
+  )
+
 let helper :=
   | (index : u32) : u32 -> match index with
     | _ when index < 4 -> exact (stack_body index)
     // Signed +1 MiB must end in c0 00, not 40 (negative).
-    | 4 -> (
+    | 4  -> (
       let limit := exact "\x00\x20\x00\x41\x80\x80\xc0\x00";
       limit + (exact "\x4f\x04\x40\x00\x0b\x20\x00\x0b")
     )
-    | 5 -> exact "\x00\x20\x00\x41\x80\x02\x4f\x04\x40\x00\x0b\x20\x00\x0b"
-    | 6 -> run_body 0
-    | 7 -> reader_body 0
-    | 8 -> writer_body 0
-    | _ -> write 256
+    | 5  -> exact "\x00\x20\x00\x41\x80\x02\x4f\x04\x40\x00\x0b\x20\x00\x0b"
+    | 6  -> run_body 0
+    | 7  -> local_read_body 0
+    | 8  -> local_write_body 0
+    | 9  -> reader_body 0
+    | 10 -> writer_body 0
+    | _  -> write 256
 
 // B0 constants and branch destinations use the shortest signed i32 LEB.
 // Decode the bits independently. The last byte, the first below 128,
@@ -320,10 +368,11 @@ let binary_op :=
     (pop + opcode) + (exact "\x10\x02\x0b")
   )
 
+// Read and Write call env.read and env.write, or the WASI adapters.
 let io_body :=
   | (op : u32) (wasi : bool) : u32 -> (
     let base := match wasi with
-      | true  -> 9
+      | true  -> 11
       | false -> 0;
     match op with
       | 18 -> (
@@ -470,19 +519,45 @@ let helper_call_body :=
     (call + index) + charged
   )
 
-// Any other record has a direct call where a Call enters a slot helper,
-// otherwise its own operation.
+// Only the word load, 1, and the word store, 2, are called directly.
+let slot_helper :=
+  | (b : bytes) (target : u32) : u32 -> match helper_at b (4 + (5 * target)) with
+    | 1 -> 1
+    | 2 -> 2
+    | _ -> 0
+
+// The slot helper that a Call at p enters, else 0. A record past the
+// image is no Call.
+let entered_helper :=
+  | (b : bytes) (p : u32) : u32 -> match true with
+    | _ when (size b) < (p + 5) -> 0
+    | _ when (get (b, p)) == 14 -> slot_helper b (operand (b, p))
+    | _                         -> 0
+
+// A Const just before such a Call calls function 9 or 10 with its
+// operand.
+let local_call_body :=
+  | (n callee : u32) : u32 -> (
+    let start := with_value "\x00\x41" n "\x10";
+    start + ((octet callee) + (octet 11))
+  )
+
+// Any other record has a direct call where a Call enters a slot helper
+// and a whole call where a Const comes just before one, otherwise its
+// own operation.
 let record_body :=
   | (b : bytes) (p : u32) (wasi : bool) (halt : bytes) : u32 -> (
     let op := get (b, p);
     let n := operand (b, p);
-    let entered := match op with
-      | 14 -> helper_at b (4 + (5 * n))
-      | _  -> 0;
-    match entered with
-      | 1 -> helper_call_body n 31 wasi
-      | 2 -> helper_call_body n 61 wasi
-      | _ -> operation op n wasi halt
+    let entered := entered_helper b p;
+    let next := match op with
+      | 1 -> entered_helper b (p + 5)
+      | _ -> 0;
+    match true with
+      | _ when entered == 1 -> helper_call_body n 31 wasi
+      | _ when entered == 2 -> helper_call_body n 61 wasi
+      | _ when next == 0    -> operation op n wasi halt
+      | _                   -> local_call_body n (8 + next)
   )
 
 let helpers :=
