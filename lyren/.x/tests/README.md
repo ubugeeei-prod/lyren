@@ -241,9 +241,10 @@ check covers the unit. Each request runs once per shard in a fresh
 process. A shard holds at most 65,535 bytes and each decoded string
 8,184. A longer one stops the reader,
 never a truncated copy. Never trim an input to evade a resource limit.
-A pairing request reads its shard twice in one arena of about 1 MB, and
-a shard of 19 cases already exhausted it with a 64 KiB reply buffer,
-without a message. Keep a shard to about a dozen cases.
+A pairing request reads its shard twice in one arena of about 1 MB that
+nothing frees. A string literal allocates there each time it runs, so a
+loop over input bytes spells its message only on failure. The reader
+still allocates per token, so keep a shard to about a dozen cases.
 
 ## The next-dialect checker
 
