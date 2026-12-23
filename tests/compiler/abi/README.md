@@ -145,6 +145,16 @@ refused as not taken, a second decision in each order, refused, and a
 second and third release, both refused as released. Two spans keep their
 own state, so releasing one leaves the other's release with its own
 words, and a span above 2^32 keeps every high word through its release.
+A span passed on to a callee gives its parts in the order of the C
+parameters. When the callee takes it the release is refused as moved on,
+and when the callee refuses it the span is as before the pass: an
+offered span still refuses a release as not taken and can be given back,
+and a taken one admits its release. While the pass is in flight a
+decision, a release and a second pass are refused as passing on. A span
+that moved on refuses decisions as decided and passes as moved on, a
+return reported with no pass in flight is refused as nothing passed, a
+span given back or released cannot be passed, and a span above 2^32
+passes every high word.
 
 The adjacent declarations bind a C++ function whose wrapper catches its
 exception, a standard-layout header and a Rust function whose panic
@@ -224,15 +234,16 @@ floating values travel in SSE registers, `digest`, which passes a span,
 parameters, `each`, which calls a callback from C, `ingest`, which
 takes an owned span and records it with abi_transfers.lr, `hook`, which
 keeps a callback from C in the registry of abi_callbacks.lr, `again`,
-whose callback calls it again from inside the call, and `relay`, which
-passes a callback from C on to C. ingest and hook are each joined after
-abi.lr and their module. A test
-binder, the C0 core sources followed by
+whose callback calls it again from inside the call, `relay`, which
+passes a callback from C on to C, and `forward`, which passes an owned
+span from C on to C. ingest, hook and forward are each joined after
+abi.lr and their module. A test binder, the C0 core sources followed by
 [export_entry.lr](export_entry.lr), compiles a program and writes the
 relocated B0 index of its subject, the first of `change`, `add`, `seven`,
 `measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`,
-`digest`, `note`, `ready`, `bell`, `each`, `ingest`, `hook`, `again` and `relay` that it defines,
-the widths of its input and result and the index of
+`digest`, `note`, `ready`, `bell`, `each`, `ingest`, `hook`, `again`,
+`relay` and `forward` that it defines, the widths of its input and result
+and the index of
 `inner`, or 0, before the image. The backend under test, `lower3`, turns
 the image into an ordinary static ELF. [peers.lr](peers.lr) writes each
 peer from the psABI, not from `c_lower`, and [adapter.lr](adapter.lr),
@@ -282,6 +293,8 @@ does, since with them it would pass C0's input limit of 81,919 bytes.
 | Both | [ingest.lr](ingest.lr) | The ingest caller with 06 as the frame's count. | 22 comes back, the record refuses both closes, and the caller's release is the only one: exit 0 |
 | Both | [again.lr](again.lr) | A 141-byte caller of `uint32_t ly_again (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 28-byte callback in rdi, a count of 0 on its stack as the context in rsi and 4 in edx, with the sentinels. `again` adds n to what `inner` gives for n - 1, and inner's first block jumps to the adapter that `x64_invoke` emits. The callback counts its calls and calls the export adapter again with itself, the context and its argument, so the exports for 3, 2, 1 and 0 each run inside the import of the one before. The caller exits 0 when the sentinels survive, eax holds the expected sum and the callback ran 4 times, and 3 otherwise. | Expecting 10 exits 0, expecting 11 exits 3 |
 | Both | [relay.lr](relay.lr) | The each caller, and a 10-byte provider of `uint32_t ly_apply` with each's signature that moves the code pointer from rdi to rax, the context to rdi and x to esi, then jumps to rax. `relay` passes the callback it got and 4 to `inner`, whose first block jumps to the import adapter of ly_apply, and adds one. | Expecting 42 exits 0, expecting 43 exits 3 |
+| Both | [forward.lr](forward.lr) | The ingest caller, and a 25-byte provider of `int32_t ly_store` with ingest's signature that calls the release function in rcx with the context from rdx, the address from rdi and the length from rsi, after `sub rsp, 8`, and returns 0. `forward` records the frame with abi_transfers.lr, passes it on to `inner`, whose first block jumps to the import adapter of ly_store, and returns 0 when ly_store succeeds. | Expecting 0 exits 0, expecting 22 exits 3 |
+| Both | [forward.lr](forward.lr) | The ingest caller, and a 6-byte provider of ly_store that returns 22 and leaves the frame alone. `forward` gives the frame back with 22. | The caller's release is the only one: exit 0 |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -331,6 +344,11 @@ callback from C on to C: the provider jumps through rdi, so the code
 pointer and the context in each other's registers would send it into the
 stack, and the callback reads 10 through its context and checks the
 stack's alignment, so 42 comes back only when both arrive whole.
+`forward` passes an owned span from C on to C with its origin: ly_store
+releases it with the caller's own function, context, address and length,
+so a part in another register would call another address or release
+another span, and the caller counts exactly one release on either path,
+ly_store's after a success, its own after the refusal.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
