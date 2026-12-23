@@ -113,21 +113,12 @@ let build_cli : (bytes, bytes, bytes) -> u32 =
     compile_tool (dir, lower, "lyren/build/plan.lr", "/plan")
   )
 
-let config_records : (bytes, bytes, bytes) -> bytes =
+let manifest_records : (bytes, bytes, bytes) -> bytes =
   | (dir, buf, path) -> (
     let config = append_bytes (dir, "/config");
     let output = append_bytes (dir, "/records");
     let checked = invoke (dir, config, path, output, false, 0);
     load_file (output, buf)
-  )
-
-let make_graph : (bytes, bytes) -> u32 =
-  | (dir, buf) -> (
-    let root = config_records (dir, buf, ".config.lr");
-    let bootstrap = config_records (dir, buf, "lyren/bootstrap/.config.lr");
-    let compiler = config_records (dir, buf, "lyren/compiler/.config.lr");
-    let graph = append_bytes (root, append_bytes (bootstrap, compiler));
-    save (append_bytes (dir, "/graph"), graph)
   )
 
 let engine_file :=
@@ -152,11 +143,24 @@ let probe_file :=
   | (8 : u32) -> "tests/compiler/wasm/probe.lr"
   | (_ : u32) -> ""
 
-// File i of the reference engine, tool 0, or of the probe, tool 1.
+// The configure front end, as the driver's package builds it: C0's seven
+// core units, then the root selector.
+let configure_file :=
+  | (7 : u32) -> "lyren/compiler/build/root.lr"
+  | (i : u32) -> (
+    let leaf := core_leaf i;
+    match size leaf with
+      | 0 -> ""
+      | _ -> append_bytes ("lyren/bootstrap/c0/core/", leaf)
+  )
+
+// File i of the reference engine, tool 0, of the probe, tool 1, or of the
+// configure front end, tool 2.
 let tool_file :=
   | (tool i : u32) : bytes -> match tool with
     | 0 -> engine_file i
-    | _ -> probe_file i
+    | 1 -> probe_file i
+    | _ -> configure_file i
 
 // Stream a tool's files into one C0 unit with LF between them, as
 // core_parts does for the compiler.
@@ -183,6 +187,82 @@ let build_tool :=
     compile_tool (dir, lower, source, name)
   )
 
+let copy_file :=
+  | (fd : u32, buf : bytes, path : bytes) : u32 -> (
+    let n := core_checked (read_file (path, buf));
+    core_write (fd, buf, 0, n)
+  )
+
+// Join files into dir/leaf with LF between them. An empty third path is
+// left out.
+let join_files :=
+  | (dir buf leaf first second third : bytes) : bytes -> (
+    let joined := append_bytes (dir, leaf);
+    let fd := core_checked (open_file (joined, 577, 384));
+    let _ := copy_file (fd, buf, first);
+    let _ := core_write (fd, "\n", 0, 1);
+    let _ := copy_file (fd, buf, second);
+    let _ := match size third with
+      | 0 -> 0
+      | _ -> (
+        let _ := core_write (fd, "\n", 0, 1);
+        copy_file (fd, buf, third)
+      );
+    let _ := core_checked (host_close fd);
+    joined
+  )
+
+// A package module runs as in the configuration suite: the front end
+// checks the build library, the host and the module joined with LF, C0
+// compiles that unit with the entry that the front end printed, and the
+// program publishes the member's rows for the pinned request.
+let module_records :=
+  | (dir lower buf path name : bytes) : bytes -> (
+    let library := "lyren/std/build/build.lr";
+    let host := "lyren/compiler/build/host.lr";
+    let unit := join_files dir buf "/module.lr" library host path;
+    let entry := append_bytes (dir, "/entry.lr");
+    let front := append_bytes (dir, "/configure");
+    let _ := invoke (dir, front, unit, entry, false, 0);
+    let evaluation := join_files dir buf "/evaluation.lr" unit entry "";
+    let _ := compile_tool (dir, lower, evaluation, "/evaluate");
+    let pinned := append_bytes (dir, "/pinned");
+    let _ := save (pinned, append_bytes (name, "\tx86_64\tx86_64\n"));
+    let output := append_bytes (dir, "/records");
+    let _ := invoke (dir, append_bytes (dir, "/evaluate"), pinned, output, false, 0);
+    load_file (output, buf)
+  )
+
+// Mirror the driver: a file that begins with the schema projection is a
+// first-boot manifest for the dedicated reader, and any other is a module.
+let config_records :=
+  | (dir lower buf path name : bytes) : bytes -> (
+    let projection := "let env.workspace.schema.";
+    let source := load_file (path, buf);
+    let manifest := match (size source) < (size projection) with
+      | true  -> false
+      | false -> equal_prefix (source, projection, size projection);
+    match manifest with
+      | true  -> manifest_records (dir, buf, path)
+      | false -> module_records dir lower buf path name
+  )
+
+let member_records :=
+  | (dir lower buf name : bytes) : bytes -> (
+    let path := append_bytes ("lyren/", append_bytes (name, "/.config.lr"));
+    config_records dir lower buf path name
+  )
+
+// Discovery would evaluate a root module for the request package.
+let make_graph :=
+  | (dir lower buf : bytes) : u32 -> (
+    let root := config_records dir lower buf ".config.lr" "package";
+    let bootstrap := member_records dir lower buf "bootstrap";
+    let compiler := member_records dir lower buf "compiler";
+    let graph := append_bytes (root, append_bytes (bootstrap, compiler));
+    save (append_bytes (dir, "/graph"), graph)
+  )
+
 let build : (bytes, bytes) -> u32 =
   | (dir, lower) -> (
     let core = "lyren/bootstrap/c0/core/compiler.b0";
@@ -192,8 +272,9 @@ let build : (bytes, bytes) -> u32 =
     let emitters = build_emitters (dir, lower, buf);
     let engine = build_tool dir lower buf 0 "/engine";
     let probe = build_tool dir lower buf 1 "/probe";
+    let front = build_tool dir lower buf 2 "/configure";
     let cli = build_cli (dir, lower, buf);
-    make_graph (dir, buf)
+    make_graph dir lower buf
   )
 
 let check_cli : (bytes, u32) -> u32 =
