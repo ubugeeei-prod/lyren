@@ -239,6 +239,7 @@ Each case changes one thing next to a row or another case.
 | [result_overload](cases/result_overload.lr) | result_arm | The clause that the `u64` argument selects writes `u64`, not the first clause's `u8`: `value 5000000000`. |
 | [input_relay](cases/input_relay.lr) | add_relayed | The clause writes no result type, but its input `x : u8` gives the numeral it passes back its width: 255 + 1 is 0. Before: `unsupported 1`. |
 | [input_wide](cases/input_wide.lr) | input_relay | An input written `u64` gives the numeral 4000000000 its width, so the sum carries: `value 5000000000`. Before: `unsupported 1`. |
+| [input_partial](cases/input_partial.lr) | input_relay | A numeral that a partial application supplied takes its input's width when the call that completes it runs: 200 + 100 is 44. Before: `unsupported 1`. |
 
 ## Controls
 
@@ -442,8 +443,8 @@ Each of these changes made the replay fail when its cases were added.
 - Making a new record for each such value instead of writing the width
   into it. Case call_values then ends with `limit 5`.
 - Before an input's written scalar gave its argument a width, cases
-  input_relay and input_wide stopped as `unsupported 1`, and set_relayed
-  as `unsupported 2`.
+  input_relay, input_wide and input_partial stopped as `unsupported 1`,
+  and set_relayed as `unsupported 2`.
 
 ## Run on Apple silicon
 
@@ -466,5 +467,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 14.7 s,
-including five compilations and 139 programs.
+Mach-O objects with the system linker, ran the whole suite in 14.6 s,
+including five compilations and 140 programs.
