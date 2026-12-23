@@ -168,8 +168,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 78,786 of C0's 81,919 input bytes. On
+The trimmed group filter takes 78,971 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in about 12 s,
-including five compilations and 173 sources, against 12 to 15 s for the
+including five compilations and 176 sources, against 12 to 15 s for the
 comparator that it replaced.
