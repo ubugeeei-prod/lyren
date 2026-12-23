@@ -37,6 +37,15 @@ them, and the seed is multiplied by 2654435761 first so that neighboring
 seeds start far apart. [command.lr](command.lr) makes the expression the
 body of `let x :=` and runs the target.
 
+## Package
+
+[.config.lr](.config.lr) declares the generator as the binary
+`fuzz_source`. It needs no other target, so a copy of this directory with
+no workspace above it builds alone as a standalone package. There
+`lr build //package:fuzz_source` gives a program that draws the same
+sources as the tool beside `lr`. command.lr is part of `lr` itself, which
+the workspace builds with its other commands, so it is not a target.
+
 ## Targets
 
 Each target filter is the one `lr` uses, installed beside it.
