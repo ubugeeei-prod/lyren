@@ -53,6 +53,7 @@ skip, so each pull does a bounded amount of work.
 | `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
 | `all_items test t` | iter.all: whether every item passes, stopping at the first that fails | `answered`, `answer_failed` |
 | `last_item t`, `max_item t`, `min_item t` | iter.last, iter.max and iter.min, pulling every item | `some_item`, `no_item`, `item_failed` |
+| `max_by_key key t`, `min_by_key key t` | iter.max_by_key and min_by_key: the item whose `word_map` key is largest, the last of equal keys, or smallest, the first of them; `distance_to c` keys by the absolute difference to c | the same |
 | `nth_item n t`, `position_of test t` | iter.nth: the item after n others; iter.position: the index of the first item that passes; both stop there | the same |
 | `compare_items other t`, `equal_items other t` | iter.cmp and iter.eq: the items of t against those of other in order, stopping at the first difference | `ordered` with `less`, `equal` or `greater`, or `compare_failed`; `answered`, `answer_failed` |
 | `is_sorted t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is | `answered`, `answer_failed` |
@@ -112,7 +113,11 @@ reason, though a span knows its last word, while `nth_item`,
 `position_of` and `all_items` stop at the item that decides them. A
 filter's skip is not an item for nth and position. These carry the word
 kept so far in their state and build a result only at the end, so a
-pull allocates nothing.
+pull allocates nothing. `max_by_key` and `min_by_key` pull every item
+too and also carry the key of the word they keep: as in Rust, an equal
+key replaces it when looking for the largest and does not when looking
+for the smallest, and a key that leaves u32 fails at its item, since it
+cannot be compared.
 
 `compare_items other t` pulls `t`, the pipeline input, and then `other`
 in each round, as `zip` does, passing over skips on either side. The
