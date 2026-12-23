@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 76,025 bytes.
+so this unit does not carry them. Trimmed, it takes 76,785 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -107,9 +107,14 @@ Chapter 08 also requires a stated result to be the family that declares
 the constructor. While it reads each sum's references, in any group or
 none, the filter rejects for `type` a result whose head is not that
 family, as `leaf : nat` in a `tree` or a constructor of `a` that states
-`b`. A result in parentheses is read inside them. Whether a result keeps
-the family's parameters, as `tree a` must in `| a -> ( ... )`, is not
-checked yet. A family split into one clause per index, as D04 allows in
+`b`. A result in parentheses is read inside them. The result must also
+keep the family's parameters, the type parameters that its clause binds:
+in `| a -> ( ... )` its first argument must be `a`, so `tree u32`, a bare
+`tree` and `two b a` for `| a b -> ( ... )` are rejected for `type` at
+the first argument that differs, or at the result that lacks one. The
+arguments after the parameters are indices, which may refine the result,
+as `vect a (succ n)` does. A family split into one clause per index, as
+D04 allows in
 `| a 0 -> ( | nil ) | a (succ n) -> ( | cons (a, ilist a n) )`, is no
 function, yet the filter does not read its constructors or their
 positivity: a clause list any of whose clauses yields a sum is
