@@ -199,10 +199,6 @@ let fmt_grouped :=
       | false -> kind == tree_brackets
   )
 
-// The token after the last of a clause's body.
-let fmt_after :=
-  | (b : bytes) (body : u32) : u32 -> token_at b (node_end b body) 0 (token_count b)
-
 // Fill a header line item by item: each pattern, then the result type and
 // the guard, the last of them with the arrow. An item that would end past
 // the limit starts a line at level, unless it is the first of its line.
@@ -233,11 +229,11 @@ let fmt_items :=
       )
 
 // A header that passes the limit continues on lines one level past the
-// bar, and the lines inside the body move one level in with it. The last
-// line keeps the arrow and, for a body that is a group, its opening
-// delimiter.
+// bar, and the lines inside the body, which ends before after, move one
+// level in with it. The last line keeps the arrow and, for a body that is
+// a group, its opening delimiter.
 let fmt_header :=
-  | (b : bytes) (clause body : u32) : u32 -> (
+  | (b : bytes) (clause body after : u32) : u32 -> (
     let bar := first_token b clause;
     let arrow := clause_arrow b clause;
     let ending := match fmt_grouped b body with
@@ -256,7 +252,6 @@ let fmt_header :=
     match long with
       | false -> 0
       | true  -> (
-        let after := fmt_after b body;
         // The items are measured from the bar's line again.
         let filled := fmt_items b atoms 0 tail level (fmt_first b bar) true;
         let _ := fmt_items b slots body ending level filled (atoms == 0);
@@ -270,16 +265,16 @@ let fmt_header :=
 // A body leaves the arrow's line once that line passes the limit, unless
 // it is a group, which breaks on its own, or already starts a line. It
 // starts the next line one level past the arrow's line, and the lines
-// inside it move one level in with it, paid for as they move.
+// inside it, up to after, move one level in with it, paid for as they
+// move.
 let fmt_drop_body :=
-  | (b : bytes) (body arrow : u32) : u32 -> (
+  | (b : bytes) (body arrow after : u32) : u32 -> (
     let first := first_token b body;
     match true with
       | _ when fmt_grouped b body -> 0
       | _ when starts_line (token_layout b first) -> 0
       | _ when opposite (fmt_too_wide b arrow) -> 0
       | _ -> (
-        let after := fmt_after b body;
         let level := fmt_level b (fmt_line_start b arrow);
         let _ := fmt_shift b (first + 1) after;
         let _ := fmt_spend b (after - first);
@@ -294,12 +289,14 @@ let fmt_drop_body :=
 let fmt_clause :=
   | (b : bytes) (clause body : u32) : u32 -> (
     let arrow := clause_arrow b clause;
+    // The token after the last of the body.
+    let after := token_at b (node_end b body) 0 (token_count b);
     let _ := put (b, (token_row arrow) + 3, 0);
     match 63 < (token_indent b (first_token b clause)) with
       | true  -> 0
       | false -> (
-        let _ := fmt_header b clause body;
-        fmt_drop_body b body arrow
+        let _ := fmt_header b clause body after;
+        fmt_drop_body b body arrow after
       )
   )
 
@@ -315,11 +312,6 @@ let fmt_clauses :=
       let _ := fmt_wrap b body;
       fmt_clauses b (next_sibling b clause) fits
     )
-
-// A list gives up its arrow alignment once any of its lines passes the
-// limit, clause by clause. Otherwise its headers stay as they are.
-let fmt_list :=
-  | (b : bytes) (first : u32) : u32 -> fmt_clauses b first (fmt_list_fits b first)
 
 let fmt_lines :=
   | (b : bytes) (element level : u32) : u32 -> match element with
@@ -337,10 +329,9 @@ let fmt_group :=
     let content := first_child b node;
     let close := token_at b ((node_end b node) - 1) 0 (token_count b);
     let open := first_token b node;
-    let broken := starts_line (token_layout b close);
     let _ := match true with
       | _ when content == 0 -> 0
-      | _ when broken -> 0
+      | _ when starts_line (token_layout b close) -> 0
       | _ when fmt_too_wide b open -> (
         let level := fmt_level b (fmt_line_start b open);
         let listed := match (node_kind b content) == tree_tuple with
@@ -364,15 +355,18 @@ let fmt_children :=
 // Visit the tree outside in, so a line breaks at its outermost group or
 // clause first and each line a break makes is checked on the way down.
 // Clause headers keep their lines, and a string keeps every byte, the
-// expressions in its holes included.
+// expressions in its holes included. A clause list gives up its arrow
+// alignment once any of its lines passes the limit, clause by clause.
+// Otherwise its headers stay as they are.
 let fmt_wrap :=
   | (b : bytes) (node : u32) : u32 -> match node with
     | 0 -> 0
     | _ -> (
       let kind := node_kind b node;
+      let first := first_child b node;
       match true with
         | _ when kind == tree_string  -> 0
-        | _ when kind == tree_clauses -> fmt_list b (first_child b node)
+        | _ when kind == tree_clauses -> fmt_clauses b first (fmt_list_fits b first)
         | _ when fmt_grouped b node   -> fmt_group b node
-        | _ -> fmt_children b (first_child b node)
+        | _ -> fmt_children b first
     )

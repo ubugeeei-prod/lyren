@@ -327,9 +327,14 @@ the change also reused the lexer's line ends and byte search, compared
 new and raw as packed words and dropped each clause's alignment as it
 breaks. Its second read and write took lexer.lr and expressions.lr,
 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
-take 0.17 s. The unit binds 21,905 of C0's 21,999 tokens, its process
+take 0.17 s. The unit binds 21,940 of C0's 21,999 tokens, its process
 prefix included, so tokens rather than bytes bound what it can still
 take: the syntax library, which every next-dialect filter starts with,
 takes most of them, and a change there changes this count too. Folding
 four helpers into the one function that called them took the count from
-21,986 to 21,905. The filter stays out of the tool archive.
+21,986 to 21,905, the width table of ed529232 and the pipeline stages of
+9e0f7362 then took it to 21,993, and computing the token after a clause
+body once, folding fmt_list into fmt_wrap and testing a blank gap only
+before a line brought it to 21,940. Measure it as the bound unit's
+tokens, `trim` output plus the 68 of the process prefix, before adding
+to any of these sources. The filter stays out of the tool archive.
