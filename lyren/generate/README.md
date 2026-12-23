@@ -323,8 +323,14 @@ grants, and `success` or `fail oom`.
 A local provider takes the next free number when it opens. When it
 closes, none of the slots it granted may still be live, and a later
 request on it is a fault, so an escape the generator missed would stop
-the program. A reserved slot is filled once or returned, and one left
-reserved at the end is a fault too.
+the program. Scopes nest, so the newest provider closes first and frees
+its number for the next one. Each number counts its generations, and a
+provider's handle is its number plus 16 times its generation, so a
+handle that outlived its provider faults instead of reaching the one
+that took its number. A loop that opens one arena per step therefore
+runs as long as it likes, while at most 15 providers, declared and
+local, are open at once. A reserved slot is filled once or returned,
+and one left reserved at the end is a fault too.
 
 ## Verdicts
 
@@ -377,7 +383,7 @@ The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
 has 72,660 of C0's 81,919 input bytes and 19,747 of its 21,999 tokens.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
-The runtime holds 4,096 slots in 66,112 bytes and walks trees
+The runtime holds 4,096 slots in 66,176 bytes and walks trees
 recursively for drops and the final check.
 
 ## Not yet
