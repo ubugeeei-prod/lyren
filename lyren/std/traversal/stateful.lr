@@ -1,0 +1,303 @@
+// The stages of word traversals that keep state: take, chain, skip,
+// take_while, skip_while, map_while, scan, step_by and flat_map. Building
+// one places its state words in the arena, and a pull updates them in
+// place. pull_from in traversal.lr dispatches to the handlers here, so
+// this file always joins right after traversal.lr.
+
+// iter.take: at most n items of the traversal. Building the stage places
+// its budget word in the arena; each emitted item spends one. A spent
+// budget ends the traversal without pulling its input: take 0 polls nothing.
+let take :=
+  | (n : u32) (traversal (stages, cursor) : traversal) : traversal -> (
+    let budget := alloc 4;
+    let _ := write_word budget 0 n;
+    traversal (taking (budget, stages), cursor)
+  )
+
+// iter.chain: every item of input, the pipeline input, then every item
+// of other. Building the stage places a state of two words in the arena:
+// whether input has ended and the cursor other starts from.
+let chain :=
+  | (traversal (other_stages, other_cursor) : traversal)
+    (traversal (input_stages, cursor) : traversal) : traversal -> (
+    let state := alloc 8;
+    let _ := write_word state 1 other_cursor;
+    traversal (chained (state, input_stages, other_stages), cursor)
+  )
+
+// iter.skip: every item of the traversal after the first n. Building the
+// stage places its budget word in the arena; a dropped item spends one
+// unit and becomes a skip, so a pull still does a bounded amount of work.
+let skip :=
+  | (n : u32) (traversal (stages, cursor) : traversal) : traversal -> (
+    let budget := alloc 4;
+    let _ := write_word budget 0 n;
+    traversal (dropping (budget, stages), cursor)
+  )
+
+// A stage with a state word that starts at 0: whether its test failed.
+let tested :=
+  | (test : word_test) (traversal (stages, cursor) : traversal) (while_taking : bool)
+    : traversal -> (
+    let state := alloc 4;
+    let _ := write_word state 0 0;
+    match while_taking with
+      | true  -> traversal (taking_while (test, state, stages), cursor)
+      | false -> traversal (skipping_while (test, state, stages), cursor)
+  )
+
+// iter.take_while: the items of source while they pass test. The first
+// item that fails is dropped and ends the traversal, and no later pull
+// polls source.
+let take_while :=
+  | (test : word_test) (source : traversal) : traversal -> tested test source true
+
+// iter.skip_while: drop the items of source while they pass test, then
+// emit every item from the first one that fails, whether it passes or not.
+let skip_while :=
+  | (test : word_test) (source : traversal) : traversal -> tested test source false
+
+// A state of count words that all start at 0.
+let state_words :=
+  | (count : u32) : bytes -> (
+    let state := alloc (count * 4);
+    let _ := write_word state 0 0;
+    match count with
+      | 1 -> state
+      | _ -> (
+        let _ := write_word state 1 0;
+        state
+      )
+  )
+
+// iter.map_while: the transformed items of the traversal until a
+// transform leaves u32. That ends the traversal instead of failing it,
+// and no later pull polls its input.
+let map_while :=
+  | (change : word_map) (traversal (stages, cursor) : traversal) : traversal ->
+    traversal (mapping_while (change, state_words 1, stages), cursor)
+
+// iter.scan: the running result of step from initial after each item. A
+// step that leaves u32 ends the traversal, and no later pull polls its input.
+let scan :=
+  | (step_kind : word_fold) (initial : u32) (traversal (stages, cursor) : traversal)
+    : traversal -> (
+    let state := state_words 2;
+    let _ := write_word state 1 initial;
+    traversal (scanning (step_kind, state, stages), cursor)
+  )
+
+// iter.flat_map: the words of the expansion of each item of the
+// traversal, in order. Building the stage places a state of two words in
+// the arena: the words left of the current expansion and the item it
+// expands. A pull emits one word: the next of the current expansion, or
+// the first of the next item's, which takes one pull of its input. An
+// item whose expansion is empty becomes a skip, so a pull still does a
+// bounded amount of work.
+let flat_map :=
+  | (expansion : word_expansion) (traversal (stages, cursor) : traversal) : traversal ->
+    traversal (flattening (expansion, state_words 2, stages), cursor)
+
+let strided := (
+  | striding traversal
+  | zero_stride
+)
+
+// iter.step_by: the first item of the traversal and then every nth one,
+// the items between them coming out as skips. A step of 0 has no meaning,
+// and Rust's step_by panics on it, so it is refused.
+let step_by :=
+  | (n : u32) (traversal (stages, cursor) : traversal) : strided -> match n with
+    | 0 -> zero_stride
+    | _ -> (
+      let state := state_words 2;
+      let _ := write_word state 0 n;
+      striding (traversal (stepping (state, stages), cursor))
+    )
+
+// An emitted item spends one unit of the budget. A skip spends nothing,
+// so take counts items rather than pulls.
+let spend :=
+  | (budget : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let _ := match kind with
+      | emitted    -> write_word budget 0 ((read_word budget 0) - 1)
+      | done       -> 0
+      | skipped    -> 0
+      | overflowed -> 0;
+    step (kind, word, traversal (stages, cursor))
+  )
+
+// When the input ends, record it and pull the other traversal from its
+// start in the same pull, so the end of the input is never emitted.
+let switch_at_end :=
+  | (state : bytes) (stages other : pipeline) (result : step) : step -> (
+    let step (kind, _, _) := result;
+    match kind with
+      | done       -> (
+        let _ := write_word state 0 1;
+        rewrap stages (pull_from other (read_word state 1))
+      )
+      | skipped    -> rewrap stages result
+      | emitted    -> rewrap stages result
+      | overflowed -> rewrap stages result
+  )
+
+// A dropped item spends one unit of the budget and becomes a skip. An
+// overflow is not dropped: the item could not be computed.
+let drop_first :=
+  | (budget : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> (
+        let _ := write_word budget 0 ((read_word budget 0) - 1);
+        step (skipped, 0, successor)
+      )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// Record that test failed once, in the state word of its stage.
+let failed_once :=
+  | (state : bytes) : u32 -> write_word state 0 1
+
+// take_while: an item that passes is emitted; the first that fails is
+// dropped, recorded and reported as the end.
+let take_passing :=
+  | (test : word_test) (state : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match passes test word with
+        | true  -> step (emitted, word, successor)
+        | false -> (
+          let _ := failed_once state;
+          step (done, 0, successor)
+        )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// skip_while: an item that passes becomes a skip; the first that fails is
+// recorded and emitted.
+let drop_passing :=
+  | (test : word_test) (state : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match passes test word with
+        | true  -> step (skipped, 0, successor)
+        | false -> (
+          let _ := failed_once state;
+          step (emitted, word, successor)
+        )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// map_while: a transform that leaves u32 is recorded and reported as the
+// end. An overflow of a stage below is that stage's failure and passes.
+let map_until :=
+  | (change : word_map) (state : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match transformed change word with
+        | exact value -> step (emitted, value, successor)
+        | overflow    -> (
+          let _ := failed_once state;
+          step (done, 0, successor)
+        )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// scan: the running result, kept in word 1 of the state, absorbs each
+// item; a step that leaves u32 is recorded and reported as the end.
+let scan_item :=
+  | (fold : word_fold) (state : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match fold_step fold (read_word state 1) word with
+        | exact value -> (
+          let _ := write_word state 1 value;
+          step (emitted, value, successor)
+        )
+        | overflow    -> (
+          let _ := failed_once state;
+          step (done, 0, successor)
+        )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// step_by: an item is emitted when no item is left to drop, which then
+// drops the next n - 1; a dropped item becomes a skip.
+let stride_item :=
+  | (state : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match read_word state 1 with
+        | 0 -> (
+          let _ := write_word state 1 ((read_word state 0) - 1);
+          step (emitted, word, successor)
+        )
+        | _ -> (
+          let _ := write_word state 1 ((read_word state 1) - 1);
+          step (skipped, 0, successor)
+        )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// Word 0 of a flattening state counts the words left of the current
+// expansion and word 1 holds the item it expands: up_to has as many words
+// as the item, and a repetition its times. The result is that count.
+let start_expansion :=
+  | (expansion : word_expansion) (state : bytes) (item : u32) : u32 -> (
+    let _ := write_word state 1 item;
+    match expansion with
+      | up_to          -> write_word state 0 item
+      | repeated times -> write_word state 0 times
+  )
+
+// Emit the next word of the current expansion, which has left words, at
+// least one. up_to emits the item less the words left, so 0 first and the
+// item less one last, and a repetition the item every time. Only the
+// count changes.
+let emit_expanded :=
+  | (expansion : word_expansion) (state : bytes) (left : u32) (successor : traversal)
+    : step -> (
+    let item := read_word state 1;
+    let _ := write_word state 0 (left - 1);
+    match expansion with
+      | up_to      -> step (emitted, item - left, successor)
+      | repeated _ -> step (emitted, item, successor)
+  )
+
+// Start the expansion of an emitted item and emit its first word, or a
+// skip when the expansion is empty.
+let expand_item :=
+  | (expansion : word_expansion) (state : bytes) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> (
+        let left := start_expansion expansion state word;
+        match left with
+          | 0 -> step (skipped, 0, successor)
+          | _ -> emit_expanded expansion state left successor
+      )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )

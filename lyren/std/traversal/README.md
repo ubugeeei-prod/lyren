@@ -1,10 +1,13 @@
 # Traversals
 
-[traversal.lr](traversal.lr) and [sinks.lr](sinks.lr) implement the
-traversal part of the
+[traversal.lr](traversal.lr), [stateful.lr](stateful.lr) and
+[sinks.lr](sinks.lr) implement the traversal part of the
 [required operation contracts](../../.x/spec/19-services.md#required-operation-contracts)
 for words. They are plain S0 that C0 compiles after
 [arithmetic.lr](../arithmetic.lr), whose checked operations they share.
+traversal.lr holds the pipeline, its sources, the stages without state
+and the pull that dispatches every stage; stateful.lr builds and pulls
+the stages that keep state and always joins right after it.
 
 ```lr
 let main :=
