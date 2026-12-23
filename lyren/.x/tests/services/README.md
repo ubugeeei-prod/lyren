@@ -155,7 +155,8 @@ lowerer and `C0` to the native compiler it makes from
 ```
 work=$(mktemp -d)
 lib="lyren/std/arithmetic.lr lyren/std/traversal/traversal.lr"
-lib="$lib lyren/std/traversal/sinks.lr lyren/.x/tests/services/io.lr"
+lib="$lib lyren/std/traversal/stateful.lr lyren/std/traversal/sinks.lr"
+lib="$lib lyren/.x/tests/services/io.lr"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 for name in span sink bounded zero arena differential space; do
   cat $lib "lyren/.x/tests/services/$name.lr" > "$work/$name.lr"
