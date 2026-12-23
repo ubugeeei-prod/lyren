@@ -167,6 +167,8 @@ its body, and one that only reads takes nothing.
 | [closure_move](cases/closure_move.lr) | cancel | A clause value whose body closes `h` takes it when it is made, though never called. |
 | [captured_move](cases/captured_move.lr) | closure_move | Made inside the argument of `reserve h`, such a clause value takes `h` while `reserve`'s loan is pending. Run anyway: invalid 6 where it is made. Before the capture asked for pending loans, the run completed with `value 8`. |
 | [cancelled_part](cases/cancelled_part.lr) | cancel | The cancelled future destroys the file it took at `;`, before the frame destroys the buffer acquired later: `file_handle,byte_buffer`. |
+| [cancelled_owners](cases/cancelled_owners.lr) | cancelled_part | A cancelled future that took the file and then the buffer, in the order its body first uses them, releases them in reverse: `byte_buffer,file_handle`. Before several owners could move in: `unsupported 5`. |
+| [abandoned_owners](cases/abandoned_owners.lr) | cancel | So does a clause value that never runs, where `discard`'s frame drops it. |
 | [awaited_owner](cases/awaited_owner.lr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
 | [cancelled_view](cases/cancelled_view.lr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
 
@@ -370,12 +372,12 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 62 programs and the 344 of the loan matrix included, in
-4.9 s of user time and 16.2 s of wall time while other builds shared
-the machine. On Linux CI the 516 programs of #831 took the suite from
+compilations, 64 programs and the 344 of the loan matrix included, in
+14.2 s of wall time while other builds shared the machine. On Linux CI
+the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
 
 The comparator reads at most 65,536 bytes, the limit of the shared
 [row reading](../guards/rows.lr), and the filters' lines, the rows and
-the whole programs take 56,031 of them. Keep a new case's program
+the whole programs take 57,741 of them. Keep a new case's program
 short, as idle_reserve's handle in place of nested_move's stream.

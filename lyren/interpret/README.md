@@ -20,8 +20,9 @@ these files in this order with one LF between files.
    adds integers.
 3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
-4. [guards.lr](guards.lr) runs matches and their guards, and selects
-   the clause that an argument takes, through the guards of its group.
+4. [guards.lr](guards.lr) runs matches and their guards, selects the
+   clause that an argument takes, through the guards of its group, and
+   reads the width that a written type names.
 5. [records.lr](records.lr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, writes cells
    and drops values.
@@ -38,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 81,062 of C0's 81,919
-bytes and 19,586 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 81,559 of C0's 81,919
+bytes and 19,717 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -294,8 +295,13 @@ native frames at the depth limit.
   moves like a resource, and drops it when it is dropped, even if it
   never runs, as 28-computation asks of abandonment before invocation.
   The body's consuming use takes the handle out, once: a second call
-  finds it moved, invalid 1. One owned capture at most, since several
-  would need the reverse of their first use as the order of release.
+  finds it moved, invalid 1. Several owners may move in, and
+  28-computation builds them in the order of the body's first uses and
+  releases them in reverse. The evaluator releases them newest binding
+  first, so it makes the value only when the first uses follow the
+  bindings: `(| () -> shut file buffer)` after `(file : file_handle)
+  (buffer : byte_buffer)` drops the buffer, then the file, when it is
+  dropped unrun, and a body that uses `buffer` first is unsupported 5.
   Like any move, it conflicts with a loan of the owner that is pending
   for a call around it, as in `reserve h (apply (| () -> close h))`:
   invalid 6 where the value is made.
@@ -461,7 +467,9 @@ byte, which every evaluation does several times.
 ## Not yet
 
 Captures of an owner's resource or future that the walk cannot place,
-more than one owned capture, partial applications of a callee that owns
+owned captures whose first uses do not follow their bindings, as in
+`hold`'s `(| () -> close_both b f)` after `(f : file_handle) (b :
+byte_buffer)`, partial applications of a callee that owns
 its captures, captures of a view of a future, suspension itself, loans
 kept inside other values, the exclusivity of a `mut` loan taken as a
 value, products other than records, field projection, sums beyond
@@ -476,5 +484,5 @@ later call takes the same place exclusively:
 `match future (size h) with | pending -> (bump h; pending.await)` runs
 to its value, and the checker accepts it too. The
 [execution suite](../../tests/compiler/execution/) keeps a clause value
-that consumes two owners' handles, a set's call of such a numeral and
-an addition of one, as unsupported runs.
+that uses two owners in the reverse of their bindings, a set's call of
+such a numeral and an addition of one, as unsupported runs.

@@ -166,7 +166,8 @@ Each case changes one thing next to a row or another case.
 | [capture_owner_escape](cases/capture_owner_escape.lr) | capture_consume | A returned clause takes its maker's handle along, so the maker drops nothing. |
 | [future_own](cases/future_own.lr) | future_lend | A future owns the handle its body consumes, and awaiting it moves the handle on. |
 | [future_unawaited](cases/future_unawaited.lr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
-| [capture_two_owners](cases/capture_two_owners.lr) | capture_consume | Two owned captures would need their release order, so this stays `unsupported 5`. |
+| [capture_two_owners](cases/capture_two_owners.lr) | capture_consume | Two owners move in, bound and first used in one order, and `both` takes them out of their captures. |
+| [capture_reversed_owners](cases/capture_reversed_owners.lr) | capture_two_owners | The body first uses the owner bound second, and releasing it first would break 28-computation's order: `unsupported 5`. |
 | [capture_lend_consume](cases/capture_lend_consume.lr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
 | [future_once](cases/future_once.lr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
 | [add_order](cases/add_order.lr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |
@@ -311,8 +312,11 @@ Each of these changes made the replay fail when its cases were added.
   capture_resource and future_unawaited then leak: `invalid 3`.
 - Giving the owned handle out without leaving the capture empty. Case
   capture_twice then drops it twice: `invalid 2`.
-- Letting two owners move into one clause value. Case capture_two_owners
-  then completes.
+- Before several owners could move into one clause value, case
+  capture_two_owners stopped as `unsupported 5`.
+- Letting owners move in whatever the order of their first uses. Case
+  capture_reversed_owners then completes and destroys the buffer before
+  the file, though 28-computation releases the file, used last, first.
 - Not taking `.await` of a captured future as a consuming use. Cases
   capture_future and future_once then stop as `unsupported 5`, as before
   futures could be owned captures.
@@ -402,5 +406,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11.7 s,
-including five compilations and 116 programs.
+Mach-O objects with the system linker, ran the whole suite in 10.9 s,
+including five compilations and 117 programs.

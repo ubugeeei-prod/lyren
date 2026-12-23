@@ -263,12 +263,17 @@ let word_at :=
       | _ -> same_spelling b (node_start b name) i length 0
   )
 
+// Where the spelling of name first occurs as a whole word in [i, stop),
+// or stop.
+let first_spelled :=
+  | (b : bytes) (name i stop : u32) : u32 -> match true with
+    | _ when stop < (i + ((node_end b name) - (node_start b name))) -> stop
+    | _ when word_at b name i -> i
+    | _ -> first_spelled b name (i + 1) stop
+
 // Whether the spelling of name occurs as a whole word in [i, stop).
 let spelled_in :=
-  | (b : bytes) (name i stop : u32) : bool -> match true with
-    | _ when stop < (i + ((node_end b name) - (node_start b name))) -> false
-    | _ when word_at b name i -> true
-    | _ -> spelled_in b name (i + 1) stop
+  | (b : bytes) (name i stop : u32) : bool -> (first_spelled b name i stop) < stop
 
 // The checker moves into a clause value or a future, where it is made,
 // each owner that its body consumes, and only lends one that its body
@@ -455,26 +460,42 @@ let use_clauses :=
         | _ -> use_clauses b v (next_sibling b clause) name node joined
     )
 
-// Whether a binding from index up to stop is moving into the value being
-// made already.
-let moving_between :=
-  | (v : bytes) (index stop : u32) : bool -> match true with
-    | _ when index == stop -> false
-    | _ when (run_binding_state v index) == held_moving -> true
-    | _ -> moving_between v (index + 1) stop
+// Where the body at node first spells a name, which takes a step per byte
+// of the body, as a capture check does.
+let first_use :=
+  | (b v : bytes) (node name : u32) : u32 -> (
+    let start := node_start b node;
+    let stop := node_end b node;
+    let _ := store_word v 24 ((load_word v 24) + (stop - start));
+    first_spelled b name start stop
+  )
+
+// Whether the body at node first uses the name no later than the newest
+// binding below index, down to floor, that moves into it already.
+let used_out_of_order :=
+  | (b v : bytes) (node name floor index : u32) : bool -> match true with
+    | _ when index == floor -> false
+    | _ when (run_binding_state v (index - 1)) == held_moving -> (
+      let earlier := first_use b v node (run_binding_name v (index - 1));
+      opposite (earlier < (first_use b v node name))
+    )
+    | _ -> used_out_of_order b v node name floor (index - 1)
 
 // Whether an owner of a resource that the body names stops the value from
-// being made: when the walk cannot tell its use, or when another owner
-// moves into it already, since one owned capture keeps the order of
-// destruction plain. An owner it consumes moves into it where the value
-// is made, unless a loan of it is pending for a call that has not
-// started: invalid 6 there, as for any move.
+// being made: when the walk cannot tell its use, or when the body first
+// uses it no later than an owner that moves into the value already.
+// 28-computation builds owned captures in the order of their first uses
+// and releases them in reverse, and drop_owned releases them newest
+// binding first, so their bindings must come in that order. An owner it
+// consumes moves into it where the value is made, unless a loan of it is
+// pending for a call that has not started: invalid 6 there, as for any
+// move.
 let owner_named :=
   | (b v : bytes) (node name index : u32) : bool -> match use_inside b v node name with
     | 0 -> true
     | 1 -> false
     | _ -> match true with
-      | _ when moving_between v (load_word v 20) index -> true
+      | _ when used_out_of_order b v node name (load_word v 20) index -> true
       | _ when lent_pending v index -> (
         let _ := broken v broken_conflict (node_start b node);
         true
@@ -563,40 +584,6 @@ let binder_of :=
       | _ when 0 < captured -> value_first v captured
       | _ -> 0
   )
-
-// The width that the type written after a binder names, once the
-// arguments from argument on are applied to it: u8 for x written x : u8,
-// and for f x when f is written u8 -> u8 / log, since the checker typed
-// the call by that arrow. The checker accepted an addition of the value,
-// so a name that follows the binder and names u8 or u32 is its type,
-// never a value: a function value could not be added.
-let written_width :=
-  | (b v : bytes) (binder argument : u32) : u32 -> match binder with
-    | 0 -> 0
-    | _ -> scalar_width b v (arrow_result b (next_sibling b binder) argument)
-
-// The width of u8 or u32, or of a transparent alias of either, which
-// type_class follows as the checker does, or zero.
-let scalar_width :=
-  | (b v : bytes) (written : u32) : u32 -> (
-    let (class, word) := match written with
-      | 0 -> (0, 0)
-      | _ -> type_class b v written 0;
-    match true with
-      | _ when opposite (class == value_u32) -> 0
-      | _ when word == word_u8 -> 8
-      | _ when word == word_u32 -> 32
-      | _ -> 0
-  )
-
-// Whether the arguments from argument on supply every explicit input from
-// pattern on, and no more, so that a call's value is the clause's result.
-let saturates :=
-  | (b : bytes) (pattern argument : u32) : bool -> match true with
-    | _ when pattern == 0 -> argument == 0
-    | _ when braced b pattern -> saturates b (next_sibling b pattern) argument
-    | _ when argument == 0 -> false
-    | _ -> saturates b (next_sibling b pattern) (next_sibling b argument)
 
 // The width of an addition, from its left operand, whose type the checker
 // made the addition's: 8 for an application of the prelude's u8, 32 for
