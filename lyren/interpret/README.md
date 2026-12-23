@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 74,523 of C0's 81,919
-bytes and 20,260 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 74,994 of C0's 81,919
+bytes and 20,380 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -176,7 +176,9 @@ the caller's scope, then runs the clause in a frame of its own. As
   function, a cell, or a nominal value of one declaration, read through
   aliases and through `ref` and `mut`. A number that `u8 n` or `u32 n`
   made, or an addition, carries its width, see [Addition](#addition), and
-  takes only an input of that scalar. Where one head alone may take the
+  takes only an input of that scalar. So does a top-level number whose
+  signature writes its scalar, as `let big : u32 := 256`, so `widen big`
+  runs the `u32` clause of `widen`. Where one head alone may take the
   value, it is the checker's choice. A value that two heads may take, as
   a numeral typed by its context, which a `u8` and a `u32` input both
   take, selects none, and the call is unsupported 2 rather than guessed.
