@@ -73,6 +73,8 @@ the checker.
 | [nested](cases/nested.lr) | tree | `tree (tree a)` does not keep the parameter. |
 | [alias_chain](cases/alias_chain.lr) | alias | 23 member aliases unfold one inside another. |
 | [deep_chain](cases/deep_chain.lr) | alias | A 24th ends with `limit depth` instead of a native trap. |
+| [endless_alias](cases/endless_alias.lr) | alias | `wrap := option (wrap \| tree)` unfolds into itself: `rejected type`. |
+| [alias_mut](cases/alias_mut.lr) | alias | An alias of the prelude type `mut tree` unfolds, and `mut` has no summary. |
 | [summary_chain](cases/summary_chain.lr) | unknown | 15 types each check the next one's summary within their own. |
 | [deep_summaries](cases/deep_summaries.lr) | unknown | A 16th nested summary ends with `limit depth` instead of a native trap. |
 | [record_negative](cases/record_negative.lr) | negative | A record's field `next : node -> u32` puts `node` in a domain. |
@@ -94,6 +96,7 @@ the checker.
 | [stream_tail](cases/stream_tail.lr) | subterm | A payload of a coinductive sum is no smaller. |
 | [known_caller](cases/known_caller.lr) | escape | Passing `count` to a visible `apply` still lets it escape. |
 | [unannotated](cases/unannotated.lr) | runtime | Without a signature nothing asks for a total function. |
+| [two_input_diverge](cases/two_input_diverge.lr) | runtime | `u32 -> u32 -> u32 / diverge` admits diverge on the arrow two inputs saturate. |
 | [logged_bound](cases/logged_bound.lr) | same | `/ log` without `diverge` still asks for one. |
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
 | [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
@@ -114,6 +117,7 @@ the checker.
 | [mutual_guarded](cases/mutual_guarded.lr) | mutual_stream | `first` calls `second` at once, `second` delays `first`: no unguarded loop. |
 | [unfolded_stream](cases/unfolded_stream.lr) | guard | The place returned runs through a sequence's end and a second constructor. |
 | [strict_field](cases/strict_field.lr) | forced | A strict field of a coinductive constructor delays nothing. |
+| [logged_stream](cases/logged_stream.lr) | guard | A result `stream / log` is a stream with its effects aside: productive. |
 | [lazy_parameter](cases/lazy_parameter.lr) | helper | A visible helper's `lazy` input is no guard. |
 | [shadowed_cons](cases/shadowed_cons.lr) | helper | An input named `cons` is no constructor. |
 | [passed_stream](cases/passed_stream.lr) | forced | A constructor passed to a helper is not in the place returned. |
@@ -139,6 +143,7 @@ the checker.
 | [product_subject](cases/product_subject.lr) | mutual_down | `match (m, n) with \| (succ p, q) -> f p q`: each part keeps its input's size, so `p` is smaller than `m`. |
 | [product_second](cases/product_second.lr) | same | `\| (x, succ r) -> f r (succ (succ r))` shrinks `n`, not `m`, and `f zero 5` never ends. |
 | [implicit_input](cases/implicit_input.lr) | subterm | `{e : effect}` takes no argument, so `drain p` is a full call on a smaller `n`: total. |
+| [parenthesized_argument](cases/parenthesized_argument.lr) | subterm | `drain (n)` keeps the size of `n` inside the parentheses: total. |
 | [split_family](cases/split_family.lr) | tree | A family split into one clause per index is no function: unsupported `type`. |
 | [split_negative](cases/split_negative.lr) | negative | The same form with a field `bad n -> u32` is not accepted either. |
 | [split_later](cases/split_later.lr) | negative | Nor is it when only the second clause yields the sum, after `\| zero -> u32`. |
@@ -160,6 +165,13 @@ Each of these changes made the replay fail.
 - Counting an implicit input as an argument: case implicit_input becomes
   `accepted inductive nat diverge drain`, and the listing differs from
   rows.txt.
+- Each of these fails exactly one case, which every other fixture
+  survives: giving a name in parentheses no size (parenthesized_argument),
+  reading the result one arrow before the saturated one
+  (two_input_diverge), keeping a result's effects when asking whether it
+  is a stream (logged_stream), accepting an alias that unfolds into
+  itself (endless_alias) and forgetting that `mut` names a type
+  (alias_mut).
 - Not unfolding a member alias: row alias is accepted, `verdict:
   differs from the status`.
 - Counting an equal input as shrinking: row same becomes `accepted total
@@ -258,5 +270,5 @@ printf R | cat - image | ./evaluator
 The trimmed group filter takes 81,854 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 101
+other builds shared the machine, including six compilations and 106
 programs.
