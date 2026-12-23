@@ -167,7 +167,7 @@ let fixture : u32 -> bytes =
 // its standard input and the exit status and output that the B0 draft
 // defines for it, status 0 for Halt and 1 for a trap. The replay runs
 // each natively and, in the reference engine, as both Wasm modules.
-let execution_cases := 38
+let execution_cases := 43
 
 // Two bytes per record: the opcode and a one-byte operand. Records past
 // the listing stay Halt.
@@ -371,12 +371,16 @@ let with_enter :=
 let with_leave :=
   | (b : bytes) (pc : u32) : bytes -> place_helper b pc 4 0 6
 
-// Const 0, Load and Write from pc: the frame byte.
-let write_frame :=
-  | (b : bytes) (pc : u32) : bytes -> (
-    let address := instruction (b, pc, 1, 0);
-    instruction (instruction (address, pc + 1, 16, 0), pc + 2, 19, 0)
+// Const address, Load and Write from pc.
+let write_byte :=
+  | (b : bytes) (pc address : u32) : bytes -> (
+    let pushed := instruction (b, pc, 1, address);
+    instruction (instruction (pushed, pc + 1, 16, 0), pc + 2, 19, 0)
   )
+
+// The frame byte.
+let write_frame :=
+  | (b : bytes) (pc : u32) : bytes -> write_byte b pc 0
 
 // 0 Const 0, 1 Const 64, 2 Store, enters at 3 and 9, the frame byte from
 // 15, a leave at 18 and the frame byte from 24: BA.
@@ -414,12 +418,49 @@ let step_at_end :=
   | (length : u32) : bytes ->
     place_helper (program (2 + length) "\x01\x4a\x13\x00") 2 3 0 length
 
+// Calls nested to the depth, then Const 16, a Call of the load and a
+// Write of the loaded zero. That Call saves one more return address.
+let load_call_at_depth :=
+  | (depth : u32) : bytes -> (
+    let b := repeated (image (depth + 35)) 0 depth 14;
+    let offset := instruction (b, depth, 1, 16);
+    let call := instruction (offset, depth + 1, 14, depth + 4);
+    with_load (instruction (call, depth + 2, 19, 0)) (depth + 4)
+  )
+
+// Calls nested to the depth, then 7, offset 30, a Call of the store and
+// byte 30 written. That Call saves one more return address.
+let store_call_at_depth :=
+  | (depth : u32) : bytes -> (
+    let b := repeated (image (depth + 68)) 0 depth 14;
+    let value := instruction (b, depth, 1, 7);
+    let offset := instruction (value, depth + 1, 1, 30);
+    let call := instruction (offset, depth + 2, 14, depth + 7);
+    with_store (write_byte call (depth + 3) 30) (depth + 7)
+  )
+
+// 0 Const 77, 1 Write, 2 Const 16, 3 Call 7, 4 Write, 5 Halt, then the
+// load at 6. A Call of its second record is an ordinary Call.
+let call_into_load :=
+  | (_ : u32) : bytes ->
+    with_load (program 37 "\x01\x4d\x13\x00\x01\x10\x0e\x07\x13\x00") 6
+
 // The engine reports H when the export returns after Halt and T for a
 // trap.
 let outcome_letter :=
   | (status : u32) : u32 -> match status with
     | 0 -> 72
     | _ -> 84
+
+// Cases 38 to 42 call the slot helpers with a full return stack or call
+// into one.
+let call_case :=
+  | (id : u32) : (bytes, bytes, u32, bytes) -> match id with
+    | 38 -> (load_call_at_depth 4095, "", 0, "\x00")
+    | 39 -> (load_call_at_depth 4096, "", 1, "")
+    | 40 -> (store_call_at_depth 4095, "", 0, "\x07")
+    | 41 -> (store_call_at_depth 4096, "", 1, "")
+    | _  -> (call_into_load 0, "", 1, "M")
 
 // Cases 27 to 37 run C0's frame steps.
 let step_case :=
@@ -435,7 +476,8 @@ let step_case :=
     | 34 -> (step_at_depth 4093, "", 0, "K")
     | 35 -> (step_at_depth 4094, "", 1, "")
     | 36 -> (step_at_end 6, "", 1, "J")
-    | _  -> (step_at_end 5, "", 1, "J")
+    | 37 -> (step_at_end 5, "", 1, "J")
+    | _  -> call_case id
 
 // Cases 12 to 26 call or enter C0's slot helpers.
 let helper_case :=
