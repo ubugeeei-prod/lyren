@@ -122,6 +122,18 @@ one; a reversed step_by that drops nothing first, one that forgets the
 items its state still had to drop, and one that does not settle its
 input one each.
 
+The `law` lines check iter.reverse over thirteen traversals built
+afresh: the reversal collects the items `next` emits, last first, and a
+reversal of a second reversal gives them back in order. That holds for
+spans, a listing, filters, takes, skips, chains with filtered, taken
+and skipped parts, a filter over a chain, and strides of 2, 3 and 4.
+The second reversal is built afresh because collecting a reversal
+spends the state of its chain or step_by, as any pull of a stage that
+keeps state does, so reversing a reversal already collected gives the
+items out of order. A reversed chain that puts the input first fails
+the four chain laws, and a reversed step_by that drops nothing first
+fails step_by 4.
+
 skips.lr joins zip.lr, exact.lr, reverse.lr and ends.lr after the
 library and collects each adapter with a counted stage under it, so the
 pulls are those of its input. skip 2 of [2, 7) collects 4, 5, 6 after
