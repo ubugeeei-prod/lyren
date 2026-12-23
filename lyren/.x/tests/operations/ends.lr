@@ -7,10 +7,10 @@
 // stage that sees every pull, a listing, a reversed span, a partly pulled
 // span, empty and reversed spans, scalars of checked text from both ends
 // and reversed, palindromes of scalars, a take, a skip and a filter over
-// a take with ends, a take of a filter and a chain refused, an
-// overflow at either end, rfind, nth_back and rfold from the back, the
-// items left as a traversal, and 200000 alternating pulls that allocate
-// nothing.
+// a take with ends, a take of a filter refused, step_by ends, chain ends
+// across the switch of either end and what they leave, an overflow at
+// either end, rfind, nth_back and rfold from the back, the items left as
+// a traversal, and 200000 alternating pulls that allocate nothing.
 
 let print_pull :=
   | (side : u32) (kind : pulled) (word : u32) : u32 -> (
@@ -273,8 +273,63 @@ let strided_ends :=
     stride_ends (bytes "step_by of a filter") (bytes "fb") 2 (filter (below 9) ten)
   )
 
+// A chain of double-ended parts has ends, as Rust's Chain does: the
+// front pulls the input and then other, the back other and then the
+// input. Each double_ended has a state of its own, so one chain serves
+// every line. A chain of a part without ends has none.
+let chain_ends :=
+  | (_ : u32) : u32 -> (
+    let joined := chain (span 5 7) (span 0 3);
+    let _ := ends_line (bytes "chain alternating") (bytes "fbfbfbf") joined;
+    let _ := ends_line (bytes "chain from the back") (bytes "bbbbbb") joined;
+    let _ := ends_line (bytes "chain from the front") (bytes "ffffff") joined;
+    let no_input := chain (span 5 7) (span 3 3);
+    let _ := ends_line (bytes "chain of an empty input") (bytes "fbf") no_input;
+    let no_other := chain (span 4 4) (span 0 2);
+    let _ := ends_line (bytes "chain of an empty other") (bytes "bbf") no_other;
+    let step (_, _, after_one) := next joined;
+    let _ := ends_line (bytes "chain after a pull") (bytes "bbbbb") after_one;
+    let evens := chain (span 5 7) (filter (multiple_of 2) (span 0 5));
+    let _ := ends_line (bytes "chain of evens") (bytes "fbfbf") evens;
+    let low := filter (below 6) joined;
+    let _ := ends_line (bytes "filtered chain") (bytes "bbbf") low;
+    let without := chain (span 5 7) (take 2 (filter (below 9) (span 0 3)));
+    ends_line (bytes "chain of a take of a filter") (bytes "fb") without
+  )
+
+// Pull count times from the front or the back of a chain's own ends.
+let pulled_ends :=
+  | (from_back : bool) (count : u32) (pairs : ends) : ends -> match count with
+    | 0 -> pairs
+    | _ -> match from_back with
+      | true  -> (
+        let end_step (_, _, rest) := next_back pairs;
+        pulled_ends from_back (count - 1) rest
+      )
+      | false -> (
+        let end_step (_, _, rest) := next_front pairs;
+        pulled_ends from_back (count - 1) rest
+      )
+
+// The items a chain's ends leave, before either end switches, once the
+// back has left other, and once the front has. The ends of one
+// double_ended share the chain's state, so each line builds its own.
+let chain_rests :=
+  | (_ : u32) : u32 -> (
+    let once_each := pulled_ends true 1 (pulled_ends false 1 (chain_pair 0));
+    let _ := remaining_line (bytes "remaining of a chain after f0 b6") once_each;
+    let backed := pulled_ends true 3 (chain_pair 0);
+    let _ := remaining_line (bytes "remaining after b6 b5 b2") backed;
+    let fronted := pulled_ends false 4 (chain_pair 0);
+    remaining_line (bytes "remaining after f0 f1 f2 f5") fronted
+  )
+
+// The ends of [0, 3) chained to [5, 7).
+let chain_pair :=
+  | (_ : u32) : ends -> both_of (chain (span 5 7) (span 0 3))
+
 // A take or a skip over an exact input has the ends of the stretch of its
-// source that it leaves. A take of a filter and a chain have none.
+// source that it leaves. A take of a filter has none.
 let budgets :=
   | (_ : u32) : u32 -> (
     let _ := ends_line (bytes "take") (bytes "fbfb") (take 2 (span 0 5));
@@ -282,8 +337,7 @@ let budgets :=
     let small := filter (below 3) (take 4 (span 0 9));
     let _ := ends_line (bytes "filtered take") (bytes "fbbbf") small;
     let even_words := filter (multiple_of 2) (span 0 9);
-    let _ := ends_line (bytes "take of a filter") (bytes "fb") (take 2 even_words);
-    ends_line (bytes "chain") (bytes "fb") (chain (span 5 7) (span 0 2))
+    ends_line (bytes "take of a filter") (bytes "fb") (take 2 even_words)
   )
 
 let main :=
@@ -301,6 +355,8 @@ let main :=
     let _ := palindrome_line (bytes "empty") (bytes "");
     let _ := budgets 0;
     let _ := strided_ends 0;
+    let _ := chain_ends 0;
+    let _ := chain_rests 0;
     let overflowing := map (scaled 2147483648) (span 0 4);
     let _ := ends_line (bytes "overflow") (bytes "fbfbf") overflowing;
     let _ := backs 0;

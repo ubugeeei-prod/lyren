@@ -326,13 +326,20 @@ alternately, and the reversed scalars start their front at o.
 "kayak", "héh" and a smile, x, smile compare equal from both ends, "hée"
 and "ab" do not, and the empty text does. take 2 of [0, 5) has the ends
 of [0, 2), f0 b1 f- b-, skip 3 of [0, 6) those of [3, 6), and a filter
-over take 4 of [0, 9) skips 3 at the back; a take of a filter and a
-chain are refused. step_by 3 of [0, 10) gives f0 b9 b6, then drops 1
-and 2 at the front before f3, so the back is done at 6 while the front
-still drops 4 and 5; step_by 4 from the back alone gives 8, 4, 0,
-step_by 2 of take 5 of [0, 9) b4 f0 b2, and step_by 2 of the reversed
-[0, 6) 1, 3, 5 from the back; a step_by of a filter is refused. An overflow at either end reports its word and
-the ends still meet. From the back, rfind of an even word in [1, 10) finds
+over take 4 of [0, 9) skips 3 at the back; a take of a filter is
+refused. step_by 3 of [0, 10) gives f0 b9 b6, then drops 1 and 2 at the
+front before f3, so the back is done at 6 while the front still drops
+4 and 5; step_by 4 from the back alone gives 8, 4, 0, step_by 2 of take
+5 of [0, 9) b4 f0 b2, and step_by 2 of the reversed [0, 6) 1, 3, 5 from
+the back; a step_by of a filter is refused. [0, 3) chained to [5, 7)
+alternates f0 b6 f1 b5 f2 and is then done at both ends, gives 6, 5, 2,
+1, 0 from the back and 0, 1, 2, 5, 6 from the front, f5 b6 over an
+empty input, b1 b0 over an empty other, and after a front pull 6, 5, 2,
+1 from the back; with the evens of [0, 5) as input it gives f0 b6 f~ b5
+f2, under a filter below 6 b~ b5 b2 f0, and a chain of a take of a
+filter is refused. Its ends leave 1, 2, 5 after f0 b6, 0, 1 after b6 b5
+b2 and 6 after f0 f1 f2 f5. An overflow at either end reports its word
+and the ends still meet. From the back, rfind of an even word in [1, 10) finds
 8 and leaves [1, 8); no word reaches 20; an overflow fails the search.
 nth_back 2 of [2, 7) is 4 and leaves [2, 4), nth_back 2 of the even
 words of [1, 10) is also 4 because skips are not items, and nth_back 5
@@ -349,7 +356,10 @@ ends before its item, and remaining keeping the source's bound each
 change one line; a step_by whose back pulls ignore the stride changes
 three, and one whose back ignores the items still to drop, one that
 counts a reversed source the wrong way, one whose front pulls are not
-strided and one that does not settle a take under it one each.
+strided and one that does not settle a take under it one each; a
+chain whose back never leaves other changes six, one whose front never
+switches three, and one whose front ignores a back already in the
+input one.
 
 rposition.lr joins the files of skips.lr and then
 [rposition.lr](../../../std/traversal/rposition.lr), and counts every
@@ -364,20 +374,21 @@ two pulls; the last item below 4 of the reversed [0, 6) is 0, at index
 last item of at least 5 of take 4 of [2, 9) is 5, at index 3 after one,
 and the last below 4 of skip 2 of [0, 8) is 3, at index 1 after five;
 and [4, 4) has none after one. The last item below 5 of step_by 3 of
-[0, 10), 3, is at index 1 after three back pulls. A filter, a take of a
-filter and the endless cycle of [0, 3) are not exact, and a chain has
-no ends, so none of them is searchable, and nothing is pulled to
-decide. The 200000 back pulls of [0, 200000) find 0 in constant depth.
-Controls: an index not shifted by one changes nine lines, one not
-counted down six, a search from the front nine, and a miss that
-answers the index two.
+[0, 10), 3, is at index 1 after three back pulls, and the last below 3
+of [0, 3) chained to [5, 7), 2, at index 2 after three, the third back
+pull crossing into the input. A filter, a take of a filter, the
+endless cycle of [0, 3) and a chain of a filter are not exact, so none
+of them is searchable, and nothing is pulled to decide. The 200000
+back pulls of [0, 200000) find 0 in constant depth. Controls: an index
+not shifted by one changes ten lines, one not counted down seven, a
+search from the front ten, and a miss that answers the index two.
 
 hint.lr joins the text library of chars.lr, then zip.lr, exact.lr,
 peek.lr, enumerate.lr and [hint.lr](../../../std/traversal/hint.lr).
 Each line prints the hint, the exact count of exact.lr and the items
 that pulling the traversal to its end counts, which lie between the
-bounds. Spans, a listing and a
-reversed span have their count as both bounds, also after two pulls.
+bounds. Spans, a listing and a reversed span have their count as both
+bounds, also after two pulls.
 The five scalars of "hello" with U+00E9 have 2..6 for six bytes, 2..5
 after a pull and 2..6 reversed, and an empty text 0..0, though scalars
 are never exact. A filter, filter_map, map_while and scan keep only
