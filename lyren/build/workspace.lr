@@ -21,9 +21,17 @@ let profile_plan :=
     plan
   )
 
-// The host file selects E or M for N.
-let native_plan : u32 -> u32 =
-  | plan -> append (native_selector 0, slice (plan, 1, length plan))
+// The first byte of a plan selects the backend:
+//
+//   T 84  test suite, a B0 image      E 69  Linux x86-64 ELF
+//   B 66  binary, a B0 image          M 77  Darwin arm64 Mach-O
+//   L 76  library                     W 87  core Wasm
+//   D 68  the declared native driver  I 73  LLVM IR
+//   1 to 3 (49 to 51)  WASI preview 1 to 3, the last two as components
+//
+// N 78 asks for the host's native format. The host file selects E or M.
+let native_plan :=
+  | (plan : u32) : u32 -> append (native_selector 0, slice (plan, 1, length plan))
 
 // Resolve N before task execution or cache lookup. M requires the local
 // Apple toolchain. Explicit Linux ELF output remains cross-compilable.
@@ -89,24 +97,25 @@ let sources :=
     source_rows b start dir fd api window
   )
 
-let label_end : (bytes, u32) -> u32 =
-  | (b, i) -> match get (b, i) with
-    | 0 -> fail "Expected //package:target.\n"
+let label_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> fail "Expected //package:target.\n"
     | 58 -> i
-    | _ -> label_end (b, i + 1)
+    | _  -> label_end (b, i + 1)
 
-let artifact : (u32, u32, u32, u32) -> u32 =
-  | (dir, target, profile, suffix) -> (
-    let i = label_end (buffer target, 2);
-    let pkg = name (slice (target, 2, i));
-    let id = name (slice (target, i + 1, length target));
-    let work = join (dir, literal ".work");
-    let base = join (work, name profile);
+// //PKG:ID builds into .work/PROFILE/PKG/ID with the backend's suffix.
+let artifact :=
+  | (dir : u32, target : u32, profile : u32, suffix : u32) : u32 -> (
+    let i := label_end (buffer target, 2);
+    let pkg := name (slice (target, 2, i));
+    let id := name (slice (target, i + 1, length target));
+    let work := join (dir, literal ".work");
+    let base := join (work, name profile);
     join (join (base, pkg), append (id, suffix))
   )
 
-let output_mode : u32 -> u32 =
-  | mode -> match mode with
+let output_mode :=
+  | (mode : u32) : u32 -> match mode with
     | 84 -> literal ".b0"
     | 66 -> literal ".b0"
     | 76 -> literal ".b0lib"
@@ -126,8 +135,8 @@ let c0_unit :=
     | false -> analyze ("c0", target, input)
     | true  -> analyze ("c0", target, execute ("trim", input))
 
-let compile : (u32, u32, u32) -> u32 =
-  | (mode, input, target) -> match mode with
+let compile :=
+  | (mode : u32, input : u32, target : u32) : u32 -> match mode with
     | 84 -> c0_unit (literal "<expanded suite>", suite_unit (target, input))
     | 66 -> c0_unit (target, input)
     | 68 -> c0_unit (target, input)
@@ -141,40 +150,41 @@ let compile : (u32, u32, u32) -> u32 =
 
 // The tool helper runs the declared linker and checks its reply in place.
 // Only an x86-64 ELF executable with file-backed code comes back.
-let link_native : (u32, u32, u32, u32) -> u32 =
-  | (dir, source, id, image) -> link_task (dir, filter_argv (source, id), image)
+let link_native :=
+  | (dir : u32, source : u32, id : u32, image : u32) : u32 ->
+    link_task (dir, filter_argv (source, id), image)
 
 // Test sources are linked with the runtime text. Use those same bytes
 // for the cache key, even though the other tools have executable IDs.
 let suite_runtime :=
   | (_ : u32) -> file (sibling_path (literal "test_runtime"))
 
-let build : (u32, u32, u32, u32, u32) -> u32 =
-  | (dir, source, plan, target, profile) -> (
-    let b = buffer plan;
-    let mode = get (b, 0);
-    let path = artifact (dir, target, profile, output_mode mode);
-    let end = line_end (b, 0);
-    let first = end + 1;
+let build :=
+  | (dir : u32, source : u32, plan : u32, target : u32, profile : u32) : u32 -> (
+    let b := buffer plan;
+    let mode := get (b, 0);
+    let path := artifact (dir, target, profile, output_mode mode);
+    let end := line_end (b, 0);
+    let first := end + 1;
     // MT and ET still need suite linking (no user main) and expansion.
-    let native_suite = match mode with
+    let native_suite := match mode with
       | 77 -> (get (b, 1)) == 84
       | 69 -> (get (b, 1)) == 84
-      | _ -> false;
-    let selector = match native_suite with
-      | true -> literal "T"
+      | _  -> false;
+    let selector := match native_suite with
+      | true  -> literal "T"
       | false -> slice (plan, 0, 1);
     // Key the exact length-framed linker input, before aliases are erased.
     // A hit therefore covers file boundaries, direct edges and visibility.
-    let linker = match get (b, first) with
+    let linker := match get (b, first) with
       | 0 -> tool "interfaces"
       | _ -> 0;
     let data := sources b first dir selector;
-    let stamp = append (path, literal ".key");
-    let old = optional path;
+    let stamp := append (path, literal ".key");
+    let old := optional path;
     // A Darwin key also names Apple's linker by the active SDK path, which
     // tool helper operation 47 reports. Selecting another SDK relinks.
-    let emitter = match mode with
+    let emitter := match mode with
       | 84 -> cache_key (tool "suite", suite_runtime 0, 0)
       | _ when (mode - 49) < 3 -> tool "wasi"
       | 87 -> tool "wasm"
@@ -185,26 +195,27 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
       | _ -> 0;
     let frontend := executable_filter (mode, native_suite);
     let compiler := cache_key (tool "c0", frontend, 0);
-    let backend = match native_suite with
-      | true -> cache_key (tool "suite", suite_runtime 0, emitter)
+    let backend := match native_suite with
+      | true  -> cache_key (tool "suite", suite_runtime 0, emitter)
       | false -> emitter;
-    let driver = cache_key (compiler, backend, linker);
-    let key = cache_key (driver, plan, data);
-    let before = cache_key (key, old, 0);
-    let external = (mode - 50) < 2;
-    let cached = match mode with
+    let driver := cache_key (compiler, backend, linker);
+    let key := cache_key (driver, plan, data);
+    let before := cache_key (key, old, 0);
+    // WASI preview 2 and 3 become components.
+    let external := (mode - 50) < 2;
+    let cached := match mode with
       | 68 -> false
       | _ when external -> false
       | _ when old == 0 -> false
       | _ -> same (optional stamp, before);
-    let flags = match mode with
+    let flags := match mode with
       | 68 -> 0
       | _ when native_suite -> 0
       | _ when end == 1 -> 0
       | _ -> slice (plan, 1, end);
-    let image = match cached with
-      | true -> (
-        let verified = match flags with
+    let image := match cached with
+      | true  -> (
+        let _ := match flags with
           | 0 -> 0
           | _ -> validate_wasm (dir, source, external, old, flags);
         old
@@ -214,29 +225,31 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
           | 0 -> data
           | _ -> execute_image (linker, data);
         let input := workspace_source (frontend, target, linked);
-        let core = match native_suite with
-          | true -> (
+        let core := match native_suite with
+          | true  -> (
             let expanded := suite_unit (target, input);
             compile (mode, expanded, literal "<expanded suite>")
           )
           | false -> compile (mode, input, target);
-        let result = match mode with
+        let result := match mode with
           | 68 -> link_native (dir, source, slice (plan, 1, end), core)
           | 77 -> link_darwin (path, core)
           | _ when external -> component (dir, source, mode, core)
           | _ -> core;
-        let validated = match flags with
+        let _ := match flags with
           | 0 -> 0
           | _ -> validate_wasm (dir, source, external, result, flags);
-        let written = match mode with
+        // An executable is published with mode 0700. link_darwin has
+        // already written the Mach-O file.
+        let _ := match mode with
           | 77 -> 0
           | 68 -> publish_file (path, result, 448)
           | 69 -> publish_file (path, result, 448)
-          | _ -> save (path, result);
-        let marked = save (stamp, cache_key (key, result, 0));
+          | _  -> save (path, result);
+        let _ := save (stamp, cache_key (key, result, 0));
         result
       );
-    let status = report_build (path, length image, cached);
+    let _ := report_build (path, length image, cached);
     image
   )
 
@@ -269,42 +282,46 @@ let build_all :=
         build_all inputs source profile b ((line_end (b, i)) + 1) current
       )
 
-let suite_unit : (u32, u32) -> u32 =
-  | (path, source) -> (
-    let lowered = analyze ("suite", path, source);
-    let runtime = suite_runtime 0;
+// The runtime, LF, then the suite the translator lowered.
+let suite_unit :=
+  | (path : u32, source : u32) : u32 -> (
+    let lowered := analyze ("suite", path, source);
+    let runtime := suite_runtime 0;
     cat (runtime, lf 0, lowered)
   )
 
 // File suites have no package label. Only opt in on an exact dev record.
-let native_dev : (bytes, u32, u32) -> bool =
-  | (b, graph, i) -> match get (b, i) with
+let native_dev :=
+  | (b : bytes, graph : u32, i : u32) : bool -> match get (b, i) with
     | 0 -> false
     | _ -> (
-      let end = line_end (b, i);
+      let end := line_end (b, i);
       match is (slice (graph, i, end), "profile\tdev\tnative") with
-        | true -> true
+        | true  -> true
         | false -> native_dev (b, graph, end + 1)
     )
 
-let run_native : (u32, u32) -> u32 =
-  | (dir, path) -> out (run_suite (dir, path))
+let run_native :=
+  | (dir : u32, path : u32) : u32 -> out (run_suite (dir, path))
 
-let suite : (u32, u32, u32) -> u32 =
-  | (base, records, path) -> (
-    let unit = suite_unit (path, file path);
-    let expanded = literal "<expanded suite>";
-    let (dir, _, graph, _) = match base with
+// lr test FILE runs the suite in B0, or natively when the workspace's dev
+// profile is native. A native suite is built under .work/dev/.suites by
+// the hash of its absolute path.
+let suite :=
+  | (base : u32, records : u32, path : u32) : u32 -> (
+    let unit := suite_unit (path, file path);
+    let expanded := literal "<expanded suite>";
+    let (dir, _, graph, _) := match base with
       | 0 -> find_root (current_path 0, true)
       | _ -> (base, 0, records, 0);
     match native_dev (buffer graph, graph, 0) with
       | false -> out (execute_image (analyze ("c0", expanded, unit), 0))
-      | true -> (
-        let folder = join (dir, literal ".work/dev/.suites");
-        let absolute = match (record_byte (path, 0)) == 47 with
-          | true -> path
+      | true  -> (
+        let folder := join (dir, literal ".work/dev/.suites");
+        let absolute := match (record_byte (path, 0)) == 47 with
+          | true  -> path
           | false -> cat (current_path 0, literal "/", path);
-        let output = join (folder, cache_key (absolute, 0, 0));
+        let output := join (folder, cache_key (absolute, 0, 0));
         let _ := native_program (unit, expanded, output);
         run_native (dir, output)
       )
@@ -325,23 +342,24 @@ let development :=
   )
 
 // A single leading slash belongs to an absolute suite path.
-let label : u32 -> bool =
-  | h -> match record_byte (h, 0) with
+let label :=
+  | (h : u32) : bool -> match record_byte (h, 0) with
     | 47 -> (record_byte (h, 1)) == 47
-    | _ -> false
+    | _  -> false
 
-let test : (u32, u32, u32, u32) -> u32 =
-  | (dir, source, plan, target) -> (
-    let dev = literal "dev";
-    let image = build (dir, source, plan, target, dev);
+// B and T images run in B0. Any other test target runs as a native file.
+let test :=
+  | (dir : u32, source : u32, plan : u32, target : u32) : u32 -> (
+    let dev := literal "dev";
+    let image := build (dir, source, plan, target, dev);
     match record_byte (plan, 0) with
       | 66 -> out (execute_image (image, 0))
       | 84 -> out (execute_image (image, 0))
-      | _ -> run_native (dir, artifact (dir, target, dev, 0))
+      | _  -> run_native (dir, artifact (dir, target, dev, 0))
   )
 
-let lint_one : u32 -> u32 =
-  | path -> lint_source (lint_tool 0, path, file path)
+let lint_one :=
+  | (path : u32) : u32 -> lint_source (lint_tool 0, path, file path)
 
 let lint_tool :=
   | (_ : u32) : u32 -> image_path (tool "lint", image_table)
@@ -491,16 +509,18 @@ let target_path :=
     workspace_path (dir, column (b, start), window)
   )
 
-let public_end : (bytes, u32) -> u32 =
-  | (b, i) -> match get (b, i) with
+// The public rows end at the first empty line.
+let public_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
     | 10 -> i + 1
-    | _ -> public_end (b, (line_end (b, i)) + 1)
+    | _  -> public_end (b, (line_end (b, i)) + 1)
 
-let compile_library : (u32, u32) -> u32 =
-  | (input, target) -> (
-    let end = public_end (buffer input, 0);
-    let public = slice (input, 0, end);
-    let unit = slice (input, end, length input);
-    let image = analyze ("library", target, unit);
+// A library artifact is a version line, the public rows and the image.
+let compile_library :=
+  | (input : u32, target : u32) : u32 -> (
+    let end := public_end (buffer input, 0);
+    let public := slice (input, 0, end);
+    let unit := slice (input, end, length input);
+    let image := analyze ("library", target, unit);
     cat (literal "lyren-library\t1\n", public, image)
   )
