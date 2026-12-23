@@ -46,6 +46,7 @@ let apply_declared :=
         | false -> construct g b index argument at
       | _ when 0 < declared -> not_lowered g at
       | _ when spelled b head 3 (packed 117 51 50 0) 0 -> lower_word g b argument
+      | _ when some_word b head -> lower_some g b head argument
       | _ when box_word b head -> lower_box g b argument at
       | _ when alloc_word b head -> alloc_handler g b argument
       | _ -> failed_pair (refuse g violated_scope (node_start b head))
@@ -94,6 +95,30 @@ let word_operation :=
     let _ := emit_operand g b second;
     let _ := emit_byte g 59;
     (type_word, result)
+  )
+
+// An option of a word lands in two consecutive variables, its tag and its
+// payload, under a note that names its constructor. It requests nothing.
+let option_value :=
+  | (g b : bytes) (name tag payload : u32) : (u32, u32) -> (
+    let _ := emit_note g b name;
+    let (value, _) := begin_step g (node_start b name);
+    let _ := emit_byte g 40;
+    let _ := emit_decimal g tag;
+    let _ := emit_text g ", ";
+    let _ := emit_operand g b payload;
+    let _ := emit_text g ");";
+    (type_option, value)
+  )
+
+// some of a word is an option of a word. Another payload is not read yet.
+let lower_some :=
+  | (g b : bytes) (head argument : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty == type_word -> option_value g b head option_some operand
+      | _ -> failed_pair (lacking g lacking_instance (node_start b argument))
   )
 
 // u32 applied to a word is that word. It requests nothing.
@@ -285,8 +310,9 @@ let input_type :=
 // Evaluate the arguments left to right against the inputs. Each one then
 // waits on the unwind stack, an owned one as a live entry and a copy as a
 // dead one, so the call finds them in order on top. A unit argument holds
-// nothing and passes none. Return how many there are. A missing argument
-// is a partial application, which is unsupported.
+// nothing and passes none, and an option passes its tag and its payload.
+// Return how many words there are. A missing argument is a partial
+// application, which is unsupported.
 let lower_arguments :=
   | (g b : bytes) (pattern argument count at : u32) : u32 -> match true with
     | _ when generation_failed g -> count
@@ -297,20 +323,22 @@ let lower_arguments :=
     | _ -> (
       let (_, expected) := input_type g b pattern;
       let (ty, operand) := lower g b argument;
+      let words := words_of ty;
       let action := match owned ty with
         | true  -> unwind_drop
         | false -> 0;
-      let passed := match true with
+      let _ := match true with
         | _ when generation_failed g -> 0
         | _ when opposite (ty == expected) ->
           refuse g violated_type (node_start b argument)
-        | _ when ty == type_unit -> 0
+        | _ when words == 0 -> 0
+        | _ when words == 2 -> (
+          let _ := push_unwind g 0 operand at;
+          push_unwind g 0 (operand + 1) at
+        )
         | _ -> push_unwind g action operand at;
       let next := next_sibling b argument;
-      let counted := match passed with
-        | 0 -> count
-        | _ -> count + 1;
-      lower_arguments g b (next_sibling b pattern) next counted at
+      lower_arguments g b (next_sibling b pattern) next (count + words) at
     )
 
 let emit_arguments :=
@@ -357,6 +385,13 @@ let call_function :=
         let _ := pop_unwind g count;
         let _ := close_step g direct status at;
         let _ := set_region g value regions;
-        (ty, value)
+        stepped_value ty status value
       )
   )
+
+// The value of a step: an option is its tag, the step's status, and its
+// payload, the step's value, so it names the status.
+let stepped_value :=
+  | (ty status value : u32) : (u32, u32) -> match ty == type_option with
+    | true  -> (ty, status)
+    | false -> (ty, value)

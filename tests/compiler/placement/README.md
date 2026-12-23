@@ -237,10 +237,21 @@ generator refuses is listed with its verdict, as a case is.
 | word_unit | Unit is no word: `next ()`. | rejected type at `()` |
 | word_entry | `main` of a word input is no entry. | unsupported entry at `x` |
 | tree_value | A leaf has no report yet. | unsupported entry at `main` |
+| option_some | `some x` binds the payload of `some 7`. | `value 7` |
+| option_pass | A call's option goes on to a call, and `none`'s arm comes first. | `value 42` |
+| option_wrap | main gives `some 3`. | `value some 3` |
+| option_empty | main gives `none`, whose tag 0 is a success too. | `value none` |
+| option_cover | No arm for `none`. | rejected coverage at `match` |
+| option_twice | A second arm for `some`. | unsupported expression at `some` |
+| option_nested | `some (some 3)`. | unsupported instance at `some` |
+| option_word | A word is no option: `payload 3`. | rejected type at `3` |
 
-The checker rejects unit_word and word_unit for type at the same offsets.
-It accepts word_entry, which the evaluator does not run either: its
-`main` takes no unit.
+The checker rejects unit_word, word_unit and option_word for type and
+option_cover for coverage at the same offsets. It accepts word_entry,
+which the evaluator does not run either: its `main` takes no unit. It
+also accepts option_nested, whose run gives `value some (some 3)`, and
+rejects option_twice for coverage at its `match`, since no arm takes
+`none`, where the generator stops earlier, at the repeated arm.
 
 ## Controls
 
@@ -250,6 +261,10 @@ Each of these changes made the replay fail when it was tried.
   and `success` alone, shorter than its `.out` file.
 - A unit argument passes a word as other arguments do: unit_input calls
   `lr_five m 0`, which takes no parameter, and C0 refuses the program.
+- `none` takes the tag 1 of a failed group: option_empty's `main` gives
+  `none` and the program prints `fail oom`.
+- The runtime counts only status 0 as a success: option_wrap's `some 3`
+  prints `fail oom` before its value.
 
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
