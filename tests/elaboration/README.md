@@ -46,9 +46,12 @@ contracts. Keep them outside the existing R-series pass count.
 
 The rows of [omitted names](../../lyren/.x/spec/10-elaboration.md#which-names-can-be-omitted),
 from `latin` to `later`, are now INF.NAME.001 to 012 in the
-[name shard](../../lyren/.x/tests/inference/names/shorthand.lr), with
-their former IDs as `legacy`. Each claims the check of its unit, and
-each rejection a rule and place.
+[name shard](../../lyren/.x/tests/inference/names/shorthand.lr), and the
+rows of the [steps to an explicit term](../../lyren/.x/spec/10-elaboration.md#from-source-to-an-explicit-term),
+from `inferred` to `escape`, are TYP.TERM.001 to 013 in the
+[term shard](../../lyren/.x/tests/types/terms/steps.lr), with their former
+IDs as `legacy`. Each claims the check of its unit, and each rejection a
+rule and place. The eight binding and identity rows stay here.
 
 ## Runtime indices
 

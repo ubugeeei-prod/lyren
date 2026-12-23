@@ -1,0 +1,228 @@
+// TYP.TERM - 10, From source to an explicit term: the checker propagates
+// expected types inward, solves definitional equations under occurs and
+// level checks, dispatches clauses statically, generalizes only pure
+// reusable bindings, never defaults to select an overload, and lets no
+// unresolved term into a build. Conversion, evidence, linear uses and
+// loans are checked on the selected term. Each source is a fresh module,
+// and a check covers its entire unit. The legacy IDs are rows of
+// tests/elaboration/cases.jsonl, which stated only the verdict; each rule
+// and place below follows the chapter.
+
+// An unannotated identity generalizes, so two uses instantiate it apart.
+let inferred := (
+  id := "TYP.TERM.001",
+  legacy := "inferred",
+  source := raw """
+    let id := | x -> x
+
+    let pair : (u32, bool) := (id 7, id true)
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// Self-application needs a type that contains itself.
+let occurs := (
+  id := "TYP.TERM.002",
+  legacy := "occurs",
+  source := raw """
+    let omega := | x -> x x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := occurs_check,
+    at := (line := 1, text := "x x"),
+    message := "x x needs a type for x that contains itself.",
+  ),
+)
+
+// The universes are predicative, so type 0 is no element of itself.
+let self_type := (
+  id := "TYP.TERM.003",
+  legacy := "self_type",
+  source := raw """
+    let bad : type 0 := type 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := level_mismatch,
+    at := (line := 1, text := ":= type 0"),
+    message := "type 0 lives in type 1, not in type 0.",
+  ),
+)
+
+// id n reduces to n, so refl proves the path by definition.
+let path := (
+  id := "TYP.TERM.004",
+  legacy := "path",
+  source := raw """
+    let id := | x -> x
+
+    let proof := | (n : nat) : path (id n) n -> refl
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// Different neutral endpoints do not convert.
+let different := (
+  id := "TYP.TERM.005",
+  legacy := "different",
+  source := raw """
+    let id := | x -> x
+
+    let proof := | (n : nat) : path (id n) (succ n) -> refl
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := endpoint_mismatch,
+    at := (line := 3, text := "refl"),
+    message := "id n reduces to n, which is not succ n.",
+  ),
+)
+
+// An explicit input type selects one arm.
+let overload := (
+  id := "TYP.TERM.006",
+  legacy := "overload",
+  source := raw """
+    let f :=
+      | (x : u32) -> true
+      | (x : u64) -> false
+
+    let ok := f (u32 1)
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// A numeral stays open for both arms, and defaulting never selects one.
+let ambiguous := (
+  id := "TYP.TERM.007",
+  legacy := "ambiguous",
+  source := raw """
+    let f :=
+      | (x : u32) -> true
+      | (x : u64) -> false
+
+    let bad := f 1
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := ambiguous_input,
+    at := (line := 5, text := "f 1"),
+    message := "Specify the input of f. Both u32 and u64 remain possible.",
+  ),
+)
+
+// One mutable cell keeps one type, which its first write fixes.
+let shared_cell := (
+  id := "TYP.TERM.008",
+  legacy := "shared_cell",
+  source := raw """
+    let f := | -> (
+      let slot := mut none;
+      slot := some true;
+      let copy : option u32 := slot;
+      copy
+    )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "slot"),
+    message := "slot holds an option bool since line 3, so it is no option u32.",
+  ),
+)
+
+// An unsolved hole cannot enter an executable unit.
+let hole := (
+  id := "TYP.TERM.009",
+  legacy := "hole",
+  source := raw """
+    let bad : u32 := _
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unsolved_hole,
+    at := (line := 1, text := "_"),
+    message := "Fill the hole. Nothing here determines the u32.",
+  ),
+)
+
+// A path assumption adds no conversion, so refl cannot use it.
+let false_evidence := (
+  id := "TYP.TERM.010",
+  legacy := "false_evidence",
+  source := raw """
+    let bad := | (x y : nat) (p : path x y) : path x y -> refl
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := endpoint_mismatch,
+    at := (line := 1, text := "refl"),
+    message := "refl needs x and y to convert, and p does not make them. Return p.",
+  ),
+)
+
+// The assumption itself is the evidence.
+let reuse_evidence := (
+  id := "TYP.TERM.011",
+  legacy := "reuse_evidence",
+  source := raw """
+    let keep := | (x y : nat) (p : path x y) : path x y -> p
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// A linear input allows one consuming use on each path.
+let linear_duplicate := (
+  id := "TYP.TERM.012",
+  legacy := "linear_duplicate",
+  source := raw """
+    let bad := | (x : linear u32) -> (x, x)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 1, text := "(x, x)"),
+    message := "x is linear, so the pair cannot use it twice.",
+  ),
+)
+
+// A loan of the frame's storage cannot leave the frame.
+let escape := (
+  id := "TYP.TERM.013",
+  legacy := "escape",
+  source := raw """
+    let bad := | -> (
+      let local := stack.array u8 8;
+      let view : ref (array u8 8) := local;
+      view
+    )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 4, text := "view"),
+    message := "view borrows local, which dies with this frame.",
+  ),
+)

@@ -73,18 +73,18 @@ errors in that section and must stay recovered: `true = true = true`,
 reason, such as an update without write permission, parses completely.
 
 The [elaboration corpus](../../elaboration/cases.jsonl) keeps the other
-rows, whose whole elaboration stays pending. [settled.lr](settled.lr)
-lays out each of its 19 next-dialect rows. Every row must parse
-completely, whatever its elaboration outcome, and lay out at a fixed
-point with the same tree:
-`settled: 19 rows at a fixed point, 0 recovered and never laid out`.
+rows, whose elaboration stays pending. [settled.lr](settled.lr) lays out
+its 6 next-dialect rows, each of which must parse completely and lay out
+at a fixed point with the same tree:
+`settled: 6 rows at a fixed point, 0 recovered and never laid out`.
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
 glues a name to the token after it fails `migrated_identity` with `tree
 changed`. kept.lr reads levels and arrow columns from the text alone, as
 layout rules give them: one closing a group a level deeper fails
 `shared_cell`, one with bars beside their `with` fails usage `branches`,
-and one that pads no arrow fails `relation_guard`.
+and one that pads no arrow fails `relation_guard`. Those two rows are now
+TYP.TERM.008 and PRF.REL.001, laid out by the corpora below.
 
 ## Handlers
 
@@ -571,8 +571,9 @@ view corpora in [tests/elaboration](../../elaboration/), or the
 [case reader](../../../lyren/.x/runner/cases.lr)'s requests for the [usage](../../../lyren/.x/tests/types/usage/),
 [erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/),
 [runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/),
-[relation](../../../lyren/.x/tests/evidence/relations/) and [name](../../../lyren/.x/tests/inference/names/)
-shards, one input per process to stay within a native program's memory.
+[relation](../../../lyren/.x/tests/evidence/relations/), [name](../../../lyren/.x/tests/inference/names/)
+and [term](../../../lyren/.x/tests/types/terms/) shards, one input per process
+to stay within a native program's memory.
 Their outcomes belong to elaboration, so the program claims only the
 syntax. A source rejected at parse must recover and never lay out, as
 TYP.USAGE.012 to 014 do. Every other one must parse completely and lay
@@ -583,13 +584,13 @@ settled.lr it compares trees with [laid.lr](laid.lr) and prints none,
 and the same faulty layout fails TYP.USAGE.007, once `binder_ordinary`.
 The runner checks one line per input. Erasure adds three client modules,
 the rank and runtime index shards share an input, and so do the binding,
-relation and name shards:
+relation, name and term shards:
 
 ```text
 corpora: 16 next rows settle, 3 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
-corpora: 37 next rows settle, 3 rejected at parse
+corpora: 50 next rows settle, 3 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 ```
