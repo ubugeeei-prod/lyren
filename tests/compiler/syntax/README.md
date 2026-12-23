@@ -663,4 +663,4 @@ and 1,000 rounds leave room in the native fuel: 1,500 finish. A digit
 joined to a name, as `0x` or `9xs`, is one error token. The runner checks
 `drawn: 1000 sources, 372 complete and laid out, 598 recovered, 30 at the depth limit`.
 It prints no tree, so its unit leaves out observe.lr and takes the
-parser, the output buffer and the layout: 75,990 of C0's 81,919 bytes.
+parser, the output buffer and the layout: 76,306 of C0's 81,919 bytes.
