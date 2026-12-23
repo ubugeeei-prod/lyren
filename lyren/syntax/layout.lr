@@ -534,11 +534,10 @@ let trivia_left := (
 )
 
 let layout_trivia :=
-  | (wrote : bool) (breaks : u32) : trivia_left -> match wrote with
-    | false -> trivia_bare
-    | true  -> match 1 < breaks with
-      | true  -> trivia_blank
-      | false -> trivia_comment
+  | (wrote : bool) (breaks : u32) : trivia_left -> match true with
+    | _ when opposite wrote -> trivia_bare
+    | _ when 1 < breaks     -> trivia_blank
+    | _ -> trivia_comment
 
 // A blank line after a comment stays.
 let trivia_kept :=
@@ -615,14 +614,18 @@ let layout_tokens :=
       )
   )
 
-let layout_uses_crlf :=
-  | (b : bytes) (i n : u32) : bool -> match (i + 1) < n with
-    | false -> false
-    | true  -> match source_byte b i with
-      | 13 -> match source_byte b (i + 1) with
-        | 10 -> true
-        | _  -> layout_uses_crlf b (i + 1) n
-      | _  -> layout_uses_crlf b (i + 1) n
+// Note in layout_crlf whether the trivia from at up to token i, or before a
+// later token, holds a CRLF. The line breaks inside a multiline string are
+// its contents, so LF code keeps LF around a string that holds CRLF.
+let layout_note_crlf :=
+  | (b : bytes) (i at : u32) : u32 -> match true with
+    | _ when (token_start b i) < (at + 2) -> match (token_kind b i) == token_eof with
+      | true  -> store_word b layout_crlf 0
+      | false -> layout_note_crlf b (i + 1) (token_end b i)
+    | _ when (source_byte b at) == 13 -> match source_byte b (at + 1) with
+      | 10 -> store_word b layout_crlf 1
+      | _  -> layout_note_crlf b i (at + 1)
+    | _ -> layout_note_crlf b i (at + 1)
 
 // Decide the separator, indentation and arrow padding of every token of a
 // complete tree. The rows can be adjusted before syntax_write uses them.
@@ -642,14 +645,11 @@ let syntax_lay_out :=
 // the buffer.
 let syntax_write :=
   | (b out : bytes) : bool -> (
-    let crlf := match layout_uses_crlf b 0 (source_length b) with
-      | true  -> 1
-      | false -> 0;
+    let _ := layout_note_crlf b 0 0;
     let _ := reset_output out;
     let _ := emit_span out b 0 (lex_bom_end b 0);
     let _ := store_word b layout_indent 0;
     let _ := store_word b layout_blank_written 0;
-    let _ := store_word b layout_crlf crlf;
     let _ := layout_tokens b out 0 0;
     opposite (output_overflowed out)
   )

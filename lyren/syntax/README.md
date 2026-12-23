@@ -444,7 +444,7 @@ complete tree is laid out, so no uncertain region of a recovered source moves.
   Before a closing delimiter on its own line a comment stays one level in
   with the elements. A blank line after a comment stays, so a `///` block
   never gains or loses the declaration it documents. Other blank lines go.
-- A CRLF source keeps CRLF line breaks, and a leading byte order mark stays.
+- CRLF between tokens, not in a string, keeps CRLF; a leading byte order mark stays.
 
 For example, `(match a with | x -> f x; g y)` becomes
 
