@@ -122,18 +122,48 @@ let lower_some :=
       | _ -> failed_pair (lacking g lacking_instance (node_start b argument))
   )
 
-// log of a text literal prints the text as an event of its own, in order
-// with the slot events, and gives unit. Another argument is not read yet.
+// log of a text prints the text as an event of its own, in order with the
+// slot events, and gives unit. The prelude's log : string -> () takes a
+// string, so a str or a word is a type error at the argument.
 let lower_log :=
-  | (g b : bytes) (argument at : u32) : (u32, u32) -> match plain_text b argument with
-    | false -> not_lowered g (node_start b argument)
-    | true  -> (
-      let _ := reserve_wildcard g at;
-      let _ := emit_on_line g 0 "let _ := machine_log ";
-      let _ := emit_spelling g b argument;
-      let _ := emit_byte g 59;
-      (type_unit, 0)
-    )
+  | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+    let (ty, text) := lower g b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when opposite (ty == type_string) -> mistyped g b argument
+      | _ -> (
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line g 0 "let _ := machine_log m ";
+        let _ := emit_operand g b text;
+        let _ := emit_byte g 59;
+        (type_unit, 0)
+      )
+  )
+
+// A text literal on one line without an escape or a hole is a text value
+// of type string, whose operand is its node, as emit_operand writes it.
+let text_value :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> match plain_text b node with
+    | false -> not_lowered g (node_start b node)
+    | true  -> (type_string, node)
+
+// The first text literal of the tree, from node on, that the runtime's
+// table would not hold after count texts that use used bytes, or zero. A
+// text takes at most its literal's bytes but the two quotes, so a unit
+// whose literals all fit never fills the table while its program runs.
+// The walk reads each node record once, as many as the image holds.
+let unheld_text :=
+  | (b : bytes) (node count used : u32) : u32 -> (
+    let next := node + 20;
+    let length := ((node_end b node) - (node_start b node)) - 2;
+    match true with
+      | _ when opposite (node < (load_word b 20)) -> 0
+      | _ when opposite ((node_kind b node) == tree_string) ->
+        unheld_text b next count used
+      | _ when count == generate_text_limit -> node
+      | _ when generate_text_capacity < (used + length) -> node
+      | _ -> unheld_text b next (count + 1) (used + length)
+  )
 
 // A text literal on one line that S0 spells the same way: printable
 // ASCII, but no quote or backslash inside, which an escape would need,
@@ -349,8 +379,9 @@ let input_type :=
 // waits on the unwind stack, an owned one as a live entry and a copy as a
 // dead one, so the call finds them in order on top. A unit argument holds
 // nothing and passes none, and an option passes its tag and its payload.
-// Return how many words there are. A missing argument is a partial
-// application, which is unsupported.
+// Each is checked against its input as checked_type checks it, so a text
+// literal lends its text to a str input. Return how many words there are.
+// A missing argument is a partial application, which is unsupported.
 let lower_arguments :=
   | (g b : bytes) (pattern argument count at : u32) : u32 -> match true with
     | _ when generation_failed g -> count
@@ -367,8 +398,7 @@ let lower_arguments :=
         | false -> 0;
       let _ := match true with
         | _ when generation_failed g -> 0
-        | _ when opposite (ty == expected) ->
-          refuse g violated_type (node_start b argument)
+        | _ when (checked_type g b argument ty expected) == 0 -> 0
         | _ when words == 0 -> 0
         | _ when words == 2 -> (
           let _ := push_unwind g 0 operand at;

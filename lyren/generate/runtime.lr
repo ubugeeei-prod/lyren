@@ -19,6 +19,9 @@
 // payload, from 2^31 on, which holds no slot.
 // Generations start at 66112 with one word per provider number. A
 // provider's handle is its number plus 16 times its generation.
+// Texts start at 66176 with 12 bytes each, the key, the offset and the
+// length of a text, whose bytes start at 66944. Words 16 and 20 count the
+// texts and their bytes.
 let machine_provider_limit := 16
 
 let machine_slot_limit := 4096
@@ -29,7 +32,15 @@ let machine_slot_base := 576
 
 let machine_generation_base := 66112
 
-let machine_size := 66176
+let machine_text_base := 66176
+
+let machine_text_limit := 64
+
+let machine_text_bytes := 66944
+
+let machine_text_capacity := 4096
+
+let machine_size := 71040
 
 let slot_live := 1
 
@@ -80,15 +91,6 @@ let machine_decimal :=
     write (48 + (n % 10))
   )
 
-// A log entry is an event of its own, in order with the slot events: log,
-// a space and the entry's text.
-let machine_log :=
-  | (text : bytes) : u32 -> (
-    let _ := machine_text "log " 0;
-    let _ := machine_text text 0;
-    write 10
-  )
-
 // A broken ownership invariant stops the program with its reason.
 let machine_fault :=
   | (reason : bytes) : u32 -> (
@@ -108,6 +110,68 @@ let copy_label :=
       let _ := put (m, at + i, get (label, i));
       copy_label m label at (i + 1)
     )
+
+// A text value is a word: the key of a literal, its node in the tree. The
+// first evaluation of the literal copies its text into the machine under
+// that key, and a later one finds it there, so a literal that a loop
+// evaluates again takes no more room. The generator's limit 12 keeps a
+// full table out of reach, and a full table would be a fault.
+let text_entry :=
+  | (index : u32) : u32 -> machine_text_base + (index * 12)
+
+// The index of the text whose key is key, from index on, or the count.
+let text_index :=
+  | (m : bytes) (key index : u32) : u32 -> match index < (word_at m 16) with
+    | false -> index
+    | true  -> match (word_at m (text_entry index)) == key with
+      | true  -> index
+      | false -> text_index m key (index + 1)
+
+let text_of :=
+  | (m : bytes) (key : u32) (text : bytes) : u32 -> (
+    let index := text_index m key 0;
+    let used := word_at m 20;
+    let entry := text_entry index;
+    match true with
+      | _ when index < (word_at m 16) -> key
+      | _ when index == machine_text_limit -> machine_fault "text table full"
+      | _ when machine_text_capacity < (used + (size text)) ->
+        machine_fault "text table full"
+      | _ -> (
+        let _ := set_word m entry key;
+        let _ := set_word m (entry + 4) (machine_text_bytes + used);
+        let _ := set_word m (entry + 8) (size text);
+        let _ := copy_label m text (machine_text_bytes + used) 0;
+        let _ := set_word m 20 (used + (size text));
+        let _ := set_word m 16 (index + 1);
+        key
+      )
+  )
+
+let print_range :=
+  | (m : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (m, i));
+      print_range m (i + 1) stop
+    )
+
+// Print the text that a value names.
+let print_text :=
+  | (m : bytes) (value : u32) : u32 -> (
+    let entry := text_entry (text_index m value 0);
+    let start := word_at m (entry + 4);
+    print_range m start (start + (word_at m (entry + 8)))
+  )
+
+// A log entry is an event of its own, in order with the slot events: log,
+// a space and the entry's text.
+let machine_log :=
+  | (m : bytes) (text : u32) : u32 -> (
+    let _ := machine_text "log " 0;
+    let _ := print_text m text;
+    write 10
+  )
 
 let provider_add :=
   | (m : bytes) (provider : u32) (label : bytes) (capacity : u32) : u32 -> (
@@ -401,8 +465,9 @@ let no_live_slot :=
 
 // A program generated for request V prints main's value after the
 // outcome of a success, as the reference evaluator reports it: a word in
-// decimal, unit as () and an option as its constructor applies, from its
-// tag, 0 for none or 2 for some, and its payload.
+// decimal, unit as (), text between quotes and an option as its
+// constructor applies, from its tag, 0 for none or 2 for some, and its
+// payload.
 let report_word :=
   | (outcome result : u32) : u32 -> match outcome with
     | 0 -> (
@@ -415,6 +480,16 @@ let report_word :=
 let report_unit :=
   | (outcome : u32) : u32 -> match outcome with
     | 0 -> machine_text "value ()\n" 0
+    | _ -> 0
+
+// A text value prints as its literal is spelled, between quotes.
+let report_text :=
+  | (m : bytes) (outcome text : u32) : u32 -> match outcome with
+    | 0 -> (
+      let _ := machine_text "value \"" 0;
+      let _ := print_text m text;
+      machine_text "\"\n" 0
+    )
     | _ -> 0
 
 let report_option :=

@@ -371,41 +371,58 @@ let field_fits :=
 
 // The status and the value of the selected arm land in two variables, and
 // the failure arm after the match undoes what the enclosing code holds. A
-// match that is a function's body, when the function holds nothing, gives
-// the selected arm's status and value as the function's own instead. S0
+// match that is a function's body checks its arms against the function's
+// written result type, and when the function holds nothing, it gives the
+// selected arm's status and value as the function's own instead. S0
 // matches the scrutinee, a word or a tag, and the arms bind from the
 // subject's operand.
 let select_arm :=
   | (g b : bytes) (subject scrutinee operand first at : u32) : (u32, u32) -> (
-    let direct := match (load_word g 100) == first with
+    let whole := (load_word g 100) == first;
+    let checked := match whole with
+      | true  -> load_word g 112
+      | false -> 0;
+    let direct := match whole with
       | true  -> (live_entries g (unwind_count g) 0) == 0
       | false -> false;
     let (status, value) := open_step g direct at;
     let _ := emit_text g "match ";
     let _ := emit_operand g b scrutinee;
     let _ := emit_text g " with";
-    let ty := lower_arms g b subject operand first value 0;
+    let ty := lower_arms g b subject operand first value checked checked;
     let _ := close_step g direct status at;
     stepped_value ty status value
   )
 
-// Every arm must give the type of the first. The value reaches what any
-// arm's value reaches.
+// Every arm gives the type that the match is checked against, or else the
+// type of the first arm, as the checker checks each arm against the result
+// that the earlier arms fixed. After an arm of string, an arm of str is
+// unsupported: the checker accepts it where a str is expected around the
+// match, which this generator does not see, and rejects it anywhere else.
+// The value reaches what any arm's value reaches.
 let lower_arms :=
-  | (g b : bytes) (subject operand clause value expected : u32) : u32 ->
+  | (g b : bytes) (subject operand clause value checked agreed : u32) : u32 ->
     match clause with
-      | 0 -> expected
+      | 0 -> agreed
       | _ -> (
         let ty := lower_arm g b subject operand clause value;
-        let at := node_start b (sibling_of b (child_of b clause));
-        let agreed := match expected with
+        let body := sibling_of b (child_of b clause);
+        let at := node_start b body;
+        let next := sibling_of b clause;
+        let expected := match agreed with
           | 0 -> ty
-          | _ -> expected;
+          | _ -> agreed;
+        let unseen := match checked == 0 with
+          | false -> false
+          | true  -> match expected == type_string with
+            | true  -> ty == type_str
+            | false -> false;
         match true with
           | _ when generation_failed g -> 0
           | _ when is_result ty -> lacking g lacking_handler at
-          | _ when opposite (ty == agreed) -> refuse g violated_type at
-          | _ -> lower_arms g b subject operand (sibling_of b clause) value agreed
+          | _ when unseen -> lacking g lacking_expression at
+          | _ when (checked_type g b body ty expected) == 0 -> 0
+          | _ -> lower_arms g b subject operand next value checked expected
       )
 
 // One arm runs in a group whose floor is the unwind stack as the match

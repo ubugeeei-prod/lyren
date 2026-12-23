@@ -326,7 +326,7 @@ native lowerer links it, and it runs on no input. Its lines, joined by
 spaces, are the fourth line, as in
 `native heap 0 success value 3, native pass` for RUN.UNIT.001. A unit
 that the collect filter or the generator refuses shows its verdict, as
-`native unsupported name at 2:13` at the `str` of RUN.UNIT.002. A
+`native unsupported name at 2:13` at the `bool` of RUN.UNIT.010. A
 program that C0 rejects shows `compile`, the code and the byte of the
 runtime and program where C0 stopped, as in `compile E17 at byte 15873`,
 so the remaining units still run. A program that fails shows its exit
@@ -340,8 +340,10 @@ status.
   rejected compile, a failed or a trapped program, `fail oom`, another
   value, other entries or any other event before `heap` never earn a
   pass.
-- The generator reports a word in decimal and unit as `()` and refuses
-  any other value, so a native run of text stays `pending`.
+- The generator reports a word in decimal, unit as `()`, an option of a
+  word as its constructor applies and text between quotes, and refuses
+  any other value. It runs a text literal only on one line without an
+  escape or a hole, so a native run of any other text stays `pending`.
 
 ## The dependent checker
 
