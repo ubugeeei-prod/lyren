@@ -53,7 +53,7 @@ validity. Reference evaluation counts need not survive optimization.
 
 ## Tests
 
-[R146](../../../tests/cases/R146.lr) keeps its empty trace. The evaluator
+[R146](../tests/evaluation/terms/clauses.lr#L25) keeps its empty trace. The evaluator
 observes guard entries from outside the program. The old book's probe
 description is superseded. The probe itself is pure. R147 still tests an
 effectful expression outside a guard.
