@@ -1,57 +1,48 @@
-let env.workspace.schema.(package, edition, library, binary)
+// Three targets in the order that a target lists them.
+let three :=
+  | (first second third : target) : targets ->
+    more (first, more (second, more (third, no_targets)))
 
-let editor : package = (
-  edition = edition.s0_7,
-)
+// The router reads every library of the package in the order that it
+// joins them: common, the dialect selector, reply, json, docs, tool_reply,
+// hints and next. Return json, reply, the other libraries and the router,
+// followed by rest.
+let router :=
+  | (common reply dialect : target) (rest : targets) : targets -> (
+    let json := library ("json", "json.lr", more (common, no_targets));
+    let docs := library ("docs", "docs.lr", more (reply, no_targets));
+    let tool_reply := library ("tool_reply", "tool_reply.lr", three reply dialect docs);
+    let hints := library ("hints", "hints.lr", three reply docs tool_reply);
+    let next := library ("next", "next.lr", more (common, more (json, no_targets)));
+    let from_json := more (json, more (docs, three tool_reply hints next));
+    let joined := more (common, more (dialect, more (reply, from_json)));
+    let server := binary ("server", "server.lr", joined);
+    let from_next := more (next, more (server, rest));
+    let from_docs := more (docs, more (tool_reply, more (hints, from_next)));
+    more (json, more (reply, from_docs))
+  )
 
-let common : library = (
-  source = "common.lr",
-)
+// The renderer and the overload tests check dependent source with the
+// compiler's checker core.
+let dependent_tools :=
+  | (common reply dialect : target) : targets -> (
+    let checker := imported ("compiler", "dependent_core");
+    let display := imported ("compiler", "display");
+    let render_inputs := more (common, three reply checker display);
+    let render := binary ("render", "render.lr", render_inputs);
+    let test_inputs := more (dialect, more (checker, no_targets));
+    let overloads := binary ("overloads", "overload_tests.lr", test_inputs);
+    more (render, more (overloads, no_targets))
+  )
 
-let json : library = (
-  source = "json.lr",
-  deps = [common],
-)
-
-let reply : library = (
-  source = "response.lr",
-  deps = [common],
-)
-
-let docs : library = (
-  source = "docs.lr",
-  deps = [reply],
-)
-
-let tool_reply : library = (
-  source = "tool_reply.lr",
-  deps = [reply, "//compiler:dialect", docs],
-)
-
-let hints : library = (
-  source = "hints.lr",
-  deps = [reply, docs, tool_reply],
-)
-
-let next : library = (
-  source = "next.lr",
-  deps = [common, json],
-)
-
-let server : binary = (
-  source = "server.lr",
-  deps = [
-    common, "//compiler:dialect", reply, json, docs, tool_reply, hints,
-    next,
-  ],
-)
-
-let render : binary = (
-  source = "render.lr",
-  deps = [common, reply, "//compiler:dependent_core", "//compiler:display"],
-)
-
-let overloads : binary = (
-  source = "overload_tests.lr",
-  deps = ["//compiler:dialect", "//compiler:dependent_core"],
-)
+// The router and the renderer start with common and reply. They and the
+// overload tests also read libraries of the compiler package, which the
+// planner resolves across packages.
+let {public} project :=
+  | (_ : request) -> (
+    let dialect := imported ("compiler", "dialect");
+    let common := library ("common", "common.lr", no_targets);
+    let reply := library ("reply", "response.lr", more (common, no_targets));
+    let dependent := dependent_tools common reply dialect;
+    package (s0_7, more (common, router common reply dialect dependent))
+  )
