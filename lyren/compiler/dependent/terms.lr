@@ -52,15 +52,36 @@ let prelude :=
       | _ -> typed b (node b kind 0 0 0 0) (universe b (level b 0 0))
   )
 
-// Complete a lookup whose local part is already known.
-let resolved :=
+// While a signature checks, the word at 65600 holds the chain of level
+// parameters inserted for its eligible names (spec 10), which ends at 1.
+// Zero means that no signature checks, so there is no chain to search.
+let inserted :=
+  | (b : bytes) (id : u32) -> (
+    let chain := load32 b 65600;
+    match chain with
+      | 0 -> 0
+      | _ -> lookup b chain 1 id
+  )
+
+// The entry a name denotes: a local, a global, a level inserted for the
+// signature or a prelude name, else zero.
+let denoted :=
   | (b : bytes) (id local : u32) -> (
     let declared := match local with
       | 0 -> lookup b (load32 b (bucket b id)) 0 id
       | _ -> local;
-    let entry := match declared with
-      | 0 -> prelude b id
+    let bound := match declared with
+      | 0 -> inserted b id
       | _ -> declared;
+    match bound with
+      | 0 -> prelude b id
+      | _ -> bound
+  )
+
+// Complete a lookup whose local part is already known.
+let resolved :=
+  | (b : bytes) (id local : u32) -> (
+    let entry := denoted b id local;
     match entry with
       | 0 -> reject b 32 (at_pos b id)
       | _ -> (
@@ -71,6 +92,32 @@ let resolved :=
 
 let resolve :=
   | (b : bytes) (env id : u32) -> resolved b id (lookup b env 0 id)
+
+// In a signature an unbound name of one letter, which the lexer allows
+// only from a to z, in a rank becomes a level parameter. Its binder is
+// spelled by a copy of the name (21): resolving the occurrence replaces
+// the hash that the name keeps, and the facts list only parsed names (1).
+// The entry starts where the name does, so a binder that reserves the
+// name reports that occurrence.
+let level_of_name :=
+  | (b : bytes) (env id : u32) -> (
+    let local := lookup b env 0 id;
+    let chain := load32 b 65600;
+    let eligible := match chain with
+      | 0 -> false
+      | _ -> (first b id) == 1;
+    match denoted b id local with
+      | 0 when eligible -> (
+        let spelling := node b 21 (at_pos b id) 1 0 (third b id);
+        let key := node b 1 0 0 0 spelling;
+        let implicit := mark_braces b key 1;
+        let rank := level b key 0;
+        let entry := node b 19 (at_pos b id) rank (node b 4 0 0 0 0) 0;
+        let pushed := store32 b 65600 (node b 18 0 spelling entry chain);
+        resolved b id 0
+      )
+      | _ -> resolved b id local
+  )
 
 let level :=
   | (b : bytes) (base offset : u32) : u32 -> node b 15 0 base offset 0
@@ -99,7 +146,7 @@ let rank_of :=
     let result := match get (b, term) with
       | _ when failed b -> 0
       | 1 -> (
-        let entry := resolve b env term;
+        let entry := level_of_name b env term;
         match get (b, second b entry) with
           | 4 -> first b entry
           | _ -> reject b 34 pos
