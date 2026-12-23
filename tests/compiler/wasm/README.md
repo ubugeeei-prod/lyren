@@ -241,7 +241,9 @@ printf 'n78\n' | "$D/probe" > "$D/input"
 { printf 'r78\n'; cat "$D/engine.out"; } | "$D/probe"
 ```
 
-For case 21 compile the returned path with `MAC_C0`. For 18, 19 and 21,
+For case 21 compile the returned path with `MAC_C0`, and for case 140
+compile `tests/compiler/wasm/calls.lr`, which must write `ABC{DEF?` and
+halt every way. For 18, 19, 21 and 140,
 use the Darwin lower and link commands on the fixture B0 and run with
 empty stdin. Run execution cases the same way with their input and check
 with `vID`. For 22–43 check exit 1 and both empty streams directly.
