@@ -23,7 +23,7 @@ let synth_node :=
       | false -> unsupported e missing_expression (node_start b node)
     | 3  -> text_literal b e node (prim type_string)
     | 6 when (node_detail b node) == 43 -> synth_addition b e (first_child b node)
-    | 7  -> synth_apply b e node
+    | 7  -> synth_apply b e node 0
     | 8  -> synth_group b e node how
     | 12 -> synth_closure b e node
     | 17 -> check_match b e node (fresh_meta e (node_start b node))
@@ -381,6 +381,8 @@ let check_against :=
       )
       | 7 when known_default b e inner kind -> default_now b e inner target
       | _ when kind == type_record -> check_record b e node target
+      | 7 when descend e (node_start b inner) ->
+        unify e expected (ascend e (synth_apply b e inner expected))
       | _ -> unify e expected (synth b e node how)
   )
 
@@ -395,36 +397,6 @@ let unwrapped :=
       | _ when inner == 0 -> node
       | _ when 0 < (next_sibling b inner) -> node
       | _ -> unwrapped b inner
-  )
-
-// Whether a call is a default call with one argument and the type of the
-// given kind expected of it is nominal.
-let known_default :=
-  | (b e : bytes) (call kind : u32) : bool -> (
-    let head := first_child b call;
-    match true with
-      | _ when opposite (kind == type_nominal) -> false
-      | _ when 0 < (next_sibling b (next_sibling b head)) -> false
-      | _ -> names_default b e head
-  )
-
-// The call runs the target's unit operation where it stands, so its
-// effects join the computation that makes the call, as a guard's, and the
-// operation must exist. main.lr keeps the table of resolutions.
-let default_now :=
-  | (b e : bytes) (node target : u32) : bool -> (
-    let argument := next_sibling b (first_child b node);
-    let unit := check_against b e argument (prim type_unit) use_consume;
-    let (found, word) := unit_operation b e target;
-    let declared := (type_first e target) + 1;
-    match true with
-      | _ when opposite unit -> false
-      | _ when opposite found -> false
-      | _ -> (
-        let _ := add_effect_word e word;
-        let _ := add_resolution e node target declared (node_start b node);
-        true
-      )
   )
 
 // A declaration gives the type of its value, which the use treats in the
@@ -599,40 +571,29 @@ let await_future :=
       | _  -> reject_rule e rule_type at
   )
 
-// Whether a head names the default that env.std.default provides. A local
-// of the same name wins, and a head other than a name names nothing.
-let names_default :=
-  | (b e : bytes) (head : u32) : bool -> (
-    let declared := match find_local b e head with
-      | 0 -> find_declaration b e head
-      | _ -> 0;
-    match declared with
-      | 0 -> false
-      | _ -> imported b e (declared - 1)
-  )
-
-// default () constructs the type that its context expects through that
-// type's unit entry. The type often becomes known only after the call, as
-// from a signature, so the call records an unknown type, and the end of
-// the declaration resolves it.
-let default_call :=
-  | (b e : bytes) (node argument : u32) : u32 -> (
-    let target := fresh_meta e (node_start b node);
-    match check_against b e argument (prim type_unit) use_consume with
-      | false -> reject_rule e rule_type (node_start b argument)
-      | true  -> (
-        let _ := add_resolution e node target 0 (node_start b node);
-        apply_arguments b e target (next_sibling b argument) 0
-      )
+// Before its arguments are checked, a call's result meets the type expected
+// of it, so some 3 checked against option u8 fixes the input of some to u8
+// and 3 checks as an octet. The walk follows at most 64 arrows of the
+// callee: an overload set chooses by its arguments, and a result that does
+// not meet the type is a type error where the call is checked, as before.
+let meet_result :=
+  | (b e : bytes) (callee argument expected left : u32) : bool -> (
+    let f := resolve e callee;
+    match true with
+      | _ when argument == 0 -> unify e expected f
+      | _ when left == 0 -> false
+      | _ when (type_kind e f) == type_arrow ->
+        meet_result b e (type_second e f) (next_sibling b argument) expected (left - 1)
+      | _ -> false
   )
 
 // Calling a function value lends it, so a function is never consumed by
 // being called. A nominal type with constructors constructs from its first
 // argument, and the value takes any further ones. The call's solutions of
 // effect variables start above those of the call around it and end with
-// it.
+// it. A call checked against a type meets it first, see meet_result.
 let synth_apply :=
-  | (b e : bytes) (node : u32) : u32 -> (
+  | (b e : bytes) (node expected : u32) : u32 -> (
     let head := first_child b node;
     let argument := next_sibling b head;
     let base := load_word e 64;
@@ -651,6 +612,9 @@ let synth_apply :=
       | _ when nominal == 0 -> (
         let callee := synth b e head use_shared;
         let _ := store_word e 64 top;
+        let _ := match expected with
+          | 0 -> false
+          | _ -> meet_result b e callee argument expected 64;
         apply_arguments b e callee argument 0
       )
       | _ -> (
