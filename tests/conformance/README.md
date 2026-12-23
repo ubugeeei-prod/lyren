@@ -12,7 +12,7 @@ inapplicable. A pending phase needs an adapter. Neither earns a pass.
 | Family | Owner | Inputs |
 | --- | --- | --- |
 | SYN.APP | [Application](../../lyren/.x/spec/02-language.md#positional-application) | [Tree product](matrix.lr) |
-| INF.APP | [Inference across an application](../../lyren/.x/spec/42-inference.md#inference-across-an-application) | [Shapes](application.lr), [constraints](constraints.lr), [boundaries](boundaries.lr) |
+| INF.APP | [Inference across an application](../../lyren/.x/spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../README.md), the
@@ -42,11 +42,18 @@ family, never recycle or renumber. Do not encode a verdict, stage, order
 or file position. For a matrix, append the axis values to reproduce one
 point. Count its obligations separately from the number of samples.
 
+Keep a family's shards in `<domain>/<family>/`, where the domain is the
+word after its code above, such as `inference/application/` for INF.APP.
+Name each shard for what its cases share, such as `boundaries.lr`. A
+file name carries no ID, verdict or serial, so moving a case between
+shards never changes its ID.
+
 ## Authoring
 
-Use the next-dialect products in [application.lr](application.lr). Each
-source is self-contained. The [reader](ir.lr) parses data without running
-its declarations. Raw multiline strings preserve embedded escapes. Use a
+Use the next-dialect products in
+[shapes.lr](inference/application/shapes.lr). Each source is
+self-contained. The [reader](ir.lr) parses data without running its
+declarations. Raw multiline strings preserve embedded escapes. Use a
 longer delimiter around an embedded triple quote. Keep invalid UTF-8 as
 a byte fixture in the [binary-safe corpus](../README.md).
 
@@ -91,11 +98,11 @@ cat "${common[@]}" "${helpers[@]}" tests/conformance/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
 chmod 700 "$work/replay" "$work/matrix"
 "$work/matrix"
-for shard in application constraints boundaries; do
-  "$work/replay" < "tests/conformance/$shard.lr" > "$work/$shard.log"
+for shard in tests/conformance/*/*/*.lr; do
+  "$work/replay" < "$shard" >> "$work/cases.log"
 done
-cat "$work"/{application,constraints,boundaries}.log
-cut -d' ' -f1 "$work"/*.log | sort | uniq -d > "$work/duplicate"
+cat "$work/cases.log"
+cut -d' ' -f1 "$work/cases.log" | sort | uniq -d > "$work/duplicate"
 test ! -s "$work/duplicate"
 ```
 
