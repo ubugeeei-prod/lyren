@@ -327,6 +327,9 @@ the change also reused the lexer's line ends and byte search, compared
 new and raw as packed words and dropped each clause's alignment as it
 breaks. Its second read and write took lexer.lr and expressions.lr,
 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
-take 0.17 s. The unit binds 21,986 of C0's 21,999 tokens, its process
+take 0.17 s. The unit binds 21,905 of C0's 21,999 tokens, its process
 prefix included, so tokens rather than bytes bound what it can still
-take. The filter stays out of the tool archive.
+take: the syntax library, which every next-dialect filter starts with,
+takes most of them, and a change there changes this count too. Folding
+four helpers into the one function that called them took the count from
+21,986 to 21,905. The filter stays out of the tool archive.

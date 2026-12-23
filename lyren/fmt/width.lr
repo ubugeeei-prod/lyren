@@ -84,35 +84,33 @@ let fmt_first :=
   | (b : bytes) (i : u32) : u32 ->
     fmt_column_after b i (store_word b fmt_indent ((fmt_level b i) * 2))
 
-// The column where token i starts, on a line that reaches column.
-let fmt_before :=
-  | (b : bytes) (i column : u32) : u32 -> match (token_layout b i) == layout_space with
-    | true  -> (column + 1) + (token_pad b i)
-    | false -> column
-
-// The column after token i, which continues a line that reaches column.
+// The column after token i, which continues a line that reaches column. A
+// token after a space starts one column on, past its arrow's padding.
 let fmt_advance :=
-  | (b : bytes) (i column : u32) : u32 -> fmt_column_after b i (fmt_before b i column)
+  | (b : bytes) (i column : u32) : u32 -> match (token_layout b i) == layout_space with
+    | true  -> fmt_column_after b i ((column + 1) + (token_pad b i))
+    | false -> fmt_column_after b i column
 
 // A register beside those of the layout: the token where the last count of
 // a line stopped.
 let fmt_stop := 56
-
-let fmt_stopped :=
-  | (b : bytes) (i column : u32) : u32 -> (
-    let _ := store_word b fmt_stop i;
-    column
-  )
 
 // Add the tokens after a line's first until the next line starts, and stop
 // counting once the line is known to be too wide. After a multiline string
 // the count goes on along its last line, so the line that it opens is
 // measured at its first line feed.
 let fmt_line_rest :=
-  | (b : bytes) (i column : u32) : u32 -> match true with
-    | _ when fmt_columns < column -> fmt_stopped b i column
-    | _ when fmt_starts b i -> fmt_stopped b i column
-    | _ -> fmt_line_rest b (i + 1) (fmt_advance b i column)
+  | (b : bytes) (i column : u32) : u32 -> (
+    let stops := match fmt_columns < column with
+      | true  -> true
+      | false -> fmt_starts b i;
+    match stops with
+      | true  -> (
+        let _ := store_word b fmt_stop i;
+        column
+      )
+      | false -> fmt_line_rest b (i + 1) (fmt_advance b i column)
+  )
 
 // The column after token end, adding the tokens from i to end to a line
 // that reaches column. A token that starts a line starts the count again.
@@ -270,23 +268,23 @@ let fmt_header :=
   )
 
 // A body leaves the arrow's line once that line passes the limit, unless
-// it is a group, which breaks on its own, or already starts a line.
-let fmt_hangs :=
-  | (b : bytes) (body arrow : u32) : bool -> match true with
-    | _ when fmt_grouped b body -> false
-    | _ when starts_line (token_layout b (first_token b body)) -> false
-    | _ -> fmt_too_wide b arrow
-
-// The body starts the next line one level past the arrow's line, and the
-// lines inside it move one level in with it, paid for as they move.
+// it is a group, which breaks on its own, or already starts a line. It
+// starts the next line one level past the arrow's line, and the lines
+// inside it move one level in with it, paid for as they move.
 let fmt_drop_body :=
   | (b : bytes) (body arrow : u32) : u32 -> (
     let first := first_token b body;
-    let after := fmt_after b body;
-    let level := fmt_level b (fmt_line_start b arrow);
-    let _ := fmt_shift b (first + 1) after;
-    let _ := fmt_spend b (after - first);
-    set_layout b first layout_line (level + 1)
+    match true with
+      | _ when fmt_grouped b body -> 0
+      | _ when starts_line (token_layout b first) -> 0
+      | _ when opposite (fmt_too_wide b arrow) -> 0
+      | _ -> (
+        let after := fmt_after b body;
+        let level := fmt_level b (fmt_line_start b arrow);
+        let _ := fmt_shift b (first + 1) after;
+        let _ := fmt_spend b (after - first);
+        set_layout b first layout_line (level + 1)
+      )
   )
 
 // A clause of a list that does not fit gives up its arrow's alignment,
@@ -301,9 +299,7 @@ let fmt_clause :=
       | true  -> 0
       | false -> (
         let _ := fmt_header b clause body;
-        match fmt_hangs b body arrow with
-          | true  -> fmt_drop_body b body arrow
-          | false -> 0
+        fmt_drop_body b body arrow
       )
   )
 
