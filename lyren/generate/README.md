@@ -281,6 +281,9 @@ B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
 generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
+A scope holds its handler, the previous provider and a live entry that
+restores it, so eight nested scopes around a leaf fit one function and
+a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
 has 66,527 of C0's 81,919 input bytes and 16,257 of its 21,999 tokens.
