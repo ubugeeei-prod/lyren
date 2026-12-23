@@ -15,8 +15,8 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 79,195 bytes and
-21,915 of C0's 21,999 tokens.
+so this unit does not carry them. Trimmed, it takes 79,243 bytes and
+21,927 of C0's 21,999 tokens.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -68,9 +68,11 @@ positively.
   negations repair nothing. The codomain is checked in turn.
 - **Aliases.** A transparent alias that names the group belongs to it,
   and its body is checked where it occurs. An arrow, a product of types,
-  a type's name and a type parameter written with its sort are types, so
-  `(tree, tree)` and `| (a : type) -> (a, a)` are aliases. A bare
-  parameter may be a value, so `| x -> (x, tree)` stays a function.
+  a type's name and a type parameter written with its sort are types, and
+  a labeled part is one by its type, so `(tree, tree)`,
+  `| (a : type) -> (a, a)` and `| (a : type) -> (first : a, second : a)`
+  are aliases. A bare parameter may be a value, so `| x -> (x, tree)`
+  stays a function.
 - **Summaries.** A type applied to an argument that names the group
   must keep that parameter strictly positive. The filter checks the
   parameter at the type's own declaration: `list a` with `cons (a, list
