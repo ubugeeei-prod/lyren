@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It keeps the table of the
 `default` calls that the checker resolves, which request `E` below
 writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,381 of C0's 81,919
-input bytes and 21,090 of its 21,999 tokens, and the parse filter 49,338
+workspace builder does. Trimmed, the filter takes 78,785 of C0's 81,919
+input bytes and 21,287 of its 21,999 tokens, and the parse filter 49,338
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -124,9 +124,10 @@ addition `a + b`, `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with attempt (e)` whose value a
-sequence discards. An arm's
-pattern is `some x`, `none`, `true`, `false`, `_` or a name for the
-whole subject. Any arm may have a guard.
+sequence discards. An arm's pattern is a name for what it matches, `_`,
+`none`, `true`, `false` or `some p` with a pattern `p` for the payload,
+as in `some (some n)` or `some none`, and parentheses change none of
+them. Any arm may have a guard.
 
 ## Rules
 
@@ -380,10 +381,18 @@ whole subject. Any arm may have a guard.
   external place shared or copy it. Moving it or lending it exclusively
   is rejected. Locals made inside the guard follow the ordinary rules.
 - **Coverage.** An unguarded arm covers its pattern and a guarded arm
-  covers nothing. An option match needs `some` and `none`, a Boolean
-  match `true` and `false`, and any other subject `_` or a name. An
-  unguarded clause covers its whole input, which every input type of
-  this fragment inhabits, and a guarded clause covers nothing.
+  covers nothing. Every value of the subject's type must match some
+  unguarded arm: a name covers everything, a Boolean needs `true` and
+  `false`, an option `none` and, under `some`, patterns that cover the
+  payload in turn, and any other type a name. So `some (some n)`,
+  `some none` and `none` cover `option (option u8)`, while `some none`
+  and `none` alone leave `some (some _)` uncovered, a coverage error at
+  the match, as [TYP.MATCH](../.x/tests/types/matches/options.lr)
+  shows. `none` under `some` is the constructor, never a binder. The
+  check walks the payloads in a loop, one step a level, and scans the
+  arms at each level. An unguarded clause covers its whole input, which
+  every input type of this fragment inhabits, and a guarded clause
+  covers nothing.
 
 ## Verdicts
 
