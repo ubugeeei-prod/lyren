@@ -181,15 +181,62 @@ let x64_pack_span :=
       | false -> (false, counted)
   )
 
+// Trap unless a zero byte lies among the first bytes of the bytes value at
+// displacement, as many as it holds or length, its declaration's accessible
+// bytes, whichever is fewer: the address into rdi, its size into ecx, mov
+// eax, length, cmp ecx, eax and cmova ecx, eax, then test ecx, ecx, so
+// that an empty value traps, and repne scasb with al 0, which leaves ZF set
+// only at a zero byte. rdi, rcx and rax, which can hold placed arguments,
+// are saved around the scan.
+let x64_scan_string :=
+  | (out : bytes, at : u32, length : u32, displacement : u32) : u32 -> (
+    let saved := x64_three (out, at, 87, 81, 80);
+
+    let offset := x64_byte (out, x64_two (out, saved, 139, 123), displacement);
+
+    let based := x64_word (out, x64_three (out, offset, 72, 129, 199), x64_data_base);
+
+    let counted := x64_byte (out, x64_two (out, based, 139, 75), displacement + 4);
+
+    let bounded := x64_word (out, x64_byte (out, counted, 184), length);
+
+    let fewer := x64_three (out, x64_two (out, bounded, 57, 193), 15, 71, 200);
+
+    let present := x64_guard (out, x64_two (out, fewer, 133, 201), 117);
+
+    let scanned := x64_two (out, x64_two (out, present, 49, 192), 242, 174);
+
+    x64_three (out, x64_guard (out, scanned, 116), 88, 89, 95)
+  )
+
+// Place a C string from the two words of a bytes value at word k: the
+// address of its first byte, as for a span, once x64_scan_string has found
+// its terminator. The callee reads up to that zero byte, so it never reads
+// past the bytes value or the declared length.
+let x64_pack_string :=
+  | (out : bytes, at : u32, length : u32, pieces : c_pieces, k : u32, words : u32)
+    : (bool, u32) -> (
+    let displacement := 256 - (4 * (words - k));
+
+    let (address_from, address_home) := x64_piece (pieces, 0);
+
+    let scanned := x64_scan_string (out, at, length, displacement);
+
+    let offset := x64_byte (out, x64_three (out, scanned, 68, 139, 91), displacement);
+
+    let based := x64_word (out, x64_three (out, offset, 73, 129, 195), x64_data_base);
+
+    x64_place_word (out, based, address_home, address_from, 0, 8)
+  )
+
 // Place every argument from word first on. A callback goes to C as Lyren
 // code holds it, the code pointer and the context that C code gave it,
 // neither checked nor changed. So does an owned span that C code gave:
 // Lyren code passes it on as the ten words it received, the copy's two,
 // which stay behind, then the original address, length, context and
 // release function, which cross. Lyren code has no release function of its
-// own, so it has no owned span of its own to give. No C string goes to C
-// yet: the callee reads up to a terminator, which no adapter looks for in
-// the bytes value.
+// own, so it has no owned span of its own to give. A C string goes to C as
+// the address of a bytes value that holds its terminator.
 let x64_pack_all :=
   | (out : bytes, at : u32, params : c_params, passed : c_passed, first : u32,
      words : u32) : (bool, u32) -> match passed with
@@ -229,4 +276,10 @@ let x64_pack_all :=
           | true  -> x64_pack_all (out, packed, rest, later, first + here, words)
           | false -> (false, packed)
       )
-      | c_string_param _                 -> (false, at)
+      | c_string_param (_, length, rest) -> (
+        let (fine, packed) := x64_pack_string (out, at, length, pieces, first, words);
+
+        match fine with
+          | true  -> x64_pack_all (out, packed, rest, later, first + 2, words)
+          | false -> (false, packed)
+      )

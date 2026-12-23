@@ -180,7 +180,11 @@ asks. [abi_strings.lr](abi_strings.lr) follows abi.lr and checks both
 directions. Every scan stops at its image's length, so no byte past the
 accessible ones is read. A binding names a C string with
 `c_string_param`; the export adapter copies exactly the accessible bytes
-into the arena, and the Lyren function lifts that image.
+into the arena, and the Lyren function lifts that image. The import
+adapter passes the address of a bytes value only when a zero byte lies
+among its first bytes, as many as it holds or as the declaration makes
+accessible, whichever is fewer, so the callee never reads past either.
+Lyren code makes such a value with `c_lower_cstring`.
 
 | Request | Gives | Refuses |
 | --- | --- | --- |
@@ -575,10 +579,11 @@ od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported
 The last command prints the export adapter after the 129-byte caller. A
 change that must not alter an adapter can compare the linked files with
 `cmp` before and after. `hook` uses the registry, `ingest`, `forward`
-and `settle` record their span and `greet` lifts a C string, so give the
-binder `abi.lr`, then `abi_callbacks.lr`, `abi_transfers.lr` or
+and `settle` record their span and `greet` lifts or lowers a C string, so
+give the binder `abi.lr`, then `abi_callbacks.lr`, `abi_transfers.lr` or
 `abi_strings.lr`, then `$t/hook.lr`, `$t/ingest.lr`, `$t/forward.lr`,
-`$t/settle.lr` or `$t/greet.lr`, joined in that order.
+`$t/settle.lr`, `$t/greet.lr` or `$t/greet_call.lr`, joined in that
+order.
 For `lend` the linker places callback's export adapter, then the 57-byte
 stub that gives its code pointer, at the end, and for `settle` the
 adapter that invokes the release function, after inner's.
@@ -609,13 +614,15 @@ records. A span crosses as a bytes value of u8
 only, borrowed for the call: into C as its own bytes, and from C as a
 copy. The export
 adapter applies the checks of `c_lift_span` that need no regions, since
-a Linux process has no region list. A C string crosses from C only, as
-the copy of the accessible bytes that its declaration states, which
-Lyren code must lift with `c_lift_cstring` and the binding's encoding:
-nothing ties the two encodings together, and a declaration that claims
-more accessible bytes than C provides makes the copy read past them. No
-import adapter passes a C string yet, since none scans the bytes value
-for its terminator. Names are compared byte for byte, with no
+a Linux process has no region list. A C string from C is the copy of
+the accessible bytes that its declaration states, which Lyren code must
+lift with `c_lift_cstring` and the binding's encoding: nothing ties the
+two encodings together, and a declaration that claims more accessible
+bytes than C provides makes the copy read past them. Into C the import
+adapter checks only for the terminator: the encoding and the refusal of
+interior zero bytes are `c_lower_cstring`'s, which Lyren code must use,
+and a bytes value with an earlier zero byte crosses as the shorter
+string. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/). Peer declarations are given as data:
 nothing reads a C header, C++, Zig or Rust source yet, and whether a
