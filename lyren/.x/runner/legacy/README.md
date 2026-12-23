@@ -14,6 +14,8 @@ source bytes and the observation that
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
 | EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
+| MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lr) | R069–R075 |
+| MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lr), [representation](../../tests/ownership/raw/representation.lr) | R076–R083 |
 | MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
@@ -414,3 +416,18 @@ next checker rejects `let quiet : u32 -> u32 := | (x : u32) -> noisy x`
 as `effect@66` and accepts `let quiet := | (x : u32) : u32 -> noisy x`.
 Until the specification settles it, the case keeps its observation and
 counts as neither covered nor failed.
+
+## Memory
+
+The rule index files R069–R072 under proofs and patterns and R073–R083
+under borrows and memory, but chapter 21 states all fifteen nearly word
+for word. Places, disjointness, reservations, argument positions, last
+use, reborrows and disjoint access sets follow its usage and lifetime,
+so they form MEM.BORROW. Provenance, element offsets, alignment,
+initialization, foreign layout, byte order, bit fields and volatile
+reads follow its places, bits and raw memory, so they form MEM.RAW, in
+pointers.lr and representation.lr. Each source had one ID, and every
+observation agrees with the current rules. All but R081 are scenarios
+whose setup is prose, so neither compiler pipeline reads them, and the
+literal adapter answers `unsupported` for all fifteen. R061–R068 stay
+in tests/cases for a slice on proofs and patterns.
