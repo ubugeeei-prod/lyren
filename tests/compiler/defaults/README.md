@@ -15,7 +15,8 @@ separate comparator,
 the parser with the shared row reading of [rows.lr](../guards/rows.lr)
 and [check.lr](check.lr), reads those verdicts and runs, the rows, the
 adjacent [cases.jsonl](cases.jsonl) and the programs. Its listing must
-match [rows.txt](rows.txt).
+match [rows.txt](rows.txt). The [pinned programs](#pinned-cases) are
+listed the same way and must match [pins.txt](pins.txt).
 
 The replay never chooses a program or an answer by id. For each row it
 reads `expect`, finds the program whose first line names that id and
@@ -90,6 +91,20 @@ lists the verdict.
 | [record_logged](cases/record_logged.lr) | derive | A default record's logging initializer runs at the call, outside `/ fail`. |
 | [record_target](cases/record_target.lr) | derive | A record whose fields all have initializers is a default target. |
 
+## Pinned cases
+
+cases.jsonl takes no new rows, since new test data stays out of JSONL.
+A pinned program in [pins/](pins/) has no expect field. Its line in
+pins.txt states the whole observation instead: the checker's verdict
+with its offset and, once the checker accepts the program, the
+evaluator's run, as a scenario row shows it.
+
+| Pin | Next to | Shows |
+| --- | --- | --- |
+| [concealed](pins/concealed.lr) | effects | A signature without `log` cannot hide the log of a constructor clause that the body runs, an effect error at the signature. |
+| [admitted](pins/admitted.lr) | effects | The same body under `/ log` is accepted, and the run logs `made` once. |
+| [widened](pins/widened.lr) | effects | A signature may name `log` over a pure body, and nothing logs. |
+
 ## Controls
 
 Each of these changes made the comparison fail.
@@ -121,6 +136,9 @@ Each of these changes made the comparison fail.
   request `R` lacks `logs a,c,b,d` and differs from rows.txt.
 - The checker whose default needs a unit entry: row derive is
   `rejected type`, `verdict: differs from the status`.
+- The checker whose selected constructor clause adds no effects to the
+  call: every row and case still passes, while pin concealed is accepted
+  and its run logs `made`, so the listing differs from pins.txt.
 
 ## Run on Apple silicon
 
@@ -132,7 +150,8 @@ id. For an accepted scenario program, write its resolutions with request
 the same image and the resolutions, and put its line after `accepted`.
 The comparator reads those lines, `defaults.jsonl`, `cases.jsonl` and
 the programs, in the order of `default_rows` and `default_cases` in
-replay.lr.
+replay.lr. List the pinned programs of `default_pins` the same way, each
+accepted one with its run, and compare those lines with pins.txt.
 
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
