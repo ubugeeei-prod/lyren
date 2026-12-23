@@ -1,0 +1,124 @@
+// rule: iter.cycle (20-std-crosswalk.md, Iterator)
+// No row covers cycle. A take of 7 over the cycle of [0, 3) collects
+// 0, 1, 2, 0, 1, 2, 0, and a counted stage under the cycle sees nine
+// pulls: each end at 3 is one pull and starting again at 0 another, in
+// the same pull of the cycle. Adjacent cases: an empty span, whose cycle
+// is empty as in Rust, a cycle from a cursor already moved, a filter
+// whose first item is a skip after each start, a listing, a reversed
+// span, an overflow, stages that keep state, exact lengths, refused
+// reversals and ends, and 100000 items in constant depth.
+
+let counted_line :=
+  | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_gathered (collect source);
+    print_pulls tally
+  )
+
+// The cycle of a counted source through a take of n, collected, then
+// the source's pulls, or the refusal.
+let cycle_line :=
+  | (label : bytes) (n : u32) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    match cycle (counting tally source) with
+      | cycling_over endless -> counted_line label tally (take n endless)
+      | not_cyclable         -> (
+        let _ := print label;
+        print (bytes ": not cyclable\n")
+      )
+  )
+
+// The cycle of source, or an empty span where it is refused.
+let cycled_or_empty :=
+  | (source : traversal) : traversal -> match cycle source with
+    | cycling_over endless -> endless
+    | not_cyclable         -> span 0 0
+
+let print_exactness :=
+  | (evidence : exactness) : u32 -> match evidence with
+    | exactly count -> (
+      let _ := print (bytes "exactly ");
+      print_decimal count
+    )
+    | not_exact     -> print (bytes "not exact")
+
+let exact_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_exactness (exact_remaining source);
+    write 10
+  )
+
+let refused_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match reverse source with
+      | reversed _       -> print (bytes "reversed")
+      | not_double_ended -> print (bytes "not double-ended");
+    let _ := match double_ended source with
+      | ends_ready _ -> print (bytes ", ends")
+      | ends_refused -> print (bytes ", no ends");
+    write 10
+  )
+
+// Pull count times and return the state after them.
+let pulled_times :=
+  | (count : u32) (source : traversal) : traversal -> match count with
+    | 0 -> source
+    | _ -> (
+      let step (_, _, rest) := next source;
+      pulled_times (count - 1) rest
+    )
+
+let listing :=
+  | (first second third : u32) : traversal -> (
+    let region := alloc 12;
+    let _ := write_word region 0 first;
+    let _ := write_word region 1 second;
+    let _ := write_word region 2 third;
+    each_word region
+  )
+
+let cycles :=
+  | (_ : u32) : u32 -> (
+    let three := span 0 3;
+    let _ := cycle_line (bytes "take 7 of cycle of [0,3)") 7 three;
+    let _ := cycle_line (bytes "take 5 of cycle of [4,4)") 5 (span 4 4);
+    let moved := pulled_times 1 three;
+    let _ := cycle_line (bytes "take 5 of cycle of [0,3) after a pull") 5 moved;
+    let spent := pulled_times 3 three;
+    let _ := cycle_line (bytes "take 5 of cycle of [0,3) after 3 pulls") 5 spent;
+    let evens := filter (multiple_of 2) (span 1 7);
+    let _ := cycle_line (bytes "take 5 of cycle of the evens of [1,7)") 5 evens;
+    let _ := cycle_line (bytes "take 7 of cycle of 30,10,20") 7 (listing 30 10 20);
+    let backward := bytes "take 7 of cycle of [0,3) reversed";
+    let _ := match reverse three with
+      | reversed back    -> cycle_line backward 7 back
+      | not_double_ended -> print (bytes "reverse refused\n");
+    let overflowing := map (scaled 2147483648) (span 0 4);
+    let _ := cycle_line (bytes "take 5 of cycle of an overflow") 5 overflowing;
+    let _ := cycle_line (bytes "cycle of take 2 of [0,9)") 5 (take 2 (span 0 9));
+    cycle_line (bytes "cycle of a chain") 5 (chain (span 5 7) three)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := cycles 0;
+    let three := span 0 3;
+    let _ := exact_line (bytes "exact cycle of [0,3)") (cycled_or_empty three);
+    let _ := exact_line (bytes "exact cycle of [4,4)") (cycled_or_empty (span 4 4));
+    let spent := cycled_or_empty (pulled_times 3 three);
+    let _ := exact_line (bytes "exact cycle of [0,3) after 3 pulls") spent;
+    let _ := refused_line (bytes "cycle of [0,3)") (cycled_or_empty three);
+    let long := take 100000 (cycled_or_empty three);
+    match count_items long with
+      | tallied count  -> (
+        let _ := print (bytes "count of take 100000 of cycle of [0,3): ");
+        let _ := print_decimal count;
+        write 10
+      )
+      | count_failed _ -> print (bytes "count failed\n")
+  )

@@ -45,6 +45,7 @@ skip, so each pull does a bounded amount of work.
 | `map_while change t` | iter.map_while: transformed items until a transform leaves u32, which ends the traversal | lazy |
 | `scan step initial t` | iter.scan: the running result of a fold step after each item, ending when it leaves u32 | lazy |
 | `step_by n t` | iter.step_by: the first item and every nth after it | `striding` with a traversal, or `zero_stride` for n = 0 |
+| `cycle t` | iter.cycle: the items of t over and over from the cursor it has; an empty t stays empty | `cycling_over` with a traversal, or `not_cyclable` for a stage that keeps state |
 | `flat_map expansion t` | iter.flat_map: the words of each item's expansion in order, `up_to` for the words 0 up to the item, the book's `\| n -> iter.range 0 n`, or `repeated k` for the item k times | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
@@ -98,7 +99,12 @@ the current expansion are left and the item it expands. A pull with
 words left emits the next of them without polling its input; otherwise
 it pulls the input once and starts the expansion of the item it gets,
 so an empty expansion comes out as a skip and a long one costs one
-pull per word. A consumer stops at
+pull per word. `cycle` keeps no state: its constructor holds the cursor
+its input started from, and the pull that sees the input end away from
+that cursor pulls it again from there, so the end is never emitted. An
+input that ends at its start is empty, and so is its cycle; a stage that
+keeps state could not start again, so `cycle` refuses a traversal with
+one, as `reverse` does. A consumer stops at
 `done`, at a failure, or when it has what it needs, and never pulls
 again. `fill_into` checks its capacity before each pull, so zero slots
 pull nothing and full slots return the residual without polling it:
@@ -164,7 +170,9 @@ an exact input counts the item after the drop and every nth after it.
 flat_map adds the words left of the current expansion to those still to
 come: `repeated k` makes k of each item of an exact input, unless the
 total leaves u32, while `up_to` depends on the items and is exact only
-once its input has none left.
+once its input has none left. A cycle is exactly 0 when its input is
+empty from its start and has no exact length otherwise, since it never
+ends.
 `zip_exact right left` compares both counts first and returns
 `lengths_differ` or `length_unknown` without pulling either side, so a
 zip it returns never ends with `pair_unmatched` unless a transform
@@ -239,8 +247,8 @@ rule that both stop at the first success, chain against the rule
 that it exhausts the pipeline input first, enumerate against its
 numbering, text_chars against scalars of every width, reverse against
 the order of what remains, flat_map against the order of each expansion,
-and filter_map and find_map against map and map_while over the same
-transforms.
+filter_map and find_map against map and map_while over the same
+transforms, and cycle against where each round starts.
 
 ## Limits
 
