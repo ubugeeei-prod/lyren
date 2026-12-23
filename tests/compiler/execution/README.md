@@ -148,6 +148,9 @@ Each case changes one thing next to a row or another case.
 | [partial_dangling](cases/partial_dangling.lr) | partial_view | A returned partial application keeps its view after the owner dropped the handle: `invalid 5`. |
 | [partial_option](cases/partial_option.lr) | partial_dangling | The view lends an option whose handle the owner dropped with it: `invalid 5` at the read. |
 | [partial_cell](cases/partial_cell.lr) | partial_option | The same with a cell that holds the handle: `invalid 5`. |
+| [option_wide](cases/option_wide.lr) | add_wide | An option prints as its constructor applies, with its `u64` payload in decimal: `value some 5000000000`. Before: `value other`. |
+| [option_nested](cases/option_nested.lr) | option_wide | A payload that is itself `some` prints in parentheses: `value some (some 255)`. |
+| [option_none](cases/option_none.lr) | option_wide | `none`, typed by its function's result: `value none`. |
 | [loan_return](cases/loan_return.lr) | view_subject | A function returns its `ref` input, and the loan is an argument again. Only the owner drops the handle. |
 | [loan_subject](cases/loan_subject.lr) | loan_return | A returned loan as a match subject keeps its binder a view. |
 | [loan_temporary](cases/loan_temporary.lr) | loan_return | A loan of a temporary outlives the callee's frame, which dropped it: `invalid 5` at the next argument. The checker accepts it. |
@@ -445,6 +448,10 @@ Each of these changes made the replay fail when its cases were added.
 - Before an input's written scalar gave its argument a width, cases
   input_relay, input_wide and input_partial stopped as `unsupported 1`,
   and set_relayed as `unsupported 2`.
+- Before options printed, cases option_wide, option_nested and
+  option_none reported `value other`.
+- Printing a payload without its parentheses. Case option_nested then
+  reports `value some some 255`.
 
 ## Run on Apple silicon
 
@@ -467,5 +474,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 14.6 s,
-including five compilations and 140 programs.
+Mach-O objects with the system linker, ran the whole suite in 15.7 s,
+including five compilations and 143 programs.
