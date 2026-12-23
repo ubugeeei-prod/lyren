@@ -1,67 +1,16 @@
-// One lock row: input, the path, its byte length and its stamp.
-let package_file :=
-  | (dir : u32, rel : u32, data : u32) : u32 -> (
-    let src := file (join (dir, rel));
-    let n := length src;
-    let stamp := stamp_data src;
-    let tab := literal "\t";
-    let title := cat (literal "input\t", rel, tab);
-    let values := cat (digits n, tab, stamp);
-    let row := cat (title, values, lf 0);
-    append (data, row)
-  )
-
-let package_inputs :=
-  | (b : bytes, paths : u32, i : u32, dir : u32, data : u32) : u32 ->
-    match get (b, i) with
-      | 0 -> data
-      | _ -> (
-        let end := line_end (b, i);
-        let rel := slice (paths, i, end);
-        let next := package_file (dir, rel, data);
-        package_inputs (b, paths, end + 1, dir, next)
-      )
-
-let package_paths :=
-  | (graph : u32) : u32 -> execute ("plan", append (literal "@packages\n", graph))
-
-// The lock is a version line, the checked graph, then one row for the
-// root manifest and one for each package input the planner lists.
-let package_lock :=
-  | (dir : u32, graph : u32, paths : u32) : u32 -> (
-    let records := append (literal "lyren-lock\t1\n", graph);
-    let base := package_file (dir, literal ".config.lr", records);
-    package_inputs (buffer paths, paths, 0, dir, base)
+// lr pkg and --frozen leave the package inputs to the tool helper
+// (operation 51). It plans, reads and stamps them, then writes or compares
+// lyren.lock. The request holds 1 or 0 for --frozen, then the action, the
+// workspace directory and the graph, separated by NUL.
+let packages :=
+  | (dir : u32, graph : u32, action : u32, frozen : bool) : u32 -> (
+    let flag := match frozen with
+      | true  -> literal "1"
+      | false -> literal "0";
+    let gap := literal "\x00";
+    let request := cat (cat (flag, action, gap), dir, append (gap, graph));
+    out (call_tools (51, 0, 0, request))
   )
 
 let verify_packages :=
-  | (dir : u32, graph : u32) : u32 -> (
-    let path := join (dir, literal "lyren.lock");
-    let saved := optional path;
-    let _ := ensure (0 < saved, "Missing lyren.lock. Run lr pkg lock.\n");
-    let current := package_lock (dir, graph, package_paths graph);
-    ensure (same (saved, current),
-      "Stale lyren.lock. Review changes and run lr pkg lock.\n")
-  )
-
-// Under --frozen, lock and verify do nothing here: the workspace command
-// has already verified the lock before any action.
-let packages :=
-  | (dir : u32, graph : u32, action : u32, frozen : bool) : u32 -> match true with
-    | _ when matches action "list" -> (
-      // The planner must accept the package paths before any is listed.
-      let _ := package_paths graph;
-      out graph
-    )
-    | _ when matches action "verify" -> match frozen with
-      | true  -> 0
-      | false -> verify_packages (dir, graph)
-    | _ when matches action "lock" -> match frozen with
-      | true  -> 0
-      | false -> (
-        let path := join (dir, literal "lyren.lock");
-        let data := package_lock (dir, graph, package_paths graph);
-        let _ := save (path, data);
-        out (append (path, lf 0))
-      )
-    | _ -> fail "Expected lr pkg list, lock or verify.\n"
+  | (dir : u32, graph : u32) : u32 -> packages (dir, graph, literal "verify", false)

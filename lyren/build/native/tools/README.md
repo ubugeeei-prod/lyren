@@ -102,6 +102,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
 | 49 | Run `lr new` or `lr init` with inherited streams. |
 | 50 | Resolve the manifest's tool pins, or list the store and bundled lr. |
+| 51 | List, lock or verify the package inputs for `lr pkg` and `--frozen`. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -160,6 +161,18 @@ project directory. A failed write can leave earlier files of the same
 invocation. Every failure reaches the driver on fd 3, naming the path
 when there is one. An exit without a diagnostic is a helper failure,
 not a result.
+
+Operation 51 reads `1` or `0` for `--frozen`, the `lr pkg` action, the
+absolute workspace directory and the graph on stdin, separated by NUL.
+It runs the sibling planner on `@packages`. `list` then prints the
+graph, `lock` writes `lyren.lock` and prints its path, and `verify`
+compares that file with a fresh lock without rewriting it. Under
+`--frozen` the driver has already verified, so `lock` and `verify` do
+nothing. Each input row stamps the file at its workspace path, as
+[the lock format](../../packages.md#local-packages-and-frozen-builds)
+describes. The whole lock is computed before the file is written. A
+planner rejection, a missing input, a missing or stale lock and an
+unknown action reach the driver on fd 3.
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission
