@@ -20,6 +20,7 @@ cases that share a rule.
 | [records.lr](records.lr) | Record fields, initializers and nominal representations are checked like payloads. |
 | [results.lr](results.lr) | A stated result is the declaring family, whose indices hide no occurrence. |
 | [descent.lr](descent.lr) | A total group shrinks a decomposed input on every loop. |
+| [products.lr](products.lr) | A product pattern's parts keep the sizes of the subject's parts in their positions. |
 | [conditions.lr](conditions.lr) | A guard after `when` and an operand are code, and their calls count. |
 | [graphs.lr](graphs.lr) | Size-change graphs compose, and every idempotent loop shrinks its diagonal. |
 | [requests.lr](requests.lr) | Only a total request or a value forbids diverge, and an escape is never certified. |
