@@ -156,6 +156,7 @@ let record_type :=
     let first := record_fields b e (record_elements b value) mark;
     let _ := fields_kept b e mark;
     let _ := pop_bindings e mark;
+    let _ := binding_check b e value;
     let at := node_start b value;
     let record := new_type e type_record first 0 0 at;
     new_type e type_nominal index record 0 at
@@ -383,3 +384,54 @@ let resolve_defaults :=
       let _ := resolve_default b e kind (resolution_row i);
       resolve_defaults b e kind (i + 1)
     )
+
+// External bindings. A record declaration whose first three fields are
+// the subject, direction and symbol of lyren/.x/spec/35-abi.md selects an
+// external binding. Its symbol is a nonempty plain text literal; the C
+// identifier rule and the other ABI checks remain pending.
+let same_text :=
+  | (b : bytes) (text : bytes) (start i : u32) : bool ->
+    match i == (size text) with
+      | true  -> true
+      | false -> match (source_byte b (start + i)) == (get (text, i)) with
+        | true -> same_text b text start (i + 1)
+        | false -> false
+
+let element_label_is :=
+  | (b : bytes) (element : u32) (text : bytes) : bool -> (
+    let node := first_child b element;
+    let start := node_start b node;
+    match ((node_end b node) - start) == (size text) with
+      | true  -> same_text b text start 0
+      | false -> false
+  )
+
+let binding_check :=
+  | (b e : bytes) (value : u32) : u32 -> (
+    let first := record_elements b value;
+    let second := next_sibling b first;
+    let third := next_sibling b second;
+    let recognized := match true with
+      | _ when second == 0 -> false
+      | _ when opposite (element_label_is b first "subject") -> false
+      | _ when third == 0 -> false
+      | _ when opposite (element_label_is b second "direction") -> false
+      | _ when opposite (element_label_is b third "symbol") -> false
+      | _ -> true;
+    match recognized with
+      | false -> 0
+      | true -> (
+        let node := next_sibling b (first_child b third);
+        let inner := unwrapped b node;
+        let start := node_start b inner;
+        let stop := node_end b inner;
+        let valid := match source_byte b start with
+          | 34 -> match (first_child b inner) == 0 with
+            | true  -> 2 < (stop - start)
+            | false -> false
+          | _  -> false;
+        match valid with
+          | true  -> 0
+          | false -> reject_rule e rule_type (node_start b inner)
+      )
+  )

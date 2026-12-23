@@ -42,15 +42,19 @@ files.
 12. [records.lr](records.lr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
+    It also reads the external binding metadata record of chapter 35 and
+    checks that its symbol is a nonempty plain text literal.
 
 Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 80,242 of C0's 81,919
-input bytes and 21,635 of its 21,999 tokens, and the parse filter 49,745
-bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
-fails a packaged tool above 21,486.
+workspace builder does. Trimmed, the filter takes 81,507 of C0's 81,919
+input bytes, and the parse filter 49,745 bytes. Its tokens bind first:
+the [resource report](../../.x/coverage.md) fails a packaged tool above
+21,486. The external binding check leaves the checker over that budget
+while it still compiles under C0's 21,999-token limit. Split the checker
+before the resource report can pass again.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -147,6 +151,19 @@ not a type error.
   `let {public} parse := ...`, comes before the name and changes no
   lookup, since every name is visible to the whole unit. The group filter
   checks what it asks of the binding's interface.
+- **External bindings.** A record declaration whose first three fields
+  are the documented metadata labels `subject`, `direction` and `symbol`
+  of [chapter 35](../.x/spec/35-abi.md#binding-and-target-selection) is
+  an external binding. The checker checks that `symbol` is a nonempty
+  plain text literal. A record with the same first labels but another
+  third label is an ordinary record. The documented field order is
+  required because the next checker has no separate metadata syntax.
+  The ASCII C identifier rule, the direction value, target, convention,
+  failure policy, subject signature, collisions and import/export
+  agreement are not checked yet; [ABI.LINK](../.x/tests/abi/link/gaps.lr)
+  keeps their counterexamples, and the identifier boundaries are pending
+  in [symbols.lr](../.x/tests/abi/link/symbols.lr). The record remains
+  an ordinary record type.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type before its body is checked, so the
   body is checked against it. A match checked against a type, as such a
