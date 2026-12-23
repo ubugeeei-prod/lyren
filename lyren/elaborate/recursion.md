@@ -25,7 +25,9 @@ so this unit does not carry them. Trimmed, it takes 72,756 bytes.
    names in its signature and value. Clause inputs, arm patterns, local
    bindings and record fields shadow declarations, since a local wins
    over a declaration, and a constructor stands for its sum. The same
-   walk reads the interface of each public binding.
+   walk reads the interface of each public binding, whose
+   [binding scopes](README.md#binding-scopes) recursion.lr checks before
+   any group.
 3. [components.lr](components.lr) finds the strongly connected
    components of these references with Tarjan's search, which keeps its
    own stack, since B0 code has only 255 native frames. A component is a
