@@ -13,7 +13,7 @@ let fault_words :=
     | c_too_many_bindings   -> "too many bindings"
 
 let binding_words :=
-  | (c_binding (_, direction, symbol, _, _, _, _) : c_binding) : bytes ->
+  | (c_binding (_, direction, symbol, _, _, _, _, _) : c_binding) : bytes ->
     match direction with
       | c_export -> joined ("export ", symbol)
       | c_import -> joined ("import ", symbol)
@@ -53,14 +53,25 @@ let two :=
   | (first : c_binding, second : c_binding) : c_bindings ->
     c_binding_then (first, alone second)
 
-// A binding on a target with that target's convention.
+// A binding on a target with that target's convention, returning its
+// result as it is.
 let on :=
   | (target : c_target, direction : c_direction, symbol : bytes, result : c_result,
      params : c_params) : c_binding -> (
     let convention := match target with
       | linux_sysv64  -> c_sysv64
       | board_aapcs32 -> c_aapcs32_base;
-    c_binding ("subject", direction, symbol, target, convention, result, params)
+    c_binding ("subject", direction, symbol, target, convention, c_plain_result, result,
+               params)
+  )
+
+// A Linux binding with an i32 status, and its result as the payload.
+let status_on :=
+  | (direction : c_direction, symbol : bytes, payload : c_result, params : c_params)
+    : c_binding -> (
+    let protocol := c_status_result;
+    c_binding ("subject", direction, symbol, linux_sysv64, c_sysv64, protocol, payload,
+               params)
   )
 
 // One that takes and returns a u32.
@@ -131,13 +142,18 @@ let passed_text :=
     | c_passed_end                -> "end"
     | c_passed_as (pieces, later) -> pieces_text (pieces, passed_text later)
 
-// Where a binding's arguments live on Linux, piece by piece.
+// Where a binding's arguments live on Linux, piece by piece, an output
+// pointer included.
 let homes_text :=
-  | (c_binding (_, _, _, _, _, result, params) : c_binding) : bytes ->
-    match c_lower (linux_sysv64, result, params) with
+  | (c_binding (_, _, _, _, _, protocol, result, params) : c_binding) : bytes -> (
+    let call := match protocol with
+      | c_plain_result  -> c_lower (linux_sysv64, result, params)
+      | c_status_result -> c_lower_status (linux_sysv64, result, params);
+    match call with
       | c_lowered (_, passed) -> passed_text passed
       | c_too_many_params     -> "too many"
       | c_unlowered _         -> "unlowered"
+  )
 
 // Whether two bindings put the same bytes in the same homes: an owned span
 // is one argument of four pieces, a span and a callback two of two.
@@ -181,7 +197,8 @@ let for_linux :=
 let crossed :=
   | (_ : u32) : c_binding -> (
     let nothing := c_params_end;
-    c_binding ("f", c_export, "ly_f", linux_sysv64, c_aapcs32_base, c_void, nothing)
+    c_binding ("f", c_export, "ly_f", linux_sysv64, c_aapcs32_base, c_plain_result,
+               c_void, nothing)
   )
 
 // The selection of the pair and the rules each binding keeps on its own:
@@ -279,16 +296,63 @@ let fingerprint_case :=
       for_linux ("256 bindings", many)
     )
 
-// Six selections, then ten fingerprints.
-let resolution_cases := 16
+// n u32 parameters before tail.
+let words_before :=
+  | (n : u32, tail : c_params) : c_params -> match n with
+    | 0 -> tail
+    | _ -> words_before (n - 1, c_param (word 0, tail))
+
+// Error protocols of one symbol, then the parameter limit with a payload's
+// output pointer: k picks which.
+let protocol_case :=
+  | (k : u32) : (bytes, c_target, c_bindings) -> (
+    let counted := c_returning (word 0);
+    let none := c_params_end;
+    match k with
+      | 0 -> (
+        let exported := status_on (c_export, "ly_poll", counted, none);
+        let set := two (exported, status_on (c_import, "ly_poll", counted, none));
+        for_linux ("ly_poll with a status on both sides", set)
+      )
+      | 1 -> (
+        let exported := status_on (c_export, "ly_poll", counted, none);
+        let imported := on (linux_sysv64, c_import, "ly_poll", counted, none);
+        let set := two (exported, imported);
+        for_linux ("a status with a u32 payload imported as a u32 result", set)
+      )
+      | 2 -> (
+        let taken := c_param (word 0, none);
+        let exported := status_on (c_export, "ly_ping", c_void, taken);
+        let imported := on (linux_sysv64, c_import, "ly_ping", c_void, taken);
+        let set := two (exported, imported);
+        for_linux ("a status without a payload imported as a void result", set)
+      )
+      | 3 -> (
+        let taken := words_before (126, none);
+        let widest := status_on (c_export, "ly_wide", counted, taken);
+        for_linux ("a status with a payload after 126 parameters", alone widest)
+      )
+      | _ -> (
+        let taken := words_before (127, none);
+        let over := status_on (c_export, "ly_wide", counted, taken);
+        for_linux ("a status with a payload after 127 parameters", alone over)
+      )
+  )
+
+// Six selections, ten fingerprints, then five error protocols.
+let resolution_cases := 21
+
+let adjacent_case :=
+  | (k : u32) : (bytes, c_target, c_bindings) -> match true with
+    | _ when k < 6  -> selection_case k
+    | _ when k < 16 -> fingerprint_case (k - 6)
+    | _             -> protocol_case (k - 16)
 
 let adjacent_rows :=
   | (_ : u32, k : u32, extra : bytes) : u32 -> match k < resolution_cases with
     | false -> 0
     | true  -> (
-      let (label, target, bindings) := match k < 6 with
-        | true  -> selection_case k
-        | false -> fingerprint_case (k - 6);
+      let (label, target, bindings) := adjacent_case k;
       let _ := adjacent_line (label, resolved_words (target, bindings));
       adjacent_rows (0, k + 1, extra)
     )

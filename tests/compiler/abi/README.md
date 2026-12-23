@@ -178,7 +178,11 @@ registered callbacks on both sides, and refuse a u32 against a record of
 one u32, a u32 against an i32 and a callback that ly_watch registers but
 its import passes as borrowed for the call, in the same homes. An import
 before its export is refused at its own position, and 256 bindings are
-refused before any check.
+refused before any check. The adjacent error protocols accept ly_poll
+with a status on both sides and refuse a status with a u32 payload
+imported as a u32 result and a status without a payload imported as a
+void result. A status with a payload after 126 parameters binds, since
+its output pointer is the 127th, and after 127 it does not lower.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the

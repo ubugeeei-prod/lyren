@@ -259,15 +259,19 @@ the limit, so its depth stays bounded.
 resolves bindings as the binding section of
 [35-abi.md](../../../.x/spec/35-abi.md#binding-and-target-selection) asks.
 A `c_binding` holds a subject's name, a direction, a symbol, a target,
-a convention, a result and parameters. `c_resolve (target, bindings)`
-checks every binding in order, whichever target it serves, and reports
-the first at fault by its position from 1:
+a convention, an error protocol, a result and parameters. With
+`c_plain_result` the result crosses as it is. With `c_status_result` the
+function returns an i32 status, zero for success, and the result is the
+payload, which crosses through an output pointer after the last
+parameter unless it is void, as `c_lower_status` lowers it.
+`c_resolve (target, bindings)` checks every binding in order, whichever
+target it serves, and reports the first at fault by its position from 1:
 
 | Check | Refusal |
 | --- | --- |
 | At most 255 bindings, before anything else | `c_too_many_bindings` |
 | sysv64 on x86_64-linux-none, aapcs32-base on thumbv7m-none-eabi | `c_not_its_convention` |
-| The signature lowers on the binding's own target | `c_not_lowered` |
+| The signature of its protocol lowers on the binding's own target, a payload's output pointer counting toward the 127 parameters | `c_not_lowered` |
 | The symbol is a nonempty ASCII C identifier | `c_not_an_identifier` |
 | No earlier binding has the same target, direction and symbol | `c_bound_twice` |
 | An import of the selected target has the fingerprint of its symbol's export there, if one exists | `c_fingerprints_differ` |
@@ -275,18 +279,21 @@ the first at fault by its position from 1:
 Then `c_resolved (selected, excluded)` gives the bindings of the target
 in order and counts the others: a specialization for another target is
 neither instantiated nor imported, but it must still be well formed on
-its own. The fingerprint compares the result and the parameters without
-names: scalar kinds with their signedness and width, records member by
-member, a scalar apart from a record of one member, borrowed spans,
-owned spans with their release function, and callbacks with their
-lifetime and their own signature. An owned span and a borrowed span
-followed by a callback put the same bytes in rdi, rsi, rdx and rcx, yet
-their fingerprints differ, since only the first moves the span to its
-receiver. A borrowed and a registered callback put the same code pointer
-and context in the same homes too, yet a caller that lends its callback
-for the call may free the context while a receiver that registered it
-still calls it, so they differ as well. An import without an export of
-its symbol resolves to a foreign definition.
+its own. The fingerprint compares the error protocol, then the result
+and the parameters without names: scalar kinds with their signedness and
+width, records member by member, a scalar apart from a record of one
+member, borrowed spans, owned spans with their release function, and
+callbacks with their lifetime and their own signature. A status whose
+payload is a u32 comes back in eax as a u32 result does, and a status
+without a payload takes the parameters of a void result, yet only the
+status reports failure, so the protocols differ. An owned span and a
+borrowed span followed by a callback put the same bytes in rdi, rsi, rdx
+and rcx, yet their fingerprints differ, since only the first moves the
+span to its receiver. A borrowed and a registered callback put the same
+code pointer and context in the same homes too, yet a caller that lends
+its callback for the call may free the context while a receiver that
+registered it still calls it, so they differ as well. An import without
+an export of its symbol resolves to a foreign definition.
 
 ## Adapters on x86-64
 
