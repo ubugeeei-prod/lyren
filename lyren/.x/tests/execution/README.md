@@ -38,6 +38,12 @@ in the [reference evaluator](../../../interpret/), which
 rows. [execution_shift](interpret/execution_shift.lr) gives a checked
 operation an input outside its contract, and the evaluator delivers the
 failure that the operation declares, after the events before it.
+[panic_free_unwrap](interpret/panic_free_unwrap.lr) takes the payload of
+any option without an arm for `none`, which the checker rejects for
+coverage, as [panic-free safe code](../../spec/30-execution.md#panic-free-safe-code)
+asks of a partial extraction, and
+[panic_free_fallback](interpret/panic_free_fallback.lr) gives a typed
+fallback instead, which the checker accepts and the evaluator runs.
 
 ## Remaining rows
 
