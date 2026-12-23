@@ -159,6 +159,16 @@ gap passes as one of these rejections.
 | nil_payload | payload | A constructor without a payload takes none: rejected type at the argument. |
 | eight_scopes | handlers/nested | Eight nested scopes around a leaf fit one generated function: `r+1`. |
 | nine_scopes | handlers/nested | A ninth reaches limit 6, the frame words of one function, and no program is printed. |
+| match_arm | reserve | `box.init` of a match reserves the box, then only the selected arm builds: `r+N r+1`. |
+| match_first | direct | A numeral arm selects its value: `r+7`. |
+| match_name | direct | A final name binds the subject's value for its arm: `r+5`. |
+| arm_failure | parent | A failure inside an arm cleans up as outside one: `r+1 r+2 r!N r-2 r-1`. |
+| arm_held | held | A failed arm undoes only its own acquisitions, and the match then drops the held `s-7` once. |
+| arm_types | payload | Every arm gives the first arm's type: rejected type at the second. |
+| arm_coverage | payload | A match without a final `_` or name misses values: rejected coverage. |
+| arm_twice | payload | A repeated numeral arm, which C0 refuses, is unsupported. |
+| match_tree | instance | A match on a sum is not read yet. |
+| arm_moves | existing | An arm that moves an owned value from outside the match is not read yet. |
 
 ## Controls
 
@@ -174,6 +184,10 @@ Each of these changes made the replay fail when it was tried.
   its verdict.
 - Every recovered tree is rejected for syntax: case binding_body prints
   `rejected syntax` instead of `unsupported tree`.
+- A match arm keeps the enclosing floor of the unwind stack: case
+  arm_held prints `s-7` from the failed arm, and then the runtime stops
+  it with `fault: drop of a slot that is not live` when the match drops
+  `x` again.
 - A dropped node drops its fields left to right: case subtree prints
   `r-1` before `r-2`.
 - `attempt` keeps the enclosing floor of the unwind stack: its failure
@@ -217,6 +231,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 61 programs
-for 97 rows, and took 39 to 56 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 66 programs
+for 107 rows, and took 39 to 62 s, most of it in the system linker and
 the first run of each new executable.

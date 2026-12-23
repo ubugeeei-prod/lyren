@@ -41,6 +41,7 @@ between files.
    opens and closes local providers.
 9. [boxes.lr](boxes.lr) lowers `box e` and the direct initializer
    `box.init e`.
+10. [matches.lr](matches.lr) lowers a match on a word, one group per arm.
 
 Append [main.lr](main.lr) for the filter, and drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
@@ -141,7 +142,10 @@ sequence of `let x := e;` and `let _ := e;` bindings and discarded
 expressions that ends with an expression. In a sequence,
 `let _ := with h;` protects the rest of the sequence with the handler
 `h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
-`let a := arena 3;` opens a local provider for the rest.
+`let a := arena 3;` opens a local provider for the rest. A match takes a
+`u32` subject and unguarded arms: `u32` numerals that no earlier arm
+names, then a final `_` or name, which binds the value for its arm, as
+in `match k with | 0 -> leaf 7 | n -> leaf n`.
 
 ## Lowering
 
@@ -215,6 +219,17 @@ value. Status 1 means it failed and already dropped what it held.
   value. A failure of `e` returns the reserved slot, which never held a
   payload, so it prints no cleanup. The value of `box.init` must own a
   slot, since the reservation already promises a handle.
+- **Matches.** The subject is evaluated once, then S0 selects one arm.
+  Each arm runs in a group of its own whose floor is the unwind stack as
+  the match found it, like the part that `attempt` protects: a failure
+  inside the arm undoes what the arm acquired, and then the match fails
+  and undoes the rest. Only the selected arm runs, so a destination threads
+  through it: `box.init (match k with | 0 -> leaf 0 | _ -> leaf 1)`
+  reserves the box, then builds one leaf. Every arm gives the first
+  arm's type, and the value reaches what any arm's value reaches. A
+  match without a final `_` or name is rejected for coverage, and C0
+  would refuse a repeated or an unreachable arm, so those are
+  unsupported.
 
 ## Runtime
 
@@ -257,7 +272,7 @@ it scopes over, stays an unsupported tree.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `scope`, `type`, `ownership`, `effect`, `region` or `syntax` |
+| `rejected` | `scope`, `type`, `ownership`, `effect`, `region`, `syntax` or `coverage` |
 | `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry`, `name` or `handler` |
 | `limit` | the number of the exceeded limit below |
 
@@ -286,7 +301,7 @@ restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 66,527 of C0's 81,919 input bytes and 16,257 of its 21,999 tokens.
+has 71,653 of C0's 81,919 input bytes and 17,457 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -295,7 +310,9 @@ recursively for drops and the final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`,
 inputs of handler type, results kept or returned, partial application
-and several clauses, other instantiations of a type parameter, matches, explicit
+and several clauses, other instantiations of a type parameter, matches
+on a sum, guarded arms, an arm that moves an owned value from outside
+the match, explicit
 region annotations, a direct initializer that names its destination,
 pinning, cancellation and direct arrays are missing. Recursive
 functions are unsupported. See the
