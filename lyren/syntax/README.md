@@ -435,14 +435,14 @@ uncertain region is never rewritten.
   and before a closing one, a comma or a semicolon, and around the dot of
   a selection. An index and a `?` keep against what they apply to. A dot
   or `?` keeps one space after a multiline string, whose closing quotes
-  need it. So does a dot after a number before a digit, or after `0x` a
-  hex digit, which the number would take as its point: `x.0 . 1` lays
-  out as `x.0 .1`, since `x.0.1` reads `x` and `0.1`.
+  need it, and a dot after a number before a digit, or after `0x` a hex
+  digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`.
 - One blank line separates top-level declarations. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.
-  A blank line after a comment stays, so a `///` block never gains or
-  loses the declaration it documents. Other blank lines go.
+  Before a closing delimiter on its own line a comment stays one level in
+  with the elements. A blank line after a comment stays, so a `///` block
+  never gains or loses the declaration it documents. Other blank lines go.
 - A source with a CRLF keeps CRLF line breaks, and a source that starts
   with a byte order mark keeps it as the first bytes of the layout.
 

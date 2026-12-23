@@ -419,23 +419,23 @@ Three layouts align `| é -> 1` with `| bb -> 2`: with the precomposed
 U+00E9, with e and U+0301 from `syntax_grapheme`, and with か and the
 combining U+3099. Each is one grapheme. The two spellings of é take one
 column and pad their header by one space, while か takes two columns and
-its mark none, so its header needs no padding. Two keep a leading byte order mark as the first bytes of the
-layout, before `let x := 1` and before a comment that starts the source.
-Two keep the spelling of `1.25e-2` and `2.5E+10` while spacing the
-code around them. Seven place a dot or `?` after the token before it: a
-multiline string keeps one space before `?` and `.n`, which its closing
-quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` as `0x1 .f`,
-while `x.0.size`, `1.f` and `"a"?` close up. A layout that glued them all
-recovered both strings and read `x.0.1` as `x` and the number `0.1`.
-Five read the name `raw` before a string: on the next line the string is
-an argument, `(app raw "x")`, and stays on a line of its own one level
-in, also inside a group and in a header, which then stays unaligned,
-while `raw "x"` on one line stays a raw string and `raw x` joins its
-line. A layout that joined the lines made both arguments raw strings.
-Last, for `syntax_grapheme`, e and U+0301 is one name of 3 bytes, 2
-scalars, which the program counts as the bytes that continue none, and 1
-grapheme by the layout's count. The runner checks
-`lexical: 22 layouts at a fixed point, a grapheme of 2 scalars`.
+its mark none, so its header needs no padding. Two keep a leading byte
+order mark as the first bytes of the layout, before `let x := 1` and
+before a comment that starts the source. Two keep the spelling of
+`1.25e-2` and `2.5E+10` while spacing the code around them. Seven place a
+dot or `?`: after a multiline string `?` and `.n` keep the space its
+closing quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` as
+`0x1 .f`, while `x.0.size`, `1.f` and `"a"?` close up. Five keep a string
+on the line after the name `raw`, an argument as in `(app raw "x")`, on a
+line of its own, also in a group and in a header, which stays unaligned,
+while `raw "x"` stays a raw string and `raw x` joins its line. Five place
+comments: before a closing delimiter on its own line, in a nested
+sequence, a sum and brackets, a comment stays one level in with the
+elements, before a sibling bar it takes the bar's line and at the end of
+input the margin. Last, for `syntax_grapheme`, e and U+0301 is one name
+of 3 bytes, 2 scalars, which the program counts as the bytes that
+continue none, and 1 grapheme by the layout's count. The runner checks
+`lexical: 27 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
