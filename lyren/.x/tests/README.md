@@ -31,6 +31,8 @@ own reader.
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
+| RUN.EGC | [Grapheme model](#grapheme-model) | [Edges](operations/unicode/edges.lr), [Hangul](operations/unicode/hangul.lr), [Joining](operations/unicode/joining.lr), [Emoji](operations/unicode/emoji.lr), [Flags](operations/unicode/flags.lr), [Contexts](operations/unicode/contexts.lr) |
+| INF.TEXT | [Text operations](../spec/14-data.md#text-operations) | [Units](operations/unicode/units.lr), [Clusters](operations/unicode/clusters.lr), [Comparison](operations/unicode/comparison.lr), [Canonical](operations/unicode/canonical.lr), [Ranges](operations/unicode/ranges.lr), [Proofs](operations/unicode/proofs.lr), [Domains](operations/unicode/domains.lr) |
 | RUN.LAW | [Operator models](#operator-models) | [Rotate](inference/operators/rotate.lr), [Swap](inference/operators/swap.lr), [Empty](inference/operators/empty.lr), [Merge](inference/operators/merge.lr), [Evidence](inference/operators/evidence.lr) |
 | INF.OP | [Operators as functions](../spec/02-language.md#operators-as-functions) | [Functions](inference/operators/functions.lr), [Adapters](inference/operators/adapters.lr) |
 | RUN.VEC | [Storage models](#storage-models) | [Growth](operations/storage/growth.lr), [Limits](operations/storage/limits.lr), [Publication](operations/storage/publish.lr), [Rollback](operations/storage/rollback.lr) |
@@ -396,6 +398,39 @@ patterns, and its numerals are `u32`. A case whose rules leave a type
 open, as for the numeral in TYP.USAGE.003, claims acceptance alone, or
 only its zero list as TYP.ERASE.012 does.
 
+## Grapheme model
+
+The [reference scanner](../runner/graphemes.lr) implements the
+[default extended boundary rules](../spec/14-data.md#traversal-and-chunking)
+for sequences drawn from the representatives below. Each target has
+`model := grapheme` and an ordered product `items` of up to 64 names.
+Report the scalar offsets of all breaks including both endpoints, once
+each. The empty sequence reports just 0. These internal test offsets
+are independent of the byte offsets in the text API.
+
+| Class | Representative | Class | Representative |
+| --- | --- | --- | --- |
+| cr | U+000D | lf | U+000A |
+| ctrl | U+0000 | other | U+0061 |
+| l | U+1100 | v | U+1161 |
+| t | U+11A8 | lv | U+AC00 |
+| lvt | U+AC01 | prepend | U+0600 |
+| cons | U+0915 | link | U+094D |
+| mark | U+0301 | space_mark | U+093E |
+| zwj | U+200D | zwnj | U+200C |
+| pic | U+1F469 | ri | U+1F1EF |
+
+The pinned Unicode 17 properties of these representatives determine
+the cases. For example mark extends an Indic context, link additionally
+records a linker, and zwnj extends the cluster but resets that context.
+An independent check can segment the substituted scalars with Unicode 17
+and sum scalar counts per segment. Never count UTF-16 units here.
+
+This model does not decode bytes, load a Unicode database or exercise
+the library. INF.TEXT tracks those source obligations separately.
+In ranges, `ok empty` denotes the empty view, `ok U+hhhh` a one-scalar
+view, `ok a` a literal ASCII a and `error n` the failing byte offset.
+
 ## Operator models
 
 [Chapter 02](../spec/02-language.md#laws-and-optimization) separates the
@@ -541,7 +576,7 @@ cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr 
   lyren/.x/runner/{ir,claims,cases,lists,runs,pairs}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
 cat "${common[@]}" "${helpers[@]}" \
-  lyren/.x/runner/{ir,operators,storage,resources,replay}.lr |
+  lyren/.x/runner/{ir,graphemes,operators,storage,resources,replay}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
@@ -619,7 +654,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 78 pass, check 76 pass and 493 pending, ...`, and the
+`phases: syntax 82 pass, check 115 pass and 577 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

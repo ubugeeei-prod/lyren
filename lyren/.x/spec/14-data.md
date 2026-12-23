@@ -59,6 +59,148 @@ Library constructions carry their own laws. Complex numbers use the component ar
 - Project UTF-8 to bytes without re-encoding. Validate the complete sequence before constructing a text view. Distinguish malformed source, invalid escapes and failed runtime decoding. Reject interior zeros when constructing a zero-terminated C string. Use separate OS path and native string boundaries.
 - Reject `s[i]`. A byte range `s[i..j]` requires ordered in-bounds endpoints at scalar boundaries. Choose `byte_len`, `chars` or `graphemes` explicitly. Precomposed é has two bytes and one scalar. An e followed by combining acute has three bytes and two scalars. Both have one grapheme. Ordinary text comparison distinguishes them. Explicit `nfc` makes them equal. Identifier resolution applies NFC while retaining original spelling.
 
+### Text operations
+
+Use the [edition's Unicode profile](03-syntax.md) for runtime, compile
+time, constant folding and editor previews. Profile 1 pins Unicode
+17.0.0. The profile participates in table, artifact and proof identity.
+Do not inherit host locale or operating system segmentation.
+
+```lr
+let env.std.text.(byte_len, chars, graphemes, slice, cut)
+let env.std.iter.(count)
+
+let s := "か\u{3099}"
+let octets := byte_len s
+let scalars := s |> chars |> count
+let clusters := s |> graphemes |> count
+
+let base := cut 0 3 s
+let suffix := slice 3 6 s
+```
+
+The counts are 6, 2 and 1. Both ranges select whole scalars, yet both
+split the same grapheme. Use the slices emitted by graphemes when a user
+operation must keep each cluster together. A cluster count does not give
+terminal width, glyph count or a safe cursor position in rendered text.
+
+The following signatures extend the [operation families](43-operations.md#storage-text-and-services).
+Import the allocation-free operations through `env.core.text`, the
+provider-dependent extension through `env.alloc.text` or the same
+bindings through `env.std.text`. All input text views retain their
+original storage dependencies.
+
+| Operation | Inputs | Result |
+| --- | --- | --- |
+| byte_len | ref str | index in constant time |
+| as_bytes | ref str | shared slice of the same octets |
+| boundary | index, ref str | decision for a scalar boundary in this view |
+| cut | start, end, ref str, inferred range proof | ref str |
+| equal | ref str, ref str | bool, exact octets |
+| compare | ref str, ref str | ordering, lexicographic unsigned octets |
+| is_nfc | ref str | bool, exact NFC check |
+| canonical_equal | ref str, ref str | bool, canonical equivalence |
+| nfc | ref str | normalized / alloc, fail oom |
+| nfc_in | provider R, ref str | normalized in R / provider effects and failure |
+| as_str | ref normalized | ref str |
+
+### Views and evidence
+
+Validate the entire supplied region under [RFC 3629](https://www.rfc-editor.org/rfc/rfc3629#section-4).
+An isolated continuation, overlong form, surrogate encoding, scalar above
+U+10FFFF or truncated final sequence fails at its first byte. Report the
+lead offset even when a later byte establishes the error. Keep embedded
+NUL, initial U+FEFF, noncharacters and original line endings. The source
+lexer has its own BOM and recovery rules. A streaming decoder may carry
+at most three unfinished bytes plus their origin across chunks. Only a
+final close turns an otherwise valid incomplete prefix into truncation.
+A contiguous borrowed result requires contiguous live backing storage.
+
+For n bytes, boundary i holds at zero, n and each scalar start. At an
+interior offset check that the octet is outside 0x80 through 0xBF.
+Use view-relative half-open byte offsets throughout. Check `slice i j s`
+and its range spelling in the following order, stopping at the first error.
+
+1. If j exceeds n, report j.
+2. If i exceeds j, report i.
+3. Check i then j for a scalar boundary and report the failing offset.
+4. Return a subview sharing the origin, advanced by i with length j minus i.
+
+Even an empty interval must start at a boundary. No endpoint is clamped.
+Compute differences only after ordering and bounds checks. Nested slices
+use the new view as their origin for diagnostics. Validation and slicing
+transfer no ownership. No safe mutation, relocation, reset or release
+may invalidate a live view. A mutable byte edit must restore validity by
+construction or return to the bytes domain until validation succeeds.
+
+`cut i j s` takes the same terms and requires checked evidence of order,
+bounds and both endpoints. Infer it from literals, successful decisions
+and iterator boundaries. An unknown obligation rejects the call. Use
+slice for runtime failure. A proof names the exact view, offsets and live
+revision. Equal lengths, addresses or normalized spellings cannot transfer
+it. Rebase by checked offset arithmetic through a known subview. Erase
+proofs and redundant checks after verification. No mandatory revision
+word, scalar index, allocation or UTF-8 rescan accompanies a cut.
+
+### Traversal and chunking
+
+Chars emits Unicode scalars. Graphemes emits nonempty borrowed subviews
+under the [default extended rules of UAX 29](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundaries).
+Both cover the input in order, preserving exact octets. Empty input
+emits nothing. Each grapheme view borrows the original stable text and
+may coexist with later views. A recycling buffer instead requires the
+[lending protocol](43-operations.md#one-traversal-protocol) or an explicit copy.
+
+A fresh traversal treats its view as a complete text. A chunk boundary
+within one traversal has no such meaning. Preserve CR/LF, Hangul, Indic
+linker context, pictographic joiner context and regional indicator
+parity. Never emit an unfinished cluster merely because a chunk ended.
+A cluster may have unbounded byte length. A streaming producer unable
+to retain its backing must offer fragments or request explicit storage.
+A parallel split needs a proved break with sufficient incoming state,
+or a summary and reconciliation step equivalent to sequential scanning.
+For example three regional indicators group as two then one. Starting a
+new traversal at the second groups the last two together.
+
+### Comparison and normalization
+
+Exact equality compares lengths and octets. Compare uses the first
+different unsigned octet, with a proper prefix ordered first. An exact
+key hashes the same octets. No implicit normalization, case folding,
+locale collation or trailing zero handling. Canonical equality compares
+the NFC sequences under [UAX 15](https://www.unicode.org/reports/tr15/).
+Its key dictionary hashes that same canonical form. A proof of canonical
+equivalence cannot replace a Path between the original byte sequences
+or authorize sharing offsets. Keep dictionary identity in lookup and
+optimization. Compatibility folding and case folding require separate
+named operations.
+
+Preserve equal combining classes in stable order, apply composition
+blocking and include algorithmic Hangul composition. A quick check
+returning Maybe must be resolved before making a Boolean decision.
+Allocation-free tests may revisit immutable input to handle unbounded
+combining sequences. Do not promise a constant buffer and a single pass
+for arbitrary normalization. Never insert separators or truncate marks.
+
+A normalized result carries NFC evidence and either a source loan or an
+owned string. If already NFC, return the original view without a provider
+request. Otherwise construct a complete owned result, discharging scratch
+and partial output on failure. The caller retains its input. The joined
+result type conservatively retains the loan until the owned alternative
+is established. Charge provider effects unless the borrowing path is
+proved. Appending two NFC texts can create a new composition, as with
+`"か"` and `"\u{3099}"`. Recheck the join with sufficient context or
+invalidate the evidence. No fixed lookbehind suffices in general.
+
+A byte fast path must preserve the first error offset and avoid
+overreads at every tail. ASCII suffices for scalar counting and NFC,
+but CR followed by LF still forms one grapheme. Link the normalization
+and segmentation tables only for reachable operations. Their production
+acceptance requires the pinned [normalization vectors](https://www.unicode.org/Public/17.0.0/ucd/NormalizationTest.txt)
+and [break vectors](https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt).
+The [bounded model](../tests/README.md#grapheme-model) covers a smaller
+alphabet and makes no claim of complete Unicode conformance.
+
 ## Quotation and interpolation
 
 Decode `\u{1f600}` as a scalar and `\xff` in bytes as one octet. Reject unknown ordinary escapes. Empty quotes produce empty text. `raw` preserves backslashes and interpolation markers. Multiline quotes preserve interior line breaks and strip the closing delimiter's indentation, retaining relative indentation. Four quotes can enclose three consecutive quotes. Retain source spans through decoding.

@@ -257,8 +257,8 @@ inputs, leaving the container unchanged. Require lawful equality and
 equal-key hash consistency for hashed collections. No implicit IEEE NaN
 key policy. A fixed-capacity small vector never spills unless its chosen
 provider contract permits growth. No implicit entropy or allocator.
-UTF-8 conversion reports the first invalid sequence start. Text slices
-use half-open byte ranges. A subview cannot outlive storage. A failed
+See [text operations](14-data.md#text-operations) for boundary evidence,
+error priority, normalization, comparison and borrowed traversal. A failed
 send transfers nothing. Release needs the original allocation identity,
 even for providers of the same type. A fallible asynchronous close stays
 in the explicit resource protocol. Math sum starts at the given identity
