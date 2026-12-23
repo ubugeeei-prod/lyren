@@ -119,6 +119,7 @@ Each case changes one thing next to a row or another case.
 | [capture_escape](cases/capture_escape.lr) | capture | A returned clause value keeps its capture after its maker's frame is gone. |
 | [capture_caller](cases/capture_caller.lr) | capture_escape | The caller's local of the same name only becomes the argument. |
 | [capture_shadow](cases/capture_shadow.lr) | capture_escape | The clause's own input shadows its capture. |
+| [capture_hidden_owner](cases/capture_hidden_owner.lr) | capture_shadow | An arm's binder `h` hides the maker's input `h`, a handle, which stays with the maker: `drops check`. |
 | [capture_nested](cases/capture_nested.lr) | capture_escape | A clause made inside a running clause captures what that one captured. |
 | [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
@@ -234,6 +235,10 @@ Each of these changes made the replay fail when its cases were added.
   completes with the handle dropped by `spend`.
 - Looking up captures before the clause's own bindings. Case
   capture_shadow then gives 5.
+- Walking the body for every owner of the frame by its name, as before
+  hidden owners were skipped. Case capture_hidden_owner then moves the
+  handle that the arm's binder hides into the clause value, and
+  `apply`'s frame drops it: `drops apply`.
 - Before captures, the cases that use a capture stopped as
   `unsupported 1`, and capture_resource, whose clause is never called,
   completed with the handle dropped by `spend`.
@@ -406,5 +411,6 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 10.9 s,
-including five compilations and 117 programs.
+Mach-O objects with the system linker, ran the whole suite in 13.9 s
+while three other suites ran, including five compilations and 118
+programs.
