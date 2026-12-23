@@ -427,6 +427,16 @@ words left, a lower bound that wraps, a zip that forgets its held
 item, one that leaves an unbounded left side unbounded and an
 enumeration without its index cap one each.
 
+The `bounds` lines walk a traversal built afresh to its end and check
+before every pull that the hint bounds the items still to come, the
+count of a first pass less those emitted since. The bounds hold at
+every pull of a filter, a take and a skip of one, a chain with a
+filtered input, take_while and skip_while across their decisive pull,
+scan, flat_map with up_to and with repeated over a filter, map_while
+and filter_map. An up_to that claims its words left as an upper bound
+before its input is spent, and a skip_while that keeps its input's
+lower bound before its test fails, break at pull 1.
+
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back
 leave the front in order, a fourth push returns its item, and after one
