@@ -251,58 +251,6 @@ let emit_function :=
       | false -> ty
   )
 
-// arena n declares a preallocated counting provider with n slots of one
-// payload each. Providers count from one, since the heap is zero.
-let arena_value :=
-  | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
-    | false -> false
-    | true  -> spelled b (first_child b value) 5 (packed 97 114 101 110) 97
-
-let declare_capacity :=
-  | (g b : bytes) (index argument : u32) : u32 -> (
-    let count := (load_word g 56) + 1;
-    let start := node_start b argument;
-    let (status, capacity) := literal_value b start (node_end b argument) 0;
-    match true with
-      | _ when opposite (status == literal_fits) -> refuse g violated_type start
-      | _ when 15 < count -> exceeded g exceeded_providers start
-      | _ -> (
-        let _ := store_word g 56 count;
-        let _ := declare_meaning g index kind_provider 0;
-        declare_fields g index count capacity
-      )
-  )
-
-let declare_provider :=
-  | (g b : bytes) (index value : u32) : u32 -> (
-    let argument := sibling_of b (first_child b value);
-    let at := node_start b value;
-    match true with
-      | _ when opposite ((node_kind b argument) == tree_number) ->
-        lacking g lacking_declaration at
-      | _ when 0 < (next_sibling b argument) -> lacking g lacking_declaration at
-      | _ -> declare_capacity g b index argument
-  )
-
-// A sum declares its constructors, which join the table after the unit's
-// own names. A clause list that is no sum is a function.
-let classify :=
-  | (g b : bytes) (index : u32) : u32 -> match index < (declared_count g) with
-    | false -> 0
-    | true  -> (
-      let value := declared_value g index;
-      let kind := declared_kind g index;
-      let _ := match true with
-        | _ when generation_failed g -> 0
-        | _ when kind == kind_sum -> declare_sum g b index
-        | _ when 0 < kind -> 0
-        | _ when arena_value b value -> declare_provider g b index value
-        | _ when (node_kind b value) == tree_clauses ->
-          declare_meaning g index kind_function 0
-        | _ -> lacking g lacking_declaration (node_start b value);
-      classify g b (index + 1)
-    )
-
 let type_functions :=
   | (g b : bytes) (index : u32) : u32 -> match index < (declared_count g) with
     | false -> 0
@@ -434,6 +382,31 @@ let restricted :=
     | 1 -> declared_field g index 2
     | _ -> 0
 
+// The table that the collect filter wrote after the image, see collect.lr.
+// Its records and buckets load where the collect filter kept them. A
+// table that does not start with "LTD1" or whose counts exceed the limits
+// is no table. Its links are not checked, as an image's are not.
+let load_declarations :=
+  | (g : bytes) : bool -> (
+    let magic := read_image_word 0;
+    let count := read_image_word 0;
+    let providers := read_image_word 0;
+    let fits := match true with
+      | _ when opposite (magic == (packed 76 84 68 49)) -> false
+      | _ when generate_declaration_limit < count -> false
+      | _ -> providers < 16;
+    match fits with
+      | false -> false
+      | true  -> (
+        let records := declaration_record count;
+        let _ := read_image_bytes g generate_declaration_base records;
+        let _ := read_image_bytes g generate_bucket_base generate_local_base;
+        let _ := store_word g 16 count;
+        let _ := store_word g 56 providers;
+        true
+      )
+  )
+
 // Generate a parsed unit, whose program prints main's value after the
 // outcome when reported. A recovered tree is unsupported unless a scope
 // lacks its body. Return the verdict, zero when the whole program was
@@ -447,10 +420,8 @@ let generate_unit :=
       | _ when root == 0 -> lacking g lacking_tree 0
       | _ when opposite (syntax_complete b) -> recovered_unit g b
       | _ when (node_detail b root) == 0 -> lacking g lacking_tree 0
+      | _ when opposite (load_declarations g) -> lacking g lacking_tree 0
       | _ -> (
-        let _ := collect_declared g b (first_child b root);
-        let _ := mark_sums g b 0;
-        let _ := classify g b 0;
         let _ := type_functions g b 0;
         let _ := emit_text g "// Generated from a next-dialect unit.\n";
         let _ := lower_functions g b 0;

@@ -312,11 +312,13 @@ the evaluator's missing entry.
 ## Compiled code
 
 The [generator](../../generate/README.md) writes an S0 program for the
-same image with request `V`, again only once the checker accepts the
-unit. C0 compiles it after the generator's runtime, the native lowerer
-links it, and it runs on no input. Its lines, joined by spaces, are the
-fourth line, as in `native heap 0 success value 3, native pass` for
-RUN.UNIT.001. A unit that the generator refuses shows its verdict, as
+same image and the table of its declarations, which the generator's
+collect filter writes, with request `V`, again only once the checker
+accepts the unit. C0 compiles it after the generator's runtime, the
+native lowerer links it, and it runs on no input. Its lines, joined by
+spaces, are the fourth line, as in
+`native heap 0 success value 3, native pass` for RUN.UNIT.001. A unit
+that the collect filter or the generator refuses shows its verdict, as
 `native unsupported name at 2:13` at the `str` of RUN.UNIT.002, and a
 program that fails shows its exit status.
 
@@ -528,14 +530,16 @@ cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
   lyren/interpret/{arena,values,evaluate,guards,records,run,observe,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
 g=lyren/generate
+cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report,collect}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
 cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,emit,declarations,expressions}.lr \
-  "$g"/{applications,handlers,functions,regions,boxes,matches,main}.lr |
+  "$g"/{applications,handlers,functions,regions,boxes,matches,report,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
-chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,evaluate,generate,dependent}
+chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,evaluate,collect,generate,dependent}
 "$work/matrix"
 printf U > "$work/lists"
 while read -r leaf <&3; do
@@ -553,7 +557,10 @@ while read -r leaf <&3; do
     cat "$work/checked" >> "$work/observed"
     if printf 'accepted\n' | cmp -s - "$work/checked"; then
       printf L | cat - "$work/image" | "$work/evaluate" >> "$work/observed"
-      if printf V | cat - "$work/image" | "$work/generate" > "$work/program"; then
+      if ! "$work/collect" < "$work/image" > "$work/table"; then
+        head -n 1 "$work/table" >> "$work/observed"
+      elif printf V | cat - "$work/image" "$work/table" |
+        "$work/generate" > "$work/program"; then
         cat "$g/runtime.lr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
         "$work/native" | paste -s -d ' ' - >> "$work/observed"

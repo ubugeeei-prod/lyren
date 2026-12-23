@@ -6,17 +6,19 @@ the adjacent [cases.jsonl](cases.jsonl), the
 the [value programs](#value-programs)
 through the [next-dialect code generator](../../../lyren/generate/).
 [replay.lr](replay.lr) joins the parse filter from the five parser
-sources and `lyren/elaborate/parse.lr`, and the generator from the
-parser's arena, `lyren/elaborate/tree.lr` and `lyren/generate`, drops
-indentation, whole-line comments and spaces that separate no two tokens
-from both with `bind_input.lr` and compiles them.
+sources and `lyren/elaborate/parse.lr`, and the generator's collect
+filter and generator from the parser's arena, `lyren/elaborate/tree.lr`
+and `lyren/generate`, as its README orders them, drops indentation,
+whole-line comments and spaces that separate no two tokens from all
+three with `bind_input.lr` and compiles them.
 
 For a row with an expression it writes a unit: the chapter's
 [declarations](../../../lyren/.x/tests/placement/tree.lr), then
 `let r := arena N` with the row's `capacity_r`, `let s := arena 64`, an
 adjacent case's own `declarations` and the expression as `main`. Both
 providers have 64 slots unless the row says otherwise. The parse filter
-writes the unit's tree image, the generator turns it into S0 under the
+writes the unit's tree image, the collect filter the table of its
+declarations, the generator turns both into S0 under the
 row's `restriction`, `no_heap` or `no_alloc` if it names one, C0
 compiles that with the runtime and the program runs natively. Its
 output must spell the row's expect: each event on its own line, then
@@ -360,7 +362,9 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 102 programs
-for 155 rows and 3 for the value programs. On darwin-01 it took 81 s, 21 s of
-it user and 35 s system time, most of it in the system linker and the
-first run of each new executable.
+The replay builds the parse filter, the collect filter and the
+generator, then 102 programs for 155 rows and 7 for the value programs.
+On darwin-01 four runs took 1 min 22 s to 2 min 13 s, 21 to 22 s of it
+user time. The rest, system time in the system linker, the first run of
+each new executable and the processes that each row starts, varies from
+run to run.
