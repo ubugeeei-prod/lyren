@@ -38,14 +38,15 @@ release product and requires status 0, an empty stderr and exactly the
 | [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
 | [flat.lr](flat.lr) | none: iter.flat_map | `collected 0,0,1,0,1,2, pulls: 4` for up_to over the rows [1, 4) |
 | [partial.lr](partial.lr) | none: iter.filter_map, find_map | `collected 0,2147483648, pulls: 5` for a scale by 2^31 over [0, 4), `found 2147483648, pulls: 2` for find_map over 3, 1, 0 |
+| [cycle.lr](cycle.lr) | none: iter.cycle | `collected 0,1,2,0,1,2,0, pulls: 9` for a take of 7 over the cycle of [0, 3) |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
 | [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min, max_by_key, min_by_key | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7), `6` for the item of 6, 4, 7, 3 nearest to 5 |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
-scans.lr, flat.lr, partial.lr, peek.lr, parts.lr, compare.lr, picks.lr
-and ends.lr have no row of their own. find.lr checks its rule
+scans.lr, flat.lr, partial.lr, cycle.lr, peek.lr, parts.lr, compare.lr,
+picks.lr and ends.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -211,6 +212,22 @@ filter_map that ends at the first drop changes seven lines, one that
 keeps the exact count one, and ends that refuse it one; a find_map that
 returns the item instead of its transform changes four, and one that
 stops at the first transform that leaves u32 six.
+
+cycle.lr joins the same files as skips.lr and counts the pulls of the
+input under the cycle. A take of 7 over the cycle of [0, 3) collects
+0, 1, 2, 0, 1, 2, 0 after nine pulls, since each end at 3 is one pull
+and starting again at 0 another within the same pull of the cycle. The
+empty span [4, 4) ends at its first pull, and so does [0, 3) after
+three pulls, whose cycle starts at its end; after one pull the cycle
+starts again at 1 and collects 1, 2, 1, 2, 1. Over the evens of [1, 7)
+the first pull of each round is the skip of 1, so 2, 4, 6, 2, 4 take
+eleven pulls; a listing of 30, 10, 20 and the reversed [0, 3) repeat in
+their own order; an overflow fails at 2. take and chain keep state, so
+their cycles are refused. A cycle is not exact unless its input is
+empty from its start, then exactly 0, and it neither reverses nor has
+ends. A take of 100000 counts 100000 in constant depth. Controls: a
+cycle that starts again at 0 instead of its own start changes three
+lines, and one that starts an empty input again two.
 
 compare.lr joins reverse.lr after the library and counts the pulls of
 each side under its own counted stage. [1, 4) equals itself after four
