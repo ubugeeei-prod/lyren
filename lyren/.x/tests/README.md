@@ -194,8 +194,8 @@ let output := (
   Keep effects, drops and allocation traces separate when
   observable: a run that records events gives them in order as
   `trace := ("g",)` instead of a value, as INF.USE.021 does. After the
-  value, `native := pass` or `native := pending` claims the same value
-  of compiled code, as RUN.UNIT.001 does. Preview
+  value or the trace, `native := pass` or `native := pending` claims the
+  same of compiled code, as RUN.UNIT.001 and 012 do. Preview
   checks the original type, then the specified edits in order against
   clean sessions. Check surviving candidates after evidence disappears.
 - `at := (line, text)` counts lines from 1 in the decoded source and
@@ -308,7 +308,7 @@ the evaluator's missing entry.
   and RUN.UNIT.003 and 004 show `"hello ${name}"` for both inputs.
 - No adapter observes events other than log entries, gives a unit's
   `default` resolutions to the evaluator or runs a `target`, so those
-  runs stay `pending`, and a native run claims a value only.
+  runs stay `pending`.
 
 ## Compiled code
 
@@ -321,10 +321,13 @@ RUN.UNIT.001. A unit that the generator refuses shows its verdict, as
 `native unsupported name at 2:13` at the `str` of RUN.UNIT.002, and a
 program that fails shows its exit status.
 
-- A native run says `pass` under the same conditions as a run, and its
-  line must end in `success`, then ` value ` and the claimed value. A
-  refusal, a failed or a trapped program, `fail oom` or another value
-  never earns a pass.
+- A native run says `pass` under the same conditions as a run. For a
+  value its line must end in `success`, then ` value ` and the claimed
+  value. For a trace it must begin with one `log` and the text of each
+  event, in order, then `heap`, and report `success`, as in `native log
+  start log note heap 0 success value 5` for RUN.UNIT.012. A refusal, a
+  failed or a trapped program, `fail oom`, another value, other entries
+  or any other event before `heap` never earn a pass.
 - The generator reports a word in decimal and unit as `()` and refuses
   any other value, so a native run of text stays `pending`.
 
@@ -580,7 +583,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 60 pass and 497 pending, ...`, and the
+`phases: syntax 78 pass, check 63 pass and 498 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

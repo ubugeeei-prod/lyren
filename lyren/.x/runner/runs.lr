@@ -23,13 +23,18 @@ let framed :=
     | false -> false
     | true  -> both (occurs_at b head s 0) (occurs_at b tail (e - (size tail)) 0)
 
+// The events of a trace that the reader keeps as trace (start,note), as
+// start,note.
+let trace_events :=
+  | (expected : bytes) : bytes -> slice_text expected 7 ((size expected) - 1)
+
 // Whether a run that completed, from s to e, logged the events of a trace,
 // as in trace (start,note), in order and nothing else: request L lists
 // them after logs, then main's value follows, as in logs start,note value
 // 5. A trace of no events claims a run that logged nothing.
 let logged :=
   | (b expected : bytes) (s e : u32) : bool -> (
-    let events := slice_text expected 7 ((size expected) - 1);
+    let events := trace_events expected;
     let line := slice_text b s e;
     let listing := match size events with
       | 0 -> " value "
@@ -62,16 +67,42 @@ let run_required :=
         ", execute pass"
       )
 
+// The events of a trace from i as the generated program prints log
+// entries, one event a line, joined: start,note as log start log note.
+let native_events :=
+  | (events listing : bytes) (i : u32) : bytes -> match i < (size events) with
+    | false -> listing
+    | true  -> (
+      let comma := find_text events "," i;
+      let entry := check_join (check_join "log " (slice_text events i comma)) " ";
+      native_events events (check_join listing entry) (comma + 1)
+    )
+
+// Whether the native line from s to e begins with the log entries of a
+// trace, then heap, and reports success, as in log start log note heap 0
+// success value 5. Any other event before heap breaks the order.
+let native_logged :=
+  | (b expected : bytes) (s e : u32) : bool -> (
+    let line := slice_text b s e;
+    let listing := check_join (native_events (trace_events expected) "" 0) "heap ";
+    let ordered := occurs_at line listing 0 0;
+    let succeeded := (find_text line " success" (size listing)) < (size line);
+    both ordered succeeded
+  )
+
 // What a native run that passes claims of its line from s to e: after its
 // events and heap requests, the generated program reported success and
-// then main's value, as in heap 0 success value 3.
+// then main's value, as in heap 0 success value 3, or its log entries
+// before heap are the events of its trace.
 let native_required :=
   | (id : bytes) (run_claim (_, expected, native) : run_claim) (b : bytes) (s e : u32)
     : bytes -> match check_same native "pass" 0 with
     | false -> ""
     | true  -> (
-      let succeeded := framed b "" (check_join " success " expected) s e;
-      let why := "the native run does not give the claimed value";
+      let succeeded := match occurs_at expected "value " 0 0 with
+        | true  -> framed b "" (check_join " success " expected) s e
+        | false -> native_logged b expected s e;
+      let why := "the native run does not show what its claim states";
       let _ := case_require id succeeded why;
       ", native pass"
     )
