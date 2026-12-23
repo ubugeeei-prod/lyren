@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 81,245 of C0's 81,919
-bytes and 19,643 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 81,441 of C0's 81,919
+bytes and 19,691 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -286,7 +286,11 @@ must be the one the body calls at run time: no local or capture of the
 maker and no input of the clause value may spell it, and the walk stops
 at any pattern inside the body, which could bind it, and at a fifth
 nested expression, parentheses aside, so that it stays within B0's
-native frames at the depth limit.
+native frames at the depth limit. A use of a name finds the newest
+binding of that name, so a binding that a newer one hides, as the arm's
+binder `h` in `match n with | h -> ...` hides an input `h`, is never
+named by the body and stays with its place, whatever the body does with
+its namesake.
 
 - An owner that every use lends stays with its place, and the capture
   keeps a view of it.
