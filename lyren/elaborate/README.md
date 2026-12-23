@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 79,602 of C0's 81,919
-input bytes and 21,479 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,471 of C0's 81,919
+input bytes and 21,451 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -191,9 +191,8 @@ them. Any arm may have a guard.
   it has no escapes and no holes. `${` opens a hole, whose expression is
   checked like any other, reading its places through shared loans, so
   `"x=${nope}"` is a scope error and `"${h}${h}"` no use after a move.
-  A field projection in a hole reads a copy, as a projection does
-  anywhere, so `"${r.id} ${r.title}"` leaves `r` in place.
-  A hole's value renders as text, as
+  A field in a hole is read in place too, so `"${r.id} ${r.title}"`
+  leaves `r` where it is. A hole's value renders as text, as
   [quotation and interpolation](../.x/spec/14-data.md#quotation-and-interpolation)
   asks: an integer in decimal, as R220 renders a sum, and text as it is,
   as R221 renders a nested string. So a literal whose holes hold integers
@@ -304,8 +303,8 @@ them. Any arm may have a guard.
   [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
   reads it: `p` is read through a shared loan and stays where it is. A
   copyable field read by value is a copy, so `s.width + s.height` reads
-  `s` twice, and a text hole takes the copy. A shared use reads the field
-  in place, so it need not copy: a callee, the next projection of a path
+  `s` twice. A shared use reads the field in place, so it need not copy:
+  a text hole, a callee, the next projection of a path
   such as `f.inner.width`, and a `ref` input, which borrows a part of `p`
   for the call. So `poke s s.width`, whose first input is `mut`, is an
   ownership error at `s.width`, while a copy of `s.width` ends before the
