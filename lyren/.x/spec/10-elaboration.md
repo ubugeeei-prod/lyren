@@ -233,6 +233,7 @@ The checker synthesizes a type from a head and checks arguments against
 successive domains. Checking a clause against a function type introduces
 fresh rigid parameters and propagates the expected codomain to each arm.
 After each application substitute the checked argument without capture.
+Share constraints [across the application](42-inference.md#inference-across-an-application).
 An omitted parameter creates a scoped unknown. It does not imply erasure.
 
 1. Resolve names and group recursive definitions. Use declared interfaces

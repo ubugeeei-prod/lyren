@@ -10,6 +10,8 @@ scope and [how to land changes](CONTRIBUTING.md#commit-and-merge-policy)
 before publishing. Leave [reproducible decisions](CONTRIBUTING.md#keep-decisions-reproducible)
 in the checkout so the next person can continue without chat history.
 
+For coverage work, follow the [conformance loop](../.agents/skills/lyren-conformance/SKILL.md).
+
 ## Choose a workflow
 
 The [project guide](../AGENTS.md#select-the-work) links the same workflows

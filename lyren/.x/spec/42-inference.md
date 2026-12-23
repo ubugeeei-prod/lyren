@@ -40,6 +40,74 @@ implementation coverage. This chapter specifies separate compilation.
    Run proof search only for already determined goals. Recheck the final
    explicit term. An invalid proof cannot trigger a different choice.
 
+## Inference across an application
+
+[INF.APP cases](../../../tests/conformance/README.md#finding-work)
+
+For a known head, share the scoped unknowns of **one instantiation**
+across the entire application, including earlier callbacks, later
+arguments and the expected type. A curried prefix inside this application
+is not a separate generalization boundary. Parentheses that merely group
+the prefix have no effect.
+
+```lr
+let apply : (a -> b) -> a -> b :=
+  | f x -> f x
+
+let pick :=
+  | (x : u8)  : bool -> true
+  | (x : u32) : u32  -> x
+
+let small := apply pick (u8 7)
+let wide := (apply pick) (u32 7)
+let delayed := apply (| n -> pick n) (u32 7)
+```
+
+Infer `bool`, `u32` and `u32` respectively. In the first call,
+`pick` expects an input still unknown at the first argument. Suspend
+selection. The second argument fixes `a` to `u8`. Check `pick` against
+`u8 -> b`, select its first clause and solve `b` as `bool`. In the
+third call the same constraint reaches the lambda parameter through
+its expected domain. No callback annotation or explicit instantiation
+is required.
+
+1. Open the known telescope in order. Collect independently available
+   equations even when an earlier argument is blocked. Substitute only
+   checked arguments into dependent positions. Suspend a dependent
+   constraint on its missing prerequisites. Resume to a fixed point,
+   including through nested known applications. Preserve the
+   [higher-rank restrictions](10-elaboration.md#higher-rank-parameters).
+2. An expected result may determine a shared parameter through the
+   **known** signature. For example, with `apply_same : (a -> a) -> a -> a`,
+   a required `u32` fixes the callback input before inspecting any
+   candidate. Never invert an unknown family or compare candidate
+   outputs to obtain an input. Two blocked selections cannot justify
+   each other by assuming a candidate.
+3. Resolve executable selections before closing the binding. Generalize
+   eligible parameters as usual. Do not export a suspended lexical
+   overload choice or reopen a binding from later calls. A conflicting
+   equation is an error even if dropping one fact would enable selection.
+4. Recheck the explicit term in source evaluation order. Type information
+   may travel backwards. Moves, loans, effects and branch-local evidence
+   cannot. No extra application, allocation or runtime dispatch is implied.
+   A preview must track the later argument as a dependency of the earlier
+   selection. Invalidate that selection when its support disappears.
+
+```lr
+let ambiguous : bool := apply pick 7
+let fixed := apply pick (u8 7)
+let pending := apply pick
+let ready : u32 -> u32 := apply pick
+```
+
+Check these declarations independently. The first fails because `bool`
+constrains only `b`. Show the unresolved input of `pick` and its two
+possible domains. The second supplies just that input. The third lacks
+an input even if a later caller supplies one. The fourth supplies it
+through the expected arrow. An editor may offer either valid input
+when both completions check, but must recheck each proposed repair
+against the surrounding contract before presenting it as sufficient.
+
 ## Producer-owned public inference
 
 For each package instance and supported configuration, the defining

@@ -1,0 +1,109 @@
+// The next parser validates the entire suite. Read ordered products without
+// executing any test data. The cursor advances over tokens, never lines.
+let case_reader := new (bytes, bytes, bytes)
+
+let case_span :=
+  | (b text : bytes) (start i : u32) : u32 -> match i < (size text) with
+    | false -> i
+    | true -> (
+      let _ := put (text, i, source_byte b (start + i));
+      case_span b text start (i + 1)
+    )
+
+let take_token :=
+  | (case_reader (b, pos, out) : case_reader) (kind : u32) : bytes -> (
+    let i := load_word pos 0;
+    let k := token_kind b i;
+    let _ := check_require "case" (0 < k) "unexpected end";
+    let _ := store_word pos 0 (i + 1);
+    let a := token_start b i;
+    let z := token_end b i;
+    match kind == token_string with
+      | true -> (
+        let _ := check_require "case" (k == kind) "expected literal";
+        let _ := check_require "case" (syntax_contents b out a z) "invalid text";
+        format_copy out
+      )
+      | false -> (
+        let text := alloc (z - a);
+        let _ := case_span b text a 0;
+        text
+      )
+  )
+
+let consume_token :=
+  | (r : case_reader) (name : bytes) : u32 -> (
+    let t := take_token r token_name;
+    check_require "case schema" (check_same t name 0) name
+  )
+
+let field_start :=
+  | (r : case_reader) (key : bytes) : u32 -> (
+    let _ := consume_token r key;
+    consume_token r ":="
+  )
+
+let field_value :=
+  | (r : case_reader) (key : bytes) (kind : u32) : bytes -> (
+    let _ := field_start r key;
+    let v := take_token r kind;
+    let _ := consume_token r ",";
+    v
+  )
+
+let product_start :=
+  | (r : case_reader) (key : bytes) : u32 -> (
+    let _ := field_start r key;
+    consume_token r "("
+  )
+
+let product_end :=
+  | (r : case_reader) : u32 -> (
+    let _ := consume_token r ")";
+    consume_token r ","
+  )
+
+let progress := new (bytes, bytes, bytes, bytes)
+
+let read_progress :=
+  | (r : case_reader) : progress -> (
+    let _ := product_start r "status";
+    let syntax := field_value r "syntax" token_name;
+    let check := field_value r "check" token_name;
+    let execute := field_value r "execute" token_name;
+    let _ := field_start r "editor";
+    let editor := take_token r token_name;
+    let _ := product_end r;
+    progress (syntax, check, execute, editor)
+  )
+
+let oracle := new (bytes, bytes, bytes, bytes, bytes, bytes)
+
+let read_oracle :=
+  | (r : case_reader) : oracle -> (
+    let _ := product_start r "expect";
+    let k := field_value r "kind" token_name;
+    let ty := field_value r "inferred" token_string;
+    let v := field_value r "result" token_string;
+    let reason := field_value r "reason" token_name;
+    let at := field_value r "at" token_string;
+    let msg := field_value r "message" token_string;
+    let _ := product_end r;
+    oracle (k, ty, v, reason, at, msg)
+  )
+
+let fixture := new (bytes, bytes, progress, oracle)
+
+let read_case :=
+  | (r : case_reader) : fixture -> (
+    let _ := consume_token r "let";
+    let name := take_token r token_name;
+    let _ := consume_token r ":=";
+    let _ := consume_token r "(";
+    let id := field_value r "id" token_string;
+    let src := field_value r "source" token_string;
+    let status := read_progress r;
+    let expected := read_oracle r;
+    let _ := consume_token r ")";
+    fixture (id, src, status, expected)
+  )

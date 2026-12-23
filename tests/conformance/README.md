@@ -1,0 +1,106 @@
+# Conformance by behavior
+
+Start with the [task loop](../../.agents/skills/lyren-conformance/SKILL.md).
+The [specification](../../lyren/.x/spec/README.md) owns the rules. A case
+owns its input and expected observations. Replay owns the measured result.
+The status product in a case records the required adapter coverage at
+this revision. A claimed pass must be reproduced. A skipped phase is
+inapplicable. A pending phase needs an adapter. Neither earns a pass.
+
+## Finding work
+
+| Family | Owner | Inputs |
+| --- | --- | --- |
+| SYN.APP | [Application](../../lyren/.x/spec/02-language.md#positional-application) | [Tree product](matrix.lr) |
+| INF.APP | [Inference across an application](../../lyren/.x/spec/42-inference.md#inference-across-an-application) | [Shapes](application.lr), [constraints](constraints.lr), [boundaries](boundaries.lr) |
+
+Start with the first pending observation you can independently check.
+For new families, search the [older corpus](../README.md), the
+[elaboration cases](../elaboration/README.md) and compiler suites first.
+Link or migrate a matching case. Never count both versions. The new index
+is partial. An unindexed section has unknown coverage.
+
+Generate the review inventory from the checkout. It includes the standard
+library crosswalk even though it has no subheadings. Inspect unheaded
+rules, lists, tables and exceptions under each heading. Review decisions
+against the current chapter, including any later overrides.
+
+```bash
+git grep -n -E '^#{1,3} ' -- 'lyren/.x/spec/[0-9]*.md'
+git grep -n '^| D' -- lyren/.x/spec/37-decisions.md
+git grep -n 'pending' -- 'tests/conformance/*.lr' 'tests/compiler/*/rows.txt'
+```
+
+The chapter number is a reading order. D numbers identify historical
+decisions, R numbers identify existing laws and P identifies legacy pairs.
+Keep all of them stable. New IDs are DOMAIN.FAMILY.NNN. Use SYN for syntax,
+INF inference, TYP checking, PRF evidence, MEM ownership and memory, EFF
+effects, RUN evaluation, LIB library, ABI linkage, PKG packages, BLD builds,
+OPT optimization and IDE tooling. Use the primary observable to choose one
+owner. Cross-link interactions. Allocate the next unused serial in the
+family, never recycle or renumber. Do not encode a verdict, stage, order
+or file position. For a matrix, append the axis values to reproduce one
+point. Count its obligations separately from the number of samples.
+
+## Authoring
+
+Use the next-dialect products in [application.lr](application.lr). Each
+source is self-contained. The [reader](ir.lr) parses data without running
+its declarations. Raw multiline strings preserve embedded escapes. Use a
+longer delimiter around an embedded triple quote. Keep invalid UTF-8 as
+a byte fixture in the [binary-safe corpus](../README.md).
+
+- A tree compares the entire observation. Recovery must preserve siblings.
+- Accept requires checking and comparing the inferred type of `target`
+  by conversion. Run also compares the resulting value. Keep effects,
+  drops and allocation traces separate when observable.
+- Reject requires successful parsing and the intended failed obligation.
+  Compare the reason and source target. Message text is illustrative.
+  A parser error, crash, timeout, unsupported feature or unrelated error
+  never satisfies a negative case.
+- Preview checks the original type, then the specified edits in order
+  against clean sessions. Check surviving candidates after evidence disappears.
+
+The [replay](replay.lr) currently checks syntax, exact trees and the
+shape of expectations. Only the syntax phase may claim pass. Recovery
+checks the missing node, independent of diagnostic prose. The semantic
+observations remain pending. The bootstrap host uses one arena. Keep each
+existing shard at eight cases until its count guard is updated. Use a
+fresh process per shard. Never trim an input to evade a resource limit.
+
+## Reproduce
+
+The [document runner](../compiler/document/runner.lr) includes these
+checks in the Linux bootstrap job. For focused runs on Linux x86-64
+use Bash from the repository root with an executable private directory.
+The trim step processes host code only.
+
+```bash
+set -eo pipefail
+work=$(mktemp -d)
+seed=lyren/bootstrap/b0/mlir/linux0.static
+"$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
+chmod 700 "$work/c0"
+"$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
+chmod 700 "$work/trim"
+common=(lyren/syntax/{arena,lexer,expressions,groups,clauses,output,observe}.lr)
+helpers=(tests/compiler/syntax/{checks,trees}.lr)
+cat "${common[@]}" lyren/syntax/text.lr "${helpers[@]}" tests/conformance/{ir,replay}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
+cat "${common[@]}" "${helpers[@]}" tests/conformance/matrix.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
+chmod 700 "$work/replay" "$work/matrix"
+"$work/matrix"
+for shard in application constraints boundaries; do
+  "$work/replay" < "tests/conformance/$shard.lr" > "$work/$shard.log"
+done
+cat "$work"/{application,constraints,boundaries}.log
+cut -d' ' -f1 "$work"/*.log | sort | uniq -d > "$work/duplicate"
+test ! -s "$work/duplicate"
+```
+
+Count unique obligations by phase, including pending ones. Report failed,
+unsupported, missing and interrupted observations separately. Do not
+divide passing examples by examples selected for execution and call that
+language coverage. Keep the [historical report](../../.x/coverage.md)
+separate until adapter identities and denominators match.

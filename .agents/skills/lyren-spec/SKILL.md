@@ -11,6 +11,8 @@ Start with the [profile map](../../../lyren/.x/spec/01-profile.md), then read
 the linked contract and observations. Use the [decision queue](../../../lyren/.x/spec/39-open.md)
 to find discussion. An open issue may track implementation of a settled rule.
 
+Use [structured cases](../lyren-conformance/SKILL.md) for new observations.
+
 1. State the smallest pair of programs that distinguish the choices.
    Check the dialect, ownership, effects, inference, visibility, proof
    assumptions and observable runtime cost where relevant. Ask only about

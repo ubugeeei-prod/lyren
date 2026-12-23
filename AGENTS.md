@@ -24,6 +24,7 @@ start with handoff. Each skill can also be selected by name.
 | --- | --- |
 | [Pick up and hand off work](.agents/skills/lyren-handoff/SKILL.md) | `$lyren-handoff` |
 | [Bootstrap a workspace and select checks](.agents/skills/lyren-workspace/SKILL.md) | `$lyren-workspace` |
+| [Increase behavioral coverage](.agents/skills/lyren-conformance/SKILL.md) | `$lyren-conformance` |
 | [Change a language rule](.agents/skills/lyren-spec/SKILL.md) | `$lyren-spec` |
 | [Repair or extend the conformance corpus](.agents/skills/lyren-corpus/SKILL.md) | `$lyren-corpus` |
 | [Trace the next-dialect pipeline](.agents/skills/lyren-frontend/SKILL.md) | `$lyren-frontend` |

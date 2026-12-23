@@ -1,5 +1,7 @@
 # Conformance corpus
 
+Start new behavioral coverage with [structured Lyren cases](conformance/README.md).
+
 ## Which dialect to use
 
 [Current work and handoff](../.github/START_HERE.md) ·

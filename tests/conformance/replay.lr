@@ -1,0 +1,111 @@
+let either :=
+  | (a b : bool) : bool -> match a with
+    | true -> true
+    | false -> b
+
+let agrees :=
+  | (a b : bool) : bool -> match a with
+    | true -> b
+    | false -> opposite b
+
+let phase_status :=
+  | (id actual : bytes) (needed : bool) : u32 -> (
+    let want := match needed with
+      | true -> "pending"
+      | false -> "skip";
+    check_require id (check_same actual want 0) "unsupported phase claim"
+  )
+
+let validate :=
+  | (id : bytes) (progress (syn, ck, ex, ed) : progress)
+    (oracle (k, ty, v, reason, at, msg) : oracle) : u32 -> (
+    let _ := check_require id (check_same syn "pass" 0) "syntax required";
+    let broken := check_same k "recover" 0;
+    let tree_only := either broken (check_same k "tree" 0);
+    let run_it := check_same k "run" 0;
+    let edit := check_same k "preview" 0;
+    let refused := check_same k "reject" 0;
+    let accepts := check_same k "accept" 0;
+    let positive := either run_it (either edit accepts);
+    let known := either tree_only (either positive refused);
+    let _ := check_require id known "unknown observation";
+    let _ := phase_status id ck (either positive refused);
+    let _ := phase_status id ex run_it;
+    let _ := phase_status id ed edit;
+    let _ := check_require id (agrees (0 < (size ty)) positive) "inferred type";
+    let value := either tree_only (either run_it edit);
+    let _ := check_require id (agrees (0 < (size v)) value) "result";
+    match either refused broken with
+      | false -> check_require id (check_same reason "none" 0) "unexpected reason"
+      | true -> (
+        let _ := check_require id (0 < (size at)) "missing target";
+        let _ := check_require id (0 < (size msg)) "missing message";
+        check_require id (opposite (check_same reason "none" 0)) "missing reason"
+      )
+  )
+
+let replay_case :=
+  | (b out : bytes) (fixture (id, src, status, goal) : fixture) : u32 -> (
+    let _ := validate id status goal;
+    let oracle (k, ty, v, reason, at, msg) := goal;
+    let broken := check_same k "recover" 0;
+    let tree_only := either broken (check_same k "tree" 0);
+    let seen := parsed_tree id b out src (opposite broken) observe_spelled;
+    let _ := check_require id (opposite (output_overflowed out)) "tree overflow";
+    let _ := check_put id;
+    match tree_only with
+      | true -> match check_same seen v 0 with
+        | true -> check_put " pass tree\n"
+        | false -> show_tree id seen v
+      | false -> (
+        let _ := check_put " parsed pending ";
+        let _ := check_put k;
+        write 10
+      )
+  )
+
+let suite_input :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> i
+      | _ -> (
+        let _ := check_require "suite" (i < syntax_source_limit) "too large";
+        let _ := put (b, syntax_source_base + i, c);
+        suite_input b (i + 1)
+      )
+  )
+
+let replay_all :=
+  | (case_reader (data, pos, scratch) : case_reader) (b out : bytes)
+    (n : u32) : u32 -> match token_kind data (load_word pos 0) with
+    | 0 -> check_require "suite" (n == 8) "expected eight cases"
+    | _ -> (
+      let r := case_reader (data, pos, scratch);
+      let _ := replay_case b out (read_case r);
+      replay_all r b out (n + 1)
+    )
+
+let save_tokens :=
+  | (b dst : bytes) (i n : u32) : u32 -> match i < n with
+    | false -> i
+    | true -> (
+      let _ := put (dst, i, get (b, i));
+      save_tokens b dst (i + 1) n
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let data := alloc syntax_arena_size;
+    let root := syntax_parse data (suite_input data 0);
+    let _ := check_require "suite" (0 < root) "invalid input";
+    let _ := check_require "suite" (syntax_complete data) "recovered suite";
+    let pos := alloc 4;
+    let _ := store_word pos 0 0;
+    // Save only source and tokens. Reuse the node arena for each input.
+    let length := token_row (token_count data);
+    let saved := alloc length;
+    let _ := save_tokens data saved 0 length;
+    let r := case_reader (saved, pos, alloc 8192);
+    replay_all r data (alloc 8192) 0
+  )
