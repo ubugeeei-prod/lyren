@@ -2,10 +2,12 @@
 // cases.lr checks the shard and writes one request per case: a kind byte,
 // then the ID, the source and the tree or context that the parser must
 // give, each as two bytes of length, low first, and its bytes. Kind t
-// compares a complete tree and kind r a recovered one. Kind c requires the
-// source to parse completely and to declare target once, at the type that
-// its check names as the context.
-// Kind m checks a finite model on parsed data. No case runs.
+// compares a complete tree. Kind r compares a recovered one and requires
+// its first missing node where the finding lies, at the offset that
+// follows, after at most spaces and tabs. Kind c requires the source to
+// parse completely and to declare target once, at the type that its check
+// names as the context. Kind m checks a finite model on parsed data. No
+// case runs.
 
 // A byte of the requests. They never end inside a request.
 let request_byte :=
@@ -13,6 +15,13 @@ let request_byte :=
     let c := read 0;
     let _ := check_require "requests" (c < 256) "cut short";
     c
+  )
+
+let request_number :=
+  | (_ : u32) : u32 -> (
+    let low := request_byte 0;
+    let high := request_byte 0;
+    low + (256 * high)
   )
 
 let request_fill :=
@@ -25,9 +34,7 @@ let request_fill :=
 
 let request_text :=
   | (_ : u32) : bytes -> (
-    let low := request_byte 0;
-    let high := request_byte 0;
-    let text := alloc (low + (256 * high));
+    let text := alloc (request_number 0);
     let _ := request_fill text 0;
     text
   )
@@ -109,6 +116,69 @@ let replay_tree :=
       | false -> " tree pass, recovered"
   )
 
+let found_at :=
+  | (text part : bytes) (i j : u32) : bool -> match j < (size part) with
+    | false -> true
+    | true  -> match (i + j) < (size text) with
+      | false -> false
+      | true  -> match (get (text, i + j)) == (get (part, j)) with
+        | true  -> found_at text part i (j + 1)
+        | false -> false
+
+// The first offset from i at which part occurs in text, or its size.
+let text_from :=
+  | (text part : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> i
+    | true  -> match found_at text part i 0 with
+      | true  -> i
+      | false -> text_from text part (i + 1)
+
+let digits_until :=
+  | (text : bytes) (i n : u32) : u32 -> match i < (size text) with
+    | false -> n
+    | true  -> (
+      let digit := (get (text, i)) - 48;
+      match digit < 10 with
+        | true  -> digits_until text (i + 1) ((10 * n) + digit)
+        | false -> n
+    )
+
+// The offset that the located tree of a recovered source prints for its
+// first missing node, as in (missing body@13).
+let missing_offset :=
+  | (id b out source : bytes) : u32 -> (
+    let root := syntax_parse_text b source;
+    let _ := syntax_observe b out observe_located root;
+    let seen := format_copy out;
+    let missing := text_from seen "(missing " 0;
+    let _ := check_require id (missing < (size seen)) "no missing node";
+    let sign := text_from seen "@" missing;
+    let _ := check_require id (sign < (size seen)) "no missing offset";
+    digits_until seen (sign + 1) 0
+  )
+
+// Whether only spaces and tabs lie from i up to offset.
+let blank_until :=
+  | (source : bytes) (i offset : u32) : bool -> match i < offset with
+    | false -> i == offset
+    | true  -> match get (source, i) with
+      | 32 -> blank_until source (i + 1) offset
+      | 9  -> blank_until source (i + 1) offset
+      | _  -> false
+
+// A recovered tree whose first missing node lies where its finding does:
+// just after the finding's text, or after spaces and tabs that follow it.
+let replay_recovery :=
+  | (id b out source tree : bytes) (finding_end : u32) : bytes -> (
+    let observed := replay_tree id b out source tree false;
+    let missing := missing_offset id b out source;
+    let near := match missing < ((size source) + 1) with
+      | true  -> blank_until source finding_end missing
+      | false -> false;
+    let _ := check_require id near "missing node away from its finding";
+    check_join observed " at its finding"
+  )
+
 let request_kind :=
   | (kind : u32) : bool -> match kind with
     | 109 -> true
@@ -135,7 +205,7 @@ let replay_requests :=
             " reference model pass"
           )
           | 116 -> replay_tree id b out source wanted true
-          | 114 -> replay_tree id b out source wanted false
+          | 114 -> replay_recovery id b out source wanted (request_number 0)
           | _   -> replay_context id b out source wanted;
         let _ := check_put id;
         let _ := check_put observed;
