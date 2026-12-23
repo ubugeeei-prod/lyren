@@ -11,7 +11,7 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [floats](../../tests/evaluation/numbers/floats.lr) | R096, R155, U255, F64_1 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr) | R096, R125–R138, R155, P01–P03, U255, F64_1 |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R189–R193, R203, P00, P10–P13, P19, X255 |
 
 ## Reading a case
@@ -178,3 +178,17 @@ the setup of a scenario in their context. The literal adapter answers
 `unsupported` for all five. With `D` the dependent checker stops at the
 list literal (E30) in R041 and R042, at the unknown name `expr` (E32) in
 R037 and at `quote` (E31) in R038 and R039, so all five are pending.
+
+## Arithmetic
+
+The book's division and precision laws R125–R138 and the pairs P01, P02
+and P03 joined RUN.NUM: quotients and zero divisors in division.lr,
+fixed widths in widths.lr, two roundings beside R155 in floats.lr and
+growth, tolerance and library laws in approximation.lr. P01b and R128
+both reject a zero denominator but differ in bytes, so they stay apart.
+The literal adapter answers `unsupported` for all twenty, and with `D`
+the dependent checker stops at a slash or a name in every module case
+(E30, E31, E32). In the next dialect `let x := u32 1 + u32 2` is
+accepted and `u32 1 + u8 2` rejected as `type`, so P02's rule runs
+there; `div` is no name in scope and a slash is unsupported, so P01 and
+P03 have no next-dialect control yet.
