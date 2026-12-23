@@ -8,7 +8,8 @@
 // span, empty and reversed spans, scalars of checked text from both ends
 // and reversed, palindromes of scalars, a take, a skip and a filter over
 // a take with ends, a take of a filter refused, step_by ends, chain ends
-// across the switch of either end and what they leave, an overflow at
+// across the switch of either end and what they leave, four orders of
+// pulls over ten traversals that give each item once, an overflow at
 // either end, rfind, nth_back and rfold from the back, the items left as
 // a traversal, and 200000 alternating pulls that allocate nothing.
 
@@ -340,6 +341,128 @@ let chain_backs :=
     folded_line (bytes "rfold digits of a chain") (rfold append_digit 0 digits)
   )
 
+// The step_by of n, or nothing for a step of 0.
+let every_nth :=
+  | (n : u32) (source : traversal) : traversal -> match step_by n source with
+    | striding stepped -> stepped
+    | zero_stride      -> span 0 0
+
+// The traversals whose ends the orders check, built afresh for each
+// pass, so that the stages that keep state start from their first item.
+let paired :=
+  | (which : u32) : traversal -> match which with
+    | 0 -> span 2 7
+    | 1 -> filter (multiple_of 2) (span 0 9)
+    | 2 -> take 4 (span 0 9)
+    | 3 -> skip 3 (map squared (span 0 8))
+    | 4 -> chain (span 5 8) (span 0 3)
+    | 5 -> chain (span 5 7) (filter (multiple_of 2) (span 0 6))
+    | 6 -> every_nth 3 (span 0 10)
+    | 7 -> every_nth 2 (take 7 (span 0 20))
+    | 8 -> filter (below 6) (chain (span 5 9) (span 0 4))
+    | _ -> chain (skip 1 (span 5 8)) (take 2 (span 0 9))
+
+// How many items each end gave.
+let walked_ends := new (u32, u32)
+
+// Pull the ends in the order directions repeats, f or b, keeping the
+// items from the front in ahead and those from the back in behind, until
+// a pull finds the ends met.
+let walk_ends :=
+  | (directions ahead behind : bytes) (index at_front at_back : u32)
+    (source : ends) : walked_ends -> (
+    let side := get (directions, index % (size directions));
+    let end_step (kind, word, after) := match side with
+      | 98 -> next_back source
+      | _  -> next_front source;
+    match kind with
+      | done       -> walked_ends (at_front, at_back)
+      | skipped    ->
+        walk_ends directions ahead behind (index + 1) at_front at_back after
+      | emitted    -> match side with
+        | 98 -> (
+          let _ := write_word behind at_back word;
+          walk_ends directions ahead behind (index + 1) at_front (at_back + 1) after
+        )
+        | _  -> (
+          let _ := write_word ahead at_front word;
+          walk_ends directions ahead behind (index + 1) (at_front + 1) at_back after
+        )
+      | overflowed -> walked_ends (at_front, at_back)
+  )
+
+// Whether the items from the front, then those from the back last first,
+// are the items next emits, from position on.
+let agrees_from :=
+  | (ahead behind : bytes) (at_front position : u32) (items : words) : bool ->
+    match position < (word_count items) with
+      | false -> true
+      | true  -> (
+        let last := (word_count items) - 1;
+        let mine := match position < at_front with
+          | true  -> read_word ahead position
+          | false -> read_word behind (last - position);
+        match mine == (word_at items position) with
+          | true  -> agrees_from ahead behind at_front (position + 1) items
+          | false -> false
+      )
+
+// Whether one order of pulls gives every item of the traversal once.
+let order_holds :=
+  | (directions : bytes) (which : u32) (items : words) : bool ->
+    match double_ended (paired which) with
+      | ends_refused     -> false
+      | ends_ready pairs -> (
+        let ahead := alloc 256;
+        let behind := alloc 256;
+        let walked_ends (at_front, at_back) :=
+          walk_ends directions ahead behind 0 0 0 pairs;
+        match (at_front + at_back) == (word_count items) with
+          | false -> false
+          | true  -> agrees_from ahead behind at_front 0 items
+      )
+
+let held_count :=
+  | (directions : bytes) (which : u32) (items : words) : u32 ->
+    match order_holds directions which items with
+      | true  -> 1
+      | false -> 0
+
+// The four orders fb, ffb, fbb and b against the items next emits.
+let order_line :=
+  | (label : bytes) (which : u32) : u32 -> (
+    let _ := print (bytes "orders ");
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match collect (paired which) with
+      | collect_failed _ -> print (bytes "collect failed")
+      | collected items  -> (
+        let by_turns := held_count (bytes "fb") which items;
+        let front_heavy := held_count (bytes "ffb") which items;
+        let back_heavy := held_count (bytes "fbb") which items;
+        let back_alone := held_count (bytes "b") which items;
+        let held := ((by_turns + front_heavy) + back_heavy) + back_alone;
+        let _ := print_decimal held;
+        let _ := print (bytes " of 4 give each item once, items: ");
+        print_decimal (word_count items)
+      );
+    write 10
+  )
+
+let orders :=
+  | (_ : u32) : u32 -> (
+    let _ := order_line (bytes "[2,7)") 0;
+    let _ := order_line (bytes "evens of [0,9)") 1;
+    let _ := order_line (bytes "take 4 of [0,9)") 2;
+    let _ := order_line (bytes "skip 3 of squares") 3;
+    let _ := order_line (bytes "chain of [0,3) and [5,8)") 4;
+    let _ := order_line (bytes "chain of evens and [5,7)") 5;
+    let _ := order_line (bytes "step_by 3 of [0,10)") 6;
+    let _ := order_line (bytes "step_by 2 of take 7") 7;
+    let _ := order_line (bytes "filtered chain") 8;
+    order_line (bytes "chain of take 2 and skip 1") 9
+  )
+
 // A take or a skip inside a chain's part is settled into that part, so
 // the chain still has ends, as Rust's Chain of Take has.
 let settled_chains :=
@@ -381,6 +504,7 @@ let main :=
     let _ := chain_rests 0;
     let _ := chain_backs 0;
     let _ := settled_chains 0;
+    let _ := orders 0;
     let overflowing := map (scaled 2147483648) (span 0 4);
     let _ := ends_line (bytes "overflow") (bytes "fbfbf") overflowing;
     let _ := backs 0;
