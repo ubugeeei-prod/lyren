@@ -3,11 +3,13 @@
 let module_input :=
   | (buf : bytes) (i : u32) : u32 -> (
     let x := read 0;
+
     match x with
       | 4294967295 -> i
       | _ when i == (size buf) -> write 256
       | _ -> (
         let _ := put (buf, i, x);
+
         module_input buf (i + 1)
       )
   )
@@ -33,7 +35,9 @@ let wasm_expect :=
 let wasm_number :=
   | (input : wasm_input) (i value scale : u32) : (u32, u32) -> (
     let octet := wasm_byte input i;
+
     let next := value + ((octet % 128) * scale);
+
     match octet with
       | 0 when 1 < scale -> (write 256, 0)
       | _ when octet < 128 -> (next, i + 1)
@@ -44,6 +48,7 @@ let wasm_number :=
 let wasm_field :=
   | (input : wasm_input) (i expected : u32) -> (
     let (value, next) := wasm_number input i 0 1;
+
     match value == expected with
       | true  -> next
       | false -> write 256
@@ -52,11 +57,15 @@ let wasm_field :=
 let wasm_section :=
   | (input : wasm_input) (i section_id : u32) -> (
     let wasm_input (buf, end) := input;
+
     let _ := match (wasm_byte input i) == section_id with
       | true  -> 0
       | false -> write 256;
+
     let (payload_size, start) := wasm_number input (i + 1) 0 1;
+
     let limit := start + payload_size;
+
     match end < limit with
       | true  -> (input, write 256)
       | false -> (wasm_input (buf, limit), start)
@@ -70,12 +79,19 @@ let wasm_end :=
 let wasm_imports :=
   | (input : wasm_input) -> (
     let magic := "\x00asm\x01\x00\x00\x00";
+
     let types := wasm_expect input 0 magic 0;
+
     let io := "\x01\x11\x04\x60\x00\x01\x7f\x60\x01\x7f\x00";
+
     let run := "\x60\x00\x00\x60\x01\x7f\x01\x7f";
+
     let helpers := wasm_expect input types io 0;
+
     let imports := wasm_expect input helpers run 0;
+
     let bindings := "\x02\x18\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01";
+
     wasm_expect input imports bindings 0
   )
 
@@ -90,10 +106,15 @@ let wasm_operations :=
 let wasm_functions :=
   | (input : wasm_input) (i : u32) -> (
     let (section, start) := wasm_section input i 3;
+
     let (count, first) := wasm_number section start 0 1;
+
     let helpers := "\x01\x00\x01\x00\x03\x03\x02";
+
     let ops := wasm_expect section first helpers 0;
+
     let instructions := count - 7;
+
     match instructions with
       | 0 -> (0, write 256)
       | _ when 65536 < instructions -> (0, write 256)
@@ -105,18 +126,26 @@ let wasm_globals :=
     | 0 -> wasm_end input i
     | _ -> (
       let next := wasm_expect input i cell 0;
+
       wasm_globals input cell next (left - 1)
     )
 
 let wasm_exports :=
   | (input : wasm_input) (i count : u32) -> (
     let (table, start) := wasm_section input i 4;
+
     let minimum := wasm_expect table start "\x01\x70\x00" 0;
+
     let memory := wasm_end table (wasm_field table minimum count);
+
     let globals := wasm_expect input memory "\x05\x04\x01\x01\x11\x11" 0;
+
     let (state, first) := wasm_section input globals 6;
+
     let cells := wasm_field state first 5;
+
     let exports := wasm_globals state "\x7f\x01\x41\x00\x0b" cells 5;
+
     wasm_expect input exports "\x07\x07\x01\x03run\x00\x08" 0
   )
 
@@ -125,14 +154,18 @@ let wasm_indices :=
     | 0 -> wasm_end input i
     | _ -> (
       let next := wasm_field input i index;
+
       wasm_indices input next (index + 1) (left - 1)
     )
 
 let wasm_elements :=
   | (input : wasm_input) (i count : u32) -> (
     let (section, start) := wasm_section input i 9;
+
     let count_at := wasm_expect section start "\x01\x00\x41\x00\x0b" 0;
+
     let first := wasm_field section count_at count;
+
     wasm_indices section first 9 count
   )
 
@@ -142,7 +175,9 @@ let wasm_bodies :=
     | 0 -> wasm_end input i
     | _ -> (
       let (body_size, start) := wasm_number input i 0 1;
+
       let next := start + body_size;
+
       match true with
         | _ when body_size < 2 -> write 256
         | _ when (wasm_byte input (next - 1)) == 11 ->
@@ -153,11 +188,17 @@ let wasm_bodies :=
 let checked_module :=
   | (buf : bytes) (n : u32) -> (
     let input := wasm_input (buf, n);
+
     let (count, table) := wasm_functions input (wasm_imports input);
+
     let elements := wasm_exports input table count;
+
     let code_offset := wasm_elements input elements count;
+
     let (bodies, start) := wasm_section input code_offset 10;
+
     let first := wasm_field bodies start (count + 7);
+
     wasm_end input (wasm_bodies bodies first (count + 7))
   )
 
@@ -177,12 +218,17 @@ let base64_digit :=
 let base64_group :=
   | (a b c left : u32) -> (
     let high := (a % 4) * 16;
+
     let low := (b % 16) * 4;
+
     let _ := base64_digit (a / 4);
+
     let _ := base64_digit (high + (b / 16));
+
     let _ := match left with
       | 1 -> write 61
       | _ -> base64_digit (low + (c / 64));
+
     match left < 3 with
       | true  -> write 61
       | false -> base64_digit (c % 64)
@@ -195,8 +241,12 @@ let base64 :=
     | 2 -> base64_group (get (buf, i)) (get (buf, i + 1)) 0 left
     | _ -> (
       let a := get (buf, i);
+
       let b := get (buf, i + 1);
+
       let c := get (buf, i + 2);
+
       let _ := base64_group a b c left;
+
       base64 buf (i + 3) (left - 3)
     )
