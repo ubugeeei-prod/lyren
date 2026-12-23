@@ -631,11 +631,11 @@ native instruction budget: with the holes in `s`, that process took
 ## Drawn sources
 
 [drawn.lr](drawn.lr) parses 1,000 sources that no case lists. A fixed ZX81
-generator alternates operands with operators, postfixes, openers, closers
-and separators, joins pieces with or without a space and makes one piece in
-sixteen noise, such as `let`, `:=`, `..` or a stray `)`. The prefixes include
-`|x->` and `|->`, and the openers `with(h)(`, so clauses and scopes nest in
-expressions; every twentieth round nests 12 to 19 groups around `x`. Each parse keeps:
+generator alternates operands with operators, postfixes, openers, closers and
+separators, joins pieces with or without a space, makes one in sixteen noise,
+such as `let` or a stray `)`, and has the prefixes `|x->`, `|->` and `x//c`
+with its line break, the operator `with|x->` and the opener `with(h)(`; every
+twentieth round nests 12 to 19 groups around `x`. Each parse keeps:
 
 - it ends without a step failure, and a failure is a nesting limit that
   leaves no tree, after which the same arena parses `x`;
@@ -646,17 +646,17 @@ expressions; every twentieth round nests 12 to 19 groups around `x`. Each parse 
 - that text parses to the same nodes in the same order, apart from their
   spans, lays out to itself and keeps kept.lr's levels.
 
-The noise includes a line comment `//c` and a documentation comment
-`///d`, each with its line break. A multiline string, `.0` and `raw` with
-its line break meet what the layout keeps apart: a layout without those
-rules fails the last rule on `""".x`, `0 .0` or `raw` before `"""`, and
-one that puts a space before an index on `9 [0] f`. A copy whose missing
-nodes count no repair fails the second on `9<(..with(h)( "s") <=( |x->x))`,
-one that drops every comment fails the fourth on `f ^ 9 <=0 -> //c`, and
-one closing a group a level deeper fails the last on `[ |-> _ ] + !"""`.
-The loop allocates nothing, since the arena fills most of the native heap,
-and 1,000 rounds leave room in the native fuel: 1,500 finish. A digit
-joined to a name, as `0x` or `9xs`, is one error token. The runner checks
-`drawn: 1000 sources, 372 complete and laid out, 598 recovered, 30 at the depth limit`.
+The noise holds `//c` and `///d`, each with its line break. A multiline
+string, `.0` and `raw` with its line break meet what the layout keeps
+apart: a layout without those rules fails the last rule on `""".0`, `0 .0`
+or `raw` before `"""`, and one spacing an index on `__ [0]`. A copy whose
+missing nodes count no repair fails the second on `9<(..with(h)( "s")`,
+one dropping every comment the fourth on `[! _ ]<=x//c`, one closing a
+group a level deeper the last on `[ | x -> (`, and the layouts before
+#1319 and #1336 the last on `x //c` before `xs && [` and on `raw` before
+`"s" with`. The loop allocates nothing, since the arena fills most of the
+native heap, and 1,000 rounds leave room in the native fuel: 1,500 finish.
+A digit joined to a name, as `0x` or `9xs`, is one error token. The runner checks
+`drawn: 1000 sources, 379 complete and laid out, 591 recovered, 30 at the depth limit`.
 It prints no tree, so its unit leaves out observe.lr and takes the
-parser, the output buffer and the layout: 76,306 of C0's 81,919 bytes.
+parser, the output buffer and the layout: 76,326 of C0's 81,919 bytes.
