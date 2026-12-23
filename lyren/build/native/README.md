@@ -128,7 +128,7 @@ permissions. It provides no isolation or timeout.
   and exec errors. The library reaps failed launches itself.
 
 For example, a caller can build the argument list with
-`arg (bytes "/bin/cat", arg (bytes "a file", no_args))`. There is no
+`arg ("/bin/cat", arg ("a file", no_args))`. There is no
 shell expansion, PATH search or implicit argument splitting. Paths allow
 4095 bytes and argv allows 32768 bytes including terminators. Neither
 accepts embedded NUL. C0's arena, frame and instruction limits apply.
