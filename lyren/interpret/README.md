@@ -38,8 +38,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 80,583 bytes and 19,498
-of C0's 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 81,091 of C0's 81,919
+bytes and 19,625 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -172,9 +172,15 @@ whose binder is written `u8` or `u32`, as the input of `| (x : u8) ->
 x + 1`, or a transparent alias of either, such as `let meters := u32`,
 which it unfolds as the checker does. A declared value gives its
 signature's type, and a call that supplies every input of a declared
-function of one clause gives its result annotation's. Any other left
-operand, as an arm's binder, stays unsupported 1 rather than guess the
-width.
+function gives the width that the result annotation of every clause
+writes, past any effects. The candidate of a set, or the clause of a
+group, that the call runs has that width too, so
+`describe (seconds 3) + 1` adds as an octet when every candidate of
+`describe` writes `u8`. When one candidate writes `u32` instead, the
+checker still knows the width from the candidate it chose, which the
+evaluator does not keep, and the addition stays unsupported 1. Any other
+left operand, as an arm's binder, stays unsupported 1 rather than guess
+the width.
 
 ## Captures
 

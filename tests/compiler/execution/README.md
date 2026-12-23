@@ -171,6 +171,9 @@ Each case changes one thing next to a row or another case.
 | [group_implicit](cases/group_implicit.lr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
 | [capture_set](cases/capture_set.lr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
 | [capture_set_modes](cases/capture_set_modes.lr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
+| [add_set_result](cases/add_set_result.lr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
+| [add_group_result](cases/add_group_result.lr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
+| [add_set_mixed](cases/add_set_mixed.lr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call untold, so the addition stays `unsupported 1`. |
 
 ## Controls
 
@@ -304,6 +307,13 @@ Each of these changes made the replay fail when its cases were added.
   input.
 - Before the lending walk read sets, case capture_set stopped as
   `unsupported 5`.
+- Before a call of several clauses gave a width, cases add_set_result
+  and add_group_result stopped as `unsupported 1`.
+- Taking the first clause's width without the others'. Case
+  add_set_mixed then completes with `value 0`, where the checker's u32
+  addition gives 256.
+- Reading a result annotation without passing its effects. Case
+  add_set_result then stops as `unsupported 1`.
 
 ## Run on Apple silicon
 
@@ -326,5 +336,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11.2 s,
-including five compilations and 100 programs.
+Mach-O objects with the system linker, ran the whole suite in 11.8 s,
+including five compilations and 103 programs.
