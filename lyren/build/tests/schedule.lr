@@ -1,0 +1,255 @@
+// Check lyren/build/native/schedule.lr on small units whose order is forced
+// through marker files instead of timing. Each scenario runs twice in a
+// child process of this program, named by a letter, a worker count and a
+// round, and both runs must give the same exact streams and status.
+//
+// A unit that waits for a marker another unit writes can only finish if
+// both run at once. If the scheduler ran them one at a time, the waiting
+// unit would spin until its fuel runs out and fail, so the expected
+// output itself shows that the units overlapped.
+
+let scenario :=
+  | (_ : u32) : u32 -> get (path_arg 3, 0)
+
+// Markers are empty files in the suite directory, distinct per scenario
+// and round, so a rerun never sees an earlier run's marker.
+let marker_in :=
+  | (letter round name : bytes) : bytes -> (
+    let place := append_bytes (path_arg 2, "/");
+    let tag := append_bytes (letter, round);
+    append_bytes (append_bytes (place, tag), append_bytes ("-", name))
+  )
+
+let marker :=
+  | (name : bytes) : bytes -> marker_in (path_arg 3) (path_arg 5) name
+
+let exists :=
+  | (path : bytes) : bool -> (
+    let fd := open_file (path, 0, 0);
+    match host_error fd with
+      | true  -> false
+      | false -> (host_close fd) == 0
+  )
+
+let mark :=
+  | (name : bytes) : u32 -> checked (write_file (marker name, alloc 0), name)
+
+let marked :=
+  | (name : bytes) : bool -> exists (marker name)
+
+let await_mark :=
+  | (name : bytes) : u32 -> match marked name with
+    | true  -> 0
+    | false -> await_mark name
+
+let say :=
+  | (unit : u32) : u32 -> (
+    let line := append_bytes (append_bytes ("unit ", digits unit), "\n");
+    require ((transfer (false, 1, line, 0)) == (size line), "unit stdout")
+  )
+
+// Unit 0 finishes last, yet its output still comes first.
+let ordered :=
+  | 0 -> (
+    let _ := await_mark "end2";
+    let _ := show "note 0\n";
+    say 0
+  )
+  | 1 -> say 1
+  | _ -> (
+    let _ := say 2;
+    let _ := mark "end2";
+    0
+  )
+
+// Units 0 and 1 hold both slots until each has seen the other start, so
+// unit 2 can only start after one of them has ended.
+let bounded :=
+  | 0 -> (
+    let _ := mark "start0";
+    let _ := await_mark "start1";
+    let _ := mark "end0";
+    say 0
+  )
+  | 1 -> (
+    let _ := mark "start1";
+    let _ := await_mark "start0";
+    let _ := mark "end1";
+    say 1
+  )
+  | _ -> (
+    let freed := match marked "end0" with
+      | true  -> true
+      | false -> marked "end1";
+    match freed with
+      | true  -> say 2
+      | false -> 4
+  )
+
+// Unit 1 waits for unit 0, so unit 0's marker exists when it starts.
+let edges :=
+  | 0 -> (
+    let _ := mark "end0";
+    say 0
+  )
+  | 1 -> (
+    match marked "end0" with
+      | true  -> say 1
+      | false -> 5
+  )
+  | _ -> say 2
+
+// Unit 1 fails. Unit 2 waits for it and never runs. Unit 3 may have run
+// beside it, but its output is dropped like everything after unit 1.
+let failing :=
+  | 1 -> (
+    let _ := say 1;
+    let _ := show "reason 1\n";
+    3
+  )
+  | 2 -> (
+    let _ := mark "ran2";
+    say 2
+  )
+  | unit -> say unit
+
+// Unit 1 fails first, unit 0 later. Unit 0 is still the reported failure,
+// and unit 2 never starts because the first failure has closed its slot.
+let lowest :=
+  | 0 -> (
+    let _ := await_mark "end1";
+    let _ := say 0;
+    2
+  )
+  | 1 -> (
+    let _ := say 1;
+    let _ := mark "end1";
+    5
+  )
+  | _ -> (
+    let _ := mark "ran2";
+    say 2
+  )
+
+// One worker runs the units in index order, each after the previous one.
+let serial :=
+  | 0 -> (
+    let _ := mark "end0";
+    say 0
+  )
+  | 1 -> (
+    match marked "end0" with
+      | true  -> (
+        let _ := mark "end1";
+        say 1
+      )
+      | false -> 6
+  )
+  | _ -> (
+    match marked "end1" with
+      | true  -> say 2
+      | false -> 7
+  )
+
+let unit_waits :=
+  | (i : u32, j : u32) : bool -> match scenario 0 with
+    | 101 -> match i with
+      | 1 -> j == 0
+      | _ -> false
+    | 102 -> match i with
+      | 2 -> j == 1
+      | _ -> false
+    | _ -> false
+
+let unit_run :=
+  | (unit : u32) : u32 -> match scenario 0 with
+    | 111 -> ordered unit
+    | 98  -> bounded unit
+    | 101 -> edges unit
+    | 102 -> failing unit
+    | 108 -> lowest unit
+    | _   -> serial unit
+
+let unit_failed :=
+  | (unit : u32, status : u32) : u32 -> (
+    let code := (status / 256) % 256;
+    let _ := show (append_bytes ("unit ", digits unit));
+    let _ := show (append_bytes (" exit ", digits code));
+    show "\n"
+  )
+
+// Scenario mode: the letter, worker count and round come from argv.
+let run_scenario :=
+  | (_ : u32) : u32 -> (
+    let units := match scenario 0 with
+      | 102 -> 4
+      | _   -> 3;
+    let workers := (get (path_arg 4, 0)) - 48;
+    let finished := schedule_units units workers (marker "unit-");
+    match finished == units with
+      | true  -> 0
+      | false -> process_exit 1
+  )
+
+let scenario_args :=
+  | (letter workers round : bytes) : argv -> (
+    let tail := arg (letter, arg (workers, arg (round, no_args)));
+    arg (path_arg 0, arg (path_arg 1, arg (path_arg 2, tail)))
+  )
+
+let check_round :=
+  | (letter workers round : bytes) (code : u32) (out err : bytes) : u32 -> (
+    let base := append_bytes (path_arg 2, "/run-");
+    let name := append_bytes (append_bytes (base, letter), round);
+    let stdout := append_bytes (name, ".out");
+    let stderr := append_bytes (name, ".err");
+    let args := scenario_args letter workers round;
+    let pid := spawn (args, "/dev/null", stdout, stderr, false);
+    let _ := expect_exit (pid, code, name);
+    let _ := expect (name, stdout, out);
+    expect (name, stderr, err)
+  )
+
+let check_twice :=
+  | (letter workers : bytes) (code : u32) (out err : bytes) : u32 -> (
+    let _ := check_round letter workers "0" code out err;
+    check_round letter workers "1" code out err
+  )
+
+// No unit after the first failure starts, in either round.
+let never_ran :=
+  | (letter : bytes) : u32 -> (
+    let first := exists (marker_in letter "0" "ran2");
+    let second := exists (marker_in letter "1" "ran2");
+    let message := append_bytes (letter, " started a unit after its failure");
+    match first with
+      | true  -> fail message
+      | false -> match second with
+        | true  -> fail message
+        | false -> 0
+  )
+
+let units_out :=
+  | (_ : u32) : bytes -> "unit 0\nunit 1\nunit 2\n"
+
+let check_scenarios :=
+  | (_ : u32) : u32 -> (
+    let _ := check_twice "o" "3" 0 (units_out 0) "note 0\n";
+    let _ := check_twice "b" "2" 0 (units_out 0) "";
+    let _ := check_twice "e" "3" 0 (units_out 0) "";
+    let _ := check_twice "f" "2" 1 "unit 0\nunit 1\n" "reason 1\nunit 1 exit 3\n";
+    let _ := never_ran "f";
+    let _ := check_twice "l" "2" 1 "unit 0\n" "unit 0 exit 2\n";
+    let _ := never_ran "l";
+    let _ := check_twice "s" "1" 0 (units_out 0) "";
+    show "scheduled units kept serial output, edges, bounds and the first failure\n"
+  )
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _ := select_output 2;
+    match argc 0 with
+      | 3 -> check_scenarios 0
+      | 6 -> run_scenario 0
+      | _ -> fail "usage: schedule LOWER0 DIR [SCENARIO WORKERS ROUND]"
+  )
