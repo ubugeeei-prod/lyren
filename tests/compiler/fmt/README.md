@@ -92,12 +92,15 @@ The inputs fixture holds the clause heads of
 `| (x) (y) -> x` and `| (x, y) -> x` among them. A group of one name
 gives way to the name in a declaration's clause, before a result type
 and a guard, after braces and an annotated input, in match arms and in a
-callback. Products, the singleton, the unit, annotations, usages,
-braces, a literal, a quantifier glyph, `(raw)` before a string, which
-would make one raw string of both, a group with a comment inside,
-`f (x)` in a body, a local binding's patterns, a component of a product,
-a clause in the hole of a string and a constructor's payload keep their
-groups. Without its eight groups `boundary` takes exactly 88 columns and
+callback, and inside an input as a component of a product, the pattern
+of an annotation, a labeled value and a component of a constructor's
+product, and as the one pattern of a local binding. Products, the
+singleton, the unit, annotations, usages, the binders of a shared
+annotation, a group that holds a group, braces, a literal, a quantifier
+glyph, `(raw)` before a string, which would make one raw string of
+both, a group with a comment inside, `f (x)` and `f ((p), q)` in a
+body, a local binding of several patterns, a clause in the hole of a
+string and a constructor's payload keep their groups. Without its eight groups `boundary` takes exactly 88 columns and
 stays on its line, while `past` takes 89 and moves its body, so the
 width pass measures the text it writes. The filter before this rule
 kept every group, and with them `boundary` passed the limit.
