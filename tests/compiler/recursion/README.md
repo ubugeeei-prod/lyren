@@ -116,6 +116,10 @@ the checker.
 | [flat_result](cases/flat_result.lr) | tree | A sum in no group is held to its own family as well. |
 | [clause_descent](cases/clause_descent.lr) | subterm | The input pattern `(succ n)` decomposes the input: `drain n` is total. |
 | [clause_whole](cases/clause_whole.lr) | same | An input pattern `m` binds the whole input, so `drain m` keeps its size. |
+| [swapped_descent](cases/swapped_descent.lr) | mutual_down | `f n m` swaps the inputs and shrinks `m`: no call shrinks the input it fills, yet the loop composed with itself does. |
+| [swapped_same](cases/swapped_same.lr) | same | `f n m` without a smaller input gives back the same inputs after two calls. |
+| [two_level](cases/two_level.lr) | subterm | `skip rest`, where two matches bind `rest` inside the tail: total. |
+| [nested_input](cases/nested_input.lr) | subterm | The input pattern `(succ (succ n))` decomposes twice: `f n` is total. |
 | [split_family](cases/split_family.lr) | tree | A family split into one clause per index is no function: unsupported `type`. |
 | [split_negative](cases/split_negative.lr) | negative | The same form with a field `bad n -> u32` is not accepted either. |
 | [split_later](cases/split_later.lr) | negative | Nor is it when only the second clause yields the sum, after `\| zero -> u32`. |
@@ -156,6 +160,11 @@ Each of these changes made the replay fail.
 - Rejecting a failing loop in spite of a member wider than its graphs:
   case fifth_input is `rejected termination at skip`, `verdict: differs
   from the status`.
+- Checking the diagonal of every loop, idempotent or not: case
+  swapped_descent is `rejected termination at f`, `verdict: differs from
+  the status`, while every other fixture passes.
+- Closing no graphs: case level fails first, and case swapped_same
+  becomes `accepted inductive nat total f`.
 - Counting the name of a value in a delayed place as an edge: case
   cyclic_stream becomes `rejected productivity at ones`.
 - Recording a use that consumes a member's stream as an unguarded edge:
@@ -207,6 +216,6 @@ printf R | cat - image | ./evaluator
 
 The trimmed group filter takes 81,804 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 10.6 s while
-other builds shared the machine, including six compilations and 78
+objects with the system linker, ran the whole suite in 11.9 s while
+other builds shared the machine, including six compilations and 82
 programs.
