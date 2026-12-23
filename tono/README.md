@@ -54,6 +54,22 @@ On Linux x86-64 the [native replay](../tests/compiler/solver/) builds the
 same unit with the seed and drives it through the
 [second client](../tests/solver/).
 
+## Package
+
+[.config.lr](.config.lr) declares each file of the table as a library
+of the workspace member `tono` and main.lr as the binary `solver`. A
+library lists the libraries it reads directly, so each one compiles with
+its dependencies alone. From anywhere in the workspace,
+`lr build //tono:solver` writes `.work/dev/tono/solver.b0`, the image
+that the recipe above lowers, and `lr build //tono:session` writes a B0
+library whose header names `run_session`.
+
+Another package reaches Tono only through `run_session` in session.lr
+and `word_at` and `set_word` in words.lr, the three functions marked
+`{public}`. It needs a direct dependency on `imported ("tono", "session")`
+and on `imported ("tono", "words")`. Any other name of the library, such
+as `open_arena`, fails that package's build with E26.
+
 ## Batch process
 
 Standard input holds frames. Each frame is a word count followed by that
