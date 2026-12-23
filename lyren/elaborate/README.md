@@ -30,8 +30,8 @@ files.
 6. [effects.lr](effects.lr) holds effect sets, solves effect variables
    per call, unifies effects and checks handler scopes.
 7. [expressions.lr](expressions.lr) checks names, applications, groups,
-   sequences and clause values, and records the default calls it
-   resolves.
+   sequences, text literals and clause values. A call checked against a
+   type meets it before its arguments.
 8. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
 9. [declarations.lr](declarations.lr) reads type expressions, checks
@@ -43,12 +43,12 @@ files.
     initializers, the construction of records by label and the
     projection of their fields.
 
-Append [main.lr](main.lr) for the filter. It keeps the table of the
-`default` calls that the checker resolves, which request `E` below
-writes. Trim the unit with
+Append [main.lr](main.lr) for the filter. It checks the `default` calls
+and keeps the table of the ones the checker resolves, which request `E`
+below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,623 of C0's 81,919
-input bytes and 21,216 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,127 of C0's 81,919
+input bytes and 21,350 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -538,11 +538,11 @@ missing, although the parser reads several of them. A decimal numeral with a poi
 or an exponent that spells an integer, such as `2.0` or `1e2`, is
 rejected like a fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
-defaults the literal. An expected type does not reach the argument of
-a call, so `some 3` checked against `option u8` is still a type error,
-and a typed top-level value is checked against its type only as a
-numeral, a text literal or a match, so `let n : u8 := (1; 255)` is one
-too. Nor do arms join their types: after an arm of a pure function
+defaults the literal. A typed top-level value is checked against its
+type only as a numeral, a text literal or a match, so `let n : u8 := (1;
+255)` and `let x : option u8 := some 3` are still type errors, while
+the same expressions as clause bodies or arguments check. Nor do arms
+join their types: after an arm of a pure function
 one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial

@@ -7,7 +7,8 @@
 // after the same image: the bytes "LTR1", the number of default calls,
 // then for each one its node and the name node of the nominal declaration
 // whose unit entry it runs, as little-endian words. Any other unit writes
-// nothing and traps.
+// nothing and traps. The checks of default calls come first, next to the
+// table of resolutions that they fill.
 
 // Resolutions are 12-byte records, one per default call: the call node,
 // the type it constructs and the nominal declaration whose unit entry runs
@@ -30,6 +31,63 @@ let add_resolution :=
         let _ := store_word e (row + 4) target;
         let _ := store_word e (row + 8) declared;
         store_word e 68 (index + 1)
+      )
+  )
+
+// Whether a head names the default that env.std.default provides. A local
+// of the same name wins, and a head other than a name names nothing.
+let names_default :=
+  | (b e : bytes) (head : u32) : bool -> (
+    let declared := match find_local b e head with
+      | 0 -> find_declaration b e head
+      | _ -> 0;
+    match declared with
+      | 0 -> false
+      | _ -> imported b e (declared - 1)
+  )
+
+// Whether a call is a default call with one argument and the type of the
+// given kind expected of it is nominal.
+let known_default :=
+  | (b e : bytes) (call kind : u32) : bool -> (
+    let head := first_child b call;
+    match true with
+      | _ when opposite (kind == type_nominal) -> false
+      | _ when 0 < (next_sibling b (next_sibling b head)) -> false
+      | _ -> names_default b e head
+  )
+
+// A default call checked against a known nominal type runs the target's
+// unit operation where it stands, so its effects join the computation that
+// makes the call, as a guard's, and the operation must exist.
+let default_now :=
+  | (b e : bytes) (node target : u32) : bool -> (
+    let argument := next_sibling b (first_child b node);
+    let unit := check_against b e argument (prim type_unit) use_consume;
+    let (found, word) := unit_operation b e target;
+    let declared := (type_first e target) + 1;
+    match true with
+      | _ when opposite unit -> false
+      | _ when opposite found -> false
+      | _ -> (
+        let _ := add_effect_word e word;
+        let _ := add_resolution e node target declared (node_start b node);
+        true
+      )
+  )
+
+// default () constructs the type that its context expects through that
+// type's unit entry. The type often becomes known only after the call, as
+// from a signature, so the call records an unknown type, and the end of
+// the declaration resolves it.
+let default_call :=
+  | (b e : bytes) (node argument : u32) : u32 -> (
+    let target := fresh_meta e (node_start b node);
+    match check_against b e argument (prim type_unit) use_consume with
+      | false -> reject_rule e rule_type (node_start b argument)
+      | true  -> (
+        let _ := add_resolution e node target 0 (node_start b node);
+        apply_arguments b e target (next_sibling b argument) 0
       )
   )
 

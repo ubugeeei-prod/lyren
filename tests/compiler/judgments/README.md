@@ -261,6 +261,19 @@ synthesized the last element as a `u32` and rejected the clause for
 `type` at its body. In case sequence_wide `256` is no octet, a type
 error at the numeral itself, byte 130.
 
+Two more check a call's result against the type expected of it:
+
+```text
+a call meets the type expected of it before its arguments
+a payload beyond that type is a type error there
+```
+
+In case payload_end, `some 88` is the field `limit : option u8` of a
+record built in a clause body. The result `option a` of `some` meets
+`option u8` before 88 is checked, so 88 is an octet, where the checker
+once typed it `u32` and rejected the construction. In case payload_wide
+`some 256` under `: option u8` is a type error at the numeral, byte 112.
+
 Before the walks of a call's arguments, a sequence's elements and a
 string's holes ended at the first verdict, the checker kept walking each
 ring after its first verdict until the native fuel ran out, and the
@@ -330,5 +343,5 @@ On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
 15 s of wall time and 4.6 s of user time, including four compilations,
 46 fixtures, the 432 programs of the numeral matrix, the five cyclic
-images, the three text cases, the two field cases and the two sequence
+images, the three text cases and the two field, sequence and payload
 cases.
