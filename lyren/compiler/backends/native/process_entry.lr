@@ -53,6 +53,28 @@ let bind_report : (bytes, bytes) -> u32 =
     bind_import (b, roots, 20, "host_command", 2, 1)
   )
 
+// Worker threads extend the report bindings. The marker host_spawn
+// selects all four signatures. Only the Darwin linker accepts LRP5.
+let bind_threads : (bytes, bytes) -> u32 =
+  | (b, roots) -> (
+    let join = pair (b, 1, 2);
+    let _ = bind_import (b, roots, 21, "host_spawn", 1, 1);
+    let _ = bind_import (b, roots, 22, "host_join", join, pair (b, 1, 1));
+    let _ = bind_import (b, roots, 23, "host_finish", 2, 1);
+    bind_import (b, roots, 24, "host_thread", 1, 1)
+  )
+
+// Root table bytes once host_arg selects LRP2. Each later extension needs
+// the previous one. A marker without its prefix is rejected in main.
+let host_roots : (bool, bool, bool) -> u32 =
+  | (timing, report, threads) -> match timing with
+    | false -> 64
+    | true -> match report with
+      | false -> 68
+      | true -> match threads with
+        | true -> 100
+        | false -> 84
+
 // Prefix a normal executable image with the relocated import indices.
 // Root zero is main and already has a call in the C0 runtime.
 let main : u32 -> u32 =
@@ -65,12 +87,10 @@ let main : u32 -> u32 =
     let timing = 0 < (word (b, tick + 8));
     let report_id = import_symbol (b, "host_memfd", 0, 86112);
     let report = 0 < (word (b, report_id + 8));
+    let worker_id = import_symbol (b, "host_spawn", 0, 86176);
+    let threads = 0 < (word (b, worker_id + 8));
     let roots = match host with
-      | true -> match timing with
-        | true -> match report with
-          | true  -> alloc 84
-          | false -> alloc 68
-        | false -> alloc 64
+      | true -> alloc (host_roots (timing, report, threads))
       | false -> alloc 24;
     let entry = save (roots, 0, word (b, (entry_point b) + 16));
     let args = bind_import (b, roots, 1, bytes "argc", 1, 1);
@@ -88,11 +108,17 @@ let main : u32 -> u32 =
         | true -> bind_import (b, roots, 16, "host_monotonic", 1, pair (b, 1, 1));
     let _ = match report with
       | false -> 0
+      | true -> match (size roots) < 84 with
+        | true -> reject (26, 16)
+        | false -> bind_report (b, roots);
+    let _ = match threads with
+      | false -> 0
       | true -> match size roots with
-        | 84 -> bind_report (b, roots)
-        | _ -> reject (26, 16);
+        | 100 -> bind_threads (b, roots)
+        | _ -> reject (26, 21);
     let n = shake (b, count, roots, (size roots) / 4);
     let tag = match size roots with
+      | 100 -> flush ("LRP5", 0, 4)
       | 84 -> flush ("LRP4", 0, 4)
       | 68 -> flush ("LRP3", 0, 4)
       | 64 -> flush ("LRP2", 0, 4)

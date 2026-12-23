@@ -43,7 +43,7 @@ cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
 cat "$native/darwin_macho.lr" > "$work/arm64.lr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lr" >> "$work/arm64.lr"
 cat "$native/darwin_host.lr" >> "$work/arm64.lr"
-cat "$work/arm64.lr" "$native/darwin_process.lr" > "$work/link.lr"
+cat "$work/arm64.lr" "$native"/{darwin_threads,darwin_process}.lr > "$work/link.lr"
 cat "$work/core.lr" "$native"/{linux_x64,process}.lr lyren/build/native.lr \
   > "$work/driver.lr"
 
@@ -233,6 +233,7 @@ separate from these process tests.
 | LRP2 | 15 | `host_process.lr` |
 | LRP3 | 16 | `host_monotonic` |
 | LRP4 | 20 | All of `report_process.lr`, including the clock |
+| LRP5 | 24 | LRP4 and all of `thread_process.lr`, Darwin only |
 
 [darwin_host.lr](../compiler/backends/native/darwin_host.lr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -264,10 +265,51 @@ file and process permissions and no timeout. Bind only trusted sources.
   during creation. It provides seekable data storage without Linux memfd
   execution semantics. `host_seek` traps on results at or above 2 GiB.
   `host_scratch` stores one checked arena slice. Zero length retrieves it.
-- In Darwin LRP4 only, `host_arg (4294967295, buffer)` with a 4096-byte
+- In Darwin LRP4 and LRP5, `host_arg (4294967295, buffer)` with a 4096-byte
   buffer asks `proc_pidpath` for the current executable. Check for a
   positive byte count below 4096 and a leading slash before using it.
   Other buffer sizes at that index still return negative EINVAL.
+
+### Worker threads
+
+LRP5 runs scoped workers on POSIX threads. The routines live in
+[darwin_threads.lr](../compiler/backends/native/darwin_threads.lr) and
+the [fixture](../../tests/compiler/darwin/threads.lr) checks each rule.
+The Linux process linker rejects an LRP5 table before writing any byte.
+
+```lr
+let start_job :=
+  | (job : u32) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> host_finish (run_job job)
+      | _ -> handle
+  )
+```
+
+- `host_spawn 0` returns twice, like `host_fork`. A new thread receives 0
+  and a private copy of the caller's B0 memory, both stacks and the
+  `host_scratch` slice, taken at the call. It has its own fuel and native
+  stack. The caller receives the lowest free handle from 1 to 16. Neither
+  side sees a later write by the other.
+- `host_finish result` copies the bytes out and ends the worker with
+  status 0. A trap gives status 1. `process_exit n` ends only the worker.
+  A worker has no B0 streams: Read or Write gives status 3 and the
+  runtime's I/O message on stderr.
+- `host_join (handle, buffer)` waits with `pthread_join`, copies at most
+  `size buffer` bytes, releases the worker and returns the status and the
+  full result length. A joined or unknown handle gives EINVAL and zero
+  without waiting. `host_thread 0` returns the low word of the kernel
+  thread ID.
+- A spawn returns EAGAIN while 16 handles are unjoined, ENOMEM or the
+  pthread error, freeing any partial allocation. A worker gets EPERM for
+  spawn, join, fork, exec, command, wait, dup, pipe, memfd and
+  `select_output` and for reads, writes and closes on descriptors 0 to 2.
+  Its argv is empty. Descriptors are shared by the process, so a worker
+  should close only those it opened.
+- Halt, traps and `process_exit` in the caller first join every unjoined
+  worker and release its result. No worker outlives the image, and none
+  is cancelled. A forked child drops the copied handles.
 
 ## Workspace integration
 

@@ -1,5 +1,6 @@
-// Alternate entry for darwin_arm64.lr plus darwin_host.lr. Only this
-// linker accepts LRP. All call offsets are relative to __text.
+// Alternate entry for darwin_arm64.lr plus darwin_host.lr and
+// darwin_threads.lr. Only this linker accepts LRP. All call offsets are
+// relative to __text.
 let host_relocations :=
   | (b : bytes, calls : u32) : u32 -> match calls with
     | 0 -> 0
@@ -26,6 +27,10 @@ let host_name :=
   | 19 -> "_lseek\x00"
   | 20 -> "_getpid\x00"
   | 21 -> "_proc_pidpath\x00"
+  | 22 -> "_pthread_create\x00"
+  | 23 -> "_pthread_join\x00"
+  | 24 -> "_memcpy\x00"
+  | 25 -> "_pthread_threadid_np\x00"
   | _  -> ""
 
 let host_imports :=
@@ -33,6 +38,7 @@ let host_imports :=
   | 15 -> 14
   | 16 -> 15
   | 20 -> 21
+  | 24 -> 25
   | _  -> write 256
 
 let host_names :=
@@ -78,8 +84,9 @@ let process_symbols :=
 // The 144-byte frame saves argc/argv at 80/88 and keeps the two fds at
 // 96/100, input cursor/end at 104/108, output size at 112, library caller
 // LR at 120, write progress at 128 and the report environment at 136.
+// Every exit calls flush at 340 from 120. LRP5 first joins its workers.
 let process_entry :=
-  | (start : u32) -> (
+  | (start : u32, exit : u32) -> (
     let _ := raw "\xfd\x7b\xb7\xa9\xfd\x03\x00\x91";
     let _ := raw "\xf3\x53\x01\xa9\xf5\x5b\x02\xa9\xf7\x63\x03\xa9\xf9\x6b\x04\xa9";
 
@@ -103,7 +110,7 @@ let process_entry :=
 
     // 108: trap. 116: Halt. Even reject's write 256 must flush stderr.
     let _ := raw "\x34\x00\x80\x52\x02\x00\x00\x14\x14\x00\x80\x52";
-    let _ := branch (2483027968, 120, 340);
+    let _ := branch (2483027968, 120, exit);
     let _ := branch (335544320, 124, 240);
 
     // 128: set x23..x25, x20 and x21 before loading fuel.
@@ -244,8 +251,8 @@ let process_control :=
   )
 
 let process_runtime :=
-  | (start : u32) -> (
-    let _ := process_entry start;
+  | (start : u32, exit : u32) -> (
+    let _ := process_entry (start, exit);
     let buffered := start == host_start;
     let _ := process_streams buffered;
     let _ := process_refill buffered;
@@ -264,10 +271,49 @@ let process_target :=
   | 4 -> 760
   | _ -> write 256
 
+let worker_guard :=
+  | (b : bytes, slot : u32) -> match slot with
+    | 7  -> private_descriptor (b, 5)
+    | 8  -> private_descriptor (b, 5)
+    | 9  -> private_descriptor (b, 1)
+    | 10 -> caller_pipe b
+    | 12 -> caller_only (b, 2)
+    | 13 -> caller_only (b, 2)
+    | 14 -> caller_only (b, 1)
+    | 16 -> caller_only (b, 2)
+    | 19 -> caller_only (b, 2)
+    | _  -> 0
+
+// LRP5 keeps every LRP4 routine, including the executable query.
+let thread_routine :=
+  | (b : bytes, slot : u32) -> match slot with
+    | 3  -> select_guard b
+    | 11 -> fork_routine b
+    | 20 -> spawn_worker b
+    | 21 -> join_worker b
+    | 22 -> finish_worker b
+    | 23 -> thread_identity b
+    | _ when slot < 5 -> process_target slot
+    | _ -> (
+      let start := host_position b;
+      let _ := worker_guard (b, slot);
+      let _ := match slot with
+        | 5 -> executable_query b
+        | _ -> 0;
+      let _ := host_routine (b, slot);
+      start
+    )
+
+let exit_path :=
+  | (b : bytes, slots : u32) -> match slots with
+    | 24 -> drain_workers b
+    | _  -> 340
+
 let routine_offset :=
-  | (host : bytes, slot : u32, slots : u32) -> match slot < 5 with
-    | true  -> process_target slot
-    | false -> (
+  | (host : bytes, slot : u32, slots : u32) -> match true with
+    | _ when slots == 24 -> thread_routine (host, slot)
+    | _ when slot < 5    -> process_target slot
+    | _ -> (
       let start := host_position host;
       let _ := match slot with
         | 5 when slots == 20 -> executable_query host
@@ -309,24 +355,28 @@ let read_process :=
       read_process (table, i + 1)
     )
 
-// LRP1 through LRP4 in little-endian order.
+// LRP1 through LRP5 in little-endian order.
 let process_slots :=
   | 827347532 -> 5
   | 844124748 -> 15
   | 860901964 -> 16
   | 877679180 -> 20
+  | 894456396 -> 24
   | _         -> write 256
 
 // LRP1 uses only the zeroed counters. The longer formats branch here
 // from byte 24 to save argc, argv and envp, then resume initialization.
 let host_entry :=
-  | 5 -> alloc 8
-  | _ -> (
-    let host := alloc 4096;
-    let _ := arm (host, "\xe0\x07\x05\xa9\xe2\x47\x00\xf9");
-    let _ := jump_to (host, 28);
-    host
-  )
+  | (slots : u32) -> match slots with
+    | 5 -> alloc 8
+    | _ -> (
+      let host := match slots with
+        | 24 -> alloc 8192
+        | _  -> alloc 4096;
+      let _ := arm (host, "\xe0\x07\x05\xa9\xe2\x47\x00\xf9");
+      let _ := jump_to (host, 28);
+      host
+    )
 
 let emit_host :=
   | (host : bytes) -> (
@@ -348,7 +398,9 @@ let main :=
     let codes := alloc n;
     let _ := prepare_image (image, t, offsets, codes);
     let host := host_entry slots;
-    let start := bind_process (image, offsets, n, table, host, 0);
+    let _ := bind_process (image, offsets, n, table, host, 0);
+    let exit := exit_path (host, slots);
+    let start := host_position host;
     let length := plan_image (image, t, offsets, codes, start);
     let padding := length % 8;
     let imports := host_imports slots;
@@ -357,7 +409,7 @@ let main :=
     let strings := ((used + 7) / 8) * 8;
     let calls := 10 + (load_word (host, 4));
     let _ := header (length + padding, calls, imports, strings);
-    let _ := process_runtime start;
+    let _ := process_runtime (start, exit);
     let _ := emit_host host;
     let _ := lower (image, t, offsets, 0, n, start);
     let _ := zeros padding;
