@@ -1,7 +1,7 @@
 # C boundary probes
 
 Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It builds seven programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
+It builds eight programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
@@ -18,6 +18,7 @@ match its file. Separate units keep each below C0's source limit.
 | Transfers | abi.lr, abi_transfers.lr, [transfers.lr](transfers.lr) | [transfers.txt](transfers.txt) |
 | Peer declarations | abi.lr, abi_calls.lr, abi_bindings.lr, [bindings.lr](bindings.lr) | [bindings.txt](bindings.txt) |
 | Binding selection | abi.lr, abi_calls.lr, abi_resolve.lr, [resolutions.lr](resolutions.lr) | [resolutions.txt](resolutions.txt) |
+| C strings | abi.lr, abi_strings.lr, [strings.lr](strings.lr) | [strings.txt](strings.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -183,6 +184,18 @@ with a status on both sides and refuse a status with a u32 payload
 imported as a u32 result and a status without a payload imported as a
 void result. A status with a payload after 126 parameters binds, since
 its output pointer is the 127th, and after 127 it does not lower.
+
+No row names a C string, so the string program checks none and lists
+adjacent strings only. From C, ASCII text, a lone terminator and UTF-8
+sequences of two, three and four bytes become their text, and a byte after
+the terminator is never read. A string without a zero byte among its
+accessible bytes, or with none accessible, is refused as unterminated. A
+lone continuation byte, overlong forms of two, three and four bytes, a
+surrogate, a sequence cut by the terminator and a value above U+10FFFF are
+refused at their first byte, and raw bytes are not checked. Into C, text
+is written with its terminator; an interior zero byte, ill-formed UTF-8
+and an output one byte short are refused, and the output, filled with aa,
+shows that a refusal writes nothing.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the

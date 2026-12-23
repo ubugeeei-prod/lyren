@@ -162,6 +162,26 @@ follows abi_records.lr and handles the slot in both directions:
 | `c_take_status`, after a foreign call | Reads the payload with `c_read_image`, which can still refuse it | Returns the status without reading the slot, which the callee left untouched |
 | `c_give_status`, returning to a foreign caller | Writes the payload with `c_write_image` and returns 0, or refuses without writing | Returns the status without writing. A failure with status 0 is refused, since the caller would read a slot holding no payload |
 
+## C strings
+
+A C string has an explicit encoding, `c_utf8` or `c_raw_bytes`, an
+accessible length that includes its terminator, and a policy for zero
+bytes inside it, as [36-freestanding.md](../../../.x/spec/36-freestanding.md#one-foreign-contract)
+asks. [abi_strings.lr](abi_strings.lr) follows abi.lr and checks both
+directions. Every scan stops at its image's length, so no byte past the
+accessible ones is read.
+
+| Request | Gives | Refuses |
+| --- | --- | --- |
+| `c_lift_cstring (image, encoding)`, a string from C whose accessible bytes are `image` | `c_text_of length`, the bytes before the first zero byte | `c_unterminated` without a zero byte, then `c_ill_formed at` for the first byte of UTF-8 text that does not begin a well-formed sequence |
+| `c_lower_cstring (text, encoding, out)`, text into C | `c_text_of length` with text and a zero byte written to the start of `out` | `c_interior_nul at` for the first zero byte of `text`, then `c_ill_formed at`, then `c_no_room` when `out` cannot hold the terminator; a refusal writes nothing |
+
+UTF-8 is well formed as RFC 3629 defines it: a lead byte from c2 to f4,
+its second byte in the range its lead allows, which excludes overlong
+forms, surrogates and values above U+10FFFF, then continuation bytes from
+80 to bf, all before the terminator. Bytes after the terminator are never
+read. Length-bearing spans remain the preferred crossing.
+
 ## Callbacks with a registered lifetime
 
 A callback that Lyren code keeps beyond the call that passed it has a
@@ -511,9 +531,10 @@ its listing with `callbacks.txt`, then the transfer program from
 `abi.lr`, `abi_transfers.lr`, `words.lr` and `transfers.lr` against
 `transfers.txt`, the declaration program from `abi.lr`, `abi_calls.lr`,
 `abi_bindings.lr`, `words.lr` and `bindings.lr` against `bindings.txt`,
-and the selection program from `abi.lr`, `abi_calls.lr`,
-`abi_resolve.lr`, `words.lr` and `resolutions.lr` against
-`resolutions.txt`.
+the selection program from `abi.lr`, `abi_calls.lr`, `abi_resolve.lr`,
+`words.lr` and `resolutions.lr` against `resolutions.txt`, and the string
+program from `abi.lr`, `abi_strings.lr`, `words.lr` and `strings.lr`
+against `strings.txt`.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
@@ -571,7 +592,10 @@ records. A span crosses as a bytes value of u8
 only, borrowed for the call: into C as its own bytes, and from C as a
 copy. The export
 adapter applies the checks of `c_lift_span` that need no regions, since
-a Linux process has no region list. Names are compared byte for byte, with no
+a Linux process has no region list. No adapter crosses a C string yet:
+`c_lift_cstring` reads an image that its caller has already copied, so
+the accessible length must come from a declaration or a region, and no
+binding names a string parameter. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/). Peer declarations are given as data:
 nothing reads a C header, C++, Zig or Rust source yet, and whether a
