@@ -91,6 +91,14 @@ let same_head :=
       | _ -> opposite (kind == type_meta)
   )
 
+// The constructor whose input has the head of this type, or zero. Inputs
+// compare by kind, and nominal inputs by their declaration.
+let constructor_for :=
+  | (e : bytes) (constructor ty : u32) : u32 -> match constructor with
+    | 0 -> 0
+    | _ when same_head e (type_first e (type_first e constructor)) ty -> constructor
+    | _ -> constructor_for e (type_second e constructor) ty
+
 let new_type :=
   | (e : bytes) (kind first second third at : u32) : u32 -> (
     let t := load_word e 12;
@@ -108,27 +116,22 @@ let new_type :=
       )
   )
 
-let install_prims :=
-  | (e : bytes) (kind : u32) : u32 -> match type_u8 < kind with
+// Install the scalar types of the kinds from kind to last in order. Each
+// takes the next record and is its own representation, so the second word
+// of its record holds its own address.
+let install_scalars :=
+  | (e : bytes) (kind last : u32) : u32 -> match last < kind with
     | true  -> 0
     | false -> (
-      let _ := new_type e kind 0 (prim kind) 0 0;
-      install_prims e (kind + 1)
-    )
-
-let install_later :=
-  | (e : bytes) (kind : u32) : u32 -> match type_u128 < kind with
-    | true  -> 0
-    | false -> (
-      let _ := new_type e kind 0 (later_scalar kind) 0 0;
-      install_later e (kind + 1)
+      let _ := new_type e kind 0 (load_word e 12) 0 0;
+      install_scalars e (kind + 1) last
     )
 
 let elaborate_begin :=
   | (e : bytes) : u32 -> (
     let _ := elaborate_reset e;
-    let _ := install_prims e type_bool;
-    install_later e type_str
+    let _ := install_scalars e type_bool type_u8;
+    install_scalars e type_str type_u128
   )
 
 let fresh_meta :=
@@ -136,13 +139,11 @@ let fresh_meta :=
 
 // Follow solved metavariables to the type they stand for.
 let resolve :=
-  | (e : bytes) (t : u32) : u32 -> match t == 0 with
-    | true  -> 0
-    | false -> match (type_kind e t) == type_meta with
-      | false -> t
-      | true  -> match type_first e t with
-        | 0 -> t
-        | _ -> resolve e (type_first e t)
+  | (e : bytes) (t : u32) : u32 -> match true with
+    | _ when t == 0 -> 0
+    | _ when opposite ((type_kind e t) == type_meta) -> t
+    | _ when (type_first e t) == 0 -> t
+    | _ -> resolve e (type_first e t)
 
 // Copying needs a capability. Scalars, shared loans and functions copy. A
 // nominal type, an exclusive loan, a future, which has one owner, a cell,
@@ -406,20 +407,17 @@ let decimal_spelling :=
       | true  -> decimal_spelling b (i + 1) end
       | false -> false
 
-// A name spelled as an integer scalar of another width, as u24, is not in
-// this fragment.
+// A name spelled as an integer scalar of another width, as u24 or i7, is
+// not in this fragment.
 let integer_scalar :=
   | (b : bytes) (node : u32) : bool -> (
     let start := node_start b node;
     let end := node_end b node;
-    let signed := match source_byte b start with
-      | 105 -> true
-      | 117 -> true
-      | _   -> false;
-    match true with
-      | _ when opposite signed -> false
+    match source_byte b start with
       | _ when (end - start) < 2 -> false
-      | _ -> decimal_spelling b (start + 1) end
+      | 105 -> decimal_spelling b (start + 1) end
+      | 117 -> decimal_spelling b (start + 1) end
+      | _   -> false
   )
 
 // The scalar type a prelude word names, or zero.
