@@ -34,13 +34,16 @@ let declared_type :=
 
 // A name that neither the unit nor the prelude gives a meaning, as a type
 // or as a value, is a scope error. Naming a prelude word from bytes to
-// type, as nat or array, is unsupported instead, in either place. A word
+// type, as nat or array, or, as a value, a type parameter is unsupported
+// instead. A word
 // that is only a member, as read in ptr.read or add in checked.add, means
 // nothing alone.
 let unknown_name :=
   | (b e : bytes) (node at : u32) : u32 -> (
     let code := word_code b node;
     match true with
+      | _ when 0 < (find_parameter b e node (load_word e 120)) ->
+        unsupported e missing_expression at
       | _ when code < word_bytes -> reject_rule e rule_scope at
       | _ when code == word_add -> reject_rule e rule_scope at
       | _ when (code - word_read) < 4 -> reject_rule e rule_scope at
@@ -48,10 +51,9 @@ let unknown_name :=
   )
 
 // Chapter 10 makes an unbound name of one letter from a to z in a type an
-// implicit type parameter of the signature, as in a -> a. Type parameters
-// are not in this fragment, so such a name is unsupported generic, never
-// an unknown name. A longer name, as item, is no parameter, and an
-// expression name never introduces one.
+// implicit type parameter of the signature, as in a -> a, never an unknown
+// name. A longer name, as item, is no parameter, and an expression name
+// never introduces one.
 let type_name :=
   | (b e : bytes) (node : u32) : u32 -> (
     let at := node_start b node;
@@ -62,8 +64,22 @@ let type_name :=
       | _ when 0 < scalar -> scalar
       | _ when (word_code b node) == word_provider ->
         new_type e type_provider 0 0 0 at
-      | _ when ((lone_byte b node) - 97) < 26 -> unsupported e missing_generic at
+      | _ when ((lone_byte b node) - 97) < 26 -> signature_parameter b e node at
       | _ -> unknown_name b e node at
+  )
+
+// A lone clause's signature introduces a parameter where its letter first
+// occurs, and later ones share it. A new letter elsewhere, as in a body,
+// is unsupported generic, and a letter that a local binds names a value.
+let signature_parameter :=
+  | (b e : bytes) (node at : u32) : u32 -> (
+    let newest := load_word e 120;
+    let found := find_parameter b e node newest;
+    match true with
+      | _ when 0 < (find_local b e node) -> unsupported e missing_type_form at
+      | _ when 0 < found -> found
+      | _ when (load_word e 124) == 0 -> unsupported e missing_generic at
+      | _ -> store_word e 120 (new_type e type_parameter node newest 0 at)
   )
 
 // layout packed t is the explicit packed layout of the record t. It is a
