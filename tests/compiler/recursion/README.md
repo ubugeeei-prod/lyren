@@ -175,5 +175,5 @@ stops at `recursion tools exit 1`.
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about 12 s,
-including five compilations and 194 sources, against 12 to 15 s for the
+including five compilations and 197 sources, against 12 to 15 s for the
 comparator that it replaced.
