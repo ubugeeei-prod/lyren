@@ -127,9 +127,18 @@ let settled_in :=
   | (stage : outer_stage) (inner : pipeline) (cursor : u32) : stretch ->
     wrap_stretched stage (settled inner cursor)
 
+// settled under a step_by, which keeps its state: it counts the items,
+// and the fold changes only where the source starts and ends, not them.
+let settled_stride :=
+  | (state : bytes) (inner : pipeline) (cursor : u32) : stretch ->
+    match settled inner cursor with
+      | unchanged                  -> unchanged
+      | stretched_to (plain, from) -> stretched_to (stepping (state, plain), from)
+      | not_stretchable            -> not_stretchable
+
 // The pipeline with every take and skip folded into its source, or
 // unchanged when it has none. Every other stage that keeps state stays,
-// for flip and ends.lr to refuse.
+// for flip and ends.lr to refuse, and a step_by is settled through.
 let settled :=
   | (stages : pipeline) (cursor : u32) : stretch -> match stages with
     | span_until _             -> unchanged
@@ -152,7 +161,7 @@ let settled :=
     | skipping_while _         -> unchanged
     | mapping_while _          -> unchanged
     | scanning _               -> unchanged
-    | stepping _               -> unchanged
+    | stepping (state, inner)  -> settled_stride state inner cursor
     | flattening _             -> unchanged
 
 // flip, once the takes and skips of stages are settled.
@@ -235,6 +244,10 @@ let reversed_stride :=
     fresh
   )
 
+// Rust's StepBy is double-ended over an exact input: reversed, it is a
+// step_by of the reversed input with a state of its own, which drops
+// the items after the last one aligned with the stride first. settled
+// has already folded the takes and skips of the input.
 let stride_flipped :=
   | (state : bytes) (inner : pipeline) (cursor : u32) : flipped ->
     match steps_left inner cursor with
@@ -243,16 +256,6 @@ let stride_flipped :=
         | not_flippable              -> not_flippable
         | flipped_to (turned, start) ->
           flipped_to (stepping (reversed_stride state count, turned), start)
-
-// Rust's StepBy is double-ended over an exact input: reversed, it is a
-// step_by of the reversed input with a state of its own, which drops
-// the items after the last one aligned with the stride first.
-let flip_stepping :=
-  | (state : bytes) (inner : pipeline) (cursor : u32) : flipped ->
-    match settled inner cursor with
-      | unchanged                  -> stride_flipped state inner cursor
-      | stretched_to (plain, from) -> stride_flipped state plain from
-      | not_stretchable            -> not_flippable
 
 // The same items counted from the other end. The new cursor is the old
 // bound and the new bound the old cursor, so items already pulled stay
@@ -279,7 +282,7 @@ let flip :=
     | skipping_while _           -> not_flippable
     | mapping_while _            -> not_flippable
     | scanning _                 -> not_flippable
-    | stepping (state, inner)    -> flip_stepping state inner cursor
+    | stepping (state, inner)    -> stride_flipped state inner cursor
     | flattening _               -> not_flippable
 
 // iter.reverse: the items of the traversal not yet pulled, last first.

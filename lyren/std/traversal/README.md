@@ -269,7 +269,9 @@ a step_by of the reversed input, with a state of its own, that first
 drops the items after it. It has ends too: a back pull counts the
 items between the ends from the front, as its front pulls have left
 the state, pulls the last aligned one at once and passes over those
-after it, as Rust's StepBy pulls nth_back.
+after it, as Rust's StepBy pulls nth_back. `settled` goes through a
+step_by, keeping its state, so a take or a skip under it is folded
+into the source for its reversal and its ends too.
 Building a reversal places one constructor per stage in the arena,
 settling a take or a skip as many again, and a reversed chain its own
 state of two words; pulls allocate nothing.
