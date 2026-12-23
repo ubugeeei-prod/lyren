@@ -133,6 +133,8 @@ Each case changes one thing next to a row or another case.
 | [cell_view](cases/cell_view.lr) | cell_write | A clause writes through its view of a cell, and the old handle drops in the call that runs the clause. |
 | [partial_view](cases/partial_view.lr) | partial_resource | A partial application keeps a lent argument as a view, so the later call drops nothing. |
 | [partial_dangling](cases/partial_dangling.lr) | partial_view | A returned partial application keeps its view after the owner dropped the handle: `invalid 5`. |
+| [partial_option](cases/partial_option.lr) | partial_dangling | The view lends an option whose handle the owner dropped with it: `invalid 5` at the read. |
+| [partial_cell](cases/partial_cell.lr) | partial_option | The same with a cell that holds the handle: `invalid 5`. |
 | [loan_return](cases/loan_return.lr) | view_subject | A function returns its `ref` input, and the loan is an argument again. Only the owner drops the handle. |
 | [loan_subject](cases/loan_subject.lr) | loan_return | A returned loan as a match subject keeps its binder a view. |
 | [loan_temporary](cases/loan_temporary.lr) | loan_return | A loan of a temporary outlives the callee's frame, which dropped it: `invalid 5` at the next argument. The checker accepts it. |
@@ -243,6 +245,11 @@ Each of these changes made the replay fail when its cases were added.
   drops the handle in `keep` and again in `own`, and ends `invalid 2`.
 - Reading a captured resource without checking that it lives. Case
   capture_dangling then completes with `value 5`.
+- Using a view without checking that what it lends lives. Case
+  partial_dangling then completes. Not looking inside an option, or a
+  cell, for the dropped handle lets partial_option, or partial_cell,
+  complete with `value 5`. The destruction replay's witnesses no longer
+  reach such a read, since they stop at the move before it.
 - Letting a consuming use take a captured view's handle rather than a
   loan of it. In case view_subject the match then drops the handle as it
   ends, own's frame drops it again, and the run ends `invalid 2`.
@@ -358,4 +365,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11.8 s,
-including five compilations and 103 programs.
+including five compilations and 105 programs.

@@ -21,14 +21,19 @@ the verdict and the run:
 
 ```text
 destruction_reserve accepted entries 0 body - drops grow,grow,grow destroys file_stream,byte_buffer,file_handle value 4
-outer_reader rejected ownership@530; invalid 5@449
+outer_reader rejected ownership@530; invalid 6@530
 ```
 
-A witness shows a violation only where the fragment can observe one. A
-loan used after its owner was consumed and dropped stops the run with
-invalid 5. A call whose `mut` input lends a resource that another of its
-inputs holds too, as in destruction_overlap, never starts: invalid 6 at
-the call. So does an argument's own call that takes a resource
+A witness shows a violation only where the fragment can observe one, and
+it stops at the first event that breaks a rule, as
+[checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)
+asks. A place that moves while a loan of it is pending for a call that
+has not started, as `close stream` inside `measure stream (close stream)`
+in outer_reader, stops the run with invalid 6 at the move, the place
+where the checker rejects it too, even when no call would read the
+place later. A call whose `mut` input lends a resource that another of
+its inputs holds too, as in destruction_overlap, never starts: invalid 6
+at the call. So does an argument's own call that takes a resource
 exclusively while the call around it holds a pending loan of it, as in
 nested_writer.
 
@@ -54,8 +59,10 @@ program without a row fails the replay.
 
 ## Adjacent cases
 
-Each of the first twelve programs lends one stream, one cell, one option
-or one count to a single call. The next five pass an exclusive loan on:
+Each of the first thirteen programs lends one stream, one cell, one
+option, one handle or one count to a single call. idle_reserve, unlike
+nested_move, never uses its exclusive loan, so only the move itself
+shows the violation. The next five pass an exclusive loan on:
 a `ref` input reborrows it for reading until its call returns, so the
 reader conflicts with an exclusive loan to the same call, a shared loan
 never becomes exclusive, and an input of type `ref (mut t)` takes the
@@ -69,7 +76,13 @@ of the stream, to the call that also reads the stream. implicit_writer
 also has an implicit input, which takes no argument, so the run must
 tell which input holds which stream. lent_partial gives `measure stream`,
 a partial application that keeps its loan, to a call that never calls
-it, and the stream is still destroyed once, by its owner. The next four
+it, and the stream is still destroyed once, by its owner. added_reader
+and added_move lend a handle to `measure` and add an octet inside its
+argument, the result of a group that reads the handle or of a set that
+takes it, whose clauses all write `u8`, so the evaluator knows the width
+and reaches the move. In returned_loan `same` gives back the handle lent
+to it as a loan, since its input became a view when it started. The
+next four
 show the order of destruction that destruction_order starts from, with
 no custom destructor: an owner's own resource first, then its fields
 from the last one declared, a call's owners from the last one acquired,
@@ -86,8 +99,9 @@ The next three fail before and after the
 stream is published, next to destruction_partial. The next two write a
 cell, as chapter 26 writes a field: the write destroys the old contents
 once, where it runs, and new contents that fail store and drop nothing.
-The last eight check the owners of the other uses: a match owns its
-subject, a declared value is shared by every use, and a future or a
+The last nine check the owners of the other uses: a match owns its
+subject, whose arm's binder may move it on once no loan of it is
+pending, a declared value is shared by every use, and a future or a
 clause value owns what its body takes from the moment it is made. The
 evaluator cannot run a declared value that holds a resource, so those
 witnesses read `unsupported 1`. A future or a clause value takes the
@@ -103,14 +117,15 @@ its body, and one that only reads takes nothing.
 | [writers](cases/writers.lr) | overlap | Two `mut` inputs of one call conflict at the second. Run anyway, `swap` never starts: invalid 6. |
 | [reader_first](cases/reader_first.lr) | overlap | A `mut` input after a `ref` one conflicts too. Run anyway: invalid 6. |
 | [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. Run anyway: invalid 6. |
-| [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, `keep` reads its view after closing the stream: invalid 5. |
-| [cell_while_lent](cases/cell_while_lent.lr) | borrow | Nor can a cell. Run anyway, `keep` reads its view after dropping the cell and the handle in it: invalid 5. |
-| [option_while_lent](cases/option_while_lent.lr) | borrow | Nor can an option. Run anyway, `keep` reads its view after dropping the option and the handle in it: invalid 5. |
+| [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, the second `stream` moves while the first one's loan is pending: invalid 6 there. |
+| [cell_while_lent](cases/cell_while_lent.lr) | borrow | Nor can a cell. Run anyway: invalid 6 at the second `c`. |
+| [option_while_lent](cases/option_while_lent.lr) | borrow | Nor can an option. Run anyway: invalid 6 at the second `o`. |
 | [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. Run anyway, `refill` never starts: invalid 6. |
-| [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. Run anyway, `reserve` writes to a dropped stream: invalid 5. |
+| [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. Run anyway, `close stream` takes it while `reserve`'s loan is pending: invalid 6 at that `stream`. |
+| [idle_reserve](cases/idle_reserve.lr) | nested_move | `reserve h (close h)` where `reserve` never uses its loan. Run anyway: invalid 6 at the inner `h`. Before moves asked for pending loans, the run completed with `value 8`. |
 | [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
 | [sequenced](cases/sequenced.lr) | reserve | After `size stream` returns, `close stream` may take the stream. |
-| [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. Run anyway, `measure` reads a dropped stream: invalid 5. |
+| [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. Run anyway: invalid 6 at the inner `stream`. |
 | [reborrowed_reader](cases/reborrowed_reader.lr) | reserve | `grow` holds the stream exclusively, and `size stream` reborrows it for reading. |
 | [read_then_write](cases/read_then_write.lr) | reserve | After that reader returns, `append stream` takes the exclusive loan on. |
 | [reborrowed_overlap](cases/reborrowed_overlap.lr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. Run anyway: invalid 6. |
@@ -122,6 +137,9 @@ its body, and one that only reads takes nothing.
 | [middle_writer](cases/middle_writer.lr) | overlap | `merge other stream stream` lends another stream, then the stream exclusively and for reading: rejected at the last `stream`. Run anyway: invalid 6. |
 | [implicit_writer](cases/implicit_writer.lr) | middle_writer | `merge stream other stream` after an implicit `{e : effect}`, which takes no argument: rejected and invalid 6 the same way. |
 | [lent_partial](cases/lent_partial.lr) | nested_writer | `ignore (measure stream)` drops a partial application that lends the stream, and `read` destroys the stream once. |
+| [added_reader](cases/added_reader.lr) | reserve | `measure h (size h + 1)`: the group `size` reads `h` and ends before `measure` starts, and its octet 255 plus 1 is 0. |
+| [added_move](cases/added_move.lr) | added_reader | `measure h (take h + 1)`, where the set `take` takes `h`. Run anyway: invalid 6 at the inner `h`. Before set results had a width the run stopped as unsupported 1 at the addition, and then completed, since `measure` never reads `h`. |
+| [returned_loan](cases/returned_loan.lr) | lent_partial | `size (same h)`: `same` returns its input, a view once it started, so the result is a loan and only `checked` destroys `h`. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -138,7 +156,8 @@ its body, and one that only reads takes nothing.
 | [failing_third](cases/failing_third.lr) | partial | Two fields are made before the third fails: they are released from the last one made, `second,first`, and no `triple` is destroyed. |
 | [replaced_contents](cases/replaced_contents.lr) | restore | `cell.set` destroys the old handle in `swap`, where it runs, and the cell destroys the new one with `own`: drops `swap,own`. |
 | [failed_replacement](cases/failed_replacement.lr) | restore | New contents that fail leave the old handle in the cell, which `own`'s frame destroys as the failure unwinds: `first,reason`. |
-| [lent_subject](cases/lent_subject.lr) | borrow | A match in an argument takes the stream lent to the call. Run anyway, `measure` reads a dropped stream: invalid 5. |
+| [lent_subject](cases/lent_subject.lr) | borrow | A match in an argument takes the stream lent to the call. Run anyway: invalid 6 at the subject. |
+| [moved_subject](cases/moved_subject.lr) | lent_subject | Without the call around it, the match takes `h` and its binder moves it on to `close`, while the match's own binding still names `h`. |
 | [declared_move](cases/declared_move.lr) | borrow | A declared handle cannot move into `consume`. |
 | [declared_exclusive](cases/declared_exclusive.lr) | overlap | Nor can it be lent to a `mut` input. |
 | [future_move](cases/future_move.lr) | cancel | `future (close h)` takes `h` when it is made, though never awaited, so `size h` after it is rejected. |
@@ -228,19 +247,22 @@ in declaration order, as the evaluator did before request `D` existed,
 stops at case field_order with `run: destroyed another order`. Lending
 only a bare name, as the evaluator did before, makes
 parenthesized_readers drop the stream twice, `run: did not complete`.
-Using a view without asking whether its resource lives, as the evaluator
-did before invalid 5, lets moved_while_lent run to `value 4`, `witness:
-differs from the run`. Not looking inside a cell or an option lets
-cell_while_lent or option_while_lent run to `value 5` the same way. An
-option that never drops its payload stops the replay at
-option_while_lent too, and run alone dropped_option then ends with
-invalid 3, a leaked handle. Giving an exclusive
-loan to a `ref` input whole,
-as the checker did before it reborrowed one, rejects case
-reborrowed_reader as a type error, and letting a shared loan pass to a
-`mut` input accepts case strengthened: both stop with `verdict: differs
-from the status`. Each change to the evaluator's check of a call that
-starts with an exclusive loan stops the replay too.
+An option that never drops its payload stops the replay at
+dropped_option, which then leaks the handle, `run: did not complete`.
+Giving an exclusive loan to a `ref` input whole, as the checker did
+before it reborrowed one, rejects case reborrowed_reader as a type
+error, and letting a shared loan pass to a `mut` input accepts case
+strengthened: both stop with `verdict: differs from the status`. Each
+change to the evaluator's check of a call that starts with an exclusive
+loan, or of a move while a loan is pending, stops the replay too.
+
+Since a witness stops at a move under a pending loan, no witness here
+reads a dropped resource through a view any more. Using a view without
+asking whether its resource lives, and not looking inside a cell or an
+option for it, now fail
+[suite 47](../execution/README.md#controls) instead, at partial_dangling,
+partial_option and partial_cell. Before, they let moved_while_lent,
+cell_while_lent and option_while_lent run to completion here.
 
 - Never finding a conflict: case writers runs to `value 0`, `witness:
   differs from the run`.
@@ -254,10 +276,17 @@ starts with an exclusive loan stops the replay too.
   implicit one: case middle_writer or implicit_writer runs to `value 0`,
   `witness: differs from the run`.
 - Binding a lent place as a view at once, or not counting a loan pending
-  for a call around: case nested_writer runs to `value 8`, `witness:
-  differs from the run`.
+  for a call around: case moved_while_lent then ends with invalid 5,
+  `witness: differs from the run`. Before moves asked for pending loans,
+  nested_writer ran to `value 8` the same way.
+- Not asking for a pending loan when a place moves: case moved_while_lent
+  ends with invalid 5 again, and idle_reserve and added_move complete.
+- Counting every other binding that holds the value, not only pending
+  loans: case moved_subject stops with invalid 6, `run: did not
+  complete`, since the match's own binding still names the handle.
 - Not turning the pending loans into views as the call starts: case
-  moved_while_lent, `witness: differs from the run`.
+  returned_loan moves the handle out of `same`'s input, and the handle is
+  destroyed twice, `run: did not complete`.
 - Nor as it becomes a partial application: case lent_partial destroys the
   stream twice, `run: did not complete`.
 
@@ -326,7 +355,12 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 51 programs and the 344 of the loan matrix included, in
-4.5 s of user time and 15.1 s of wall time while other builds shared
+compilations, 56 programs and the 344 of the loan matrix included, in
+4.7 s of user time and 18.0 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
+
+The comparator reads at most 65,536 bytes, the limit of the shared
+[row reading](../guards/rows.lr), and the filters' lines, the rows and
+the whole programs take 51,641 of them. Keep a new case's program
+short, as idle_reserve's handle in place of nested_move's stream.
