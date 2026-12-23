@@ -252,41 +252,79 @@ let fmt_bare_input :=
       | _ -> false
   )
 
-// Turn the parentheses of each such input into spaces, so every offset
-// stays, and count the groups.
-let fmt_unwrap :=
-  | (b : bytes) (item count : u32) : u32 -> match item with
-    | 0 -> count
-    | _ -> match fmt_bare_input b item with
-      | false -> fmt_unwrap b (next_sibling b item) count
-      | true  -> (
-        let _ := put (b, syntax_source_base + (node_start b item), 32);
-        let _ := put (b, syntax_source_base + ((node_end b item) - 1), 32);
-        fmt_unwrap b (next_sibling b item) (count + 1)
-      )
+// Turn the parentheses of a group of one name into spaces, so every offset
+// stays, and count the group.
+let fmt_blank :=
+  | (b : bytes) (group count : u32) : u32 -> (
+    let _ := put (b, syntax_source_base + (node_start b group), 32);
+    let _ := put (b, syntax_source_base + ((node_end b group) - 1), 32);
+    count + 1
+  )
 
-// Visit every clause outside strings, whose holes lie inside their one
-// token, and unwrap the inputs listed in its header.
+// A pattern holds a group of one name as the input (x) of a clause, as a
+// component of a product ((x), y), as the pattern of an annotation
+// ((x) : u8) or as the value of a labeled component (left := (x)). Unwrap
+// each, and look into the products, annotations and labels of patterns,
+// also inside a group in parentheses. A group that holds a group keeps
+// both, so one pass leaves no group of one name behind.
+let fmt_pattern :=
+  | (b : bytes) (node count : u32) : u32 -> (
+    let kind := node_kind b node;
+    let inner := first_child b node;
+    match true with
+      | _ when node == 0 -> count
+      | _ when fmt_bare_input b node -> fmt_blank b node count
+      | _ when fmt_parenthesized b node -> match (node_kind b inner) == tree_group with
+        | true  -> count
+        | false -> fmt_pattern b inner count
+      | _ when kind == tree_tuple -> fmt_patterns b inner count
+      | _ when kind == tree_ascription -> fmt_pattern b inner count
+      | _ when kind == tree_assignment -> fmt_pattern b (next_sibling b inner) count
+      | _ -> count
+  )
+
+let fmt_patterns :=
+  | (b : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> fmt_patterns b (next_sibling b node) (fmt_pattern b node count)
+
+// The patterns of a local binding, if it binds one pattern. Several, as in
+// let (f) x := ..., keep their groups, since only the first names what the
+// binding defines.
+let fmt_bound :=
+  | (b : bytes) (patterns count : u32) : u32 -> (
+    let single := first_child b patterns;
+    match next_sibling b single with
+      | 0 -> fmt_pattern b single count
+      | _ -> count
+  )
+
+// Visit every clause and local binding outside strings, whose holes lie
+// inside their one token, and unwrap the groups in their patterns.
 let fmt_inputs :=
   | (b : bytes) (node count : u32) : u32 -> match node with
     | 0 -> count
     | _ -> (
       let kind := node_kind b node;
+      let patterns := first_child b node;
       let inner := match true with
         | _ when kind == tree_string -> count
         | _ when kind == tree_clause -> (
-          let header := first_child b node;
-          let unwrapped := fmt_unwrap b (first_child b header) count;
-          fmt_inputs b header unwrapped
+          let unwrapped := fmt_patterns b (first_child b patterns) count;
+          fmt_inputs b patterns unwrapped
         )
-        | _ -> fmt_inputs b (first_child b node) count;
+        | _ when kind == tree_binding ->
+          fmt_inputs b patterns (fmt_bound b patterns count)
+        | _ -> fmt_inputs b patterns count;
       fmt_inputs b (next_sibling b node) inner
     )
 
 // 04-typed-clauses.md spells an input by application, so | (x) (y) -> x
-// becomes | x y -> x. A header reads each input as one atom, so the name
-// parses where its group did, and the source parses again to the tree
-// without those groups. A source without one keeps its first parse.
+// becomes | x y -> x, and omits the other groups of one name in patterns.
+// A header reads each input as one atom, a binding each pattern, and a
+// group each component as an expression, so the name parses where its
+// group did, and the source parses again to the tree without those
+// groups. A source without one keeps its first parse.
 let fmt_canonical :=
   | (b : bytes) (root length : u32) : u32 -> match syntax_complete b with
     | false -> root

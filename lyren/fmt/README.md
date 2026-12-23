@@ -124,18 +124,26 @@ let first : u8 -> u8 -> u8 :=
   | x y -> x
 ```
 
-and `| some (x) -> x` in a match becomes `| some x -> x`. The header of
-a clause reads each input as one atom, so a name parses where its group
+and `| some (x) -> x` in a match becomes `| some x -> x`. Inside an
+input the same holds for a component of a product, the pattern of an
+annotation and the value of a labeled component, so `((x) : u8, y)`,
+`(left := (x), right := y)` and `cons (x, (rest))` become `(x : u8, y)`,
+`(left := x, right := y)` and `cons (x, rest)`, and for the one pattern
+of a local binding, so `let (v) := w;` becomes `let v := w;`. The header
+of a clause reads each input as one atom, a binding each pattern and a
+group each component as an expression, so a name parses where its group
 did and the tree stays the same without those groups. Everything else
 keeps its group: a product such as `(x, y)` or `(x,)`, the unit `()`,
-an annotation such as `(x : u8)`, `(x y : u8)` or `(x @ 1)`, braces, a
-literal, a quantifier glyph, a group with a comment inside, a group in
-an expression such as `f (x)`, in a local binding's patterns, in a
-component of a product such as `((x), y)` and in the payload of a
-constructor. Names are never resolved, so `(none)` and `(_)` lose their
-groups like `(x)`. One name keeps its group, `(raw)`: the lexer
-reads `raw` and a quote after it on the same line as one raw string, so
-`| (raw) "x" -> 0` would turn two inputs into one.
+an annotation such as `(x : u8)`, `(x y : u8)` or `(x @ 1)`, the binders
+of a shared annotation such as `((x) y : u8)`, a group that holds a group
+such as `((x))`, braces, a literal, a quantifier glyph, a group with a
+comment inside, a group in an expression such as `f (x)` or
+`f ((p), q)`, a local binding of several patterns such as
+`let (f) x := w;`, where only the first names what it defines, and the
+payload of a constructor. Names are never resolved, so `(none)` and
+`(_)` lose their groups like `(x)`. One name keeps its group, `(raw)`:
+the lexer reads `raw` and a quote after it on the same line as one raw
+string, so `| (raw) "x" -> 0` would turn two inputs into one.
 
 The filter turns the two parentheses into spaces, which keeps every
 offset, and parses the source again before it lays out the tree. The
@@ -249,13 +257,13 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 76,590 bytes of C0's 81,919, since the trim drops
+Its trimmed unit is 77,361 bytes of C0's 81,919, since the trim drops
 the spaces that separate no two tokens. Measured as each landed, the
 width pass took 7,204 bytes, the record rule 2,250, the local groups
 1,049, the step budget 1,009, wide columns in the layout 350, the
-clause inputs 1,829 and the lines that open a multiline string 1,130,
-which also took lexer.lr and expressions.lr, 43,304 bytes, from 0.185 s
-to 0.19 s. Omitting 3,000 groups from 1,000 declarations in
-28 KB took 0.30 s instead of 0.24 s, the second parse included, and a
-source without such a group costs no second parse. The filter stays out
-of the tool archive.
+clause inputs 1,829, the groups inside patterns 771 and the lines that
+open a multiline string 1,130, which also took lexer.lr and
+expressions.lr, 43,304 bytes, from 0.185 s to 0.19 s. Omitting 3,000
+groups from 1,000 declarations in 28 KB took 0.30 s instead of 0.24 s,
+the second parse included, and a source without such a group costs no
+second parse. The filter stays out of the tool archive.
