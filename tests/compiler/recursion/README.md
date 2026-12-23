@@ -162,12 +162,13 @@ cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
-  lyren/interpret/{run,observe,main}.lr | trim > evaluator.lr
+  lyren/interpret/{run,main}.lr | trim > evaluator.lr
+cat loader.lr lyren/interpret/{arena,observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then, for a case's source in runtime.lr:
 printf I | cat - runtime.lr | ./parse > image
 printf G | cat - image | ./groups
 printf C | cat - image | ./checker
-printf R | cat - image | ./evaluator
+printf R | cat - image | ./evaluator | ./observer
 ```
 
 The trimmed group filter takes 77,623 of C0's 81,919 input bytes and

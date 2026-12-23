@@ -132,13 +132,14 @@ cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
-  lyren/interpret/{guards,records,run,observe,main}.lr | trim > evaluator.lr
+  lyren/interpret/{guards,records,run,main}.lr | trim > evaluator.lr
+cat loader.lr lyren/interpret/{arena,observe,report}.lr | trim > observer.lr
 cat parser.lr lyren/elaborate/{words,print}.lr \
   tests/compiler/guards/{rows,check}.lr | trim > compare.lr
 # c0, lower and ld each unit, then:
 printf I | cat - lyren/.x/tests/guards/fallback.lr | ./parse > image
 printf C | cat - image | ./checker
-printf R | cat - image | ./evaluator
+printf R | cat - image | ./evaluator | ./observer
 ```
 
 The trimmed units have 39,876, 63,375, 42,333 and 53,270 of C0's

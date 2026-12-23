@@ -1,8 +1,8 @@
 // Suite 38 builds the parse filter, the next-dialect checker's filter from
-// lyren/elaborate and the reference evaluator's filter from
-// lyren/interpret, and runs them on every guard fixture as a user would:
-// the parse filter writes a tree image, the checker reads it, and the
-// evaluator runs it only when the checker accepted it. A separate
+// lyren/elaborate and the reference evaluator's run and observer filters
+// from lyren/interpret, and runs them on every guard fixture as a user
+// would: the parse filter writes a tree image, the checker reads it, and
+// the evaluator runs it only when the checker accepted it. A separate
 // comparator then checks each line against lyren/.x/tests/guards.jsonl or
 // the adjacent cases, and its listing must match rows.txt. Neither tool
 // carries the parser or the comparison, which leaves them room within
@@ -95,7 +95,7 @@ let checker_unit :=
     full
   )
 
-// The loader, the evaluator, its report and its filter.
+// The loader, the evaluator and its run filter.
 let evaluator_unit :=
   | (dir buffer loader : bytes) : bytes -> (
     let values := append_bytes (dir, "guards-values.lr");
@@ -106,11 +106,22 @@ let evaluator_unit :=
     let _ := join (buffer, evaluator, values, evaluate, evaluator_part "guards.lr");
     let entry := append_bytes (dir, "guards-entry.lr");
     let runs := evaluator_part "run.lr";
-    let observing := evaluator_part "observe.lr";
-    let _ := join (buffer, entry, runs, observing, evaluator_part "main.lr");
+    let _ := join (buffer, entry, runs, "", evaluator_part "main.lr");
     let full := append_bytes (dir, "guards-evaluator-full.lr");
     let records := evaluator_part "records.lr";
     let _ := join (buffer, full, evaluator, records, entry);
+    full
+  )
+
+// The loader, the evaluator's arena, its report and the observer filter,
+// which prints what the run filter wrote.
+let observer_unit :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let report := append_bytes (dir, "guards-report.lr");
+    let arena := evaluator_part "arena.lr";
+    let _ := join (buffer, report, loader, arena, evaluator_part "observe.lr");
+    let full := append_bytes (dir, "guards-observer-full.lr");
+    let _ := join (buffer, full, report, "", evaluator_part "report.lr");
     full
   )
 
@@ -147,7 +158,7 @@ let trimmed :=
 // same. Build and run the trimmer in a child, which keeps its buffers out
 // of this arena.
 let build_tools :=
-  | (dir parse checker evaluator comparator : bytes) : u32 -> (
+  | (dir parse checker evaluator observer comparator : bytes) : u32 -> (
     let pid := checked (host_fork 0, "tools fork");
     match pid with
       | 0 -> (
@@ -155,6 +166,7 @@ let build_tools :=
         let _ := trimmed dir trim parse "guards-parse";
         let _ := trimmed dir trim checker "guards-check";
         let _ := trimmed dir trim evaluator "guards-evaluate";
+        let _ := trimmed dir trim observer "guards-observe";
         let _ := trimmed dir trim comparator "guards-compare";
         process_exit 0
       )
@@ -193,8 +205,9 @@ let starts_accepted :=
     | false -> equal_prefix (said, "accepted", 8)
 
 // Check one fixture with the checker's filter and append `<id> <verdict>`
-// to the open listing. After an accepted verdict the evaluator's filter
-// runs the fixture, and its observation follows on the same line.
+// to the open listing. After an accepted verdict the evaluator's run
+// filter runs the fixture, and the observation that its observer prints
+// follows on the same line.
 let check_fixture :=
   | (dir buffer : bytes) (listing : u32) (id path : bytes) : u32 -> (
     let image := append_bytes (dir, "guards-image");
@@ -212,10 +225,13 @@ let check_fixture :=
     match starts_accepted said n with
       | false -> write_part (listing, "\n", 0, 1)
       | true  -> (
+        let traced := append_bytes (dir, "guards-trace");
         let observed := append_bytes (dir, "guards-observed");
         let running := request_file dir buffer "R" image;
         let evaluator := append_bytes (dir, "guards-evaluate");
-        let _ := run (dir, evaluator, running, observed, false, 0);
+        let observer := append_bytes (dir, "guards-observe");
+        let _ := run (dir, evaluator, running, traced, false, 0);
+        let _ := run (dir, observer, traced, observed, false, 0);
         let _ := write_part (listing, " ", 0, 1);
         source_part (listing, buffer, observed)
       )
@@ -295,8 +311,9 @@ let main :=
     let parse := parse_unit dir buffer parser;
     let checker := checker_unit dir buffer loader;
     let evaluator := evaluator_unit dir buffer loader;
+    let observer := observer_unit dir buffer loader;
     let comparator := comparator_unit dir buffer parser shared;
-    let _ := build_tools dir parse checker evaluator comparator;
+    let _ := build_tools dir parse checker evaluator observer comparator;
     let input := guard_input dir buffer;
     let rows := append_bytes (dir, "guards-rows.out");
     let compare := append_bytes (dir, "guards-compare");
