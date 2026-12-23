@@ -40,7 +40,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [partial.lr](partial.lr) | none: iter.filter_map, find_map | `collected 0,2147483648, pulls: 5` for a scale by 2^31 over [0, 4), `found 2147483648, pulls: 2` for find_map over 3, 1, 0 |
 | [cycle.lr](cycle.lr) | none: iter.cycle | `collected 0,1,2,0,1,2,0, pulls: 9` for a take of 7 over the cycle of [0, 3) |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
-| [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
+| [compare.lr](compare.lr) | none: iter.cmp, eq, ne, lt, le, gt, ge, is_sorted, is_sorted_by_key | `less, pulls: 4 and 4` for [1, 4) against [1, 5), `lt true, le true, gt false, ge false, ne true` for the same pair |
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min, max_by_key, min_by_key | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7), `6` for the item of 6, 4, 7, 3 nearest to 5 |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 | [rposition.lr](rposition.lr) | none: iter.rposition | `4, pulls: 1` for the last item of at least 5 in the span [2, 7), where position gives `3, pulls: 4` |
@@ -250,10 +250,21 @@ before the other is pulled, and one on the other side after one pull of
 each. eq answers true and false, and true for two spans of 100000 words.
 is_sorted is true for [2, 7) and for 3, 3, 4, false for 1, 5, 2 at its
 third pull and for the reversed [2, 7) at its second, true for an empty
-span, and fails at an overflow. Controls: answering equal when the
-first side ends changes three lines, an is_sorted that refuses equal
-neighbors fails 3, 3, 4, and a comparison that recurs through a second
-function traps on the 100000 words.
+span, and fails at an overflow. lt, le, gt, ge and ne answer from one
+comparison: [1, 4) against itself and two empty spans are le, ge and
+not ne, against [1, 5) lt, le and ne, against [1, 3) gt, ge and ne, and
+an overflow fails all five. lt of 1, 5, 2 against 1, 4, 9 is false
+after two pulls of each and of [1, 4) against [1, 5) true after four,
+the pulls of cmp. is_sorted_by_key is true for the distances of [2, 7)
+to 0, false for those to 5 at the second pull, true for the equal keys
+of a scale by 0, false for the squares of 3, 2, 4, and fails at 65536,
+whose square leaves u32, after three pulls of [65534, 65538). Controls:
+answering equal when the first side ends changes three lines, an
+is_sorted that refuses equal neighbors fails 3, 3, 4, a comparison that
+recurs through a second function traps on the 100000 words, an lt that
+accepts greater and an ne that answers eq change four lines each, an
+is_sorted_by_key that ignores its key three, and an eq that accepts
+less and an le that accepts only equal one each.
 
 picks.lr joins reverse.lr after the library and counts every pull of
 each consumer with a counted stage outermost. Over [2, 7), last and max

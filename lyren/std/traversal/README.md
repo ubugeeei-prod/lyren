@@ -57,7 +57,8 @@ skip, so each pull does a bounded amount of work.
 | `max_by_key key t`, `min_by_key key t` | iter.max_by_key and min_by_key: the item whose `word_map` key is largest, the last of equal keys, or smallest, the first of them; `distance_to c` keys by the absolute difference to c | the same |
 | `nth_item n t`, `position_of test t` | iter.nth: the item after n others; iter.position: the index of the first item that passes; both stop there | the same |
 | `compare_items other t`, `equal_items other t` | iter.cmp and iter.eq: the items of t against those of other in order, stopping at the first difference | `ordered` with `less`, `equal` or `greater`, or `compare_failed`; `answered`, `answer_failed` |
-| `is_sorted t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is | `answered`, `answer_failed` |
+| `less_items other t`, `less_or_equal_items`, `greater_items`, `greater_or_equal_items`, `unequal_items` | iter.lt, le, gt, ge and ne, each from one comparison with its pulls; `compare_items` is also iter.partial_cmp, since words are totally ordered | `answered`, `answer_failed` |
+| `is_sorted t`, `is_sorted_by_key key t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is; is_sorted_by_key: the same of the items' `word_map` keys | `answered`, `answer_failed` |
 | `reduce_items step t` | iter.reduce: the fold of the items with `minus_item` or `append_digit` from the first item | `some_item`, `no_item` for an empty traversal, `item_failed` |
 | `partition test t` | iter.partition: the items that pass and those that do not, in two regions that grow | `partitioned (yes, no)`, `partition_failed` |
 | `unzip pairs` | iter.unzip of a zip in [zip.lr](zip.lr): the left and the right items in two regions that grow | `unzipped_into (lefts, rights)`, `unzip_failed` |
@@ -134,8 +135,12 @@ and nothing is pulled after the decision. Equal pairs recur in tail
 position of `compare_items` alone: S0 runs only self tail calls in
 constant depth, and a comparison that went through a second function
 traps on 100000 equal items. `equal_items` answers whether the
-comparison is `equal`, and `is_sorted` keeps the previous word in its
-state as `max_item` does.
+comparison is `equal`, and the relations whether it is one of the
+orderings they accept, as Rust's lt is `partial_cmp == Some(Less)`, so
+each pulls exactly what the comparison does. `is_sorted` keeps the
+previous word in its state as `max_item` does, and `is_sorted_by_key`
+is `is_sorted` of the map by key, which fails at an item whose key
+leaves u32.
 `fold_left` applies its step in emission order from the initial value;
 both steps check their arithmetic and fail as `sink_overflow` at the
 item they could not take. `math_sum` folds a sink's checked addition or
