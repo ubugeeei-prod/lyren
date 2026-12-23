@@ -43,7 +43,7 @@ On arm64 macOS run these commands with `name=interfaces` and again with
   -lSystem -o "$D/$name" "$D/$name.o"
 ```
 
-Use each letter A through S and a through z as `id`. The fixture generator
+Use each letter A through T and a through z as `id`. The fixture generator
 takes two bytes. I selects the request and O selects expected stdout.
 Check the filter exit code independently, even when stdout matches.
 Uppercase cases require 0. Lowercase cases require 1 and only `E26` plus LF.
@@ -62,7 +62,8 @@ cmp "$D/expected" "$D/actual"
 | C–J | Direct import, sibling privacy, each scope and legacy visibility |
 | K–O | Re-exports, alias rewriting, pathless plans, strings and comments |
 | P–S | Restricted library, root order, ordinary names, CRLF and same package |
+| T | A public value that a direct dependent reads |
 | a–h | Module and package boundaries, absent and transitive edges |
 | i–l | Restricted exports, alias collisions and root underflow |
 | m–w | Invalid scopes, token boundaries, placement and duplicate marks |
-| x–z | Missing declaration, constant and local binding |
+| x–z | Missing declaration, a dependency's unmarked value and a local binding |

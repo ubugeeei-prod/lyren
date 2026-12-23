@@ -64,8 +64,8 @@ lr pkg verify
 
 ## Library exports and aliases
 
-Put the scope after `let` on a top-level function. Put documentation
-above the binding. See the [visibility rules](../.x/spec/18-interfaces.md#binding-visibility).
+Put the scope after `let` on a top-level function, value or `new` type.
+Put documentation above the binding. See the [visibility rules](../.x/spec/18-interfaces.md#binding-visibility).
 
 ```lyren
 let {public} double :=
@@ -73,7 +73,12 @@ let {public} double :=
 
 let {super} quadruple :=
   | (x : u32) -> double (double x)
+
+let {public} limit := 64
 ```
+
+A sum takes no scope, since its constructors would keep none of their
+own.
 
 Source files in the same package directory form a module. For a function
 in `compiler/check/terms.lr` the following scopes apply.
@@ -91,6 +96,7 @@ a sibling as an ancestor is an error. A consumer in another package must
 depend directly on the exporting target or on a target that re-exports
 the name. The library header includes public functions in source order
 after explicit aliases, without duplicates. Scoped functions stay internal.
+A public value has no entry in the header. Consumers read it from source.
 
 A package with no explicit scopes in the build plan keeps the legacy sharing
 rules below. Once a scope is present, the linker enforces module scope
@@ -127,8 +133,8 @@ The configuration reader rejects duplicate public names and reserved
 words. It records each name and implementation in the package graph and
 lock. Building validates each export against its own target or the public
 names of direct dependencies. It rejects unknown implementations, private
-cross-package references and ambiguous uses. The current linker only
-publishes functions. It rewrites identifier tokens and preserves comments
+cross-package references and ambiguous uses. A manifest export names a
+function. The linker rewrites identifier tokens and preserves comments
 and quoted bytes. All sources still share C0's global namespace, including
 private implementation names. Avoid collisions across the entire closure.
 A library must type-check with its declared dependencies alone. A binary

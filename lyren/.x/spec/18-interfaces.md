@@ -49,9 +49,10 @@ reachable uses from entry points and explicit output obligations,
 including requested library exports.
 
 The [C0 workspace](../../build/packages.md#library-exports-and-aliases)
-enforces scoped function bindings and manifest re-exports. It retains
-legacy sharing in packages with no explicit scope. The general binding
-rules above describe the language target. See the [semantic cases](../tests/interfaces.jsonl)
+enforces scoped functions, values and `new` types and manifest
+re-exports. A sum takes no scope there yet. It retains legacy sharing in
+packages with no explicit scope. The general binding rules above
+describe the language target. See the [semantic cases](../tests/interfaces.jsonl)
 and [executable fixtures](../../../tests/compiler/visibility/README.md).
 
 ## Loading and coherence
