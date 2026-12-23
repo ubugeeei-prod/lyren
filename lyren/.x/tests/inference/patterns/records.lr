@@ -1,9 +1,11 @@
 // INF.PROJ - 02, Projections and pipelines, and 26, Field projection
 // functions: p.name selects the field that the receiver's record declares.
-// A copyable field is read by value and leaves p in place. The next-dialect
-// checker observes the copies. A field that does not copy, a field lent to
-// a ref input and a path through a record field need places inside a
-// record, which it lacks, so it reports them unsupported and they stay
+// A copyable field is read by value and leaves p in place. A ref input and
+// the next projection of a path read the field in place, so it need not
+// copy, and a ref input borrows it, a part of p, for the call. The
+// next-dialect checker observes these and lends p for such a call. Moving
+// a field that does not copy and a mut input of a field need places inside
+// a record, which it lacks, so it reports them unsupported and they stay
 // pending. Each execution value follows from the fields by hand.
 
 let field_read := (
@@ -192,7 +194,8 @@ let lent_field := (
       | (s : size) -> peek s.width
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     context := "size -> u32",
     verdict := accept,
     inferred := "size -> u32",
@@ -217,9 +220,112 @@ let field_path := (
       | (f : frame) -> f.inner.width
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     context := "frame -> u32",
     verdict := accept,
     inferred := "frame -> u32",
+  ),
+)
+
+// A ref input borrows a field that does not copy just as well.
+let lent_owner := (
+  id := "INF.PROJ.023",
+  source := raw """
+    let handle := new u32
+
+    let slot := (
+      h : handle,
+      n : u32 := 1,
+    )
+
+    let peek :=
+      | (r : ref handle) : u32 -> 0
+
+    let target : slot -> u32 :=
+      | (s : slot) -> peek s.h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "slot -> u32",
+    verdict := accept,
+    inferred := "slot -> u32",
+  ),
+)
+
+// The callee is the function in apply, and twice 7 gives 14.
+let field_callee := (
+  id := "INF.PROJ.024",
+  source := raw """
+    let step := (
+      apply : u8 -> u8,
+      times : u8 := u8 1,
+    )
+
+    let twice :=
+      | (n : u8) : u8 -> n + n
+
+    let run :=
+      | (s : step) : u8 -> s.apply (u8 7)
+
+    let main :=
+      | () -> run (step (apply := twice,))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pending, value := "14"),
+)
+
+// poke's exclusive loan of s starts as the call does, while the ref input
+// still holds s.width, which lies inside s.
+let lent_conflict := (
+  id := "INF.PROJ.025",
+  source := raw """
+    let size := (
+      width : u32,
+      height : u32 := 3,
+    )
+
+    let poke :=
+      | (m : mut size) (n : ref u32) : u32 -> 0
+
+    let area :=
+      | (s : size) : u32 -> poke s s.width
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "s.width"),
+    message := "poke lends s exclusively while n borrows its width.",
+  ),
+)
+
+// A copy of s.width ends before poke starts, so it leaves s to the
+// exclusive loan.
+let copied_beside := (
+  id := "INF.PROJ.026",
+  source := raw """
+    let size := (
+      width : u32,
+      height : u32 := 3,
+    )
+
+    let poke :=
+      | (m : mut size) (n : u32) : u32 -> n
+
+    let target : size -> u32 :=
+      | (s : size) -> poke s s.width
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "size -> u32",
+    verdict := accept,
+    inferred := "size -> u32",
   ),
 )
