@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 75,399 bytes.
+so this unit does not carry them. Trimmed, it takes 76,025 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -148,10 +148,9 @@ that starts a failing loop or at the escaping use.
   `recursion`, not rejected.
 - **Escapes.** A member used other than in a full call, as an argument
   or by partial application, may be called from anywhere, so its group
-  is not certified.
-- **Gaps.** A call in parentheses, as `(f m) n`, reads as a partial
-  application of `f` that escapes, so a group that terminates is still
-  rejected for `termination`.
+  is not certified. Application takes one argument after another, so
+  `(f m) n` is the full call `f m n`, while `f m` alone, as the argument
+  of `apply (f m) n`, escapes.
 - **Values.** A value in a group runs before the program and cannot
   retain `diverge`, so its group must be certified, values alone such as
   `let count : u32 := count` included.
