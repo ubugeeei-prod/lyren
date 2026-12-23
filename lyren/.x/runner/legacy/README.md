@@ -27,7 +27,7 @@ source bytes and the observation that
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
 | SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240, P18a/b |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr), [quotes](../../tests/syntax/literals/quotes.lr) | R124, R189–R203, R205–R225, P00, P09–P13, P15, P16, P19, X255 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr), [quotes](../../tests/syntax/literals/quotes.lr), [scalars](../../tests/syntax/literals/scalars.lr) | R124, R189–R203, R205–R225, P00, P09–P13, P15, P16, P19, X255, C000000–C110000 |
 
 ## Reading a case
 
@@ -617,3 +617,17 @@ raw text in a trace and a raw string without its closing line each stop
 the reader at their line. Each source had one ID, and the literal
 adapter answers `unsupported` for all five. Of the laws, only R204 stays
 in tests/cases, besides P08, P17 and the boundary families.
+
+## Scalars
+
+The first boundary family to move whole is C, the 17 scalar escapes of
+bytes literals, into scalars.lr: `\u{0}`, `\u{1}`, `\u{41}` and `\u{7f}`
+write one byte, `\u{80}` and `\u{7ff}` two, `\u{800}`, `\u{d7ff}`,
+`\u{e000}` and `\u{ffff}` three and `\u{10000}` and `\u{10ffff}` four,
+while the surrogates `\u{d800}`, `\u{dbff}`, `\u{dc00}` and `\u{dfff}`
+and `\u{110000}` name no scalar and are rejected. Chapter 3's literals
+state each of them. Each case has a boundary ID alone, and each source
+had one ID. These cases are not pending: the checks job's literal
+adapter reproduces all seventeen from the decoded sources, and a copy
+that expected c2 81 of `\u{80}` fails with `C000080 FAIL observation
+mismatch`.
