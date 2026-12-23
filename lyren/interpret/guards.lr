@@ -205,8 +205,8 @@ let bind_arm :=
 // A record pattern, as (width := w, height := h), gives each field it
 // names a binder, which becomes a view of that field of the subject's
 // record, or binds nothing for _. The checker accepts only a name or _
-// there. Binding a field that holds a resource would move it out of the
-// record, which needs a place inside it, so such a run is unsupported.
+// there. A binder of a field that holds a resource takes it out of the
+// record once the arm is taken, see move_bound_fields.
 let bind_fields :=
   | (b v : bytes) (element value : u32) : bool -> match element with
     | 0 -> true
@@ -214,18 +214,12 @@ let bind_fields :=
       let label := first_child b element;
       let binder := next_sibling b label;
       let field := field_of b v value label;
-      let at := node_start b element;
       let rest := next_sibling b element;
       match true with
         | _ when opposite ((node_kind b element) == tree_assignment) -> false
         | _ when field == 0 -> false
-        | _ when wildcard b binder -> bind_fields b v rest value
-        | _ when bears_resource v field -> (
-          let _ := lacking v lacking_expression at;
-          false
-        )
         | _ -> (
-          let _ := bind_view b v binder field at;
+          let _ := bind_view b v binder field (node_start b element);
           bind_fields b v rest value
         )
     )
@@ -253,11 +247,12 @@ let guard_holds :=
 
 // The guard held or there was none. The arm's view becomes the owner, and
 // the hidden owner of the subject gives up what the view holds. A loan
-// subject owns nothing, so its arm's binder stays a view, and so do the
-// views of a record's fields, whose record the hidden owner keeps.
+// subject owns nothing, so its arm's binder stays a view. The views of a
+// record's fields leave the record to the hidden owner, see
+// move_bound_fields.
 let commit_arm :=
-  | (v : bytes) (mark hidden : u32) (fields : bool) : u32 -> match true with
-    | _ when fields -> 0
+  | (v : bytes) (mark hidden : u32) (fields : bool) (at : u32) : u32 -> match true with
+    | _ when fields -> move_bound_fields v mark hidden at
     | _ when (run_binding_count v) == mark -> 0
     | _ when (run_binding_state v hidden) == held_view -> 0
     | _ -> (
@@ -268,7 +263,8 @@ let commit_arm :=
 let enter_arm :=
   | (b v : bytes) (clause mark hidden : u32) (guarded : bool) : u32 -> (
     let at := node_start b clause;
-    let _ := commit_arm v mark hidden (fields_pattern b (first_child b clause));
+    let fields := fields_pattern b (first_child b clause);
+    let _ := commit_arm v mark hidden fields at;
     let _ := match guarded with
       | true  -> observe v event_arm (arm_name b clause) 0 at
       | false -> 0;
