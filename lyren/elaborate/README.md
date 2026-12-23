@@ -66,12 +66,13 @@ rejected effect@407
 An image holds a header, the source and the node records, which load at
 the addresses they had in the parser's arena. [tree.lr](tree.lr) names
 the node kinds that its readers use, and the image carries the parser's
-own codes for all twenty-seven, so a renumbered kind fails the load
-instead of misreading a tree. A malformed image is an unsupported tree.
+own codes for its first thirty-five kinds, up to the hole, the last one
+that a reader reads, so a renumbered kind fails the load instead of
+misreading a tree. A malformed image is an unsupported tree.
 A syntax limit makes the parse filter print only `L<reason>@<offset>`
 and trap.
 Both filters move the image one byte per call: the 54,776-byte unit
-below has a 391,362-byte image, which took 0.21 s of user time to write
+below has a 391,370-byte image, which took 0.21 s of user time to write
 and 0.13 s to read and check. The [code generator](../generate/) loads
 the same images.
 
