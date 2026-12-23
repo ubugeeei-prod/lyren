@@ -453,9 +453,9 @@ index. `u8 3` still applies `u8`, while the superseded `(0 x : nat)` of
 `frame_length` declaration of the
 [design notes](../../../lyren/.x/spec/00-design.md), written with `:=`,
 parses completely. Eight read
-spreads from rule 16: `(..base, y := 2)` from [R169](../../../lyren/.x/tests/types/products/spreads.lr#L8),
-`(..p, 0)` from [R171](../../../lyren/.x/tests/types/products/spreads.lr#L35),
-`buf (..x, data := [1, 2, 3])` from [R178](../../cases/R178.lr) and
+spreads from rule 16: `(..base, y := 2)` from [R169](../../../lyren/.x/tests/types/products/spreads.lr#L10),
+`(..p, 0)` from [R171](../../../lyren/.x/tests/types/products/spreads.lr#L37),
+`buf (..x, data := [1, 2, 3])` from [R178](../../../lyren/.x/tests/types/products/spreads.lr#L137) and
 named arguments `f {..defaults, size := 4}` complete, while a lone
 `(..a)` misses its comma, `(..a; b)` and `[..xs, 1]` keep the dots as an
 error, and `(.., a)` misses the spread operand. Every complete case also
