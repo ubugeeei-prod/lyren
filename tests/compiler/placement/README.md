@@ -175,6 +175,9 @@ gap passes as one of these rejections.
 | variant_coverage | arm_coverage | Without a final `_` every constructor needs its arm. |
 | variant_foreign | arm_types | A constructor of another sum is a type error. |
 | moved_subject | twice | A local whose value moved away cannot be read. |
+| add_wraps | widest | Addition of two words wraps: `4294967295 + 1` labels a leaf `r+0`. |
+| add_field | match_leaf | A field read by a match feeds an addition: `r+5 s+6 r-5`. |
+| add_tree | payload | Addition takes words: rejected type at the tree. |
 
 ## Controls
 
@@ -240,6 +243,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 69 programs
-for 113 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 71 programs
+for 116 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.
