@@ -15,7 +15,9 @@ for the filter. Pass units over 81,919 bytes through
 1. [arena.lr](arena.lr) holds registers, token and node tables and limits.
 2. [lexer.lr](lexer.lr) splits the source into tokens.
 3. [expressions.lr](expressions.lr) reads operands, operators and selections.
-4. [groups.lr](groups.lr) reads groups, projections and effect rows.
+4. [groups.lr](groups.lr) reads groups, projections and effect rows,
+   and holds the node builders, the repair count and the loop budget,
+   which only a parser needs.
 5. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
 6. [output.lr](output.lr) holds the output buffer that the next two write.
 7. [observe.lr](observe.lr) prints a tree as an S-expression.

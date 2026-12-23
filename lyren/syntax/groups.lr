@@ -363,3 +363,94 @@ let parse_input_atom :=
   | (b : bytes) : u32 -> match cursor_kind b with
     | 46 -> parse_postfix b (parse_projection b)
     | _ -> parse_postfix b (parse_atom b)
+
+// The node builders, the repair count and the loop budget of the parser.
+// Every parser unit joins this file, while a reader of a tree image only
+// joins arena.lr, so none of these takes room in the checker's or the
+// evaluator's unit.
+let new_node :=
+  | (b : bytes) (kind detail start end : u32) : u32 -> (
+    let node := load_word b 20;
+    let last := syntax_node_base + (syntax_node_limit * 20);
+    match true with
+      | _ when syntax_failed b -> 0
+      | _ when last < (node + 20) -> syntax_fail b failed_nodes start
+      | _ -> (
+        let _ := store_word b 20 (node + 20);
+        let _ := put (b, node, kind);
+        let _ := put (b, node + 1, detail);
+        let _ := put (b, node + 2, 1);
+        let _ := put (b, node + 3, 0);
+        let _ := store_word b (node + 4) start;
+        let _ := store_word b (node + 8) end;
+        let _ := store_word b (node + 12) 0;
+        let _ := store_word b (node + 16) 0;
+        node
+      )
+  )
+
+// Children are linked in source order. The caller keeps the last child of
+// an open list, so each append costs one store.
+let link_after :=
+  | (b : bytes) (last node : u32) : u32 -> match last with
+    | 0 -> node
+    | _ -> (
+      let _ := store_word b (last + 16) node;
+      node
+    )
+
+let tallest :=
+  | (b : bytes) (node most : u32) : u32 -> match node with
+    | 0 -> most
+    | _ -> (
+      let height := node_height b node;
+      let higher := match most < height with
+        | true  -> height
+        | false -> most;
+      tallest b (next_sibling b node) higher
+    )
+
+// Every consumer of a tree recurses once per level, so the height is
+// bounded where the tree grows. A left-associated chain such as a + b + c
+// adds one level per operator even though the parser reads it in a loop.
+// Each node is adopted once, so the scan of its children costs O(nodes).
+let adopt :=
+  | (b : bytes) (parent child : u32) : u32 -> match parent with
+    | 0 -> 0
+    | _ -> (
+      let height := (tallest b child 0) + 1;
+      let _ := store_word b (parent + 12) child;
+      match syntax_height_limit < height with
+        | true  -> syntax_fail b failed_height (node_start b parent)
+        | false -> (
+          let _ := put (b, parent + 2, height);
+          parent
+        )
+    )
+
+let count_repair :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let count := (repairs b) + 1;
+    let _ := store_word b 32 count;
+    match syntax_repair_limit < count with
+      | true  -> syntax_fail b failed_repairs at
+      | false -> count
+  )
+
+// Every parser loop takes a step before it inspects the next token. A
+// healthy parse needs fewer than four steps per token, the tokens of every
+// hole included. The budget turns a loop that stops advancing into a
+// failure instead of a hang.
+let step :=
+  | (b : bytes) (at : u32) : bool -> (
+    let taken := (load_word b 28) + 1;
+    let budget := (((token_count b) + (load_word b 48)) * 4) + 64;
+    let _ := store_word b 28 taken;
+    match true with
+      | _ when syntax_failed b -> false
+      | _ when budget < taken -> (
+        let _ := syntax_fail b failed_steps at;
+        false
+      )
+      | _ -> true
+  )
