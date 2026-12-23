@@ -429,8 +429,8 @@ uncertain region is never rewritten.
   `| id       -> 2`. A comment inside a header keeps the list unaligned.
 - A group that contains a clause list, a match, a sequence, a sum or a
   comment puts each element on its own line one level in and closes on the
-  line that opened it. Each constructor of a sum starts its own line, with
-  the bars aligned. Any other group stays on its line.
+  line that opened it, even one after a comment. A sum puts each
+  constructor on a line of its own, bars aligned. Other groups stay put.
 - One space separates tokens on a line, except after an opening delimiter
   and before a closing one, a comma or a semicolon, and around the dot of
   a selection. An index and a `?` keep against what they apply to. A dot
