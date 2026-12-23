@@ -36,14 +36,15 @@ release product and requires status 0, an empty stderr and exactly the
 | [peek.lr](peek.lr) | none: iter.peekable, peek, next_if | `1x2 2x3 3x1, pulls: 7` for the runs of 1, 1, 2, 2, 2, 3 |
 | [parts.lr](parts.lr) | none: iter.reduce, partition, unzip | `1234` for reduce of digits over [1, 5), `2,4,6,8 \| 1,3,5,7,9` for partition of [1, 10) |
 | [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
+| [flat.lr](flat.lr) | none: iter.flat_map | `collected 0,0,1,0,1,2, pulls: 4` for up_to over the rows [1, 4) |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
 | [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7) |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
-scans.lr, peek.lr, parts.lr, compare.lr, picks.lr and ends.lr have no
-row of their own. find.lr checks its rule
+scans.lr, flat.lr, peek.lr, parts.lr, compare.lr, picks.lr and ends.lr
+have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -160,6 +161,29 @@ step_by 3 of ten 4, and 3 after the first pull; a filter loses it. None
 of the three reverses or has ends. Controls: a scan that keeps no
 running result changes six lines, a map_while that fails instead of
 ending three, and a step_by that drops n items between emissions five.
+
+flat.lr joins the same files as skips.lr and counts the input's pulls
+in the same way. up_to over the rows [1, 4), the book's
+`iter.flat_map (| n -> iter.range 0 n) rows`, collects 0, 0, 1, 0, 1, 2
+after four pulls. Over 3, 0, 2 the empty expansion of 0 is a skip
+between 0, 1, 2 and 0, 1; an empty input ends at its first pull;
+repeated 2 of [5, 8) doubles each item and repeated 0 collects nothing,
+both after four pulls; over the evens of [1, 7) the skips are pulls
+too, seven in all; and repeated 2 of an up_to over [1, 3) doubles
+0, 0, 1 after four pulls of the inner flat_map. take 5 of up_to over
+[1, 100000) stops inside the third expansion after three pulls, two
+pulls of repeated 3 over [0, 4) leave 0 and three of each later item,
+an item overflow at 2 passes with its word, and one expansion of 100000
+words counts 100000. Exact lengths: repeated 3 of four items is 12, and
+10 after two pulls; up_to is not exact while items are left, exactly 0
+for an empty input and 2 after the only item, 3, has emitted 0; repeated
+4294967295 of one item is exactly 4294967295 and of two not exact, and
+after one pull repeated 2147483647 is 4294967293 for two items and not
+exact for three, whose sum leaves u32. flat_map neither reverses nor
+has ends. Controls: ending at an empty expansion instead of skipping it
+changes two lines, exact lengths that ignore the words left of the
+current expansion four, and an up_to that emits each expansion last
+first five.
 
 compare.lr joins reverse.lr after the library and counts the pulls of
 each side under its own counted stage. [1, 4) equals itself after four

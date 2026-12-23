@@ -1,8 +1,9 @@
 // Pull traversals of words, following the iter contracts of
 // 19-services.md. A traversal is an immutable pipeline and the cursor of
-// its source. Every stage is stateless, so a pull computes the next
-// cursor and returns it in a product, without storing anything: only
-// building a pipeline places constructors in the arena.
+// its source. A pull computes the next cursor and returns it in a
+// product, so only building a pipeline places anything in the arena: its
+// constructors and the state words of the stages that keep state, which
+// pulls update in place.
 
 // The first-order form of a predicate `ref u32 -> bool`. S0 cannot pass a
 // function, so a filter names its test as data.
@@ -19,6 +20,14 @@ let word_map := (
   | squared
   | scaled u32
   | increased_by u32
+)
+
+// The first-order form of a function `u32 -> iter[u32]` for flat_map:
+// up_to is `| n -> iter.range 0 n`, the words 0 up to but excluding the
+// item, and repeated k gives the item k times.
+let word_expansion := (
+  | up_to
+  | repeated u32
 )
 
 // The first-order form of a fold step (B, A) -> B / F for fold_left and
@@ -45,10 +54,12 @@ let fold_step :=
 // it must still drop, and the stages of take_while and skip_while whether
 // their test has failed once. map_while and scan record whether they have
 // ended, scan also its running result, and step_by its step and the items
-// to drop before the next emission. A scalar source reads the UTF-8
-// scalar whose leading byte is at the cursor, up to a byte end. The
-// descending sources emit the word, listed word or scalar before the
-// cursor and end at their low bound; reverse.lr builds them.
+// to drop before the next emission. A flattening stage holds how many
+// words of the current expansion are left and the item it expands. A
+// scalar source reads the UTF-8 scalar whose leading byte is at the
+// cursor, up to a byte end. The descending sources emit the word, listed
+// word or scalar before the cursor and end at their low bound; reverse.lr
+// builds them.
 let pipeline := (
   | span_until u32
   | listed (bytes, u32)
@@ -67,6 +78,7 @@ let pipeline := (
   | mapping_while (word_map, bytes, pipeline)
   | scanning (word_fold, bytes, pipeline)
   | stepping (bytes, pipeline)
+  | flattening (word_expansion, bytes, pipeline)
 )
 
 let traversal := new (pipeline, u32)
@@ -197,6 +209,18 @@ let scan :=
     let _ := write_word state 1 initial;
     let traversal (stages, cursor) := source;
     traversal (scanning (step_kind, state, stages), cursor)
+  )
+
+// iter.flat_map: the words of the expansion of each item of source, in
+// order. Building the stage places a state of two words in the arena: the
+// words left of the current expansion and the item it expands. A pull
+// emits one word: the next of the current expansion, or the first of the
+// next item's, which takes one pull of source. An item whose expansion is
+// empty becomes a skip, so a pull still does a bounded amount of work.
+let flat_map :=
+  | (expansion : word_expansion) (source : traversal) : traversal -> (
+    let traversal (stages, cursor) := source;
+    traversal (flattening (expansion, state_words 2, stages), cursor)
   )
 
 let strided := (
@@ -370,6 +394,12 @@ let pull_from :=
       | 0 -> scan_item step_kind state stages (pull_from inner cursor)
       | _ -> step (done, 0, traversal (stages, cursor))
     | stepping (state, inner) -> stride_item state stages (pull_from inner cursor)
+    | flattening (expansion, state, inner) -> (
+      let left := read_word state 0;
+      match left with
+        | 0 -> expand_item expansion state stages (pull_from inner cursor)
+        | _ -> emit_expanded expansion state left (traversal (stages, cursor))
+    )
 
 // Give the successor the outer pipeline again, since the inner stages
 // advanced only the shared cursor.
@@ -546,6 +576,50 @@ let stride_item :=
           let _ := write_word state 1 ((read_word state 1) - 1);
           step (skipped, 0, successor)
         )
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// Word 0 of a flattening state counts the words left of the current
+// expansion and word 1 holds the item it expands: up_to has as many words
+// as the item, and a repetition its times. The result is that count.
+let start_expansion :=
+  | (expansion : word_expansion) (state : bytes) (item : u32) : u32 -> (
+    let _ := write_word state 1 item;
+    match expansion with
+      | up_to          -> write_word state 0 item
+      | repeated times -> write_word state 0 times
+  )
+
+// Emit the next word of the current expansion, which has left words, at
+// least one. up_to emits the item less the words left, so 0 first and the
+// item less one last, and a repetition the item every time. Only the
+// count changes.
+let emit_expanded :=
+  | (expansion : word_expansion) (state : bytes) (left : u32) (successor : traversal)
+    : step -> (
+    let item := read_word state 1;
+    let _ := write_word state 0 (left - 1);
+    match expansion with
+      | up_to      -> step (emitted, item - left, successor)
+      | repeated _ -> step (emitted, item, successor)
+  )
+
+// Start the expansion of an emitted item and emit its first word, or a
+// skip when the expansion is empty.
+let expand_item :=
+  | (expansion : word_expansion) (state : bytes) (stages : pipeline) (result : step)
+    : step -> (
+    let step (kind, word, traversal (_, cursor)) := result;
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> (
+        let left := start_expansion expansion state word;
+        match left with
+          | 0 -> step (skipped, 0, successor)
+          | _ -> emit_expanded expansion state left successor
+      )
       | done       -> step (done, 0, successor)
       | skipped    -> step (skipped, 0, successor)
       | overflowed -> step (overflowed, word, successor)
