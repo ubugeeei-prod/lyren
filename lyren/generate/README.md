@@ -224,7 +224,8 @@ only.
 
 An expression is a `u32` literal, `()`, a local, a declared provider,
 `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
-`e`, `f ()` or `f a b` with every argument,
+`e`, `log` of a text literal on one line without an escape or a hole,
+whose value is unit, `f ()` or `f a b` with every argument,
 `u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
 4294967295, `box e`, `box.init e`, the handler `alloc p` for
@@ -414,7 +415,10 @@ that serves the next request. The heap is provider zero. A request on a
 provider without capacity fails and never falls back to the heap. Each
 grant, failed request and payload cleanup prints one event: the
 provider's name, `+`, `!` or `-`, then `N` for a payload that holds a
-handle or its first word otherwise. Dropping a node reports it, then
+handle or its first word otherwise. A log entry is an event too, `log`
+and its text, in order with the others, so `(log "start"; note 4)`
+prints `log start`, then the callee's `log note`. The evaluator's
+request `L` lists the same entries, as in `logs start,note`. Dropping a node reports it, then
 drops its fields right to left. A constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
 slot's handle, which no provider grants and whose drop prints nothing.
@@ -460,8 +464,8 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lr) that this generator does not read yet,
-as `log`, `bool` or `true`, is unsupported `name` instead, never out of
-scope: the checker accepts `(log "hi"; u32 5)`, and the evaluator runs
+as `bool` or `true`, is unsupported `name` instead, never out of scope:
+the checker accepts `| (b : bool) : bool -> b`, and the evaluator runs
 it.
 
 | Verdict | Detail |
@@ -505,7 +509,8 @@ capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 80,133 of C0's 81,919 input bytes and 21,659 of its 21,999 tokens.
+has 81,102 of C0's 81,919 input bytes and 21,954 of the 21,998 tokens it
+reads, so the next feature needs room first.
 The parser's node builders, which took 1,626 bytes and 525 tokens of
 it, stay out of the syntax arena that it joins.
 While it still parsed its input, before the trim dropped spaces between
@@ -526,8 +531,9 @@ destination, pinning, cancellation and direct arrays are missing, and so
 are grouped inputs such as `(a b : u32)`, which the checker does not
 read either, options of anything but a word, as `some (some 3)`, which
 the checker accepts, guarded option arms, a report of a value other than
-a word, unit or an option of a word, and the other prelude words that
-the checker reads, as `bool`, `log` and text.
+a word, unit or an option of a word, the other prelude words that the
+checker reads, as `bool`, and text but a log's literal: text values,
+escapes and holes, which the checker renders.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the
