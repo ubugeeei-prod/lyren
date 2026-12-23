@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It keeps the table of the
 `default` calls that the checker resolves, which request `E` below
 writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,785 of C0's 81,919
-input bytes and 21,287 of its 21,999 tokens, and the parse filter 49,338
+workspace builder does. Trimmed, the filter takes 78,932 of C0's 81,919
+input bytes and 21,315 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -188,6 +188,8 @@ them. Any arm may have a guard.
   it has no escapes and no holes. `${` opens a hole, whose expression is
   checked like any other, reading its places through shared loans, so
   `"x=${nope}"` is a scope error and `"${h}${h}"` no use after a move.
+  A field projection in a hole reads a copy, as a projection does
+  anywhere, so `"${r.id} ${r.title}"` leaves `r` in place.
   A hole's value renders as text, as
   [quotation and interpolation](../.x/spec/14-data.md#quotation-and-interpolation)
   asks: an integer in decimal, as R220 renders a sum, and text as it is,
@@ -303,9 +305,10 @@ them. Any arm may have a guard.
   scalar, are type errors at the label. A receiver whose type is still
   unknown is unsupported, since full Lyren waits until it is known. So is
   a field that does not copy, which would move out alone, and a field
-  that a `ref` input, a callee, a text hole or the next projection of a
-  path such as `f.inner.width` reads in place: both need places inside a
-  record, as [INF.PROJ](../.x/tests/inference/patterns/records.lr) shows.
+  that a `ref` input, a callee or the next projection of a path such as
+  `f.inner.width` reads in place: both need places inside a record, as
+  [INF.PROJ](../.x/tests/inference/patterns/records.lr) shows. A text
+  hole only reads its value, so it takes the copy instead.
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit
   operation: a unit entry, or for a record the empty input when every
