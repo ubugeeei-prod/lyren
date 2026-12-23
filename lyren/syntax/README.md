@@ -426,10 +426,10 @@ complete tree is laid out, so no uncertain region of a recovered source moves.
   grapheme that East Asian Width marks wide or fullwidth, such as kana,
   Han, Hangul or a fullwidth form, takes two, so `| ユーザー -> 1` lines up
   with `| id       -> 2`. A comment inside a header keeps the list unaligned.
-- A group that contains a clause list, a match, a sequence, a sum or a
-  comment puts each element on its own line one level in and closes on the
-  line that opened it, even one after a comment. A sum puts each
-  constructor on a line of its own, bars aligned. Other groups stay put.
+- Two or more pipes align one level below their input. See
+  [stage layout](../.x/spec/02-language.md#canonical-layout). A group
+  containing such a chain, clauses, a match, a sequence, a sum or a comment
+  breaks one level in, aligns constructor bars and closes at its opening level.
 - One space separates tokens on a line, except after an opening delimiter
   and before a closing one, a comma or a semicolon, and around the dot of
   a selection. An index and a `?` keep against what they apply to. A dot

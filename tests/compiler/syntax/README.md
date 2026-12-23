@@ -431,9 +431,11 @@ group holding a comment, a call, a pair and the groups around a nested one, whil
 `(y)` stays. Two give each projection element of a broken sequence or brackets its
 own line, and `map .name (.a)` stays. Seven count the levels of a group, a match or
 a callback's bars from a line that a comment or a string after `raw` continued, and
-an element after a comment or a callback on its own line keeps its level. Last, e
-and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
-`lexical: 46 layouts at a fixed point, a grapheme of 2 scalars`.
+an element after a comment or a callback on its own line keeps its level.
+Eight check a single pipe, aligned chains, projection stages, clauses, postfix
+grouping, comments and CRLF. Last, e and U+0301 make 3 bytes, 2 scalars and
+1 grapheme. The runner checks
+`lexical: 54 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 

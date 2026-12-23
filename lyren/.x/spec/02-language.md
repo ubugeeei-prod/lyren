@@ -52,7 +52,7 @@ Do not infer the edition from the right side.
 
 A compilation unit contains declarations. A new top-level declaration or EOF ends the previous one. Collect module names first, check mutually dependent groups together and reject cycles demanding an initial value before it exists. A local initializer cannot see its own new binding or a later local. Top-level initialization cannot perform ambient I/O or consume randomness. Declared build inputs belong to the staging rules.
 
-A value, function, type, universe or proof can occupy the right-hand side. A value binding is the arity-zero case of the declaration model. Referencing a computed value shares it. Constructing an explicit nullary closure delays its body until each `()` invocation. With a counter starting at one, `let x = tick (); (x, x)` produces `(1, 1)` and `let f = | -> tick (); (f (), f ())` produces `(1, 2)` in separate runs. No implicit repeated effects follow from the uniform binding model.
+A value, function, type, universe or proof can occupy the right-hand side. A value binding is the arity-zero case of the declaration model. Referencing a computed value shares it. Constructing an explicit nullary closure delays its body until each `()` invocation. With a counter starting at one, `let x := tick (); (x, x)` produces `(1, 1)` and `let f := | -> tick (); (f (), f ())` produces `(1, 2)` in separate runs. No implicit repeated effects follow from the uniform binding model.
 
 Application associates left. Function types associate right. `add 7 5` means `(add 7) 5`. Partial application retains supplied arguments with their usage restrictions. Write unnamed argument types unless a later type depends on a value, as in `(n : nat) -> u8 -> array u8 n`. An immediately saturated, statically known call should require no intermediate closure allocation.
 
@@ -158,6 +158,113 @@ change partial application as a signature evolves.
 See [input trees](../tests/syntax/inputs/projections.lr) and
 [receiver checks](../tests/inference/patterns/projections.lr).
 
+### Stage boundaries and partial application
+
+Read a pipeline from the left. Each stage receives exactly one more
+explicit input, after its written arguments. Selection stays attached to
+its receiver. A postfix operation stays inside its operand's existing
+syntactic boundary. No stage inspects a type to decide what to parse.
+
+```lr
+let names :=
+  (url |> fetch headers).await?.users
+    |> filter .active
+    |> map .name
+    |> collect
+```
+
+Here fetch takes headers first and the URL second. The grouped call
+produces a future of a result. Await it once, propagate failure once,
+then select users on success. Only that edge constructs the traversal
+stages. This example assumes the operations are in scope, users is
+already a traversal, and the enclosing computation permits the effects.
+
+| Source | Which value is used |
+| --- | --- |
+| `x? \|> f` | Propagate the input before evaluating f |
+| `x \|> f?` | Propagate a result containing a callable, then apply it to x |
+| `(x \|> f)?` | Apply f to x, then propagate its result |
+| `x \|> f a?` | Propagate the result of f a, then apply the payload to x |
+| `x \|> f (a?)` | Propagate a before supplying it to f |
+| `x \|> f.await` | Await a future producing a callable, then apply it to x |
+| `(x \|> f).await` | Await the computation returned by the call |
+| `x \|> f \|> g` | Pass the result of the first call to g |
+| `x \|> (f \|> g)` | Build a stage by applying g to f, then supply x |
+
+The [failure rule](21-resources.md#typed-failure-composition) applies
+`?` to an application. A selection binds within an argument, so
+`fetch url.await?` first awaits url and propagates the result of fetch.
+Use `(fetch url).await?` to await the call. A named projection such as
+`.name` is already a function. Neither `.await` nor `?` is a standalone
+stage. Never lift a stage over a result, future or iterator implicitly.
+To repeat a boundary, name an ordinary function at the point of use.
+
+```lr
+let load_users :=
+  | url -> (url |> fetch headers).await?.users
+
+let names :=
+  url
+    |> load_users
+    |> filter .active
+    |> map .name
+    |> collect
+```
+
+#### Checking and evaluation
+
+1. For `x |> f a`, check the same explicit input sequence as `f a x`
+   under [one instantiation](42-inference.md#inference-across-an-application).
+   Use both earlier and later arguments to constrain the stage. A known
+   receiver domain can resolve a projection. Never try another insertion
+   position, unpack a product, fill a wildcard or use an output type to
+   select an overload. A pipeline boundary is not a new let binding for
+   generalization. An explicitly saved prefix uses the normal let rules.
+2. The input may finish the call or leave a function. For
+   `pair : u8 -> u8 -> (u8, u8)`, `u8 7 |> pair` retains 7 as the first
+   input. In `u8 7 |> pair 3` the result is (3, 7). A fully supplied
+   stage must itself return a callable to receive another input. Apply
+   [capture and usage checks](28-computation.md#functions) to the
+   residual function, including escape of borrowed arguments.
+3. Prepare the left input first, once. Evaluate a strict input now.
+   Preserve the place for an automatic borrow. For an explicitly lazy
+   parameter capture the delayed computation now and evaluate its body
+   only on force. An erased input has no runtime evaluation. These
+   [parameter rules](21-resources.md) also apply inside a stage.
+   Evaluate the callee and written arguments in their ordinary order,
+   then supply the retained input.
+   A stage may not move an already consumed place or conflict with its
+   live loan. Use the same stable value in dependent substitutions.
+   The temporary has no source name and imposes no copy or allocation.
+4. A failure or cancellation preparing the input skips construction of
+   the stage. If the stage exits before accepting its input, unwind
+   its live temporaries and discharge the retained input exactly once.
+   After transfer the callee or residual closure owns that duty. Apply
+   [suspension rules](28-computation.md) to everything retained over
+   an await. Fusion or direct calls must preserve these observations.
+   Rewriting to the ordinary call order is legal only with evidence
+   that the order change is unobservable.
+5. Preview the type, effects and remaining inputs after each pipe.
+   Preserve separate spans for the stage and the resulting application.
+   Reject a misplaced postfix at its actual operand. An editor may
+   suggest grouping the whole call when the alternative checks, but
+   must never move the postfix during formatting or silently retry.
+
+#### Canonical layout
+
+A single pipe adds no mandatory break. For two or more consecutive
+pipes at one grouping depth, start the input on its own line and put
+each leading pipe one level below that input. Keep all stages aligned.
+A group ends the chain and formats its contents independently. Comments
+stay in source order. Keep dots with their receivers, preserve the
+separator of a projection argument and keep postfix operators attached.
+These are formatter rules only. Newlines never retarget an operation.
+A final pipe with no stage keeps a missing operand for the editor.
+
+See [stage trees](../tests/inference/pipelines/stages.lr),
+[applications](../tests/inference/pipelines/inputs.lr) and
+[effects](../tests/inference/pipelines/effects.lr).
+
 ## Grouping and evaluation
 
 - `()` is unit. `(x)` groups. `(x, y)` is a positional product. In labeled products the field assignment binds a component. A trailing comma can mark a singleton field.
@@ -245,7 +352,9 @@ Use `loop initial with` and `next state` for repeated transitions. A final resul
 
 ## Operators and extension scopes
 
-`x |> f a` supplies the left value last. First bind a fresh temporary to x, then evaluate `f a`, then apply it to that temporary. Preserve exactly one evaluation, borrowing and moves. The pipeline is left-associative, below application and arithmetic and above sequencing. Lex it as one token.
+Lex `|>` as one token. It associates left, below application and
+arithmetic and above sequencing. See [stage boundaries](#stage-boundaries-and-partial-application)
+for evaluation order, inferred inputs and postfix scope.
 
 Precedence is a directed acyclic relation. Use transitive reachability. Reject cycles, unrelated mixed operators without parentheses and unresolved competing parses. Associativity applies within the declared group. Exponentiation `**` associates right, `^` is bitwise XOR. A chain of comparisons shares intermediate operands and stops after the first false comparison. Mixfix holes each bind one argument. Ordinary partial application remains available. Resolve overloading after parsing. Changing a dictionary cannot regroup tokens.
 
