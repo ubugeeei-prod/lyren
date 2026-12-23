@@ -11,14 +11,20 @@ library itself never allocates.
 | File | Responsibility |
 | --- | --- |
 | [words.lr](words.lr) | Little-endian words, exact signed arithmetic, arena layout |
-| [terms.lr](terms.lr) | Signature, typed term graph, facts, scopes, prefix forms |
+| [terms.lr](terms.lr) | Signature, typed term graph, path forms, facts, scopes, prefix forms |
 | [linear.lr](linear.lr) | Natural rows, evaluation and variable masks |
 | [replay.lr](replay.lr) | Independent certificate replay |
-| [search.lr](search.lr) | Stable search, budgets, countermodels and the cache |
-| [logic.lr](logic.lr) | Constructive propositions and Kripke countermodels |
+| [search.lr](search.lr) | Stable search, budgets and countermodels |
 | [paths.lr](paths.lr) | Elements, proofs of paths and path search |
+| [logic.lr](logic.lr) | Constructive propositions and Kripke countermodels |
+| [solve.lr](solve.lr) | Goal dispatch and the result cache |
 | [session.lr](session.lr) | Session wire format |
 | [main.lr](main.lr) | Batch process interface |
+
+Each file reads only the files above it, so every prefix of the table
+compiles on its own. terms.lr checks path forms with the other term
+kinds, without reaching path search, and solve.lr follows every search
+that it chooses between.
 
 Replay shares only the problem interpretation with search: typed forms,
 rows and evaluation. Search re-checks each proof with replay before it
@@ -34,7 +40,8 @@ limit, so it first passes through `.work/trim`, built the same way from
 indentation and whole-line comments.
 
 ```sh
-cat tono/{words,terms,linear,replay,search,logic,paths,session,main}.lr > .work/joined.lr
+cat tono/{words,terms,linear,replay,search,paths,logic,solve,session,main}.lr \
+  > .work/joined.lr
 .work/trim < .work/joined.lr > .work/solver.lr
 "$M/compiler" < .work/solver.lr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
