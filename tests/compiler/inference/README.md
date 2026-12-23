@@ -174,6 +174,8 @@ a rejection.
 | [upper_letter](cases/upper_letter.lr) | inference_result | Nor is `T`, outside `a` to `z`: a scope error. |
 | [value_letter](cases/value_letter.lr) | inference_result | An unbound `a` as a value is a scope error: only a signature introduces a parameter. |
 | [declared_letter](cases/declared_letter.lr) | inference_result | A declared `a` resolves first and introduces no parameter: accepted. |
+| [nat_input](cases/nat_input.lr) | inference_result | `nat`, a type of full Lyren that INF.APP.014 writes, is outside this prelude: unsupported `type`, never a scope error. |
+| [declared_nat](cases/declared_nat.lr) | inference_result | A unit that declares `nat` itself gives it that meaning: accepted. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
 | [full_application](cases/full_application.lr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
