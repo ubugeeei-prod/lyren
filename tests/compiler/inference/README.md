@@ -128,8 +128,10 @@ a rejection.
 | [chosen_group](cases/chosen_group.lr) | inference_arrow | `u8 -> u32` chooses the u8 candidate, the group of a guarded clause and its fallback, checked as one function. |
 | [chosen_group_result](cases/chosen_group_result.lr) | inference_arrow | `u8 -> bool` chooses the same group by its domain, whose u32 result is then a type error. |
 | [chosen_effects](cases/chosen_effects.lr) | inference_arrow | A pure `meters -> u32` chooses a meters candidate that logs: an effect error. |
-| [unmatched_domain](cases/unmatched_domain.lr) | inference_arrow | No candidate takes the bool of `bool -> u32`: unsupported, never another candidate. |
-| [unchosen_value](cases/unchosen_value.lr) | inference_arrow | A written u32 has no domain, so it chooses nothing: unsupported. |
+| [unmatched_domain](cases/unmatched_domain.lr) | inference_arrow | No candidate takes the bool of `bool -> u32`, so none is left: a type error, never another candidate. |
+| [unchosen_value](cases/unchosen_value.lr) | inference_arrow | The candidates are functions and a written u32 is none: a type error. |
+| [unmatched_argument](cases/unmatched_argument.lr) | inference_arrow | Passing the set to an input of type `bool -> u32` is a type error at the set too. |
+| [unknown_expected](cases/unknown_expected.lr) | inference_arrow | `some describe` meets an unknown, not the written `option (meters -> u32)`, and an unknown blocks the choice: unsupported. |
 | [chosen_call](cases/chosen_call.lr) | inference_arrow | Runs: the checker accepts a call of the chosen candidate, and the meters handle selects it in the evaluator too, `value 1`. |
 | [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator runs the seconds candidate, `value 2`, rather than give the meters candidate's 1. |
 | [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
@@ -231,6 +233,10 @@ Each of these changes made the replay fail.
   unsupported `sync`, `verdict: differs from the status`.
 - Never letting an expected function type choose: case written_arrow is
   unsupported, `verdict: differs from the status`.
+- Leaving a set unsupported wherever a type chooses none of its
+  candidates: case unmatched_domain is unsupported, and rejecting it
+  even where an unknown blocks the choice: case unknown_expected is
+  rejected for `type`. Both `verdict: differs from the status`.
 - Choosing a set's first candidate whatever the domain: case
   written_arrow is rejected for `type`, `verdict: differs from the
   status`.
