@@ -1,0 +1,240 @@
+// A function record is its type index, then the host number of an import
+// or the start and end of a defined body.
+let function_word :=
+  | (vm : bytes) (index field : u32) : u32 ->
+    word_at vm ((word_at vm r_function_base) + ((index * 12) + (field * 4)))
+
+// A type record holds the parameter count, the result count, the result
+// type and up to five parameter types. Unused bytes stay zero.
+let type_byte :=
+  | (vm : bytes) (type_index field : u32) : u32 ->
+    get (vm, (types_at + (type_index * 8)) + field)
+
+let same_type :=
+  | (vm : bytes) (left right field : u32) : bool -> match field with
+    | 8 -> true
+    | _ -> match (type_byte vm left field) == (type_byte vm right field) with
+      | true  -> same_type vm left right (field + 1)
+      | false -> false
+
+let argument_types :=
+  | (vm : bytes) (type_index frame index params : u32) : u32 -> (
+    let tag := get (vm, value_at (frame + index));
+    match true with
+      | _ when index == params -> 0
+      | _ when tag == (type_byte vm type_index (3 + index)) ->
+        argument_types vm type_index frame (index + 1) params
+      | _ -> invalid vm
+  )
+
+let zeros :=
+  | (vm : bytes) (tag count : u32) : u32 -> match true with
+    | _ when count == 0          -> 0
+    | _ when negate (running vm) -> 0
+    | _ when tag == 127 -> (let _ := push32 vm 0; zeros vm tag (count - 1))
+    | _                 -> (let _ := push64 vm 0 0; zeros vm tag (count - 1))
+
+// Push the declared locals as zeros and return the start of the code.
+// Decoding checked the groups and their types.
+let local_groups :=
+  | (vm : bytes) (at groups : u32) : u32 -> match groups with
+    | 0 -> at
+    | _ -> (
+      let (count, after_count) := immediate vm at 0 1;
+      let _ := zeros vm (get (vm, after_count)) count;
+      local_groups vm (after_count + 1) (groups - 1)
+    )
+
+// A call record is the resume position, the caller's frame, operand base,
+// control base and body end, then the callee.
+let save_caller :=
+  | (vm : bytes) (depth resume callee : u32) : u32 -> (
+    let at := frames_at + (depth * 24);
+    let _ := set_word vm at resume;
+    let _ := set_half vm (at + 4) (half_at vm r_frame);
+    let _ := set_half vm (at + 8) (half_at vm r_operands);
+    let _ := set_half vm (at + 12) (half_at vm r_control_base);
+    let _ := set_word vm (at + 16) (word_at vm r_body_end);
+    set_word vm (at + 20) callee
+  )
+
+// Keep the arguments in place as the first locals, add the declared
+// locals and make the callee's body current.
+let enter_function :=
+  | (vm : bytes) (callee resume : u32) : u32 -> (
+    let type_index := function_word vm callee 0;
+    let params := type_byte vm type_index 0;
+    let count := half_at vm r_values;
+    let depth := half_at vm r_depth;
+    match true with
+      | _ when count < ((half_at vm r_operands) + params) -> invalid vm
+      | _ when depth == 256 -> stop vm outcome_limit
+      | _ -> (
+        let frame := count - params;
+        let _ := argument_types vm type_index frame 0 params;
+        let _ := save_caller vm depth resume callee;
+        let _ := set_half vm r_depth (depth + 1);
+        let _ := set_half vm r_frame frame;
+        let _ := set_word vm r_body_end (function_word vm callee 2);
+        let (groups, after_groups) := immediate vm (function_word vm callee 1) 0 1;
+        let code := local_groups vm after_groups groups;
+        let _ := set_half vm r_operands (half_at vm r_values);
+        let _ := set_half vm r_control_base (half_at vm r_controls);
+        code
+      )
+  )
+
+let move_result :=
+  | (vm : bytes) (type_index frame : u32) : u32 -> (
+    let count := half_at vm r_values;
+    let results := type_byte vm type_index 1;
+    match true with
+      | _ when count < ((half_at vm r_operands) + results) -> invalid vm
+      | _ when results == 0 -> set_half vm r_values frame
+      | _ when (get (vm, value_at (count - 1))) == (type_byte vm type_index 2) -> (
+        let _ := copy_value vm (value_at (count - 1)) (value_at frame);
+        set_half vm r_values (frame + 1)
+      )
+      | _ -> invalid vm
+  )
+
+// Move the result to the frame base and restore the caller. Returning
+// from the entry stops the engine.
+let return_call :=
+  | (vm : bytes) : u32 -> (
+    let depth := (half_at vm r_depth) - 1;
+    let at := frames_at + (depth * 24);
+    let type_index := function_word vm (word_at vm (at + 20)) 0;
+    let _ := move_result vm type_index (half_at vm r_frame);
+    let _ := set_half vm r_controls (half_at vm r_control_base);
+    let _ := set_half vm r_frame (half_at vm (at + 4));
+    let _ := set_half vm r_operands (half_at vm (at + 8));
+    let _ := set_half vm r_control_base (half_at vm (at + 12));
+    let _ := set_word vm r_body_end (word_at vm (at + 16));
+    let _ := set_half vm r_depth depth;
+    match depth with
+      | 0 -> stop vm outcome_returned
+      | _ -> word_at vm at
+  )
+
+let emit_byte :=
+  | (vm : bytes) (value : u32) : u32 -> match running vm with
+    | true  -> write (value % 256)
+    | false -> 0
+
+// Move up to a vector's length. A read stops at EOF.
+let transfer_bytes :=
+  | (vm : bytes) (reading : bool) (address left moved : u32) : u32 -> match left with
+    | 0 -> moved
+    | _ -> match reading with
+      | true -> (
+        let x := read 0;
+        match x with
+          | 4294967295 -> moved
+          | _ -> (
+            let _ := store_byte vm address x;
+            transfer_bytes vm reading (address + 1) (left - 1) (moved + 1)
+          )
+      )
+      | false -> (
+        let _ := emit_byte vm (memory_byte vm address);
+        transfer_bytes vm reading (address + 1) (left - 1) (moved + 1)
+      )
+
+// Host transfers share one byte budget across the run.
+let host_charge :=
+  | (vm : bytes) (work : u32) : bool -> (
+    let used := word_at vm r_host;
+    match (host_budget - used) < work with
+      | true  -> (let _ := stop vm outcome_limit; false)
+      | false -> (let _ := set_word vm r_host (used + work); true)
+  )
+
+// Store the number of bytes moved and return WASI errno 0, or 21 when
+// the count lies outside the memory.
+let report_moved :=
+  | (vm : bytes) (result moved : u32) : u32 -> (
+    let (ok, address) := inside vm result 0 4;
+    match ok with
+      | true  -> (let _ := store_bytes vm address moved 4; 0)
+      | false -> 21
+  )
+
+// Move each vector in order and return the WASI errno: 0, or 21 for a
+// vector outside the memory. A vector's length counts against the host
+// budget before its bytes move.
+let transfer_vectors :=
+  | (vm : bytes) (reading : bool) (vectors left moved result : u32) : u32 -> (
+    let (ok, address) := inside vm vectors 0 8;
+    let buffer := load_bytes vm address 4;
+    let length := load_bytes vm (address + 4) 4;
+    let (within, start) := inside vm buffer 0 length;
+    match true with
+      | _ when left == 0                      -> report_moved vm result moved
+      | _ when negate ok                      -> 21
+      | _ when negate within                  -> 21
+      | _ when negate (host_charge vm length) -> 0
+      | _ -> (
+        let count := transfer_bytes vm reading start length 0;
+        transfer_vectors vm reading (vectors + 8) (left - 1) (moved + count) result
+      )
+  )
+
+// fd_read on descriptor 0 and fd_write on descriptor 1. Any other
+// descriptor gives errno 8.
+let wasi_call :=
+  | (vm : bytes) (reading : bool) : u32 -> (
+    let result := pop32 vm;
+    let vectors := pop32 vm;
+    let vector_at := pop32 vm;
+    let descriptor := pop32 vm;
+    let wanted := match reading with
+      | true  -> 0
+      | false -> 1;
+    match true with
+      | _ when negate (running vm) -> 0
+      | _ when descriptor == wanted ->
+        push32 vm (transfer_vectors vm reading vector_at vectors 0 result)
+      | _ -> push32 vm 8
+  )
+
+// Hosts 1 and 2 are env.read and env.write, 3 and 4 fd_read and fd_write.
+let host_call :=
+  | (vm : bytes) (host : u32) : u32 -> match host with
+    | 1 -> push32 vm (read 0)
+    | 2 -> emit_byte vm (pop32 vm)
+    | 3 -> wasi_call vm true
+    | _ -> wasi_call vm false
+
+let invoke :=
+  | (vm : bytes) (callee resume : u32) : u32 ->
+    match callee < (word_at vm r_imports) with
+      | true  -> (
+        let _ := host_call vm (function_word vm callee 1);
+        resume
+      )
+      | false -> enter_function vm callee resume
+
+// Decoding checked the function and type indices of every call.
+let call_direct :=
+  | (vm : bytes) (at : u32) : u32 -> (
+    let (callee, next) := immediate vm at 0 1;
+    invoke vm callee next
+  )
+
+// A table entry is a function index plus one. Zero is a null entry. The
+// callee's type must equal the expected type.
+let call_table :=
+  | (vm : bytes) (at : u32) : u32 -> (
+    let (expected, after_type) := immediate vm at 0 1;
+    let slot := pop32 vm;
+    let entry := match slot < (word_at vm r_table) with
+      | true  -> word_at vm ((word_at vm r_table_base) + (slot * 4))
+      | false -> 0;
+    match true with
+      | _ when negate (running vm)                      -> 0
+      | _ when entry == 0                               -> trap vm
+      | _ when same_type vm expected (function_word vm (entry - 1) 0) 0 ->
+        invoke vm (entry - 1) (after_type + 1)
+      | _ -> trap vm
+  )

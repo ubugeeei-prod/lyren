@@ -7,14 +7,16 @@ direct executable paths and an empty environment. Supply an empty, private,
 writable directory on a filesystem that permits execution. Keep the
 standard descriptors open. Use a fresh directory for each run.
 
-The runner builds C0, both Wasm emitters, the config checker and the
-planner once. It forks one worker at a time to isolate the arena and stdin.
-All child tools execute natively. Only the runner needs LRP2 imports.
-A successful run exits 0 and prints `native Wasm replay passed`. Wrong
-argument count exits 2. Failures exit 1. Case 0 is tool preparation.
-Inspect the reported case, `DIR/tool.err`, and the last relevant files in
-`DIR` such as `data.b0`, `core.wasm`, `command.wasm`, `native.out`,
-`repeat.wasm`, `request` and `response`. Paths are reused between cases.
+The runner builds C0, both Wasm emitters, the reference engine, the
+config checker and the planner once. It forks one worker at a time to
+isolate the arena and stdin. All child tools execute natively. Only the
+runner needs LRP2 imports. A successful run exits 0 and prints
+`native Wasm replay passed`. Wrong argument count exits 2. Failures
+exit 1. Case 0 is tool preparation. Inspect the reported case,
+`DIR/tool.err`, and the last relevant files in `DIR` such as `data.b0`,
+`core.wasm`, `command.wasm`, `native.out`, `repeat.wasm`, `run.wasm`,
+`engine.in`, `engine.out`, `request` and `response`. Paths are reused
+between cases.
 
 ## Build and run on Linux
 
@@ -41,7 +43,7 @@ cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 "$LOWER0" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
 
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/cases.lr" "$T/module.lr" "$T/profiles.lr" "$T/replay.lr" > "$D/replay.lr"
 "$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
@@ -62,7 +64,7 @@ harness or host self-test entry belongs in this translation unit.
 | 1–8 | All 20 opcodes, eight constant boundaries, 28, 117–121, 127 and 128 records |
 | 9–15 | Element indices and vector counts around 16,384 |
 | 16–17 | One Halt and 65,536 Halts, both enabled by default |
-| 18–19 | Signed 1 MiB guard and Load at 1,048,576 and 1,048,575. Native exits 1 and 0 respectively with empty output |
+| 18–19 | Signed 1 MiB guard and Load at 1,048,576 and 1,048,575. Native and both modules in the engine trap and halt respectively with empty output |
 | 20 | Jump, Zero and Call to PC 65,535 in a full table |
 | 21 | Compile tree.lr, run natively for byte 0x41 and compare two full emissions per target |
 | 22–33 | All original malformed inputs including dead instructions and 65,537 records |
@@ -71,6 +73,8 @@ harness or host self-test entry belongs in this translation unit.
 | 48–65 | Exact diagnostic codes and offsets for duplicate, invalid, conflicting and unsupported options |
 | 66–71 | Thread aliases, GC dependencies, all 24 feature names and state reset between profiles |
 | 72–75 | Real root, bootstrap and compiler records. Exact planner selectors W, 1, 2 and 3, flags and example path |
+| 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
+| 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
 
 [Cases](cases.lr) independently classify B0 before either emitter sees it.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
@@ -88,8 +92,48 @@ valid encoding may require updating expectations.
 
 [Profile tests](profiles.lr) cover all four selectors. Preview 2 and 3
 use the same Preview 1 core before external adaptation. This suite checks
-the two core binaries and planning. It does not package components or
-execute Wasm in an engine.
+the two core binaries and planning. It does not package components.
+
+## Execution in the reference engine
+
+Cases 18, 19 and 76 to 87 run each program three ways: natively through
+`LOWER0`, and as the wasm1 module and the WASI command in the reference
+engine. All three must give the status and output that the case states
+from the B0 draft. Halt is status 0 and a trap status 1. The execution
+cases in [cases.lr](cases.lr) centre on Call and Return: values left on
+the operand stack, nested and recursive calls, returns past the image or
+with no saved address, and both 4,096-entry stacks.
+
+The engine is the C0 unit [engine_state.lr](engine_state.lr),
+[engine_run.lr](engine_run.lr), [engine_calls.lr](engine_calls.lr),
+[engine_module.lr](engine_module.lr) and [engine_entry.lr](engine_entry.lr)
+joined with LF. It shares no code with the emitter and knows nothing
+about B0. It decodes MVP modules with i32 and i64 code, one table, one
+memory, mutable globals and the env or WASI Preview 1 byte imports, then
+calls the `run` or `_start` export. Decoding checks every body before
+anything runs: each opcode is one the engine executes, immediates end
+inside the body, blocks nest, and indices of locals, globals, functions
+and types exist. `else`, `br_table`, floats and the other MVP opcodes are
+refused rather than guessed.
+
+Its input is the module size in decimal, LF, the module, then the guest's
+standard input. It writes the guest's output, then one outcome letter,
+ten decimal digits counting executed instructions and LF, and halts.
+
+| Letter | Outcome |
+| --- | --- |
+| H | The export returned |
+| T | The guest trapped: unreachable, a memory or table bound, a null or mistyped table entry, or a zero divisor |
+| U | Unsupported or invalid input, module or instruction |
+| L | An engine limit: 200,000 instructions, a host transfer of 1 MiB, or capacity for values, calls or memory chunks |
+
+Output written before the outcome stays in place, so a trap after a
+Write still shows the byte. The engine costs about 20,000 B0
+instructions per Wasm instruction, so its instruction budget keeps it
+below its own native budget. That budget ends a run long before a guest
+could spend its five billion units of B0 fuel, so fuel exhaustion is not
+observed here. The 65,536-record images and the tree example exceed the
+budget and run only natively.
 
 ## Native Apple silicon checks
 
@@ -111,10 +155,12 @@ cat lyren/build/manifest.lr lyren/build/config.lr lyren/build/config_entry.lr > 
 cat lyren/build/plan.lr > "$D/plan.lr"
 cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
+for f in state run calls module entry; do cat "$T/engine_$f.lr"; echo; done > "$D/engine.lr"
 ```
 
 Run this build command sequence for each of `probe`, `wasm1`, `wasi1`,
-`config`, `plan`, `bind` and `link` by setting `P` to the unit name.
+`engine`, `config`, `plan`, `bind` and `link` by setting `P` to the unit
+name.
 
 ```sh
 P=probe
@@ -131,6 +177,9 @@ The probe takes a letter followed by a decimal number and LF.
 | `dID` | Raw B0 for 1–43 except 21, which gives a source path. Config input for 44–71. Planner request line for 72–75. |
 | `wLENGTH` or `iLENGTH` | After LF supply exactly LENGTH bytes of B0 followed by the complete Wasm or WASI module. Leading spaces from wc are accepted. |
 | `eID` | After LF supply the ASCII exit digit and immediately the full config or planner output. |
+| `xID` or `nID` | The program or the standard input of execution case 76–87. |
+| `vID` | After LF supply the native exit digit and immediately the native output. |
+| `rID` | After LF supply the engine's complete output for either module. |
 
 Checks succeed silently with status 0. Rejection exits 1. For example,
 run both emitters on the full table and test an invalid profile.
@@ -149,9 +198,23 @@ test ! -s "$D/tool.err"
 { printf 'e48\n%s' "$rc"; cat "$D/response"; } | "$D/probe"
 ```
 
+For an execution case, lower the program to each module and frame it
+with the case's input for the engine. The engine itself exits 0.
+
+```sh
+printf 'x78\n' | "$D/probe" > "$D/data.b0"
+printf 'n78\n' | "$D/probe" > "$D/input"
+"$D/wasi1" < "$D/data.b0" > "$D/command.wasm"
+{ wc -c < "$D/command.wasm" | tr -d ' '; cat "$D/command.wasm" "$D/input"; } \
+    > "$D/engine.in"
+"$D/engine" < "$D/engine.in" > "$D/engine.out"
+{ printf 'r78\n'; cat "$D/engine.out"; } | "$D/probe"
+```
+
 For case 21 compile the returned path with `MAC_C0`. For 18, 19 and 21,
 use the Darwin lower and link commands on the fixture B0 and run with
-empty stdin. For 22–43 check exit 1 and both empty streams directly.
+empty stdin. Run execution cases the same way with their input and check
+with `vID`. For 22–43 check exit 1 and both empty streams directly.
 For 72–75 append the output of `config` on `.config.lr`,
 `lyren/bootstrap/.config.lr` and `lyren/compiler/.config.lr` in that order
 to the request line, then substitute `plan` for `config` in the check.
