@@ -57,8 +57,10 @@ same unit with the seed and drives it through the
 ## Package
 
 [.config.lr](.config.lr) declares each file of the table as a library
-and main.lr as the binary `solver`. A library lists the libraries it
-reads directly, so each one compiles with its dependencies alone. In a
+and main.lr as the binary `solver`. A library lists only the libraries
+it reads that none of its other dependencies reach, so search lists
+replay alone. Those dependencies and theirs hold every file that the
+library reads, so each library compiles with them alone. In a
 workspace with the member `tono`, `lr build //tono:solver` writes the
 image that the recipe above lowers, and `lr build //tono:session`
 writes a B0 library whose header names `run_session`. The repository
