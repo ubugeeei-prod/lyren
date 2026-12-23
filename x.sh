@@ -32,7 +32,4 @@ if ! command -v "$lr" >/dev/null 2>&1; then
     exit 127
 fi
 
-case ${1-} in
-    ''|--help|-h) exec "$lr" tasks ;;
-    *) exec "$lr" run "$@" ;;
-esac
+exec bash .x/tasks.sh "$lr" "$@"

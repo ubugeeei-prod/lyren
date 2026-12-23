@@ -48,9 +48,16 @@ or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).
 Rerun `./x boot` to refresh the toolchain or set `LR` to an existing
 driver's absolute path.
 
-Run `./x` to list tasks, `./x check --explain` to see the order and dependencies,
-or `./x check` to run it. Lyren reads the tasks and their dependencies
-from [`.config.lr`](.config.lr).
+Run `./x` to list commands. `./x build` builds every declared binary in the
+dev profile, reusing unchanged products. Preview labels with
+`./x build --dry-run`, select one with `./x build //editor:server`, or use
+`./x stage` for the bootstrap compiler alone.
+
+`./x check` runs lint and tests. After lint primes the manifest cache, the
+launcher runs independent checks concurrently and prints their output in
+plan order. `./x check --explain` shows dependencies from [`.config.lr`](.config.lr).
+A different plan or an explicit `LR` uses the driver's serial scheduler.
+Set `NO_COLOR=1` to disable terminal colors.
 
 See the [first project guide](lyren/build/#native-binaries-in-new-projects)
 to build an executable or the [Linux replay guide](.x/checks.md) to
