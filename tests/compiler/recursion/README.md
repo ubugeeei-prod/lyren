@@ -3,7 +3,7 @@
 Suite 43 checks the [recursion scenarios](../../../lyren/.x/tests/recursion.jsonl)
 of [recursive groups and productivity](../../../lyren/.x/spec/08-recursion.md)
 as a user would. [replay.lr](replay.lr) builds the parse filter, the
-[group filter](../../../lyren/elaborate/README.md#recursive-groups), the
+[group filter](../../../lyren/elaborate/recursion.md), the
 next-dialect checker's filter, the
 [reference evaluator](../../../lyren/interpret/)'s filter and a
 comparator made of the parser, the shared row reading of

@@ -5,7 +5,7 @@ under [recursive groups and productivity](../../spec/08-recursion.md).
 Its first line names the row. The
 [recursion replay](../../../../tests/compiler/recursion/README.md) checks
 each program with the
-[group filter](../../../elaborate/README.md#recursive-groups). The
+[group filter](../../../elaborate/recursion.md). The
 next-dialect checker reads only a unit whose groups the filter accepts,
 and the [reference evaluator](../../../interpret/) runs each program the
 checker accepts.
