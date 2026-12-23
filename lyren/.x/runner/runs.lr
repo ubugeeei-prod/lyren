@@ -29,7 +29,7 @@ let trace_events :=
   | (expected : bytes) : bytes -> slice_text expected 7 ((size expected) - 1)
 
 // Whether a run that completed, from s to e, logged the events of a trace,
-// as in trace (start,note), in order and nothing else: request L lists
+// as in trace (start,note), in order and nothing else: the observer lists
 // them after logs, then main's value follows, as in logs start,note value
 // 5. A trace of no events claims a run that logged nothing.
 let logged :=
@@ -47,25 +47,50 @@ let logged :=
     both (both (occurs_at line "entries " 0 0) ended) shown
   )
 
+// A run claim keeps the value or the trace that a run must show and,
+// after a line break, the drops that it claims, as claims.lr reads them.
+let shown_part :=
+  | (expected : bytes) : bytes -> slice_text expected 0 (find_text expected "\n" 0)
+
+let drops_part :=
+  | (expected : bytes) : bytes -> (
+    let lf := find_text expected "\n" 0;
+    match lf < (size expected) with
+      | false -> ""
+      | true  -> slice_text expected (lf + 1) (size expected)
+  )
+
+// Whether the line from s to e lists the drops that a run claims, as in
+// drops close,main destroys handle,handle, whole, since a space follows
+// the last name. A run that claims no drops may show any.
+let shows_drops :=
+  | (b claimed : bytes) (s e : u32) : bool -> match size claimed with
+    | 0 -> true
+    | _ -> (find_text (slice_text b s e) (check_join claimed " ") 0) < (e - s)
+
 // What a run that passes claims of the evaluator's line from s to e: a
 // run that completed, which starts with entries, and whose last words give
 // main's value, as in entries 0 body - drops - value 3, or whose log
-// entries are the events of its trace.
+// entries are the events of its trace, and which drops what it claims.
 let run_required :=
   | (id : bytes) (run_claim (status, expected, _) : run_claim) (b : bytes) (s e : u32)
     : bytes -> match check_same status "pass" 0 with
     | false -> ""
-    | true  -> match occurs_at expected "value " 0 0 with
-      | true  -> (
-        let valued := framed b "entries " (check_join " " expected) s e;
-        let _ := case_require id valued "the run does not give the claimed value";
-        ", execute pass"
-      )
-      | false -> (
-        let traced := logged b expected s e;
-        let _ := case_require id traced "the run does not log the claimed trace";
-        ", execute pass"
-      )
+    | true  -> (
+      let shown := shown_part expected;
+      let _ := match occurs_at shown "value " 0 0 with
+        | true  -> (
+          let valued := framed b "entries " (check_join " " shown) s e;
+          case_require id valued "the run does not give the claimed value"
+        )
+        | false -> (
+          let traced := logged b shown s e;
+          case_require id traced "the run does not log the claimed trace"
+        );
+      let dropped := shows_drops b (drops_part expected) s e;
+      let _ := case_require id dropped "the run does not drop what its claim states";
+      ", execute pass"
+    )
 
 // The events of a trace from i as the generated program prints log
 // entries, one event a line, joined: start,note as log start log note.
@@ -99,9 +124,10 @@ let native_required :=
     : bytes -> match check_same native "pass" 0 with
     | false -> ""
     | true  -> (
-      let succeeded := match occurs_at expected "value " 0 0 with
-        | true  -> framed b "" (check_join " success " expected) s e
-        | false -> native_logged b expected s e;
+      let shown := shown_part expected;
+      let succeeded := match occurs_at shown "value " 0 0 with
+        | true  -> framed b "" (check_join " success " shown) s e
+        | false -> native_logged b shown s e;
       let why := "the native run does not show what its claim states";
       let _ := case_require id succeeded why;
       ", native pass"
