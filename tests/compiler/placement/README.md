@@ -1,8 +1,9 @@
 # Placement replay
 
-Suite 41 replays the [placement scenarios](../../../lyren/.x/tests/placement.jsonl)
-and the adjacent [cases.jsonl](cases.jsonl) through the
-[next-dialect code generator](../../../lyren/generate/).
+Suite 41 replays the [placement scenarios](../../../lyren/.x/tests/placement.jsonl),
+the adjacent [cases.jsonl](cases.jsonl) and the
+[handler cases](../../../lyren/.x/tests/placement/handlers.jsonl)
+through the [next-dialect code generator](../../../lyren/generate/).
 [replay.lr](replay.lr) joins the parse filter from the five parser
 sources and `lyren/elaborate/parse.lr`, and the generator from the
 parser's arena, `lyren/elaborate/tree.lr` and `lyren/generate`, drops
@@ -20,6 +21,9 @@ compiles that with the runtime and the program runs natively. Its
 output must spell the row's expect: each event on its own line, then
 `heap` with the heap grants and the outcome. A row that expects a
 verdict must be refused with exactly those words, without the offset.
+The listing keeps the word at the verdict's offset, after any opening
+parentheses, as in `rejected region at a`, so rows.txt pins where each
+verdict arose.
 
 A scenario row states its expectation in words. Its realization in
 [scenarios.jsonl](scenarios.jsonl) has the same id, an expression and the
@@ -44,6 +48,45 @@ outcome of a row that expects events, and a program that does not print
 the expected events fails the suite. A scenario row without a
 realization is listed as pending. The listing must match
 [rows.txt](rows.txt).
+
+## Handler cases
+
+The handler cases spell the
+[first-class handlers](../../../lyren/.x/spec/28-computation.md#handler-values)
+of [construction in place](../../../lyren/.x/spec/25-placement.md). They
+use the same chapter, providers and events as the stage rows and are
+listed after `handlers/`. Their ids repeat those of the stage rows that
+observe the same trace.
+
+| Row | Expression | Observed |
+| --- | --- | --- |
+| direct | `with (alloc r) (leaf 42)` | `r+42`, heap 0, success |
+| block | `let _ := with (alloc r);` then `sample ()` | `r+1 r+2 r+N`, heap 0, success |
+| call | `sample ()` under a handler bound as `local` | `r+1 r+2 r+N`, heap 0, success |
+| nested | `s` for leaf 1 inside `r` | `s+1 r+2 r+N`, heap 0, success |
+| existing | `with (alloc r) (x)` for x built in `s` | `s+42`, heap 0, success |
+| parent | `r` has two slots | `r+1 r+2 r!N r-2 r-1`, heap 0, fail oom |
+| reuse | three scopes of one handler value | `r+1 r+2 r+N`, heap 0, success |
+| escape_handler | `alloc a` returned from the scope of a local arena `a` | rejected region at `a` |
+| not_handler | `with (u32 3) (leaf 42)` | rejected type at `u32` |
+| missing_body | `with (alloc r)` | pending: no reading |
+
+A handler case states a rejection as a rule, such as
+`escaping local provider`, which describes the semantic observation
+apart from any diagnostic. [readings.jsonl](readings.jsonl) states the
+verdict that each rule calls for in the generator's fragment and cites
+the rule word for word. The reading's verdict must refine the row's, as
+`rejected region` refines `rejected`. A row whose rule has no reading
+is pending.
+
+| Rule | Reading |
+| --- | --- |
+| escaping local provider | `rejected region`: the handler `alloc a` reaches the local arena `a`, so it cannot leave `a`'s scope, even uninstalled. The listing names `a`. |
+| handler type | `rejected type`: `with` installs only a handler, and a word is none. The listing names the handler's value. |
+
+`missing body` has no reading yet. The parser keeps
+`(scope (group (app alloc r)) (missing body))`, so the tree is recovered,
+and the generator reports a recovered tree unsupported, never rejected.
 
 ## Adjacent cases
 
@@ -92,6 +135,17 @@ realization is listed as pending. The listing must match
 | init_failure | reserve | The value fails after the reservation, and the reserved slot returns without a cleanup event. |
 | boxed_word | reserve | A box of a word is labeled by the word: `r+3`. |
 | init_word | reserve | `box.init` of a word is unsupported, since the reservation promises a handle. |
+| handler_once | handlers/call | A handler that a call returns is made once, under the surrounding provider, before the body: `probe!0 r+1 r+2 r+N`. |
+| block_value | handlers/block | `let _ := with local;` installs a bound handler for the rest. |
+| attempt_scope | handlers/block | `with attempt (e)` is the scope form of the failure handler. |
+| scope_failure | handlers/parent | A failed scope inside `attempt` restores the heap before `leaf 9`. |
+| reuse_scoped | handlers/reuse | A bound handler installs nothing outside its scopes: the node takes a heap slot, `r+1 r+2 heap+N`. |
+| local_handler | handlers/escape_handler | A handler of a local arena may serve a scope inside the arena's own: `a+1 a-1`. |
+| handler_result | handlers/escape_handler | A handler that a call makes from a local arena still reaches it. |
+| provider_handler | handlers/not_handler | A provider is no handler: `alloc` makes one. |
+| handler_input | handlers/not_handler | `alloc` takes a provider, not a handler. |
+| unknown_handler | handlers/not_handler | A handler name the generator does not know is unsupported. |
+| empty_body | handlers/missing_body | `with h ()` parses, and its unit body is unsupported. |
 
 ## Controls
 
@@ -100,6 +154,11 @@ Each of these changes made the replay fail when it was tried.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
+- A scope does not restore the previous provider: row handlers/nested
+  prints `s+1 s+2 s+N`.
+- `alloc a` copies the provider's number into a variable that reaches
+  no provider: row handlers/escape_handler yields a program instead of
+  its verdict.
 - A dropped node drops its fields left to right: case subtree prints
   `r-1` before `r-2`.
 - `attempt` keeps the enclosing floor of the unwind stack: its failure
@@ -139,6 +198,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 43 programs,
-and took 31.6 s, most of it in the system linker and the first run of
-each new executable.
+The replay builds the parse filter and the generator, then 56 programs
+for 87 rows, and took 39 to 51 s, most of it in the system linker and
+the first run of each new executable.

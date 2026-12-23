@@ -1,66 +1,112 @@
-// Bindings with a handler. let _ := with h; rest hands the rest of the
-// sequence to h as its callback. alloc r installs r for the rest, as
-// alloc.in r does for its operand. attempt runs the rest as a computation
-// of its own and turns its failure into a result. Both handlers are
-// prelude words that a declaration or a local of the same name hides.
-let handled_rest :=
-  | (g b : bytes) (pattern value rest at : u32) : (u32, u32) -> (
-    let applied := (node_kind b value) == tree_apply;
-    let head := match applied with
-      | true  -> first_child b value
-      | false -> value;
-    let argument := match applied with
-      | true  -> next_sibling b head
-      | false -> 0;
-    let hidden := match 0 < (find_declared g b head) with
-      | true  -> true
-      | false -> 0 < (find_local g b head);
-    let single := match argument with
-      | 0 -> false
-      | _ -> (next_sibling b argument) == 0;
-    let alloc_word := spelled b head 5 (packed 97 108 108 111) 99;
-    let attempt_word := spelled b head 7 (packed 97 116 116 101) (packed 109 112 116 0);
+// Handlers. A handler is an ordinary value: alloc p makes one that serves
+// slot requests from the provider p, and attempt is one that turns a
+// failure of what it protects into a result. Making, binding or passing a
+// handler installs nothing. with h (body) evaluates h once, installs it,
+// runs the body under it and restores the surrounding provider on every
+// exit, and let _ := with h; does the same for the rest of its sequence.
+// alloc and attempt are prelude words that a declaration or a local of
+// the same name hides.
+let alloc_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 5 (packed 97 108 108 111) 99
+
+let attempt_word :=
+  | (b : bytes) (node : u32) : bool ->
+    spelled b node 7 (packed 97 116 116 101) (packed 109 112 116 0)
+
+// alloc p holds the number of the provider p, so it copies and reaches
+// what p reaches. Making it requests nothing.
+let alloc_handler :=
+  | (g b : bytes) (provider : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b provider;
     match true with
-      | _ when opposite (wildcard_name b pattern) ->
-        failed_pair (lacking g lacking_handler at)
-      | _ when hidden -> failed_pair (lacking g lacking_handler at)
-      | _ when alloc_word -> match single with
-        | true  -> provide_rest g b argument rest at
-        | false -> failed_pair (lacking g lacking_handler at)
-      | _ when attempt_word -> match applied with
-        | true  -> failed_pair (lacking g lacking_handler at)
-        | false -> attempt_rest g b rest at
-      | _ -> failed_pair (lacking g lacking_handler at)
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty == type_provider -> (type_alloc, operand)
+      | _ -> failed_pair (refuse g violated_type (node_start b provider))
   )
 
-// with alloc r installs r before the rest and restores the previous
-// provider on every exit, like alloc.in r.
-let provide_rest :=
-  | (g b : bytes) (provider rest at : u32) : (u32, u32) -> (
-    let (constant, selected) := lower_provider g b provider;
-    match generation_failed g with
-      | true  -> (0, 0)
-      | false -> (
-        let saved := install_provider g constant selected at;
-        let (ty, operand) := lower_sequence g b rest;
-        let _ := restore_provider g saved at;
-        (ty, operand)
+// A bare name that is no local, no declaration and neither alloc nor
+// attempt.
+let unknown_name :=
+  | (g b : bytes) (node : u32) : bool -> match true with
+    | _ when opposite ((node_kind b node) == tree_name) -> false
+    | _ when 0 < (find_local g b node) -> false
+    | _ when 0 < (find_declared g b node) -> false
+    | _ when attempt_word b node -> false
+    | _ -> opposite (alloc_word b node)
+
+// The handler of a scope or of let _ := with h;, evaluated once in the
+// surrounding scope. An unknown name may be a handler that this generator
+// does not know, so it is unsupported rather than out of scope. Any other
+// value that is no handler cannot be installed: a type error.
+let lower_handler :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> match unknown_name g b node with
+    | true  -> failed_pair (lacking g lacking_handler (node_start b node))
+    | false -> (
+      let (ty, value) := lower g b node;
+      match true with
+        | _ when generation_failed g -> (0, 0)
+        | _ when ty == type_alloc -> (ty, value)
+        | _ when ty == type_attempt -> (ty, value)
+        | _ -> failed_pair (refuse g violated_type (node_start b node))
+    )
+
+// with h (body). The parser keeps the handler and the parenthesized body
+// as the two children of the scope.
+let lower_scope :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let handler := first_child b node;
+    let (ty, value) := lower_handler g b handler;
+    protect g b ty value (next_sibling b handler) false (node_start b node)
+  )
+
+// let _ := with h; rest protects the rest of the sequence with h. Naming
+// the handler's input, as in let x := with h;, is not read yet.
+let handled_rest :=
+  | (g b : bytes) (pattern value rest at : u32) : (u32, u32) ->
+    match wildcard_name b pattern with
+      | false -> failed_pair (lacking g lacking_handler at)
+      | true  -> (
+        let (ty, handler) := lower_handler g b value;
+        protect g b ty handler rest true at
       )
+
+// What a handler protects: the body of a scope, or with rest the rest of
+// a sequence.
+let lower_protected :=
+  | (g b : bytes) (protected : u32) (rest : bool) : (u32, u32) -> match rest with
+    | true  -> lower_sequence g b protected
+    | false -> lower g b protected
+
+let protect :=
+  | (g b : bytes) (ty handler protected : u32) (rest : bool) (at : u32) : (u32, u32) ->
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty == type_attempt -> attempt_within g b protected rest at
+      | _ -> provide g b handler protected rest at
+
+// alloc p installs p before what it protects and restores the previous
+// provider on every exit.
+let provide :=
+  | (g b : bytes) (handler protected : u32) (rest : bool) (at : u32) : (u32, u32) -> (
+    let saved := install_provider g handler at;
+    let (ty, operand) := lower_protected g b protected rest;
+    let _ := restore_provider g saved at;
+    (ty, operand)
   )
 
-// The rest runs in a group of its own, which a failure arm inside it ends
-// instead of the function. Its arms undo only what the rest acquired. The
-// status and the value land in two consecutive variables, and the result
-// names the first.
-let attempt_rest :=
-  | (g b : bytes) (rest at : u32) : (u32, u32) -> (
+// What attempt protects runs in a group of its own, which a failure arm
+// inside it ends instead of the function. Its arms undo only what the
+// protected part acquired. The status and the value land in two
+// consecutive variables, and the result names the first.
+let attempt_within :=
+  | (g b : bytes) (protected : u32) (rest : bool) (at : u32) : (u32, u32) -> (
     let (status, _) := begin_step g at;
     let floor := unwind_floor g;
     let groups := load_word g 40;
     let _ := emit_byte g 40;
     let _ := store_word g 32 (unwind_count g);
     let _ := store_word g 40 (groups + 1);
-    let (ty, operand) := lower_sequence g b rest;
+    let (ty, operand) := lower_protected g b protected rest;
     let _ := emit_line g 0;
     let _ := emit_text g "(0, ";
     let _ := emit_operand g b operand;
