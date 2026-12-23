@@ -7,9 +7,13 @@
 // delimiters, so many sources are complete. Prefixes include the clause
 // heads | x -> and | ->, and openers a handler scope, so clauses and
 // scopes nest inside expressions. One piece in sixteen is noise that may
-// break any rule. Pieces join with or without a space, so neighbors also
-// form tokens such as x0 or f( by accident.
-let fuzz_depth := 6
+// break any rule: comments, line breaks with and without indentation and a
+// second declaration among it, since trivia is where layout goes wrong.
+// Pieces join with or without a space, so neighbors also form tokens such
+// as x0 or f( by accident. One source in eight takes up to 512 pieces,
+// and openers nest to depth 24, past the limits that the filters document.
+// After an operand, one draw in sixteen is trivia on purpose.
+let fuzz_depth := 24
 
 let fuzz_operands := 9
 
@@ -19,7 +23,7 @@ let fuzz_openers := 28
 
 let fuzz_separator := 33
 
-let fuzz_slots := 50
+let fuzz_slots := 60
 
 // A slot past the table that closes the innermost delimiter.
 let fuzz_closing := 255
@@ -67,6 +71,20 @@ let fuzz_affix :=
     | 31 -> "(.."
     | _  -> "with(h)("
 
+// Trivia and a second declaration, which noise draws like any piece.
+let fuzz_trivia :=
+  | (slot : u32) : bytes -> match slot with
+    | 50 -> "// c\n  "
+    | 51 -> "// c\n"
+    | 52 -> "\n  "
+    | 53 -> "\n    "
+    | 54 -> "\n\n  "
+    | 55 -> "\r\n  "
+    | 56 -> " \n  "
+    | 57 -> "\"a\\n\""
+    | 58 -> "\n\nlet y :=\n  "
+    | _  -> "\t"
+
 // The separator, then noise that may break any rule.
 let fuzz_noise :=
   | (slot : u32) : bytes -> match slot with
@@ -93,7 +111,8 @@ let fuzz_text :=
     | _ when slot < fuzz_operands -> fuzz_operand slot
     | _ when slot < 21            -> fuzz_operator slot
     | _ when slot < 33            -> fuzz_affix slot
-    | _                           -> fuzz_noise slot
+    | _ when slot < 50            -> fuzz_noise slot
+    | _                           -> fuzz_trivia slot
 
 let fuzz_write :=
   | (text : bytes, i : u32) : u32 -> match i < (size text) with
@@ -131,11 +150,13 @@ let fuzz_pick :=
         | _ when choice < 8   -> 21 + (pick % 3)
         | _ when choice < 10  -> pick % fuzz_operands
         | _ when choice == 15 -> pick % fuzz_slots
+        | _ when choice == 14 -> 50 + (pick % 10)
         | _ when depth == 0   -> 9 + (pick % 12)
         | _ when choice < 13  -> fuzz_closing
         | _                   -> fuzz_separator
 
-// Whether an operand is wanted after slot. Noise keeps the state.
+// Whether an operand is wanted after slot. Noise keeps the state, apart
+// from a second declaration, whose body comes next.
 let fuzz_wants :=
   | (wanted : bool, slot : u32) : bool -> match true with
     | _ when slot < fuzz_operands         -> false
@@ -143,6 +164,7 @@ let fuzz_wants :=
     | _ when slot < fuzz_prefixes         -> false
     | _ when slot < (fuzz_separator + 1)  -> true
     | _ when slot == fuzz_closing         -> false
+    | _ when slot == 58                   -> true
     | _                                   -> wanted
 
 // Close every open delimiter, innermost first.
@@ -206,10 +228,13 @@ let fuzz_seed :=
   )
 
 // Mix the seed so that neighboring seeds start far apart, then draw the
-// number of pieces, from 4 to 67.
+// number of pieces, from 4 to 67, or in one source in eight up to 512.
 let main :=
   | (_ : u32) -> (
     let state := fuzz_next ((fuzz_seed 0) * 2654435761);
-    let pieces := 4 + ((state / 65536) % 64);
+    let draw := state / 65536;
+    let pieces := match (draw / 8192) % 8 with
+      | 0 -> 4 + (draw % 509)
+      | _ -> 4 + (draw % 64);
     fuzz_source (alloc fuzz_depth, pieces, state, 0, true)
   )

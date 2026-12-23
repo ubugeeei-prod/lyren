@@ -6,7 +6,7 @@ Seeds and counts have at most nine digits. It prints one tally:
 
 ```text
 $ lr fuzz lsp_parse --runs 64
-fuzz lsp_parse: 64 runs from seed 0, 64 passed, 0 stopped at a limit
+fuzz lsp_parse: 64 runs from seed 0, 62 passed, 2 stopped at a limit
 ```
 
 A run passes, stops at a documented limit or fails. The first failure
@@ -31,8 +31,12 @@ run.
 seed and writes one next-dialect expression from the pieces that
 [drawn.lr](../../tests/compiler/syntax/drawn.lr) uses. Operands alternate
 with operators, postfixes and closers, prefixes include clause heads,
-openers nest to depth 6 and one piece in sixteen is noise. Pieces join
-with or without a space. A 32-bit linear congruential generator draws
+openers nest to depth 24 and one piece in sixteen is noise. Noise
+includes trivia: comments, line breaks with and without indentation,
+blank lines, CRLF, trailing spaces, tabs, an escaped string and a second
+declaration. After an operand, one draw in sixteen is trivia on purpose.
+One source in eight takes up to 512 pieces, which reaches the parser's
+depth limit. Pieces join with or without a space. A 32-bit linear congruential generator draws
 them, and the seed is multiplied by 2654435761 first so that neighboring
 seeds start far apart. [command.lr](command.lr) makes the expression the
 body of `let x :=` and runs the target.
