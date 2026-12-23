@@ -1,0 +1,248 @@
+// The list items of lyren/book/next/rule_item.lr, rendered through the
+// next-dialect checker and the reference evaluator for every rule of
+// lyren/.x/spec/index.json, against the items that rules.lr wrote into
+// rules.html. Each tool is one trimmed C0 unit, its files in the order of
+// the lyren/elaborate and lyren/interpret READMEs. A space ends each path.
+let next_parse_sources :=
+  | (_ : u32) : bytes -> append_bytes (
+    "syntax/arena.lr syntax/lexer.lr syntax/expressions.lr ",
+    "syntax/groups.lr syntax/clauses.lr elaborate/parse.lr "
+  )
+
+let next_check_sources :=
+  | (_ : u32) : bytes -> (
+    let loader := "syntax/arena.lr elaborate/tree.lr elaborate/arena.lr ";
+    let types := "elaborate/words.lr elaborate/types.lr elaborate/scope.lr ";
+    let uses := "elaborate/ownership.lr elaborate/effects.lr elaborate/expressions.lr ";
+    let rules := "elaborate/guards.lr elaborate/declarations.lr elaborate/print.lr ";
+    let rest := "elaborate/report.lr elaborate/records.lr elaborate/main.lr ";
+    let named := append_bytes (loader, types);
+    append_bytes (append_bytes (named, append_bytes (uses, rules)), rest)
+  )
+
+// The loader of the run filter and the observer, which read the same
+// trace and so come from the same interpret/arena.lr.
+let next_trace_loader :=
+  | (_ : u32) : bytes -> append_bytes (
+    "syntax/arena.lr elaborate/tree.lr elaborate/words.lr ",
+    "elaborate/print.lr interpret/arena.lr "
+  )
+
+let next_run_sources :=
+  | (_ : u32) : bytes -> (
+    let values := "interpret/values.lr interpret/evaluate.lr interpret/guards.lr ";
+    let scopes := "interpret/records.lr interpret/handlers.lr ";
+    let runs := append_bytes (scopes, "interpret/run.lr interpret/main.lr ");
+    append_bytes (next_trace_loader 0, append_bytes (values, runs))
+  )
+
+let next_observe_sources :=
+  | (_ : u32) : bytes -> (
+    let decoder := "syntax/text.lr syntax/fragments.lr ";
+    let report := "interpret/observe.lr interpret/report.lr ";
+    append_bytes (next_trace_loader 0, append_bytes (decoder, report))
+  )
+
+let path_from :=
+  | (dst list : bytes) (from i : u32) : bytes -> match i == (size dst) with
+    | true  -> dst
+    | false -> (
+      let _ := put (dst, i, get (list, from + i));
+      path_from dst list from (i + 1)
+    )
+
+// Write each file of the list, under lyren/, to fd with one LF after it.
+let write_sources :=
+  | (fd : u32) (buf list : bytes) (i : u32) : u32 -> match i == (size list) with
+    | true  -> checked (host_close fd, "next-dialect unit")
+    | false -> (
+      let end := find_text list " " i;
+      let leaf := path_from (alloc (end - i)) list i 0;
+      let _ := source_part (fd, buf, append_bytes ("lyren/", leaf));
+      let _ := write_part (fd, "\n", 0, 1);
+      write_sources fd buf list (end + 1)
+    )
+
+// Trim the joined unit as the workspace builder does, so it stays within
+// C0's input bytes, then compile it.
+let next_tool :=
+  | (dir buf trim : bytes) (name list : bytes) : bytes -> (
+    let full := append_bytes (dir, append_bytes (name, "-full.lr"));
+    let fd := checked (open_file (full, 577, 384), full);
+    let _ := write_sources fd buf list 0;
+    let unit := append_bytes (dir, append_bytes (name, ".lr"));
+    let _ := run (dir, trim, full, unit, false, 0);
+    compile (dir, unit, name)
+  )
+
+let write_text :=
+  | (fd : u32) (text : bytes) : u32 -> write_part (fd, text, 0, size text)
+
+// Copy the string after key into fd and return its end. A field of the
+// index has no escape, quote or dollar, so its bytes are a literal's.
+let write_field :=
+  | (fd : u32) (index key : bytes) (at : u32) : u32 -> (
+    let start := (find_text index key at) + (size key);
+    let end := find_text index "\"" start;
+    let _ := require ((occurrences index "\\" start end 0) == 0, key);
+    let _ := require ((occurrences index "$" start end 0) == 0, key);
+    let _ := write_part (fd, index, start, end);
+    end
+  )
+
+// One log of an item per rule, its fields in the order of the index.
+let write_calls :=
+  | (fd : u32) (index : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _ := write_text fd "    log (item (rule (id := \"";
+      let id := write_field fd index "\"id\": \"" at;
+      let _ := write_text fd "\", group := \"";
+      let group := write_field fd index "\"group\": \"" id;
+      let _ := write_text fd "\", title := \"";
+      let named := write_field fd index "\"title\": \"" group;
+      let _ := write_text fd "\", law := \"";
+      let law := write_field fd index "\"law\": \"" named;
+      let _ := write_text fd "\")));\n";
+      write_calls fd index law (left - 1)
+    )
+
+// The parse request, the example and a main that logs count items from
+// the rule at offset at of the index.
+let rule_unit :=
+  | (dir buf index : bytes) (at count : u32) : u32 -> (
+    let path := append_bytes (dir, "rule-items.in");
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := write_text fd "I";
+    let _ := source_part (fd, buf, "lyren/book/next/rule_item.lr");
+    let _ := write_text fd "\nlet main :=\n  | () -> (\n";
+    let next := write_calls fd index at count;
+    let _ := write_text fd "    ()\n  )\n";
+    let _ := checked (host_close fd, path);
+    next
+  )
+
+// The observer spells a line break in a text as \n and a quote as \".
+let write_spelled :=
+  | (fd : u32) (html : bytes) (i start end : u32) : u32 -> match true with
+    | _ when i == end -> write_part (fd, html, start, end)
+    | _ when (get (html, i)) == 10 -> (
+      let _ := write_part (fd, html, start, i);
+      let _ := write_text fd "\\n";
+      write_spelled fd html (i + 1) (i + 1) end
+    )
+    | _ when (get (html, i)) == 34 -> (
+      let _ := write_part (fd, html, start, i);
+      let _ := write_text fd "\\\"";
+      write_spelled fd html (i + 1) (i + 1) end
+    )
+    | _ -> write_spelled fd html (i + 1) start end
+
+// Write left items of rules.html from offset at, each without the LF
+// after it, one comma apart as the observer lists log entries.
+let write_items :=
+  | (fd : u32) (html : bytes) (at left : u32) : u32 -> (
+    let start := find_text html "<li>" at;
+    let end := (find_text html "</li>" start) + 5;
+    let _ := write_spelled fd html start start end;
+    match left with
+      | 1 -> end
+      | _ -> (
+        let _ := write_text fd ",";
+        write_items fd html end (left - 1)
+      )
+  )
+
+let write_drops :=
+  | (fd : u32) (left : u32) : u32 -> match left with
+    | 1 -> write_text fd "item"
+    | _ -> (
+      let _ := write_text fd "item,";
+      write_drops fd (left - 1)
+    )
+
+// The line the observer prints for a main that logs those items: each
+// call drops its rule in item.
+let expected_run :=
+  | (dir : bytes) (html : bytes) (at count : u32) : u32 -> (
+    let path := append_bytes (dir, "rule-items.expected");
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := write_text fd "entries 0 body - drops ";
+    let _ := write_drops fd count;
+    let _ := write_text fd " logs ";
+    let next := write_items fd html at count;
+    let _ := write_text fd " value ()\n";
+    let _ := checked (host_close fd, path);
+    next
+  )
+
+let request_file :=
+  | (dir buf : bytes) (request image name : bytes) : bytes -> (
+    let path := append_bytes (dir, name);
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := write_text fd request;
+    let _ := source_part (fd, buf, image);
+    let _ := checked (host_close fd, path);
+    path
+  )
+
+let next_tools := new (bytes, bytes, bytes, bytes)
+
+// Parse, check, run and observe the unit that rule_unit wrote, and
+// compare the run with the line that expected_run wrote.
+let run_rule_unit :=
+  | (dir buf : bytes) (next_tools (parse, check, eval, look) : next_tools) -> (
+    let image := append_bytes (dir, "rule-items.image");
+    let _ := run (dir, parse, append_bytes (dir, "rule-items.in"), image, false, 0);
+    let verdict := request_file dir buf "C" image "rule-items.check";
+    let _ := observe_file (dir, check, verdict, 0, "accepted\n");
+    let trace := append_bytes (dir, "rule-items.trace");
+    let logged := request_file dir buf "L" image "rule-items.run";
+    let _ := run (dir, eval, logged, trace, false, 0);
+    let seen := append_bytes (dir, "rule-items.out");
+    let _ := run (dir, look, trace, seen, false, 0);
+    identical (append_bytes (dir, "rule-items.expected"), seen)
+  )
+
+// Two mains of 135 and 134 rules, since one evaluator run records at most
+// 512 events and each rule logs once and drops its record once.
+let check_rule_items :=
+  | (dir buf : bytes) -> (
+    let trim := compile (dir, "lyren/build/native/bind_input.lr", "rule-items-trim");
+    let parse := next_tool dir buf trim "rule-items-parse" (next_parse_sources 0);
+    let check := next_tool dir buf trim "rule-items-check" (next_check_sources 0);
+    let eval := next_tool dir buf trim "rule-items-run" (next_run_sources 0);
+    let look := next_tool dir buf trim "rule-items-observe" (next_observe_sources 0);
+    let tools := next_tools (parse, check, eval, look);
+    let index := whole_file "lyren/.x/spec/index.json";
+    let html := whole_file (append_bytes (dir, "rules.html"));
+    let ids := occurrences index "\"id\": \"" 0 (size index) 0;
+    let _ := require (ids == 269, "rule ids");
+    let _ := require ((occurrences html "<li>" 0 (size html) 0) == 269, "rule items");
+    let later_rules := rule_unit dir buf index 0 135;
+    let later_items := expected_run dir html 0 135;
+    let _ := run_rule_unit dir buf tools;
+    let _ := rule_unit dir buf index later_rules 134;
+    let _ := expected_run dir html later_items 134;
+    run_rule_unit dir buf tools
+  )
+
+// The tools and both runs stay in a child, out of the suite's arena.
+let rule_items :=
+  | (dir buf : bytes) -> (
+    let pid := checked (host_fork 0, "rule items fork");
+    match pid with
+      | 0 -> (
+        let _ := check_rule_items dir buf;
+        process_exit 0
+      )
+      | _ -> expect_exit (pid, 0, "next-dialect rule items")
+  )
+
+// The rule index against the draft's chapter 19 in page, then its items
+// against their next-dialect rendering.
+let rule_pages :=
+  | (dir buf draft page : bytes) -> (
+    let _ := verify_rule_page dir buf draft page;
+    rule_items dir buf
+  )
