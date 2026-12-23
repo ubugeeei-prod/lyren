@@ -37,7 +37,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [parts.lr](parts.lr) | none: iter.reduce, partition, unzip | `1234` for reduce of digits over [1, 5), `2,4,6,8 \| 1,3,5,7,9` for partition of [1, 10) |
 | [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
 | [flat.lr](flat.lr) | none: iter.flat_map | `collected 0,0,1,0,1,2, pulls: 4` for up_to over the rows [1, 4) |
-| [partial.lr](partial.lr) | none: iter.filter_map | `collected 0,2147483648, pulls: 5` for a scale by 2^31 over [0, 4) |
+| [partial.lr](partial.lr) | none: iter.filter_map, find_map | `collected 0,2147483648, pulls: 5` for a scale by 2^31 over [0, 4), `found 2147483648, pulls: 2` for find_map over 3, 1, 0 |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
 | [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7) |
@@ -199,9 +199,18 @@ pull. A take of 2 over the squares of [65535, 65540) keeps one item and
 pulls to the end, since a dropped item does not spend its budget, and
 65536 squares below 100000 fit. filter_map is not exact where map of the
 same span is exactly 4, reverses to 2147483648, 0 in five pulls, and has
-ends: f4294705156 b~ b~ b4294836225 f-. Controls: a filter_map that
-ends at the first drop changes seven lines, one that keeps the exact
-count one, and ends that refuse it one.
+ends: f4294705156 b~ b~ b4294836225 f-. find_map of the scale by 2^31
+over 3, 1, 0 passes over 3 and finds 2147483648 after two pulls, so 0 is
+never pulled, and over [2, 6) it finds nothing after five. The squares
+of 70000, 7, 8 give 49 after two pulls, adding 1 to 4294967295 twice and
+then 5 gives 6 after three, and over the evens of [65533, 65536) a skip
+passes before 4294705156. An overflow below fails the search at 2, the
+100000 squares of [65536, 165536) that leave u32 find nothing in constant
+depth, and an empty input finds nothing at its first pull. Controls: a
+filter_map that ends at the first drop changes seven lines, one that
+keeps the exact count one, and ends that refuse it one; a find_map that
+returns the item instead of its transform changes four, and one that
+stops at the first transform that leaves u32 six.
 
 compare.lr joins reverse.lr after the library and counts the pulls of
 each side under its own counted stage. [1, 4) equals itself after four

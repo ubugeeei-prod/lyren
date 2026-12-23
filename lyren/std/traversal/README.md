@@ -46,6 +46,7 @@ skip, so each pull does a bounded amount of work.
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
+| `find_map change t` | iter.find_map: the transform of the first item whose transform stays in u32, passing over the others and pulling nothing after it | the same |
 | `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
 | `all_items test t` | iter.all: whether every item passes, stopping at the first that fails | `answered`, `answer_failed` |
 | `last_item t`, `max_item t`, `min_item t` | iter.last, iter.max and iter.min, pulling every item | `some_item`, `no_item`, `item_failed` |
@@ -230,7 +231,8 @@ rule that both stop at the first success, chain against the rule
 that it exhausts the pipeline input first, enumerate against its
 numbering, text_chars against scalars of every width, reverse against
 the order of what remains, flat_map against the order of each expansion,
-and filter_map against map and map_while over the same transforms.
+and filter_map and find_map against map and map_while over the same
+transforms.
 
 ## Limits
 
