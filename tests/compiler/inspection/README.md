@@ -24,6 +24,7 @@ view ([size.lr](size.lr)) and the entry trace ([profile.lr](profile.lr)).
 | [shared.lr](shared.lr) | `left` and `right` both call `step`; prints `A!` |
 | [escape.lr](escape.lr) | Writes 127, 128, 200, 255 and LF through `emit` |
 | [fib.lr](fib.lr) | `fib 10`, 177 calls, and a tail-recursive loop; prints `55` |
+| [trap.lr](trap.lr) | Writes `A`, then traps dividing by zero |
 
 The cases cover these observations.
 

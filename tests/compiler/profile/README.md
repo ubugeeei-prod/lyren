@@ -3,11 +3,13 @@
 Suite 50 runs the [entry trace](../../../lyren/compiler/inspect/README.md#entry-traces)
 of `lyren/compiler/inspect` on programs whose counts and output are known
 apart from the profiler. [main.lr](main.lr) builds `origins`, the
-profiling pass and its report with the suite's C0. Its four groups each
+profiling pass and its report with the suite's C0. Its five groups each
 run in a process forked from the small starting arena and add their
 cases to one listing, which must match [rows.txt](rows.txt).
-[cases.lr](cases.lr) holds the cases. The suite shares the helpers and
-the fixtures of [suite 42](../inspection/).
+[cases.lr](cases.lr) and [session.lr](session.lr) hold the cases. The
+suite shares the helpers of [replay.lr](../inspection/replay.lr) and
+[entries.lr](../inspection/entries.lr) and the fixtures of
+[suite 42](../inspection/).
 
 - **Escaped output.** [escape.lr](../inspection/escape.lr) writes 127,
   128, 200, 255 and LF. Its instrumented run must be exactly the codes
@@ -25,9 +27,19 @@ the fixtures of [suite 42](../inspection/).
   ten hotspots.
 - **Run limit.** A run of 2 MiB is read in full, one more byte is
   refused with `run limit`.
+- **Sessions.** The suite binds and links
+  [session.lr](../../../lyren/compiler/inspect/session.lr) with `./bind`
+  and `./link` and gives it the suite's tools. One session of `fib.lr`
+  writes `55` to its output file and the profile and `exit 0` to
+  standard output. [trap.lr](../inspection/trap.lr) writes `A`, then
+  traps, and its profile ends with `exit 1`. A source C0 rejects stops
+  the session with exit 1 and `session: c0 failed` on standard error.
 
 The suite uses the Darwin recipe of suite 42: build the runner with the
 binder and the Darwin process linker, replace `build` in a private copy
 of `tests/compiler/native/run.lr` so that it lowers to a Mach-O object
 and calls `/usr/bin/ld`, and put `c3` and `lower3` in the directory you
-pass as the second argument. On Apple silicon the suite took 13 s.
+pass as the second argument. The sessions also need `./bind` and
+`./link` in the working directory, as the runner does. On Apple silicon
+the suite took about a minute, most of it in the sessions' first runs of
+new executables and in `xcrun`.
