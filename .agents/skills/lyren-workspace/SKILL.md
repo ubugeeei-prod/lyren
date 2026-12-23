@@ -35,7 +35,7 @@ lr=$(cat .work/boot-path)
   directory. A successful boot updates the marker at the end.
 - Use `./x dev` for SHA-256 checkouts. Use `./x dev --full` to run
   `mlir-translate` directly. On Apple silicon check Xcode command line
-  tools and MLIR_TRANSLATE. A Linux target artifact cannot run on macOS.
+  tools. Normal boot needs no MLIR installation. A Linux target artifact cannot run on macOS.
 - Inspect [task definitions](../../../.config.lr). The check group runs lint,
   a bootstrap build, smoke and selected suites. For a CLI, parser or LSP
   regression use the bootstrap job in [checks](../../../.github/workflows/check.yml).

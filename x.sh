@@ -8,10 +8,10 @@ if [ "${1-}" = dev ]; then
     features='nix-command flakes'
     if [ "${1-}" = --full ]; then
         shift
+        flake="$flake#full"
     elif [ "$(uname -sm)" = 'Darwin arm64' ]; then
         # nix develop also brings in a second SDK and Clang through stdenv.
         unset DEVELOPER_DIR SDKROOT
-        export LYREN_NIX_BOOT=1
         if [ "$#" -eq 0 ]; then set -- -c bash --norc -i; fi
         exec nix --extra-experimental-features "$features" shell "$flake#dev" "$@"
     fi
