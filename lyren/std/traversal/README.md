@@ -262,7 +262,15 @@ A chain is the other exception, as Rust's Chain is double-ended when
 both parts are: reversed, it is a new chain, built by `chain`, of the
 reversal of `other` from where it starts and then that of the input
 from its cursor; once the chain has switched, only `other` is left to
-reverse. A chain still has no ends, since `ends` holds one source.
+reverse. A chain of double-ended parts has ends too: the front pulls
+the input to its end and then other from where it starts, as `next`
+does, and the back pulls other down to where it starts and then the
+input from its end, as Rust's Chain::next_back moves on to its first
+part. The chain's state keeps a third word, whether the back has left
+other, and `double_ended` gives each chain a copy of its state, so the
+traversal it came from pulls as before, while the ends of one
+`double_ended` share theirs. `remaining` gives the chain of what is
+left, or the one part both ends have reached.
 step_by over an exact input reverses too, as Rust's StepBy does: its
 last item is the last one aligned with the stride, so the reversal is
 a step_by of the reversed input, with a state of its own, that first
@@ -303,10 +311,11 @@ down, by one for an emission and not at all for a skip, as an exact
 length does. The search stops at the first item from the back that
 passes, with the index `position_of` would give that item, and never
 pulls the items before it. A take or a skip over an exact input is
-searched in the stretch it leaves, and a step_by over one by its
-aligned back pulls. A filter is not exact, and a cycle, a chain and the
-other stages that keep state have no ends, so for them the search
-answers `not_searchable` before any pull.
+searched in the stretch it leaves, a step_by over one by its aligned
+back pulls, and a chain of exact parts from other back into the input.
+A filter is not exact, and a cycle and the other stages that keep
+state have no ends, so for them the search answers `not_searchable`
+before any pull.
 [rposition.lr](rposition.lr) joins after exact.lr and ends.lr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
