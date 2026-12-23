@@ -1,8 +1,9 @@
-// Build the Coda compiler and RPN sample with the packaged lr, then run
-// the native Coda replay against them. The workspace fixture stages this
-// file as a program of its own, which keeps these paths out of the
-// fixture's instruction budget. Its arguments are the tools and the work
-// directory that holds the native binder and linker.
+// Build the Coda compiler and RPN sample with the packaged lr, check the
+// package's module scopes in a copy, then run the native Coda replay
+// against the two builds. The workspace fixture stages this file as a
+// program of its own, which keeps these paths out of the fixture's
+// instruction budget. Its arguments are the tools and the work directory
+// that holds the native binder and linker.
 let cli_args :=
   | (driver : u32, args : bytes) : u32 -> cat (driver, literal "\t", literal args)
 
@@ -51,6 +52,31 @@ let coda_build :=
     under (literal ".work/release/coda", target)
   )
 
+// A copy of coda/ builds as a standalone package. Give the copy's RPN
+// front end one more function, a call of callee, and build it.
+let wire_probe :=
+  | (driver package : u32) (callee : bytes) : u32 -> (
+    let original := file (literal "coda/native/rpn.lr");
+    let head := literal "\nlet scope_probe :=\n  | (b : bytes) -> ";
+    let call := cat (head, literal callee, literal " (b, 0)\n");
+    let _ := save (under (package, "native/rpn.lr"), append (original, call));
+    capture_in (cli_args (driver, "build\t//package:rpn"), 0, package)
+  )
+
+// native/ reads only the wire.lr functions marked {package}. A call to
+// the private exponent stops the build with E26, and the same call to
+// number builds.
+let wire_scope :=
+  | (driver work : u32) : u32 -> (
+    let package := under (work, "coda-scope");
+    let _ := system_call ("cp\t-R\tcoda\t", package);
+    let private := wire_probe driver package "exponent";
+    let _ := ensure (private == 1, "A private Wire helper was in scope.\n");
+    let _ := expect_text (stream 2, "E26");
+    let shared := wire_probe driver package "number";
+    ensure (shared == 0, "A package Wire function was out of scope.\n")
+  )
+
 let test_source :=
   | (name : bytes) -> append (literal "tests/compiler/", literal name)
 
@@ -88,6 +114,7 @@ let main :=
     let work := arg 2;
     let compiler := coda_build (driver, "compile");
     let rpn := coda_build (driver, "rpn");
+    let _ := wire_scope driver work;
     let test := coda_replay work;
     let dir := under (work, "coda-fixtures");
     let _ := system_call ("mkdir\t", dir);
