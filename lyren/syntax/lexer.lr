@@ -120,9 +120,8 @@ let lex_digits_end :=
       | false -> i
 
 // Digits after a point belong to the number, as in 0.0, so 0..10 keeps its
-// dots. A selection such as pair.0 starts at a name, so its dot stays a
-// token of its own. An exponent may follow after e or E, or in hex, which
-// 0x and a hex digit start, after p or P.
+// dots, and the dot of pair.0 follows a name. An exponent may follow e or
+// E, or in hex, which 0x and a hex digit start, p or P.
 let lex_number_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let hex := match source_byte b (i + 1) with
@@ -211,14 +210,17 @@ let lex_line_break :=
     | 13 -> true
     | _  -> false
 
+// A literal or a hole that a line break or the end of input leaves open, an
+// error token at the top, while a multiline string reads on past an open hole.
+let hole_open := 24
+
 // Read string text from i, or say where it failed. Text ends at the next
 // unescaped quote on its line, after any holes. With line set, i is on a
 // line of a multiline string, which ends before its line feed or at the
 // end of input and holds quotes and carriage returns as text. A line break
-// or the end of input before an ordinary string's quote, or a byte outside
-// valid UTF-8, which no str holds, leaves an error token, never a repaired
-// string. A hole reads the same in both, so a string in it may carry a line
-// on. A raw string has neither escapes nor holes.
+// or the end of input leaves an ordinary string open, hole_open, and a byte
+// outside valid UTF-8 ends an error token. A hole reads the same in both,
+// so a string in it may carry a line on. Raw text has no escapes or holes.
 let lex_text :=
   | (b : bytes) (i n : u32) (raw line : bool) : (u32, u32) -> (
     let c := source_byte b i;
@@ -228,7 +230,7 @@ let lex_text :=
       | 34 when line -> lex_text b (i + 1) n raw line
       | 34 -> (token_string, i + 1)
       | 13 when line -> lex_text b (i + 1) n raw line
-      | 13 -> (token_error, i)
+      | 13 -> (hole_open, i)
       | _ when 127 < c -> (
         let end := lex_sequence_end b i;
         match end == i with
@@ -247,11 +249,11 @@ let lex_text :=
   )
 
 // The token of string text that stops at a line feed or at the end of input:
-// a line of a multiline string is whole there, an ordinary string is not.
+// a line of a multiline string is whole there, an ordinary string open.
 let lex_unquoted :=
   | (line : bool) : u32 -> match line with
     | true  -> token_string
-    | false -> token_error
+    | false -> hole_open
 
 // Read the hole at i. Each nested hole takes a level of the parser's
 // nesting limit, which bounds the recursion.
@@ -264,15 +266,11 @@ let lex_interpolation :=
       (kind, end)
     )
 
-// A hole that a line break ends before its brace, which never names a token.
-let hole_open := 24
-
 // A hole ends at the brace that matches its opening one, where the literal
-// around it reads on as a string, or open at a line break, where an ordinary
-// string fails and a multiline one reads on, so its closing line keeps the
-// rest of the source apart. Braces nest, a quote opens an embedded literal
-// with holes of its own, a name reads whole so that raw before a quote makes
-// it raw, and a line comment, which hides the rest of its line, fails it.
+// around it reads on, or open at a line break, also one that leaves a string
+// in it open. Braces nest, a quote opens an embedded literal with holes of
+// its own, a name reads whole so that raw before a quote makes it raw, and
+// a line comment, which hides the rest of its line, fails the hole.
 let lex_hole :=
   | (b : bytes) (i n braces : u32) : (u32, u32) -> match i == n with
     | true  -> (token_error, n)
@@ -479,10 +477,9 @@ let lex_punctuation :=
       | _ -> (token_error, i + 1)
   )
 
-// The checks follow lyren/std/utf8.lr over the arena instead of a bytes
-// value, so a unit that joins the syntax sources needs nothing else. The
-// source's zero sentinel is no continuation byte, so it ends a sequence
-// cut short by the end of the source.
+// The checks follow lyren/std/utf8.lr over the arena, so the syntax sources
+// need nothing else. The source's zero sentinel is no continuation byte, so
+// it ends a sequence cut short by the end of the source.
 let lex_tail :=
   | (b : bytes) (i lead : u32) : u32 -> match true with
     | _ when 63 < ((source_byte b (i + 2)) - 128) -> i
@@ -657,7 +654,10 @@ let lex_tokens :=
     match start < n with
       | false -> add_token b token_eof n n
       | true  -> (
-        let (kind, end) := lex_token b start n;
+        let (found, end) := lex_token b start n;
+        let kind := match found == hole_open with
+          | true  -> token_error
+          | false -> found;
         let _ := add_token b kind start end;
         match syntax_failed b with
           | true  -> 0
