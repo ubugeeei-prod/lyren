@@ -293,27 +293,27 @@ and [the target cases](../tests/defaults/products.jsonl).
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
 | [R204](../../../tests/cases/R204.lr) | [Encoding](index.json#L1224) | 377 | [check](../../../tests/cases.jsonl#L13) |
-| [R205](../../../tests/cases/R205.lr) | [Borrowing](index.json#L1230) | 377 | [ir](../../../tests/cases.jsonl#L14) |
-| [R206](../../../tests/cases/R206.lr) | [Ownership](index.json#L1236) | 377 | [infer](../../../tests/cases.jsonl#L15) |
-| [R207](../../../tests/cases/R207.lr) | [Unicode escape](index.json#L1242) | 377 | [hex](../../../tests/cases.jsonl#L16) |
-| [R208](../../../tests/cases/R208.lr) | [Byte escape](index.json#L1248) | 378 | [hex](../../../tests/cases.jsonl#L17) |
-| [R209](../../../tests/cases/R209.lr) | [C strings](index.json#L1254) | 378 | [value](../../../tests/cases.jsonl#L18) |
-| [R210](../../../tests/cases/R210.lr) | [Length](index.json#L1260) | 378 | [value](../../../tests/cases.jsonl#L19) |
-| [R211](../../../tests/cases/R211.lr) | [Parameters](index.json#L1266) | 379 | [property](../../../tests/cases.jsonl#L20) |
-| [R212](../../../tests/cases/R212.lr) | [Pipelines](index.json#L1272) | 379 | [text](../../../tests/cases.jsonl#L21) |
-| [R213](../../../tests/cases/R213.lr) | [Streaming](index.json#L1278) | 379 | [resource](../../../tests/cases.jsonl#L22) |
-| [R214](../../../tests/cases/R214.lr) | [Raw strings](index.json#L1284) | 379 | [text](../../../tests/cases.jsonl#L23) |
-| [R215](../../../tests/cases/R215.lr) | [Indentation](index.json#L1290) | 380 | [text](../../../tests/cases.jsonl#L24) |
-| [R216](../../../tests/cases/R216.lr) | [Empty string](index.json#L1296) | 380 | [text](../../../tests/cases.jsonl#L25) |
-| [R217](../../../tests/cases/R217.lr) | [Newlines](index.json#L1302) | 380 | [text](../../../tests/cases.jsonl#L26) |
-| [R218](../../../tests/cases/R218.lr) | [Delimiters](index.json#L1308) | 380 | [text](../../../tests/cases.jsonl#L27) |
-| [R219](../../../tests/cases/R219.lr) | [Regex](index.json#L1314) | 381 | [text](../../../tests/cases.jsonl#L28) |
-| [R220](../../../tests/cases/R220.lr) | [Holes](index.json#L1320) | 381 | [text](../../../tests/cases.jsonl#L29) |
-| [R221](../../../tests/cases/R221.lr) | [Nesting](index.json#L1326) | 381 | [text](../../../tests/cases.jsonl#L30) |
-| [R222](../../../tests/cases/R222.lr) | [Invalid escape](index.json#L1332) | 382 | [check](../../../tests/cases.jsonl#L31) |
-| [R223](../../../tests/cases/R223.lr) | [Constant concatenation](index.json#L1338) | 382 | [text](../../../tests/cases.jsonl#L32) |
-| [R224](../../../tests/cases/R224.lr) | [Separator](index.json#L1344) | 382 | [text](../../../tests/cases.jsonl#L33) |
-| [R225](../../../tests/cases/R225.lr) | [Source mapping](index.json#L1350) | 382 | [property](../../../tests/cases.jsonl#L34) |
+| [R205](../tests/syntax/literals/text.lr#L95) | [Borrowing](index.json#L1230) | 377 | [ir](../tests/syntax/literals/text.lr#L104) |
+| [R206](../tests/syntax/literals/text.lr#L109) | [Ownership](index.json#L1236) | 377 | [infer](../tests/syntax/literals/text.lr#L119) |
+| [R207](../tests/syntax/literals/escapes.lr#L9) | [Unicode escape](index.json#L1242) | 377 | [hex](../tests/syntax/literals/escapes.lr#L18) |
+| [R208](../tests/syntax/literals/escapes.lr#L22) | [Byte escape](index.json#L1248) | 378 | [hex](../tests/syntax/literals/escapes.lr#L31) |
+| [R209](../tests/syntax/literals/text.lr#L124) | [C strings](index.json#L1254) | 378 | [value](../tests/syntax/literals/text.lr#L133) |
+| [R210](../tests/syntax/literals/text.lr#L138) | [Length](index.json#L1260) | 378 | [value](../tests/syntax/literals/text.lr#L148) |
+| [R211](../tests/syntax/literals/interpolation.lr#L10) | [Parameters](index.json#L1266) | 379 | [property](../tests/syntax/literals/interpolation.lr#L20) |
+| [R212](../tests/syntax/literals/interpolation.lr#L25) | [Pipelines](index.json#L1272) | 379 | [text](../tests/syntax/literals/interpolation.lr#L34) |
+| [R213](../tests/syntax/literals/interpolation.lr#L39) | [Streaming](index.json#L1278) | 379 | [resource](../tests/syntax/literals/interpolation.lr#L49) |
+| [R214](../../../tests/cases/R214.lr) | [Raw strings](index.json#L1284) | 379 | [text](../../../tests/cases.jsonl#L14) |
+| [R215](../../../tests/cases/R215.lr) | [Indentation](index.json#L1290) | 380 | [text](../../../tests/cases.jsonl#L15) |
+| [R216](../tests/syntax/literals/escapes.lr#L35) | [Empty string](index.json#L1296) | 380 | [text](../tests/syntax/literals/escapes.lr#L44) |
+| [R217](../../../tests/cases/R217.lr) | [Newlines](index.json#L1302) | 380 | [text](../../../tests/cases.jsonl#L16) |
+| [R218](../../../tests/cases/R218.lr) | [Delimiters](index.json#L1308) | 380 | [text](../../../tests/cases.jsonl#L17) |
+| [R219](../../../tests/cases/R219.lr) | [Regex](index.json#L1314) | 381 | [text](../../../tests/cases.jsonl#L18) |
+| [R220](../tests/syntax/literals/interpolation.lr#L53) | [Holes](index.json#L1320) | 381 | [text](../tests/syntax/literals/interpolation.lr#L62) |
+| [R221](../tests/syntax/literals/interpolation.lr#L66) | [Nesting](index.json#L1326) | 381 | [text](../tests/syntax/literals/interpolation.lr#L75) |
+| [R222](../tests/syntax/literals/escapes.lr#L48) | [Invalid escape](index.json#L1332) | 382 | [check](../tests/syntax/literals/escapes.lr#L57) |
+| [R223](../tests/syntax/literals/interpolation.lr#L80) | [Constant concatenation](index.json#L1338) | 382 | [text](../tests/syntax/literals/interpolation.lr#L89) |
+| [R224](../tests/syntax/literals/interpolation.lr#L94) | [Separator](index.json#L1344) | 382 | [text](../tests/syntax/literals/interpolation.lr#L104) |
+| [R225](../tests/syntax/literals/escapes.lr#L62) | [Source mapping](index.json#L1350) | 382 | [property](../tests/syntax/literals/escapes.lr#L72) |
 
 ## Names and operators
 
