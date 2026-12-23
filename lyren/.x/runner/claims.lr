@@ -113,9 +113,9 @@ let read_scope :=
     | true  -> check_scope (true, text_field r "context")
     | false -> check_scope (false, "")
 
-// The names of a zero list as (n, h), or () for none, after its opening
-// parenthesis.
-let zero_names :=
+// A list of texts as (n, h), or () for none, after its opening
+// parenthesis, such as the names of a zero list or the events of a trace.
+let text_list :=
   | (r : case_reader) (names : bytes) : bytes -> match peek_is r ")" with
     | true  -> (
       let _ := advance r;
@@ -130,7 +130,7 @@ let zero_names :=
       let _ := match peek_is r "," with
         | true  -> advance r
         | false -> reader_require r (peek_is r ")") "expected , or )";
-      zero_names r listed
+      text_list r listed
     )
 
 // A zero list that a case leaves out reads as empty text.
@@ -139,7 +139,7 @@ let read_zero :=
     | false -> ""
     | true  -> (
       let _ := product_open r "zero";
-      let names := zero_names r "(";
+      let names := text_list r "(";
       let _ := field_end r;
       names
     )
@@ -171,6 +171,17 @@ let read_identity :=
       check_join (check_join name " ") origin
     )
 
+// An accept may say what elaboration must show, as observation := "one
+// consumption per path". No adapter compares that prose yet, so the reader
+// requires it and keeps none.
+let read_observation :=
+  | (r : case_reader) : u32 -> match peek_is r "observation" with
+    | false -> 0
+    | true  -> (
+      let said := text_field r "observation";
+      reader_require r (present said) "empty observation"
+    )
+
 let read_check :=
   | (r : case_reader) : check_claim -> match peek_is r "check" with
     | false -> (
@@ -193,6 +204,9 @@ let read_check :=
       let identity := match accepted with
         | true  -> read_identity r
         | false -> "";
+      let _ := match accepted with
+        | true  -> read_observation r
+        | false -> 0;
       let refused := match accepted with
         | true  -> no_finding 0
         | false -> read_finding r;
@@ -202,18 +216,28 @@ let read_check :=
       )
     )
 
-// execute := (status, value): the value that running target gives.
-let execute_claim := new (bytes, bytes)
-
+// execute := (status, value): the value that running target gives, or
+// execute := (status, trace := ("g",)): the events that the run records,
+// in order. No adapter runs a case yet, so the reader requires a value or
+// a trace and keeps the status.
 let read_execute :=
-  | (r : case_reader) : execute_claim -> match peek_is r "execute" with
-    | false -> execute_claim ("", "")
+  | (r : case_reader) : bytes -> match peek_is r "execute" with
+    | false -> ""
     | true  -> (
       let _ := product_open r "execute";
       let status := status_field r;
-      let value := text_field r "value";
+      let _ := match peek_is r "trace" with
+        | true  -> (
+          let _ := product_open r "trace";
+          let _ := text_list r "(";
+          field_end r
+        )
+        | false -> (
+          let value := text_field r "value";
+          reader_require r (present value) "missing value"
+        );
       let _ := product_close r;
-      execute_claim (status, value)
+      status
     )
 
 // editor := (status, at, preview, message): what an editor shows at a
@@ -261,17 +285,28 @@ let read_dialect :=
       dialect
     )
 
+// environment := linear names the context that a source is checked in,
+// which its family defines in prose: the spec gives some contexts no
+// syntax yet, as a registered projection, and a fresh expression needs
+// the names it uses. It reads as that name or empty text.
+let read_environment :=
+  | (r : case_reader) : bytes -> match peek_is r "environment" with
+    | false -> ""
+    | true  -> name_field r "environment"
+
 // A case: its ID, the ID of an older suite that it replaces or empty
-// text, the dialect of its source, its source, its claims and its model.
+// text, the dialect of its source, the environment that the source needs,
+// the source, its claims, of the run its status alone, and its model.
 let fixture :=
   new (
     bytes,
     bytes,
     bytes,
     bytes,
+    bytes,
     syntax_claim,
     check_claim,
-    execute_claim,
+    bytes,
     editor_claim,
     bytes
   )
@@ -285,6 +320,7 @@ let read_case :=
     let id := text_field r "id";
     let legacy := optional_text r "legacy";
     let dialect := read_dialect r;
+    let environment := read_environment r;
     let source := text_field r "source";
     let parsed := read_syntax r;
     let checked := read_check r;
@@ -292,7 +328,9 @@ let read_case :=
     let edited := read_editor r;
     let model := read_model r;
     let _ := expect_text r ")";
-    fixture (id, legacy, dialect, source, parsed, checked, ran, edited, model)
+    fixture (
+      id, legacy, dialect, environment, source, parsed, checked, ran, edited, model
+    )
   )
 
 // Read a source from standard input into the arena, as the parser expects

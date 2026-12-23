@@ -465,7 +465,7 @@ lays out at a fixed point. The runner checks the summary line,
 
 [operators.lr](operators.lr) pins 12 more in a process of its own. Three
 read rule 15: `(request ()?; finish x)` from
-[usage.jsonl](../../elaboration/usage.jsonl) tries `request ()`,
+[INF.USE.011](../../../lyren/.x/tests/inference/usage/contracts.lr) tries `request ()`,
 `-f x?? + g y? * 2` puts each `?` inside the prefix and the operators,
 and a lone `?` is an error. Shifts bind between `&` and `+`, and a
 spaced `a < < b` is a chain whose middle operand is missing. Four read

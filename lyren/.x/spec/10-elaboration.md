@@ -645,7 +645,7 @@ Do not multiply argument evaluation counts by result demand. Preserve
 observable effects, failure and destruction across specialization.
 Only lift a callback count from a length when traversal, early exit and
 cancellation contracts justify that count. A lazy map alone promises
-no calls. See [usage scenarios](../../../tests/elaboration/README.md#usage).
+no calls. See [usage scenarios](../tests/inference/usage/).
 
 ## Acceptance and trust
 

@@ -141,26 +141,15 @@ proof or lowering support is pending, never a passing observation.
 
 ## Usage
 
-[usage.jsonl](usage.jsonl) tests [usage inference](../../lyren/.x/spec/10-elaboration.md#usage-inference-and-polymorphism)
-independently of annotation spelling. Each row is a fresh expression in
-a supplied environment. For linear, affine and zero contexts, bind x under that contract.
-The `infer` rows instead bind x or f in the source. Compare the inferred
-contract or obligation before optimization. A reject row requires the
-specified semantic failure. Unsupported operations never count as rejection.
-
-- b is an unknown Boolean. An owner permits shared inspection and transfer
-  by `finish` or `cancel_ticket`. It cannot be copied. Ordinary owners admit
-  automatic cleanup. A linear promise requires explicit discharge.
-- `request` returns a fallible result. The enclosing scope permits failure.
-  The guaranteed cleanup scenario registers a one-shot
-  consuming cleanup before any failure. Check normal and exceptional exits.
-- `consume_once` is a one-shot callback with a linear capture. `visit`
-  is a total strict traversal of its entire input with no cancellation or
-  early termination. `lazy_map` stores the callback without invoking it.
-- In the strict scenarios `g` records a single event and returns an ordinary
-  copyable number. `ignore` discards it and `duplicate` returns it twice.
-  Compare the event trace, not just the type. Inference, exit checking and
-  execution are separate observations. All cases await a usage-aware adapter.
+The rows of the former usage.jsonl, on [usage inference](../../lyren/.x/spec/10-elaboration.md#usage-inference-and-polymorphism)
+independently of annotation spelling, are now INF.USE.001 to 022 in the
+[usage inference shards](../../lyren/.x/tests/inference/usage/), with
+their former IDs as `legacy` and their sources byte for byte. Each is a
+fresh expression checked in the `environment` that its case names, which
+the shard comments define, or a clause that binds its own inputs. Each
+row's observation is the case's `observation` or `message`, each
+rejection names a rule and place, and the two strict rows claim the trace
+of their run. All await a usage-aware adapter.
 
 ## Usage annotations
 
