@@ -45,42 +45,6 @@ let pop : (bytes, u32) -> u32 =
     append (t, op, "\x89\xce\x5f\xb8")
   )
 
-let pair : (bytes, u32) -> u32 =
-  | (t, op) -> (
-    // sub x11,x20,x23 / ccmp x11,#8,#0,hs / b.hs / trap / ldp
-    let _ := append (t, op, "\x8b\x02\x17\xcb\x60\x29\x48\xfa\x42\x00\x00\x54");
-    append (t, op, "\x40\x03\x1f\xd6\x89\x2a\xff\x29")
-  )
-
-let push : (bytes, u32) -> u32 =
-  | (t, op) -> append (t, op, "\x89\x46\x00\xb8")
-
-let arithmetic : (bytes, u32) -> u32 =
-  | (t, op) -> (
-    let _ = pair (t, op);
-    // cbnz w10,+8 before udiv. AArch64 division by zero would yield zero.
-    let _ = match (op - 8) < 2 with
-      | true -> append (t, op, "\x4a\x00\x00\x35\x40\x03\x1f\xd6")
-      | false -> 0;
-    let _ = match op with
-      | 5 -> append (t, op, "\x29\x01\x0a\x0b")
-      | 6 -> append (t, op, "\x29\x01\x0a\x4b")
-      | 7 -> append (t, op, "\x29\x7d\x0a\x1b")
-      | 8 -> append (t, op, "\x29\x09\xca\x1a")
-      // udiv w11,w9,w10 / msub w9,w11,w10,w9
-      | 9 -> append (t, op, "\x2b\x09\xca\x1a\x69\xa5\x0a\x1b")
-      // cmp w9,w10 / cset w9,eq or lo
-      | 10 -> append (t, op, "\x3f\x01\x0a\x6b\xe9\x17\x9f\x1a")
-      | 11 -> append (t, op, "\x3f\x01\x0a\x6b\xe9\x27\x9f\x1a")
-      | _ -> write 256;
-    push (t, op)
-  )
-
-// cmp w9,#256,lsl #12. Only zero-extended addresses below 1 MiB
-// reach the byte load or store, keeping both stacks private.
-let address : (bytes, u32) -> u32 =
-  | (t, op) -> append (t, op, "\x3f\x01\x44\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
-
 // Each compact frame sequence needs one input. Check its transient peak
 // too. If x20 <= x23, CCMP clears C so the same B.HS fails on underflow.
 let frame_top : (bytes, u32) -> u32 =
@@ -127,23 +91,11 @@ let frame_load : (bytes, u32) -> u32 =
     append (t, op, "\x69\x6a\x69\xb8\x89\xc2\x1f\xb8")
   )
 
+// Segments generate Const, Drop, Dup, Swap, arithmetic, Load and Store,
+// so their checked templates stay empty.
 let template : (bytes, u32) -> u32 =
   | (t, op) -> match op with
     | 0 -> require_carry (t, op)
-    | 1 -> room (t, op)
-    | 2 -> pop (t, op)
-    | 3 -> (
-      // Dup requires both room and an input.
-      let _ := append (t, op, "\x82\x22\x58\xfa\x80\x32\x57\xfa");
-      let _ := append (t, op, "\x48\x00\x00\x54\x40\x03\x1f\xd6");
-      let _ = append (t, op, "\x89\xc2\x5f\xb8");
-      push (t, op)
-    )
-    | 4 -> (
-      let _ = pair (t, op);
-      append (t, op, "\x8a\x26\x81\x28")
-    )
-    | _ when op < 12 -> arithmetic (t, op)
     | 12 -> require_carry (t, op)
     | 13 -> (
       let _ = pop (t, op);
@@ -156,23 +108,12 @@ let template : (bytes, u32) -> u32 =
       let _ := append (t, op, "\xa0\x22\x58\xfa\x48\x00\x00\x54\x40\x03\x1f\xd6");
       append (t, op, "\xa9\x8e\x5f\xf8\x20\x01\x1f\xd6")
     )
-    | 16 -> (
-      let _ = pop (t, op);
-      let _ = address (t, op);
-      let _ = append (t, op, "\x69\x6a\x69\x38");
-      push (t, op)
-    )
-    | 17 -> (
-      let _ = pair (t, op);
-      let _ = append (t, op, "\x5f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6");
-      let _ = address (t, op);
-      append (t, op, "\x6a\x6a\x29\x38")
-    )
     | 18 -> room (t, op)
     | 19 -> (
       let _ = pop (t, op);
       append (t, op, "\x3f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
     )
+    | _ when op < 20 -> 0
     | _ when op < 24 -> frame_store (t, op)
     | 24 -> frame_load (t, op)
     | 25 -> call_template (t, op)
@@ -374,7 +315,6 @@ let select : (bytes, bytes, bytes, bytes, u32, u32) -> u32 =
 
 let extra : u32 -> u32 =
   | op -> match op with
-    | 1 -> 12
     | 25 -> 12
     | 0 -> 4
     | _ when (op - 12) < 3 -> 4
@@ -431,15 +371,6 @@ let block_size :=
     let length := get (t, template_stride * op);
     match op with
       | 28 -> 4
-      | 41 -> 12
-      | 66 -> 20
-      | 67 -> (
-        let _ := match get (t, template_stride * 27) with
-          | 0 -> slot_leaf (t, 27)
-          | _ -> 0;
-        40
-      )
-      | _ when 39 < op -> length
       | _ when op < 26 -> length + (extra op)
       | _ -> (
         let _ := match length with
@@ -468,7 +399,10 @@ let place_leaves :=
 let layout :=
   | (image : bytes, t : bytes, offsets : bytes, codes : bytes, pat : bytes,
      store : bytes, pc : u32, pos : u32) : u32 -> match pc == (size codes) with
-    | true -> place_leaves (t, pos + 4)
+    | true -> (
+      let _ := close_segment (t, offsets);
+      place_leaves (t, pos + 4)
+    )
     | false -> (
       let p := 4 + (pc * 5);
       let selected := select (image, codes, offsets, pat, pc, p);
@@ -478,9 +412,13 @@ let layout :=
         | _  -> selected;
       let id := segment_id op;
       let head := segment_join (t, offsets, codes, pc, id);
+      let flush := cache_flush_if (t, id, head);
       let _ := put (image, p, id);
-      let _ := save_word (offsets, pc * 4, pos);
-      let length := (block_size (t, id)) + head;
+      let _ := save_word (offsets, pc * 4, pos + flush);
+      let body := match cached id with
+        | true  -> cache_body (t, image, p, id, 0)
+        | false -> block_size (t, id);
+      let length := (flush + head) + body;
       layout (image, t, offsets, codes, pat, store, pc + (span id), pos + length)
     )
 
@@ -495,8 +433,6 @@ let branch : (u32, u32, u32) -> u32 =
 let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
   | (image, offsets, op, p, pos) -> match op with
     | 0 -> branch (335544320, pos, 116)
-    | 1 -> push_const (image, p)
-    | 41 -> push_const (image, p)
     | _ when (op - 12) < 3 -> (
       let target = load_word (image, p + 1);
       branch (335544320, pos, load_word (offsets, target * 4))
@@ -513,15 +449,6 @@ let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
     )
     | _ -> 0
 
-// movz w9,lo / movk w9,hi,lsl #16 / str w9,[x20],#4
-let push_const :=
-  | (image : bytes, p : u32) : u32 -> (
-    let arg = load_word (image, p + 1);
-    let lo = word (1384120329 + ((arg % 65536) * 32));
-    let hi = word (1923088393 + ((arg / 65536) * 32));
-    (lo + hi) + (word 3087025801)
-  )
-
 let emit_template :=
   | (t : bytes, op : u32) : u32 -> (
     let base := template_stride * op;
@@ -531,6 +458,14 @@ let emit_template :=
   )
 
 let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
+  | (image, t, offsets, pc, n, pos) -> match pc == n with
+    | _ when pc == 0 -> (
+      let _ := cache_start (t, 0);
+      lower_from (image, t, offsets, pc, n, pos)
+    )
+    | _ -> lower_from (image, t, offsets, pc, n, pos)
+
+let lower_from : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
   | (image, t, offsets, pc, n, pos) -> match pc == n with
     | true -> (
       let _ := word 3592356672;
@@ -542,18 +477,17 @@ let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
       let p = 4 + (pc * 5);
       let op = get (image, p);
       let h := load_word (offsets, heads_at (n, pc));
-      let at := pos + (segment_head h);
+      let head := match h with
+        | 0 -> 0
+        | _ -> 36;
+      let entry := pos + (cache_flush_if (t, op, head));
+      let at := entry + (segment_head h);
       let next := match op with
         | 28 -> (
           let _ := branch (2483027968, at, load_word (t, (word_slot t) - 4));
           at + 4
         )
-        | 66 -> at + (inline_reader (image, p))
-        | 67 -> at + (inline_writer (image, t, p, at))
-        | _ when 39 < op -> (
-          let end := at + (emit_template (t, op));
-          end + (suffix (image, offsets, op, p, end))
-        )
+        | _ when cached op -> at + (cache_body (t, image, p, op, at))
         | _ when op < 26 -> (
           let end := at + (emit_template (t, op));
           end + (suffix (image, offsets, op, p, end))
@@ -565,13 +499,12 @@ let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
           let _ := branch (2483027968, at + 4, target);
           at + 8
         );
-      lower (image, t, offsets, pc + (span op), n, next)
+      lower_from (image, t, offsets, pc + (span op), n, next)
     )
 
 let prepare_image : (bytes, bytes, bytes, bytes) -> u32 =
   | (image, t, offsets, codes) -> (
     let _ = prepare (t, 0);
-    let _ := prepare_plain (t, 41);
     let _ := word_load (t, 0);
     let ops = bytes "...DSA.MQR....C.LW..";
     let n = validate (image, offsets, codes, ops, 0, size codes);
@@ -589,6 +522,7 @@ let plan_image : (bytes, bytes, bytes, bytes, u32) -> u32 =
     let _ := copy (pat, next, loads, 0);
     // Const 1, Swap, Store, templates 20..23, Return.
     let store := "\x01\x04\x11\x14\x15\x16\x17\x0f";
+    let _ := cache_start (t, 1);
     layout (image, t, offsets, codes, pat, store, 0, start)
   )
 

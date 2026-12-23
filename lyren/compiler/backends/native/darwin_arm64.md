@@ -135,17 +135,34 @@ and 136 to 145 of `compiler.b0`.
 read, branch, call or return. Every trap exits 1 without a diagnostic,
 so once nothing more can reach stdout, an earlier trap is
 indistinguishable from a later one. A segment therefore charges its fuel
-and checks its stack once, and its ordinary records use templates 40 + op
-without either check. Load and Store keep their address and value
-checks, and division keeps its zero check.
+and checks its stack once. Its ordinary records carry neither check.
+Load and Store keep their address and value checks, and division keeps
+its zero check.
 
 A segment opens at its first plain record and ends at a Jump, Zero or
 Call target. Halt, Read, Write, Jump, Zero, Call and Return end it too
-and keep their own checks. The header
-charges at most 2047 records. It requires the deepest input below x20
-and the highest transient peak above it, each at most 1023 words.
-Fused frame templates and the word leaf stay inside a segment with their
-own checks against the exact x20.
+and keep their own checks. The header charges at most 2047 records.
+It requires the deepest input below x20 and the highest transient peak
+above it, each at most 31 words. The depth also stays within 31 words
+of the segment's start, so every cached slot is within reach of a
+signed 9-bit LDUR or STUR offset. Fused frame templates and the word
+leaf stay inside a segment with their own checks against the exact x20.
+
+Inside a segment the operand stack lives in registers and constants.
+The stack position p, counted in words from x20, keeps a register value
+in w(p mod 9), so at most nine positions are cached. Const pushes a
+known value. Arithmetic folds two constants, takes a 12-bit constant
+as an immediate, and otherwise works on registers. Swap moves values
+between the two registers. Drop of an uncached slot only lowers the
+virtual top. A push that needs a tenth position first stores the
+lowest one. Before a header, a self-checked record or a record that
+ends the segment, the cache stores every cached position and moves x20
+to the virtual top, so memory and x20 match the record-by-record
+result whenever a check, I/O or branch can observe them.
+
+Layout runs the same generator in a counting mode, so both passes
+choose identical code. A generator returns the bytes it emitted, and
+that sum is the only size layout records.
 
 Slot helper calls inside a segment are expanded in place. The header
 charges each helper's records and its four-word peak, and checks one free
