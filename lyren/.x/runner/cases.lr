@@ -80,6 +80,11 @@ let located :=
     case_require id ((found + (size text)) < (end + 1)) "location text not on its line"
   )
 
+// The offset just after the text that a valid location names.
+let located_end :=
+  | (source : bytes) (location (line, text) : location) : u32 ->
+    (find_text source text (line_start source line 0)) + (size text)
+
 let valid_finding :=
   | (id source : bytes) (finding (rule, at, message) : finding) : u32 -> (
     let _ := located id source at;
@@ -206,18 +211,25 @@ let slice_text :=
     part
   )
 
-// A text of the replay's requests: two bytes of its length, low first,
-// then its bytes. The reader keeps every text within 8,184 bytes.
+// A number of the replay's requests in two bytes, low first. The reader
+// keeps every text within 8,184 bytes, so its length and offsets fit.
+let put_number :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    write (n / 256)
+  )
+
 let put_text :=
   | (text : bytes) : u32 -> (
-    let _ := write ((size text) % 256);
-    let _ := write ((size text) / 256);
+    let _ := put_number (size text);
     check_put text
   )
 
 // What the replay must observe of a case: a kind byte, then its ID, its
-// source and the tree or the context that the parser must give. Kind t is
-// a complete tree, r a recovered tree and c the declared type of target.
+// source and the tree or the context that the parser must give, each a
+// length and its bytes. Kind t is a complete tree and c the declared type
+// of target. Kind r is a recovered tree, then the offset just after the
+// text where its finding lies.
 let put_request :=
   | (id source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
     (checked : check_claim) : u32 -> (
@@ -230,8 +242,13 @@ let put_request :=
     let _ := put_text id;
     let _ := put_text source;
     match present status with
-      | true  -> put_text tree
       | false -> put_text (check_context checked)
+      | true  -> (
+        let _ := put_text tree;
+        match present rule with
+          | false -> 0
+          | true  -> put_number (located_end source at)
+      )
   )
 
 let model_only :=
