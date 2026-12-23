@@ -59,7 +59,6 @@ and reach a fixed point after one pass. It prints
 `relaid: 16 bars layouts under four rewrites`. A copy whose layout
 ignores CRLF fails on the `plain` row.
 
-
 ## Equality
 
 The trees that [binding, update and equality](../../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality)
@@ -80,7 +79,8 @@ at a fixed point with the same tree:
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
 glues a name to the token after it fails `migrated_identity` with `tree
-changed`. kept.lr reads levels and arrow columns from the text alone, outside
+changed`; one that writes `"a b"` for `"a  b"` fails with `a string changed`.
+kept.lr reads levels and arrow columns from the text alone, outside
 holes, as layout rules give them: one closing a group a level deeper fails
 `shared_cell`, one with bars beside their `with` fails usage `branches`,
 and one that pads no arrow fails `relation_guard`. Those two rows are now
