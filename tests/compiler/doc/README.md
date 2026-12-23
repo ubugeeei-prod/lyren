@@ -29,11 +29,13 @@ The same replay compiles [lr docs](../../../lyren/docs/docs.lr) and runs
 it on [signatures.lr](signatures.lr). Require status 0 and the bytes of
 [signatures.html](signatures.html). The fixture covers types that span
 lines, `==` and `<=` in a type, next-dialect paths before `:=`, comments
-inside a signature, a scope and three broken declarations.
+inside a signature, a scope, typed clause heads after `:=` and three
+broken declarations.
 
 | Input | Status | Expected stdout |
 | --- | --- | --- |
 | CRLF signature with `α` and a Japanese comment | 0 | LF lines, UTF-8 unchanged |
+| CRLF typed head on two lines, then `\| n -> n` | 0 | Both head lines, no body |
 | NUL after a signature line | 1 | `NUL in documentation input.` |
 | 81,919 bytes, one signature of 9,099 lines | 0 | 109,384 bytes |
 | The same input followed by LF | 1 | `Documentation input exceeds 81919 bytes.` |

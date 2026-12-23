@@ -200,6 +200,74 @@ let signature_lines :=
       | true  -> signature_lines (b, next_line (b, close), end, shown)
   )
 
+// Where a clause head stops on the line from i: at an arrow outside
+// brackets or at the line break. Also return the bracket depth there,
+// whether the head goes on below, with no arrow yet, and whether it holds a
+// type annotation. Stopping at a CR keeps CRLF heads to their own lines.
+let head_end :=
+  | (b : bytes, i : u32, depth : u32, typed : bool) : (u32, u32, bool, bool) ->
+    match get (b, i) with
+      | 0  -> (i, depth, true, typed)
+      | _ when line_break (get (b, i)) -> (i, depth, true, typed)
+      | 45 when depth == 0 -> match get (b, i + 1) with
+        | 62 -> (i, depth, false, typed)
+        | _  -> head_end (b, i + 1, depth, typed)
+      | 58 -> head_end (b, i + 1, depth, true)
+      | _  -> head_end (b, i + 1, nested (get (b, i), depth), typed)
+
+// Print each typed clause head with its indentation, from its bar to its
+// arrow, on as many lines as it takes. A clause starts with a bar at
+// indent, and an untyped head such as | n says nothing about types. Lines
+// of the bodies are skipped, and a line in column one ends the definition.
+// Each line is read once, in a self tail call.
+let clause_heads :=
+  | (b : bytes, i : u32, indent : u32, depth : u32, open : bool) : u32 -> (
+    let first := skip (b, i);
+    let close := line_end (b, i);
+    let next := next_line (b, close);
+    let (stop, after, more, typed) := head_end (b, i, depth, false);
+    let shown := match open with
+      | true  -> true
+      | false -> match (first - i) == indent with
+        | true  -> match get (b, first) with
+          | 124 -> typed
+          | _   -> false
+        | false -> false;
+    match true with
+      | _ when (get (b, i)) == 0 -> 0
+      | _ when first == close -> clause_heads (b, next, indent, depth, open)
+      | _ when first == i -> 0
+      | _ when shown -> (
+        let _ := signature_lines (b, i, stop, true);
+        clause_heads (b, next, indent, after, more)
+      )
+      | _ -> clause_heads (b, next, indent, 0, false)
+  )
+
+// A definition by clauses with no declared type shows its typed clause
+// heads, which state its inputs and result. Nothing comes between its
+// name and :=, nothing follows := on that line, and a bar starts the next.
+// lr fmt moves a clause after := to a line of its own. The mark is at most
+// the end of the input, so rest stays within the zero bytes of lookahead.
+let clauses_after :=
+  | (b : bytes, name_stop : u32, mark : u32) : u32 -> (
+    let rest := mark + 2;
+    let close := line_end (b, rest);
+    let below := next_line (b, close);
+    let first := skip (b, below);
+    let typeless := match (skip (b, name_stop)) == mark with
+      | true  -> (get (b, mark)) == 58
+      | false -> false;
+    let alone := match typeless with
+      | true  -> (code_end (b, rest, close, rest)) == rest
+      | false -> false;
+    match alone with
+      | true  -> match get (b, first) with
+        | 124 -> clause_heads (b, below, first - below, 0, false)
+        | _   -> 0
+      | false -> 0
+  )
+
 let comments :=
   | (b : bytes, i : u32, stop : u32) : u32 -> (
     let start := match get (b, i + 3) with
@@ -238,7 +306,9 @@ let section :=
         let _ := text "<section><h2><code>";
         let _ := escaped (b, start, end);
         let _ := text "</code></h2><pre><code>";
-        let _ := signature_lines (b, at, signature_end (b, end, 0), false);
+        let mark := signature_end (b, end, 0);
+        let _ := signature_lines (b, at, mark, false);
+        let _ := clauses_after (b, end, mark);
         let _ := text "</code></pre><pre>";
         let _ := comments (b, first, at);
         text "</pre></section>\n"
