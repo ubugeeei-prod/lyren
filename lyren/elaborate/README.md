@@ -101,9 +101,15 @@ used that way.
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
+| `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
+`option t`, `ref t`, `mut t`, `cell t`, `layout packed t` for a record
+`t` or a function `a -> b`. The packed layout is a distinct type whose
+representation is the record's, so `wire_header (magic := 1,)`
+constructs one, but a `header` and a `layout packed header` do not
+convert. Only the packed modifier is read here; `layout c` and
+`layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
