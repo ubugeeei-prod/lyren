@@ -168,7 +168,7 @@ cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
   lyren/elaborate/{types,scope,ownership,effects,expressions}.lr \
   lyren/elaborate/{guards,declarations,report,records,main}.lr > filter.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,records,run,main}.lr \
+  lyren/interpret/{arena,values,evaluate,guards,records,handlers,run,main}.lr \
   > evaluator.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
   lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
