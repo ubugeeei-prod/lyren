@@ -80,6 +80,9 @@ the checker.
 | [deep_summaries](cases/deep_summaries.lr) | unknown | A 16th nested summary ends with `limit depth` instead of a native trap. |
 | [second_parameter](cases/second_parameter.lr) | unknown | `pair a b` takes `b` in a domain, so `pair u32 tree` offends in the second position. |
 | [first_parameter](cases/first_parameter.lr) | unknown | `pair tree u32` puts `tree` in the first position, which `pair` keeps positive. |
+| [lazy_summary](cases/lazy_summary.lr) | guard | `wrap tree` with `wrap := \| a -> ( \| w (lazy a) )` delays a tree, which no summary records: unsupported `type`, not a total `depth`. |
+| [strict_summary](cases/strict_summary.lr) | subterm | The same `wrap` without `lazy`: `tree` is inductive and `depth` total. |
+| [lazy_list](cases/lazy_list.lr) | unknown | A rose over a lazy list holds roses in the delayed tail: unsupported `type`. |
 | [record_negative](cases/record_negative.lr) | negative | A record's field `next : node -> u32` puts `node` in a domain. |
 | [record_option](cases/record_option.lr) | tree | A field `tail : option cell` is positive; the checker leaves the recursive record unsupported. |
 | [record_initializer](cases/record_initializer.lr) | unknown | A field typed by its initializer `(none : option (link -> u32))` is checked too. |
@@ -188,6 +191,10 @@ Each of these changes made the replay fail.
 - Checking the payloads of a family over a value as if its parameter
   were a type: case value_family becomes `accepted inductive nat
   inductive vec`, `verdict: names another rule`.
+- Letting a summary pass a parameter under `lazy`, as the filter did:
+  case lazy_summary becomes `accepted inductive tree total depth`,
+  though a tree may go on forever, and lazy_list `accepted coinductive
+  llist inductive rose`.
 - Not unfolding a member alias: row alias is accepted, `verdict:
   differs from the status`.
 - Counting an equal input as shrinking: row same becomes `accepted total
@@ -283,8 +290,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,854 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,906 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 111
+other builds shared the machine, including six compilations and 114
 programs.
