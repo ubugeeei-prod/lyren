@@ -82,6 +82,7 @@ harness or host self-test entry belongs in this translation unit.
 | 114–118 | Calls of the word load and store after 4,095 and 4,096 return addresses, and a Call of the load's second record, which must stay an ordinary Call |
 | 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
 | 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
+| 125–139 | Fuel runs in the engine: cases 0, 12, 21 and 27 with a budget on each side of every Write and the Halt |
 
 [Cases](cases.lr) independently classify B0 before either emitter sees it.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
@@ -147,9 +148,21 @@ Output written before the outcome stays in place, so a trap after a
 Write still shows the byte. The engine costs about 20,000 B0
 instructions per Wasm instruction, so its instruction budget keeps it
 below its own native budget. That budget ends a run long before a guest
-could spend its five billion units of B0 fuel, so fuel exhaustion is not
-observed here. The 65,536-record images exceed the budget and run only
-natively. The tree example takes 86,193 instructions as wasm1.
+could spend its five billion units of B0 fuel. The 65,536-record images
+exceed the budget and run only natively. The tree example takes 86,193
+instructions as wasm1.
+
+Cases 125 to 139 observe fuel exhaustion instead. Each lowers execution
+case 0, 12, 21 or 27 to both modules, replaces the run loop's
+`i64.const` of five billion, the only one in either module, with a few
+units in the same five LEB bytes, and runs it in the engine. Every B0
+record costs one unit, so a program traps at the first record that
+finds none left, after the output written before it. The budgets sit
+on both sides of each Write and the Halt, after a plain Call and
+Return, a direct call of each slot helper, two enters and a called
+leave. A body that charged one record too many or too few would move a
+byte of output. These runs are engine-only, because LOWER0's budget is
+fixed.
 
 ## Native Apple silicon checks
 
