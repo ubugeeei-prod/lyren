@@ -167,7 +167,7 @@ gap passes as one of these rejections.
 | arm_types | payload | Every arm gives the first arm's type: rejected type at the second. |
 | arm_coverage | payload | A match without a final `_` or name misses values: rejected coverage. |
 | arm_twice | payload | A repeated numeral arm, which C0 refuses, is unsupported. |
-| match_tree | instance | Binding a handle field, which would be a loan into the value, is not read yet. |
+| match_tree | instance | Naming a handle field makes the match consume its subject, so the leaf arm holds the whole leaf and drops it at its end: `heap+1 heap-1`. |
 | arm_moves | existing | An arm that moves an owned value from outside the match is not read yet. |
 | match_leaf | existing | A match reads a local tree where it is: its word field builds a leaf in `s`, and its scope still drops it, `r+5 s+5 r-5`. |
 | match_cons | nil_tag | The `cons` arm copies its word field: `r+N s+3 r-N`. |
@@ -210,6 +210,11 @@ gap passes as one of these rejections.
 | nesting_five | nesting_four | A fifth reaches limit 10 at its name. |
 | locals_thirteen | local_use | Thirteen local providers fit one function, two frame words each. |
 | locals_fourteen | locals_thirteen | A fourteenth reaches limit 6 at the first, whose close comes last, before limit 11 could. |
+| mirror | match_tree | A function that takes a node's fields builds the mirrored tree and frees the node silently: `r+2 r-2 r+1 r-1`, then the new `r+N`. |
+| total | mirror | Consuming a tree into a word drops each leaf as its arm ends: `heap-1 heap-2`, then `heap+3`. |
+| mirror_failure | recursion_failure | With four slots the second new leaf fails: the leaf arm drops its old leaf, the node arm the new one, `r!1 r-1 r-2`. |
+| take_left | match_value | An arm that takes one field drops the other, unnamed, at its end: `r-2`, and the result is the left leaf. |
+| consumed_subject | moved_subject | A local that a consuming match took is moved: rejected ownership at its next use. |
 
 ## Controls
 
@@ -268,6 +273,11 @@ Each of these changes made the replay fail when it was tried.
 - A closed provider keeps its number: case arena_loop prints thirteen
   steps, down to `a+4 a-4`, then the runtime stops it with `fault: too
   many providers`.
+- An arm never drops what it still holds: case match_tree prints
+  `heap+1`, then the runtime stops it with `fault: a live slot has no
+  owner`.
+- An arm that took the fields never frees the node: case mirror prints
+  its eight events, then the runtime stops it with the same fault.
 
 ## Run on Apple silicon
 
@@ -292,6 +302,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 94 programs
-for 148 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 99 programs
+for 153 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.

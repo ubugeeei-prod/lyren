@@ -172,9 +172,19 @@ in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
 declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
-final `_`, and only a word field binds a name. A sum that no local holds,
-such as `find 3` in `match find 3 with | some x -> leaf x | none -> leaf 0`,
-is matched the same way.
+final `_`. A word field's name binds a copy. A handle field's name takes
+the field, so the match consumes its subject, as `mirror` does:
+
+```lr
+let mirror :=
+  | (t : tree u32) : tree u32 -> match t with
+    | leaf x -> leaf x
+    | node (l, r) -> node (mirror r, mirror l)
+```
+
+A sum that no local holds, such as `find 3` in
+`match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
+same way.
 
 ## Lowering
 
@@ -293,10 +303,20 @@ value. Status 1 means it failed and already dropped what it held.
   sum that no local holds belongs to the match, which drops it once the
   selected arm has its value, or with the rest when the match fails:
   `match sample () with | leaf x -> leaf x | _ -> leaf 9` prints
-  `heap+9` before `heap-N heap-2 heap-1`. Binding a handle field would be
-  a loan into the value, so a handle field stays `_`. Without a final `_`
-  every constructor needs its arm, and a constructor of another sum is a
-  type error.
+  `heap+9` before `heap-N heap-2 heap-1`. Without a final `_` every
+  constructor needs its arm, and a constructor of another sum is a type
+  error.
+- **Consuming matches.** Reading a handle field in place would make it a
+  loan into the value. So when an arm names a handle field, the match
+  consumes its subject instead, as
+  [chapter 26](../.x/spec/26-destruction.md) allows for a value without a
+  custom destructor: a local subject moves into the match, and the local
+  is then moved. An arm that names a handle field reads every handle
+  field of its constructor into a value it owns, under its name or none,
+  then frees the node with `slot_free`, which prints nothing. Any other
+  arm holds the whole value. Each arm drops what it still holds at its
+  end, after its value, so `mirror` of `sample ()` prints
+  `r+2 r-2 r+1 r-1` between the input's `r+N` and the new node's.
 
 ## Runtime
 
@@ -309,8 +329,10 @@ handle or its first word otherwise. Dropping a node reports it, then
 drops its fields right to left. A constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
 slot's handle, which no provider grants and whose drop prints nothing.
-A match reads a value's tag with `slot_tag` and its word fields with
-`slot_word`, and reading a slot that is not live is a fault.
+A match reads a value's tag with `slot_tag` and its fields with
+`slot_word`, and reading a slot that is not live is a fault. A match
+that took a node's fields frees the node with `slot_free`, which prints
+nothing.
 
 Slots are never reused, so the machine checks ownership as it runs. A
 request fills a fresh slot exactly once, and dropping a slot that is not
@@ -386,7 +408,7 @@ capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 72,660 of C0's 81,919 input bytes and 19,747 of its 21,999 tokens.
+has 75,564 of C0's 81,919 input bytes and 20,530 of its 21,999 tokens.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,176 bytes and walks trees
@@ -396,9 +418,10 @@ recursively for drops and the final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`,
 inputs of handler type, results kept or returned, partial application
-and several clauses, other instantiations of a type parameter, binding
-a handle field, guarded arms, an arm that moves an owned value from
-outside the match, division, comparisons and the other operators,
+and several clauses, other instantiations of a type parameter, guarded
+arms, an arm that moves an owned value from outside the match, reading a
+handle field through a loan without consuming the value, division,
+comparisons and the other operators,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing.
 Functions that call each other and a function that calls itself

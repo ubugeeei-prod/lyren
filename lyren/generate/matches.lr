@@ -51,30 +51,43 @@ let match_value :=
       | _ -> select_arm g b type_word operand operand first at
   )
 
-// The match owns a sum that no local holds. It drops the value once the
-// selected arm has its own, or with the rest when the match fails.
+// The match owns a sum that no local holds. Unless its arms consume the
+// value, it drops the value once the selected arm has its own, or with
+// the rest when the match fails.
 let match_held :=
-  | (g b : bytes) (ty handle first at : u32) : (u32, u32) -> (
-    let _ := push_unwind g unwind_drop handle at;
-    let (result, value) := select_tag g b ty handle first at;
-    let _ := emit_statement g unwind_drop handle at;
-    let _ := pop_unwind g 1;
-    (result, value)
-  )
+  | (g b : bytes) (ty handle first at : u32) : (u32, u32) ->
+    match consumes g b first with
+      | true  -> select_tag g b ty handle first at true
+      | false -> (
+        let _ := push_unwind g unwind_drop handle at;
+        let (result, value) := select_tag g b ty handle first at false;
+        let _ := emit_statement g unwind_drop handle at;
+        let _ := pop_unwind g 1;
+        (result, value)
+      )
 
-// A sum's tag, read from its slot in place, selects the arm.
+// A sum's tag, read from its slot in place, selects the arm. Register 108
+// tells the arms whether they consume the subject.
 let select_tag :=
-  | (g b : bytes) (ty handle first at : u32) : (u32, u32) -> (
+  | (g b : bytes) (ty handle first at : u32) (takes : bool) : (u32, u32) -> (
+    let outer := load_word g 108;
+    let consumed := match takes with
+      | true  -> handle
+      | false -> 0;
     let tag := fresh_variable g at;
     let _ := emit_binding g tag;
     let _ := emit_text g "slot_tag m ";
     let _ := emit_variable g handle;
     let _ := emit_byte g 59;
-    select_arm g b ty tag handle first at
+    let _ := store_word g 108 consumed;
+    let (result, value) := select_arm g b ty tag handle first at;
+    let _ := store_word g 108 outer;
+    (result, value)
   )
 
-// The subject is read where it is, never moved, so it must still hold its
-// value. Its tag selects the arm.
+// A local subject must still hold its value. Read where it is, it stays
+// the local's, whose scope drops it. When an arm names a handle field the
+// match consumes the value instead, so the local moves into it.
 let match_sum :=
   | (g b : bytes) (node index : u32) : (u32, u32) -> (
     let subject := first_child b node;
@@ -83,13 +96,60 @@ let match_sum :=
     let handle := local_operand g index;
     let at := node_start b node;
     let moved := (local_entry g index) == 0;
+    let takes := consumes g b first;
     let _ := match true with
       | _ when first == 0 -> lacking g lacking_expression at
       | _ when moved -> refuse g violated_ownership (node_start b subject)
       | _ -> check_variants g b (ty - type_sum_base) first first 0;
-    match generation_failed g with
-      | true  -> (0, 0)
-      | false -> select_tag g b ty handle first at
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when takes -> (
+        let _ := use_local g index at;
+        select_tag g b ty handle first at true
+      )
+      | _ -> select_tag g b ty handle first at false
+  )
+
+// A match consumes its subject when an arm names a handle field, as in
+// node (l, r) -> e: that arm takes the fields.
+let consumes :=
+  | (g b : bytes) (clause : u32) : bool -> match clause with
+    | 0 -> false
+    | _ -> match arm_takes g b clause with
+      | true  -> true
+      | false -> consumes g b (sibling_of b clause)
+
+let arm_takes :=
+  | (g b : bytes) (clause : u32) : bool -> (
+    let head := child_of b (child_of b clause);
+    let declared := find_declared g b head;
+    let (left, right) := pattern_fields b (sibling_of b head);
+    match declared with
+      | 0 -> false
+      | _ -> match names_handle b (declared_field g (declared - 1) 1) left with
+        | true  -> true
+        | false -> names_handle b (declared_field g (declared - 1) 2) right
+  )
+
+let names_handle :=
+  | (b : bytes) (ty pattern : u32) : bool -> match true with
+    | _ when pattern == 0 -> false
+    | _ when wildcard_name b pattern -> false
+    | _ -> sum_kind ty
+
+// The field patterns of an arm: one is the payload itself, two a
+// parenthesized pair. A constructor without a payload has neither.
+let pattern_fields :=
+  | (b : bytes) (payload : u32) : (u32, u32) -> (
+    let pair := match true with
+      | _ when payload == 0 -> false
+      | _ when (node_kind b payload) == tree_group ->
+        (node_kind b (child_of b payload)) == tree_tuple
+      | _ -> false;
+    let left := match pair with
+      | true  -> child_of b (child_of b payload)
+      | false -> payload;
+    (left, sibling_of b left)
   )
 
 // Every arm of a word match is unguarded and has one pattern: a u32
@@ -164,9 +224,9 @@ let same_numeral :=
   )
 
 // Every arm of a sum match names a constructor of the sum with a pattern
-// for each field, or is a final _. A field binds a name only when it
-// holds a word. Without the final _ every constructor needs its arm, and
-// covered counts the arms so far.
+// for each field, or is a final _. A name binds a copy of a word field or
+// takes a handle field. Without the final _ every constructor needs its
+// arm, and covered counts the arms so far.
 let check_variants :=
   | (g b : bytes) (sum first clause covered : u32) : u32 -> (
     let stepped := generation_step g (node_start b clause);
@@ -258,7 +318,8 @@ let field_fits :=
     | _ when opposite ((node_kind b pattern) == tree_name) -> false
     | _ when wildcard_name b pattern -> true
     | _ when ty == type_parameter -> true
-    | _ -> ty == type_word
+    | _ when ty == type_word -> true
+    | _ -> sum_kind ty
 
 // The status and the value of the selected arm land in two variables, and
 // the failure arm after the match undoes what the enclosing code holds. A
@@ -300,8 +361,11 @@ let lower_arms :=
       )
 
 // One arm runs in a group whose floor is the unwind stack as the match
-// found it. Its pattern's names bind first. A call that is the arm's body
-// may give its status and value as the arm's, so register 100 names the
+// found it. Its pattern's names bind first. In a match that consumes its
+// subject, an arm that names a handle field takes the fields, and any
+// other arm holds the whole value. Either way the arm drops at its end
+// what it still holds, after its value. A call that is the arm's body may
+// give its status and value as the arm's, so register 100 names the
 // call's argument. An arm may not move an owned value from outside the
 // match yet, since the other arms would still hold it.
 let lower_arm :=
@@ -313,16 +377,25 @@ let lower_arm :=
     let groups := load_word g 40;
     let mark := local_count g;
     let outer := live_entries g (unwind_count g) 0;
+    let consuming := match subject == type_word with
+      | true  -> false
+      | false -> (load_word g 108) == operand;
+    let takes := match consuming with
+      | true  -> arm_takes g b clause
+      | false -> false;
     let _ := emit_on_line g 2 "| ";
     let _ := emit_pattern g b pattern (sibling_of b clause);
     let _ := emit_text g " -> (";
     let _ := store_word g 32 (unwind_count g);
     let _ := store_word g 40 (groups + 1);
-    let _ := match subject == type_word with
-      | true  -> bind_pattern g b pattern operand
-      | false -> bind_fields g b pattern operand;
+    let _ := match true with
+      | _ when subject == type_word -> bind_pattern g b pattern operand
+      | _ when consuming -> hold_subject g b pattern operand takes
+      | _ -> bind_fields g b pattern operand false;
     let _ := store_word g 100 (sibling_of b (child_of b body));
     let (ty, result) := lower g b body;
+    let _ := drop_live g (unwind_count g) (node_start b body);
+    let _ := store_word g 28 (unwind_floor g);
     let _ := finish_group g b result (groups + 1);
     let _ := store_word g 40 groups;
     let _ := store_word g 32 floor;
@@ -355,33 +428,74 @@ let bind_pattern :=
       | true  -> push_local g pattern type_word operand 0 (node_start b pattern)
       | false -> 0
 
+// In a match that consumes its subject, an arm that takes the fields owns
+// them and frees the shell, and any other arm holds the whole value.
+let hold_subject :=
+  | (g b : bytes) (pattern handle : u32) (takes : bool) : u32 -> (
+    let _ := bind_fields g b pattern handle takes;
+    match takes with
+      | true  -> 0
+      | false -> push_unwind g unwind_drop handle (node_start b pattern)
+  )
+
 // The names of a constructor's word fields bind copies of the fields,
-// which slot_word reads from the subject's slot.
+// which slot_word reads from the subject's slot. An arm that takes the
+// fields also reads each handle field into a value it owns, under its
+// name or none, then frees the shell, which holds nothing more. Only an
+// arm that takes the fields names a handle field.
 let bind_fields :=
-  | (g b : bytes) (head handle : u32) : u32 -> (
-    let payload := sibling_of b head;
-    let pair := match (node_kind b payload) == tree_group with
-      | false -> false
-      | true  -> (node_kind b (child_of b payload)) == tree_tuple;
-    let left := match pair with
-      | true  -> child_of b (child_of b payload)
-      | false -> payload;
-    let _ := bind_field g b left handle 0;
-    bind_field g b (sibling_of b left) handle 1
+  | (g b : bytes) (head handle : u32) (takes : bool) : u32 -> (
+    let declared := find_declared g b head;
+    let (left, right) := pattern_fields b (sibling_of b head);
+    match declared with
+      | 0 -> 0
+      | _ -> (
+        let index := declared - 1;
+        let _ := bind_field g b left (declared_field g index 1) handle 0 takes;
+        let _ := bind_field g b right (declared_field g index 2) handle 1 takes;
+        match takes with
+          | true  -> emit_statement g unwind_free handle (node_start b head)
+          | false -> 0
+      )
   )
 
 let bind_field :=
-  | (g b : bytes) (pattern handle field : u32) : u32 -> match true with
-    | _ when pattern == 0 -> 0
-    | _ when wildcard_name b pattern -> 0
-    | _ -> (
-      let at := node_start b pattern;
-      let copy := fresh_variable g at;
-      let _ := emit_binding g copy;
-      let _ := emit_text g "slot_word m ";
-      let _ := emit_variable g handle;
-      let _ := emit_byte g 32;
-      let _ := emit_decimal g field;
-      let _ := emit_byte g 59;
-      push_local g pattern type_word copy 0 at
-    )
+  | (g b : bytes) (pattern ty handle field : u32) (takes : bool) : u32 -> (
+    let taken := match takes with
+      | true  -> sum_kind ty
+      | false -> false;
+    match true with
+      | _ when pattern == 0 -> 0
+      | _ when taken -> take_field g b pattern ty handle field
+      | _ when wildcard_name b pattern -> 0
+      | _ -> (
+        let at := node_start b pattern;
+        push_local g pattern type_word (read_field g handle field at) 0 at
+      )
+  )
+
+// A taken handle field is the arm's from now on, and the arm's end drops
+// it unless the arm moved it. It reaches what the subject reached.
+let take_field :=
+  | (g b : bytes) (pattern ty handle field : u32) : u32 -> (
+    let at := node_start b pattern;
+    let value := read_field g handle field at;
+    let entry := push_unwind g unwind_drop value at;
+    let _ := set_region g value (region_of g handle);
+    match wildcard_name b pattern with
+      | true  -> 0
+      | false -> push_local g pattern ty value entry at
+  )
+
+// A field's word, read out of the subject's slot.
+let read_field :=
+  | (g : bytes) (handle field at : u32) : u32 -> (
+    let value := fresh_variable g at;
+    let _ := emit_binding g value;
+    let _ := emit_text g "slot_word m ";
+    let _ := emit_variable g handle;
+    let _ := emit_byte g 32;
+    let _ := emit_decimal g field;
+    let _ := emit_byte g 59;
+    value
+  )
