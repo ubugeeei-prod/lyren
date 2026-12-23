@@ -157,19 +157,27 @@ let contents_span :=
     )
 
 // A scalar of the source at i, which is malformed source unless it is
-// valid UTF-8: copy it and read on, or give the literal no contents.
+// valid UTF-8: copy it and return the offset after it, or zero.
 let contents_source :=
-  | (b out : bytes) (i stop mode : u32) : bool -> (
+  | (b out : bytes) (i : u32) : u32 -> (
     let end := contents_sequence_end b i;
     match end == i with
-      | true  -> false
-      | false -> (
-        let _ := contents_span b out i end;
-        contents_text b out end stop mode
-      )
+      | true  -> 0
+      | false -> contents_span b out i end
   )
 
-// Decode the bytes from i to stop of one line of text.
+// An ASCII byte that stands for itself. Return the offset after it.
+let contents_byte :=
+  | (out : bytes) (c i : u32) : u32 -> (
+    let _ := contents_put out c;
+    i + 1
+  )
+
+// Decode the bytes from i to stop of one line of text. Each step returns
+// the offset after what it read, or zero where the literal fails, which no
+// step after the opening quote returns otherwise. The loop calls only
+// itself, so it runs in constant call depth: when the step of a scalar
+// beyond ASCII called the loop again, 200 of U+00E9 exhausted the stack.
 let contents_text :=
   | (b out : bytes) (i stop mode : u32) : bool -> match i < stop with
     | false -> true
@@ -178,23 +186,15 @@ let contents_text :=
       let hole := match c == 36 with
         | true  -> (source_byte b (i + 1)) == 123
         | false -> false;
-      match true with
-        | _ when 127 < c -> contents_source b out i stop mode
-        | _ when mode == contents_raw -> (
-          let _ := contents_put out c;
-          contents_text b out (i + 1) stop mode
-        )
-        | _ when hole -> false
-        | _ when c == 92 -> (
-          let next := contents_escape b out i mode;
-          match next with
-            | 0 -> false
-            | _ -> contents_text b out next stop mode
-        )
-        | _ -> (
-          let _ := contents_put out c;
-          contents_text b out (i + 1) stop mode
-        )
+      let next := match true with
+        | _ when 127 < c -> contents_source b out i
+        | _ when mode == contents_raw -> contents_byte out c i
+        | _ when hole -> 0
+        | _ when c == 92 -> contents_escape b out i mode
+        | _ -> contents_byte out c i;
+      match next with
+        | 0 -> false
+        | _ -> contents_text b out next stop mode
     )
 
 let contents_run :=

@@ -426,20 +426,98 @@ let contents_drawn_fail :=
     check_fail "drawn" "contents differ from the pieces"
   )
 
+// Long literals, each an opening, count copies of a piece and a closing,
+// and the piece's decoding with the length of the contents: 30,000 of
+// U+00E9 in 60,002 bytes, near the parser's 65,535, a multiline string of
+// 1,000 lines of four kana under two spaces, whose last line break is
+// framing, and 4,000 of U+1F600 in a raw string.
+let contents_long_case :=
+  | (i : u32) : (bytes, bytes, bytes, u32, bytes, bytes, u32) -> match i with
+    | 0 -> ("wide", "\"", "\xc3\xa9", 30000, "\"", "\xc3\xa9", 60000)
+    | 1 -> (
+      "kana", "\"\"\"\n", "  \xe3\x83\xa6\xe3\x83\xbc\xe3\x82\xb6\xe3\x83\xbc\n",
+      1000, "  \"\"\"", "\xe3\x83\xa6\xe3\x83\xbc\xe3\x82\xb6\xe3\x83\xbc\n", 12999
+    )
+    | 2 -> (
+      "emoji", "raw \"", "\xf0\x9f\x98\x80", 4000, "\"", "\xf0\x9f\x98\x80", 16000
+    )
+    | _ -> ("", "", "", 0, "", "", 0)
+
+// Write count copies of text into the source from at. Return the offset
+// after them.
+let contents_repeat :=
+  | (b text : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let next := contents_put_text b text syntax_source_base at 0;
+      contents_repeat b text next (count - 1)
+    )
+
+// The bytes of out from p to end repeat text from its first byte at 8.
+let contents_cycle :=
+  | (out text : bytes) (p end : u32) : bool -> match p < end with
+    | false -> true
+    | true  -> (
+      let expected := get (text, (p - 8) % (size text));
+      match (get (out, p)) == expected with
+        | true  -> contents_cycle out text (p + 1) end
+        | false -> false
+    )
+
+// Each long literal is one string token whose contents repeat the decoded
+// piece. A text.lr whose step for each scalar beyond ASCII called its loop
+// again trapped on 200 of U+00E9.
+let contents_long :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, opening, piece, count, closing, decoded, length) := contents_long_case i;
+    match count with
+      | 0 -> i
+      | _ -> (
+        let opened := contents_put_text b opening syntax_source_base 0 0;
+        let repeated := contents_repeat b piece opened count;
+        let end := contents_put_text b closing syntax_source_base repeated 0;
+        let _ := syntax_parse b end;
+        let _ := check_require id ((token_kind b 0) == token_string) "no string";
+        let _ := check_require id ((token_end b 0) == end) "token cut short";
+        let _ := check_require id (syntax_contents b out 0 end) "no contents";
+        let _ := check_require id ((load_word out 0) == (8 + length)) "length";
+        let held := contents_cycle out decoded 8 (8 + length);
+        let _ := check_require id held "contents differ from the pieces";
+        contents_long b out (i + 1)
+      )
+  )
+
+// A malformed byte after 2,000 scalars still takes the contents away and
+// leaves out empty.
+let contents_long_malformed :=
+  | (b out : bytes) : u32 -> (
+    let opened := contents_put_text b "\"" syntax_source_base 0 0;
+    let repeated := contents_repeat b "\xc3\xa9" opened 2000;
+    let end := contents_put_text b "\xff\"" syntax_source_base repeated 0;
+    let _ := syntax_parse b end;
+    let found := syntax_contents b out 0 end;
+    let _ := check_require "long_malformed" (opposite found) "read";
+    check_require "long_malformed" ((load_word out 0) == 8) "partial text"
+  )
+
 let main :=
   | (_ : u32) -> (
     let b := alloc syntax_arena_size;
-    let out := alloc 4096;
+    let out := alloc 65544;
     let texts := contents_cases b out 0 0;
     let _ := check_require "contents" (texts == 38) "expected 38 literals";
     let octets := contents_cases b out 0 1;
     let _ := check_require "contents" (octets == 6) "expected 6 byte literals";
     let _ := check_require "text" (contents_distinct b out) "normalized";
+    let long := contents_long b out 0;
+    let _ := check_require "contents" (long == 3) "expected 3 long literals";
+    let _ := contents_long_malformed b out;
     let want := alloc 256;
     let kept := contents_drawn b out want 1000 1 0;
     let blocks := contents_blocks b out want 1000 7 0;
     let _ := check_put "contents: 38 literals and 6 byte literals, ";
-    let _ := check_put "10 of them rule cases, 1000 drawn, ";
+    let _ := check_put "10 of them rule cases, 4 long literals to 60002 bytes, ";
+    let _ := check_put "one malformed, 1000 drawn, ";
     let _ := contents_count out kept;
     let _ := check_put " with contents, 1000 multiline, ";
     let _ := contents_count out blocks;
