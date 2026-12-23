@@ -38,8 +38,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 80,865 of C0's 81,919
-bytes and 19,549 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 81,349 of C0's 81,919
+bytes and 19,687 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -184,9 +184,13 @@ group, that the call runs has that width too, so
 `describe (seconds 3) + 1` adds as an octet when every candidate of
 `describe` writes `u8`. When one candidate writes `u32` instead, the
 checker still knows the width from the candidate it chose, which the
-evaluator does not keep, and the addition stays unsupported 1. Any other
-left operand, as an arm's binder, stays unsupported 1 rather than guess
-the width.
+evaluator does not keep, and the addition stays unsupported 1. A call of
+a local or a capture whose binder is written with a function type gives
+the width of the type that its arrows give once the call's arguments
+are applied, past any effects, so `f (u8 255) + 1` is an octet addition
+for `(f : u8 -> u8 / log)` and a `u32` one for `(f : u8 -> u32)`. Any
+other left operand, as an arm's binder or a local written with an alias
+of a function type, stays unsupported 1 rather than guess the width.
 
 ## Captures
 

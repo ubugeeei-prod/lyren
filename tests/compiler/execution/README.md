@@ -197,6 +197,11 @@ Each case changes one thing next to a row or another case.
 | [add_set_result](cases/add_set_result.lr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
 | [add_group_result](cases/add_group_result.lr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
 | [add_set_mixed](cases/add_set_mixed.lr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call untold, so the addition stays `unsupported 1`. |
+| [add_local_call](cases/add_local_call.lr) | add_input | `f (u8 255) + 1` for an input written `f : u8 -> u8` adds as an octet: 0. |
+| [add_local_wide](cases/add_local_wide.lr) | add_local_call | For `f : u8 -> u32` the arrow's result decides: 256. |
+| [add_local_curried](cases/add_local_curried.lr) | add_local_call | For `f : u8 -> u8 -> u8` with both arguments supplied, the second arrow's result: 0. |
+| [add_local_effects](cases/add_local_effects.lr) | add_local_call | For `f : u8 -> u8 / log`, past the effect: the callback logs `called`, and the sum is 0. |
+| [add_local_untyped](cases/add_local_untyped.lr) | add_local_call | A match binder bound to a function has no type written after it, so the addition stays `unsupported 1`. |
 
 ## Controls
 
@@ -342,6 +347,15 @@ Each of these changes made the replay fail when its cases were added.
   addition gives 256.
 - Reading a result annotation without passing its effects. Case
   add_set_result then stops as `unsupported 1`.
+- Before a local's call gave a width, cases add_local_call,
+  add_local_wide, add_local_curried and add_local_effects stopped as
+  `unsupported 1`.
+- Reading an arrow's domain instead of its result. Case add_local_wide
+  then gives 0, not 256.
+- Reading one arrow whatever the arguments. Case add_local_curried then
+  stops as `unsupported 1`.
+- Reading an arrow's result without passing its effects. Case
+  add_local_effects then stops as `unsupported 1`.
 
 ## Run on Apple silicon
 
@@ -364,5 +378,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11.8 s,
-including five compilations and 105 programs.
+Mach-O objects with the system linker, ran the whole suite in 11.0 s,
+including five compilations and 110 programs.
