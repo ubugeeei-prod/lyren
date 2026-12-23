@@ -271,27 +271,56 @@ let follows :=
       | _ -> false
   )
 
+// The function that lowers each record, one byte per record, found once
+// for both the code size and the emission. Every helper and step starts
+// with a Const, so the first pass tries the patterns there only.
+let started_op :=
+  | (image table : bytes) (index n : u32) : u32 -> match true with
+    | _ when follows image table index n 31 0 -> 29
+    | _ when follows image table index n 32 0 -> 30
+    | _ when follows image table index n 35 0 -> 33
+    | _ when follows image table index n 36 0 -> 34
+    | _                                       -> 1
+
+let start_ops :=
+  | (image table ops : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> 0
+    | false -> (
+      let op := get (image, record i);
+      let lowered := match op with
+        | 1 -> started_op image table i n
+        | _ -> op;
+      let _ := put (ops, i, lowered);
+      start_ops image table ops (i + 1) n
+    )
+
 // A Call whose target starts a slot helper calls the helper directly.
 let called_op :=
-  | (image table : bytes) (target n : u32) : u32 -> match true with
-    | _ when follows image table target n 31 0 -> 37
-    | _ when follows image table target n 32 0 -> 38
-    | _                                        -> 14
+  | (ops : bytes) (target : u32) : u32 -> match get (ops, target) with
+    | 29 -> 37
+    | 30 -> 38
+    | _  -> 14
 
-// The function that lowers record index: a direct call where a Call
-// enters a slot helper, a slot helper or frame step body where one
-// starts, otherwise the record's opcode.
-let lowered_op :=
-  | (image table : bytes) (index n : u32) : u32 -> (
-    let p := record index;
-    let op := get (image, p);
-    match true with
-      | _ when op == 14 -> called_op image table (read_word image (p + 1)) n
-      | _ when follows image table index n 31 0 -> 29
-      | _ when follows image table index n 32 0 -> 30
-      | _ when follows image table index n 35 0 -> 33
-      | _ when follows image table index n 36 0 -> 34
-      | _ -> op
+// The second pass reads each Call's target from the first.
+let call_ops :=
+  | (image ops : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> 0
+    | false -> (
+      let p := record i;
+      let _ := match get (image, p) with
+        | 14 -> put (ops, i, called_op ops (read_word image (p + 1)))
+        | _  -> 0;
+      call_ops image ops (i + 1) n
+    )
+
+// A direct call where a Call enters a slot helper, a slot helper or
+// frame step body where one starts, otherwise the record's opcode.
+let lowered_ops :=
+  | (image table : bytes) (n : u32) : bytes -> (
+    let ops := alloc n;
+    let _ := start_ops image table ops 0 n;
+    let _ := call_ops image ops 0 n;
+    ops
   )
 
 // Save the right operand in local 0 and pop the left operand second.
@@ -519,11 +548,11 @@ let body_size :=
 // and its marker's value. A direct call's names the callee's function,
 // the record after both imports and the shared functions.
 let function_parts :=
-  | (image table : bytes) (shared i count : u32) : (u32, u32) -> match i < shared with
+  | (image ops : bytes) (shared i : u32) : (u32, u32) -> match i < shared with
     | true  -> (20 + i, 0)
     | false -> (
       let index := i - shared;
-      let op := lowered_op image table index (count - shared);
+      let op := get (ops, index);
       let operand := read_word image ((record index) + 1);
       let value := match op with
         | 37 -> operand + (2 + shared)
@@ -534,23 +563,24 @@ let function_parts :=
 
 // A body of 128 bytes or more has a two-byte size.
 let code_size :=
-  | (image table : bytes) (shared i count total : u32) : u32 -> match i == count with
-    | true  -> total
-    | false -> (
-      let (op, value) := function_parts image table shared i count;
-      let length := body_size table op value;
-      let framed := (total + (leb_width length)) + length;
-      code_size image table shared (i + 1) count framed
-    )
+  | (image table ops : bytes) (shared i count total : u32) : u32 ->
+    match i == count with
+      | true  -> total
+      | false -> (
+        let (op, value) := function_parts image ops shared i;
+        let length := body_size table op value;
+        let framed := (total + (leb_width length)) + length;
+        code_size image table ops shared (i + 1) count framed
+      )
 
 let lower :=
-  | (image table : bytes) (shared i count : u32) : u32 -> match i == count with
+  | (image table ops : bytes) (shared i count : u32) : u32 -> match i == count with
     | true  -> 0
     | false -> (
-      let (op, value) := function_parts image table shared i count;
+      let (op, value) := function_parts image ops shared i;
       let start := leb (body_size table op value);
       let code := stream table ((slot op) + 1) (size_of table op) op value;
-      lower image table shared (i + 1) count
+      lower image table ops shared (i + 1) count
     )
 
 // The image, its record count and the template table. An invalid image
@@ -574,11 +604,12 @@ let prepared :=
 
 let code_section :=
   | (image table : bytes) (n shared : u32) : u32 -> (
+    let ops := lowered_ops image table n;
     let count := n + shared;
-    let length := code_size image table shared 0 count (leb_width count);
+    let length := code_size image table ops shared 0 count (leb_width count);
     let code := section 10 length;
     let total := leb count;
-    lower image table shared 0 count
+    lower image table ops shared 0 count
   )
 
 let generate_core :=
