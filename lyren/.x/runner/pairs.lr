@@ -144,6 +144,16 @@ let line_end :=
       | 10 -> i
       | _  -> line_end b (i + 1) n
 
+// Where the code and offset of a rejection end: at the space before its
+// message, or at the end of its line.
+let reply_head :=
+  | (b : bytes) (i n : u32) : u32 -> match i < n with
+    | false -> i
+    | true  -> match get (b, i) with
+      | 32 -> i
+      | 10 -> i
+      | _  -> reply_head b (i + 1) n
+
 // Pair a check case with its two observation lines from s: the group
 // filter's and the checker's. Give where the next case's lines start.
 let observe_lines :=
@@ -179,13 +189,16 @@ let observe_all :=
 // empty line, then a shard. X checks in the dependent grammar. The checker
 // accepts with D and the expanded types of the names that the source
 // binds, inferred quantities included, one line each, or it rejects with
-// one line: E, the code, @ and the offset of the source where it fails.
+// one line: E, the code, @ and the offset of the source where it fails,
+// then for some codes a space and a message, as in E38@20 Expected type 0,
+// found type 1.
 let rejection_shape :=
   | (b : bytes) (n : u32) : bool -> (
-    let at := last_at b 0 n n;
+    let head := reply_head b 0 n;
+    let at := last_at b 0 head head;
     let code := both ((get (b, 0)) == 69) (offset_digits b 1 at);
-    let one_line := both (at < n) (((line_end b 0 n) + 1) == n);
-    both (both code one_line) (offset_digits b (at + 1) (n - 1))
+    let one_line := both (at < head) (((line_end b 0 n) + 1) == n);
+    both (both code one_line) (offset_digits b (at + 1) head)
   )
 
 // 0 for an acceptance, 1 for a rejection and 2 for any other exit or reply.
@@ -302,7 +315,7 @@ let syntax_error_note :=
   | (source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
     (b : bytes) (n : u32) : bytes -> (
     let finding (rule, at, message) := recovered;
-    let offset := decimal_from b 4 (n - 1) 0;
+    let offset := decimal_from b 4 (reply_head b 0 n) 0;
     let after := blank_until source (located_end source at) offset;
     match either (inside_finding source at offset) after with
       | true  -> ", syntax error at its finding"
@@ -319,7 +332,7 @@ let put_reply :=
         | 0 -> 0
         | _ -> put_phase ", zero " (zero_list printed 0 "(")
     )
-    | 1 -> put_observation source b 0 (n - 1)
+    | 1 -> put_observation source b 0 (reply_head b 0 n)
     | _ -> (
       let _ := check_put "exit ";
       put_decimal status
@@ -332,10 +345,11 @@ let rejected_as :=
     let finding (rule, at, message) := refused;
     let _ := case_require id (kind == 1) "the dependent checker does not reject it";
     let code := dependent_code rule;
-    let at_sign := last_at b 0 n n;
+    let head := reply_head b 0 n;
+    let at_sign := last_at b 0 head head;
     let same_code := both ((size code) == at_sign) (occurs_at b code 0 0);
     let _ := case_require id same_code "the dependent checker reports another code";
-    let offset := decimal_from b (at_sign + 1) (n - 1) 0;
+    let offset := decimal_from b (at_sign + 1) head 0;
     let inside := inside_finding source at offset;
     case_require id inside "the dependent finding is elsewhere"
   )

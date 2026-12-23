@@ -219,8 +219,9 @@ filter of the [dependent checker](../../compiler/dependent/README.md).
 Request `W` with a number writes the source of that case. The filter's
 request X checks it in the dependent grammar and prints the expanded type
 of each name, inferred quantities included, or one rejection such as
-`E49@17`. Request `D` takes the number, the exit status, the reply and an
-empty line, as in
+`E49@17`, which a message may follow after a space, as in
+`E38@20 Expected type 0, found type 1.` Request `D` takes the number,
+the exit status, the reply and an empty line, as in
 `TYP.USAGE.015 dependent E32 at 1:22, check pass`.
 
 - A recovered source must be a syntax error there, E31. The line says
@@ -238,8 +239,10 @@ empty line, as in
   `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
   `unused_linear` E49. A name that no scope resolves is E32 at that name,
   so `unbound_name` and `forward_reference`, a later binder's name, are
-  E32 too, as INF.NAME.007 and 012 observe. A rule without a code stays
-  `pending`.
+  E32 too, as INF.NAME.007 and 012 observe. A value whose universe is
+  not the declared one is E38, a type that does not convert, so
+  `level_mismatch` is E38, as TYP.TERM.003 observes. A rule without a
+  code stays `pending`.
 - A pending check shows the reply and claims nothing.
 
 The fragment has no shorthand type binders, products or literal
@@ -373,7 +376,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 64 pass, check 27 pass and 332 pending, ...`, and the
+`phases: syntax 64 pass, check 28 pass and 331 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
