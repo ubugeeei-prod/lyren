@@ -136,11 +136,12 @@ only.
 
 An expression is a `u32` literal, a local, a declared provider, `c e` or
 `c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
-`u32 e`, `box e`, `box.init e`, the handler `alloc p` for any provider
-expression `p`, the handler `attempt`, a scope `with h (e)` for any
-handler expression `h`, `alloc.in p e`, a parenthesized expression or a
-sequence of `let x := e;` and `let _ := e;` bindings and discarded
-expressions that ends with an expression. In a sequence,
+`u32 e`, `a + b` of two words, which wraps as chapter 14 gives
+fixed-width addition, `box e`, `box.init e`, the handler `alloc p` for
+any provider expression `p`, the handler `attempt`, a scope `with h (e)`
+for any handler expression `h`, `alloc.in p e`, a parenthesized
+expression or a sequence of `let x := e;` and `let _ := e;` bindings and
+discarded expressions that ends with an expression. In a sequence,
 `let _ := with h;` protects the rest of the sequence with the handler
 `h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
 `let a := arena 3;` opens a local provider for the rest. A match takes a
@@ -316,7 +317,7 @@ restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 77,386 of C0's 81,919 input bytes and 18,772 of its 21,999 tokens.
+has 78,432 of C0's 81,919 input bytes and 19,033 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
