@@ -29,6 +29,10 @@ everything its body would consume, and none of it has moved on yet.
 | destruction_partial | [destruction_partial.lr](destruction_partial.lr): `file_stream (file := file_handle 1, buffer := fail (reason 7),)` | accepted, `open` destroys the file it gave, no whole stream is destroyed, and the failure reaches main's caller |
 | destruction_cancel | [destruction_cancel.lr](destruction_cancel.lr): `future (close stream);`, a future that takes the stream and is dropped unawaited | accepted, the cancelled future destroys the stream, then `buffer`, then `file`, each once, and `start`'s frame destroys none of them again |
 | nll_reserved_move | [nll_reserved_move.lr](nll_reserved_move.lr): `reserve stream (close stream)`, a `mut` input whose reservation the later argument's call would move out of | rejected ownership at the inner `stream`, and run anyway, the move stops at that `stream` while `reserve`'s loan is pending: invalid 6 |
+| nll_last_use | [nll_last_use.lr](nll_last_use.lr): `(size stream; append stream)`, a shared read whose last use is its call, then a write | accepted, and `grow` destroys the stream once |
+| nll_later_use | [nll_later_use.lr](nll_later_use.lr): `measure stream (append stream)`, a write inside the argument of the read that still holds the stream | rejected ownership at the inner `stream`, and run anyway, `append` never starts: invalid 6 |
+| nll_reborrow | [nll_reborrow.lr](nll_reborrow.lr): `(bump stream; size stream)` through a `mut` input, the parent, after the child reborrow of `bump` ended | accepted, and `own` destroys the stream once |
+| nll_parent | [nll_parent.lr](nll_parent.lr): `reserve stream (bump stream)` through that parent while `reserve`'s child reborrow is reserved | rejected ownership at the inner `stream`, and run anyway, `bump` never starts: invalid 6 |
 
 These rows are pending until the feature in the second column exists.
 
@@ -40,5 +44,5 @@ These rows are pending until the feature in the second column exists.
 | destruction_read, destruction_restore, destruction_join, destruction_borrow, destruction_disjoint | Field projection and the per-field liveness it moves. |
 | destruction_linear | Linear values. |
 | destruction_indices, destruction_split | Arrays, indexed places and checked splits. |
-| The other `nll_` rows | Loans held by locals or captures past a call, loops, suspension and region bounds, which the [borrow contract](../../spec/26-destruction.md#borrow-checking) ends at a last use. |
+| The other `nll_` rows | Loans held by locals or captures past a call, loops, suspension and region bounds, which the [borrow contract](../../spec/26-destruction.md#borrow-checking) ends at a last use. In the fragment a loan lives as long as its call, so the five `nll_` rows above have no loan outside a call. nll_capture's clause value, which holds an exclusive reborrow while the owner is read, is accepted by the checker today. |
 | The `storage_` rows | Boxes, storage providers and their release. |

@@ -180,6 +180,11 @@ by adding a program, checking its observation and updating the listing.
 is the first: `reserve stream (close stream)` moves the stream while
 `reserve`'s exclusive reservation is pending, which the checker rejects
 at the inner `stream`, and its witness stops there with invalid 6.
+nll_last_use and nll_later_use put a write after a shared read, and
+inside its argument, nll_reborrow and nll_parent a parent's use after a
+child reborrow, and inside its argument. Each loan of these lives as
+long as its call, which every loan of the fragment does, so none of
+them tests a region that ends between two calls.
 The [writers case](cases/writers.lr) already rejects two exclusive inputs
 to one call. Compare [readers](cases/readers.lr) and [reservation](../../../lyren/.x/tests/destruction/destruction_reserve.lr).
 A passing call matrix alone does not verify region solving or reclamation.
@@ -365,12 +370,12 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 58 programs and the 344 of the loan matrix included, in
-4.8 s of user time and 16.8 s of wall time while other builds shared
+compilations, 62 programs and the 344 of the loan matrix included, in
+4.9 s of user time and 16.2 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
 
 The comparator reads at most 65,536 bytes, the limit of the shared
 [row reading](../guards/rows.lr), and the filters' lines, the rows and
-the whole programs take 53,054 of them. Keep a new case's program
+the whole programs take 56,031 of them. Keep a new case's program
 short, as idle_reserve's handle in place of nested_move's stream.
