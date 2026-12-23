@@ -91,11 +91,11 @@ Use ordinary proof terms, scoped rule sets, automatic proof search and interacti
 ## Cubical boundary
 
 ```text
-let fun_ext : (forall (x : a) -> f x == g x) -> f == g =
-  | p i x -> p x i
+let fun_ext : (∀ (x : a) → f x == g x) → f == g =
+  | p i x → p x i
 
-let fun_ext_inv : f == g -> forall (x : a) -> f x == g x =
-  | q x i -> q i x
+let fun_ext_inv : f == g → ∀ (x : a) → f x == g x =
+  | q x i → q i x
 ```
 
 The interval parameter i tracks a path. Endpoints must reduce to the stated boundary terms. A varying family uses `path {family} xs ys`. Applying a dependent function along a path yields a dependent path over its result family. Transport along `p : n == m` maps `array u8 n` into `array u8 m`. Reindexing and changing physical storage are distinct operations.
