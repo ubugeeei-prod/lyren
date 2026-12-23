@@ -15,6 +15,7 @@ cases that share a rule.
 | [fields.lr](fields.lr) | A field names the group strictly positively, never in a domain. |
 | [aliases.lr](aliases.lr) | A transparent alias that names the group belongs to it. |
 | [summaries.lr](summaries.lr) | A type may hold the group only at a parameter that it keeps strictly positive. |
+| [parameters.lr](parameters.lr) | Each parameter has its own summary, for the first four of a family over types. |
 | [mutual.lr](mutual.lr) | Positivity holds over the entire group, and one that also holds code is unsupported. |
 | [records.lr](records.lr) | Record fields, initializers and nominal representations are checked like payloads. |
 | [results.lr](results.lr) | A stated result is the declaring family, whose indices hide no occurrence. |
@@ -63,7 +64,7 @@ names what the checker still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.REC.163 at this revision. Put the case
+Take the next unused serial, TYP.REC.170 at this revision. Put the case
 after the scenario that it stands next to, in the shard of its rule, and
 raise `recursion_count` in the
 [replay](../../../../../tests/compiler/recursion/replay.lr). A new shard
