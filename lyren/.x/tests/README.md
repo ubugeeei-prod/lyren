@@ -207,7 +207,8 @@ or [the dependent checker](#the-dependent-checker). Other checks,
 execution and editor observations stay `pending` until an adapter
 observes them. Neither a pending nor a missing phase earns a pass.
 
-[cases.lr](../runner/cases.lr) is the only reader of case data, and
+[cases.lr](../runner/cases.lr) is the only reader of case data,
+[lists.lr](../runner/lists.lr) adds request `U`, and
 [pairs.lr](../runner/pairs.lr) completes it with the requests that pair
 cases with observations. It reads
 each shard with the lexer alone and checks every case before any replay:
@@ -399,7 +400,7 @@ lexer=(lyren/syntax/{arena,lexer}.lr)
 common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lr)
 helpers=(tests/compiler/syntax/{checks,trees}.lr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
-  lyren/.x/runner/{ir,claims,cases,pairs}.lr |
+  lyren/.x/runner/{ir,claims,cases,lists,pairs}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
 cat "${common[@]}" "${helpers[@]}" lyren/syntax/text.lr \
   lyren/.x/runner/{ir,resources,replay}.lr |
