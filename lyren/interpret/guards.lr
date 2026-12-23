@@ -181,7 +181,8 @@ let pattern_head :=
 // Test one arm's pattern against the subject. A binder becomes a view of
 // what it matches, the whole subject for a lone name, and the pattern
 // after some matches the payload of a some, in a loop, so some (some n)
-// binds n to the payload's payload and some none needs an empty one.
+// binds n to the payload's payload and some none needs an empty one. A
+// record pattern matches every record, see bind_fields.
 let bind_arm :=
   | (b v : bytes) (node value : u32) : bool -> (
     let (head, argument) := pattern_head b node;
@@ -193,10 +194,53 @@ let bind_arm :=
       | 2 -> kind == value_none
       | 3 -> holds_boolean v value 1
       | 4 -> holds_boolean v value 0
+      | _ when (node_kind b head) == tree_tuple ->
+        bind_fields b v (first_child b head) value
       | _ -> (
         let _ := bind_view b v head value (node_start b head);
         true
       )
+  )
+
+// A record pattern, as (width := w, height := h), gives each field it
+// names a binder, which becomes a view of that field of the subject's
+// record, or binds nothing for _. The checker accepts only a name or _
+// there. Binding a field that holds a resource would move it out of the
+// record, which needs a place inside it, so such a run is unsupported.
+let bind_fields :=
+  | (b v : bytes) (element value : u32) : bool -> match element with
+    | 0 -> true
+    | _ -> (
+      let label := first_child b element;
+      let binder := next_sibling b label;
+      let field := field_of b v value label;
+      let at := node_start b element;
+      let rest := next_sibling b element;
+      match true with
+        | _ when opposite ((node_kind b element) == tree_assignment) -> false
+        | _ when field == 0 -> false
+        | _ when wildcard b binder -> bind_fields b v rest value
+        | _ when bears_resource v field -> (
+          let _ := lacking v lacking_expression at;
+          false
+        )
+        | _ -> (
+          let _ := bind_view b v binder field at;
+          bind_fields b v rest value
+        )
+    )
+
+// Whether an arm's pattern binds fields of a record, under any somes, as
+// (width := w) and some (width := w) do. Its binders view the fields, so
+// the subject stays with its hidden owner, which drops it after the arm.
+let fields_pattern :=
+  | (b : bytes) (node : u32) : bool -> (
+    let (head, argument) := pattern_head b node;
+    match true with
+      | _ when (node_kind b head) == tree_tuple -> true
+      | _ when argument == 0 -> false
+      | _ when (word_code b head) == 1 -> fields_pattern b argument
+      | _ -> false
   )
 
 // Evaluate the guard once and record its entry. Its loans end with it.
@@ -209,9 +253,11 @@ let guard_holds :=
 
 // The guard held or there was none. The arm's view becomes the owner, and
 // the hidden owner of the subject gives up what the view holds. A loan
-// subject owns nothing, so its arm's binder stays a view.
+// subject owns nothing, so its arm's binder stays a view, and so do the
+// views of a record's fields, whose record the hidden owner keeps.
 let commit_arm :=
-  | (v : bytes) (mark hidden : u32) : u32 -> match true with
+  | (v : bytes) (mark hidden : u32) (fields : bool) : u32 -> match true with
+    | _ when fields -> 0
     | _ when (run_binding_count v) == mark -> 0
     | _ when (run_binding_state v hidden) == held_view -> 0
     | _ -> (
@@ -222,7 +268,7 @@ let commit_arm :=
 let enter_arm :=
   | (b v : bytes) (clause mark hidden : u32) (guarded : bool) : u32 -> (
     let at := node_start b clause;
-    let _ := commit_arm v mark hidden;
+    let _ := commit_arm v mark hidden (fields_pattern b (first_child b clause));
     let _ := match guarded with
       | true  -> observe v event_arm (arm_name b clause) 0 at
       | false -> 0;

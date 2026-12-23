@@ -137,10 +137,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   cell made for the write alone is dropped after it.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
-  its pattern matches: the payload under `some`, also nested, so
-  `some (some n)` binds the payload's payload and `some none` matches
-  only an empty one, or the whole subject for a lone name. The pattern
-  under `some` matches in a loop, as the checker reads it.
+  its pattern matches, the payload under `some`, also nested, or the
+  whole subject for a lone name. A record pattern, as `(width := w)`,
+  binds views of copyable fields and `_` none, and the hidden owner keeps
+  the record. Binding a field that holds a resource is unsupported 1.
 - A guard runs once and its entry is recorded. When it fails, the arm's
   views are discarded and nothing is destroyed. The next arm sees the
   original owner intact.
@@ -635,8 +635,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 77,277 of C0's
-81,919 bytes and 20,909 of its 21,999 tokens, and the observer, with
+Trimmed as the replays build them, the run filter takes 78,261 of C0's
+81,919 bytes and 21,164 of its 21,999 tokens, and the observer, with
 the lexer's text decoder, 34,030 bytes and 9,824 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
