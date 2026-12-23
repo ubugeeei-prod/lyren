@@ -1,8 +1,9 @@
 # Placement replay
 
 Suite 41 replays the [placement scenarios](../../../lyren/.x/tests/placement.jsonl),
-the adjacent [cases.jsonl](cases.jsonl) and the
-[handler cases](../../../lyren/.x/tests/placement/handlers.jsonl)
+the adjacent [cases.jsonl](cases.jsonl), the
+[handler cases](../../../lyren/.x/tests/placement/handlers.jsonl) and
+the [value programs](#value-programs)
 through the [next-dialect code generator](../../../lyren/generate/).
 [replay.lr](replay.lr) joins the parse filter from the five parser
 sources and `lyren/elaborate/parse.lr`, and the generator from the
@@ -148,7 +149,7 @@ gap passes as one of these rejections.
 | provider_handler | handlers/not_handler | A provider is no handler: `alloc` makes one. |
 | handler_input | handlers/not_handler | `alloc` takes a provider, not a handler. |
 | unknown_handler | handlers/not_handler | A handler name the generator does not know is unsupported. |
-| empty_body | handlers/missing_body | `with h ()` parses, and its unit body is unsupported. |
+| empty_body | handlers/missing_body | `with h ()` parses, and its body is the unit value, which requests nothing: heap 0, success. |
 | bracket_body | handlers/missing_body | A body in brackets is no body, whatever the parser repaired after it. |
 | missing_handler | handlers/missing_body | `with 3 (leaf 1)` lacks its handler, so `(leaf 1)` is no body either. |
 | binding_body | handlers/missing_body | A binding without the rest it scopes over is a recovered tree, unsupported. |
@@ -218,9 +219,37 @@ gap passes as one of these rejections.
 | take_nested | mirror | A consuming match on a taken field takes that field's fields in turn: `r-2 r-1` from the inner arm, then `r-3` from the outer one. |
 | take_failure | mirror_failure | A request that fails after an arm took both fields drops them, newest first, and the freed node prints nothing: `r!9 r-2 r-1`. |
 
+## Value programs
+
+Each name in [values.txt](values.txt) is a whole unit in
+[values](values/), whose `main` takes unit as the checker's and the
+reference evaluator's programs do. The replay generates it for request
+`V`, so its program prints main's value after the outcome, and the
+program's output must be its `.out` file exactly. A program that the
+generator refuses is listed with its verdict, as a case is.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| add_call | A call of two words, `add 2 3`. | `value 5` |
+| unit_main | `main` gives unit back. | `value ()` |
+| unit_input | `five ()` passes nothing for the unit input. | `value 6` |
+| unit_word | A word is no unit: `five 3`. | rejected type at `3` |
+| word_unit | Unit is no word: `next ()`. | rejected type at `()` |
+| word_entry | `main` of a word input is no entry. | unsupported entry at `x` |
+| tree_value | A leaf has no report yet. | unsupported entry at `main` |
+
+The checker rejects unit_word and word_unit for type at the same offsets.
+It accepts word_entry, which the evaluator does not run either: its
+`main` takes no unit.
+
 ## Controls
 
 Each of these changes made the replay fail when it was tried.
+
+- Request `V` prints no value: value program add_call prints `heap 0`
+  and `success` alone, shorter than its `.out` file.
+- A unit argument passes a word as other arguments do: unit_input calls
+  `lr_five m 0`, which takes no parameter, and C0 refuses the program.
 
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
@@ -304,6 +333,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 101 programs
-for 155 rows, and took 39 to 70 s, most of it in the system linker and
-the first run of each new executable.
+The replay builds the parse filter and the generator, then 102 programs
+for 155 rows and 3 for the value programs. On darwin-01 it took 81 s, 21 s of
+it user and 35 s system time, most of it in the system linker and the
+first run of each new executable.

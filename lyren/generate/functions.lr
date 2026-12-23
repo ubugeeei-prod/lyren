@@ -144,27 +144,36 @@ let function_body :=
   )
 
 // Inputs become the parameters v1, v2 and so on of the generated
-// function, bound as locals. An owned input belongs to the callee, which
-// drops it on every exit where it still holds it. Return the count.
+// function, bound as locals. A unit input binds nothing and takes no
+// parameter. Return the count of parameters.
 let bind_inputs :=
   | (g b : bytes) (pattern count : u32) : u32 -> match pattern with
     | 0 -> count
     | _ -> (
       let (name, ty) := input_type g b pattern;
-      let number := count + 1;
-      let at := node_start b pattern;
-      let entry := match owned ty with
-        | true  -> push_unwind g unwind_drop number at
-        | false -> 0;
-      let regions := match ty == type_word with
-        | true  -> 0
-        | false -> region_bit (15 + number);
-      let _ := match number < (input_region_limit + 1) with
-        | true  -> set_region g number regions
-        | false -> lacking g lacking_input at;
-      let _ := push_local g name ty number entry at;
-      bind_inputs g b (next_sibling b pattern) number
+      let bound := match ty == type_unit with
+        | true  -> count
+        | false -> bind_input g b pattern name ty (count + 1);
+      bind_inputs g b (next_sibling b pattern) bound
     )
+
+// An owned input belongs to the callee, which drops it on every exit
+// where it still holds it. Return its number.
+let bind_input :=
+  | (g b : bytes) (pattern name ty number : u32) : u32 -> (
+    let at := node_start b pattern;
+    let entry := match owned ty with
+      | true  -> push_unwind g unwind_drop number at
+      | false -> 0;
+    let regions := match ty == type_word with
+      | true  -> 0
+      | false -> region_bit (15 + number);
+    let _ := match number < (input_region_limit + 1) with
+      | true  -> set_region g number regions
+      | false -> lacking g lacking_input at;
+    let _ := push_local g name ty number entry at;
+    number
+  )
 
 let emit_parameters :=
   | (g : bytes) (number count : u32) : u32 -> match number < count with
@@ -335,9 +344,9 @@ let emit_providers :=
 
 // The entry creates the machine with the heap as provider zero, adds the
 // declared providers, runs main and lets the runtime check the slots and
-// report the outcome.
+// report the outcome. A reported value follows it.
 let emit_main :=
-  | (g b : bytes) (result_type : u32) : u32 -> (
+  | (g b : bytes) (result_type : u32) (reported : bool) : u32 -> (
     let held := match owned result_type with
       | true  -> 1
       | false -> 0;
@@ -345,29 +354,63 @@ let emit_main :=
     let _ := emit_text g "\n    let m := machine_new 0;";
     let _ := emit_providers g b 0;
     let _ := emit_text g "\n    let (outcome, result) := lr_main m;";
-    let _ := emit_text g "\n    machine_finish m outcome result ";
-    let _ := emit_decimal g held;
+    let _ := match reported with
+      | true  -> emit_report g result_type
+      | false -> (
+        let _ := emit_text g "\n    machine_finish m outcome result ";
+        emit_decimal g held
+      );
     emit_text g "\n  )\n"
   )
 
-// The entry is a function main without inputs.
+// After a success the program prints main's value as the reference
+// evaluator reports it: a word in decimal, or unit as ().
+let emit_report :=
+  | (g : bytes) (result_type : u32) : u32 -> (
+    let _ := emit_text g "\n    let _ := machine_finish m outcome result 0;";
+    match result_type == type_unit with
+      | true  -> emit_text g "\n    report_unit outcome"
+      | false -> emit_text g "\n    report_word outcome result"
+  )
+
+// A reported value must be a word or unit.
+let reportable :=
+  | (reported : bool) (ty : u32) : bool -> match true with
+    | _ when opposite reported -> true
+    | _ when ty == type_word -> true
+    | _ -> ty == type_unit
+
+// The entry is a function main.
 let emit_entry :=
-  | (g b : bytes) : u32 -> (
+  | (g b : bytes) (reported : bool) : u32 -> (
     let found := find_main g b 0;
     let kind := match found with
       | 0 -> 0
       | _ -> declared_kind g (found - 1);
-    let clause := match kind == kind_function with
-      | false -> 0
-      | true  -> first_child b (declared_value g (found - 1));
-    let inputs := child_of b (child_of b clause);
     match true with
       | _ when generation_failed g -> 0
       | _ when opposite (kind == kind_function) -> lacking g lacking_entry 0
-      | _ when 0 < inputs -> lacking g lacking_entry (node_start b inputs)
-      | _ -> match restricted g (found - 1) with
-        | 0 -> emit_main g b (declared_meaning g (found - 1))
-        | _ -> refuse g violated_effect ((restricted g (found - 1)) - 1)
+      | _ -> enter_main g b (found - 1) reported
+  )
+
+// main takes no input or the one unit input, and the build restriction
+// must admit what it reaches.
+let enter_main :=
+  | (g b : bytes) (index : u32) (reported : bool) : u32 -> (
+    let inputs := child_of b (child_of b (first_child b (declared_value g index)));
+    let unit := match inputs with
+      | 0 -> true
+      | _ -> match unit_group b inputs with
+        | true  -> (next_sibling b inputs) == 0
+        | false -> false;
+    let ty := declared_meaning g index;
+    let forbidden := restricted g index;
+    match true with
+      | _ when opposite unit -> lacking g lacking_entry (node_start b inputs)
+      | _ when opposite (reportable reported ty) ->
+        lacking g lacking_entry (node_start b (declared_name g index))
+      | _ when 0 < forbidden -> refuse g violated_effect (forbidden - 1)
+      | _ -> emit_main g b ty reported
   )
 
 // The first request main reaches that the build restriction forbids, as
@@ -379,11 +422,12 @@ let restricted :=
     | 1 -> declared_field g index 2
     | _ -> 0
 
-// Generate a parsed unit. A recovered tree is unsupported unless a scope
+// Generate a parsed unit, whose program prints main's value after the
+// outcome when reported. A recovered tree is unsupported unless a scope
 // lacks its body. Return the verdict, zero when the whole program was
 // generated.
 let generate_unit :=
-  | (g b : bytes) (root restriction : u32) : u32 -> (
+  | (g b : bytes) (root restriction : u32) (reported : bool) : u32 -> (
     let _ := clear_registers g 0 generate_declaration_base;
     let _ := clear_registers g generate_bucket_base generate_local_base;
     let _ := store_word g 64 restriction;
@@ -398,7 +442,7 @@ let generate_unit :=
         let _ := type_functions g b 0;
         let _ := emit_text g "// Generated from a next-dialect unit.\n";
         let _ := lower_functions g b 0;
-        emit_entry g b
+        emit_entry g b reported
       );
     generation_verdict g
   )

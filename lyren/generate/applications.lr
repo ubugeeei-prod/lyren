@@ -262,7 +262,8 @@ let construct :=
       )
   )
 
-// An input is written (x : t) or (_ : t). Return its name and its type.
+// An input is written (x : t) or (_ : t), or () for one that matches unit
+// and binds nothing. Return its name, zero for (), and its type.
 let input_type :=
   | (g b : bytes) (pattern : u32) : (u32, u32) -> (
     let inner := child_of b pattern;
@@ -274,6 +275,7 @@ let input_type :=
         | false -> false;
     let at := node_start b pattern;
     match true with
+      | _ when unit_group b pattern -> (0, type_unit)
       | _ when opposite typed -> failed_pair (lacking g lacking_input at)
       | _ when opposite ((node_kind b name) == tree_name) ->
         failed_pair (lacking g lacking_input at)
@@ -282,8 +284,9 @@ let input_type :=
 
 // Evaluate the arguments left to right against the inputs. Each one then
 // waits on the unwind stack, an owned one as a live entry and a copy as a
-// dead one, so the call finds them in order on top. Return how many there
-// are. A missing argument is a partial application, which is unsupported.
+// dead one, so the call finds them in order on top. A unit argument holds
+// nothing and passes none. Return how many there are. A missing argument
+// is a partial application, which is unsupported.
 let lower_arguments :=
   | (g b : bytes) (pattern argument count at : u32) : u32 -> match true with
     | _ when generation_failed g -> count
@@ -297,12 +300,17 @@ let lower_arguments :=
       let action := match owned ty with
         | true  -> unwind_drop
         | false -> 0;
-      let _ := match true with
+      let passed := match true with
         | _ when generation_failed g -> 0
-        | _ when ty == expected -> push_unwind g action operand at
-        | _ -> refuse g violated_type (node_start b argument);
+        | _ when opposite (ty == expected) ->
+          refuse g violated_type (node_start b argument)
+        | _ when ty == type_unit -> 0
+        | _ -> push_unwind g action operand at;
       let next := next_sibling b argument;
-      lower_arguments g b (next_sibling b pattern) next (count + 1) at
+      let counted := match passed with
+        | 0 -> count
+        | _ -> count + 1;
+      lower_arguments g b (next_sibling b pattern) next counted at
     )
 
 let emit_arguments :=
@@ -325,12 +333,9 @@ let call_function :=
     let asked := (load_word g 100) == argument;
     let patterns := first_child b (first_child b (declared_value g index));
     let first := first_child b patterns;
-    let unit := match (node_kind b argument) == tree_group with
-      | true  -> (first_child b argument) == 0
-      | false -> false;
     let ty := function_type g b index at;
     let count := match first with
-      | 0 -> match unit with
+      | 0 -> match unit_group b argument with
         | true  -> 0
         | false -> lacking g lacking_input at
       | _ -> lower_arguments g b first argument 0 at;
