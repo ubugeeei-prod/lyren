@@ -484,13 +484,14 @@ in tests/cases, besides P08, P17 and the boundary families.
 
 ## Boundary families
 
-The boundary families C, F, N and I moved whole, each into the shards
-of its rule. Each case has a boundary ID alone, and each source had one
-ID. None is pending: the checks job's literal adapter reproduces every
-one from the decoded sources, and a copy with one wrong expectation
-fails, as `C000080 FAIL observation mismatch` shows for c2 81 of
-`\u{80}`, `N1258` for an accepted `let n : i8 := 128` and `I1053` for
-`div (-128) (3)` truncated to -42.
+The boundary families C, F, N, I and U moved whole, each into the
+shards of its rule. Each case has a boundary ID alone, and each source
+had one ID. None is pending: the checks job's literal adapter reproduces
+every one from the decoded sources, and a copy with one wrong
+expectation fails, as `C000080 FAIL observation mismatch` shows for c2
+81 of `\u{80}`, `N1258` for an accepted `let n : i8 := 128`, `I1053`
+for `div (-128) (3)` truncated to -42 and `U127` for `(u8 127) + 1` read
+as the signed -128.
 
 - C, the 17 scalar escapes of bytes literals, joined SYN.LIT in
   scalars.lr. As chapter 3's literals state, a scalar up to `\u{7f}`
@@ -518,3 +519,10 @@ fails, as `C000080 FAIL observation mismatch` shows for c2 81 of
   The comment above each operand pair derives its four values. The
   operands are unconstrained whole numbers, so `div (-128) (-1)` is 128
   at arbitrary precision, while R130 keeps -128 at i8.
+- U, `(u8 n) + 1` for each n from 0 to 254, joined RUN.NUM in eight
+  shards named for the hex range of n, from byte_successors_00_1f.lr to
+  byte_successors_e0_fe.lr. Chapter 14 reduces unsigned addition modulo
+  two to the width, so each of these successors is exact, and only
+  U255's `(u8 255) + 1`, which shares addition.lr with R096, wraps to
+  zero. The cases carry no comments: the header of each shard states the
+  rule, and the source and value of each case show the rest.
