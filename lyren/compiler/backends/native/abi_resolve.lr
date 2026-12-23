@@ -7,12 +7,13 @@
 // disagreement is refused before linking: two bindings of one target,
 // direction and symbol, or an import of the selected target whose
 // fingerprint differs from the export of its symbol there. The fingerprint
-// is the C signature without names, as 36-freestanding.md lists it: scalar
-// kinds, signedness and widths, records member by member, borrowed spans,
-// owned spans with their release function, and callbacks with their
-// lifetime and their own signature. Two signatures that lower to the same
-// homes can still disagree on who releases what, or until when a callback
-// can be called.
+// is the signature without names, as 36-freestanding.md lists it: the
+// error protocol, scalar kinds, signedness and widths, records member by
+// member, borrowed spans, owned spans with their release function, and
+// callbacks with their lifetime and their own signature. Two signatures
+// that lower to the same homes can still disagree on who releases what,
+// until when a callback can be called, or whether a result reports
+// failure.
 
 let c_direction := (
   | c_export
@@ -25,10 +26,21 @@ let c_call_convention := (
   | c_aapcs32_base
 )
 
+// How a binding's result crosses: as the result itself, or as an i32
+// status, zero for success, with the result as the payload through an
+// output pointer after the last parameter when it is not void, as
+// c_lower_status lowers it.
+let c_error_protocol := (
+  | c_plain_result
+  | c_status_result
+)
+
 // A binding: its subject's name, its direction, symbol, target and
-// convention, then the result and the parameters it crosses with.
+// convention, then its error protocol, the result and the parameters it
+// crosses with.
 let c_binding :=
-  new (bytes, c_direction, bytes, c_target, c_call_convention, c_result, c_params)
+  new (bytes, c_direction, bytes, c_target, c_call_convention, c_error_protocol,
+       c_result, c_params)
 
 let c_bindings := (
   | c_bindings_end
@@ -87,12 +99,19 @@ let c_uses :=
     | c_sysv64       -> (c_target_code target) == (c_target_code linux_sysv64)
     | c_aapcs32_base -> (c_target_code target) == (c_target_code board_aapcs32)
 
+// Whether the C signature that a binding's protocol gives lowers: a status
+// result with its payload's output pointer counts toward the limit.
 let c_lowers :=
-  | (target : c_target, result : c_result, params : c_params) : bool ->
-    match c_lower (target, result, params) with
+  | (target : c_target, protocol : c_error_protocol, result : c_result,
+     params : c_params) : bool -> (
+    let call := match protocol with
+      | c_plain_result  -> c_lower (target, result, params)
+      | c_status_result -> c_lower_status (target, result, params);
+    match call with
       | c_lowered _       -> true
       | c_too_many_params -> false
       | c_unlowered _     -> false
+  )
 
 // An underscore or an ASCII letter, or after the first byte also a digit.
 let c_identifier_byte :=
@@ -118,10 +137,10 @@ let c_identifier :=
 // Its target's convention, a signature that lowers there, then a C
 // identifier as its symbol.
 let c_own_rules :=
-  | (c_binding (_, _, symbol, target, convention, result, params) : c_binding)
-    : c_own_check -> match c_uses (target, convention) with
+  | (c_binding (_, _, symbol, target, convention, protocol, result, params)
+     : c_binding) : c_own_check -> match c_uses (target, convention) with
     | false -> c_breaks_rule c_not_its_convention
-    | true  -> match c_lowers (target, result, params) with
+    | true  -> match c_lowers (target, protocol, result, params) with
       | false -> c_breaks_rule c_not_lowered
       | true  -> match c_identifier symbol with
         | false -> c_breaks_rule c_not_an_identifier
@@ -129,9 +148,9 @@ let c_own_rules :=
 
 // Whether two bindings share their target, direction and symbol.
 let c_same_key :=
-  | (c_binding (_, direction, symbol, target, _, _, _) : c_binding,
-     c_binding (_, other_direction, other_symbol, other_target, _, _, _) : c_binding)
-    : bool -> (
+  | (c_binding (_, direction, symbol, target, _, _, _, _) : c_binding,
+     c_binding (_, other_direction, other_symbol, other_target, _, _, _, _)
+     : c_binding) : bool -> (
     let same_target := (c_target_code target) == (c_target_code other_target);
     let way := c_direction_code direction;
     let same_direction := way == (c_direction_code other_direction);
@@ -256,13 +275,29 @@ let c_callback_then :=
     | c_bytes_param _ -> false
     | c_owned_param _ -> false
 
-// Whether two bindings cross with the same fingerprint.
+let c_protocol_code :=
+  | (protocol : c_error_protocol) : u32 -> match protocol with
+    | c_plain_result  -> 1
+    | c_status_result -> 2
+
+// Whether two bindings cross with the same fingerprint: the same error
+// protocol, then the same result and parameters. A status whose payload is
+// a u32 comes back in eax as a u32 result does, and a status without a
+// payload takes the parameters of a void result, yet only the status
+// reports failure.
 let c_same_signature :=
-  | (c_binding (_, _, _, _, _, result, params) : c_binding,
-     c_binding (_, _, _, _, _, other_result, other_params) : c_binding) : bool ->
-    match c_same_result (result, other_result) with
+  | (c_binding (_, _, _, _, _, protocol, result, params) : c_binding,
+     c_binding (_, _, _, _, _, other_protocol, other_result, other_params)
+     : c_binding) : bool -> (
+    let way := c_protocol_code protocol;
+    let same_protocol := way == (c_protocol_code other_protocol);
+    let same_result := match same_protocol with
+      | true  -> c_same_result (result, other_result)
+      | false -> false;
+    match same_result with
       | true  -> c_same_params (params, other_params)
       | false -> false
+  )
 
 // Whether a binding of all before position i shares binding's key. j is
 // the position of all's first binding.
@@ -278,8 +313,8 @@ let c_bound_before :=
 
 // Whether other exports the symbol that imported imports, on its target.
 let c_exports_same :=
-  | (c_binding (_, direction, symbol, target, _, _, _) : c_binding,
-     c_binding (_, _, imported_symbol, imported_target, _, _, _) : c_binding)
+  | (c_binding (_, direction, symbol, target, _, _, _, _) : c_binding,
+     c_binding (_, _, imported_symbol, imported_target, _, _, _, _) : c_binding)
     : bool -> (
     let exported := (c_direction_code direction) == (c_direction_code c_export);
     let same_target := (c_target_code target) == (c_target_code imported_target);
@@ -304,7 +339,7 @@ let c_agrees_with_export :=
 // crosses with differently.
 let c_disagrees :=
   | (all : c_bindings, binding : c_binding, target : c_target) : bool -> (
-    let c_binding (_, direction, _, own_target, _, _, _) := binding;
+    let c_binding (_, direction, _, own_target, _, _, _, _) := binding;
     let imported := (c_direction_code direction) == (c_direction_code c_import);
     let selected := (c_target_code own_target) == (c_target_code target);
     match imported with
@@ -341,7 +376,8 @@ let c_first_fault :=
       )
 
 let c_serves :=
-  | (c_binding (_, _, _, own_target, _, _, _) : c_binding, target : c_target) : bool ->
+  | (c_binding (_, _, _, own_target, _, _, _, _) : c_binding, target : c_target)
+    : bool ->
     (c_target_code own_target) == (c_target_code target)
 
 // The bindings of the target, in order.
