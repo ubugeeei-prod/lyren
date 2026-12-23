@@ -385,9 +385,10 @@ let bind_value :=
   )
 
 // Events are 12-byte records observed from outside the program: the kind,
-// a node and a detail. A guard entry names its slot, a selected arm its
-// clause, a drop the value it destroyed and the running declaration, and
-// a log entry its string.
+// a node and a detail. A guard entry names its slot, a selected arm or
+// clause the name that gives its body its value, see head_name, a drop
+// the value it destroyed and the running declaration, and a log entry its
+// string.
 let event_guard := 1
 
 let event_arm := 2
@@ -464,3 +465,110 @@ let clear_run :=
       let _ := store_word v i 0;
       clear_run v (i + 4) stop
     )
+
+// Values are 16-byte records: the kind, then three words. A nominal value
+// holds its declaration, its representation and its resource. A string
+// is a span of the source. A function is a declaration with clauses, and
+// a prelude value one of some, log, fail, future, cell, cell.set, u32 and
+// u8.
+let value_bool := 1
+
+let value_u32 := 2
+
+let value_string := 3
+
+let value_unit := 4
+
+let value_nominal := 5
+
+let value_none := 6
+
+let value_some := 7
+
+let value_function := 8
+
+let value_prelude := 9
+
+let value_constructor := 10
+
+// A clause value holds its clauses and the captures it took where it was
+// made.
+let value_closure := 11
+
+// A future holds the computation it retains, unevaluated, and its
+// captures. The kind fills the first byte of a record's first word, and
+// .await sets the second byte of a future's to 1, see future_ran: once it
+// has run, a future keeps no loan, though its places may still share it.
+let value_future := 12
+
+// A cell holds its contents, which a write replaces in place, so every
+// loan of the cell sees the write.
+let value_cell := 13
+
+// A capture holds the name of a place where a clause value or a future
+// was made, the value that place shares with it and the next, older
+// capture. A place already moved shares no value.
+let value_capture := 16
+
+// An owned capture holds what an owner held when the clause value or the
+// future that consumes it was made, as the checker moves it then, until
+// the body moves it out or the value is dropped: then it holds zero.
+let value_owned := 20
+
+// A partial application holds its callee, a function or a clause value,
+// and the arguments it supplied. Each supplied argument holds its value,
+// the next one, in source order, and the state of its binding: an owner,
+// or a view of a place lent to the call.
+let value_partial := 17
+
+let value_supplied := 18
+
+// A loan taken as a value, as a function gives that returns its ref
+// input. It holds the value it lends and drops nothing. A binding of it
+// is a view of that value.
+let value_loan := 19
+
+// A halted evaluation gives zero, which is no value: it has no kind and
+// holds nothing to drop.
+let value_kind :=
+  | (v : bytes) (value : u32) : u32 -> match value with
+    | 0 -> 0
+    | _ -> get (v, value)
+
+let value_first :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 4)
+
+let value_second :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 8)
+
+let value_third :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 12)
+
+// A number keeps its low word first and its high word third, and reads
+// and prints both in 16-bit halves, so no product leaves a word. This is
+// the low half of a word.
+let low_half :=
+  | (word : u32) : u32 -> word - ((word / 65536) * 65536)
+
+// The requests that run a unit: R, L and D, which run it alike and differ
+// in what the observer prints.
+let run_request :=
+  | (request : u32) : bool -> match request with
+    | 82 -> true
+    | 76 -> true
+    | 68 -> true
+    | _  -> false
+
+// The trace of a run is the part of this arena that its observation
+// reads, in this layout: the registers, the declarations, the events and
+// the value records, regions 0 to 3. The run filter writes them after the
+// tree, and the observer, built from this file too, reads each one back
+// where the run kept it. Region k is the span from start to stop.
+let trace_regions := 4
+
+let trace_region :=
+  | (v : bytes) (k : u32) : (u32, u32) -> match k with
+    | 0 -> (0, run_declaration_base)
+    | 1 -> (run_declaration_base, run_declaration_row (run_declaration_count v))
+    | 2 -> (run_event_base, event_row (event_count v))
+    | _ -> (run_value_base, load_word v 12)

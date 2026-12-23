@@ -100,7 +100,7 @@ let checker_sources :=
     full
   )
 
-// The loader, the evaluator, its report and its filter.
+// The loader, the evaluator and its run filter.
 let evaluator_sources :=
   | (dir buffer loader : bytes) : bytes -> (
     let values := append_bytes (dir, "judgments-values.lr");
@@ -111,11 +111,22 @@ let evaluator_sources :=
     let _ := join (buffer, evaluator, values, evaluate, evaluator_source "guards.lr");
     let entry := append_bytes (dir, "judgments-entry.lr");
     let runs := evaluator_source "run.lr";
-    let observing := evaluator_source "observe.lr";
-    let _ := join (buffer, entry, runs, observing, evaluator_source "main.lr");
+    let _ := join (buffer, entry, runs, "", evaluator_source "main.lr");
     let full := append_bytes (dir, "judgments-evaluator-full.lr");
     let records := evaluator_source "records.lr";
     let _ := join (buffer, full, evaluator, records, entry);
+    full
+  )
+
+// The loader, the evaluator's arena, its report and the observer filter,
+// which prints what the run filter wrote.
+let observer_sources :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let report := append_bytes (dir, "judgments-report.lr");
+    let arena := evaluator_source "arena.lr";
+    let _ := join (buffer, report, loader, arena, evaluator_source "observe.lr");
+    let full := append_bytes (dir, "judgments-observer-full.lr");
+    let _ := join (buffer, full, report, "", evaluator_source "report.lr");
     full
   )
 
@@ -152,7 +163,7 @@ let trimmed_tool :=
 
 // Build every tool in a child so its buffers stay out of this arena.
 let build_tools :=
-  | (dir parse checker evaluator comparator : bytes) : u32 -> (
+  | (dir parse checker evaluator observer comparator : bytes) : u32 -> (
     let pid := checked (host_fork 0, "tools fork");
     match pid with
       | 0 -> (
@@ -160,6 +171,7 @@ let build_tools :=
         let _ := trimmed_tool dir trim parse "judgments-parse";
         let _ := trimmed_tool dir trim checker "judgments-check";
         let _ := trimmed_tool dir trim evaluator "judgments-evaluate";
+        let _ := trimmed_tool dir trim observer "judgments-observe";
         let _ := trimmed_tool dir trim comparator "judgments-compare";
         process_exit 0
       )
@@ -200,8 +212,9 @@ let accepted_verdict :=
 // Write the fixture's tree image with the parse filter, run the checker's
 // filter on it with request C and write its verdict to the open listing
 // after the fixture's id. When the checker accepted the program, the
-// evaluator runs the same image with request L, which also lists the log
-// entries in the order they ran, and its observation follows the verdict.
+// evaluator's run filter runs the same image with request L, which also
+// lists the log entries in the order they ran, and the observation that
+// its observer prints follows the verdict.
 let run_fixture :=
   | (dir buffer : bytes) (listing : u32) (id path : bytes) : u32 -> (
     let image := append_bytes (dir, "judgments-image");
@@ -219,10 +232,13 @@ let run_fixture :=
     match accepted_verdict said n with
       | false -> write_part (listing, "\n", 0, 1)
       | true  -> (
+        let traced := append_bytes (dir, "judgments-trace");
         let observed := append_bytes (dir, "judgments-observed");
         let evaluator := append_bytes (dir, "judgments-evaluate");
+        let observer := append_bytes (dir, "judgments-observe");
         let running := request_input dir buffer "L" image;
-        let _ := run (dir, evaluator, running, observed, false, 0);
+        let _ := run (dir, evaluator, running, traced, false, 0);
+        let _ := run (dir, observer, traced, observed, false, 0);
         let _ := write_part (listing, " ", 0, 1);
         source_part (listing, buffer, observed)
       )
@@ -457,8 +473,9 @@ let main :=
     let parse := parse_sources dir buffer parser;
     let checker := checker_sources dir buffer loader;
     let evaluator := evaluator_sources dir buffer loader;
+    let observer := observer_sources dir buffer loader;
     let comparator := comparator_sources dir buffer parser shared;
-    let _ := build_tools dir parse checker evaluator comparator;
+    let _ := build_tools dir parse checker evaluator observer comparator;
     let _ := show (numeral_matrix dir buffer);
     let _ := show (edge_matrix dir buffer);
     let input := comparator_input dir buffer;

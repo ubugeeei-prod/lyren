@@ -128,8 +128,9 @@ Build the units like any C0 unit after trimming them. Write each
 program's image with request `I` of the parse filter, run the checker's
 filter on it with request `C` and prefix each verdict with the program's
 id. For an accepted scenario program, write its resolutions with request
-`E` of the checker's filter, run the evaluator's filter on request `L`,
-the same image and the resolutions, and put its line after `accepted`.
+`E` of the checker's filter, run the evaluator's run filter on request
+`L`, the same image and the resolutions, and put the line that its
+observer prints of the run after `accepted`.
 The comparator reads those lines, `defaults.jsonl`, `cases.jsonl` and
 the programs, in the order of `default_rows` and `default_cases` in
 replay.lr.
@@ -141,8 +142,10 @@ cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
   lyren/elaborate/{types,scope,ownership,effects,expressions}.lr \
   lyren/elaborate/{guards,declarations,report,records,main}.lr > filter.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,records,run,observe,main}.lr \
+  lyren/interpret/{arena,values,evaluate,guards,records,run,main}.lr \
   > evaluator.lr
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
+  lyren/interpret/{arena,observe,report}.lr > observer.lr
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
   lyren/elaborate/{words,print}.lr tests/compiler/guards/rows.lr \
   tests/compiler/defaults/check.lr > compare.lr

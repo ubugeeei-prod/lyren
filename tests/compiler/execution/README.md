@@ -466,13 +466,16 @@ cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
-  lyren/interpret/{run,observe,main}.lr | trim > evaluator.lr
+  lyren/interpret/{run,main}.lr | trim > evaluator.lr
+cat loader.lr lyren/interpret/{arena,observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:
 printf I | cat - tests/compiler/execution/cases/sequence_stop.lr | ./parse > image
 printf C | cat - image | ./checker
-printf L | cat - image | ./evaluator
+printf L | cat - image | ./evaluator | ./observer
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 15.7 s,
-including five compilations and 143 programs.
+Mach-O objects with the system linker, ran the whole suite of 143
+programs in 13.5 s with the evaluator as one filter, which took five
+compilations, and in 15.7 s at best with its run filter and observer,
+which take six, on a host that other work shares.

@@ -10,43 +10,57 @@ checker's fragment. It trusts the checker's verdict, so run the checker
 first.
 
 Like the checker, the evaluator loads the tree image that the parse
-filter wrote. Concatenate `lyren/syntax/arena.lr`, then `tree.lr`,
+filter wrote. It is two filters, each one C0 unit, so that running a
+unit and reporting what it did each have room within C0's limits: the
+run filter `interpret` runs the unit and writes what it observed as a
+trace, and the observer filter `observe` prints that trace in one line.
+For either, concatenate `lyren/syntax/arena.lr`, then `tree.lr`,
 `words.lr` and `print.lr` from [lyren/elaborate](../elaborate/), then
-these files in this order with one LF between files.
+[arena.lr](arena.lr), which holds the registers, tables, limits,
+outcomes, events and value records that both filters read, with one LF
+between files. For the run filter, then join these files in this order.
 
-1. [arena.lr](arena.lr) holds the registers, tables, limits, outcomes and
-   events.
-2. [values.lr](values.lr) makes values, resources and captures, and
+1. [values.lr](values.lr) makes values, resources and captures, and
    adds integers.
-3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
+2. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
-4. [guards.lr](guards.lr) runs matches and their guards, selects the
+3. [guards.lr](guards.lr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names.
-5. [records.lr](records.lr) constructs nominal values, through their
+4. [records.lr](records.lr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, writes cells
    and drops values.
-6. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-7. [observe.lr](observe.lr) reports a run in one line.
+5. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+6. [main.lr](main.lr) is the run filter.
 
-Append [main.lr](main.lr) for the filter. Request `R` runs the unit in
-the image that follows it, and request `L` runs it the same way and also
-lists the text of each log entry, in order, after `logs`. Request `D`
-runs it and names the declaration of each value destroyed, in order,
-after `destroys`, so a test can see which owner went first. When the unit
-calls `default`, the
-resolutions that the checker's request `E` wrote for the same image
-follow the image. Each must name an application in the image and a
-nominal declaration of the unit, the table must end the input and hold at
-most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 76,422 of C0's 81,919
-bytes and 20,729 of its 21,999 tokens.
+For the observer, join [observe.lr](observe.lr), which reports a run in
+one line, and [report.lr](report.lr), the observer filter.
+
+Request `R` runs the unit in the image that follows it, and request `L`
+runs it the same way and also lists the text of each log entry, in
+order, after `logs`. Request `D` runs it and names the declaration of
+each value destroyed, in order, after `destroys`, so a test can see
+which owner went first. When the unit calls `default`, the resolutions
+that the checker's request `E` wrote for the same image follow the
+image. Each must name an application in the image and a nominal
+declaration of the unit, the table must end the input and hold at most
+256 records, or nothing runs.
+
+The run filter writes the request, the tree it loaded and the trace:
+the arena's registers, declarations, events and value records, as
+`trace_region` in arena.lr lays them out. The observer reads them back
+at the same places, so both filters must come from the same arena.lr. It
+prints as the request asks, and `unsupported tree` when the run filter
+had no tree or resolutions to run, which it shows by writing the request
+alone. A trace that ends early, goes on or counts more records than
+their tables hold prints nothing, as an unknown request does in either
+filter.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
 $ printf C | cat - fallback.image | elaborate
 accepted
-$ printf R | cat - fallback.image | interpret
+$ printf R | cat - fallback.image | interpret | observe
 entries 1 body recover drops recover value 2
 ```
 
@@ -137,7 +151,7 @@ anyway as suite 48 does, stops at the same place:
 $ printf I | cat - tests/compiler/destruction/cases/idle_reserve.lr | parse > idle_reserve.image
 $ printf C | cat - idle_reserve.image | elaborate
 rejected ownership@324
-$ printf D | cat - idle_reserve.image | interpret
+$ printf D | cat - idle_reserve.image | interpret | observe
 invalid 6@324
 ```
 
@@ -270,7 +284,7 @@ let main :=
 $ printf I | cat - tests/compiler/execution/cases/add_local_call.lr | parse > add_local_call.image
 $ printf C | cat - add_local_call.image | elaborate
 accepted
-$ printf L | cat - add_local_call.image | interpret
+$ printf L | cat - add_local_call.image | interpret | observe
 entries 0 body - drops - value 0
 ```
 
@@ -278,7 +292,7 @@ The arrow written for `f` gives the call its octet, so 255 plus 1 is 0.
 An overload set reads the same way when its candidates agree:
 
 ```text
-$ printf L | cat - add_set_result.image | interpret
+$ printf L | cat - add_set_result.image | interpret | observe
 entries 0 body - drops describe logs seconds value 0
 ```
 
@@ -297,7 +311,7 @@ is gone. A call's arguments still run in the caller's scope, so a
 caller's local never leaks into the body.
 
 ```text
-$ printf L | cat - capture_escape.image | interpret
+$ printf L | cat - capture_escape.image | interpret | observe
 entries 0 body - drops - value 5
 ```
 
@@ -352,7 +366,7 @@ from uses of the place, so such a clause value is unsupported 5.
   future, by its spelling, even in a text or as a shadowing input.
 
 ```text
-$ printf L | cat - capture_lend.image | interpret
+$ printf L | cat - capture_lend.image | interpret | observe
 entries 0 body - drops check value 5
 ```
 
@@ -367,7 +381,7 @@ gives a loan, and a use after the owner dropped the resource, as when
 the clause value outlived that owner, is invalid 5.
 
 ```text
-$ printf L | cat - capture_view.image | interpret
+$ printf L | cat - capture_view.image | interpret | observe
 entries 0 body - drops own value 5
 ```
 
@@ -429,7 +443,7 @@ main's caller, and the run reports what
 expected program failure:
 
 ```text
-$ printf L | cat - sequence_stop.image | interpret
+$ printf L | cat - sequence_stop.image | interpret | observe
 entries 0 body - drops - logs before failed "stop"@217
 ```
 
@@ -498,14 +512,25 @@ such functions now runs to its value in 0.18 s of user time.
 
 Native B0 code runs on a fixed fuel of B0 records and stops without a
 line once it is spent. With call_budget of the execution suite, a limit
-of 70,000 steps still ends the run and one of 80,000 never prints, with
-either lowerer, so the 40,000 steps leave about half of the fuel.
-200,000 would outlast it: with shared values, 22,220 calls ran out of it
-and printed nothing. Before values were shared, the 4,096 records ended
-such a run first. On darwin-01, 40,000 steps take 0.26 s of user time
-when the repository's Darwin lowerer builds the filter, and 0.65 s with
-the older seed lowerer. Asking whether the run has halted reads one
-byte, which every evaluation does several times.
+of 50,000 steps still ends the run and one of 55,000 writes no trace,
+when the repository's Darwin lowerer builds the run filter, as with the
+single filter before the observer was split off, so the 40,000 steps
+leave about a quarter of the fuel. An earlier revision still ended the
+run at 70,000. 200,000 would outlast it: with shared values, 22,220
+calls ran out of it and printed nothing. Before values were shared, the
+4,096 records ended such a run first. On darwin-01, 40,000 steps take
+0.26 s of user time when the repository's Darwin lowerer builds the
+filter, and 0.65 s with the older seed lowerer. Asking whether the run
+has halted reads one byte, which every evaluation does several times.
+
+Trimmed as the replays build them, the run filter takes 73,603 of C0's
+81,919 bytes and 19,910 of its 21,999 tokens, and the observer 21,514
+bytes and 6,047 tokens. The single filter took 76,422 bytes and 20,729
+tokens. A byte that a filter writes takes a system call, and the run
+filter writes the tree again for the observer, so on darwin-01 the run
+of lookup_cost's 19,745-byte image, which took 0.16 s, takes 0.28 s and
+its report 0.03 s, and the whole execution replay takes 15.7 s instead
+of 13.5 s at best, on a host that other work shares.
 
 ## Not yet
 
