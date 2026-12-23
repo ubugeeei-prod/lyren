@@ -34,10 +34,16 @@ tests](../../tests/compiler/fmt/) run both through `lr`.
 file on stdin and writes the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.
-A typed clause starts on its own line with a two-space indent. A leading
-comment block stays with its declaration. Each inline match arm starts on
-a fresh line.
-Local bindings keep their layout. The pass preserves LF and CRLF inputs and skips
+A typed clause starts on its own line with a two-space indent. When the
+first clause leaves the line of its `let`, the later lines of the
+declaration move two spaces in with it, up to a line that starts a
+sibling clause: a bar outside parentheses while no match is open there.
+A comment right before the next declaration stays at the margin. So
+`let body := | (index : u32) -> (` keeps its locals one level inside the
+clause, as [bodies.lr](../../tests/compiler/fmt/bodies.lr) shows. A
+leading comment block stays with its declaration. Each inline match arm
+starts on a fresh line.
+Local bindings keep their layout otherwise. The pass preserves LF and CRLF inputs and skips
 unterminated quotes and non-ASCII input, unbalanced parentheses and sources
 larger than 65,535 bytes. It only checks lexical boundaries. Other invalid
 S0 programs may still receive whitespace edits.
