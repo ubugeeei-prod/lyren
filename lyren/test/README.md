@@ -48,6 +48,21 @@ unchanged and exits with status 1. On stderr it adds `lr: Test failed.`
 for a B0 suite, or the program path and its exit status for a native
 one.
 
+Set `LR_TEST_CASE` to run only the cases whose titles contain its text.
+`LR_TEST_CASE=wraps lr test sum.lr` prints
+
+```
+ok wraps
+1 passed, 1 filtered out
+```
+
+A filtered case prints nothing and evaluates none of its expressions.
+A filter that selects no case fails with `0 passed, 2 filtered out`, so
+a misspelled title cannot pass unnoticed. lr gives the text to every
+test program on stdin, a binary included. The suite runtime reads all
+of stdin as the filter and stops before the first case when it exceeds
+255 bytes, the longest title.
+
 The bootstrap accepts u32 expressions separated by a space, to_be and a
 space. Evaluation is left to right and each expression runs once.
 Names beginning with suite_ and main are reserved for generated code.
