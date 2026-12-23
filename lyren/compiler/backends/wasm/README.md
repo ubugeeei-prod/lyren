@@ -76,12 +76,14 @@ reloads both frame bytes before each byte it writes, so a store that
 changes them moves its next byte, as the records do. The records after
 the first keep their own functions for any other entry.
 
-C0 also enters and leaves every frame with six records on byte 0:
-Const 0, Dup, Load, Const 1, Add or Sub, and Store. A record that starts
-either step lowers to one function that checks the peak of three
-operands, stores the new frame byte through the octet check and moves
-the program counter past the other five. Entering past frame 255 or
-leaving frame 0 traps, as the Store would.
+C0 enters every frame with six records on byte 0: Const 0, Dup, Load,
+Const 1, Add and Store. It leaves with Sub in place of Add and then
+returns, seven records. A record that starts either sequence lowers to
+one function that checks the peak of three operands and stores the new
+frame byte through the octet check. The enter then moves the program
+counter past its other five records, and the leave returns through the
+saved address. Entering past frame 255 or leaving frame 0 traps, as the
+Store would. A leave without its Return runs record by record.
 
 A Call whose target starts either helper pushes its return address and
 calls that helper's function directly, so the helper's first record
@@ -89,12 +91,12 @@ needs no dispatch of its own. A Call of any other record stays an
 ordinary Call.
 
 Such a function sets global 3 to the number of its further records: 30,
-60 or 5, or 31 or 61 after a direct call. The run loop charges them in
-one step, and too little fuel traps as the first unpaid record would.
+60, 5 or 6, or 31 or 61 after a direct call. The run loop charges them
+in one step, and too little fuel traps as the first unpaid record would.
 Halt sets global 3 to 1. A local read or write costs two dispatches
-(Const and the Call) instead of 33 or 63, and a frame costs two instead
-of 12. Stack slots above the top and memory after a trap are not part
-of the result.
+(Const and the Call) instead of 33 or 63, and a frame with its Return
+costs two instead of 13. Stack slots above the top and memory after a
+trap are not part of the result.
 
 The templates of the shared functions, both helpers and both frame steps
 are packed four bytes to a word in [lower.lr](lower.lr). C0 compiles
