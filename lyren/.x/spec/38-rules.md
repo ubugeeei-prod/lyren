@@ -360,16 +360,16 @@ and [the target cases](../tests/defaults/products.jsonl).
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R257](../../../tests/cases/R257.lr) | [Shared checking](index.json#L1542) | 391 | [check](../../../tests/cases.jsonl#L50) |
-| [R258](../../../tests/cases/R258.lr) | [Isolation](index.json#L1548) | 391 | [check](../../../tests/cases.jsonl#L51) |
-| [R259](../../../tests/cases/R259.lr) | [Completion](index.json#L1554) | 391 | [check](../../../tests/cases.jsonl#L52) |
-| [R260](../../../tests/cases/R260.lr) | [First-class parser](index.json#L1560) | 392 | [check](../../../tests/cases.jsonl#L53) |
-| [R261](../../../tests/cases/R261.lr) | [Effects](index.json#L1566) | 392 | [check](../../../tests/cases.jsonl#L54) |
-| [R262](../../../tests/cases/R262.lr) | [Reproduction](index.json#L1572) | 392 | [property](../../../tests/cases.jsonl#L55) |
-| [R263](../../../tests/cases/R263.lr) | [Capture](index.json#L1578) | 393 | [check](../../../tests/cases.jsonl#L56) |
-| [R264](../../../tests/cases/R264.lr) | [Validation](index.json#L1584) | 393 | [check](../../../tests/cases.jsonl#L57) |
-| [R265](../../../tests/cases/R265.lr) | [Nested origin](index.json#L1590) | 393 | [property](../../../tests/cases.jsonl#L58) |
-| [R266](../../../tests/cases/R266.lr) | [Configuration](index.json#L1596) | 393 | [property](../../../tests/cases.jsonl#L59) |
-| [R267](../../../tests/cases/R267.lr) | [Recovery](index.json#L1602) | 394 | [property](../../../tests/cases.jsonl#L60) |
-| [R268](../../../tests/cases/R268.lr) | [Budget](index.json#L1608) | 394 | [property](../../../tests/cases.jsonl#L61) |
-| [R269](../../../tests/cases/R269.lr) | [Fragments](index.json#L1614) | 394 | [property](../../../tests/cases.jsonl#L62) |
+| [R257](../tests/syntax/grammars/runtime.lr#L12) | [Shared checking](index.json#L1542) | 391 | [check](../tests/syntax/grammars/runtime.lr#L22) |
+| [R258](../tests/syntax/grammars/runtime.lr#L27) | [Isolation](index.json#L1548) | 391 | [check](../tests/syntax/grammars/runtime.lr#L37) |
+| [R259](../tests/syntax/grammars/runtime.lr#L42) | [Completion](index.json#L1554) | 391 | [check](../tests/syntax/grammars/runtime.lr#L52) |
+| [R260](../tests/syntax/grammars/runtime.lr#L57) | [First-class parser](index.json#L1560) | 392 | [check](../tests/syntax/grammars/runtime.lr#L67) |
+| [R261](../tests/syntax/grammars/runtime.lr#L72) | [Effects](index.json#L1566) | 392 | [check](../tests/syntax/grammars/runtime.lr#L82) |
+| [R262](../tests/syntax/grammars/runtime.lr#L87) | [Reproduction](index.json#L1572) | 392 | [property](../tests/syntax/grammars/runtime.lr#L97) |
+| [R263](../tests/syntax/grammars/runtime.lr#L102) | [Capture](index.json#L1578) | 393 | [check](../tests/syntax/grammars/runtime.lr#L112) |
+| [R264](../tests/syntax/grammars/runtime.lr#L117) | [Validation](index.json#L1584) | 393 | [check](../tests/syntax/grammars/runtime.lr#L127) |
+| [R265](../tests/syntax/grammars/runtime.lr#L132) | [Nested origin](index.json#L1590) | 393 | [property](../tests/syntax/grammars/runtime.lr#L142) |
+| [R266](../tests/syntax/grammars/runtime.lr#L147) | [Configuration](index.json#L1596) | 393 | [property](../tests/syntax/grammars/runtime.lr#L157) |
+| [R267](../tests/syntax/grammars/runtime.lr#L162) | [Recovery](index.json#L1602) | 394 | [property](../tests/syntax/grammars/runtime.lr#L173) |
+| [R268](../tests/syntax/grammars/runtime.lr#L177) | [Budget](index.json#L1608) | 394 | [property](../tests/syntax/grammars/runtime.lr#L187) |
+| [R269](../tests/syntax/grammars/runtime.lr#L192) | [Fragments](index.json#L1614) | 394 | [property](../tests/syntax/grammars/runtime.lr#L202) |

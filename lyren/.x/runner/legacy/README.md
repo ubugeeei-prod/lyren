@@ -24,7 +24,7 @@ source bytes and the observation that
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R065–R068, R142–R154, R156 |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
-| SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr) | R241–R256 |
+| SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
 
 ## Reading a case
@@ -521,3 +521,14 @@ keeps its `${id}`, which a raw string preserves. The other sources had
 one ID each, and every observation agrees with the current rules. The
 literal adapter answers `unsupported` for all sixteen, which are
 scenarios whose setup is prose.
+
+The syntax extension runtime laws R257–R269 joined SYN.GRAMMAR in
+runtime.lr: shared checking, isolation at the delimiter, optional
+completion, first-class parsers, build effects, reproduction, capture
+by spelling, forged nodes, nested origins, observed settings, recovery,
+completion budgets and fragment order. Chapter 2's operators and
+extension scopes state them, with chapter 9's ban on untracked host
+effects during build evaluation for R261. Each source had one ID, and
+every observation agrees with the current rules. The literal adapter
+answers `unsupported` for all thirteen. This finishes the rule index's
+syntax extension groups.
