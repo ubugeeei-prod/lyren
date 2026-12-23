@@ -117,12 +117,21 @@ callback's own: each invocation passes the context first, so
 `c_invocation_params params` gives the parameters to lower for the call
 of the callback.
 
+`c_string_param (encoding, accessible, later)` is a C string: one
+parameter, the address of its first byte, lowered as an address is. Its
+declaration states the encoding and how many bytes are accessible from
+that address, terminator included; a bound of 0 leaves no room for the
+terminator, so every such string is refused as unterminated, and the
+export adapter traps at a bound above 1 MiB, as for a span. The
+fingerprint compares both, so a string of another encoding or bound, or
+a plain address in the same register, is a different binding.
+
 `c_lowered` holds the result and the pieces of each argument in order.
 `c_unlowered` names the position, 0 for the result or the C parameter,
 with the record refusal, and `c_too_many_params` refuses more than 127
 parameters, the C17 limit for one function, counting a span or a
-callback as two and an owned span as four. The recursion over parameters
-is bounded by that limit.
+callback as two, an owned span as four and a C string as one. The
+recursion over parameters is bounded by that limit.
 
 ## Spans
 
@@ -164,12 +173,14 @@ follows abi_records.lr and handles the slot in both directions:
 
 ## C strings
 
-A C string has an explicit encoding, `c_utf8` or `c_raw_bytes`, an
-accessible length that includes its terminator, and a policy for zero
-bytes inside it, as [36-freestanding.md](../../../.x/spec/36-freestanding.md#one-foreign-contract)
+A C string has an explicit encoding, `c_utf8` or `c_raw_bytes` of
+abi.lr, an accessible length that includes its terminator, and a policy
+for zero bytes inside it, as [36-freestanding.md](../../../.x/spec/36-freestanding.md#one-foreign-contract)
 asks. [abi_strings.lr](abi_strings.lr) follows abi.lr and checks both
 directions. Every scan stops at its image's length, so no byte past the
-accessible ones is read.
+accessible ones is read. A binding names a C string with
+`c_string_param`; the export adapter copies exactly the accessible bytes
+into the arena, and the Lyren function lifts that image.
 
 | Request | Gives | Refuses |
 | --- | --- | --- |
@@ -563,10 +574,11 @@ od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported
 
 The last command prints the export adapter after the 129-byte caller. A
 change that must not alter an adapter can compare the linked files with
-`cmp` before and after. `hook` uses the registry and `ingest`, `forward`
-and `settle` record their span, so give the binder `abi.lr`, then
-`abi_callbacks.lr` or `abi_transfers.lr`, then `$t/hook.lr`,
-`$t/ingest.lr`, `$t/forward.lr` or `$t/settle.lr`, joined in that order.
+`cmp` before and after. `hook` uses the registry, `ingest`, `forward`
+and `settle` record their span and `greet` lifts a C string, so give the
+binder `abi.lr`, then `abi_callbacks.lr`, `abi_transfers.lr` or
+`abi_strings.lr`, then `$t/hook.lr`, `$t/ingest.lr`, `$t/forward.lr`,
+`$t/settle.lr` or `$t/greet.lr`, joined in that order.
 For `lend` the linker places callback's export adapter, then the 57-byte
 stub that gives its code pointer, at the end, and for `settle` the
 adapter that invokes the release function, after inner's.
@@ -597,10 +609,13 @@ records. A span crosses as a bytes value of u8
 only, borrowed for the call: into C as its own bytes, and from C as a
 copy. The export
 adapter applies the checks of `c_lift_span` that need no regions, since
-a Linux process has no region list. No adapter crosses a C string yet:
-`c_lift_cstring` reads an image that its caller has already copied, so
-the accessible length must come from a declaration or a region, and no
-binding names a string parameter. Names are compared byte for byte, with no
+a Linux process has no region list. A C string crosses from C only, as
+the copy of the accessible bytes that its declaration states, which
+Lyren code must lift with `c_lift_cstring` and the binding's encoding:
+nothing ties the two encodings together, and a declaration that claims
+more accessible bytes than C provides makes the copy read past them. No
+import adapter passes a C string yet, since none scans the bytes value
+for its terminator. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/). Peer declarations are given as data:
 nothing reads a C header, C++, Zig or Rust source yet, and whether a

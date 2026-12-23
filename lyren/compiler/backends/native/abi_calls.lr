@@ -35,12 +35,17 @@ let c_callback_lifetime := (
 // its code pointer, then its context, a data address that each invocation
 // passes as its first parameter, before the callback's own. A code pointer
 // is a thin pointer of the target's width, kept apart from data addresses.
+// A C string crosses as one parameter, the address of its first byte, with
+// the encoding and the number of bytes accessible from that address,
+// terminator included, that its declaration states. Lyren code sees those
+// accessible bytes as a bytes value and finds the terminator in them.
 let c_params := (
   | c_params_end
   | c_param (c_value, c_params)
   | c_bytes_param c_params
   | c_owned_param c_params
   | c_callback_param (c_callback_lifetime, c_result, c_params, c_params)
+  | c_string_param (c_encoding, u32, c_params)
 )
 
 // A core register by its encoding number, a floating register, or a byte
@@ -105,12 +110,15 @@ let c_narrower :=
     | true  -> x
     | false -> y
 
-// C parameters, counting a span or a callback as two and an owned span as
-// four, up to the first count above the limit.
+// C parameters, counting a C string as one, a span or a callback as two
+// and an owned span as four, up to the first count above the limit.
 let c_param_count :=
   | (params : c_params, n : u32) : u32 -> match params with
     | c_params_end                      -> n
     | c_param (_, later)                -> match n == c_param_limit with
+      | true  -> n + 1
+      | false -> c_param_count (later, n + 1)
+    | c_string_param (_, _, later)      -> match n == c_param_limit with
       | true  -> n + 1
       | false -> c_param_count (later, n + 1)
     | c_bytes_param later               -> match c_param_limit < (n + 2) with
@@ -157,6 +165,10 @@ let c_span_pair :=
 let c_address_pair :=
   | (later : c_params) : c_params ->
     c_param (c_scalar c_address, c_param (c_scalar c_address, later))
+
+// A C string's address as the parameter before later.
+let c_string_address :=
+  | (later : c_params) : c_params -> c_param (c_scalar c_address, later)
 
 // The pieces of first, then those of second moved shift bytes up.
 let c_pieces_then :=
@@ -299,6 +311,8 @@ let sysv_params :=
 
         c_paired (sysv_params (pair, position, used), linux_sysv64)
       )
+      | c_string_param (_, _, later)      ->
+        sysv_params (c_string_address later, position, used)
       | c_param (value, later)            -> (
         let fields := c_value_members value;
 
@@ -416,6 +430,8 @@ let arm_params :=
 
         c_paired (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
       )
+      | c_string_param (_, _, later)      ->
+        arm_params (c_string_address later, position, ncrn, nsaa)
       | c_param (value, later)            -> (
         let fields := c_value_members value;
 
@@ -512,6 +528,8 @@ let c_with_slot :=
     | c_owned_param later    -> c_owned_param (c_with_slot later)
     | c_callback_param (lifetime, result, own, later) ->
       c_callback_param (lifetime, result, own, c_with_slot later)
+    | c_string_param (encoding, accessible, later) ->
+      c_string_param (encoding, accessible, c_with_slot later)
 
 // A fallible function returns a signed i32 status. When a payload exists,
 // its output pointer is the final parameter, so it counts toward the limit.

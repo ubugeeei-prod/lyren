@@ -185,6 +185,12 @@ imported as a u32 result and a status without a payload imported as a
 void result. A status with a payload after 126 parameters binds, since
 its output pointer is the 127th, and after 127 it does not lower.
 
+The adjacent C strings resolve UTF-8 strings of 32 accessible bytes on
+both sides and refuse an import as raw bytes, one with 16 accessible
+bytes and one as a plain address, although each crosses in rdi alike.
+The listing of calls lowers a C string as one address and counts it as
+one parameter toward the limit.
+
 No row names a C string, so the string program checks none and lists
 adjacent strings only. From C, ASCII text, a lone terminator and UTF-8
 sequences of two, three and four bytes become their text, and a byte after
@@ -254,14 +260,15 @@ keeps a callback from C in the registry of abi_callbacks.lr, `again`,
 whose callback calls it again from inside the call, `relay`, which
 passes a callback from C on to C, `forward`, which passes an owned span
 from C on to C, `lend`, which passes a function of its own to C as a
-callback, and `settle`, which releases a span that its C callee refused.
-ingest, hook, forward and settle are each joined after abi.lr and their
-module. A test binder, the C0 core sources followed by
-[export_entry.lr](export_entry.lr), compiles a program and writes the
-relocated B0 index of its subject, the first of `change`, `add`, `seven`,
-`measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`,
-`digest`, `note`, `ready`, `bell`, `each`, `ingest`, `hook`, `again`,
-`relay`, `forward`, `lend` and `settle` that it defines, the widths of its
+callback, `settle`, which releases a span that its C callee refused, and
+`greet`, which takes a C string. ingest, hook, forward, settle and greet
+are each joined after abi.lr and their module. A test binder, the C0 core
+sources followed by [export_entry.lr](export_entry.lr), compiles a
+program and writes the relocated B0 index of its subject, the first of
+`change`, `add`, `seven`, `measure`, `tally`, `outer`, `keep`, `grow`,
+`add64`, `negate`, `swap`, `digest`, `note`, `ready`, `bell`, `each`,
+`ingest`, `hook`, `again`, `relay`, `forward`, `lend`, `settle` and
+`greet` that it defines, the widths of its
 input and result and the indices of `inner`, `callback`, `callback_code`
 and `inner_release`, or 0 for each, before the image. The backend under
 test, `lower3`, turns the
@@ -319,6 +326,10 @@ would pass C0's input limit of 81,919 bytes.
 | Both | [lend.lr](lend.lr) | The outer caller passing 20, and relay's ly_apply, which jumps through the code pointer in rdi with the context and x. `lend` gets the code pointer of `callback`'s export adapter from `callback_code`, whose first block jumps to a 57-byte stub, and passes it with a null context and 20 to `inner`, whose first block jumps to the import adapter of ly_apply. `callback` gives 3x + 1 inside the import's call, and `lend` adds one. | Expecting 62 exits 0, expecting 63 exits 3 |
 | Both | [settle.lr](settle.lr) | The ingest caller, and forward's ly_store, which releases the frame. `settle` records and takes the frame, passes it on to `inner`, the import adapter of ly_store, and returns 0; the record then refuses its own release, since the frame moved on. | Expecting 0 exits 0, expecting 22 exits 3 |
 | Both | [settle.lr](settle.lr) | The ingest caller, and the refusing ly_store. The frame is still `settle`'s own, so it releases it through `inner_release`, whose first block jumps to a second adapter, the one that `x64_invoke` emits for the release function, and returns 0. | One release, of the caller's frame: exit 0 |
+| Export | [greet.lr](greet.lr) | A 104-byte caller of `uint32_t ly_greet (const char *name)`, declared UTF-8 with 8 accessible bytes, that puts "Lyren", a zero byte and two bytes ff on its stack and passes their address in rdi, with the sentinels. The export adapter copies the 8 bytes into the arena, and `greet` lifts them with `c_lift_cstring`, giving the text's length, 200 without a terminator, or 100 plus the offset of ill-formed UTF-8. | Expecting 5 exits 0, expecting 6 exits 3 |
+| Export | [greet.lr](greet.lr) | The greet caller with "Lyren!!!", no zero byte among the 8. | 200 comes back: exit 0 |
+| Export | [greet.lr](greet.lr) | The greet caller with a byte ff at offset 2, before the terminator. | 102 comes back: exit 0 |
+| Export | [greet.lr](greet.lr) | The greet caller with a null address. | The adapter traps before reading a byte: exit 1 |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -381,7 +392,12 @@ links two adapters behind two functions of one subject, the import of
 ly_store and the invocation of the release function: with the refusing
 ly_store the caller counts one release only when the record still admits
 settle's own after the failed pass, and the second adapter puts the
-context, address and length in rdi, rsi and rdx.
+context, address and length in rdi, rsi and rdx. `greet` takes a C string
+from C as the copy of exactly the bytes that its declaration makes
+accessible: the bytes ff after the terminator are copied but never read,
+"Lyren!!!" is refused as unterminated, which a copy past the 8 bytes
+could have ended with a later zero, and a null address never reaches
+Lyren code.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
