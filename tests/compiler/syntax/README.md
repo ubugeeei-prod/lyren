@@ -81,9 +81,10 @@ outcome, and lay out at a fixed point with the same tree:
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
 glues a name to the token after it fails `migrated_identity` with `tree
-changed`. kept.lr reads levels from the text alone, as layout rules give
-them: one closing a group a level deeper fails `shared_cell`, and one with
-bars beside their `with` fails usage `branches`.
+changed`. kept.lr reads levels and arrow columns from the text alone, as
+layout rules give them: one closing a group a level deeper fails
+`shared_cell`, one with bars beside their `with` fails usage `branches`,
+and one that pads no arrow fails `relation_guard`.
 
 ## Handlers
 
@@ -659,4 +660,4 @@ native heap, and 1,000 rounds leave room in the native fuel: 1,500 finish.
 A digit joined to a name, as `0x` or `9xs`, is one error token. The runner checks
 `drawn: 1000 sources, 379 complete and laid out, 591 recovered, 30 at the depth limit`.
 It prints no tree, so its unit leaves out observe.lr and takes the
-parser, the output buffer and the layout: 76,326 of C0's 81,919 bytes.
+parser, the output buffer and the layout: 77,488 of C0's 81,919 bytes.
