@@ -276,6 +276,11 @@ generator refuses is listed with its verdict, as a case is.
 | text_hole_nested | Holes of a call that builds a text, of a literal, and in a log. | `log n=4`, then `value "ab7cd"` |
 | text_hole_str | A literal with holes for a str input. | unsupported expression |
 | text_built | 128 turns that build the 256 texts the runtime holds. | 128 logs, then `value 0` |
+| signed_texts | Functions whose signatures type their clauses, as RUN.UNIT.024. | `value "(((((((((((((((x)))))))))))))))"` |
+| signed_word | Signatures of a word and of the unit input. | `value 4` |
+| signed_input | A signature whose input type is not the clause's. | unsupported declaration |
+| signed_effects | A signature with effects. | unsupported declaration |
+| signed_result | A body of another type than its signature's result. | rejected type at `x` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -294,7 +299,11 @@ generator's own. It rejects text_mixed for type at the generator's
 offset: without a written result the first arm's string fixes the
 match's type. text_applied and text_hole_str are unsupported there too,
 at the same offsets. text_built matches its numerals, which the checker
-does not read yet.
+does not read yet. It accepts signed_texts and signed_word, whose runs
+give the same values, and signed_effects, whose effects the generator
+does not read, and rejects signed_input and signed_result for type at
+the signature, where the generator leaves the first unsupported and
+rejects the second at its body.
 
 ## Controls
 
@@ -396,7 +405,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 The replay builds the parse filter, the collect filter and the
-generator, then 102 programs for 155 rows and 26 for the value
+generator, then 102 programs for 155 rows and 28 for the value
 programs. On darwin-01 runs took 1 min 22 s to 3 min 34 s, 21 to 25 s of
 it user time. The rest, system time in the system linker, the first run
 of each new executable and the processes that each row starts, varies
