@@ -49,6 +49,7 @@ own reader.
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
+| TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -127,14 +128,16 @@ let output := (
   recovered source adds the `rule`, `at` and `message` of the missing
   node it stands for, before the tree. Recovery must preserve siblings.
 - `check := (status, context, verdict, ...)` gives the type `target` is
-  declared with as `context`, empty when it has none. Accept adds the
+  declared with as `context`, empty when it has none. A check that
+  leaves `context` out covers its entire unit, which then needs no
+  `target`, as for the module fragments of TYP.INDEX. Accept adds the
   exact `inferred` type of `target`, compared by conversion, unless the
   rules leave that type open. It may add `zero := ("n", "h")`, the inputs
   of target's own telescope that are erased, written or inferred, or
-  `zero := ()` for none. Reject adds the failed obligation as
-  `rule`, where it fails as `at` and an illustrative `message`. A parser
-  error, crash, timeout, unsupported feature or unrelated error never
-  satisfies a negative case.
+  `zero := ()` for none. A check of a unit adds neither. Reject adds the
+  failed obligation as `rule`, where it fails as `at` and an
+  illustrative `message`. A parser error, crash, timeout, unsupported
+  feature or unrelated error never satisfies a negative case.
 - `execute := (status, value)` and `editor := (status, at, preview,
   message)` follow only an accepted check. Run compares the resulting
   value. Keep effects, drops and allocation traces separate when
@@ -170,9 +173,10 @@ compares trees and checks models. A recovered source's first missing node
 must lie just after the text of its finding, past spaces and tabs at
 most. An error token prints no offset, so a recovery without a missing
 node reports its location unchecked. Every check input must parse
-completely, with `target` declared once at its `context`. Each request
-runs once per shard in a fresh process. A shard holds at most 65,535
-bytes and each decoded string 8,184. A longer one stops the reader,
+completely, with `target` declared once at its `context` unless the
+check covers the unit. Each request runs once per shard in a fresh
+process. A shard holds at most 65,535 bytes and each decoded string
+8,184. A longer one stops the reader,
 never a truncated copy. Never trim an input to evade a resource limit.
 A pairing request reads its shard twice in one arena of about 1 MB, and
 a shard of 19 cases already exhausted it with a 64 KiB reply buffer,
@@ -317,7 +321,7 @@ chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 printf U > "$work/lists"
 families=(inference/{application,constructors,indices,patterns,rank}
   ownership/{evidence,resources,projections}
-  syntax/inputs effects/{failure,batch} types/{usage,erasure})
+  syntax/inputs effects/{failure,batch} types/{usage,erasure,indices})
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
@@ -347,7 +351,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 46 pass, check 25 pass and 276 pending, ...`, and the
+`phases: syntax 46 pass, check 25 pass and 284 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

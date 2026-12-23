@@ -46,24 +46,10 @@ contracts. Keep them outside the existing R-series pass count.
 
 ## Runtime indices
 
-The [runtime index rules](../../lyren/.x/spec/10-elaboration.md#runtime-indices)
-use an abstract reader. Check without supplying a host implementation.
-The checker must never invoke the reader, including during conversion.
-
-- Compare `runtime_packet` with `runtime_other_read` and
-  `runtime_direct_effect`. A bound result may appear in a type. Neither
-  a fresh result nor a computation can stand in for that same index.
-- Compare `runtime_same` with `runtime_different`. Reusing a name preserves
-  identity. An identical call expression does not.
-- Compare `runtime_snapshot` with `runtime_live_place`. The copy is stable
-  across assignment. The mutable place is ineligible even before a write.
-- `runtime_stack_escape` retains a loan into a dead frame. Reject it
-  independently of whether its companion value can escape.
-
-When executable, instrument the accepted packet with a reader returning
-three, followed by a provider of three bytes. Require one read, one call
-with three and a pair containing that length and those bytes. Do not
-count this execution check as covered by a type-check result alone.
+The cases of the [runtime index rules](../../lyren/.x/spec/10-elaboration.md#runtime-indices)
+are [TYP.INDEX](../../lyren/.x/tests/types/indices/reads.lr). They replace
+the `runtime_` rows of cases.jsonl, keep those IDs as `legacy` and
+name the rule that each rejection breaks.
 
 ## Borrowed views
 
