@@ -17,7 +17,7 @@ source bytes and the observation that
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
 | MEM.OWN | [moves](../../tests/ownership/owners/moves.lr), [closures](../../tests/ownership/owners/closures.lr), [cleanup](../../tests/ownership/owners/cleanup.lr) | R001, R002, R004–R012 |
 | MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lr) | R069–R075 |
-| TYP.SPEC | [specialization](../../tests/types/specialization/specialization.lr) | R003, R122 |
+| TYP.SPEC | [specialization](../../tests/types/specialization/specialization.lr), [dictionaries](../../tests/types/specialization/dictionaries.lr) | R003, R027–R031, R122 |
 | MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lr), [representation](../../tests/ownership/raw/representation.lr) | R076–R083 |
 | MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
@@ -470,3 +470,17 @@ the reader now also takes `dialect := next` and refuses any other
 dialect by line. The next parser and group filter accept that source,
 and the next checker stops at `rc int` (`unsupported type@22`). The
 literal adapter answers `unsupported` for all eight.
+
+## Dictionaries
+
+R027–R031 resolve, derive and specialize dictionaries, so they joined
+TYP.SPEC: derivation, an imported alternative and a local dictionary
+for a foreign pair in dictionaries.lr, which chapter 9 states nearly
+word for word, and a static branch on a type description and
+guaranteed CPU features in specialization.lr beside R003 and R122. No
+chapter states R030's static branch, and chapter 36 only lets a board
+descriptor name the CPU and its features, so R030's first arm and
+R031's absent runtime probe are the laws' alone. Each source had one
+ID. The literal adapter answers `unsupported` for all five, which are
+scenarios whose setup is prose. R034–R036, refinement, search and
+tactics, stay for a slice on proofs with R061–R068.
