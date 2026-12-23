@@ -167,7 +167,7 @@ let fixture : u32 -> bytes =
 // its standard input and the exit status and output that the B0 draft
 // defines for it, status 0 for Halt and 1 for a trap. The replay runs
 // each natively and, in the reference engine, as both Wasm modules.
-let execution_cases := 47
+let execution_cases := 49
 
 // Two bytes per record: the opcode and a one-byte operand. Records past
 // the listing stay Halt.
@@ -474,12 +474,89 @@ let call_into_load :=
   | (_ : u32) : bytes ->
     with_load (program 37 "\x01\x4d\x13\x00\x01\x10\x0e\x07\x13\x00") 6
 
+// Both sides of each width of the shortest signed LEB: 63 and 64, 8191
+// and 8192, 2^20, 2^27 and one less each, 2^31 - 1, then -64 and -65,
+// -8192 and -8193, -2^20, -2^27 and one less each, and -2^31.
+let width_boundary :=
+  | (i : u32) : u32 -> match i with
+    | 0  -> 63
+    | 1  -> 64
+    | 2  -> 8191
+    | 3  -> 8192
+    | 4  -> 1048575
+    | 5  -> 1048576
+    | 6  -> 134217727
+    | 7  -> 134217728
+    | 8  -> 2147483647
+    | 9  -> 4294967232
+    | 10 -> 4294967231
+    | 11 -> 4294959104
+    | 12 -> 4294959103
+    | 13 -> 4293918720
+    | 14 -> 4293918719
+    | 15 -> 4160749568
+    | 16 -> 4160749567
+    | _  -> 2147483648
+
+// From pc, write the low bytes of the word on the stack: Dup, Const 256,
+// Rem, Write, Const 256 and Div for each of the first three, then Write.
+let word_bytes :=
+  | (b : bytes) (pc left : u32) : bytes -> match left with
+    | 0 -> instruction (b, pc, 19, 0)
+    | _ -> (
+      let copy := instruction (b, pc, 3, 0);
+      let radix := instruction (copy, pc + 1, 1, 256);
+      let low := instruction (instruction (radix, pc + 2, 9, 0), pc + 3, 19, 0);
+      let divisor := instruction (low, pc + 4, 1, 256);
+      word_bytes (instruction (divisor, pc + 5, 8, 0)) (pc + 6) (left - 1)
+    )
+
+// Twenty records for each boundary from i: its Const and its bytes.
+let boundary_words :=
+  | (b : bytes) (i : u32) : bytes -> match i == 18 with
+    | true  -> b
+    | false -> (
+      let pushed := instruction (b, 20 * i, 1, width_boundary i);
+      boundary_words (word_bytes pushed ((20 * i) + 1) 3) (i + 1)
+    )
+
+// The bytes each boundary must give, low first.
+let boundary_bytes :=
+  | (out : bytes) (i : u32) : bytes -> match i == 18 with
+    | true  -> out
+    | false -> (
+      let n := width_boundary i;
+      let a := put (out, 4 * i, n % 256);
+      let c := put (out, (4 * i) + 1, (n / 256) % 256);
+      let d := put (out, (4 * i) + 2, (n / 65536) % 256);
+      let e := put (out, (4 * i) + 3, n / 16777216);
+      boundary_bytes out (i + 1)
+    )
+
+// 0 Jump 8192, 8192 Call 63, 63 Return, 8193 Const 0, 8194 Zero 8191,
+// 8191 Jump 64, 64 Const 75, 65 Write, 66 Halt. Each branch has a target
+// at a width boundary.
+let branch_widths :=
+  | (_ : u32) : bytes -> (
+    let entry := instruction (image 8195, 0, 12, 8192);
+    let call := instruction (instruction (entry, 8192, 14, 63), 63, 15, 0);
+    let zero := instruction (instruction (call, 8193, 1, 0), 8194, 13, 8191);
+    let jump := instruction (instruction (zero, 8191, 12, 64), 64, 1, 75);
+    instruction (jump, 65, 19, 0)
+  )
+
 // The engine reports H when the export returns after Halt and T for a
 // trap.
 let outcome_letter :=
   | (status : u32) : u32 -> match status with
     | 0 -> 72
     | _ -> 84
+
+// Cases 47 and 48 put immediates at each width boundary.
+let immediate_case :=
+  | (id : u32) : (bytes, bytes, u32, bytes) -> match id with
+    | 47 -> (boundary_words (image 361) 0, "", 0, boundary_bytes (alloc 72) 0)
+    | _  -> (branch_widths 0, "", 0, "K")
 
 // Cases 43 to 46 leave a frame and return.
 let return_case :=
@@ -488,7 +565,8 @@ let return_case :=
     // Without its Return the leave is an ordinary sequence.
     | 44 -> (one_step 1 4 6, "", 0, "\x00")
     | 45 -> (leave_at_depth 4093, "", 0, "K")
-    | _  -> (leave_at_depth 4094, "", 1, "")
+    | 46 -> (leave_at_depth 4094, "", 1, "")
+    | _  -> immediate_case id
 
 // Cases 38 to 42 call the slot helpers with a full return stack or call
 // into one.
