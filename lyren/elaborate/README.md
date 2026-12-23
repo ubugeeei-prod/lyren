@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,879 of C0's 81,919
-input bytes and 21,282 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 78,989 of C0's 81,919
+input bytes and 21,314 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -128,7 +128,11 @@ sequence discards. An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
 as in `some (some n)` or `some none`, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
-arm may have a guard.
+arm may have a guard. A subject that is a `ref` or `mut` loan matches a
+name, which binds the loan. No chapter says yet how a constructor
+matches through a loan, as chapter 26 says how a projection reads
+through one, so `some n` against a `ref (option u8)` is unsupported,
+not a type error.
 
 ## Rules
 
