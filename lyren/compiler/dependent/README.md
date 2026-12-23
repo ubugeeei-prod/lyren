@@ -57,6 +57,10 @@ dependent checking and T requests checked occurrences. X forces dependent
 checking and requests the expanded preview of those occurrences. An LF
 requests executable specialization. For workspace builds the first file
 separator supplies that LF, so the first source byte is at offset zero.
+Only this entry prints a rejection as a line of its own and the expanded
+preview, so it defines both printers itself. The renderer and the goal
+reporter link `display.lr` without them, which spares each 67 tokens and
+leaves their images unchanged.
 
 These units sit at the limits of C0. The overload test compiles the
 dialect scan, the checker and its own cases as one unit, so the checker
