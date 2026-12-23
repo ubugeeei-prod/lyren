@@ -7,10 +7,11 @@
 // up and every stage is stateless: spans, listings and the scalars of
 // checked text under filters, transforms, filter_maps and counters. The
 // stages that keep state count from the front, so none of them reverses,
-// and a cycle has no last item to start from. Three exceptions follow
+// and a cycle has no last item to start from. Four exceptions follow
 // Rust: settled folds a take or a skip over an exact input into its
-// source, a chain of double-ended parts reverses into a new chain, and
-// a step_by over an exact input into a new step_by.
+// source, a chain of double-ended parts reverses into a new chain, a
+// step_by over an exact input into a new step_by, and a flat_map of a
+// double-ended input into a flat_map of its reversal.
 let reversal := (
   | reversed traversal
   | not_double_ended
@@ -301,6 +302,53 @@ let stride_flipped :=
         | flipped_to (turned, start) ->
           flipped_to (stepping (reversed_stride state count, turned), start)
 
+// up_to and down_from expand an item into the same words in opposite
+// orders, and a repetition reads the same either way.
+let reversed_expansion :=
+  | (expansion : word_expansion) : word_expansion -> match expansion with
+    | up_to          -> down_from
+    | down_from      -> up_to
+    | repeated times -> repeated times
+
+// The left words of the current expansion of item, last first: for up_to
+// the item less one down to the item less left, for down_from 0 up to
+// left less one, and for a repetition the rest of it over a spent input.
+// left never exceeds the item, which up_to and down_from start it at.
+let rest_flipped :=
+  | (expansion : word_expansion) (left item : u32) : traversal -> match expansion with
+    | up_to          -> traversal (span_down (item - left), item)
+    | down_from      -> traversal (span_until left, 0)
+    | repeated times -> (
+      let state := state_words 2;
+      let _ := write_word state 0 left;
+      let _ := write_word state 1 item;
+      traversal (flattening (repeated times, state, span_until 0), 0)
+    )
+
+// The reversed expansions, then the rest of the one the state is in.
+let rest_last :=
+  | (expansion : word_expansion) (state : bytes) (expanded : traversal) : flipped -> (
+    let left := read_word state 0;
+    let traversal (stages, from) := match left with
+      | 0 -> expanded
+      | _ -> chain (rest_flipped expansion left (read_word state 1)) expanded;
+    flipped_to (stages, from)
+  )
+
+// Rust's FlatMap is double-ended when its input and every expansion are:
+// reversed, it is a flat_map of the reversed input with a state of its
+// own that expands each item last first, and then the words left of the
+// expansion a pull is in, which Rust's next_back also takes last.
+let flat_flipped :=
+  | (expansion : word_expansion) (state : bytes) (inner : pipeline) (cursor : u32)
+    : flipped -> match flip_settled inner cursor with
+      | not_flippable              -> not_flippable
+      | flipped_to (turned, start) -> (
+        let reversed_items := reversed_expansion expansion;
+        let expanded := flattening (reversed_items, state_words 2, turned);
+        rest_last expansion state (traversal (expanded, start))
+      )
+
 // The same items counted from the other end. The new cursor is the old
 // bound and the new bound the old cursor, so items already pulled stay
 // pulled.
@@ -327,13 +375,14 @@ let flip :=
     | mapping_while _            -> not_flippable
     | scanning _                 -> not_flippable
     | stepping (state, inner)    -> stride_flipped state inner cursor
-    | flattening _               -> not_flippable
+    | flattening (expansion, state, inner) ->
+      flat_flipped expansion state inner cursor
 
 // iter.reverse: the items of the traversal not yet pulled, last first.
 // Building the reversal places one constructor per stage in the arena,
 // like building the pipeline did, settling a take or a skip as many
-// again, and a reversed chain its state of two words; pulls allocate
-// nothing.
+// again, a reversed chain, step_by or flat_map its state of two words,
+// and the rest of an expansion a chain; pulls allocate nothing.
 let reverse :=
   | (traversal (stages, cursor) : traversal) : reversal ->
     match flip_settled stages cursor with

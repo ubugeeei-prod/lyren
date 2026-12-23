@@ -6,7 +6,11 @@
 // an empty input, repetitions including none, a filter below, a nested
 // flat_map, a take that stops inside an expansion, a collection after two
 // pulls, an overflow, one expansion of 100000 words, exact lengths at the
-// edge of u32, and refused reversals and ends.
+// edge of u32, and reversals: as Rust's FlatMap is double-ended over a
+// double-ended input, each expansion comes out last first from the last
+// item, and the words left of the expansion a pull is in come last. A
+// take_while below has no back, a take of a flat_map no exact length, and
+// a flat_map no ends.
 
 let counted_line :=
   | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
@@ -51,6 +55,32 @@ let refused_line :=
       | ends_refused -> print (bytes ", no ends");
     write 10
   )
+
+// The reversal collected, then the pulls of the counted stage under it.
+let reversed_line :=
+  | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    match reverse source with
+      | reversed back    -> (
+        let _ := print_gathered (collect back);
+        print_pulls tally
+      )
+      | not_double_ended -> print (bytes "not double-ended\n")
+  )
+
+// flat_map over a counted source, reversed.
+let flipped_line :=
+  | (label : bytes) (expansion : word_expansion) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    reversed_line label tally (flat_map expansion (counting tally source))
+  )
+
+// The reversal of source, or nothing when it has none.
+let flipped_or_empty :=
+  | (source : traversal) : traversal -> match reverse source with
+    | reversed back    -> back
+    | not_double_ended -> span 0 0
 
 // Pull count times and return the state after them.
 let pulled_times :=
@@ -127,10 +157,53 @@ let exact_lengths :=
     exact_line (bytes "exact half of [0,3) after a pull") beyond
   )
 
+// Each expansion last first, from the last item: an empty one is still a
+// skip, a filter's skips are pulls, a take below is settled into its
+// source, and a nested flat_map reverses inside.
+let reversals :=
+  | (_ : u32) : u32 -> (
+    let _ := flipped_line (bytes "reverse up_to of [1,4)") up_to (span 1 4);
+    let _ := flipped_line (bytes "reverse up_to of 3,0,2") up_to (listing 3 0 2);
+    let _ := flipped_line (bytes "reverse repeated 2 of [5,8)") (repeated 2) (span 5 8);
+    let evens := filter (multiple_of 2) (span 1 7);
+    let _ := flipped_line (bytes "reverse up_to of evens") up_to evens;
+    let first_three := take 3 (span 2 9);
+    let _ := flipped_line (bytes "reverse up_to of take 3 of [2,9)") up_to first_three;
+    let cells := flat_map up_to (span 1 3);
+    flipped_line (bytes "reverse repeated 2 of up_to of [1,3)") (repeated 2) cells
+  )
+
+// After pulls the words left of the current expansion come last, also
+// for a reversal reversed again; a chain reverses a flat_map part.
+let started_reversals :=
+  | (_ : u32) : u32 -> (
+    let rows := new_tally 0;
+    let started := pulled_times 4 (flat_map up_to (counting rows (span 1 4)));
+    let _ := reversed_line (bytes "reverse up_to after four pulls") rows started;
+    let items := new_tally 0;
+    let three := pulled_times 2 (flat_map (repeated 3) (counting items (span 0 4)));
+    let _ := reversed_line (bytes "reverse repeated 3 after two pulls") items three;
+    let again := new_tally 0;
+    let once := flipped_or_empty (flat_map up_to (counting again (span 1 4)));
+    let twice := pulled_times 2 once;
+    let _ := reversed_line (bytes "reverse of a reversal after two pulls") again twice;
+    let cells := new_tally 0;
+    let parts := chain (span 7 9) (flat_map up_to (counting cells (span 1 3)));
+    let _ := reversed_line (bytes "reverse chain of up_to and [7,9)") cells parts;
+    let rest := flipped_or_empty (pulled_times 2 (flat_map (repeated 3) (span 0 4)));
+    exact_line (bytes "exact reversal after two pulls") rest
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := expansions 0;
     let _ := partial 0;
     let _ := exact_lengths 0;
+    let _ := reversals 0;
+    let _ := started_reversals 0;
+    let small := take_while (below 3) (span 0 5);
+    let _ := refused_line (bytes "up_to of take_while") (flat_map up_to small);
+    let rows := flat_map up_to (span 1 4);
+    let _ := refused_line (bytes "take 3 of up_to") (take 3 rows);
     refused_line (bytes "flat_map") (flat_map up_to (span 0 3))
   )

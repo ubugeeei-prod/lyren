@@ -40,17 +40,19 @@ one; a reversed step_by that drops nothing first, one that forgets the
 items its state still had to drop, and one that does not settle its
 input one each.
 
-The `law` lines check iter.reverse over thirteen traversals built
+The `law` lines check iter.reverse over seventeen traversals built
 afresh: the reversal collects the items `next` emits, last first, and a
 reversal of a second reversal gives them back in order. That holds for
 spans, a listing, filters, takes, skips, chains with filtered, taken
-and skipped parts, a filter over a chain, and strides of 2, 3 and 4.
-The second reversal is built afresh because collecting a reversal
-spends the state of its chain or step_by, as any pull of a stage that
-keeps state does, so reversing a reversal already collected gives the
-items out of order. A reversed chain that puts the input first fails
-the four chain laws, and a reversed step_by that drops nothing first
-fails step_by 4.
+and skipped parts, a filter over a chain, strides of 2, 3 and 4, and
+flat_maps of a span, of a filter, of a take inside a chain and of
+another flat_map. The second reversal is built afresh because
+collecting a reversal spends the state of its chain, step_by or
+flat_map, as any pull of a stage that keeps state does, so reversing a
+reversal already collected gives the items out of order. A reversed
+chain that puts the input first fails the five chain laws, a reversed
+step_by that drops nothing first fails step_by 4, and a reversed
+flat_map that keeps up_to the three laws of up_to.
 
 skips.lr joins zip.lr, exact.lr, reverse.lr and ends.lr after the
 library and collects each adapter with a counted stage under it, so the
@@ -142,11 +144,25 @@ words counts 100000. Exact lengths: repeated 3 of four items is 12, and
 for an empty input and 2 after the only item, 3, has emitted 0; repeated
 4294967295 of one item is exactly 4294967295 and of two not exact, and
 after one pull repeated 2147483647 is 4294967293 for two items and not
-exact for three, whose sum leaves u32. flat_map neither reverses nor
-has ends. Controls: ending at an empty expansion instead of skipping it
-changes two lines, exact lengths that ignore the words left of the
-current expansion four, and an up_to that emits each expansion last
-first five.
+exact for three, whose sum leaves u32. Reversed, as Rust's FlatMap is
+double-ended, up_to over [1, 4) gives 2, 1, 0, 1, 0, 0 after four
+pulls, each expansion last first from the last row; 3, 0, 2 gives 1, 0,
+2, 1, 0, its empty expansion still a skip; repeated 2 of [5, 8) gives
+7, 7, 6, 6, 5, 5; the evens of [1, 7) take seven pulls; take 3 of
+[2, 9) is settled into its source and gives 3 down to 0, 2 down to 0
+and 1, 0; and the nested flat_map gives 1, 1, 0, 0, 0, 0. The words
+left of the expansion a pull is in come last: after four pulls up_to
+over [1, 4) has 1 and 2 of its last row left and reverses to 2, 1,
+repeated 3 of [0, 4) after two pulls reverses to 3, 3, 3, 2, 2, 2, 1,
+1, 1, 0, exactly 10, and a reversal pulled twice reverses again to 0,
+0, 1, 0. [7, 9) chained after up_to over [1, 3) reverses to 8, 7, 1, 0,
+0. A flat_map of a take_while and a take of a flat_map are not
+double-ended, and a flat_map has no ends. Controls: ending at an empty
+expansion instead of skipping it changes two lines, exact lengths that
+ignore the words left of the current expansion four, and an up_to that
+emits each expansion last first five; a reversal that drops the words
+left of the current expansion changes four lines, one that keeps up_to
+seven, and one that gives those words first one.
 
 partial.lr joins the same files and counts the input's pulls in the
 same way. A word_map stands for `u32 -> option u32` there: filter_map of
@@ -350,15 +366,16 @@ take_while and skip_while over [2, 9) have 0..7; take_while is 0..0
 once it has ended, and skip_while has its input's 3..3 once its test
 has failed. step_by 2 of [0, 7) has 4..4, of [0, 8) 3..3 after a pull,
 step_by 3 of a filter 0..4, and step 0 is refused. flat_map of
-repeated 2 has 6..6, 5..5 after a pull, up_to over [1, 4) 0..none, and
-up_to 2..2 when only its last expansion is left. The cycle of [0, 3)
-has 4294967295..none and its take of 7 has 7..7, the cycle of a filter
-0..none, and that of [4, 4) 0..0. A repetition of 4294967295 words for
-each item and a chain past u32 keep 4294967295 as the lower bound and
-have no upper one. The zip of [0, 3) and [5, 10) has 3..3, of a filter
-and [0, 3) 0..3, of [0, 4) and a cycle 4..4, and of a cycle and [0, 3)
-3..3; after a pull that holds 7 while the right side skips, the zip of
-[7, 9) with the filter of [0, 5) at least 2 has 0..2 for its two pairs.
+repeated 2 has 6..6, 5..5 after a pull, up_to over [1, 4) 0..none,
+up_to 2..2 when only its last expansion is left, and down_from over
+[1, 4) 0..none. The cycle of [0, 3) has 4294967295..none and its take
+of 7 has 7..7, the cycle of a filter 0..none, and that of [4, 4) 0..0.
+A repetition of 4294967295 words for each item and a chain past u32
+keep 4294967295 as the lower bound and have no upper one. The zip of
+[0, 3) and [5, 10) has 3..3, of a filter and [0, 3) 0..3, of [0, 4)
+and a cycle 4..4, and of a cycle and [0, 3) 3..3; after a pull that
+holds 7 while the right side skips, the zip of [7, 9) with the filter
+of [0, 5) at least 2 has 0..2 for its two pairs.
 An enumeration of [2, 7) has 5..5 and one at index 4294967293 of
 [0, 10) 2..2 for the two indices it has left. A peekable of [2, 7) has
 5..5 before and after a peek, of [4, 4) 0..0 after it peeked the end,
@@ -378,7 +395,8 @@ before every pull that the hint bounds the items still to come, the
 count of a first pass less those emitted since. The bounds hold at
 every pull of a filter, a take and a skip of one, a chain with a
 filtered input, take_while and skip_while across their decisive pull,
-scan, flat_map with up_to and with repeated over a filter, map_while
-and filter_map. An up_to that claims its words left as an upper bound
-before its input is spent, and a skip_while that keeps its input's
-lower bound before its test fails, break at pull 1.
+scan, flat_map with up_to, with down_from and with repeated over a
+filter, a reversal of up_to after two pulls, whose rest of an expansion
+comes last, map_while and filter_map. An up_to that claims its words
+left as an upper bound before its input is spent, and a skip_while that
+keeps its input's lower bound before its test fails, break at pull 1.

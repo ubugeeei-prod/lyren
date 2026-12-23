@@ -47,7 +47,7 @@ skip, so each pull does a bounded amount of work.
 | `step_by n t` | iter.step_by: the first item and every nth after it | `striding` with a traversal, or `zero_stride` for n = 0 |
 | `cycle t` | iter.cycle: the items of t over and over from the cursor it has; an empty t stays empty | `cycling_over` with a traversal, or `not_cyclable` for a stage that keeps state |
 | `fuse t` | iter.fuse in [stateful.lr](stateful.lr): t itself, since every traversal stays done once a pull found its end | the same traversal |
-| `flat_map expansion t` | iter.flat_map: the words of each item's expansion in order, `up_to` for the words 0 up to the item, the book's `\| n -> iter.range 0 n`, or `repeated k` for the item k times | lazy |
+| `flat_map expansion t` | iter.flat_map: the words of each item's expansion in order, `up_to` for the words 0 up to the item, the book's `\| n -> iter.range 0 n`, `down_from` for the same words from the largest, or `repeated k` for the item k times | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
@@ -177,10 +177,10 @@ map_while and scan are exact only once they have ended, and step_by of
 an exact input counts the item after the drop and every nth after it.
 flat_map adds the words left of the current expansion to those still to
 come: `repeated k` makes k of each item of an exact input, unless the
-total leaves u32, while `up_to` depends on the items and is exact only
-once its input has none left. A cycle is exactly 0 when its input is
-empty from its start and has no exact length otherwise, since it never
-ends.
+total leaves u32, while `up_to` and `down_from` depend on the items and
+are exact only once their input has none left. A cycle is exactly 0
+when its input is empty from its start and has no exact length
+otherwise, since it never ends.
 `zip_exact right left` compares both counts first and returns
 `lengths_differ` or `length_unknown` without pulling either side, so a
 zip it returns never ends with `pair_unmatched` unless a transform
@@ -198,11 +198,12 @@ maps both through its stride. take_while, map_while and scan keep only
 the upper bound until they end and are 0..0 after; skip_while keeps it
 until its test fails and then has its input's bounds. flat_map counts
 the words left of the current expansion and, for `repeated k`, k for
-each item to come, while `up_to` has no upper bound until its input is
-spent. A cycle of an empty input is 0..0; any other is unbounded, with
-4294967295 as its lower bound when its input has an item, as Rust gives
-usize::MAX. Wherever `exact_remaining` gives exactly n, the bounds are
-n..n, which makes skip_while after its failure tighter than Rust's.
+each item to come, while `up_to` and `down_from` have no upper bound
+until their input is spent. A cycle of an empty input is 0..0; any
+other is unbounded, with 4294967295 as its lower bound when its input
+has an item, as Rust gives usize::MAX. Wherever `exact_remaining`
+gives exactly n, the bounds are n..n, which makes skip_while after its
+failure tighter than Rust's.
 A zip has as many pairs as the side with fewer items, the left item it
 holds while the right side skips counted on the left, and an upper
 bound on either side bounds it, as Rust takes the smaller of both
@@ -252,7 +253,7 @@ down too: a pull steps back over at most three continuation bytes to
 the leading byte before the cursor and decodes forward from it. The
 stages that keep state count from the front, so a traversal with any of
 them is not double-ended and reversing it is refused rather than
-guessed, with three exceptions that follow Rust.
+guessed, with four exceptions that follow Rust.
 
 A take or a skip over an exact input is double-ended, as Rust's Take
 and Skip are over an ExactSizeIterator. Under spans, listings,
@@ -288,13 +289,25 @@ ends from the front, as its front pulls have left the state, pulls the
 last aligned one at once and passes over those after it, as StepBy
 pulls nth_back.
 
+A flat_map of a double-ended input is double-ended, as Rust's FlatMap
+is when its input and every expansion are. Reversed, it is a flat_map
+of the reversed input, with a state of its own, that expands each item
+last first: `down_from` is `up_to` reversed, and a repetition reads the
+same either way. The words left of the expansion a pull is in come
+last, as Rust's FlatMap::next_back takes them from its front expansion
+once the input is spent: a chain, built by `chain`, appends them last
+first, as a span or the rest of the repetition over a spent input. A
+take, a skip or a step_by of a flat_map has no exact length and stays
+refused, and so does a flat_map of a stage without a back, such as
+take_while.
+
 Building a reversal places one constructor per stage in the arena,
-settling a take or a skip as many again, and a reversed chain or
-step_by its own state of two words; pulls allocate nothing. Collecting
-a reversal spends that state, as any pull of a stage that keeps state
-does, so a reversal reversed again after it was collected gives its
-items out of order. [reverse.lr](reverse.lr) joins after traversal.lr
-and stateful.lr.
+settling a take or a skip as many again, a reversed chain, step_by or
+flat_map its own state of two words, and the rest of an expansion a
+chain of it; pulls allocate nothing. Collecting a reversal spends that
+state, as any pull of a stage that keeps state does, so a reversal
+reversed again after it was collected gives its items out of order.
+[reverse.lr](reverse.lr) joins after traversal.lr and stateful.lr.
 
 `double_ended t` holds the pipeline of `t` with both ends of what it
 has left: the cursor it reached and the bound of its source. A pull from
@@ -303,10 +316,11 @@ alternate, as next_back of DoubleEndedIterator asks, and no item comes
 out twice. A reversed source keeps its order: its front pulls count down.
 Stages apply at both ends as they do for `next`, so a filter's rejection
 or a filter_map's drop is a skip at the end that pulled it. The stages
-that keep state are refused, as for `reverse`, but for the same three
+that keep state are refused, as for `reverse`, but for three of its
 exceptions: a take or a skip is settled into its source first, so its
 ends are those of the stretch it leaves, and a chain and a step_by have
-the ends above. A pull stores nothing. `rfind_item`,
+the ends above. A flat_map has none, since each end would need an
+expansion of its own. A pull stores nothing. `rfind_item`,
 `nth_back` and `rfold` are the provided members of DoubleEndedIterator
 that pull from the back only: a search stops at its item and returns
 the ends left without it, so pulls can go on at either end, and a
@@ -346,15 +360,15 @@ bounds.
 S0 has no type parameters and passes no functions, so items are words
 and a filter, transform or expansion is a value of `word_test`
 (`multiple_of`, `below`, `at_least`, `equal_to`), `word_map` or
-`word_expansion` (`up_to`, `repeated`): a closure becomes data, and the
-set of stages is fixed here. None is a dictionary: a user-defined sink,
-fold step, source or expansion, such as the squares below each item,
-needs a new constructor. The state of a stage that keeps one, such as
-the budget of `take` or the expansion of `flat_map`, is shared by every
-successor, so an older state pulled again sees it as it is now. A zip
-and an enumeration yield pairs, which are not words, so neither is a
-traversal and neither composes with the other stages or consumers; only
-`unzip` consumes a zip.
+`word_expansion` (`up_to`, `down_from`, `repeated`): a closure becomes
+data, and the set of stages is fixed here. None is a dictionary: a
+user-defined sink, fold step, source or expansion, such as the squares
+below each item, needs a new constructor. The state of a stage that
+keeps one, such as the budget of `take` or the expansion of `flat_map`,
+is shared by every successor, so an older state pulled again sees it as
+it is now. A zip and an enumeration yield pairs, which are not words, so
+neither is a traversal and neither composes with the other stages or
+consumers; only `unzip` consumes a zip.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
