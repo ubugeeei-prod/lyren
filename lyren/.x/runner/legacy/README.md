@@ -11,7 +11,7 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr), [negative by negative](../../tests/evaluation/numbers/negative_by_negative.lr), [negative by positive](../../tests/evaluation/numbers/negative_by_positive.lr), [zero by nonzero](../../tests/evaluation/numbers/zero_by_nonzero.lr), [positive by negative](../../tests/evaluation/numbers/positive_by_negative.lr), [positive by positive](../../tests/evaluation/numbers/positive_by_positive.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U255, F32_0–F32_7, F64_0–F64_7, I1037–I1252 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr), [negative by negative](../../tests/evaluation/numbers/negative_by_negative.lr), [negative by positive](../../tests/evaluation/numbers/negative_by_positive.lr), [zero by nonzero](../../tests/evaluation/numbers/zero_by_nonzero.lr), [positive by negative](../../tests/evaluation/numbers/positive_by_negative.lr), [positive by positive](../../tests/evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](../../tests/evaluation/numbers/byte_successors_00_1f.lr), [20–3f](../../tests/evaluation/numbers/byte_successors_20_3f.lr), [40–5f](../../tests/evaluation/numbers/byte_successors_40_5f.lr), [60–7f](../../tests/evaluation/numbers/byte_successors_60_7f.lr), [80–9f](../../tests/evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](../../tests/evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](../../tests/evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](../../tests/evaluation/numbers/byte_successors_e0_fe.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U000–U255, F32_0–F32_7, F64_0–F64_7, I1037–I1252 |
 | EFF.TASK | [tasks](../../tests/effects/tasks/tasks.lr) | R021–R026 |
 | EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
@@ -132,8 +132,9 @@ when a slice moved.
 2. Write each case in the shard of its rule, with the next unused serial
    of the family and the digest from tests/cases.jsonl. List a new shard
    in shards.txt.
-3. Delete the rows and files, and lower the tests/cases.jsonl ceiling
-   in [layout.lr](../../../../tests/compiler/tooling/layout.lr).
+3. Delete the rows and files. tests/cases.jsonl stays below 666 lines,
+   so it needs no ceiling in
+   [layout.lr](../../../../tests/compiler/tooling/layout.lr).
 4. Regenerate the manifest line anchors of
    [38-rules.md](../../spec/38-rules.md) and point each moved law at its
    case.
