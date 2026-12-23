@@ -222,8 +222,11 @@ fails shows its exit status, never a verdict.
 
 - A check that names `checker := next` must hold of the checker's line
   before the line is shown, and the line then ends in `, check pass`. An
-  accept must print `accepted`. The checker prints no type yet, so such
-  a check gives neither `inferred` nor `zero`.
+  accept must print `accepted`. The checker prints no type yet, but it
+  gives a declaration with a signature exactly that type, and the replay
+  requires the signature of `target` to parse as the `context`. So such
+  a check may claim its `context` as `inferred`, as INF.PAT.013 does, and
+  no other type and no `zero` list.
 - A rejection must print the word of its rule at an offset within the
   text of its `at`, as in `rejected scope@13`. The checker's
   [report.lr](../../elaborate/report.lr) names the words. A name that
@@ -429,7 +432,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 64 pass, check 33 pass and 350 pending, ...`, and the
+`phases: syntax 64 pass, check 34 pass and 349 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
