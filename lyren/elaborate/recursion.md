@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 75,288 bytes.
+so this unit does not carry them. Trimmed, it takes 75,399 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -170,10 +170,13 @@ total, or any value, is rejected for `productivity`.
   record, which constructs it, delays each argument in a field typed
   `lazy t`, labeled or not, until the next observation, and such an
   argument is in the place again, so `cons (1, cons (2, f ()))` delays
-  both. A labeled argument, as `tail := ones ()`, fills the field of
-  its label, wherever defaults leave gaps before it, and its value is
-  the delayed place. A value whose written type is a sum, a record or
-  a nominal type of the unit is no alias, so
+  both. A strict field's argument is built with its constructor, in the
+  place that the constructor has: `wrap (cons (1, ones ()))` and
+  `cons (1, wrap (ones ()))` delay the call, while in `wrap (ones ())` it
+  is an unguarded edge. A labeled argument, as `tail := ones ()`, fills
+  the field of its label, wherever defaults leave gaps before it, and
+  its value takes that field's place. A value whose written type is a
+  sum, a record or a nominal type of the unit is no alias, so
   `let ones : stream := stream (head := 1, tail := ones)` constructs
   the record.
 - **Guards.** A call of a member, or a name of a value member, that
@@ -182,9 +185,9 @@ total, or any value, is rejected for `productivity`.
   anywhere else in the place returned, as in `first () := second ()`, is
   an unguarded edge.
 - **Consumers.** Any other use consumes what the member yields: one in a
-  strict field, in a `let`, a match subject or the argument of any other
-  function, even one with a `lazy` input or a local that shares a
-  constructor's name. The code around it may force the lazy fields that
+  `let`, a match subject or the argument of any other function, even one
+  with a `lazy` input or a local that shares a constructor's name, or of
+  a constructor of another type, as `some (ones ())`. The code around it may force the lazy fields that
   guard the member's own calls before the next observation, as
   `tail_of (ones ())` does, and every member of the group is reachable
   from that member, so no guard of the group would hold. Such a use
@@ -194,12 +197,11 @@ total, or any value, is rejected for `productivity`.
   that shrinks an input, since chapter 08 admits a group only when
   deleting its guarded edges leaves no cycle. An escaping member fails
   the group as before.
-- **Gaps.** Only a lazy field's argument, a group, the end of a
-  sequence and an arm are the place again, so three productive forms
-  are still rejected for `productivity`: a constructor in a strict
-  field, as `wrap (cons (1, ones ()))`, a strict field inside a lazy
-  one, as `cons (1, wrap (ones ()))`, and a `let` inside a lazy field,
-  as `cons (1, (let r := ones (); r))`.
+- **Gaps.** A `let` inside a lazy field, as
+  `cons (1, (let r := ones (); r))`, is still rejected for
+  `productivity`: the filter does not follow where `r` goes, and code
+  that forced it, as `tail_of r` would, could run before the next
+  observation.
 
 As for termination, only the group's own calls are decided. A call of a
 function that may diverge before the constructor, as `cons (spin 1,
