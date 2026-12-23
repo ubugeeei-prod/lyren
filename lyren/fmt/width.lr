@@ -32,7 +32,7 @@ let fmt_row_level :=
 let fmt_level :=
   | (b : bytes) (i : u32) : u32 -> match starts_line (token_layout b i) with
     | true  -> token_indent b i
-    | false -> (fmt_row_level b (i - 1)) + 1
+    | false -> (fmt_row_level b i) + 1
 
 // The offset after the last line feed from i to end, or at if none.
 let fmt_resume :=
@@ -117,9 +117,12 @@ let fmt_line_rest :=
 let fmt_through :=
   | (b : bytes) (i end column : u32) : u32 -> match end < i with
     | true  -> column
-    | false -> match fmt_starts b i with
-      | true  -> fmt_through b (i + 1) end (fmt_first b i)
-      | false -> fmt_through b (i + 1) end (fmt_advance b i column)
+    | false -> (
+      let reached := match fmt_starts b i with
+        | true  -> fmt_first b i
+        | false -> fmt_advance b i column;
+      fmt_through b (i + 1) end reached
+    )
 
 // A register beside those of the layout: one past the first token of the
 // last line found to fit. Such a line keeps fitting. A break only narrows
@@ -160,8 +163,7 @@ let fmt_too_wide :=
       match (load_word b fmt_fitting) == (start + 1) with
         | true  -> false
         | false -> (
-          let first := fmt_first b start;
-          let wide := fmt_columns < (fmt_line_rest b (start + 1) first);
+          let wide := fmt_columns < (fmt_line_rest b (start + 1) (fmt_first b start));
           let scanned := (i - start) + ((load_word b fmt_stop) - start);
           let _ := fmt_spend b scanned;
           let _ := match wide with
@@ -202,26 +204,23 @@ let fmt_grouped :=
 // Fill a header line item by item: each pattern, then the result type and
 // the guard, the last of them with the arrow. An item that would end past
 // the limit starts a line at level, unless it is the first of its line.
-// tail is the first token after the items.
+// The items run up to stop, a later sibling or 0 after the last, and tail
+// is the first token after them.
 let fmt_items :=
   | (b : bytes) (item stop tail level column : u32) (fresh : bool) : u32 ->
-    match true with
-      | _ when item == 0    -> column
-      | _ when item == stop -> column
-      | _ -> (
+    match item == stop with
+      | true  -> column
+      | false -> (
         let next := next_sibling b item;
-        let end := match true with
-          | _ when next == 0    -> tail - 1
-          | _ when next == stop -> tail - 1
-          | _ -> (first_token b next) - 1;
+        let end := match next == stop with
+          | true  -> tail - 1
+          | false -> (first_token b next) - 1;
         let first := first_token b item;
         let inline := fmt_through b first end column;
-        let moved := match fresh with
-          | true  -> false
-          | false -> fmt_columns < inline;
-        let reached := match moved with
-          | false -> inline
-          | true  -> (
+        let reached := match true with
+          | _ when fresh                           -> inline
+          | _ when opposite (fmt_columns < inline) -> inline
+          | _ -> (
             let _ := set_layout b first layout_line level;
             fmt_through b first end 0
           );
@@ -233,9 +232,8 @@ let fmt_items :=
 // level in with it. The last line keeps the arrow and, for a body that is
 // a group, its opening delimiter.
 let fmt_header :=
-  | (b : bytes) (clause body after : u32) : u32 -> (
+  | (b : bytes) (clause body arrow after : u32) : u32 -> (
     let bar := first_token b clause;
-    let arrow := clause_arrow b clause;
     let ending := match fmt_grouped b body with
       | true  -> arrow + 2
       | false -> arrow + 1;
@@ -295,7 +293,7 @@ let fmt_clause :=
     match 63 < (token_indent b (first_token b clause)) with
       | true  -> 0
       | false -> (
-        let _ := fmt_header b clause body after;
+        let _ := fmt_header b clause body arrow after;
         fmt_drop_body b body arrow after
       )
   )

@@ -327,7 +327,7 @@ the change also reused the lexer's line ends and byte search, compared
 new and raw as packed words and dropped each clause's alignment as it
 breaks. Its second read and write took lexer.lr and expressions.lr,
 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
-take 0.17 s. The unit binds 21,940 of C0's 21,999 tokens, its process
+take 0.17 s. The unit binds 21,941 of C0's 21,999 tokens, its process
 prefix included, so tokens rather than bytes bound what it can still
 take: the syntax library, which every next-dialect filter starts with,
 takes most of them, and a change there changes this count too. Folding
@@ -335,6 +335,13 @@ four helpers into the one function that called them took the count from
 21,986 to 21,905, the width table of ed529232 and the pipeline stages of
 9e0f7362 then took it to 21,993, and computing the token after a clause
 body once, folding fmt_list into fmt_wrap and testing a blank gap only
-before a line brought it to 21,940. Measure it as the bound unit's
-tokens, `trim` output plus the 68 of the process prefix, before adding
-to any of these sources. The filter stays out of the tool archive.
+before a line brought it to 21,940. Later library changes took it to
+21,973 and the open holes of 0454a2ad and 0dc8affa to 22,097, past the
+limit even without the prefix, until the parser of 7ea0181e gave back
+49. Folding report_layout, fmt_blank and fmt_bound into the one function
+that called each, passing fmt_clause's arrow to fmt_header, stopping
+fmt_items at one sibling with one match for the column it reaches and
+naming the column that fmt_through reaches brought it to 21,941.
+Measure it as the bound unit's tokens, `trim` output plus the 68 of the
+process prefix, before adding to any of these sources. The filter stays
+out of the tool archive.
