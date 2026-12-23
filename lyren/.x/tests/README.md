@@ -31,6 +31,8 @@ own reader.
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
+| RUN.LAW | [Operator models](#operator-models) | [Rotate](inference/operators/rotate.lr), [Swap](inference/operators/swap.lr), [Empty](inference/operators/empty.lr), [Merge](inference/operators/merge.lr), [Evidence](inference/operators/evidence.lr) |
+| INF.OP | [Operators as functions](../spec/02-language.md#operators-as-functions) | [Functions](inference/operators/functions.lr), [Adapters](inference/operators/adapters.lr) |
 | RUN.VEC | [Storage models](#storage-models) | [Growth](operations/storage/growth.lr), [Limits](operations/storage/limits.lr), [Publication](operations/storage/publish.lr), [Rollback](operations/storage/rollback.lr) |
 | INF.VEC | [Collection storage](../spec/43-operations.md#collection-storage) | [Access](operations/storage/access.lr), [Guards](operations/storage/guards.lr), [Room](operations/storage/room.lr) |
 | RUN.ITER | [Traversal models](#traversal-models) | [Loans](operations/traversal/loans.lr), [Polls](operations/traversal/polls.lr), [Tiles](operations/traversal/tiles.lr) |
@@ -334,6 +336,27 @@ patterns, and its numerals are `u32`. A case whose rules leave a type
 open, as for the numeral in TYP.USAGE.003, claims acceptance alone, or
 only its zero list as TYP.ERASE.012 does.
 
+## Operator models
+
+[Chapter 02](../spec/02-language.md#laws-and-optimization) separates the
+selected operation, a checked equation and permission to change execution.
+The [interpreter](../runner/operators.lr) takes a table, subject, action
+and schedule in that order. A number from 0 through 15 identifies a pure
+binary operation on bits. Read its bits from low to high for inputs
+(0,0), (0,1), (1,0), (1,1). For example 6 denotes XOR and 8 denotes AND.
+
+1. A different evidence subject yields `keep subject`, even if both tables
+   happen to satisfy the requested law.
+2. Check rotate for associativity, swap for commutativity, empty for a
+   two-sided zero identity and merge for idempotence. One counterexample
+   yields `keep law`.
+3. An independently blocked schedule yields `keep schedule`. A safe one
+   yields `eligible`. Eligibility never obliges the optimizer to rewrite.
+
+Each action covers all sixteen tables. Schedule safety is an input to
+this bounded model. It does not analyze effects or validate production
+proofs. INF.OP tracks source checking and execution separately.
+
 ## Storage models
 
 The [storage interpreter](../runner/storage.lr) replays bounded observations
@@ -458,7 +481,7 @@ cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr 
   lyren/.x/runner/{ir,claims,cases,lists,pairs}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
 cat "${common[@]}" "${helpers[@]}" \
-  lyren/.x/runner/{ir,storage,resources,replay}.lr |
+  lyren/.x/runner/{ir,operators,storage,resources,replay}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
@@ -514,7 +537,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 41 pass and 464 pending, ...`, and the
+`phases: syntax 76 pass, check 45 pass and 494 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

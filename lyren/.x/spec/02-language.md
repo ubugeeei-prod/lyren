@@ -95,6 +95,74 @@ Named instantiation of an [implicit binder](10-elaboration.md#binding-update-and
 such as `id {a := nat} 42` remains available. It cannot target an
 ordinary explicit parameter.
 
+### Curried calls and product adapters
+
+Use one binder per independent input. Use a product when the caller
+already has one value, for example an item from zip. Both conventions
+can use the same implementation.
+
+```lr
+let env.std.function.(curry, uncurry)
+
+let difference : u8 -> u8 -> u8 :=
+  | x y -> x - y
+
+let from_ten := difference 10
+let on_pair := uncurry difference
+let direct := curry on_pair
+
+let a := difference 10 3
+let b := from_ten 3
+let c := on_pair (10, 3)
+let d := 3 |> direct 10
+```
+
+All four results are 7. A hot path accepting three independent inputs
+can use `f x y z`. A producer of triples can pass each triple through
+`| (x, y, z) -> f x y z`. Write the inverse once as
+`| x y z -> consume (x, y, z)`. The choice is local to the adapter.
+There is no new punctuation or arity search.
+
+Export the same ordinary functions from `env.core.function` and
+`env.std.function`. Their strict binary equations, after binding f once,
+are
+
+```lr
+let curry :=
+  | f x y -> f (x, y)
+
+let uncurry :=
+  | f (x, y) -> f x y
+```
+
+For an anonymous positional pair, curry maps a function from (A, B) to
+C into A -> B -> C. Uncurry goes the other way. Substitute the first
+input in dependent component and result types where the corresponding
+pair is well formed. Check by ordinary application and pattern rules.
+Preserve nested components intact. No implicit conversion for a nominal
+record, unit, singleton, triple or an arbitrary argument list. Neither
+overload search nor an expected result may insert an adapter.
+
+- Curry captures the supplied first input with its actual usage and loan.
+  Construct the pair on the second application. Run f then, once. A
+  captured owner can make the prefix one-shot. Abandonment requires
+  cleanup, and a borrowed prefix cannot escape its origin.
+- Uncurry receives an already evaluated pair, destructures it once and
+  applies f in order. Include both applications' effects and cleanup.
+  A failure in the first application still leaves the second component
+  to discharge. Passing a strict pair cannot delay its second expression.
+- `curry (uncurry f) x` can postpone effects of `f x` until y arrives.
+  For example a prefix recording x in a log would record nothing if
+  abandoned and could run twice if the adapter were reused. Do not cancel
+  adapters or eta-expand by type shape alone. Prove stage equivalence,
+  including failure, termination, capture and cleanup, before cancellation.
+- A known saturated adapter can lower directly to operand passing. No
+  obligatory pair allocation, partial closure, indirect dispatch or
+  runtime arity test. Preserve address identity where observable. An
+  escaping prefix still needs its live captures and their exact lifetime.
+
+See [adapter cases](../tests/inference/operators/adapters.lr).
+
 ### Projections and pipelines
 
 An attached dot follows the receiver. A leading dot can stand for a
@@ -359,3 +427,92 @@ for evaluation order, inferred inputs and postfix scope.
 Precedence is a directed acyclic relation. Use transitive reachability. Reject cycles, unrelated mixed operators without parentheses and unresolved competing parses. Associativity applies within the declared group. Exponentiation `**` associates right, `^` is bitwise XOR. A chain of comparisons shares intermediate operands and stops after the first false comparison. Mixfix holes each bind one argument. Ordinary partial application remains available. Resolve overloading after parsing. Changing a dictionary cannot regroup tokens.
 
 A grammar is introduced explicitly in a lexical scope and subject to ordinary visibility. Without that introduction, a word is an ordinary name. A parser consumes only the delimited fragments and embedded expressions it receives. Declarative and procedural entry points preserve hole order and binding structure up to bound-name renaming. Introduced temporaries are hygienic. Free references must resolve with legitimate input bindings. Recheck the expanded term, preserve nested origin maps, and never execute generated runtime code merely to show an expansion. Completion is optional. Reject attempted reads past the delimiter, forbidden compile-time effects and ambiguous trees. Reparse dependents of changed grammars and re-expand dependents of observed configuration. See [#77](https://github.com/ubugeeei-prod/lyren/issues/77).
+
+### Operators as functions
+
+Use the same application and [selection](42-inference.md) rules for
+ordinary operator holes and named functions. A binary infix occurrence
+supplies two successive inputs in source order. The parenthesized
+operator names the same binding with both inputs still open.
+
+```lr
+let subtract : u8 -> u8 -> u8 := (_-_)
+let from_ten := subtract 10
+
+let a := u8 10 - 3
+let b := subtract 10 3
+let c := 3 |> from_ten
+```
+
+The three values are 7. The literal in a must be constrained by ordinary
+operand typing. Fix ambiguous domains explicitly. A named prefix retains
+the chosen dictionary. A later call cannot reopen its selection. Read
+`x |> (_-_) y` as applying the stage to x last, with x evaluated first.
+No reverse section is inferred. The underscores in an operator name
+denote its declared holes. They introduce no general placeholder syntax.
+A bare operator need not allocate a closure. See [function cases](../tests/inference/operators/functions.lr).
+
+Keep the selected binder modes through partial application. In particular
+a [lazy parameter](21-resources.md) controls demand even through a saved
+operator. A strict bit operation still evaluates both operands. A
+comparison chain keeps its single shared middle value and conditional
+continuation. Rewriting it as nested binary applications can change both
+type and demand. Binding, Path formation, sequencing and pipeline insertion
+retain their own grammar and judgments.
+
+### Laws and optimization
+
+Parsing fixes a tree. Checking selects the actual operation. Only then
+may an optimizer request evidence for a different tree. A law is an
+ordinary checked proof about that application, available as a parameter
+or through the selected dictionary. No trusted Boolean flag, naming
+convention or new declaration form grants a law. Missing optimization
+evidence leaves the source program valid and the original order intact.
+An explicit invalid proof is a checking error.
+
+For a closed binary operation f the following obligations apply over
+**all reachable inputs and intermediate values**. The equations describe
+observations. Use Path on a pure carrier when it suffices, or a checked
+relation preserved by every consumer. Boolean comparison alone grants
+no substitution. A quotient relation cannot justify changing observable
+representatives.
+
+| Proposed change | Evidence on values |
+| --- | --- |
+| Rotate a tree | f (f a b) c agrees with f a (f b c) |
+| Exchange two inputs | f a b agrees with f b a |
+| Insert empty partitions | A left and right identity for every used side |
+| Merge two equal inputs | f a a agrees with a |
+| Permute a reduction | Rotation and exchange, plus identity if empty blocks occur |
+| Distribute over another operation | The exact directed law for both selected operations and the side used |
+
+A heterogeneous or indexed operation needs both trees well typed and
+their result indices aligned by checked conversion or explicit transport.
+A proof over a subset needs closure or range evidence at every new node.
+A one-sided unit suffices only on that side. A nonempty order-preserving
+tree reduction needs no identity. Reuse these rules for [partitioning](43-operations.md#partition-parallel-execution-and-simd).
+
+Independently check the execution schedule. Preserve operand evaluations,
+demand, first failure, progress, floating observations, resource bounds,
+loans, destructor order and visible effects. Reordering already computed
+values need not reorder their producers. Duplicating or deleting a use
+requires separate usage and evaluation evidence. A value equation alone
+never permits duplicating an owner or skipping a callback.
+
+For example, fixed-width wrapping addition is associative modulo its
+width. Ordinary IEEE addition cannot use that proof. In binary32 with
+nearest-even rounding, adding 16777216, 1 and -16777216 left to right
+gives zero. Grouping the last two first gives one. A checked or saturating
+operation needs its own proof even at the same width. Keep explicit
+[numeric permissions](15-numeric.md) scoped to their declared observations.
+
+Bind each application of a law to the resolved definition and dictionary,
+type and index arguments, domain assumptions, relation, arithmetic policy,
+target facts used and checked evidence dependencies. Revalidate on changes
+to those inputs, including local shadowing. Never run proof search to
+break an overload tie. Erase proof-only inputs after checking. Report the
+rewrite, its justification or the outstanding obligation in [inspection](45-inspection.md).
+A failed or exhausted optional search falls back to the original tree.
+
+The [finite law models](../tests/README.md#operator-models) exercise these
+distinctions on a complete small carrier. They grant no production law.

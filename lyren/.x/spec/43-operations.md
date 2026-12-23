@@ -209,7 +209,8 @@ scalar items and the right has one full block and one scalar item.
 
 Fusion, vectorization and parallel scheduling are separate choices.
 Preserve lane order and first-failure behavior. Regrouping a reduction
-requires checked associativity and the appropriate identity for empty
+requires [checked associativity](02-language.md#laws-and-optimization)
+and the appropriate identity for empty
 partitions. Permutation also needs commutativity. These laws must include
 overflow, rounding and effects. Keep the specified sequential fold for
 ordinary IEEE addition. Report surviving buffers, calls, checks, task
