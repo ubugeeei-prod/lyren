@@ -83,7 +83,7 @@ let lend_argument :=
   )
 
 // A call's loans end when it returns, after its last argument, even if
-// its result keeps one. A result that holds a ref may keep any of them,
+// its result keeps one. A result that holds a loan may keep any of them,
 // so word 52 counts each loan of an owned binding that such a call took,
 // see apply_call. The walk is a tail call, so it nests no native frames.
 let end_loans :=
@@ -98,14 +98,20 @@ let end_loans :=
       end_loans e (load_word e (row + 3)) result
     )
 
+// Whether a type holds a loan: a ref or a mut, kind 8 or 9.
+let holds_loan :=
+  | (e : bytes) (ty : u32) : bool -> match holds_kind e ty type_ref with
+    | true  -> true
+    | false -> holds_kind e ty type_mut
+
 // Whether a result may keep the loan of a binding that owns its place:
-// the result holds a ref, and the binding's type is no loan, kind 8 or 9.
+// the result holds a loan, and the binding's type is none.
 let owned_loan :=
   | (e : bytes) (index result : u32) : bool ->
     match type_kind e (resolve e (binding_type e index)) with
       | 8 -> false
       | 9 -> false
-      | _ -> holds_kind e result type_ref
+      | _ -> holds_loan e result
 
 // The code of the prelude word fail, which words.lr spells. The evaluator
 // names the same code in lyren/interpret/arena.lr.
@@ -116,14 +122,15 @@ let word_fail := 15
 // raises it drops what it owns as the failure leaves, so a payload that
 // keeps a loan of one of its bindings would escape the cleanup, which
 // chapter 21 rejects for ownership at the payload. A payload that holds a
-// ref keeps every loan of an owned binding that a call inside it took for
-// a result that holds a ref, as same h does for same : ref handle -> ref
-// handle and an owned input h. A clause value's failure may leave the
-// declaration wherever the value is called, so a raise in one is the
-// declaration's even inside an attempt scope. A loan of a loan input may
-// outlive the handler or not, which needs regions, so it passes unchecked.
-// The head is compared with the prelude words last, only for an arrow
-// that fails applied to such a payload.
+// loan keeps every loan of an owned binding that a call inside it took
+// for a result that holds a loan, as same h does for same : ref handle ->
+// ref handle and grab h for grab : mut handle -> mut handle, with h an
+// owned input. A clause value's failure may leave the declaration
+// wherever the value is called, so a raise in one is the declaration's
+// even inside an attempt scope. A loan of a loan input may outlive the
+// handler or not, which needs regions, so it passes unchecked. The head
+// is compared with the prelude words last, only for an arrow that fails
+// applied to such a payload.
 let apply_call :=
   | (b e : bytes) (head callee payload : u32) : u32 -> (
     let kept := load_word e 52;
@@ -132,7 +139,7 @@ let apply_call :=
       | _ when opposite ((type_effects e callee) == effect_fail) -> result
       | _ when mask_has (effects e) attempt_body -> result
       | _ when (load_word e 52) == kept -> result
-      | _ when opposite (holds_kind e (type_first e callee) type_ref) -> result
+      | _ when opposite (holds_loan e (type_first e callee)) -> result
       | _ when opposite (prelude_head b e head word_fail) -> result
       | _ -> reject_rule e rule_ownership (node_start b payload)
   )
