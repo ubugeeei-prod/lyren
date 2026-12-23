@@ -27,7 +27,7 @@ source bytes and the observation that
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
 | SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240, P18a/b |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr), [quotes](../../tests/syntax/literals/quotes.lr), [scalars](../../tests/syntax/literals/scalars.lr) | R124, R189–R203, R205–R225, P00, P09–P13, P15, P16, P19, X255, C000000–C110000 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr), [quotes](../../tests/syntax/literals/quotes.lr), [scalars](../../tests/syntax/literals/scalars.lr), [signed](../../tests/syntax/literals/signed.lr), [unsigned](../../tests/syntax/literals/unsigned.lr) | R124, R189–R203, R205–R225, P00, P09–P13, P15, P16, P19, X255, C000000–C110000, N1253–N1312 |
 
 ## Reading a case
 
@@ -645,3 +645,14 @@ normal f64, and negative zero keeps its sign bit. The floats header
 keeps its four lines, so the anchors into floats.lr hold. Each case has
 a boundary ID alone, each source had one ID, and the literal adapter
 reproduces all fifteen, so they are not pending either.
+
+## Integer ranges
+
+The family N, `let n : T := v` at the least and greatest values of each
+integer width from 8 to 128 bits, their inner neighbors and one past
+either end, joined SYN.LIT in signed.lr and unsigned.lr. Chapter 14's
+literal elaboration checks the sign-sensitive value against the
+destination's range. The sources bind with `:=`, so they are
+`dialect := next`. The literal adapter reproduces all sixty, and a copy
+that accepted `let n : i8 := 128` fails with `N1258 FAIL observation
+mismatch`.
