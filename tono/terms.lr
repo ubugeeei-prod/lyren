@@ -137,6 +137,35 @@ let declare_relation :=
       | _ -> fail_arena arena 2
   )
 
+// Structural equality: the same kind and sort, then the same slot or
+// value for a leaf and the same two operands otherwise.
+let same_term :=
+  | (arena : bytes) (t u : u32) : bool -> match true with
+    | _ when t == u -> true
+    | _ when unequal (term_kind arena t) (term_kind arena u) -> false
+    | _ when unequal (term_sort arena t) (term_sort arena u) -> false
+    | _ when (term_kind arena t) < 3 -> (term_word arena t 2) == (term_word arena u 2)
+    | _ -> match same_term arena (term_word arena t 2) (term_word arena u 2) with
+      | true  -> same_term arena (term_word arena t 3) (term_word arena u 3)
+      | false -> false
+
+let element_sort :=
+  | (sort_id : u32) : bool -> (sort_id - 4) < 2
+
+// Both sides are variables of one element sort; proofs share their path.
+let element_pair :=
+  | (arena : bytes) (x y : u32) : bool -> (
+    let sort_id := sort_of_known arena x;
+    match true with
+      | _ when unequal (sort_of_known arena y) sort_id -> false
+      | _ when element_sort sort_id -> match true with
+        | _ when unequal (term_kind arena x) 1 -> false
+        | _ when unequal (term_kind arena y) 1 -> false
+        | _ when sort_id == 4 -> true
+        | _ -> same_term arena (term_word arena x 3) (term_word arena y 3)
+      | _ -> false
+  )
+
 // Kinds 9 falsity, 10 not, 11 and, 12 or and 13 implies take propositions.
 // Kinds 14 path and 15 conversion take two elements of one type.
 let connective_operands :=
@@ -329,6 +358,46 @@ let check_relation :=
           | _ -> (next, 3)
       )
       | _ -> (0, 0)
+  )
+
+let slot_word :=
+  | (arena : bytes) (slot : u32) : u32 -> word_at arena ((slot_base 0) + slot)
+
+// The path term a proof of sort 5 inhabits.
+let slot_type :=
+  | (arena : bytes) (slot : u32) : u32 -> ((slot_word arena slot) / 256) - 1
+
+// An untrusted path or conversion form holds two variable forms of one
+// element sort; proofs must inhabit structurally equal paths.
+let check_path :=
+  | (arena : bytes) (at end : u32) : (u32, u32) -> (
+    let (middle, left) := check_term arena (at + 1) end;
+    let (next, right) := match middle with
+      | 0 -> (0, 0)
+      | _ -> check_term arena middle end;
+    let x := word_at arena (at + 3);
+    let y := word_at arena (middle + 2);
+    match true with
+      | _ when next == 0 -> (0, 0)
+      | _ when unequal (word_at arena (at + 1)) 1 -> (0, 0)
+      | _ when unequal (word_at arena middle) 1 -> (0, 0)
+      | _ when unequal left right -> (0, 0)
+      | _ when left == 4 -> (next, 3)
+      | _ when left == 5 -> match same_slot_type arena x y with
+        | true  -> (next, 3)
+        | false -> (0, 0)
+      | _ -> (0, 0)
+  )
+
+// Two slots of one element sort; proofs must inhabit equal paths.
+let same_slot_type :=
+  | (arena : bytes) (x y : u32) : bool -> (
+    let sort_x := (slot_word arena x) % 256;
+    let sort_y := (slot_word arena y) % 256;
+    match true with
+      | _ when unequal sort_x sort_y -> false
+      | _ when sort_x == 5 -> same_term arena (slot_type arena x) (slot_type arena y)
+      | _ -> true
   )
 
 // Zero for any proposition that is not a comparison. An atom's slot sits
