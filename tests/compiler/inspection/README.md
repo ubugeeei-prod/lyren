@@ -11,6 +11,8 @@ from the small starting arena: the checksum, the C0 builds
 ([replay.lr](replay.lr)), the inlining pass ([inline.lr](inline.lr)), C0
 inlined by the pass, the bounded trace ([trace.lr](trace.lr)), the size
 view ([size.lr](size.lr)) and the entry trace ([profile.lr](profile.lr)).
+The entry trace helpers in [entries.lr](entries.lr) are shared with
+suite 50.
 
 | Fixture | Program |
 | --- | --- |
