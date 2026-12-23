@@ -1,0 +1,156 @@
+// Probe lyren/compiler/backends/native/abi_transfers.lr after abi.lr and
+// words.lr. With lyren/.x/tests/abi.jsonl on stdin, list every row as
+// probes.lr does, checking the rows about owned spans, then adjacent
+// requests and the number of rows checked. Each probe records an owned span
+// of its own at address 0x100 with length 6, context 0x200 and release
+// function 0x300.
+
+let transfer_refusal_words :=
+  | (reason : c_transfer_refusal) : bytes -> match reason with
+    | c_not_taken  -> "not taken"
+    | c_given_back -> "given back"
+    | c_released   -> "released"
+    | c_decided    -> "decided"
+
+let decision_words :=
+  | (decision : c_decision) : bytes -> match decision with
+    | c_transferred             -> "transferred"
+    | c_kept_by_caller          -> "kept by the caller"
+    | c_decision_refused reason -> joined ("refused, ", transfer_refusal_words reason)
+
+// The release function and its arguments, the context, the address and the
+// length, each by its low word.
+let release_words :=
+  | (admission : c_release_admission) : bytes -> match admission with
+    | c_release_with (release, context, address, length) -> (
+      let (release_low, _) := release;
+      let (context_low, _) := context;
+      let (address_low, _) := address;
+      let (length_low, _) := length;
+      let tail := listed (hex_of address_low, decimal length_low);
+      let arguments := joined ("(", joined (listed (hex_of context_low, tail), ")"));
+      spaced (joined ("release ", hex_of release_low), arguments)
+    )
+    | c_release_refused reason -> joined ("refused, ", transfer_refusal_words reason)
+
+let probe_span :=
+  | (_ : u32) : c_owned_span -> c_owned ((256, 0), (6, 0), (512, 0), (768, 0))
+
+let other_span :=
+  | (_ : u32) : c_owned_span -> c_owned ((272, 0), (7, 0), (528, 0), (784, 0))
+
+// abi_release: the receiver takes the span, releases it, then asks again.
+// The row's words stand for one trace only: the transfer, one release with
+// the span's own function, context, address and length, and the second
+// refused as released.
+let closed_twice :=
+  | (owned : c_owned_span) : bytes -> (
+    let taken := decision_words (c_take owned);
+    let first := release_words (c_release owned);
+    let second := release_words (c_release owned);
+    let trace := listed (taken, listed (first, second));
+    let released := "release 0x300 (0x200, 0x100, 6)";
+    let wanted := listed ("transferred", listed (released, "refused, released"));
+    match same_text (trace, wanted) with
+      | true  -> "only matching release runs once"
+      | false -> trace
+  )
+
+// abi_owner: the receiver fails, so it gives the span back, then asks to
+// release it anyway. The row's words stand for the caller keeping the span
+// and the receiver's release refused as given back.
+let failed_close :=
+  | (owned : c_owned_span) : bytes -> (
+    let kept := decision_words (c_give_back owned);
+    let attempt := release_words (c_release owned);
+    let trace := listed (kept, attempt);
+    match same_text (trace, "kept by the caller, refused, given back") with
+      | true  -> "only caller releases"
+      | false -> trace
+  )
+
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text (id, "abi_release") -> closed_twice (probe_span 0)
+    | _ when same_text (id, "abi_owner")   -> failed_close (probe_span 0)
+    | _                                    -> ""
+
+// Requests on a span of its own: k picks which.
+let span_case :=
+  | (owned : c_owned_span, k : u32) : (bytes, bytes) -> match k with
+    | 0 -> ("release before a decision", release_words (c_release owned))
+    | 1 -> (
+      let first := decision_words (c_take owned);
+      ("take twice", listed (first, decision_words (c_take owned)))
+    )
+    | 2 -> (
+      let _ := c_take owned;
+      ("give back after taking", decision_words (c_give_back owned))
+    )
+    | 3 -> (
+      let _ := c_give_back owned;
+      ("take after giving back", decision_words (c_take owned))
+    )
+    | 4 -> (
+      let first := decision_words (c_give_back owned);
+      ("give back twice", listed (first, decision_words (c_give_back owned)))
+    )
+    | 5 -> (
+      let _ := c_take owned;
+      let _ := c_release owned;
+      let second := release_words (c_release owned);
+      ("release three times", listed (second, release_words (c_release owned)))
+    )
+    | _ -> ("", "")
+
+// Two spans at once, and the high words of a span above 2^32.
+let other_case :=
+  | (k : u32) : (bytes, bytes) -> match k with
+    | 0 -> (
+      let first := probe_span 0;
+      let second := other_span 0;
+      let _ := c_take first;
+      let _ := c_take second;
+      let _ := c_release first;
+      ("two spans, release the second", release_words (c_release second))
+    )
+    | 1 -> (
+      let wide := c_owned ((256, 127), (6, 1), (512, 126), (768, 125));
+      let _ := c_take wide;
+      ("high words of a wide span", wide_words (c_release wide))
+    )
+    | _ -> ("", "")
+
+// Every word of an admitted release, high then low.
+let wide_words :=
+  | (admission : c_release_admission) : bytes -> match admission with
+    | c_release_with (release, context, address, length) -> (
+      let (release_low, release_high) := release;
+      let (context_low, context_high) := context;
+      let (address_low, address_high) := address;
+      let (length_low, length_high) := length;
+      let code := hex_quad (release_high, release_low);
+      let pointer := hex_quad (address_high, address_low);
+      let data := listed (hex_quad (context_high, context_low), pointer);
+      listed (code, listed (data, hex_quad (length_high, length_low)))
+    )
+    | c_release_refused reason -> joined ("refused, ", transfer_refusal_words reason)
+
+let adjacent_case :=
+  | (k : u32) : (bytes, bytes) -> match k < 6 with
+    | true  -> span_case (probe_span 0, k)
+    | false -> other_case (k - 6)
+
+let adjacent_rows :=
+  | (_ : u32, k : u32, extra : bytes) : u32 -> (
+    let (label, seen) := adjacent_case k;
+    match size label with
+      | 0 -> 0
+      | _ -> (
+        let _ := adjacent_line (label, seen);
+        adjacent_rows (0, k + 1, extra)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> replay_listing 0

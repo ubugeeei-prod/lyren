@@ -1,0 +1,112 @@
+// Owned spans that C code hands to Lyren code, after abi.lr, as
+// lyren/.x/spec/35-abi.md asks of an owning transfer: it happens only when
+// the receiver succeeds, and then the receiver releases the span exactly
+// once, with the release function that came with it. After a failure the
+// caller keeps the span and releases it itself. Lyren code that receives
+// an owned span records it here, decides whether it takes it, and asks
+// before each release. A record holds the original address, the length,
+// the context and the release function, two words each as the export
+// adapter passes them, then the transfer's state, 36 bytes of the arena.
+let c_owned_span := new bytes
+
+// Why a request is refused: the receiver has not taken the span, gave it
+// back to its caller or released it already, or it decided before.
+let c_transfer_refusal := (
+  | c_not_taken
+  | c_given_back
+  | c_released
+  | c_decided
+)
+
+// What a decision leaves: the transfer happened, so the receiver owns the
+// span, the caller keeps it, or why the decision was refused.
+let c_decision := (
+  | c_transferred
+  | c_kept_by_caller
+  | c_decision_refused c_transfer_refusal
+)
+
+// The one release to make: the release function, then its arguments, the
+// context, the original address and the original length. Or why none.
+let c_release_admission := (
+  | c_release_with ((u32, u32), (u32, u32), (u32, u32), (u32, u32))
+  | c_release_refused c_transfer_refusal
+)
+
+// The state word of a record: offered until the receiver decides.
+let c_span_offered := 0
+
+let c_span_taken := 1
+
+let c_span_given_back := 2
+
+let c_span_released := 3
+
+// Record an owned span as the export adapter passes it, offered.
+let c_owned :=
+  | (address : (u32, u32), length : (u32, u32), context : (u32, u32),
+     release : (u32, u32)) : c_owned_span -> (
+    let (address_low, address_high) := address;
+    let (length_low, length_high) := length;
+    let (context_low, context_high) := context;
+    let (release_low, release_high) := release;
+    let record := alloc 36;
+    let _ := c_put_word (record, 0, address_low);
+    let _ := c_put_word (record, 4, address_high);
+    let _ := c_put_word (record, 8, length_low);
+    let _ := c_put_word (record, 12, length_high);
+    let _ := c_put_word (record, 16, context_low);
+    let _ := c_put_word (record, 20, context_high);
+    let _ := c_put_word (record, 24, release_low);
+    let _ := c_put_word (record, 28, release_high);
+    c_owned_span record
+  )
+
+// Move an offered span to state, and report whether it was offered: the
+// receiver decides once.
+let c_moved :=
+  | (c_owned_span record : c_owned_span, state : u32) : bool ->
+    match (c_word (record, 32)) == c_span_offered with
+      | false -> false
+      | true  -> (
+        let _ := c_put_word (record, 32, state);
+        true
+      )
+
+// The receiver succeeded: the transfer happens, and the span is its own.
+let c_take :=
+  | (owned : c_owned_span) : c_decision -> match c_moved (owned, c_span_taken) with
+    | true  -> c_transferred
+    | false -> c_decision_refused c_decided
+
+// The receiver failed: no transfer, and the caller keeps the span.
+let c_give_back :=
+  | (owned : c_owned_span) : c_decision ->
+    match c_moved (owned, c_span_given_back) with
+      | true  -> c_kept_by_caller
+      | false -> c_decision_refused c_decided
+
+// The release function and its arguments, after which the span is released.
+let c_release_now :=
+  | (c_owned_span record : c_owned_span) : c_release_admission -> (
+    let _ := c_put_word (record, 32, c_span_released);
+    let address := (c_word (record, 0), c_word (record, 4));
+    let length := (c_word (record, 8), c_word (record, 12));
+    let context := (c_word (record, 16), c_word (record, 20));
+    let release := (c_word (record, 24), c_word (record, 28));
+    c_release_with (release, context, address, length)
+  )
+
+// Admit the release of a span the receiver took, once: later requests are
+// refused, so only one release reaches C. A span never taken, or given
+// back, is the caller's to release.
+let c_release :=
+  | (owned : c_owned_span) : c_release_admission -> (
+    let c_owned_span record := owned;
+    let state := c_word (record, 32);
+    match true with
+      | _ when state == c_span_taken      -> c_release_now owned
+      | _ when state == c_span_offered    -> c_release_refused c_not_taken
+      | _ when state == c_span_given_back -> c_release_refused c_given_back
+      | _                                 -> c_release_refused c_released
+  )

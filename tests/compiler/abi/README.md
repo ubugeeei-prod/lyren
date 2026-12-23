@@ -1,7 +1,7 @@
 # C boundary probes
 
 Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It builds four programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
+It builds five programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
@@ -15,6 +15,7 @@ match its file. Separate units keep each below C0's source limit.
 | Spans and status results | abi.lr, abi_records.lr, abi_spans.lr, abi_status.lr, [status.lr](status.lr), [spans.lr](spans.lr) | [spans.txt](spans.txt) |
 | Objects | abi.lr, abi_objects.lr, [objects.lr](objects.lr) | [objects.txt](objects.txt) |
 | Callbacks | abi.lr, abi_callbacks.lr, [callbacks.lr](callbacks.lr) | [callbacks.txt](callbacks.txt) |
+| Transfers | abi.lr, abi_transfers.lr, [transfers.lr](transfers.lr) | [transfers.txt](transfers.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -40,6 +41,8 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_target` | Objects | linux0.static, which must serve x86_64-linux-none, offered to a thumbv7m-none-eabi binding |
 | `abi_callback` | Callbacks | A registration revoked with no call in flight, then a call through its handle |
 | `abi_quiesce` | Callbacks | A call begins, the registration is revoked while it is in flight, a second call is asked for, then the first returns |
+| `abi_owner` | Transfers | The receiver fails and gives the span back, then asks to release it |
+| `abi_release` | Transfers | The receiver takes the span, releases it, then asks again |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -129,6 +132,12 @@ retired after it, so registering is refused rather than issuing
 generation 0 again. A registry of 153,391,691 slots, whose bytes would
 wrap to one slot, refuses every registration.
 
+The adjacent transfer requests show a release before any decision,
+refused as not taken, a second decision in each order, refused, and a
+second and third release, both refused as released. Two spans keep their
+own state, so releasing one leaves the other's release with its own
+words, and a span above 2^32 keeps every high word through its release.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -148,7 +157,13 @@ revocation itself, and `abi_quiesce` only for the whole trace its words
 describe, the first call admitted, the revocation leaving it draining,
 the second call rejected and the context released at the return. A
 registry that released the context at the revocation, or kept a revoked
-registration live, makes them trap.
+registration live, makes them trap. `abi_owner` and `abi_release` are
+checked at the transfer record: `abi_owner` passes only when the
+receiver's release after its failure is refused because the span went
+back to its caller, and `abi_release` only for the transfer, one release
+with the span's own function, context, address and length, and a second
+request refused as released. A record that never marks the span
+released admits the second request and makes `abi_release` trap.
 
 ## Calls across the SysV boundary on x86-64
 
@@ -163,8 +178,9 @@ u64 values are two words each in Lyren code, `negate` and `swap`, whose
 floating values travel in SSE registers, `digest`, which passes a span,
 `note`, `ready` and `bell`, whose C signatures return void or take no
 parameters, `each`, which calls a callback from C, `ingest`, which
-takes an owned span, and `hook`, which keeps a callback from C in the
-registry of abi_callbacks.lr, joined before it with abi.lr. A test
+takes an owned span and records it with abi_transfers.lr, and `hook`,
+which keeps a callback from C in the registry of abi_callbacks.lr. Each
+of the last two is joined after abi.lr and its module. A test
 binder, the C0 core sources followed by
 [export_entry.lr](export_entry.lr), compiles a program and writes the
 relocated B0 index of its subject, the first of `change`, `add`, `seven`,
@@ -216,8 +232,8 @@ does, since with them it would pass C0's input limit of 81,919 bytes.
 | Both | [each.lr](each.lr) | A 133-byte caller of `uint32_t ly_each (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 24-byte callback in rdi, a context holding 10 on its stack in rsi and 4 in edx, with the sentinels. `each` sums `inner` over 0 to n - 1, and inner's first block jumps to the adapter that `x64_invoke` emits, which calls the code pointer with the context first. The callback returns its argument times the u32 at its context plus one when rsp + 8 is a multiple of 16 on entry, and 1000 otherwise. It exits 0 when the sentinels survive and eax holds the expected sum, and 3 otherwise. | Expecting 64 exits 0, expecting 65 exits 3 |
 | Both | [each.lr](each.lr) | The each caller with a null code pointer and n 4. | The adapter traps before the first call: exit 1, no fault |
 | Both | [each.lr](each.lr) | The each caller with a null code pointer and n 0. | Never invoked: 0 comes back, exit 0 |
-| Both | [ingest.lr](ingest.lr) | A 201-byte caller of `int32_t ly_ingest (uint8_t *address, size_t length, void *context, void (*release) (void *, void *, size_t))` passing the frame 05 "Lyren" on its stack, a context of a release count, an address and a length, and its own 11-byte release function, which counts its calls and records its arguments, with the sentinels. `ingest` accepts a frame whose first byte counts the bytes after it: it releases it once through `inner`, whose first block jumps to the adapter that `x64_invoke` emits for the release function, and returns 0. Otherwise it returns 22. The caller exits 3 unless the sentinels survive and eax is the expected status; after a failure it requires that nothing released the frame and releases it itself. It exits 0 when exactly one release ran with the frame's address and length 6. | Expecting 0 exits 0, expecting 22 exits 3 |
-| Both | [ingest.lr](ingest.lr) | The ingest caller with 06 as the frame's count. | 22 comes back before any release, and the caller's release is the only one: exit 0 |
+| Both | [ingest.lr](ingest.lr) | A 201-byte caller of `int32_t ly_ingest (uint8_t *address, size_t length, void *context, void (*release) (void *, void *, size_t))` passing the frame 05 "Lyren" on its stack, a context of a release count, an address and a length, and its own 11-byte release function, which counts its calls and records its arguments, with the sentinels. `ingest` records the frame with abi_transfers.lr and takes a frame whose first byte counts the bytes after it, returning 0, or gives it back with 22. Then it closes the frame twice: the record admits one release of a taken frame, through `inner`, whose first block jumps to the adapter that `x64_invoke` emits for the release function, and refuses the rest. The caller exits 3 unless the sentinels survive and eax is the expected status; after a failure it requires that nothing released the frame and releases it itself. It exits 0 when exactly one release ran with the frame's address and length 6. | Expecting 0 exits 0, expecting 22 exits 3 |
+| Both | [ingest.lr](ingest.lr) | The ingest caller with 06 as the frame's count. | 22 comes back, the record refuses both closes, and the caller's release is the only one: exit 0 |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -253,9 +269,9 @@ other order would fault rather than give a sum. `ingest` is the
 processor's side of `abi_release`, a successful transfer whose receiver
 releases once with the matching function and the original address and
 length, and of `abi_owner`, a failed transfer after which only the caller
-releases. Both rows stay pending: the rule that a receiver releases once
-and only after it succeeds is written in ingest's own code, and no checker
-or adapter enforces it yet. `hook` is the processor's side of
+releases: ingest closes the frame twice on either path, and a record that
+admitted more than one release, or one after giving the frame back, would
+make the caller count two. `hook` is the processor's side of
 `abi_callback`: after the revocation no call reaches C, so a registry
 that kept admitting calls would make the callback run three times. The
 listing checks the row at the registry itself.
@@ -266,8 +282,7 @@ message, so a new run copies only the binder's 16 bytes it keeps.
 
 ## Pending rows
 
-- Ownership and failure: `abi_owner`, `abi_release`, `abi_throw` and
-  `abi_panic`
+- Failure across the boundary: `abi_throw` and `abi_panic`
 - Foreign peers and bindings: `abi_zig`, `abi_cpp`, `abi_mismatch`,
   `abi_archive`, `abi_lto` and `abi_excluded`
 - WebAssembly: `abi_wasm`, `abi_grow`, `abi_wit` and `abi_version`
