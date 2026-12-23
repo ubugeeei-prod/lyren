@@ -1,10 +1,11 @@
 // Test-only linker of suite 44 after abi.lr, abi_calls.lr, abi_x64.lr and
 // abi_x64_import.lr. Stdin holds a mode byte, a subject byte, a parameter
-// byte, the binder's four words (the subject's B0 index, the widths of its
-// input and result and inner's index), the peers that peers.lr writes for
-// the same three bytes, each a length word and its code, then the ELF that
-// the ordinary Linux lowerer built around the subject. Stdout gets that ELF
-// linked with the peers through adapters that c_lower decides:
+// byte, the binder's six words (the subject's B0 index, the widths of its
+// input and result and the indices of inner, callback and callback_code),
+// the peers that peers.lr writes for the same three bytes, each a length
+// word and its code, then the ELF that the ordinary Linux lowerer built
+// around the subject. Stdout gets that ELF linked with the peers through
+// adapters that c_lower decides:
 //
 // - Mode e: the caller becomes the entry point and calls the subject's
 //   export adapter.
@@ -14,6 +15,8 @@
 //   subject's export adapter, and inner's first block jumps to an adapter
 //   that calls the provider for outer, or a function whose code is part of
 //   the caller: for each the callback, for ingest the release function.
+//   A subject that lends callback also gets callback's export adapter, and
+//   callback_code's first block jumps to a stub that gives its address.
 //
 // The subject is c for change, ly_change of the peer fixtures, a for add,
 // their ly_add, s for seven, whose seventh word goes on the stack, m for
@@ -26,8 +29,9 @@
 // ready, which takes no parameters, b for bell, which does neither, e for
 // each, which takes a callback, h for hook, which registers one, j for
 // again, whose callback calls it again, v for relay, which passes one on
-// to C, i for ingest, which takes an owned span, or q for forward, which
-// passes one on to C. A trap in an adapter or in Lyren code exits with
+// to C, i for ingest, which takes an owned span, q for forward, which
+// passes one on to C, or y for lend, which passes a function of its own to
+// C as a callback. A trap in an adapter or in Lyren code exits with
 // status 1.
 
 // Copy part of src into dst from at on.
@@ -129,8 +133,8 @@ let counted_callback :=
 // and returns void, ready passes nothing and returns a u32, bell passes
 // nothing and returns void, each, again and relay borrow a callback from
 // a u32 to a u32, then take a u32, and return a u32, hook registers such a
-// callback, and ingest and forward pass an owned span and return an i32
-// status.
+// callback, ingest and forward pass an owned span and return an i32
+// status, and lend passes and returns a u32.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -171,6 +175,7 @@ let subject_signature :=
       | 116 -> (word, c_param (measured 0, c_params_end))
       | 118 -> subject_signature 101
       | 119 -> (c_returning wide, c_param (wide, c_param (wide, c_params_end)))
+      | 121 -> subject_signature 111
       | _   -> (word, words_of (2, c_params_end))
   )
 
@@ -266,12 +271,14 @@ let link_import :=
 // taking and returning a u32, for each, hook and again an invocation of
 // the callback that the caller passed, of the same signature, for relay
 // and forward an import of the provider with the subject's own signature,
-// and for ingest an invocation of the owned span's release function.
+// for lend one with relay's, and for ingest an invocation of the owned
+// span's release function.
 let inner_adapter :=
   | (subject : u32, provider_at : u32, out : bytes) : x64_adapter -> (
     let word := c_returning (c_scalar (c_unsigned 32));
     let one := words_of (1, c_params_end);
     let (result, params) := subject_signature subject;
+    let (relayed, relaying) := subject_signature 118;
     match subject with
       | 101 -> x64_invoke (word, one, out)
       | 104 -> x64_invoke (word, one, out)
@@ -279,8 +286,38 @@ let inner_adapter :=
       | 106 -> x64_invoke (word, one, out)
       | 113 -> x64_import (result, params, provider_at, out)
       | 118 -> x64_import (result, params, provider_at, out)
+      | 121 -> x64_import (relayed, relaying, provider_at, out)
       | _   -> x64_import (word, one, provider_at, out)
   )
+
+// What follows inner's adapter for a subject that lends callback, a u32
+// function of a context and a u32: callback's export adapter, then the
+// stub to which callback_code's first block jumps, which gives that
+// adapter's address as a code pointer.
+let link_lent :=
+  | (elf : bytes, first : bytes, lent : (u32, u32), imported : bytes,
+     made : x64_adapter) : u32 -> match made with
+    | x64_code imported_length -> (
+      let (callback, code) := lent;
+      let pieces := glued (first, copied (imported, 0, imported_length));
+      let callback_at := (4194304 + (size elf)) + (size pieces);
+      let word := c_returning (c_scalar (c_unsigned 32));
+      let own := c_invocation_params (words_of (1, c_params_end));
+      let entry := 4194624 + (64 * callback);
+      let exported := alloc 4096;
+      match x64_export (word, own, entry, callback_at, exported) with
+        | x64_code length -> (
+          let stub := alloc 64;
+          let stub_length := x64_code_pointer (callback_at, stub);
+          let _ := redirect (elf, code, callback_at + length);
+          let lending := glued (pieces, copied (exported, 0, length));
+          linked (elf, lending, stub, x64_code stub_length)
+        )
+        | x64_unlowered   -> write 256
+        | x64_unsupported -> write 256
+    )
+    | x64_unlowered            -> write 256
+    | x64_unsupported          -> write 256
 
 // The subject's caller after the image as the entry, then the subject's
 // export adapter, inner's provider, empty for each, and inner's adapter, to
@@ -288,12 +325,13 @@ let inner_adapter :=
 // whatever rsp the B0 code that the export adapter entered leaves.
 let link_nested :=
   | (elf : bytes, subject : u32, caller : bytes, provider : bytes, index : u32,
-     inner : u32) : u32 -> (
+     inner : u32, lent : (u32, u32)) : u32 -> (
     let (result, params) := subject_signature subject;
     let caller_at := 4194304 + (size elf);
     let entry := 4194624 + (64 * index);
     let exported := alloc 4096;
     let export_at := caller_at + (size caller);
+    let (callback, _) := lent;
     match x64_export (result, params, entry, export_at, exported) with
       | x64_code length -> (
         let provider_at := export_at + length;
@@ -302,7 +340,9 @@ let link_nested :=
         let _ := redirect (elf, inner, provider_at + (size provider));
         let _ := c_put_word (elf, 24, caller_at);
         let first := glued (glued (caller, copied (exported, 0, length)), provider);
-        linked (elf, first, imported, made)
+        match callback with
+          | 0 -> linked (elf, first, imported, made)
+          | _ -> link_lent (elf, first, lent, imported, made)
       )
       | x64_unlowered   -> write 256
       | x64_unsupported -> write 256
@@ -319,7 +359,8 @@ let main :=
     let subject := base_subject (get (buffer, 1));
     let index := c_word (buffer, 3);
     let inner := c_word (buffer, 15);
-    let (first, after) := peer_at (buffer, 19);
+    let lent := (c_word (buffer, 19), c_word (buffer, 23));
+    let (first, after) := peer_at (buffer, 27);
     let (second, rest) := match mode with
       | 110 -> peer_at (buffer, after)
       | _   -> (alloc 0, after);
@@ -340,6 +381,7 @@ let main :=
       | true  -> match mode with
         | 101                -> link_export (elf, subject, first, index)
         | 105                -> link_import (elf, subject, first, index)
-        | 110 when 0 < inner -> link_nested (elf, subject, first, second, index, inner)
+        | 110 when 0 < inner ->
+          link_nested (elf, subject, first, second, index, inner, lent)
         | _                  -> write 256
   )
