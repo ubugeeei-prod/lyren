@@ -100,10 +100,14 @@ annotation, a group that holds a group, braces, a literal, a quantifier
 glyph, `(raw)` before a string, which would make one raw string of
 both, a group with a comment inside, `f (x)` and `f ((p), q)` in a
 body, a local binding of several patterns, a clause in the hole of a
-string and a constructor's payload keep their groups. Without its eight groups `boundary` takes exactly 88 columns and
-stays on its line, while `past` takes 89 and moves its body, so the
-width pass measures the text it writes. The filter before this rule
-kept every group, and with them `boundary` passed the limit.
+string and a constructor's payload keep their groups. Without its eight
+groups `boundary` takes exactly 88 columns and stays on its line, while
+`past` takes 89 and moves its body, so the width pass measures the text
+it writes. The filter before this rule kept every group, and with them
+`boundary` passed the limit. `spaced` writes `( x ) ( y )`, so the
+respaced variants of the fixture put line breaks inside its groups: a
+filter that took a line break there for a comment kept the groups of a
+variant, and a second pass then removed them.
 
 The strings fixture holds multiline strings of
 [03-syntax.md](../../../lyren/.x/spec/03-syntax.md#literals), whose lines
@@ -120,7 +124,8 @@ and `opens` kept 89 columns.
 ## Representative sources
 
 The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
-`lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent`, the
+`lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent`, this
+directory, whose fixtures thus take the respaced variants below too, the
 `cases` directory of each suite in `tests/compiler`, such as the guard,
 default and recursion cases, the accepted and rejected typed clauses of
 [tests/compiler/clauses](../clauses/), as
