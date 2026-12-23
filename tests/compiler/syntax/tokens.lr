@@ -141,15 +141,15 @@ let tokens_numbers :=
 
 // A byte outside valid UTF-8 in a literal, raw or not, in a hole or in a
 // multiline string ends an error token after it, so no string token holds
-// it, while valid scalars of two and four bytes stay in their string. A
-// sequence cut short by the quote leaves its second byte an error of its
-// own.
+// it, and the literal reads on to its end in one more error token, while
+// valid scalars of two and four bytes stay in their string. A sequence cut
+// short by the quote leaves its second byte an error of its own.
 let tokens_malformed :=
   | (i : u32) : (bytes, bytes, bytes) -> match i with
-    | 72 -> ("text_malformed", "\"a\xffb\"", "error 0 3, name 3 4, error 4 5, end 5 5")
+    | 72 -> ("text_malformed", "\"a\xffb\"", "error 0 3, error 3 5, end 5 5")
     | 73 -> ("raw_malformed", "raw \"\xff\"", "error 0 6, error 6 7, end 7 7")
-    | 74 -> ("hole_malformed", "\"${\xff}\"", "error 0 4, } 4 5, error 5 6, end 6 6")
-    | 75 -> ("block_malformed", "\"\"\"\n\xff\n\"\"\"", "error 0 5, error 6 9, end 9 9")
+    | 74 -> ("hole_malformed", "\"${\xff}\"", "error 0 4, error 4 6, end 6 6")
+    | 75 -> ("block_malformed", "\"\"\"\n\xff\n\"\"\"", "error 0 5, error 5 9, end 9 9")
     | 76 -> ("valid_scalars", "\"\xc3\xa9\xf4\x8f\xbf\xbf\"", "string 0 8, end 8 8")
     | 77 -> ("cut_scalar", "\"\xe2\x82\"", "error 0 2, error 2 3, error 3 4, end 4 4")
     | _  -> tokens_escaped i
@@ -161,7 +161,7 @@ let tokens_escaped :=
   | (i : u32) : (bytes, bytes, bytes) -> match i with
     | 78 -> ("escape_scalar", "\"\\\xc3\xa9\"", "string 0 5, end 5 5")
     | 79 -> ("escape_malformed", "\"\\\xff\"", "error 0 3, error 3 4, end 4 4")
-    | 80 -> ("block_ff", "\"\"\"\n\\\xff\n\"\"\"", "error 0 6, error 7 10, end 10 10")
+    | 80 -> ("block_ff", "\"\"\"\n\\\xff\n\"\"\"", "error 0 6, error 6 10, end 10 10")
     | _  -> tokens_comments i
 
 // A line comment ends before a byte outside valid UTF-8, which is one error
@@ -178,8 +178,7 @@ let tokens_comments :=
     | 84 -> ("doc_overlong", "/// \xc0\x80\r\nlet",
       "error 4 5, error 5 6, let 8 11, end 11 11")
     | 85 -> ("comment_resumes", "// \xff \"q", "error 3 4, error 5 7, end 7 7")
-    | 86 -> ("hole_comment", "\"${a // \xff}\"",
-      "error 0 9, } 9 10, error 10 11, end 11 11")
+    | 86 -> ("hole_comment", "\"${a // \xff}\"", "error 0 9, error 9 11, end 11 11")
     | _  -> tokens_sound_marks i
 
 // The spacing sound marks U+309B and U+309C are neither XID_Start nor
@@ -287,6 +286,23 @@ let tokens_block_comments :=
       "string 0 16, let 17 20, name 21 22, := 23 25, number 26 27, end 27 27")
     | 121 -> ("block_comment_crlf", "\"\"\"\r\n${a // }\r\n\"\"\"",
       "string 0 18, end 18 18")
+    | _   -> tokens_split i
+
+// A literal with bytes outside valid UTF-8 keeps its extent: it splits into
+// error tokens that each end right after one such byte and a last one to its
+// end, which is left out where that byte ends the literal. So the closing
+// line of a multiline string, also after an embedded string in a hole, never
+// opens another, and the declaration after it lexes as without the byte.
+let tokens_split :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 122 -> ("block_split", "\"\"\"\n\xff c\n\"\"\"\nlet g := 2",
+      "error 0 5, error 5 11, let 12 15, name 16 17, := 18 20, number 21 22, end 22 22")
+    | 123 -> ("two_malformed", "\"a\xffb\xfec\" d",
+      "error 0 3, error 3 5, error 5 7, name 8 9, end 9 9")
+    | 124 -> ("open_malformed", "\"a\xff\nx", "error 0 3, name 4 5, end 5 5")
+    | 125 -> ("hole_split", "let s := \"\"\"\n  a ${\"b\xff\"} c\n  \"\"\"\nlet g := 2",
+      check_join "let 0 3, name 4 5, := 6 8, error 9 22, error 22 32, "
+        "let 33 36, name 37 38, := 39 41, number 42 43, end 43 43")
     | _   -> ("", "", "")
 
 let tokens_word :=
@@ -462,10 +478,10 @@ let tokens_listed :=
     let out := alloc 32768;
     let _ := check_require "words" (tokens_words 0) "a packed word differs";
     let cases := tokens_cases b out 0;
-    let _ := check_require "tokens" (cases == 122) "expected 122 cases";
+    let _ := check_require "tokens" (cases == 126) "expected 126 cases";
     let _ := tokens_edit b out;
     let _ := tokens_random b (tokens_alphabet 0) 2000 1;
-    check_put "tokens: 122 cases, 1 edit, 2000 random\n"
+    check_put "tokens: 126 cases, 1 edit, 2000 random\n"
   )
 
 // Three literals that each stay one token however long they grow.
