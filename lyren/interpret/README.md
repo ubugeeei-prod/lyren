@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 76,150 of C0's 81,919
-bytes and 20,746 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 76,992 of C0's 81,919
+bytes and 20,965 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -308,11 +308,12 @@ native frames at the depth limit. A use of a name finds the newest
 binding of that name, so a binding that a newer one hides, as the arm's
 binder `h` in `match n with | h -> ...` hides an input `h`, is never
 named by the body and stays with its place, whatever the body does with
-its namesake. An input of the clause value hides a place the same way,
-but the walk reads names by their spelling and cannot tell a use of the
-input from one of the place, so a clause value whose input spells the
-name of an owner, as `(| (f : u32) -> count f)` beside a handle `f`
-does, is unsupported 5.
+its namesake. An input that every clause of the clause value binds
+hides a place the same way: beside a handle `f`, `(| (f : u32) -> count
+f)` counts its input, and the handle stays with its place. An input that
+spells the name otherwise, in one clause of several or in a type, leaves
+uses that the walk, which reads names by their spelling, cannot tell
+from uses of the place, so such a clause value is unsupported 5.
 
 - An owner that every use lends stays with its place, and the capture
   keeps a view of it.
