@@ -13,12 +13,15 @@ let layout_line := 2
 let layout_blank := 3
 
 // Registers of the layout pass: the indentation of the current line, a
-// blank line already written before the next token, and CRLF output.
+// blank line already written before the next token, CRLF output and the
+// first token after a comment that the last search for one found.
 let layout_indent := 36
 
 let layout_blank_written := 40
 
 let layout_crlf := 44
+
+let layout_comment_next := 60
 
 let set_layout :=
   | (b : bytes) (token mode indent : u32) : u32 -> (
@@ -298,14 +301,30 @@ let layout_elements :=
       layout_elements b (next_sibling b element) indent
     )
 
-// Whether the trivia before a token from i through last holds a comment,
-// which starts with the only slash (47) that trivia can hold.
+// The first token from i on whose trivia holds a comment, which starts
+// with the only slash (47) that trivia can hold, or else the end token.
+let layout_comment_from :=
+  | (b : bytes) (i : u32) : u32 -> match true with
+    | _ when (token_kind b i) == token_eof -> i
+    | _ when holds_byte b (token_end b (i - 1)) (token_start b i) 47 -> i
+    | _ -> layout_comment_from b (i + 1)
+
+// Whether a token from first through last follows a comment. The walk
+// asks in source order, so the token that the last search found answers
+// every later question that starts at or before it, and each token is
+// searched once per layout, however deeply groups nest.
 let layout_commented :=
-  | (b : bytes) (i last : u32) : bool -> match last < i with
-    | true  -> false
-    | false -> match holds_byte b (token_end b (i - 1)) (token_start b i) 47 with
-      | true  -> true
-      | false -> layout_commented b (i + 1) last
+  | (b : bytes) (first last : u32) : bool -> (
+    let found := load_word b layout_comment_next;
+    let next := match found < first with
+      | false -> found
+      | true  -> (
+        let later := layout_comment_from b first;
+        let _ := store_word b layout_comment_next later;
+        later
+      );
+    opposite (last < next)
+  )
 
 // A group that needs line breaks puts its elements one level in and its
 // closing delimiter back on the line that opened it. A comment inside the
@@ -563,6 +582,7 @@ let syntax_lay_out :=
     let _ := layout_defaults b 0 token_eof;
     let _ := set_layout b 0 layout_line 0;
     let _ := set_layout b ((token_count b) - 1) layout_line 0;
+    let _ := store_word b layout_comment_next 0;
     layout_root b root
   )
 
