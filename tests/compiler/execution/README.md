@@ -51,16 +51,19 @@ by id: for each row it reads the expectation and the line of the program
 whose first line names that id. A row without a program is listed as
 pending, and a program without a row fails the replay.
 
-- A scenario row's `expect` names a category of chapter 30. The program
-  must be accepted, and its run must end in that category.
+- A scenario row's `expect` names a category of chapter 30, and the
+  program must be accepted and its run end in that category, or it names
+  a verdict alone.
 
-  | Expectation | Run |
+  | Expectation | Verdict and run |
   | --- | --- |
-  | `deliver declared failure` | ends with `failed`, an expected program failure |
-  | `invalid execution` | `invalid` |
-  | `unsupported model` | `unsupported` |
-  | `inconclusive` | `limit`, an exhausted bound |
-  | `completed trace only` | ends with `value` |
+  | `deliver declared failure` | accepted, ends with `failed`, an expected program failure |
+  | `invalid execution` | accepted, `invalid` |
+  | `unsupported model` | accepted, `unsupported` |
+  | `inconclusive` | accepted, `limit`, an exhausted bound |
+  | `completed trace only` | accepted, ends with `value` |
+  | `accept` | accepted, ends with `value` |
+  | `reject` | `rejected`, and nothing runs. An unsupported feature or an exhausted limit of the checker never passes. |
 
   A row with a program but any other expectation fails the replay.
 - A case states its status and, once accepted, its `run`: `completed`,
@@ -71,12 +74,17 @@ pending, and a program without a row fails the replay.
 
 ## Rows
 
-Only `execution_shift` has a program here. A checked operation in the
-next dialect, `checked_count : option u32 -> u32 / fail`, receives
+Three rows have a program here. In `execution_shift` a checked operation
+in the next dialect, `checked_count : option u32 -> u32 / fail`, receives
 `none`, an input outside its contract, and the run delivers the failure
 it declares. The fragment has no shift operator: the
 [native program](../../../lyren/.x/tests/execution/shift.lr) checks the
-shift itself. The other sixteen rows are pending in this suite.
+shift itself. In `panic_free_unwrap` a match takes the payload out of
+any `option u32` without an arm for `none`, which the checker rejects
+for coverage at the match, so no partial extraction can run. Its
+neighbor `panic_free_fallback` adds `| none -> u32 0`, is accepted, and
+the call with `none` returns 0. The other sixteen rows of chapter 30's
+categories and fourteen `panic_free_` rows are pending in this suite.
 
 | Rows | Missing from the fragment or the evaluator |
 | --- | --- |
@@ -86,6 +94,8 @@ shift itself. The other sixteen rows are pending in this suite.
 | drop, leak, poll | an unchecked operation or a linear discharge that the checker cannot rule out |
 | ffi | an external declaration without a model |
 | limit, seed, revision, trace | schedules and replay manifests |
+| panic_free_propagate | the `?` operator, which the checker reports as `unsupported expression` |
+| the other `panic_free_` rows | results with error types, imports, unchecked assertions, refinements, mutable reads, an entry point's failure mapping, indexing, allocation, handlers, foreign contracts, stack bounds and destructors |
 
 ## Adjacent cases
 
@@ -378,5 +388,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11.0 s,
-including five compilations and 110 programs.
+Mach-O objects with the system linker, ran the whole suite in 12.0 s,
+including five compilations and 112 programs.
