@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 73,514 bytes.
+so this unit does not carry them. Trimmed, it takes 73,894 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -87,6 +87,14 @@ positively.
   that names the group, as `shape (shape a)`, hides another occurrence of
   it and is rejected. The arguments are references of the sum, so an
   index alone can make a family recursive.
+- **Code.** A group may hold a function or a value beside its types, as
+  a record whose initializer calls a function that names the record.
+  Chapter 08 checks types for positivity and code for termination, and
+  the filter decides no group that needs both: it is unsupported
+  `recursion` at its first function or value, never accepted. The
+  labels of a product nested in a type, as in `option (left : tree,
+  right : tree)`, still read as references, so a function named `left`
+  lands in such a group.
 
 A rejection carries the offset of the offending occurrence. An
 initializer that states its type, as `next := (none : option link)`,
