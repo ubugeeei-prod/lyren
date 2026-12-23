@@ -244,14 +244,39 @@ let summarized :=
 // tree in wrap tree with wrap := | a -> ( | w (lazy a) ).
 let held_argument :=
   | (b e g : bytes) (index position argument target found : u32) : u32 ->
-    match parameter_positive b e g index position with
-      | false -> found
-      | true  -> (
+    match true with
+      | _ when opposite (summarized_form (form_of g index)) -> found
+      | _ when 3 < position -> later_parameter b e index position found
+      | _ when opposite (parameter_positive b e g index position) -> found
+      | _ -> (
         let _ := match get (g, summary_at index position) with
           | 4 -> store_word g 24 1
           | _ -> 0;
         strictly_positive b e g argument target
       )
+
+// Only a sum or an alias family, forms 2 and 4, has summaries. Any other
+// declaration is opaque to this check.
+let summarized_form :=
+  | (form : u32) : bool -> match form with
+    | 2 -> true
+    | 4 -> true
+    | _ -> false
+
+// Only the first four parameters have a summary. The group at a later
+// parameter that the family declares may still be strictly positive, so it
+// is unsupported recursion, never rejected for this bound. An argument
+// past the family's parameters offends as at any other position.
+let later_parameter :=
+  | (b e : bytes) (index position found : u32) : u32 -> (
+    let clause := only_clause b (declaration_value e index);
+    let declared := match clause with
+      | 0 -> 0
+      | _ -> inputs_of b e index;
+    match position < declared with
+      | true  -> unsupported e missing_recursion (node_start b found)
+      | false -> found
+  )
 
 let summary_at :=
   | (index position : u32) : u32 -> (group_row index) + (36 + position)
@@ -294,7 +319,9 @@ let parameter_positive :=
     )
 
 // Check one parameter of a sum or an alias family in a scope of its own.
-// Any other declaration has no summary.
+// A family over a value, as tagged in | a (n : nat) -> ( | tag a ), is not
+// read yet, as for positive_sum, so the group at any of its parameters is
+// unsupported type.
 let summarize :=
   | (b e g : bytes) (index position : u32) : bool -> (
     let value := declaration_value e index;
@@ -304,7 +331,7 @@ let summarize :=
     let mark := binding_count e;
     let _ := store_word e 20 mark;
     let typed := match clause with
-      | 0 -> false
+      | 0 -> true
       | _ -> type_parameters b e (first_child b (first_child b clause));
     let parameter := mark + position;
     let target := parameter_target + parameter;
@@ -312,12 +339,11 @@ let summarize :=
       | 0 -> 0
       | _ -> clause_body b clause;
     let found := match true with
-      | _ when opposite typed -> 1
+      | _ when opposite typed -> unsupported e missing_type_form (node_start b value)
       | _ when opposite (parameter < (binding_count e)) -> 1
       | _ when form == form_sum ->
         positive_alternatives b e g (first_child b (sum_inside b body)) target
-      | _ when form == form_alias -> strictly_positive b e g body target
-      | _ -> 1;
+      | _ -> strictly_positive b e g body target;
     let _ := pop_bindings e mark;
     let _ := store_word e 20 floor;
     found == 0

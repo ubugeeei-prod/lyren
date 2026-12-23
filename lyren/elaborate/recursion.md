@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 77,200 bytes.
+so this unit does not carry them. Trimmed, it takes 77,864 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -72,10 +72,16 @@ positively.
   parameter at the type's own declaration: `list a` with `cons (a, list
   a)` keeps it, while `test a` with `check (a -> bool)` and an alias
   family `| a -> (a -> bool)` do not. The prelude's `option`, `future`
-  and `lazy` keep theirs. `ref`, `mut`, `cell` and any parameter of the
+  and `lazy` keep theirs. `ref`, `mut`, `cell`, a declaration that is no
+  sum or alias family, such as a function, and any parameter of the
   type being declared, such as `f` in `| (f : type -> type) -> ...`,
   have no summary, so the group may not occur inside them: covariance
-  alone is not strict positivity.
+  alone is not strict positivity. Nor may it be an argument past the
+  type's parameters. Each summary needs a byte, so only the first four
+  parameters have one, and a family over a value, as
+  `| a (n : nat) -> ( | tag a )`, has none yet. The group at a later
+  parameter is unsupported `recursion` and at any parameter of such a
+  family unsupported `type`, never rejected for a bound of the filter.
 - **Coinduction.** A group that occurs under `lazy` is coinductive,
   since its values may go on forever, and every other group of types is
   inductive. A summary also records whether its type holds the
