@@ -44,14 +44,20 @@ n=lyren/compiler/backends/native
 chmod 700 "$work/c0"
 cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
 cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
-chmod 700 "$work/bind" "$work/link"
+"$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
+chmod 700 "$work/bind" "$work/link" "$work/trim"
 cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
   lyren/lsp/{common,json}.lr .x/audit.lr tests/corpus/{compare,request,verify}.lr \
   lyren/.x/runner/legacy/{cases,rows}.lr tests/corpus/run.lr |
-  "$work/bind" | "$work/link" > "$work/runner"
+  "$work/trim" | "$work/bind" | "$work/link" > "$work/runner"
 chmod 700 "$work/runner"
 "$work/runner" "$work" --verify
 ```
+
+C0 reads at most 81,919 bytes, so the
+[input filter](../../lyren/build/native/bind_input.lr) first drops the
+unit's indentation and whole-line comments. Every line break stays, so
+C0's diagnostics still name the right lines.
 
 Every run first writes `$work/rows`: the manifest, then the rows of the
 [legacy cases](../../lyren/.x/runner/legacy/README.md) that left it,
