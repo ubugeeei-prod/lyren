@@ -59,6 +59,16 @@ let type_i8 := 20
 
 let type_u128 := 26
 
+// The floating scalars follow the integer ones in the order of their
+// widths: binary16, binary32, binary64 and binary128.
+let type_f16 := 27
+
+let type_f32 := 28
+
+let type_f64 := 29
+
+let type_f128 := 30
+
 // The record of a scalar from str on.
 let later_scalar :=
   | (kind : u32) : u32 -> prim (kind - 12)
@@ -136,7 +146,7 @@ let elaborate_begin :=
   | (e : bytes) : u32 -> (
     let _ := elaborate_reset e;
     let _ := install_scalars e type_bool type_u8;
-    install_scalars e type_str type_u128
+    install_scalars e type_str type_f128
   )
 
 let fresh_meta :=
@@ -407,6 +417,15 @@ let decimal_spelling :=
       | true  -> decimal_spelling b (i + 1) end
       | false -> false
 
+// The value of the decimal digits from i to end, past 128 left as it is:
+// no floating format this fragment names has a wider width.
+let decimal_value :=
+  | (b : bytes) (i end value : u32) : u32 -> match i == end with
+    | true  -> value
+    | false -> match 128 < value with
+      | true  -> value
+      | false -> decimal_value b (i + 1) end ((value * 10) + ((source_byte b i) - 48))
+
 // A name spelled as an integer scalar of another width, as u24 or i7, is
 // not in this fragment.
 let integer_scalar :=
@@ -431,9 +450,35 @@ let scalar_named :=
       | 18 -> prim type_u8
       | 27 -> later_scalar type_str
       | 28 -> later_scalar type_u64
+      | 43 -> later_scalar type_f32
+      | 44 -> later_scalar type_f64
       | _ when (code - word_i8) < 7 -> later_scalar (type_i8 + (code - word_i8))
       | _  -> 0
   )
+
+// The floating type that a width numeral names. Only the four standard
+// formats are in this fragment; a width that names another format is a
+// type error, and a width that is not a decimal numeral is unsupported.
+let float_width :=
+  | (b e : bytes) (argument at : u32) : u32 -> match argument with
+    | 0 -> unsupported e missing_type_form at
+    | _ -> (
+      let width := unwrapped b argument;
+      let start := node_start b width;
+      let end := node_end b width;
+      match true with
+        | _ when 0 < (next_sibling b argument) -> unsupported e missing_type_form at
+        | _ when opposite ((node_kind b width) == tree_number) ->
+          unsupported e missing_type_form start
+        | _ when opposite (decimal_spelling b start end) ->
+          unsupported e missing_type_form start
+        | _ -> match decimal_value b start end 0 with
+          | 16  -> later_scalar type_f16
+          | 32  -> later_scalar type_f32
+          | 64  -> later_scalar type_f64
+          | 128 -> later_scalar type_f128
+          | _   -> reject_rule e rule_type start
+    )
 
 // The largest value of each integer type in decimal, one per row of 40
 // source bytes after the prelude words: the unsigned types, then the
@@ -476,6 +521,10 @@ let limit_row :=
 
 let integer_type :=
   | (e : bytes) (t : u32) : bool -> (limit_row (type_kind e t)) < 10
+
+// Whether a type is a floating scalar, one of the four standard formats.
+let float_type :=
+  | (e : bytes) (t : u32) : bool -> ((type_kind e t) - type_f16) < 4
 
 // A numeral is a number or a minus right before one. Full Lyren reads the
 // sign as part of the literal, so -128 is an i8 although 128 is not. A

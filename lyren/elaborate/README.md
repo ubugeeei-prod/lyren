@@ -102,8 +102,9 @@ used that way.
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
-A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
+A type is `bool`, an integer type, a floating type, `str`, `string`, `()`,
+a nominal type, `option t`, `ref t`, `mut t`, `cell t` or a function
+`a -> b`. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
@@ -111,9 +112,13 @@ result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
-as `u8 : u8 -> u8` in `u8 3`, and the failure handler `attempt`. The
+as `u8 : u8 -> u8` in `u8 3`, a constructor for each short floating name,
+such as `f32 : f32 -> f32` in `f32 1.5`, and the failure handler
+`attempt`. The
 integer types are `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`,
-`i64` and `i128`.
+`i64` and `i128`. The floating types are `float 16`, `float 32`,
+`float 64` and `float 128`; `f32` and `f64` name the standard 32-bit
+and 64-bit formats.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
@@ -170,7 +175,13 @@ not a type error.
   point, and fits when its bits fit the type's width. Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
-  and this fragment has no such type. A minus before anything else, as
+  and this fragment has no such type. A numeral checked against a
+  floating type, as `f32 1.5`, `float 32` or the body of
+  `| () : f64 -> 1e2`, is accepted whatever its spelling, because
+  rounding never rejects a numeral; the format is one of the four
+  standard widths, and another width is a type error at that width. A
+  width that is not a decimal numeral is unsupported, and the
+  width-directed value `float w e` is not read yet. A minus before anything else, as
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
@@ -603,11 +614,15 @@ with default evidence, a constructor set used as a value, candidates
 that split after their first input, literal clauses, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
-missing, although the parser reads several of them. A decimal numeral with a point
-or an exponent that spells an integer, such as `2.0` or `1e2`, is
-rejected like a fraction. A numeral without an expected type is a
+missing, although the parser reads several of them. At an integer type,
+a decimal numeral with a point or an exponent that spells an integer,
+such as `2.0` or `1e2`, is rejected like a fraction. A numeral without
+an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
-defaults the literal. Nor do arms join their types: after an arm of a
+defaults the literal. Floating values are checked but not run: the
+evaluator and generator read no floating literal, conversion, comparison
+or arithmetic, so the rounded value of `f32 16777217` and the
+width-directed constructor `float w e` stay outside this fragment. Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
