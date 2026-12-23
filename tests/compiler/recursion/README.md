@@ -68,6 +68,13 @@ the checker.
 | [deep_chain](cases/deep_chain.lr) | alias | A 24th ends with `limit depth` instead of a native trap. |
 | [summary_chain](cases/summary_chain.lr) | unknown | 15 types each check the next one's summary within their own. |
 | [deep_summaries](cases/deep_summaries.lr) | unknown | A 16th nested summary ends with `limit depth` instead of a native trap. |
+| [record_negative](cases/record_negative.lr) | negative | A record's field `next : node -> u32` puts `node` in a domain. |
+| [record_option](cases/record_option.lr) | tree | A field `tail : option cell` is positive; the checker leaves the recursive record unsupported. |
+| [record_initializer](cases/record_initializer.lr) | unknown | A field typed by its initializer `(none : option (link -> u32))` is checked too. |
+| [nominal_negative](cases/nominal_negative.lr) | negative | The representation of `new (knot -> u32)` puts `knot` in a domain. |
+| [nominal_option](cases/nominal_option.lr) | tree | `new (option chain)` is positive. |
+| [record_forest](cases/record_forest.lr) | mutual | A sum and a record that hold each other form one positive group. |
+| [record_mutual](cases/record_mutual.lr) | mutual | The same group with a field `tree -> u32` is negative through the record. |
 | [descent](cases/descent.lr) | subterm | `length` recurses on the tail its match binds: total. |
 | [mutual_descent](cases/mutual_descent.lr) | mutual_down | `even` passes `n`, `odd` its predecessor: every loop shrinks. |
 | [level](cases/level.lr) | mutual_down | Both pass `n` on, so the loop through both keeps its size. |
@@ -144,6 +151,11 @@ Each of these changes made the replay fail.
   accepted, `verdict: differs from the status`.
 - Checking a summary without a level of depth: case deep_summaries is
   accepted, `verdict: differs from the status`.
+- Checking no field of a record: case record_negative becomes `accepted
+  inductive node`, `verdict: differs from the status`, and so do
+  record_initializer and record_mutual.
+- Checking no representation of a nominal type: case nominal_negative
+  becomes `accepted inductive knot`, `verdict: differs from the status`.
 - Delaying every field of a coinductive constructor: case strict_field
   becomes `accepted coinductive stream productive ones`.
 - Letting a constructor delay outside the place returned: case
@@ -214,8 +226,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,804 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,607 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 11.9 s while
-other builds shared the machine, including six compilations and 82
+objects with the system linker, ran the whole suite in 12 to 15 s while
+other builds shared the machine, including six compilations and 89
 programs.
