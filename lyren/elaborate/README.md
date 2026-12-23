@@ -33,7 +33,7 @@ files.
 7. [expressions.lr](expressions.lr) checks names, applications, groups,
    sequences and their local bindings, text literals and clause values. A
    call checked against a type meets it before its arguments. The file
-   is at the 666-line limit.
+   is two lines short of the 666-line limit.
 8. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
 9. [declarations.lr](declarations.lr) reads type expressions, checks
@@ -49,8 +49,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,253 of C0's 81,919
-input bytes and 21,064 of its 21,999 tokens, and the parse filter 49,720
+workspace builder does. Trimmed, the filter takes 78,304 of C0's 81,919
+input bytes and 21,078 of its 21,999 tokens, and the parse filter 49,720
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -182,9 +182,11 @@ not a type error.
   `e` cannot see the new binding, so `let x := x;` names an unknown `x`
   unless an outer one exists. `let n : u8 := 3;` checks the value against
   the written type first, so `256` there is a type error at the numeral.
-  An unwritten type is the value's own, so `let n := 3;` binds a `u32`,
-  as a top-level value without a signature does. A later binding of the
-  same name shadows an earlier one. A local is dropped at the end of its
+  Otherwise the local takes the value's own type, except that a numeral
+  without a written type, as in `let n := 3;`, is unsupported: full Lyren
+  solves its type from the uses of `n`, and this fragment would fix a
+  `u32` at once and reject an octet use. A later binding of the same name
+  shadows an earlier one. A local is dropped at the end of its
   sequence, so the sequence's value must hold no loan of it: a sequence
   that binds a local gives a truth value, an integer, a text or unit, and
   any other value, such as a loan or a function, is unsupported. Several
