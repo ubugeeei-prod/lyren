@@ -253,16 +253,18 @@ takes an owned span and records it with abi_transfers.lr, `hook`, which
 keeps a callback from C in the registry of abi_callbacks.lr, `again`,
 whose callback calls it again from inside the call, `relay`, which
 passes a callback from C on to C, `forward`, which passes an owned span
-from C on to C, and `lend`, which passes a function of its own to C as a
-callback. ingest, hook and forward are each joined after abi.lr and their
+from C on to C, `lend`, which passes a function of its own to C as a
+callback, and `settle`, which releases a span that its C callee refused.
+ingest, hook, forward and settle are each joined after abi.lr and their
 module. A test binder, the C0 core sources followed by
 [export_entry.lr](export_entry.lr), compiles a program and writes the
 relocated B0 index of its subject, the first of `change`, `add`, `seven`,
 `measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`,
 `digest`, `note`, `ready`, `bell`, `each`, `ingest`, `hook`, `again`,
-`relay`, `forward` and `lend` that it defines, the widths of its input and
-result and the indices of `inner`, `callback` and `callback_code`, or 0
-for each, before the image. The backend under test, `lower3`, turns the
+`relay`, `forward`, `lend` and `settle` that it defines, the widths of its
+input and result and the indices of `inner`, `callback`, `callback_code`
+and `inner_release`, or 0 for each, before the image. The backend under
+test, `lower3`, turns the
 image into an ordinary static ELF. [peers.lr](peers.lr), joined after the
 callers of [callers.lr](callers.lr), writes each peer from the psABI, not
 from `c_lower`, and [adapter.lr](adapter.lr), linked with the modules,
@@ -315,6 +317,8 @@ would pass C0's input limit of 81,919 bytes.
 | Both | [forward.lr](forward.lr) | The ingest caller, and a 25-byte provider of `int32_t ly_store` with ingest's signature that calls the release function in rcx with the context from rdx, the address from rdi and the length from rsi, after `sub rsp, 8`, and returns 0. `forward` records the frame with abi_transfers.lr, passes it on to `inner`, whose first block jumps to the import adapter of ly_store, and returns 0 when ly_store succeeds. | Expecting 0 exits 0, expecting 22 exits 3 |
 | Both | [forward.lr](forward.lr) | The ingest caller, and a 6-byte provider of ly_store that returns 22 and leaves the frame alone. `forward` gives the frame back with 22. | The caller's release is the only one: exit 0 |
 | Both | [lend.lr](lend.lr) | The outer caller passing 20, and relay's ly_apply, which jumps through the code pointer in rdi with the context and x. `lend` gets the code pointer of `callback`'s export adapter from `callback_code`, whose first block jumps to a 57-byte stub, and passes it with a null context and 20 to `inner`, whose first block jumps to the import adapter of ly_apply. `callback` gives 3x + 1 inside the import's call, and `lend` adds one. | Expecting 62 exits 0, expecting 63 exits 3 |
+| Both | [settle.lr](settle.lr) | The ingest caller, and forward's ly_store, which releases the frame. `settle` records and takes the frame, passes it on to `inner`, the import adapter of ly_store, and returns 0; the record then refuses its own release, since the frame moved on. | Expecting 0 exits 0, expecting 22 exits 3 |
+| Both | [settle.lr](settle.lr) | The ingest caller, and the refusing ly_store. The frame is still `settle`'s own, so it releases it through `inner_release`, whose first block jumps to a second adapter, the one that `x64_invoke` emits for the release function, and returns 0. | One release, of the caller's frame: exit 0 |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -372,11 +376,16 @@ ly_store's after a success, its own after the refusal. `lend` passes a
 function of Lyren code to C: 62 comes back only when the stub gives the
 address of callback's export adapter, the import puts it in rdi, and
 that adapter, entered by C inside the import's call, continues above the
-waiting frames and finds the context and 20 in rdi and esi.
+waiting frames and finds the context and 20 in rdi and esi. `settle`
+links two adapters behind two functions of one subject, the import of
+ly_store and the invocation of the release function: with the refusing
+ly_store the caller counts one release only when the record still admits
+settle's own after the failed pass, and the second adapter puts the
+context, address and length in rdi, rsi and rdx.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
-message, so a new run copies only the binder's 24 bytes it keeps.
+message, so a new run copies only the binder's 28 bytes it keeps.
 
 ## Pending rows
 
