@@ -5,8 +5,26 @@
 let function_type :=
   | (g b : bytes) (index at : u32) : u32 -> match declared_state g index with
     | 2 -> declared_meaning g index
-    | 1 -> lacking g lacking_recursion at
+    | 1 -> recursive_type g b index at
     | _ -> type_function g b index
+
+// A call of a function whose lowering is still running. The function
+// being lowered may call itself when its clause writes its result type,
+// as in | (n : u32) : tree u32 -> body. Other recursion, such as two
+// functions that call each other, is not read yet.
+let recursive_type :=
+  | (g b : bytes) (index at : u32) : u32 -> (
+    let result := sibling_of b (child_of b (first_child b (declared_value g index)));
+    let allowed := match (load_word g 92) == (index + 1) with
+      | true  -> (node_kind b result) == tree_result
+      | false -> false;
+    match allowed with
+      | false -> lacking g lacking_recursion at
+      | true  -> (
+        let _ := store_word g 96 1;
+        value_type g b (child_of b result) lacking_input
+      )
+  )
 
 // A callee typed on its first call nests inside its caller, so the
 // nesting is bounded with a limit verdict.
@@ -14,17 +32,45 @@ let type_function :=
   | (g b : bytes) (index : u32) : u32 -> (
     let quiet := load_word g 44;
     let nested := (load_word g 60) + 1;
+    let recursed := load_word g 96;
     let at := node_start b (declared_name g index);
     match generate_nesting_limit < nested with
       | true  -> exceeded g exceeded_nesting at
       | false -> (
         let _ := store_word g 44 1;
         let _ := store_word g 60 nested;
+        let _ := store_word g 96 0;
         let ty := lower_function g b index;
+        let typed := match load_word g 96 with
+          | 0 -> ty
+          | _ -> settle g b index 2;
+        let _ := store_word g 96 recursed;
         let _ := store_word g 60 (nested - 1);
         let _ := store_word g 44 quiet;
-        ty
+        typed
       )
+  )
+
+// Each pass of a function that calls itself reads, at those calls, the
+// first requests and the result's regions that the previous pass found.
+// Lower it again until they stop changing, counting this pass in passes.
+// A first request changes once and regions only grow, so a few settle.
+let settle :=
+  | (g b : bytes) (index passes : u32) : u32 -> (
+    let requests := declared_field g index 1;
+    let served := declared_field g index 2;
+    let regions := declared_field g index 3;
+    let ty := lower_function g b index;
+    let at := node_start b (declared_name g index);
+    let same := match true with
+      | _ when opposite (requests == (declared_field g index 1)) -> false
+      | _ when opposite (served == (declared_field g index 2)) -> false
+      | _ -> regions == (declared_field g index 3);
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when same -> ty
+      | _ when passes == 40 -> exceeded g exceeded_steps at
+      | _ -> settle g b index (passes + 1)
   )
 
 // A function starts with fresh floors, no variables and no open groups.
@@ -42,6 +88,7 @@ let lower_function :=
     let base := load_word g 80;
     let regions := load_word g 84;
     let opened := load_word g 88;
+    let lowering := load_word g 92;
     let _ := store_word g 24 (local_count g);
     let _ := store_word g 32 (unwind_count g);
     let _ := clear_registers g 36 44;
@@ -49,6 +96,7 @@ let lower_function :=
     let _ := store_word g 80 (base + 64);
     let _ := store_word g 84 region_ambient;
     let _ := store_word g 88 0;
+    let _ := store_word g 92 (index + 1);
     let _ := declare_state g index 1;
     let ty := function_body g b index;
     let _ := declare_meaning g index kind_function ty;
@@ -64,22 +112,33 @@ let lower_function :=
     let _ := store_word g 80 base;
     let _ := store_word g 84 regions;
     let _ := store_word g 88 opened;
+    let _ := store_word g 92 lowering;
     ty
   )
 
-// One clause is read, with typed inputs or none: | (x : t) -> body.
+// One clause is read, with typed inputs or none: | (x : t) -> body. A
+// written result type, as in | (x : t) : r -> body, must be the body's type.
 let function_body :=
   | (g b : bytes) (index : u32) : u32 -> (
     let clause := first_child b (declared_value g index);
     let patterns := first_child b clause;
-    let body := next_sibling b patterns;
-    let kind := node_kind b body;
+    let result := next_sibling b patterns;
+    let stated := (node_kind b result) == tree_result;
+    let body := match stated with
+      | true  -> next_sibling b result
+      | false -> result;
     let at := node_start b clause;
     match true with
       | _ when 0 < (next_sibling b clause) -> lacking g lacking_input at
-      | _ when kind == tree_result -> lacking g lacking_input at
-      | _ when kind == tree_guard -> lacking g lacking_input at
-      | _ -> emit_function g b index (first_child b patterns) body
+      | _ when (node_kind b body) == tree_guard -> lacking g lacking_input at
+      | _ when opposite stated -> emit_function g b index (first_child b patterns) body
+      | _ -> (
+        let written := value_type g b (child_of b result) lacking_input;
+        let ty := emit_function g b index (first_child b patterns) body;
+        match ty == written with
+          | true  -> ty
+          | false -> refuse g violated_type (node_start b body)
+      )
   )
 
 // Inputs become the parameters v1, v2 and so on of the generated

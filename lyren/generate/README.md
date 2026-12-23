@@ -4,8 +4,9 @@ This library translates a complete next-dialect unit from the
 [syntax library](../syntax/) to S0 source, which C0 compiles to B0 and
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
-sums, constructors, functions with typed inputs, local bindings, `u32`,
-providers as values, preallocated providers and the
+sums, constructors, functions with typed inputs that may call
+themselves, local bindings, `u32`, providers as values, preallocated
+providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
 `alloc p` and `attempt` with their scopes `with h (e)` and
 `let _ := with h;`. The generated program requests each payload slot
@@ -115,6 +116,20 @@ The program prints `r+1`, `r+2`, `r+N`, `heap 0` and `success`. With
 two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 `fail oom`.
 
+A function that writes its result type may call itself:
+
+```lr
+let build :=
+  | (n : u32) : tree u32 -> match n with
+    | 3 -> leaf 3
+    | _ -> node (leaf n, build (n + 1))
+```
+
+With seven slots in `r`, `with (alloc r) (build 0)` prints `r+0`,
+`r+1`, `r+2`, `r+3`, then `r+N` three times, each parent after its
+children. With five, the second parent fails, and each call drops what
+it holds: `r-N`, `r-3`, `r-2`, then `r-1` and `r-0`.
+
 ## Fragment
 
 | Declaration | Meaning |
@@ -122,6 +137,7 @@ two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 | `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with at most one type parameter. |
 | `let f := \| -> body` | A nullary function. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
+| `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so it may call itself. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| -> body` | The entry, a nullary function. |
 
@@ -198,7 +214,22 @@ value. Status 1 means it failed and already dropped what it held.
   first. A declared provider used as a value is its number.
 - **Types.** A function is typed by lowering it without output, a callee
   on its first call, then lowered again with output. Both passes follow
-  the same path.
+  the same path. A written result type must be the body's type, or the
+  function is rejected for type.
+- **Recursion.** Only a function that writes its result type may call
+  itself. Such a call has the written type and reads what the previous
+  pass found: the first requests and the regions that the result may
+  reach. Typing repeats until those stop changing. A first request
+  changes once and regions only grow, so a few passes settle them, and
+  limit 4 stops a function that has not settled in 40. A function `turn`
+  with providers `p`, `q` and `t` that calls `turn q t p 0` settles in
+  four passes, and its result may reach all three. A call of another
+  function whose typing is still running, as when two functions call
+  each other, is unsupported recursion. Termination is not checked:
+  [chapter 08](../.x/spec/08-recursion.md) certifies total recursion by
+  a descending argument, or lets a runtime definition carry `diverge`,
+  while the generator accepts `build`, whose argument grows toward its
+  arm `3`, with neither.
 - **Restrictions.** `no_heap` and `no_alloc` are build conditions on the
   work main reaches, not declaration attributes. Each function records
   its first slot request and its first one that no provider it installed
@@ -312,12 +343,16 @@ B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
 generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
+A generated program runs in the same 255 frames, and nothing counts its
+calls yet: on Apple silicon a `u32` function that calls itself from `0`
+up to `252` under `main` returned, and one level more trapped silently
+with exit status 1.
 A scope holds its handler, the previous provider and a live entry that
 restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 78,432 of C0's 81,919 input bytes and 19,033 of its 21,999 tokens.
+has 80,102 of C0's 81,919 input bytes and 19,430 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -331,6 +366,8 @@ on a value that no local holds, binding a handle field, guarded arms,
 an arm that moves an owned value from outside
 the match, explicit
 region annotations, a direct initializer that names its destination,
-pinning, cancellation and direct arrays are missing. Recursive
-functions are unsupported. See the
+pinning, cancellation and direct arrays are missing. Functions that call
+each other and a function that calls itself without a written result
+type are unsupported, termination is not checked, and no generated
+program bounds its own call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

@@ -178,6 +178,16 @@ gap passes as one of these rejections.
 | add_wraps | widest | Addition of two words wraps: `4294967295 + 1` labels a leaf `r+0`. |
 | add_field | match_leaf | A field read by a match feeds an addition: `r+5 s+6 r-5`. |
 | add_tree | payload | Addition takes words: rejected type at the tree. |
+| stated_result | word_input | A function may write its result type: `r+7`. |
+| stated_mismatch | stated_result | A body of another type than the written one: rejected type at the body. |
+| recursion | call | A function that writes its result type calls itself, each leaf before its parent: `r+0 r+1 r+2 r+3 r+N r+N r+N`. |
+| recursion_failure | parent | With five slots the second parent fails, and each call drops what it holds: `r-N r-3 r-2`, then `r-1` and `r-0`. |
+| recursion_nested | recursion | A recursive callee typed in the middle of a recursive caller leaves the caller free to call itself. |
+| recursion_word | recursion | A function that calls itself on words: `r+5`. |
+| recursion_regions | lifetime_local | A function that passes its providers on rotated may return a slot of any of them, which the typing finds in its third pass: rejected region at `a`. |
+| recursion_dropped | recursion_regions | The same result dropped before the local arena closes: `a+0 a-0 heap+5`. |
+| recursion_unstated | recursion | A function that calls itself without a written result type is unsupported. |
+| recursion_mutual | recursion | Two functions that call each other are unsupported. |
 
 ## Controls
 
@@ -219,6 +229,13 @@ Each of these changes made the replay fail when it was tried.
 - A failed `box.init` value does not return its reservation: case
   init_failure prints `r+N r!1`, then the runtime stops it with `fault: a
   reserved slot was never filled`.
+- A function that calls itself is typed in one pass: case
+  recursion_regions yields a program instead of its verdict, and running
+  that program prints `a+0`, then the runtime stops it with `fault: a
+  closed provider still holds a live slot`.
+- Typing a callee in the middle of its caller does not restore the
+  function being lowered: case recursion_nested is listed as
+  `unsupported recursion at build`.
 
 ## Run on Apple silicon
 
@@ -243,6 +260,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 71 programs
-for 116 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 77 programs
+for 126 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.
