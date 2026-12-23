@@ -45,7 +45,8 @@ cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 chmod 700 "$D/bind" "$D/link"
 
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
-    "$T/cases.lr" "$T/sequences.lr" "$T/profiles.lr" "$T/replay.lr" > "$D/replay.lr"
+    "$T/cases.lr" "$T/executions.lr" "$T/sequences.lr" "$T/profiles.lr" \
+    "$T/replay.lr" > "$D/replay.lr"
 "$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 chmod 700 "$D/replay"
@@ -87,7 +88,9 @@ harness or host self-test entry belongs in this translation unit.
 | 140 | Compile [calls.lr](calls.lr) with C0: a pair of result words, a bytes argument, three arguments, a self tail call, recursion and a sum result. It writes `ABC{DEF?` natively and as both modules in the engine, and both modules pass the static reader |
 | 141 | A Jump past the Const that does a whole call into its Call, with another offset pushed: the Call stays an ordinary Call and reads that offset |
 
-[Cases](cases.lr) independently classify B0 before either emitter sees it.
+[Cases](cases.lr) build the fixtures and independently classify B0 before
+either emitter sees it. [Executions](executions.lr) hold the execution
+cases.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
 targets. Signals and launch errors fail the test. Malformed fixtures never
 reach the seed.
@@ -123,7 +126,7 @@ Cases 18, 19, 21, 76 to 124, 140 and 141 run each program three ways: natively
 through `LOWER0`, and as the wasm1 module and the WASI command in the
 reference engine. All three must give the status and output that the
 case states from the B0 draft. Halt is status 0 and a trap status 1. The
-execution cases in [cases.lr](cases.lr) centre on Call and Return: values
+execution cases in [executions.lr](executions.lr) centre on Call and Return: values
 left on the operand stack, nested and recursive calls, returns past the
 image or with no saved address, both 4,096-entry stacks, and C0's slot
 helpers, their direct and whole calls and frame steps at each boundary
@@ -188,7 +191,8 @@ D=$(mktemp -d .work/wasm/mac.XXXXXX)
 W=lyren/compiler/backends/wasm
 SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" "$T/cases.lr" \
-    "$T/sequences.lr" "$T/module.lr" "$T/profiles.lr" "$T/probe.lr" > "$D/probe.lr"
+    "$T/executions.lr" "$T/sequences.lr" "$T/module.lr" "$T/profiles.lr" \
+    "$T/probe.lr" > "$D/probe.lr"
 { cat "$W/lower.lr"; echo; cat "$W/wasm1.lr"; } > "$D/wasm1.lr"
 { cat "$W/lower.lr"; echo; cat "$W/wasi1.lr"; } > "$D/wasi1.lr"
 cat lyren/build/manifest.lr lyren/build/config.lr lyren/build/config_entry.lr > "$D/config.lr"
