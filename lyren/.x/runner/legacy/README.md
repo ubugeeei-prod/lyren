@@ -12,7 +12,7 @@ source bytes and the observation that
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [initialization](../../tests/effects/staging/initialization.lr) | R040, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [floats](../../tests/evaluation/numbers/floats.lr) | R096, R155, U255, F64_1 |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R190, R203, P10a/b, X255 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R189–R193, R203, P00, P10–P13, P19, X255 |
 
 ## Reading a case
 
@@ -139,3 +139,24 @@ draws entropy only through `random.entropy` from an explicit source, so
 P04a's acceptance needs such a source, and a rejection of P04b, R040 or
 R157 must come from the stage, not from an unknown name. That decision
 is open.
+
+## Numerals
+
+The pairs P00, P11, P12, P13 and P19 and the laws R189, R191, R192 and
+R193 joined SYN.LIT: spellings in numerals.lr, exact values in values.lr
+and destination ranges in ranges.lr. Each source had one ID. The literal
+adapter answers `unsupported` for all fourteen.
+
+- With `D` the dependent checker stops at the unknown name `u8` (E32) in
+  P00, at a point (E30) in P11, P12 and P13, and rejects both halves of
+  P19 with E36, reading `0b101` as `0` applied to `b101`. The compiler
+  adapter therefore fails P19a and passes P19b for that reason alone.
+- In the next dialect `let x : u8 := 1` is accepted and `:= 256` rejected
+  as `type`, so the range rule runs there. `0.5`, `1.0` and `0x1.8p1`
+  reach the checker, which leaves a fraction unsupported, and `.5`, `1.`,
+  `0x1.8p`, `0b101` and `0b102` stay `unsupported tree@0`.
+- Chapter 14 names no binary numerals and the next lexer reads `0b101`
+  as an error token, so P19a's acceptance has no rule yet. The rules of
+  R189, R191, R192 and R193 are observed by the next lexer's own tests in
+  [tests/compiler/syntax](../../../../tests/compiler/syntax/numerals.md),
+  apart from these cases.

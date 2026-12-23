@@ -39,7 +39,7 @@ own reader.
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lr), [squares](inference/indices/squares.lr), [systems](inference/indices/systems.lr), [symbolic](inference/indices/symbolic.lr), [retention](inference/indices/retention.lr) |
 | MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lr), [Places](ownership/evidence/places.lr), [Joins](ownership/evidence/joins.lr), [Guards](ownership/evidence/guards.lr) |
-| SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration) | Legacy [numerals](syntax/literals/numerals.lr), [bytes](syntax/literals/bytes.lr) |
+| SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration) | Legacy [numerals](syntax/literals/numerals.lr), [values](syntax/literals/values.lr), [ranges](syntax/literals/ranges.lr), [bytes](syntax/literals/bytes.lr) |
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [floats](evaluation/numbers/floats.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [initialization](effects/staging/initialization.lr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
