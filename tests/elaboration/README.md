@@ -99,19 +99,17 @@ evaluation count, effects, allocation, metadata and retained payload.
 
 ## Higher-rank parameters
 
-[rank.jsonl](rank.jsonl) follows the module protocol of cases.jsonl.
-Each row stands alone. Compare `expect.domain`, when present, with the
-first parameter type of `target` up to checked conversion. The expected
-name refers to an alias in the same row. Compare the inferred core of
-`from_use` with `written` up to binder renaming and omitted arguments.
-In `reordered` only the domain comparison remains the same. Never reorder
-runtime results. Require rejection for the recorded semantic reason,
-independent of diagnostics. Unknown syntax is unsupported.
-
-The public [contract](../../lyren/.x/spec/10-elaboration.md#higher-rank-parameters)
-has one oracle. The two explicit CLI controls above run today. The rows
-here await the full-language adapter, including implicit insertion and
-inference from independently known whole-function uses.
+The rank rows are now INF.RANK.001 to 014 in the
+[rank shards](../../lyren/.x/tests/inference/rank/), with their former IDs
+as `legacy`. Each accepted case states the whole inferred type of
+`target`, whose first domain is the row's expected one, and each
+rejection a rule and place of the
+[contract](../../lyren/.x/spec/10-elaboration.md#higher-rank-parameters).
+All are pending: they await the full-language adapter, including implicit
+insertion and inference from independently known whole-function uses.
+Also compare the inferred core of `from_use` with `written` up to binder
+renaming and omitted arguments, and never reorder runtime results. The
+two explicit CLI controls above run today.
 
 ## Binding, update and equality
 

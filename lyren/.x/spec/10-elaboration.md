@@ -336,7 +336,7 @@ support those inputs. Supply a signature. Increasing proof fuel or adding
 a concrete caller cannot repair the definition. This restriction concerns
 inference only. Explicit domains may be dependent or nested more deeply.
 
-Before exposing the feature, compare [paired cases](../../../tests/elaboration/README.md#higher-rank-parameters)
+Before exposing the feature, compare [paired cases](../tests/inference/rank/)
 for inferred and written domains, including failure under conflicting
 demands in either traversal order. Unsupported cases cannot count as
 successful rejections.

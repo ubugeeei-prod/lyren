@@ -568,11 +568,12 @@ and one without rows in results fails `result`. The runner checks
 
 ## Corpora
 
-[corpora.lr](corpora.lr) reads every next-dialect row of the rank, usage
-and view corpora in [tests/elaboration](../../elaboration/), or the
+[corpora.lr](corpora.lr) reads every next-dialect row of the usage and
+view corpora in [tests/elaboration](../../elaboration/), or the
 [case reader](../../../lyren/.x/runner/cases.lr)'s requests for the
-[usage](../../../lyren/.x/tests/types/usage/) and
-[erasure](../../../lyren/.x/tests/types/erasure/) shards, one input per
+[usage](../../../lyren/.x/tests/types/usage/),
+[erasure](../../../lyren/.x/tests/types/erasure/) and
+[rank](../../../lyren/.x/tests/inference/rank/) shards, one input per
 process to stay within a native program's memory. Their outcomes belong
 to elaboration, so the program claims only the syntax. A source rejected
 at parse must recover and never lay out, as TYP.USAGE.012 to 014 do.
@@ -581,8 +582,7 @@ the same tree, whatever its elaboration outcome, including the brackets
 of `bound`, `once` and `many` and the `?` of `failed` and `cleanup`. Like
 settled.lr it compares trees with [laid.lr](laid.lr) and prints none,
 and the same faulty layout fails TYP.USAGE.007, once `binder_ordinary`.
-The runner checks one line per input, the erasure shards with the 19
-sources of the former rows and three client modules:
+The runner checks one line per input (erasure adds three client modules):
 
 ```text
 corpora: 16 next rows settle, 3 rejected at parse
