@@ -81,7 +81,9 @@ belongs to the delimiter, as `syntax_contents` in
 [text.lr](../../../syntax/text.lr) reads it. [ids.lr](ids.lr) checks the
 shape of every ID, keeps each case ID once and each case in its shard's
 family. A shard has at most 65,535 bytes. A refusal names the shard and
-line on standard error and stops the run before any audit or adapter.
+line on standard error, or the line of shards.txt for an empty line or a
+shard that cannot be read whole, and stops the run before any audit or
+adapter.
 Sources with tabs, carriage returns or malformed UTF-8 stay in
 [tests/cases](../../../../tests/cases/) until the reader decodes them.
 R204's source is a lone ff byte on purpose, which no raw string can
@@ -90,20 +92,19 @@ hold, so it stays a file.
 ## Replay
 
 The [corpus runner](../../../../tests/corpus/README.md) reads the cases
-through [rows.lr](rows.lr). In a child process it writes the decoded
-source of each legacy ID to `DIR/ID.lr` and the row that the ID had in
-tests/cases.jsonl to `DIR/legacy`, adding `case` and naming that file.
+through [rows.lr](rows.lr), each shard that [shards.txt](shards.txt)
+lists in a child process of its own. The child writes the decoded source
+of each legacy ID to `DIR/ID.lr` and the row that the ID had in
+tests/cases.jsonl to `DIR/legacy`, adding `case` and naming that file,
+and hands the case IDs read so far to the next child in `DIR/legacy.ids`.
 `DIR/rows` is tests/cases.jsonl followed by `DIR/legacy`. The runner's
 integrity check, policy probe, adapter runs and `--rows` read it, and
 `--rows` stops after the check. The [report driver](../../../../.x/corpus.lr)
 audits the same rows and reads their statuses for coverage, so every
-legacy ID keeps its result and its family in the report.
-
-That child keeps every case it reads in one arena of 1 MiB. With the 615
-legacy rows of this revision it still finishes after allocating 250,000
-bytes first and stops at 275,000, against 450,000 and 500,000 with 399
-rows. A case costs about 1 KB, so the 766 cases of U, X and T need a
-reader that frees each shard's cases first.
+legacy ID keeps its result and its family in the report. A case costs
+about 1 KB of a child's arena of 1 MiB, which nothing frees. One child
+for every shard had 250,000 bytes left with 615 rows, while each child
+of a shard still finishes after allocating 800,000 bytes first.
 
 The [audit](../../../../.x/audit.lr) moves each ID from its law, its file
 in tests/cases and its row to state 3. The row of a legacy case moves a
@@ -130,7 +131,7 @@ slice moved.
    and observation, and give IDs of one source one case.
 2. Write each case in the shard of its rule, with the next unused serial
    of the family and the digest from tests/cases.jsonl. List a new shard
-   in `legacy_shard`.
+   in shards.txt.
 3. Delete the rows and files, and lower the tests/cases.jsonl ceiling
    in [layout.lr](../../../../tests/compiler/tooling/layout.lr).
 4. Regenerate the manifest line anchors of
