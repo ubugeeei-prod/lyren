@@ -115,7 +115,8 @@ newline on every run. Stderr reports both times in milliseconds.
 | `fail` | Status 1 after a trap and 7 after `process_exit 7`, both empty, sibling intact |
 | `stream` | Status 3 after a worker's B0 write. Stderr is exactly `lr: I/O error` and a newline |
 | `join` | EINVAL for a repeated handle, 0 and 17 |
-| `refuse` | EPERM for thirteen process-wide requests in a worker and for `host_finish` in the caller |
+| `any` | `host_join_any` returns a free worker before one blocked on a pipe, skips a post that `host_join` left, then ECHILD |
+| `refuse` | EPERM for fourteen process-wide requests in a worker and for `host_finish` in the caller |
 | `private` | Neither side sees the other's write after the spawn |
 | `truncate` | A 100-byte result joined into 10 bytes reports 100 and leaves the next byte |
 | `fork` | A forked child exits at once and the caller still joins its worker |
@@ -164,7 +165,7 @@ the linker itself exits 1 with no object bytes.
 | N | Reject | 65537 records |
 
 Also truncate each valid table one byte before its B0 header, at 23,
-63, 67, 83 and 99 bytes respectively. Each prefix must be rejected.
+63, 67, 83 and 103 bytes respectively. Each prefix must be rejected.
 Changing the fourth tag byte to `6` must also fail before any object
 output. So must an LRP4 table relabeled `LRP5`, whose B0 header is then
 read as indices.

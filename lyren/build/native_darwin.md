@@ -233,7 +233,7 @@ separate from these process tests.
 | LRP2 | 15 | `host_process.lr` |
 | LRP3 | 16 | `host_monotonic` |
 | LRP4 | 20 | All of `report_process.lr`, including the clock |
-| LRP5 | 24 | LRP4 and all of `thread_process.lr`, Darwin only |
+| LRP5 | 25 | LRP4 and all of `thread_process.lr`, Darwin only |
 
 [darwin_host.lr](../compiler/backends/native/darwin_host.lr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -301,15 +301,21 @@ let start_job :=
   full result length. A joined or unknown handle gives EINVAL and zero
   without waiting. `host_thread 0` returns the low word of the kernel
   thread ID.
+- `host_join_any buffer` waits for whichever worker finishes first and
+  returns its handle, status and length, the lowest finished handle when
+  several are done. Each worker posts a dispatch semaphore after every
+  exit path. It returns ECHILD at once with no unjoined worker. The order
+  varies between runs, so replay outputs by handle or input position.
 - A spawn returns EAGAIN while 16 handles are unjoined, ENOMEM or the
   pthread error, freeing any partial allocation. A worker gets EPERM for
-  spawn, join, fork, exec, command, wait, dup, pipe, memfd and
+  spawn, both joins, fork, exec, command, wait, dup, pipe, memfd and
   `select_output` and for reads, writes and closes on descriptors 0 to 2.
   Its argv is empty. Descriptors are shared by the process, so a worker
   should close only those it opened.
 - Halt, traps and `process_exit` in the caller first join every unjoined
   worker and release its result. No worker outlives the image, and none
-  is cancelled. A forked child drops the copied handles.
+  is cancelled. A forked child drops the copied handles and semaphore
+  and should exec or exit without spawning.
 
 ## Workspace integration
 

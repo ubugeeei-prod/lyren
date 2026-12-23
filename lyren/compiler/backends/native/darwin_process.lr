@@ -31,6 +31,9 @@ let host_name :=
   | 23 -> "_pthread_join\x00"
   | 24 -> "_memcpy\x00"
   | 25 -> "_pthread_threadid_np\x00"
+  | 26 -> "_dispatch_semaphore_create\x00"
+  | 27 -> "_dispatch_semaphore_signal\x00"
+  | 28 -> "_dispatch_semaphore_wait\x00"
   | _  -> ""
 
 let host_imports :=
@@ -38,7 +41,7 @@ let host_imports :=
   | 15 -> 14
   | 16 -> 15
   | 20 -> 21
-  | 24 -> 25
+  | 25 -> 28
   | _  -> write 256
 
 let host_names :=
@@ -293,6 +296,7 @@ let thread_routine :=
     | 21 -> join_worker b
     | 22 -> finish_worker b
     | 23 -> thread_identity b
+    | 24 -> join_any_worker b
     | _ when slot < 5 -> process_target slot
     | _ -> (
       let start := host_position b;
@@ -305,14 +309,14 @@ let thread_routine :=
     )
 
 let exit_path :=
-  | (b : bytes, slots : u32) -> match slots with
-    | 24 -> drain_workers b
-    | _  -> 340
+  | (b : bytes, slots : u32) -> match slots == thread_slots with
+    | true  -> drain_workers b
+    | false -> 340
 
 let routine_offset :=
   | (host : bytes, slot : u32, slots : u32) -> match true with
-    | _ when slots == 24 -> thread_routine (host, slot)
-    | _ when slot < 5    -> process_target slot
+    | _ when slots == thread_slots -> thread_routine (host, slot)
+    | _ when slot < 5              -> process_target slot
     | _ -> (
       let start := host_position host;
       let _ := match slot with
@@ -361,7 +365,7 @@ let process_slots :=
   | 844124748 -> 15
   | 860901964 -> 16
   | 877679180 -> 20
-  | 894456396 -> 24
+  | 894456396 -> thread_slots
   | _         -> write 256
 
 // LRP1 uses only the zeroed counters. The longer formats branch here
@@ -370,9 +374,9 @@ let host_entry :=
   | (slots : u32) -> match slots with
     | 5 -> alloc 8
     | _ -> (
-      let host := match slots with
-        | 24 -> alloc 8192
-        | _  -> alloc 4096;
+      let host := match slots == thread_slots with
+        | true  -> alloc 8192
+        | false -> alloc 4096;
       let _ := arm (host, "\xe0\x07\x05\xa9\xe2\x47\x00\xf9");
       let _ := jump_to (host, 28);
       host
@@ -404,7 +408,7 @@ let main :=
     let length := plan_image (image, t, offsets, codes, start);
     let padding := length % 8;
     let imports := host_imports slots;
-    let names := alloc 192;
+    let names := alloc 320;
     let used := 57 + (host_names (names, 8, imports, 0));
     let strings := ((used + 7) / 8) * 8;
     let calls := 10 + (load_word (host, 4));

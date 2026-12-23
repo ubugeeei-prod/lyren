@@ -262,38 +262,40 @@ let rejoin :=
     expect (high == (0 - 22), "handle 17\n")
   )
 
-// Process-wide requests from a worker. The first thirteen words must be
+// Process-wide requests from a worker. The first fourteen words must be
 // -EPERM, then the refused pipe's second word and argv, which a worker
 // does not have.
 let refusals :=
   | (_ : u32) : bytes -> (
-    let out := alloc 60;
+    let out := alloc 64;
     let buf := alloc 4;
     let (joined, _) := host_join (1, buf);
+    let (any, _, _) := host_join_any buf;
     let (reader, writer) := host_pipe 0;
     let _ := set_word (out, 0, host_spawn 0);
     let _ := set_word (out, 4, joined);
-    let _ := set_word (out, 8, host_write (1, 0, 1, "x"));
-    let _ := set_word (out, 12, host_read (0, 0, 1, buf));
-    let _ := set_word (out, 16, host_close 2);
-    let _ := set_word (out, 20, host_wait 1);
-    let _ := set_word (out, 24, select_output 2);
-    let _ := set_word (out, 28, host_dup (3, 1));
-    let _ := set_word (out, 32, host_exec "x\x00");
-    let _ := set_word (out, 36, host_command "x\x00");
-    let _ := set_word (out, 40, host_fork 0);
-    let _ := set_word (out, 44, reader);
-    let _ := set_word (out, 48, host_memfd "x\x00");
-    let _ := set_word (out, 52, writer);
-    let _ := set_word (out, 56, host_arg (0, buf));
+    let _ := set_word (out, 8, any);
+    let _ := set_word (out, 12, host_write (1, 0, 1, "x"));
+    let _ := set_word (out, 16, host_read (0, 0, 1, buf));
+    let _ := set_word (out, 20, host_close 2);
+    let _ := set_word (out, 24, host_wait 1);
+    let _ := set_word (out, 28, select_output 2);
+    let _ := set_word (out, 32, host_dup (3, 1));
+    let _ := set_word (out, 36, host_exec "x\x00");
+    let _ := set_word (out, 40, host_command "x\x00");
+    let _ := set_word (out, 44, host_fork 0);
+    let _ := set_word (out, 48, reader);
+    let _ := set_word (out, 52, host_memfd "x\x00");
+    let _ := set_word (out, 56, writer);
+    let _ := set_word (out, 60, host_arg (0, buf));
     out
   )
 
 let check_refusals :=
   | (record : bytes, at : u32) : u32 -> match at with
-    | 52 -> (
-      let _ := expect ((word_at (record, 52)) == 0, "refused pipe pair\n");
-      expect ((word_at (record, 56)) == (0 - 22), "worker argv\n")
+    | 56 -> (
+      let _ := expect ((word_at (record, 56)) == 0, "refused pipe pair\n");
+      expect ((word_at (record, 60)) == (0 - 22), "worker argv\n")
     )
     | _  -> (
       let _ := expect ((word_at (record, at)) == (0 - 1), "worker request\n");
@@ -307,12 +309,63 @@ let refused :=
     match handle with
       | 0 -> host_finish (refusals 0)
       | _ -> (
-        let record := alloc 60;
+        let record := alloc 64;
         let (status, length) := host_join (handle, record);
         let _ := expect (status == 0, "refusing worker\n");
-        let _ := expect (length == 60, "refusal record\n");
+        let _ := expect (length == 64, "refusal record\n");
         check_refusals (record, 0)
       )
+  )
+
+// A worker that waits for one byte on the caller's pipe, then finishes
+// with its own letter. It cannot finish before the caller writes.
+let gated :=
+  | (reader : u32, letter : bytes) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> (
+        let _ := host_read (reader, 0, 1, alloc 1);
+        host_finish letter
+      )
+      | _ -> handle
+  )
+
+let instant :=
+  | (letter : bytes) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> host_finish letter
+      | _ -> handle
+  )
+
+let expect_first :=
+  | (handle : u32, letter : u32, message : bytes) : u32 -> (
+    let seen := alloc 1;
+    let (first, status, length) := host_join_any seen;
+    let _ := expect (first == handle, message);
+    let _ := expect ((status + length) == 1, "join any result\n");
+    expect ((get (seen, 0)) == letter, "join any bytes\n")
+  )
+
+// Completion order without timing: A blocks on the pipe, so B must come
+// first. After the byte A follows. A post left by C, which host_join took,
+// only repeats the scan while D runs. With no workers left, ECHILD.
+let first_finished :=
+  | (_ : u32) : u32 -> (
+    let (reader, writer) := host_pipe 0;
+    let a := gated (reader, "A");
+    let b := instant "B";
+    let _ := expect_first (b, 66, "the open worker first\n");
+    let _ := expect ((host_write (writer, 0, 1, "x")) == 1, "release A\n");
+    let _ := expect_first (a, 65, "the released worker next\n");
+    let c := instant "C";
+    let (c_status, _) := host_join (c, alloc 1);
+    let _ := expect (c_status == 0, "joined C\n");
+    let d := gated (reader, "D");
+    let _ := expect ((host_write (writer, 0, 1, "x")) == 1, "release D\n");
+    let _ := expect_first (d, 68, "a stale post\n");
+    let (none, _, _) := host_join_any (alloc 1);
+    expect (none == (0 - 10), "no workers\n")
   )
 
 // Each side changes its own copy after the spawn. Neither sees the other.
@@ -422,6 +475,7 @@ let main :=
     | 2 when arg_is (1, "fail")       -> failures 0
     | 2 when arg_is (1, "stream")     -> closed_streams 0
     | 2 when arg_is (1, "join")       -> rejoin 0
+    | 2 when arg_is (1, "any")        -> first_finished 0
     | 2 when arg_is (1, "refuse")     -> refused 0
     | 2 when arg_is (1, "private")    -> private_copy 0
     | 2 when arg_is (1, "truncate")   -> truncated 0

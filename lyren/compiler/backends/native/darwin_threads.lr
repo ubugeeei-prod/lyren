@@ -3,9 +3,13 @@
 // slice into a new block, then resumes that copy on a pthread. Nothing is
 // shared: a worker publishes only through host_finish, and the caller sees
 // the bytes after pthread_join. Handles 1..16 index a table at x25 + 64,
-// which the unbuffered streams and B0 code never touch.
+// which the unbuffered streams and B0 code never touch. The completion
+// semaphore sits at x25 + 48.
 // A control block holds the pthread at 0, the worker block at 8, both
-// stack offsets at 16 and 24, the result at 32 and its length at 40.
+// stack offsets at 16 and 24, the result at 32, its length at 40, the done
+// flag at 44 and the caller's semaphore at 48.
+let thread_slots := 25
+
 // Branch opcodes with imm19, here b.al and cbz or cbnz on one register.
 let always := 1409286158
 
@@ -15,11 +19,22 @@ let zero_x1 := 3019898881
 
 let zero_x9 := 3019898889
 
+let nonzero_x0 := 3036676096
+
 let nonzero_x9 := 3036676105
 
 let zero_w0 := 872415232
 
 let nonzero_w0 := 889192448
+
+let nonzero_w12 := 889192460
+
+// bl target, for a routine emitted earlier in this buffer.
+let call_back :=
+  | (b : bytes, target : u32) -> (
+    let words := (target - (host_position b)) / 4;
+    instruction (b, 2483027968 + (words % 67108864))
+  )
 
 // adr xd, target. Every target precedes the instruction in __text, so
 // the 21-bit distance wraps. Its low two bits sit above the opcode.
@@ -88,15 +103,18 @@ let select_guard :=
   )
 
 // A forked child has only the calling thread. Forget the copied handles
-// there so its exit path never joins a thread it does not have.
+// and semaphore there so its exit path never joins a thread it does not
+// have. The child should exec or exit, never spawn.
 let fork_routine :=
   | (b : bytes) -> (
     let entry := host_position b;
     let _ := caller_only (b, 1);
     let _ := library_call (b, 11);
-    // cbnz w0,parent / add x10,x25,#64 / eight stp xzr,xzr,[x10,#16i]
+    // cbnz w0,parent / add x10,x25,#64 / stur xzr,[x10,#-16]
     let parent := pending (b, nonzero_w0);
-    let _ := arm (b, "\x2a\x03\x01\x91\x5f\x7d\x00\xa9\x5f\x7d\x01\xa9");
+    let _ := arm (b, "\x2a\x03\x01\x91\x5f\x01\x1f\xf8");
+    // eight stp xzr,xzr,[x10,#16i]
+    let _ := arm (b, "\x5f\x7d\x00\xa9\x5f\x7d\x01\xa9");
     let _ := arm (b, "\x5f\x7d\x02\xa9\x5f\x7d\x03\xa9\x5f\x7d\x04\xa9");
     let _ := arm (b, "\x5f\x7d\x05\xa9\x5f\x7d\x06\xa9\x5f\x7d\x07\xa9");
     let _ := resolve (b, parent);
@@ -104,9 +122,9 @@ let fork_routine :=
     entry
   )
 
-// pthread calls this with x0 = control block. Build the process frame
-// with argc 0, argv NULL, both descriptors -1 and the block at 136. Rebase
-// the copied stacks, take fresh fuel and return 0 from host_spawn.
+// Called from worker_start with x0 = control block. Build the process
+// frame with argc 0, argv NULL, both descriptors -1 and the block at 136.
+// Rebase the copied stacks, take fresh fuel and return 0 from host_spawn.
 let worker_entry :=
   | (b : bytes) -> (
     let entry := host_position b;
@@ -126,6 +144,44 @@ let worker_entry :=
     let _ := arm (b, "\x09\x00\x80\x52");
     let _ := jump_to (b, 496);
     entry
+  )
+
+// pthread starts here with x0 = control block. Every exit of the inner
+// frame, an I/O error included, returns its status from 240. Then publish
+// the done flag with a release store and wake host_join_any. The caller
+// frees the control block only after pthread_join.
+let worker_start :=
+  | (b : bytes) -> (
+    let inner := worker_entry b;
+    let entry := host_position b;
+    // stp x29,x30,[sp,#-32]! / mov x29,sp / str x0,[sp,#16] / bl inner
+    let _ := arm (b, "\xfd\x7b\xbe\xa9\xfd\x03\x00\x91\xe0\x0b\x00\xf9");
+    let _ := call_back (b, inner);
+    // ldr x1,[sp,#16] / ldr x4,[x1,#48] / str w0,[sp,#24]
+    let _ := arm (b, "\xe1\x0b\x40\xf9\x24\x18\x40\xf9\xe0\x1b\x00\xb9");
+    // mov w2,#1 / add x3,x1,#44 / stlr w2,[x3] / mov x0,x4
+    let _ := arm (b, "\x22\x00\x80\x52\x23\xb0\x00\x91\x62\xfc\x9f\x88");
+    let _ := arm (b, "\xe0\x03\x04\xaa");
+    let _ := library_call (b, 27);
+    // ldr w0,[sp,#24] / ldp x29,x30,[sp],#32 / ret
+    let _ := arm (b, "\xe0\x1b\x40\xb9\xfd\x7b\xc2\xa8\xc0\x03\x5f\xd6");
+    entry
+  )
+
+// dispatch_semaphore_create(0) once per process at x25 + 48. A NULL result
+// stays there for the next spawn to retry and reports -ENOMEM now.
+let completion_semaphore :=
+  | (b : bytes) -> (
+    let _ := arm (b, "\x20\x1b\x40\xf9");
+    let ready := pending (b, nonzero_x0);
+    let _ := arm (b, "\x00\x00\x80\xd2");
+    let _ := library_call (b, 26);
+    let _ := arm (b, "\x20\x1b\x00\xf9");
+    let made := pending (b, nonzero_x0);
+    let _ := arm (b, "\x60\x01\x80\x12");
+    let _ := scalar (b, 1);
+    let _ := resolve (b, ready);
+    resolve (b, made)
   )
 
 // Every failure after the frame below exists ends here. free(NULL) does
@@ -148,10 +204,11 @@ let spawn_cleanup :=
 // Nothing traps while the 32-byte frame is live.
 let spawn_worker :=
   | (b : bytes) -> (
-    let start := worker_entry b;
+    let start := worker_start b;
     let cleanup := spawn_cleanup b;
     let entry := host_position b;
     let _ := caller_only (b, 1);
+    let _ := completion_semaphore b;
     // x10 = table, x11 = index / ldr x9,[x10,x11,lsl #3] / cbz x9,free
     let _ := arm (b, "\x2a\x03\x01\x91\x0b\x00\x80\xd2");
     let scan := host_position b;
@@ -169,8 +226,9 @@ let spawn_worker :=
     let _ := arm (b, "\xff\x27\x01\xa9\x20\x00\x80\xd2\x01\x08\x80\xd2");
     let _ := library_call (b, 1);
     let _ := condition (b, zero_x0, cleanup);
-    let _ := arm (b, "\xe0\x07\x00\xf9\x20\x00\x80\xd2");
-    let _ := arm (b, "\x21\x02\xa0\xd2\x21\x10\x40\x91");
+    // str x0,[sp,#8] / ldr x9,[x25,#48] / str x9,[x0,#48] for the worker
+    let _ := arm (b, "\xe0\x07\x00\xf9\x29\x1b\x40\xf9\x09\x18\x00\xf9");
+    let _ := arm (b, "\x20\x00\x80\xd2\x21\x02\xa0\xd2\x21\x10\x40\x91");
     let _ := library_call (b, 1);
     let _ := condition (b, zero_x0, cleanup);
 
@@ -212,6 +270,23 @@ let join_result :=
     (invalid, zero, done)
   )
 
+// After pthread_join: memcpy(x19 + base, result, min(length, capacity))
+// unless the result is NULL, then free the result and the control block.
+// [sp] control, [sp + 8] thread result, [sp + 16] status and length.
+let release_result :=
+  | (b : bytes) -> (
+    let _ := arm (b, "\xe9\x03\x40\xf9\xe0\x07\x40\xf9\x2a\x29\x40\xb9");
+    let _ := arm (b, "\xe0\x2b\x02\x29\x8b\x32\x7f\x29\x5f\x01\x0c\x6b");
+    let _ := arm (b, "\x42\x31\x8c\x1a\x60\x02\x0b\x8b\x21\x11\x40\xf9");
+    let empty := pending (b, zero_x1);
+    let _ := library_call (b, 24);
+    let _ := resolve (b, empty);
+    let _ := arm (b, "\xe9\x03\x40\xf9\x20\x11\x40\xf9");
+    let _ := library_call (b, 2);
+    let _ := arm (b, "\xe0\x03\x40\xf9");
+    library_call (b, 2)
+  )
+
 // (handle, buffer) -> (status, length). Consume the handle, wait, copy at
 // most the buffer's capacity and report the full length. Free the result
 // and the control block. Unknown or repeated handles give (-EINVAL, 0).
@@ -243,20 +318,94 @@ let join_worker :=
     let _ := arm (b, "\x4a\x05\x00\x51\x2b\x03\x01\x91\x60\x79\x2a\xf8");
     let _ := arm (b, "\xff\x83\x00\x91");
     let _ := jump_to (b, zero);
-
-    // memcpy(x19 + base, result, min(length, capacity)) unless NULL
     let _ := resolve (b, joined);
-    let _ := arm (b, "\xe9\x03\x40\xf9\xe0\x07\x40\xf9\x2a\x29\x40\xb9");
-    let _ := arm (b, "\xe0\x2b\x02\x29\x8b\x32\x7f\x29\x5f\x01\x0c\x6b");
-    let _ := arm (b, "\x42\x31\x8c\x1a\x60\x02\x0b\x8b\x21\x11\x40\xf9");
-    let empty := pending (b, zero_x1);
-    let _ := library_call (b, 24);
-    let _ := resolve (b, empty);
-    let _ := arm (b, "\xe9\x03\x40\xf9\x20\x11\x40\xf9");
-    let _ := library_call (b, 2);
-    let _ := arm (b, "\xe0\x03\x40\xf9");
-    let _ := library_call (b, 2);
+    let _ := release_result b;
     let _ := arm (b, "\xe9\x2b\x42\x29\xff\x83\x00\x91");
+    let _ := jump_to (b, done);
+    entry
+  )
+
+// Replace (base, length) with (w9, w10, w11), one more word. Enter at
+// none for an error and two zero words or at done with all three set.
+let any_result :=
+  | (b : bytes) -> (
+    let none := host_position b;
+    let _ := arm (b, "\x0a\x00\x80\x52\x0b\x00\x80\x52");
+    let done := host_position b;
+    // stp w9,w10,[x20,#-8] / str w11,[x20] / add x20,x20,#4
+    let _ := arm (b, "\x89\x2a\x3f\x29\x8b\x02\x00\xb9\x94\x12\x00\x91");
+    let _ := jump_to (b, 500);
+    (none, done)
+  )
+
+// Wait until some table entry is done, then branch with x9 = its control
+// block, x10 = the table and x11 = its index. Each finished worker posts
+// once. A post left by a worker that host_join took only repeats the scan.
+// With no entries at all, return (-ECHILD, 0, 0) instead of waiting.
+let any_done :=
+  | (b : bytes, none : u32) -> (
+    let wait := host_position b;
+    let _ := arm (b, "\x2a\x03\x01\x91\x0b\x00\x80\xd2");
+    let scan := host_position b;
+    let _ := arm (b, "\x49\x79\x6b\xf8");
+    let live := pending (b, nonzero_x9);
+    let _ := arm (b, "\x6b\x05\x00\x91\x7f\x41\x00\xf1");
+    let _ := condition (b, below, scan);
+    let _ := arm (b, "\xff\x83\x00\x91\x29\x01\x80\x12");
+    let _ := jump_to (b, none);
+
+    // dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER), then rescan.
+    let _ := resolve (b, live);
+    let _ := arm (b, "\x20\x1b\x40\xf9\x01\x00\x80\x92");
+    let _ := library_call (b, 28);
+    let _ := arm (b, "\x2a\x03\x01\x91\x0b\x00\x80\xd2");
+    let check := host_position b;
+    let _ := arm (b, "\x49\x79\x6b\xf8");
+    let idle := pending (b, zero_x9);
+    // add x12,x9,#44 / ldar w12,[x12] pairs with the worker's stlr.
+    let _ := arm (b, "\x2c\xb1\x00\x91\x8c\xfd\xdf\x88");
+    let found := pending (b, nonzero_w12);
+    let _ := resolve (b, idle);
+    let _ := arm (b, "\x6b\x05\x00\x91\x7f\x41\x00\xf1");
+    let _ := condition (b, below, check);
+    let _ := jump_to (b, wait);
+    found
+  )
+
+// buffer -> (handle, status, length) for the lowest finished handle.
+// Completion order varies between runs. A worker gets (-EPERM, 0, 0).
+let join_any_worker :=
+  | (b : bytes) -> (
+    let (none, done) := any_result b;
+    let entry := host_position b;
+    let _ := region (b, 2);
+    // cmp x20,x24 / b.lo +8 / br x26 reserves the third word.
+    let _ := arm (b, "\x9f\x02\x18\xeb\x43\x00\x00\x54\x40\x03\x1f\xd6");
+    let _ := arm (b, "\xe9\x2f\x40\xf9");
+    let caller := pending (b, nonzero_x9);
+    let _ := arm (b, "\x09\x00\x80\x12");
+    let _ := jump_to (b, none);
+
+    // [sp] control, [sp + 8] thread result, [sp + 16] status and length,
+    // [sp + 24] index. Clear the entry, then pthread_join(thread, sp + 8).
+    let _ := resolve (b, caller);
+    let _ := arm (b, "\xff\x83\x00\xd1");
+    let found := any_done (b, none);
+    let _ := resolve (b, found);
+    let _ := arm (b, "\x5f\x79\x2b\xf8\xe9\x03\x00\xf9\xeb\x1b\x00\xb9");
+    let _ := arm (b, "\x20\x01\x40\xf9\xe1\x23\x00\x91");
+    let _ := library_call (b, 23);
+    let joined := pending (b, zero_w0);
+
+    // Keep the entry if the wait failed and return (-errno, 0, 0).
+    let _ := arm (b, "\xe9\x03\x00\x4b\xe0\x03\x40\xf9\xea\x1b\x40\xb9");
+    let _ := arm (b, "\x2b\x03\x01\x91\x60\x79\x2a\xf8\xff\x83\x00\x91");
+    let _ := jump_to (b, none);
+    let _ := resolve (b, joined);
+    let _ := release_result b;
+    // handle = index + 1 / ldp w10,w11,[sp,#16] / add sp,sp,#32
+    let _ := arm (b, "\xe9\x1b\x40\xb9\x29\x05\x00\x11\xea\x2f\x42\x29");
+    let _ := arm (b, "\xff\x83\x00\x91");
     let _ := jump_to (b, done);
     entry
   )
