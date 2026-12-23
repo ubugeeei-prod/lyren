@@ -38,8 +38,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 81,091 of C0's 81,919
-bytes and 19,625 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 80,638 of C0's 81,919
+bytes and 19,496 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -66,9 +66,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   the call ends, while the input only lends it. An implicit input such as
   `{e : effect}` takes no argument, since effects are not values.
 - A view lends what its owner holds only while that lives. Using a view
-  whose resource was dropped, as when a callee consumes the owner it was
-  also lent or a clause value keeps the view longer than the owner, ends
-  the run as invalid 5.
+  whose resource was dropped, as when a clause value or a partial
+  application keeps the view longer than the owner, ends the run as
+  invalid 5. The resource may be in an option or a cell that the view
+  lends.
 - A `mut` input holds what it lends alone once its call starts. A call
   whose other input holds the same resource, lent or owned, as
   `append stream stream` for a `mut` and a `ref` input, never starts:
@@ -79,6 +80,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   and a copied `u32` holds no resource. Until its call starts, or becomes
   a partial application, an argument lent from a place is pending, and
   then a view.
+- Nor may a place move while a loan of it is pending, as `close stream`
+  in `measure stream (close stream)`: the move itself is invalid 6, the
+  first event that breaks the rule, even when no call reads the stream
+  later, so such a run no longer completes.
 - A consuming use of a view, as a result or a match subject, gives a
   loan: a value that lends the view's value and drops nothing. An
   argument or a subject binds a loan as a view, so a function can return
@@ -332,7 +337,7 @@ source offset, as in `invalid 2@318`.
 
 | Outcome | Detail |
 | --- | --- |
-| `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped, 6 a call would start with an exclusive loan of a resource that another input holds |
+| `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped, 6 a loan conflict: a call would start with an exclusive loan of a resource that another input holds, or a resource would move while a call that has not started holds a loan of it |
 | `unsupported` | 1 an expression, 2 a call, 3 a loan that another value would keep, 4 no `main` of unit, 5 a capture or a supplied argument that owns a resource or holds a future |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
