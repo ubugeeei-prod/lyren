@@ -145,34 +145,42 @@ let function_body :=
 
 // Inputs become the parameters v1, v2 and so on of the generated
 // function, bound as locals. A unit input binds nothing and takes no
-// parameter. Return the count of parameters.
+// parameter, and an option takes two, its tag and its payload. Return the
+// count of parameters.
 let bind_inputs :=
   | (g b : bytes) (pattern count : u32) : u32 -> match pattern with
     | 0 -> count
     | _ -> (
       let (name, ty) := input_type g b pattern;
-      let bound := match ty == type_unit with
-        | true  -> count
-        | false -> bind_input g b pattern name ty (count + 1);
-      bind_inputs g b (next_sibling b pattern) bound
+      let words := words_of ty;
+      let _ := match words with
+        | 0 -> 0
+        | _ -> bind_input g b pattern name ty (count + 1);
+      bind_inputs g b (next_sibling b pattern) (count + words)
     )
 
 // An owned input belongs to the callee, which drops it on every exit
-// where it still holds it. Return its number.
+// where it still holds it. A word reaches no provider, and neither does
+// an option of a word, whose payload is the next parameter.
 let bind_input :=
   | (g b : bytes) (pattern name ty number : u32) : u32 -> (
     let at := node_start b pattern;
     let entry := match owned ty with
       | true  -> push_unwind g unwind_drop number at
       | false -> 0;
-    let regions := match ty == type_word with
+    let plain := match ty == type_word with
+      | true  -> true
+      | false -> ty == type_option;
+    let regions := match plain with
       | true  -> 0
       | false -> region_bit (15 + number);
     let _ := match number < (input_region_limit + 1) with
       | true  -> set_region g number regions
       | false -> lacking g lacking_input at;
-    let _ := push_local g name ty number entry at;
-    number
+    let _ := match ty == type_option with
+      | true  -> set_region g (number + 1) 0
+      | false -> 0;
+    push_local g name ty number entry at
   )
 
 let emit_parameters :=
@@ -236,7 +244,7 @@ let emit_function :=
     let _ := drop_inputs g (local_count g) floor (node_start b body);
     let _ := store_word g 20 floor;
     let _ := store_word g 28 (unwind_floor g);
-    let _ := finish_group g b operand 0;
+    let _ := finish_group g b ty operand 0;
     let _ := emit_text g "\n  )\n";
     match is_result ty with
       | true  -> lacking g lacking_handler (node_start b body)
@@ -364,20 +372,24 @@ let emit_main :=
   )
 
 // After a success the program prints main's value as the reference
-// evaluator reports it: a word in decimal, or unit as ().
+// evaluator reports it: a word in decimal, unit as () and an option as
+// its constructor applies.
 let emit_report :=
   | (g : bytes) (result_type : u32) : u32 -> (
     let _ := emit_text g "\n    let _ := machine_finish m outcome result 0;";
-    match result_type == type_unit with
-      | true  -> emit_text g "\n    report_unit outcome"
-      | false -> emit_text g "\n    report_word outcome result"
+    match true with
+      | _ when result_type == type_unit -> emit_text g "\n    report_unit outcome"
+      | _ when result_type == type_option ->
+        emit_text g "\n    report_option outcome result"
+      | _ -> emit_text g "\n    report_word outcome result"
   )
 
-// A reported value must be a word or unit.
+// A reported value must be a word, unit or an option of a word.
 let reportable :=
   | (reported : bool) (ty : u32) : bool -> match true with
     | _ when opposite reported -> true
     | _ when ty == type_word -> true
+    | _ when ty == type_option -> true
     | _ -> ty == type_unit
 
 // The entry is a function main.

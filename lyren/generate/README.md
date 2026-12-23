@@ -173,10 +173,32 @@ let main :=
 ```
 
 The program prints `heap 0`, `success` and `value 5`. A value is
-reported as the evaluator prints it, a word in decimal and unit as `()`,
-and only after a success. A value of another type has no report yet, so
-`V` leaves such an entry unsupported. Requests `G`, `H` and `A` print no
+reported as the evaluator prints it, a word in decimal, unit as `()` and
+an option of a word as its constructor applies, `none` or `some 3`, and
+only after a success. A value of another type has no report yet, so `V`
+leaves such an entry unsupported. Requests `G`, `H` and `A` print no
 value, and the programs they give are the same as before `V` existed.
+
+The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lr)
+matches an option of a word, and its `payload none` reports `value 0`
+natively too. An option is a value, never a slot:
+
+```lr
+let lr_payload :=
+  | (m : bytes) (v1 v2 : u32) : (u32, u32) -> (
+    match v1 with
+      | 2 -> (
+        (0, v2)
+      )
+      | _ -> (
+        (0, 0)
+      )
+  )
+```
+
+Its input `o` is the parameters `v1`, the tag, and `v2`, the payload,
+and the arm `some x` reads `x` from `v2`, as [Lowering](#lowering)
+describes for options.
 
 ## Fragment
 
@@ -190,9 +212,9 @@ value, and the programs they give are the same as before `V` existed.
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
-An input's type is `u32`, `provider` or a declared sum, applied or not,
-or the input is `()`, which matches unit. A function takes at most 14
-inputs besides unit ones.
+An input's type is `u32`, `option u32`, `provider` or a declared sum,
+applied or not, or the input is `()`, which matches unit. A function
+takes at most 14 inputs besides unit ones.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -200,8 +222,9 @@ parameter, `u32` or a declared sum, applied or not. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
 only.
 
-An expression is a `u32` literal, `()`, a local, a declared provider, `c e` or
-`c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
+An expression is a `u32` literal, `()`, a local, a declared provider,
+`c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
+`e`, `f ()` or `f a b` with every argument,
 `u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
 4294967295, `box e`, `box.init e`, the handler `alloc p` for
@@ -230,7 +253,11 @@ let mirror :=
 
 A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
-same way.
+same way. A match on an option of a word takes `some` with a name or `_`
+for the payload, `none` and a final `_` or name, unguarded, and without
+the final arm needs both constructors. The prelude gives `option`,
+`some` and `none`, unless the unit declares its own, as the cases of the
+[placement replay](../../tests/compiler/placement/README.md) do.
 
 ## Lowering
 
@@ -281,6 +308,16 @@ value. Status 1 means it failed and already dropped what it held.
   word where unit is expected, as `five 3`, and unit where a word is, as
   `next ()` for `| (n : u32) : u32 -> n + 1`, are type errors at the
   argument, where the checker rejects them too.
+- **Options.** An option of a word is a value of two words, its tag and
+  its payload, in two consecutive variables, and it requests no slot:
+  chapter 25 asks for a handle to a tagged payload only of a directly
+  recursive sum. An input of `option u32` takes two parameters and an
+  argument passes both. A group's status is 1 when it failed, so a group
+  that gives an option gives the tag as its status and the payload as its
+  value, and the tags stay apart from a failure: `none` is 0 and `some` is
+  2. `(1, 0)` still ends every failed group, and the runtime counts any
+  status but 1 as a success. A match reads the tag in S0, and `some x`
+  binds `x` to the payload's variable.
 - **Types.** A function is typed by lowering it without output, a callee
   on its first call, then lowered again with output. Both passes follow
   the same path. A written result type must be the body's type, or the
@@ -460,7 +497,8 @@ capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 76,864 of C0's 81,919 input bytes and 20,843 of its 21,999 tokens.
+has 80,640 of C0's 81,919 input bytes and 21,863 of its 21,999 tokens,
+so a feature now needs room from elsewhere first.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,176 bytes and walks trees
@@ -477,7 +515,10 @@ comparisons and the other operators,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are grouped inputs such as `(a b : u32)`, which the checker does not
-read either, and a report of a value other than a word or unit.
+read either, options of anything but a word, as `some (some 3)`, which
+the checker accepts, guarded option arms and a report of a value other
+than a word, unit or an option of a word. Other prelude names, as `bool`
+and `log`, are rejected for scope, though the checker reads them.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the

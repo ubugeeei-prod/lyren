@@ -6,13 +6,14 @@
 // selected arm, and no other arm requests anything.
 //
 // A word is matched against u32 numerals, then a final _ or name, which
-// binds the value for its arm. A local of a declared sum is read through
-// a shared loan: an arm names a constructor and a pattern for each of its
-// fields, or is a final _. The local keeps its value, and its scope still
-// drops it. A word field binds a name, while a handle field stays _, since
-// binding it would be a loan into the value. A sum that no local holds,
-// such as a call's result, belongs to the match, which reads it the same
-// way.
+// binds the value for its arm. An option of a word is matched by its tag
+// against some, whose name binds a copy of the payload, and none. A local
+// of a declared sum is read through a shared loan: an arm names a
+// constructor and a pattern for each of its fields, or is a final _. The
+// local keeps its value, and its scope still drops it. A word field binds
+// a name, while a handle field stays _, since binding it would be a loan
+// into the value. A sum that no local holds, such as a call's result,
+// belongs to the match, which reads it the same way.
 let lower_match :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let subject := first_child b node;
@@ -32,7 +33,8 @@ let sum_kind :=
     | true  -> false
     | false -> ty < type_result_base
 
-// The subject is evaluated once: a word, or a sum that no local holds.
+// The subject is evaluated once: a word, an option or a sum that no local
+// holds.
 let match_value :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let subject := first_child b node;
@@ -43,12 +45,13 @@ let match_value :=
       | _ when generation_failed g -> 0
       | _ when first == 0 -> lacking g lacking_expression at
       | _ when ty == type_word -> check_arms g b first first
+      | _ when ty == type_option -> check_options g b first 0 at
       | _ when sum_kind ty -> check_variants g b (ty - type_sum_base) first first 0
       | _ -> lacking g lacking_expression (node_start b subject);
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when sum_kind ty -> match_held g b ty operand first at
-      | _ -> select_arm g b type_word operand operand first at
+      | _ -> select_arm g b ty operand operand first at
   )
 
 // The match owns a sum that no local holds. Unless its arms consume the
@@ -223,6 +226,51 @@ let same_numeral :=
       | false -> false
   )
 
+// The bit of an option arm's constructor in the arms seen so far: 1 for
+// none and 2 for some, or 0 for any other name, which catches the rest. A
+// declaration of the same name hides both constructors.
+let option_arm :=
+  | (g b : bytes) (head : u32) : u32 -> match true with
+    | _ when 0 < (find_declared g b head) -> 0
+    | _ when none_word b head -> 1
+    | _ when some_word b head -> 2
+    | _ -> 0
+
+// Every arm of an option match is unguarded: some with a name or _ for
+// the payload, none, or a final _ or name. Without the final one, both
+// constructors need their arms, as the checker requires at the match.
+let check_options :=
+  | (g b : bytes) (clause seen at : u32) : u32 ->
+    match generation_step g (node_start b clause) with
+      | false -> 0
+      | true  -> check_option g b clause seen at
+
+let check_option :=
+  | (g b : bytes) (clause seen at : u32) : u32 -> (
+    let patterns := child_of b clause;
+    let head := child_of b patterns;
+    let payload := sibling_of b head;
+    let next := sibling_of b clause;
+    let bit := option_arm g b head;
+    let start := node_start b head;
+    let fits := match bit with
+      | 2 -> match (node_kind b payload) == tree_name with
+        | true  -> (sibling_of b payload) == 0
+        | false -> false
+      | _ -> payload == 0;
+    match true with
+      | _ when (node_kind b (sibling_of b patterns)) == tree_guard ->
+        lacking g lacking_expression start
+      | _ when opposite fits -> lacking g lacking_expression start
+      | _ when opposite ((node_kind b head) == tree_name) ->
+        lacking g lacking_expression start
+      | _ when bit == 0 -> last_arm g b next
+      | _ when ((seen / bit) % 2) == 1 -> lacking g lacking_expression start
+      | _ when 0 < next -> check_options g b next (seen + bit) at
+      | _ when (seen + bit) == 3 -> 0
+      | _ -> refuse g violated_coverage at
+  )
+
 // Every arm of a sum match names a constructor of the sum with a pattern
 // for each field, or is a final _. A name binds a copy of a word field or
 // takes a handle field. Without the final _ every constructor needs its
@@ -338,7 +386,7 @@ let select_arm :=
     let _ := emit_text g " with";
     let ty := lower_arms g b subject operand first value 0;
     let _ := close_step g direct status at;
-    (ty, value)
+    stepped_value ty status value
   )
 
 // Every arm must give the type of the first. The value reaches what any
@@ -377,9 +425,9 @@ let lower_arm :=
     let groups := load_word g 40;
     let mark := local_count g;
     let outer := live_entries g (unwind_count g) 0;
-    let consuming := match subject == type_word with
-      | true  -> false
-      | false -> (load_word g 108) == operand;
+    let consuming := match sum_kind subject with
+      | false -> false
+      | true  -> (load_word g 108) == operand;
     let takes := match consuming with
       | true  -> arm_takes g b clause
       | false -> false;
@@ -390,13 +438,14 @@ let lower_arm :=
     let _ := store_word g 40 (groups + 1);
     let _ := match true with
       | _ when subject == type_word -> bind_pattern g b pattern operand
+      | _ when subject == type_option -> bind_option g b pattern operand
       | _ when consuming -> hold_subject g b pattern operand takes
       | _ -> bind_fields g b pattern operand false;
     let _ := store_word g 100 (sibling_of b (child_of b body));
     let (ty, result) := lower g b body;
     let _ := drop_live g (unwind_count g) (node_start b body);
     let _ := store_word g 28 (unwind_floor g);
-    let _ := finish_group g b result (groups + 1);
+    let _ := finish_group g b ty result (groups + 1);
     let _ := store_word g 40 groups;
     let _ := store_word g 32 floor;
     let _ := store_word g 20 mark;
@@ -418,7 +467,10 @@ let emit_pattern :=
     match true with
       | _ when next == 0 -> emit_byte g 95
       | _ when (node_kind b pattern) == tree_number -> emit_spelling g b pattern
-      | _ -> emit_decimal g (constructor_tag (declared_meaning g (declared - 1)))
+      | _ when 0 < declared ->
+        emit_decimal g (constructor_tag (declared_meaning g (declared - 1)))
+      | _ when some_word b pattern -> emit_decimal g option_some
+      | _ -> emit_decimal g option_none
   )
 
 let bind_pattern :=
@@ -427,6 +479,16 @@ let bind_pattern :=
     | false -> match (node_kind b pattern) == tree_name with
       | true  -> push_local g pattern type_word operand 0 (node_start b pattern)
       | false -> 0
+
+// some's name binds a copy of the payload, the variable after the tag,
+// and a final name a copy of the whole option.
+let bind_option :=
+  | (g b : bytes) (head operand : u32) : u32 -> match option_arm g b head with
+    | 2 -> bind_pattern g b (sibling_of b head) (operand + 1)
+    | 1 -> 0
+    | _ -> match wildcard_name b head with
+      | true  -> 0
+      | false -> push_local g head type_option operand 0 (node_start b head)
 
 // In a match that consumes its subject, an arm that takes the fields owns
 // them and frees the shell, and any other arm holds the whole value.
