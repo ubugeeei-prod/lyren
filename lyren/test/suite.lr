@@ -58,6 +58,84 @@ let stop :=
     | 10 -> i
     | _  -> stop (b, i + 1)
 
+// lr marks the suite's own file on a final line that starts with byte 1:
+// the path to report and, after a tab, the input line on which that file
+// starts, 1 when the input is the file alone. The mark is not part of the
+// suite. Without one the report has no path.
+let mark_at :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | 1 -> i
+    | _ -> (
+      let end := stop (b, i);
+      match get (b, end) with
+        | 0 -> end
+        | _ -> mark_at (b, end + 1)
+    )
+
+let path_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 9  -> i
+    | 10 -> i
+    | _  -> path_end (b, i + 1)
+
+let number :=
+  | (b : bytes, i : u32, n : u32) : u32 -> (
+    let digit := (get (b, i)) - 48;
+    match digit < 10 with
+      | true  -> number (b, i + 1, (n * 10) + digit)
+      | false -> n
+  )
+
+let first_line :=
+  | (b : bytes, mark : u32) : u32 -> (
+    let end := path_end (b, mark + 1);
+    match get (b, end) with
+      | 9 -> number (b, end + 1, 0)
+      | _ -> 1
+  )
+
+let hex :=
+  | (x : u32) : u32 -> match x < 10 with
+    | true  -> write (48 + x)
+    | false -> write (87 + x)
+
+let escaped :=
+  | (x : u32) : u32 -> (
+    let _ := emit "\\x";
+    let _ := hex (x / 16);
+    hex (x % 16)
+  )
+
+// Copy the path into a string literal. Printable ASCII other than the
+// quote and the backslash stays as it is. Any other byte becomes a \x
+// escape, so no path can end the literal and continue as code.
+let path_literal :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match i == end with
+    | true  -> 0
+    | false -> (
+      let x := get (b, i);
+      let _ := match true with
+        | _ when x == 34       -> escaped x
+        | _ when x == 92       -> escaped x
+        | _ when (x - 32) < 95 -> write x
+        | _                    -> escaped x;
+      path_literal (b, i + 1, end)
+    )
+
+// main comes first and starts the run with the path of the suite's file.
+// suite_steps declares its result, so C0 accepts the call before it.
+let entry :=
+  | (b : bytes, mark : u32) : u32 -> (
+    let _ := emit "let main :=\n  | (_ : u32) : u32 ->\n";
+    let _ := emit "    suite_steps (suite_start \"";
+    let _ := match get (b, mark) with
+      | 1 -> path_literal (b, mark + 1, path_end (b, mark + 1))
+      | _ -> 0;
+    emit "\", 0)\n\n"
+  )
+
 let skip :=
   | (b : bytes, i : u32) : u32 -> match get (b, i) with
     | 32 -> skip (b, i + 1)
@@ -130,11 +208,14 @@ let arm :=
   )
 
 // | expect LEFT to_be RIGHT becomes a step that evaluates
-// suite_expect (suite_run, LINE, COLUMN, (LEFT), (RIGHT)), where COLUMN
-// is that of expect on its line.
+// suite_expect (suite_run, LINE, COLUMN, (LEFT), (RIGHT)). LINE counts
+// from base, the input line on which the suite's file starts, and COLUMN
+// is that of expect.
 let assertion :=
-  | (b : bytes, pos : u32, p : u32, end : u32, line : u32, index : u32) : u32 -> (
+  | (b : bytes, pos : u32, p : u32, end : u32, line : u32, index : u32, base : u32)
+    : u32 -> (
     let _ := require ((get (b, p)) == 124, line);
+    let _ := require ((base - 1) < line, line);
     let start := skip (b, p + 1);
     let _ := require (prefix (b, start, "expect ", 0), line);
     let left := skip (b, start + 7);
@@ -143,7 +224,7 @@ let assertion :=
     let _ := require (right < end, line);
     let _ := arm index;
     let _ := emit "suite_expect (suite_run, ";
-    let _ := decimal line;
+    let _ := decimal ((line + 1) - base);
     let _ := emit ", ";
     let _ := decimal ((start - pos) + 1);
     let _ := emit ", (";
@@ -173,35 +254,37 @@ let finish_case :=
   )
 
 // End the table, then the loop that runs it from index 0 until a step
-// returns false, and main. The loop calls itself in tail position, so a
-// suite of any length runs in constant call depth.
+// returns false. The loop calls itself in tail position, so a suite of
+// any length runs in constant call depth.
 let finish_suite :=
   | (_ : u32) : u32 -> (
     let _ := emit "    | _ -> false\n\nlet suite_steps :=\n";
     let _ := emit "  | (suite_run : bytes, suite_index : u32) : u32 ->\n";
     let _ := emit "    match suite_step (suite_run, suite_index) with\n";
     let _ := emit "      | true  -> suite_steps (suite_run, suite_index + 1)\n";
-    let _ := emit "      | false -> suite_total suite_run\n\nlet main :=\n";
-    emit "  | (_ : u32) : u32 -> suite_steps (suite_start 0, 0)\n"
+    emit "      | false -> suite_total suite_run\n"
   )
 
 // name is the offset of the open quote of the current case title, or 0
-// before the first case. seen records whether that case has an assertion
-// and index is the next step.
+// before the first case. seen records whether that case has an assertion,
+// index is the next step and base the first line of the suite's file.
 let body :=
-  | (b : bytes, pos : u32, line : u32, name : u32, seen : bool, index : u32)
-    : u32 -> (
+  | (b : bytes, pos : u32, line : u32, name : u32, seen : bool, index : u32,
+     base : u32) : u32 -> (
     let p := skip (b, pos);
     let raw := stop (b, p);
     let end := trim (b, p, raw);
     let next := raw + 1;
+    let following := line + 1;
     let _ := require (0 < (get (b, p)), line);
+    let blank := match p == end with
+      | true  -> true
+      | false -> prefix (b, p, "//", 0);
     match true with
-      | _ when p == end               -> body (b, next, line + 1, name, seen, index)
-      | _ when prefix (b, p, "//", 0) -> body (b, next, line + 1, name, seen, index)
+      | _ when blank -> body (b, next, following, name, seen, index, base)
       | _ when exact (b, p, end, ")") -> (
         let _ := finish_case (line, seen, index);
-        let _ := trailing (b, next, line + 1);
+        let _ := trailing (b, next, following);
         finish_suite 0
       )
       | _ when prefix (b, p, "| it \"", 0) -> (
@@ -216,12 +299,12 @@ let body :=
         let _ := require (after == end, line);
         let _ := require (title_bytes < 256, line);
         let _ := open_case (b, p + 5, line, opened);
-        body (b, next, line + 1, p + 5, false, opened + 1)
+        body (b, next, following, p + 5, false, opened + 1, base)
       )
       | _ -> (
         let _ := require (0 < name, line);
-        let _ := assertion (b, pos, p, end, line, index);
-        body (b, next, line + 1, name, true, index + 1)
+        let _ := assertion (b, pos, p, end, line, index, base);
+        body (b, next, following, name, true, index + 1, base)
       )
   )
 
@@ -237,13 +320,13 @@ let trailing :=
   )
 
 let suite :=
-  | (b : bytes, pos : u32, line : u32) : u32 -> (
+  | (b : bytes, pos : u32, line : u32, base : u32) : u32 -> (
     let p := skip (b, pos);
     let raw := stop (b, p);
     let end := trim (b, p, raw);
     let _ := require (0 < (get (b, p)), line);
     match exact (b, p, end, "env.test (") with
-      | false -> suite (b, raw + 1, line + 1)
+      | false -> suite (b, raw + 1, line + 1, base)
       | true  -> (
         let start := skip (b, raw + 1);
         let last := stop (b, start);
@@ -256,13 +339,18 @@ let suite :=
         let _ := emit "\nlet suite_step :=\n";
         let _ := emit "  | (suite_run : bytes, suite_index : u32) : bool -> ";
         let _ := emit "match suite_index with\n";
-        body (b, last + 1, line + 2, 0, false, 0)
+        body (b, last + 1, line + 2, 0, false, 0, base)
       )
   )
 
+// Read the mark, then hide it from every later scan.
 let main :=
   | (_ : u32) -> (
     let b := alloc 60016;
     let _ := ingest (b, 0, 1);
-    suite (b, 0, 1)
+    let mark := mark_at (b, 0);
+    let base := first_line (b, mark);
+    let _ := entry (b, mark);
+    let _ := put (b, mark, 0);
+    suite (b, 0, 1, base)
   )
