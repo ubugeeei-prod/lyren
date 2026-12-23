@@ -181,8 +181,9 @@ let main :=
 ```
 
 The program prints `heap 0`, `success` and `value 5`. A value is
-reported as the evaluator prints it, a word in decimal, unit as `()` and
-an option of a word as its constructor applies, `none` or `some 3`, and
+reported as the evaluator prints it, a word in decimal, unit as `()`,
+text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, and an
+option of a word as its constructor applies, `none` or `some 3`, and
 only after a success. A value of another type has no report yet, so `V`
 leaves such an entry unsupported. Requests `G`, `H` and `A` print no
 value, and the programs they give are the same as before `V` existed.
@@ -220,9 +221,11 @@ describes for options.
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
-An input's type is `u32`, `option u32`, `provider` or a declared sum,
-applied or not, or the input is `()`, which matches unit. A function
-takes at most 14 inputs besides unit ones.
+An input's type is `u32`, `str`, `string`, `option u32`, `provider` or
+a declared sum, applied or not, or the input is `()`, which matches
+unit. The prelude's types other than `option` take no argument, so
+`str u32` is unsupported, as the checker reads it. A function takes at
+most 14 inputs besides unit ones.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -230,10 +233,11 @@ parameter, `u32` or a declared sum, applied or not. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
 only.
 
-An expression is a `u32` literal, `()`, a local, a declared provider,
+An expression is a `u32` literal, a text literal on one line without an
+escape or a hole, a `string`, `()`, a local, a declared provider,
 `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
-`e`, `log` of a text literal on one line without an escape or a hole,
-whose value is unit, `f ()` or `f a b` with every argument and no more,
+`e`, `log t` of a string `t`, whose value is unit,
+`f ()` or `f a b` with every argument and no more,
 as `f () 3` for a nullary `f` would apply a word,
 `u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
@@ -328,10 +332,24 @@ value. Status 1 means it failed and already dropped what it held.
   2. `(1, 0)` still ends every failed group, and the runtime counts any
   status but 1 as a success. A match reads the tag in S0, and `some x`
   binds `x` to the payload's variable.
+- **Text.** A text value is a word that names its text in the machine,
+  so it copies, and it takes no variable: a literal stands for
+  `(text_of m N "hey")`, which copies the text the first time under the
+  literal's node `N` and finds it there after. `str` and `string` stay
+  two types, as the checker reads them. A literal is a `string`, and
+  where a `str` is checked, a literal in any parentheses lends its text
+  and is a `str`, as `greet "Lyren"` for a `str` input. A match or a
+  sequence there would check its parts against `str`, which the
+  generator does not do yet, so a `string` from one is unsupported, and
+  any other `string`, as an input of `string` passed on, is a type error.
+  `log` takes a `string`, so `log t` of a `str` is a type error too.
 - **Types.** A function is typed by lowering it without output, a callee
   on its first call, then lowered again with output. Both passes follow
-  the same path. A written result type must be the body's type, or the
-  function is rejected for type.
+  the same path. A written result type is the function's type, and the
+  body is checked against it, as text describes. A match that is the
+  body checks each arm against it, as the checker does, so under `: str`
+  the arm `"b"` lends its text. Any other mismatch rejects the function
+  for type.
 - **Recursion.** Only a function that writes its result type may call
   itself. Such a call has the written type and reads what the previous
   pass found: the first requests and the regions that the result may
@@ -389,8 +407,13 @@ value. Status 1 means it failed and already dropped what it held.
   inside the arm undoes what the arm acquired, and then the match fails
   and undoes the rest. Only the selected arm runs, so a destination threads
   through it: `box.init (match k with | 0 -> leaf 0 | _ -> leaf 1)`
-  reserves the box, then builds one leaf. Every arm gives the first
-  arm's type, and the value reaches what any arm's value reaches. A
+  reserves the box, then builds one leaf. Every arm gives the type that
+  the match is checked against, or else the first arm's type, as the
+  checker checks each arm against the result that earlier arms fixed.
+  After an arm of `string`, an arm of `str` is unsupported: the checker
+  accepts it where a `str` is expected around the match, which the
+  generator does not see, and rejects it anywhere else. The value
+  reaches what any arm's value reaches. A
   match without a final `_` or name is rejected for coverage, and C0
   would refuse a repeated or an unreachable arm, so those are
   unsupported.
@@ -427,8 +450,13 @@ provider's name, `+`, `!` or `-`, then `N` for a payload that holds a
 handle or its first word otherwise. A log entry is an event too, `log`
 and its text, in order with the others, so `(log "start"; note 4)`
 prints `log start`, then the callee's `log note`. The evaluator's
-request `L` lists the same entries, as in `logs start,note`. Dropping a node reports it, then
-drops its fields right to left. A constructor without a payload stores
+request `L` lists the same entries, as in `logs start,note`. A text
+lives in a table of 64 texts and 4,096 bytes, in which `text_of` copies
+a literal's text the first time it runs, so a literal that a loop runs
+again takes no more room. Limit 12 keeps every generated program within
+the table, so a full table, which would be a fault, stays out of reach.
+Dropping a node reports it, then drops its fields right to left. A
+constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
 slot's handle, which no provider grants and whose drop prints nothing.
 A match reads a value's tag with `slot_tag` and its fields with
@@ -498,6 +526,7 @@ it.
 | 9 | 15 providers |
 | 10 | 4 functions typed within one another |
 | 11 | 16 local providers per function |
+| 12 | 64 text literals with 4,096 bytes between their quotes |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -515,22 +544,24 @@ one function and a fourteenth reaches limit 6 at the first one, whose
 close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
 Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
 capacity. Four functions typed within one another fit, and a fifth
-reaches limit 10 at its name.
+reaches limit 10 at its name. Limit 12 counts every text literal of the
+tree, run or not, before any output: 64 literals of 64 bytes fit, and a
+65th literal or a 4,097th byte reaches it at that literal.
 
 The arena takes 65,664 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 74,610 of C0's 81,919 input bytes
-and 20,198 of the 21,998 tokens it reads, and the collect filter's
-27,206 bytes and 7,529 tokens. In one unit, before the collect
+The generator's trimmed unit has 77,355 of C0's 81,919 input bytes
+and 20,923 of the 21,998 tokens it reads, and the collect filter's
+27,787 bytes and 7,683 tokens. In one unit, before the collect
 filter took the declarations, generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
 which took 1,626 bytes and 525 tokens of each, stay out of the syntax
 arena that both join. The second filter reads the image again: on
-darwin-01 a unit of 240 functions, a 77,824-byte image, takes 0.07 s to
-collect and 0.12 s to generate, as long as one filter took for both.
+darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
+collect and 0.15 s to generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
-The runtime holds 4,096 slots in 66,176 bytes and walks trees
-recursively for drops and the final check.
+The runtime holds 4,096 slots and 64 texts in 71,040 bytes and walks
+trees recursively for drops and the final check.
 
 ## Not yet
 
@@ -545,9 +576,11 @@ destination, pinning, cancellation and direct arrays are missing, and so
 are grouped inputs such as `(a b : u32)`, which the checker does not
 read either, options of anything but a word, as `some (some 3)`, which
 the checker accepts, guarded option arms, a report of a value other than
-a word, unit or an option of a word, the other prelude words that the
-checker reads, as `bool`, and text but a log's literal: text values,
-escapes and holes, which the checker renders.
+a word, unit, text or an option of a word, the other prelude words that
+the checker reads, as `bool`, a `str` or `string` field, a match or a
+sequence checked against `str`, and text but a plain literal: escapes,
+holes, multiline and raw literals, which the checker and the evaluator
+render.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the

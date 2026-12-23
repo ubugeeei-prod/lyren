@@ -11,12 +11,16 @@ let kind_function := 3
 let kind_provider := 4
 
 // Types are words: u32, a provider, a sum's type parameter, a handler,
-// unit, an option of a word, a sum given by its declaration index, the
-// result of a failure handler around one of them, or a box of a word or a
-// sum. A provider value is its number, so it copies. So does a handler:
-// alloc p holds p's number, and attempt holds nothing. Unit holds nothing
-// either. An option of a word is two words, its tag and its payload, in
-// two consecutive variables, and its operand names the first.
+// unit, an option of a word, text, a sum given by its declaration index,
+// the result of a failure handler around one of them, or a box of a word
+// or a sum. A provider value is its number, so it copies. So does a
+// handler: alloc p holds p's number, and attempt holds nothing. Unit holds
+// nothing either. An option of a word is two words, its tag and its
+// payload, in two consecutive variables, and its operand names the first.
+// A text value is a word that names its text in the runtime, so it copies
+// too, as str and string do in the checker's fragment. They stay two
+// types: a text literal is a string, which lends its text where a str is
+// checked, as checked_type reads it.
 let type_word := 1
 
 let type_provider := 2
@@ -30,6 +34,10 @@ let type_attempt := 5
 let type_unit := 6
 
 let type_option := 7
+
+let type_string := 8
+
+let type_str := 9
 
 // A group's status is 1 when it failed. A group that gives an option gives
 // its tag as the status and its payload as the value, so the tags stay
@@ -188,6 +196,21 @@ let some_word :=
 let none_word :=
   | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 110 111 110 101) 0
 
+// The prelude's text types, str and string, which a declaration of the
+// same name hides, or zero.
+let text_type :=
+  | (b : bytes) (node : u32) : u32 -> match true with
+    | _ when spelled b node 3 (packed 115 116 114 0) 0 -> type_str
+    | _ when spelled b node 6 (packed 115 116 114 105) (packed 110 103 0 0) ->
+      type_string
+    | _ -> 0
+
+// A text value of either type.
+let is_text :=
+  | (ty : u32) : bool -> match ty == type_string with
+    | true  -> true
+    | false -> ty == type_str
+
 // The prelude's log, which a declaration of the same name hides too.
 let log_word :=
   | (b : bytes) (node : u32) : bool -> spelled b node 3 (packed 108 111 103 0) 0
@@ -196,7 +219,7 @@ let log_word :=
 // not read yet, each between two spaces, in three lists.
 let unread_words :=
   | (0 : u32) -> " true false ref mut new state async fail diverge random "
-  | (1 : u32) -> " effect future await cell set env std default bool string str "
+  | (1 : u32) -> " effect future await cell set env std default bool "
   | (_ : u32) -> " bytes nat array type u8 u16 u64 u128 i8 i16 i32 i64 i128 "
 
 // A name that no local, declaration or word of this generator gives a
@@ -248,9 +271,11 @@ let words_of :=
     | _ when ty == type_option -> 2
     | _ -> 1
 
-// A written type is u32, provider, option u32 or a declared sum, applied
-// or not. A sum's arguments are not read: its parameter holds a word.
-// feature names what is unsupported when the type is not one of these.
+// A written type is u32, provider, str, string, option u32 or a declared
+// sum, applied or not. The prelude's types other than option take no
+// argument, so u32 u32 is unsupported, as the checker reads it. A sum's
+// arguments are not read: its parameter holds a word. feature names what
+// is unsupported when the type is not one of these.
 let value_type :=
   | (g b : bytes) (node feature : u32) : u32 -> (
     let head := match (node_kind b node) == tree_apply with
@@ -259,7 +284,10 @@ let value_type :=
     let declared := find_declared g b head;
     let at := node_start b node;
     let rest := packed 105 100 101 114;
-    let provider_word := spelled b head 8 (packed 112 114 111 118) rest;
+    let prelude := match true with
+      | _ when spelled b head 3 (packed 117 51 50 0) 0 -> type_word
+      | _ when spelled b head 8 (packed 112 114 111 118) rest -> type_provider
+      | _ -> text_type b head;
     let argument := sibling_of b head;
     let of_words := match argument == 0 with
       | true  -> false
@@ -269,8 +297,9 @@ let value_type :=
       | _ when 0 < declared -> match (declared_kind g (declared - 1)) == kind_sum with
         | true  -> sum_type (declared - 1)
         | false -> lacking g feature at
-      | _ when spelled b head 3 (packed 117 51 50 0) 0 -> type_word
-      | _ when provider_word -> type_provider
+      | _ when 0 < prelude -> match argument with
+        | 0 -> prelude
+        | _ -> lacking g feature at
       | _ when opposite (option_word b head) -> out_of_scope g b head
       | _ when opposite of_words -> lacking g feature at
       | _ when (value_type g b argument feature) == type_word -> type_option

@@ -90,6 +90,7 @@ let lower_function :=
     let opened := load_word g 88;
     let lowering := load_word g 92;
     let marked := load_word g 100;
+    let checked := load_word g 112;
     let _ := store_word g 24 (local_count g);
     let _ := store_word g 32 (unwind_count g);
     let _ := clear_registers g 36 44;
@@ -115,11 +116,15 @@ let lower_function :=
     let _ := store_word g 88 opened;
     let _ := store_word g 92 lowering;
     let _ := store_word g 100 marked;
+    let _ := store_word g 112 checked;
     ty
   )
 
 // One clause is read, with typed inputs or none: | (x : t) -> body. A
-// written result type, as in | (x : t) : r -> body, must be the body's type.
+// written result type, as in | (x : t) : r -> body, is the function's type,
+// and the body is checked against it as checked_type checks a value.
+// Register 112 holds it meanwhile, so a match that is the body checks
+// each arm against it, as the checker does.
 let function_body :=
   | (g b : bytes) (index : u32) : u32 -> (
     let clause := first_child b (declared_value g index);
@@ -133,13 +138,16 @@ let function_body :=
     match true with
       | _ when 0 < (next_sibling b clause) -> lacking g lacking_input at
       | _ when (node_kind b body) == tree_guard -> lacking g lacking_input at
-      | _ when opposite stated -> emit_function g b index (first_child b patterns) body
       | _ -> (
-        let written := value_type g b (child_of b result) lacking_input;
+        let written := match stated with
+          | true  -> value_type g b (child_of b result) lacking_input
+          | false -> 0;
+        let _ := store_word g 112 written;
         let ty := emit_function g b index (first_child b patterns) body;
-        match ty == written with
-          | true  -> ty
-          | false -> refuse g violated_type (node_start b body)
+        match true with
+          | _ when written == 0 -> ty
+          | _ when generation_failed g -> 0
+          | _ -> checked_type g b body ty written
       )
   )
 
@@ -160,17 +168,18 @@ let bind_inputs :=
     )
 
 // An owned input belongs to the callee, which drops it on every exit
-// where it still holds it. A word reaches no provider, and neither does
-// an option of a word, whose payload is the next parameter.
+// where it still holds it. Only a provider and an owned input reach
+// providers: a word, a text and an option of a word, whose payload is the
+// next parameter, reach none.
 let bind_input :=
   | (g b : bytes) (pattern name ty number : u32) : u32 -> (
     let at := node_start b pattern;
     let entry := match owned ty with
       | true  -> push_unwind g unwind_drop number at
       | false -> 0;
-    let plain := match ty == type_word with
-      | true  -> true
-      | false -> ty == type_option;
+    let plain := match owned ty with
+      | true  -> false
+      | false -> opposite (ty == type_provider);
     let regions := match plain with
       | true  -> 0
       | false -> region_bit (15 + number);
@@ -320,8 +329,8 @@ let emit_main :=
   )
 
 // After a success the program prints main's value as the reference
-// evaluator reports it: a word in decimal, unit as () and an option as
-// its constructor applies.
+// evaluator reports it: a word in decimal, unit as (), text between
+// quotes and an option as its constructor applies.
 let emit_report :=
   | (g : bytes) (result_type : u32) : u32 -> (
     let _ := emit_text g "\n    let _ := machine_finish m outcome result 0;";
@@ -329,15 +338,18 @@ let emit_report :=
       | _ when result_type == type_unit -> emit_text g "\n    report_unit outcome"
       | _ when result_type == type_option ->
         emit_text g "\n    report_option outcome result"
+      | _ when is_text result_type ->
+        emit_text g "\n    report_text m outcome result"
       | _ -> emit_text g "\n    report_word outcome result"
   )
 
-// A reported value must be a word, unit or an option of a word.
+// A reported value must be a word, unit, text or an option of a word.
 let reportable :=
   | (reported : bool) (ty : u32) : bool -> match true with
     | _ when opposite reported -> true
     | _ when ty == type_word -> true
     | _ when ty == type_option -> true
+    | _ when is_text ty -> true
     | _ -> ty == type_unit
 
 // The entry is a function main.
@@ -409,18 +421,21 @@ let load_declarations :=
 
 // Generate a parsed unit, whose program prints main's value after the
 // outcome when reported. A recovered tree is unsupported unless a scope
-// lacks its body. Return the verdict, zero when the whole program was
-// generated.
+// lacks its body. A unit with more text than the runtime holds reaches
+// limit 12 at the first literal beyond it. Return the verdict, zero when
+// the whole program was generated.
 let generate_unit :=
   | (g b : bytes) (root restriction : u32) (reported : bool) : u32 -> (
     let _ := clear_registers g 0 generate_declaration_base;
     let _ := clear_registers g generate_bucket_base generate_local_base;
     let _ := store_word g 64 restriction;
+    let unheld := unheld_text b syntax_node_base 0 0;
     let _ := match true with
       | _ when root == 0 -> lacking g lacking_tree 0
       | _ when opposite (syntax_complete b) -> recovered_unit g b
       | _ when (node_detail b root) == 0 -> lacking g lacking_tree 0
       | _ when opposite (load_declarations g) -> lacking g lacking_tree 0
+      | _ when 0 < unheld -> exceeded g exceeded_texts (node_start b unheld)
       | _ -> (
         let _ := type_functions g b 0;
         let _ := emit_text g "// Generated from a next-dialect unit.\n";
