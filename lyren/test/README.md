@@ -22,7 +22,8 @@ space. Evaluation is left to right and each expression runs once.
 The comparison helper prints the first mismatch with the case title,
 one-based source line and observed values before trapping. A complete
 case prints one ok line. Names beginning with suite_ and main are
-reserved for generated code.
+reserved for generated code. The runtime uses no other names, not even
+for inputs and locals, so a helper may take any other name.
 
 Compile suite.lr and feed it the test source. On failure discard partial
 output and read the last T1 diagnostic for the source line. On success
