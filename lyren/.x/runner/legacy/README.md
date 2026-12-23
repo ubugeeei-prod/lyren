@@ -12,6 +12,7 @@ source bytes and the observation that
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R138, R155, P01–P03, U255, F64_1 |
+| RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R124, R189–R193, R203, P00, P10–P13, P19, X255 |
 
 ## Reading a case
@@ -47,7 +48,9 @@ let byte_wraps := (
 - `expect` holds `status`, `accepted` or `rejected`, alone for a check.
   Any other observation is accepted and names its value, such as `value`,
   `hex` or `infer`, as the [process protocol](../../../../tests/README.md#process-protocol)
-  does.
+  does. A trace is a product of texts in order, `("1", "2")`, `()` when
+  empty and `("square(3)",)` for one text, whose comma keeps it from
+  reading as a text in parentheses.
 
 The reader refuses rather than guesses. A plain string holds printable
 ASCII without a backslash or a dollar sign. A raw string opens with
@@ -216,3 +219,16 @@ R124's literal at the nominal `yen` joined SYN.LIT's ranges. R122, the
 dispatch of known dictionaries, belongs to chapter 9 and stays in
 tests/cases for a slice of its own. The literal adapter answers
 `unsupported` for all fourteen.
+
+## Evaluation
+
+The book's values and computation laws R142–R154 and R156 state how
+chapter 2's terms evaluate, so they form RUN.EVAL: sharing, delay and
+memoization in sharing.lr, argument and component order and laziness in
+order.lr, arm priority, skipped guards and structural recursion in
+clauses.lr, and partial application, currying, captures and saturated
+calls in application.lr. Six observe traces, which the reader takes as
+products of texts and the runner gives back as the JSON arrays that the
+rows held. The literal adapter answers `unsupported` for all fourteen.
+R139, R140 and R141, the scale, range and generalization of numbers,
+stay for the numeric shards.

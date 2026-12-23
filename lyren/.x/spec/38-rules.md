@@ -206,21 +206,21 @@ Each ID opens the exact source fixture. The observation opens its expected recor
 | [R139](../../../tests/cases/R139.lr) | [Scale](index.json#L834) | 359 | [text](../../../tests/cases.jsonl#L91) |
 | [R140](../../../tests/cases/R140.lr) | [Range](index.json#L840) | 359 | [value](../../../tests/cases.jsonl#L92) |
 | [R141](../../../tests/cases/R141.lr) | [Generalization](index.json#L846) | 359 | [check](../../../tests/cases.jsonl#L93) |
-| [R142](../../../tests/cases/R142.lr) | [Sharing](index.json#L852) | 359 | [value](../../../tests/cases.jsonl#L94) |
-| [R143](../../../tests/cases/R143.lr) | [Arguments](index.json#L858) | 360 | [trace](../../../tests/cases.jsonl#L95) |
-| [R144](../../../tests/cases/R144.lr) | [Layout](index.json#L864) | 360 | [trace](../../../tests/cases.jsonl#L96) |
-| [R145](../../../tests/cases/R145.lr) | [Priority](index.json#L870) | 360 | [value](../../../tests/cases.jsonl#L97) |
-| [R146](../../../tests/cases/R146.lr) | [Failed patterns](index.json#L876) | 360 | [trace](../../../tests/cases.jsonl#L98) |
-| [R147](../../../tests/cases/R147.lr) | [Laziness](index.json#L882) | 361 | [trace](../../../tests/cases.jsonl#L99) |
-| [R148](../../../tests/cases/R148.lr) | [Partial application](index.json#L888) | 361 | [value](../../../tests/cases.jsonl#L100) |
-| [R149](../../../tests/cases/R149.lr) | [Currying](index.json#L894) | 361 | [value](../../../tests/cases.jsonl#L101) |
-| [R150](../../../tests/cases/R150.lr) | [Closure](index.json#L900) | 362 | [infer](../../../tests/cases.jsonl#L102) |
-| [R151](../../../tests/cases/R151.lr) | [Immediate use](index.json#L906) | 362 | [ir](../../../tests/cases.jsonl#L103) |
-| [R152](../../../tests/cases/R152.lr) | [Delay](index.json#L912) | 362 | [trace](../../../tests/cases.jsonl#L104) |
-| [R153](../../../tests/cases/R153.lr) | [Memoization](index.json#L918) | 362 | [trace](../../../tests/cases.jsonl#L105) |
-| [R154](../../../tests/cases/R154.lr) | [Recursion](index.json#L924) | 363 | [infer](../../../tests/cases.jsonl#L106) |
+| [R142](../tests/evaluation/terms/sharing.lr#L9) | [Sharing](index.json#L852) | 359 | [value](../tests/evaluation/terms/sharing.lr#L19) |
+| [R143](../tests/evaluation/terms/order.lr#L9) | [Arguments](index.json#L858) | 360 | [trace](../tests/evaluation/terms/order.lr#L19) |
+| [R144](../tests/evaluation/terms/order.lr#L24) | [Layout](index.json#L864) | 360 | [trace](../tests/evaluation/terms/order.lr#L34) |
+| [R145](../tests/evaluation/terms/clauses.lr#L9) | [Priority](index.json#L870) | 360 | [value](../tests/evaluation/terms/clauses.lr#L20) |
+| [R146](../tests/evaluation/terms/clauses.lr#L25) | [Failed patterns](index.json#L876) | 360 | [trace](../tests/evaluation/terms/clauses.lr#L38) |
+| [R147](../tests/evaluation/terms/order.lr#L38) | [Laziness](index.json#L882) | 361 | [trace](../tests/evaluation/terms/order.lr#L48) |
+| [R148](../tests/evaluation/terms/application.lr#L10) | [Partial application](index.json#L888) | 361 | [value](../tests/evaluation/terms/application.lr#L21) |
+| [R149](../tests/evaluation/terms/application.lr#L25) | [Currying](index.json#L894) | 361 | [value](../tests/evaluation/terms/application.lr#L35) |
+| [R150](../tests/evaluation/terms/application.lr#L39) | [Closure](index.json#L900) | 362 | [infer](../tests/evaluation/terms/application.lr#L49) |
+| [R151](../tests/evaluation/terms/application.lr#L54) | [Immediate use](index.json#L906) | 362 | [ir](../tests/evaluation/terms/application.lr#L64) |
+| [R152](../tests/evaluation/terms/sharing.lr#L23) | [Delay](index.json#L912) | 362 | [trace](../tests/evaluation/terms/sharing.lr#L33) |
+| [R153](../tests/evaluation/terms/sharing.lr#L38) | [Memoization](index.json#L918) | 362 | [trace](../tests/evaluation/terms/sharing.lr#L48) |
+| [R154](../tests/evaluation/terms/clauses.lr#L43) | [Recursion](index.json#L924) | 363 | [infer](../tests/evaluation/terms/clauses.lr#L54) |
 | [R155](../tests/evaluation/numbers/floats.lr#L8) | [Zero sign](index.json#L930) | 363 | [value](../tests/evaluation/numbers/floats.lr#L17) |
-| [R156](../../../tests/cases/R156.lr) | [Saturation](index.json#L936) | 363 | [ir](../../../tests/cases.jsonl#L107) |
+| [R156](../tests/evaluation/terms/application.lr#L69) | [Saturation](index.json#L936) | 363 | [ir](../tests/evaluation/terms/application.lr#L79) |
 | [R157](../tests/effects/staging/initialization.lr#L27) | [Initialization](index.json#L942) | 363 | [check](../tests/effects/staging/initialization.lr#L36) |
 
 ## Labeled products
@@ -231,42 +231,42 @@ and [the target cases](../tests/defaults/products.jsonl).
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R158](../../../tests/cases/R158.lr) | [Labels](index.json#L948) | 364 | [property](../../../tests/cases.jsonl#L108) |
-| [R159](../../../tests/cases/R159.lr) | [Construction](index.json#L954) | 364 | [parse](../../../tests/cases.jsonl#L109) |
-| [R160](../../../tests/cases/R160.lr) | [Lookup](index.json#L960) | 364 | [value](../../../tests/cases.jsonl#L110) |
-| [R161](../../../tests/cases/R161.lr) | [Evaluation](index.json#L966) | 364 | [trace](../../../tests/cases.jsonl#L111) |
-| [R162](../../../tests/cases/R162.lr) | [Duplicate](index.json#L972) | 365 | [check](../../../tests/cases.jsonl#L112) |
-| [R163](../../../tests/cases/R163.lr) | [Unknown](index.json#L978) | 365 | [check](../../../tests/cases.jsonl#L113) |
-| [R164](../../../tests/cases/R164.lr) | [Missing](index.json#L984) | 365 | [check](../../../tests/cases.jsonl#L114) |
-| [R165](../../../tests/cases/R165.lr) | [Shorthand](index.json#L990) | 366 | [value](../../../tests/cases.jsonl#L115) |
-| [R166](../../../tests/cases/R166.lr) | [Override](index.json#L996) | 366 | [trace](../../../tests/cases.jsonl#L116) |
-| [R167](../../../tests/cases/R167.lr) | [Default effects](index.json#L1002) | 366 | [infer](../../../tests/cases.jsonl#L117) |
-| [R168](../../../tests/cases/R168.lr) | [Dependency](index.json#L1008) | 367 | [value](../../../tests/cases.jsonl#L118) |
-| [R169](../../../tests/cases/R169.lr) | [Reuse](index.json#L1014) | 367 | [value](../../../tests/cases.jsonl#L119) |
-| [R170](../../../tests/cases/R170.lr) | [Spread](index.json#L1020) | 367 | [parse](../../../tests/cases.jsonl#L120) |
-| [R171](../../../tests/cases/R171.lr) | [Position](index.json#L1026) | 367 | [value](../../../tests/cases.jsonl#L121) |
+| [R158](../../../tests/cases/R158.lr) | [Labels](index.json#L948) | 364 | [property](../../../tests/cases.jsonl#L94) |
+| [R159](../../../tests/cases/R159.lr) | [Construction](index.json#L954) | 364 | [parse](../../../tests/cases.jsonl#L95) |
+| [R160](../../../tests/cases/R160.lr) | [Lookup](index.json#L960) | 364 | [value](../../../tests/cases.jsonl#L96) |
+| [R161](../../../tests/cases/R161.lr) | [Evaluation](index.json#L966) | 364 | [trace](../../../tests/cases.jsonl#L97) |
+| [R162](../../../tests/cases/R162.lr) | [Duplicate](index.json#L972) | 365 | [check](../../../tests/cases.jsonl#L98) |
+| [R163](../../../tests/cases/R163.lr) | [Unknown](index.json#L978) | 365 | [check](../../../tests/cases.jsonl#L99) |
+| [R164](../../../tests/cases/R164.lr) | [Missing](index.json#L984) | 365 | [check](../../../tests/cases.jsonl#L100) |
+| [R165](../../../tests/cases/R165.lr) | [Shorthand](index.json#L990) | 366 | [value](../../../tests/cases.jsonl#L101) |
+| [R166](../../../tests/cases/R166.lr) | [Override](index.json#L996) | 366 | [trace](../../../tests/cases.jsonl#L102) |
+| [R167](../../../tests/cases/R167.lr) | [Default effects](index.json#L1002) | 366 | [infer](../../../tests/cases.jsonl#L103) |
+| [R168](../../../tests/cases/R168.lr) | [Dependency](index.json#L1008) | 367 | [value](../../../tests/cases.jsonl#L104) |
+| [R169](../../../tests/cases/R169.lr) | [Reuse](index.json#L1014) | 367 | [value](../../../tests/cases.jsonl#L105) |
+| [R170](../../../tests/cases/R170.lr) | [Spread](index.json#L1020) | 367 | [parse](../../../tests/cases.jsonl#L106) |
+| [R171](../../../tests/cases/R171.lr) | [Position](index.json#L1026) | 367 | [value](../../../tests/cases.jsonl#L107) |
 
 ## Updates and simultaneous assignment
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R172](../../../tests/cases/R172.lr) | [Names](index.json#L1032) | 368 | [value](../../../tests/cases.jsonl#L122) |
-| [R173](../../../tests/cases/R173.lr) | [Replacement](index.json#L1038) | 368 | [value](../../../tests/cases.jsonl#L123) |
-| [R174](../../../tests/cases/R174.lr) | [Ambiguity](index.json#L1044) | 368 | [check](../../../tests/cases.jsonl#L124) |
-| [R175](../../../tests/cases/R175.lr) | [Ownership](index.json#L1050) | 369 | [check](../../../tests/cases.jsonl#L125) |
-| [R176](../../../tests/cases/R176.lr) | [Privacy](index.json#L1056) | 369 | [check](../../../tests/cases.jsonl#L126) |
-| [R177](../../../tests/cases/R177.lr) | [Forwarding](index.json#L1062) | 369 | [ir](../../../tests/cases.jsonl#L127) |
-| [R178](../../../tests/cases/R178.lr) | [Dependent length](index.json#L1068) | 369 | [value](../../../tests/cases.jsonl#L128) |
-| [R179](../../../tests/cases/R179.lr) | [Snapshot](index.json#L1074) | 370 | [value](../../../tests/cases.jsonl#L129) |
-| [R180](../../../tests/cases/R180.lr) | [Sequencing](index.json#L1080) | 370 | [trace](../../../tests/cases.jsonl#L130) |
-| [R181](../../../tests/cases/R181.lr) | [Failure](index.json#L1086) | 370 | [state](../../../tests/cases.jsonl#L131) |
-| [R182](../../../tests/cases/R182.lr) | [Nested assignment](index.json#L1092) | 371 | [value](../../../tests/cases.jsonl#L132) |
-| [R183](../../../tests/cases/R183.lr) | [Invariant](index.json#L1098) | 371 | [check](../../../tests/cases.jsonl#L133) |
-| [R184](../../../tests/cases/R184.lr) | [Swap](index.json#L1104) | 371 | [check](../../../tests/cases.jsonl#L134) |
-| [R185](../../../tests/cases/R185.lr) | [Aliasing](index.json#L1110) | 371 | [check](../../../tests/cases.jsonl#L135) |
-| [R186](../../../tests/cases/R186.lr) | [Capacity](index.json#L1116) | 372 | [check](../../../tests/cases.jsonl#L136) |
-| [R187](../../../tests/cases/R187.lr) | [Storage](index.json#L1122) | 372 | [ir](../../../tests/cases.jsonl#L137) |
-| [R188](../../../tests/cases/R188.lr) | [Atomicity](index.json#L1128) | 372 | [check](../../../tests/cases.jsonl#L138) |
+| [R172](../../../tests/cases/R172.lr) | [Names](index.json#L1032) | 368 | [value](../../../tests/cases.jsonl#L108) |
+| [R173](../../../tests/cases/R173.lr) | [Replacement](index.json#L1038) | 368 | [value](../../../tests/cases.jsonl#L109) |
+| [R174](../../../tests/cases/R174.lr) | [Ambiguity](index.json#L1044) | 368 | [check](../../../tests/cases.jsonl#L110) |
+| [R175](../../../tests/cases/R175.lr) | [Ownership](index.json#L1050) | 369 | [check](../../../tests/cases.jsonl#L111) |
+| [R176](../../../tests/cases/R176.lr) | [Privacy](index.json#L1056) | 369 | [check](../../../tests/cases.jsonl#L112) |
+| [R177](../../../tests/cases/R177.lr) | [Forwarding](index.json#L1062) | 369 | [ir](../../../tests/cases.jsonl#L113) |
+| [R178](../../../tests/cases/R178.lr) | [Dependent length](index.json#L1068) | 369 | [value](../../../tests/cases.jsonl#L114) |
+| [R179](../../../tests/cases/R179.lr) | [Snapshot](index.json#L1074) | 370 | [value](../../../tests/cases.jsonl#L115) |
+| [R180](../../../tests/cases/R180.lr) | [Sequencing](index.json#L1080) | 370 | [trace](../../../tests/cases.jsonl#L116) |
+| [R181](../../../tests/cases/R181.lr) | [Failure](index.json#L1086) | 370 | [state](../../../tests/cases.jsonl#L117) |
+| [R182](../../../tests/cases/R182.lr) | [Nested assignment](index.json#L1092) | 371 | [value](../../../tests/cases.jsonl#L118) |
+| [R183](../../../tests/cases/R183.lr) | [Invariant](index.json#L1098) | 371 | [check](../../../tests/cases.jsonl#L119) |
+| [R184](../../../tests/cases/R184.lr) | [Swap](index.json#L1104) | 371 | [check](../../../tests/cases.jsonl#L120) |
+| [R185](../../../tests/cases/R185.lr) | [Aliasing](index.json#L1110) | 371 | [check](../../../tests/cases.jsonl#L121) |
+| [R186](../../../tests/cases/R186.lr) | [Capacity](index.json#L1116) | 372 | [check](../../../tests/cases.jsonl#L122) |
+| [R187](../../../tests/cases/R187.lr) | [Storage](index.json#L1122) | 372 | [ir](../../../tests/cases.jsonl#L123) |
+| [R188](../../../tests/cases/R188.lr) | [Atomicity](index.json#L1128) | 372 | [check](../../../tests/cases.jsonl#L124) |
 
 ## Literals and characters
 
@@ -277,99 +277,99 @@ and [the target cases](../tests/defaults/products.jsonl).
 | [R191](../tests/syntax/literals/values.lr#L22) | [Exponent](index.json#L1146) | 373 | [value](../tests/syntax/literals/values.lr#L31) |
 | [R192](../tests/syntax/literals/ranges.lr#L33) | [Signed range](index.json#L1152) | 373 | [value](../tests/syntax/literals/ranges.lr#L42) |
 | [R193](../tests/syntax/literals/numerals.lr#L142) | [Dots](index.json#L1158) | 374 | [parse](../tests/syntax/literals/numerals.lr#L151) |
-| [R194](../../../tests/cases/R194.lr) | [Scalar](index.json#L1164) | 374 | [infer](../../../tests/cases.jsonl#L139) |
-| [R195](../../../tests/cases/R195.lr) | [Surrogates](index.json#L1170) | 374 | [check](../../../tests/cases.jsonl#L140) |
-| [R196](../../../tests/cases/R196.lr) | [Boundary](index.json#L1176) | 374 | [value](../../../tests/cases.jsonl#L141) |
-| [R197](../../../tests/cases/R197.lr) | [Lifetime](index.json#L1182) | 375 | [check](../../../tests/cases.jsonl#L142) |
-| [R198](../../../tests/cases/R198.lr) | [Graphemes](index.json#L1188) | 375 | [value](../../../tests/cases.jsonl#L143) |
-| [R199](../../../tests/cases/R199.lr) | [Indexing](index.json#L1194) | 375 | [check](../../../tests/cases.jsonl#L144) |
-| [R200](../../../tests/cases/R200.lr) | [Normalization](index.json#L1200) | 376 | [value](../../../tests/cases.jsonl#L145) |
-| [R201](../../../tests/cases/R201.lr) | [Cardinality](index.json#L1206) | 376 | [check](../../../tests/cases.jsonl#L146) |
-| [R202](../../../tests/cases/R202.lr) | [ASCII](index.json#L1212) | 376 | [check](../../../tests/cases.jsonl#L147) |
+| [R194](../../../tests/cases/R194.lr) | [Scalar](index.json#L1164) | 374 | [infer](../../../tests/cases.jsonl#L125) |
+| [R195](../../../tests/cases/R195.lr) | [Surrogates](index.json#L1170) | 374 | [check](../../../tests/cases.jsonl#L126) |
+| [R196](../../../tests/cases/R196.lr) | [Boundary](index.json#L1176) | 374 | [value](../../../tests/cases.jsonl#L127) |
+| [R197](../../../tests/cases/R197.lr) | [Lifetime](index.json#L1182) | 375 | [check](../../../tests/cases.jsonl#L128) |
+| [R198](../../../tests/cases/R198.lr) | [Graphemes](index.json#L1188) | 375 | [value](../../../tests/cases.jsonl#L129) |
+| [R199](../../../tests/cases/R199.lr) | [Indexing](index.json#L1194) | 375 | [check](../../../tests/cases.jsonl#L130) |
+| [R200](../../../tests/cases/R200.lr) | [Normalization](index.json#L1200) | 376 | [value](../../../tests/cases.jsonl#L131) |
+| [R201](../../../tests/cases/R201.lr) | [Cardinality](index.json#L1206) | 376 | [check](../../../tests/cases.jsonl#L132) |
+| [R202](../../../tests/cases/R202.lr) | [ASCII](index.json#L1212) | 376 | [check](../../../tests/cases.jsonl#L133) |
 | [R203](../tests/syntax/literals/bytes.lr#L8) | [Bytes](index.json#L1218) | 376 | [hex](../tests/syntax/literals/bytes.lr#L17) |
 
 ## Strings and interpolation
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R204](../../../tests/cases/R204.lr) | [Encoding](index.json#L1224) | 377 | [check](../../../tests/cases.jsonl#L148) |
-| [R205](../../../tests/cases/R205.lr) | [Borrowing](index.json#L1230) | 377 | [ir](../../../tests/cases.jsonl#L149) |
-| [R206](../../../tests/cases/R206.lr) | [Ownership](index.json#L1236) | 377 | [infer](../../../tests/cases.jsonl#L150) |
-| [R207](../../../tests/cases/R207.lr) | [Unicode escape](index.json#L1242) | 377 | [hex](../../../tests/cases.jsonl#L151) |
-| [R208](../../../tests/cases/R208.lr) | [Byte escape](index.json#L1248) | 378 | [hex](../../../tests/cases.jsonl#L152) |
-| [R209](../../../tests/cases/R209.lr) | [C strings](index.json#L1254) | 378 | [value](../../../tests/cases.jsonl#L153) |
-| [R210](../../../tests/cases/R210.lr) | [Length](index.json#L1260) | 378 | [value](../../../tests/cases.jsonl#L154) |
-| [R211](../../../tests/cases/R211.lr) | [Parameters](index.json#L1266) | 379 | [property](../../../tests/cases.jsonl#L155) |
-| [R212](../../../tests/cases/R212.lr) | [Pipelines](index.json#L1272) | 379 | [text](../../../tests/cases.jsonl#L156) |
-| [R213](../../../tests/cases/R213.lr) | [Streaming](index.json#L1278) | 379 | [resource](../../../tests/cases.jsonl#L157) |
-| [R214](../../../tests/cases/R214.lr) | [Raw strings](index.json#L1284) | 379 | [text](../../../tests/cases.jsonl#L158) |
-| [R215](../../../tests/cases/R215.lr) | [Indentation](index.json#L1290) | 380 | [text](../../../tests/cases.jsonl#L159) |
-| [R216](../../../tests/cases/R216.lr) | [Empty string](index.json#L1296) | 380 | [text](../../../tests/cases.jsonl#L160) |
-| [R217](../../../tests/cases/R217.lr) | [Newlines](index.json#L1302) | 380 | [text](../../../tests/cases.jsonl#L161) |
-| [R218](../../../tests/cases/R218.lr) | [Delimiters](index.json#L1308) | 380 | [text](../../../tests/cases.jsonl#L162) |
-| [R219](../../../tests/cases/R219.lr) | [Regex](index.json#L1314) | 381 | [text](../../../tests/cases.jsonl#L163) |
-| [R220](../../../tests/cases/R220.lr) | [Holes](index.json#L1320) | 381 | [text](../../../tests/cases.jsonl#L164) |
-| [R221](../../../tests/cases/R221.lr) | [Nesting](index.json#L1326) | 381 | [text](../../../tests/cases.jsonl#L165) |
-| [R222](../../../tests/cases/R222.lr) | [Invalid escape](index.json#L1332) | 382 | [check](../../../tests/cases.jsonl#L166) |
-| [R223](../../../tests/cases/R223.lr) | [Constant concatenation](index.json#L1338) | 382 | [text](../../../tests/cases.jsonl#L167) |
-| [R224](../../../tests/cases/R224.lr) | [Separator](index.json#L1344) | 382 | [text](../../../tests/cases.jsonl#L168) |
-| [R225](../../../tests/cases/R225.lr) | [Source mapping](index.json#L1350) | 382 | [property](../../../tests/cases.jsonl#L169) |
+| [R204](../../../tests/cases/R204.lr) | [Encoding](index.json#L1224) | 377 | [check](../../../tests/cases.jsonl#L134) |
+| [R205](../../../tests/cases/R205.lr) | [Borrowing](index.json#L1230) | 377 | [ir](../../../tests/cases.jsonl#L135) |
+| [R206](../../../tests/cases/R206.lr) | [Ownership](index.json#L1236) | 377 | [infer](../../../tests/cases.jsonl#L136) |
+| [R207](../../../tests/cases/R207.lr) | [Unicode escape](index.json#L1242) | 377 | [hex](../../../tests/cases.jsonl#L137) |
+| [R208](../../../tests/cases/R208.lr) | [Byte escape](index.json#L1248) | 378 | [hex](../../../tests/cases.jsonl#L138) |
+| [R209](../../../tests/cases/R209.lr) | [C strings](index.json#L1254) | 378 | [value](../../../tests/cases.jsonl#L139) |
+| [R210](../../../tests/cases/R210.lr) | [Length](index.json#L1260) | 378 | [value](../../../tests/cases.jsonl#L140) |
+| [R211](../../../tests/cases/R211.lr) | [Parameters](index.json#L1266) | 379 | [property](../../../tests/cases.jsonl#L141) |
+| [R212](../../../tests/cases/R212.lr) | [Pipelines](index.json#L1272) | 379 | [text](../../../tests/cases.jsonl#L142) |
+| [R213](../../../tests/cases/R213.lr) | [Streaming](index.json#L1278) | 379 | [resource](../../../tests/cases.jsonl#L143) |
+| [R214](../../../tests/cases/R214.lr) | [Raw strings](index.json#L1284) | 379 | [text](../../../tests/cases.jsonl#L144) |
+| [R215](../../../tests/cases/R215.lr) | [Indentation](index.json#L1290) | 380 | [text](../../../tests/cases.jsonl#L145) |
+| [R216](../../../tests/cases/R216.lr) | [Empty string](index.json#L1296) | 380 | [text](../../../tests/cases.jsonl#L146) |
+| [R217](../../../tests/cases/R217.lr) | [Newlines](index.json#L1302) | 380 | [text](../../../tests/cases.jsonl#L147) |
+| [R218](../../../tests/cases/R218.lr) | [Delimiters](index.json#L1308) | 380 | [text](../../../tests/cases.jsonl#L148) |
+| [R219](../../../tests/cases/R219.lr) | [Regex](index.json#L1314) | 381 | [text](../../../tests/cases.jsonl#L149) |
+| [R220](../../../tests/cases/R220.lr) | [Holes](index.json#L1320) | 381 | [text](../../../tests/cases.jsonl#L150) |
+| [R221](../../../tests/cases/R221.lr) | [Nesting](index.json#L1326) | 381 | [text](../../../tests/cases.jsonl#L151) |
+| [R222](../../../tests/cases/R222.lr) | [Invalid escape](index.json#L1332) | 382 | [check](../../../tests/cases.jsonl#L152) |
+| [R223](../../../tests/cases/R223.lr) | [Constant concatenation](index.json#L1338) | 382 | [text](../../../tests/cases.jsonl#L153) |
+| [R224](../../../tests/cases/R224.lr) | [Separator](index.json#L1344) | 382 | [text](../../../tests/cases.jsonl#L154) |
+| [R225](../../../tests/cases/R225.lr) | [Source mapping](index.json#L1350) | 382 | [property](../../../tests/cases.jsonl#L155) |
 
 ## Names and operators
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R226](../../../tests/cases/R226.lr) | [Scripts](index.json#L1356) | 383 | [value](../../../tests/cases.jsonl#L170) |
-| [R227](../../../tests/cases/R227.lr) | [Arrows](index.json#L1362) | 383 | [check](../../../tests/cases.jsonl#L171) |
-| [R228](../../../tests/cases/R228.lr) | [Identifiers](index.json#L1368) | 383 | [value](../../../tests/cases.jsonl#L172) |
-| [R229](../../../tests/cases/R229.lr) | [Chains](index.json#L1374) | 383 | [trace](../../../tests/cases.jsonl#L173) |
-| [R230](../../../tests/cases/R230.lr) | [Precedence](index.json#L1380) | 384 | [parse](../../../tests/cases.jsonl#L174) |
-| [R231](../../../tests/cases/R231.lr) | [Mixfix](index.json#L1386) | 384 | [parse](../../../tests/cases.jsonl#L175) |
-| [R232](../../../tests/cases/R232.lr) | [Associativity](index.json#L1392) | 384 | [parse](../../../tests/cases.jsonl#L176) |
-| [R233](../../../tests/cases/R233.lr) | [Transitivity](index.json#L1398) | 384 | [parse](../../../tests/cases.jsonl#L177) |
-| [R234](../../../tests/cases/R234.lr) | [Cycles](index.json#L1404) | 385 | [check](../../../tests/cases.jsonl#L178) |
-| [R235](../../../tests/cases/R235.lr) | [Unordered operators](index.json#L1410) | 385 | [check](../../../tests/cases.jsonl#L179) |
-| [R236](../../../tests/cases/R236.lr) | [Imports](index.json#L1416) | 385 | [check](../../../tests/cases.jsonl#L180) |
-| [R237](../../../tests/cases/R237.lr) | [Partial application](index.json#L1422) | 386 | [value](../../../tests/cases.jsonl#L181) |
-| [R238](../../../tests/cases/R238.lr) | [Overloading](index.json#L1428) | 386 | [value](../../../tests/cases.jsonl#L182) |
-| [R239](../../../tests/cases/R239.lr) | [Recovery](index.json#L1434) | 386 | [parse](../../../tests/cases.jsonl#L183) |
-| [R240](../../../tests/cases/R240.lr) | [Formatting](index.json#L1440) | 386 | [property](../../../tests/cases.jsonl#L184) |
+| [R226](../../../tests/cases/R226.lr) | [Scripts](index.json#L1356) | 383 | [value](../../../tests/cases.jsonl#L156) |
+| [R227](../../../tests/cases/R227.lr) | [Arrows](index.json#L1362) | 383 | [check](../../../tests/cases.jsonl#L157) |
+| [R228](../../../tests/cases/R228.lr) | [Identifiers](index.json#L1368) | 383 | [value](../../../tests/cases.jsonl#L158) |
+| [R229](../../../tests/cases/R229.lr) | [Chains](index.json#L1374) | 383 | [trace](../../../tests/cases.jsonl#L159) |
+| [R230](../../../tests/cases/R230.lr) | [Precedence](index.json#L1380) | 384 | [parse](../../../tests/cases.jsonl#L160) |
+| [R231](../../../tests/cases/R231.lr) | [Mixfix](index.json#L1386) | 384 | [parse](../../../tests/cases.jsonl#L161) |
+| [R232](../../../tests/cases/R232.lr) | [Associativity](index.json#L1392) | 384 | [parse](../../../tests/cases.jsonl#L162) |
+| [R233](../../../tests/cases/R233.lr) | [Transitivity](index.json#L1398) | 384 | [parse](../../../tests/cases.jsonl#L163) |
+| [R234](../../../tests/cases/R234.lr) | [Cycles](index.json#L1404) | 385 | [check](../../../tests/cases.jsonl#L164) |
+| [R235](../../../tests/cases/R235.lr) | [Unordered operators](index.json#L1410) | 385 | [check](../../../tests/cases.jsonl#L165) |
+| [R236](../../../tests/cases/R236.lr) | [Imports](index.json#L1416) | 385 | [check](../../../tests/cases.jsonl#L166) |
+| [R237](../../../tests/cases/R237.lr) | [Partial application](index.json#L1422) | 386 | [value](../../../tests/cases.jsonl#L167) |
+| [R238](../../../tests/cases/R238.lr) | [Overloading](index.json#L1428) | 386 | [value](../../../tests/cases.jsonl#L168) |
+| [R239](../../../tests/cases/R239.lr) | [Recovery](index.json#L1434) | 386 | [parse](../../../tests/cases.jsonl#L169) |
+| [R240](../../../tests/cases/R240.lr) | [Formatting](index.json#L1440) | 386 | [property](../../../tests/cases.jsonl#L170) |
 
 ## Syntax scope
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R241](../../../tests/cases/R241.lr) | [Application](index.json#L1446) | 387 | [parse](../../../tests/cases.jsonl#L185) |
-| [R242](../../../tests/cases/R242.lr) | [Local grammar](index.json#L1452) | 387 | [parse](../../../tests/cases.jsonl#L186) |
-| [R243](../../../tests/cases/R243.lr) | [Visibility](index.json#L1458) | 387 | [check](../../../tests/cases.jsonl#L187) |
-| [R244](../../../tests/cases/R244.lr) | [Exit](index.json#L1464) | 387 | [value](../../../tests/cases.jsonl#L188) |
-| [R245](../../../tests/cases/R245.lr) | [Hygiene](index.json#L1470) | 388 | [value](../../../tests/cases.jsonl#L189) |
-| [R246](../../../tests/cases/R246.lr) | [Embedding](index.json#L1476) | 388 | [parse](../../../tests/cases.jsonl#L190) |
-| [R247](../../../tests/cases/R247.lr) | [Expansion type](index.json#L1482) | 388 | [check](../../../tests/cases.jsonl#L191) |
-| [R248](../../../tests/cases/R248.lr) | [Ambiguity](index.json#L1488) | 388 | [check](../../../tests/cases.jsonl#L192) |
-| [R249](../../../tests/cases/R249.lr) | [Invalidation](index.json#L1494) | 389 | [property](../../../tests/cases.jsonl#L193) |
-| [R250](../../../tests/cases/R250.lr) | [Origins](index.json#L1500) | 389 | [property](../../../tests/cases.jsonl#L194) |
-| [R251](../../../tests/cases/R251.lr) | [Rename](index.json#L1506) | 389 | [property](../../../tests/cases.jsonl#L195) |
-| [R252](../../../tests/cases/R252.lr) | [Idempotence](index.json#L1512) | 389 | [property](../../../tests/cases.jsonl#L196) |
-| [R253](../../../tests/cases/R253.lr) | [Re-export](index.json#L1518) | 390 | [check](../../../tests/cases.jsonl#L197) |
-| [R254](../../../tests/cases/R254.lr) | [Free variables](index.json#L1524) | 390 | [check](../../../tests/cases.jsonl#L198) |
-| [R255](../../../tests/cases/R255.lr) | [Inspection](index.json#L1530) | 390 | [trace](../../../tests/cases.jsonl#L199) |
-| [R256](../../../tests/cases/R256.lr) | [Agreement](index.json#L1536) | 390 | [property](../../../tests/cases.jsonl#L200) |
+| [R241](../../../tests/cases/R241.lr) | [Application](index.json#L1446) | 387 | [parse](../../../tests/cases.jsonl#L171) |
+| [R242](../../../tests/cases/R242.lr) | [Local grammar](index.json#L1452) | 387 | [parse](../../../tests/cases.jsonl#L172) |
+| [R243](../../../tests/cases/R243.lr) | [Visibility](index.json#L1458) | 387 | [check](../../../tests/cases.jsonl#L173) |
+| [R244](../../../tests/cases/R244.lr) | [Exit](index.json#L1464) | 387 | [value](../../../tests/cases.jsonl#L174) |
+| [R245](../../../tests/cases/R245.lr) | [Hygiene](index.json#L1470) | 388 | [value](../../../tests/cases.jsonl#L175) |
+| [R246](../../../tests/cases/R246.lr) | [Embedding](index.json#L1476) | 388 | [parse](../../../tests/cases.jsonl#L176) |
+| [R247](../../../tests/cases/R247.lr) | [Expansion type](index.json#L1482) | 388 | [check](../../../tests/cases.jsonl#L177) |
+| [R248](../../../tests/cases/R248.lr) | [Ambiguity](index.json#L1488) | 388 | [check](../../../tests/cases.jsonl#L178) |
+| [R249](../../../tests/cases/R249.lr) | [Invalidation](index.json#L1494) | 389 | [property](../../../tests/cases.jsonl#L179) |
+| [R250](../../../tests/cases/R250.lr) | [Origins](index.json#L1500) | 389 | [property](../../../tests/cases.jsonl#L180) |
+| [R251](../../../tests/cases/R251.lr) | [Rename](index.json#L1506) | 389 | [property](../../../tests/cases.jsonl#L181) |
+| [R252](../../../tests/cases/R252.lr) | [Idempotence](index.json#L1512) | 389 | [property](../../../tests/cases.jsonl#L182) |
+| [R253](../../../tests/cases/R253.lr) | [Re-export](index.json#L1518) | 390 | [check](../../../tests/cases.jsonl#L183) |
+| [R254](../../../tests/cases/R254.lr) | [Free variables](index.json#L1524) | 390 | [check](../../../tests/cases.jsonl#L184) |
+| [R255](../../../tests/cases/R255.lr) | [Inspection](index.json#L1530) | 390 | [trace](../../../tests/cases.jsonl#L185) |
+| [R256](../../../tests/cases/R256.lr) | [Agreement](index.json#L1536) | 390 | [property](../../../tests/cases.jsonl#L186) |
 
 ## Syntax extension runtime
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R257](../../../tests/cases/R257.lr) | [Shared checking](index.json#L1542) | 391 | [check](../../../tests/cases.jsonl#L201) |
-| [R258](../../../tests/cases/R258.lr) | [Isolation](index.json#L1548) | 391 | [check](../../../tests/cases.jsonl#L202) |
-| [R259](../../../tests/cases/R259.lr) | [Completion](index.json#L1554) | 391 | [check](../../../tests/cases.jsonl#L203) |
-| [R260](../../../tests/cases/R260.lr) | [First-class parser](index.json#L1560) | 392 | [check](../../../tests/cases.jsonl#L204) |
-| [R261](../../../tests/cases/R261.lr) | [Effects](index.json#L1566) | 392 | [check](../../../tests/cases.jsonl#L205) |
-| [R262](../../../tests/cases/R262.lr) | [Reproduction](index.json#L1572) | 392 | [property](../../../tests/cases.jsonl#L206) |
-| [R263](../../../tests/cases/R263.lr) | [Capture](index.json#L1578) | 393 | [check](../../../tests/cases.jsonl#L207) |
-| [R264](../../../tests/cases/R264.lr) | [Validation](index.json#L1584) | 393 | [check](../../../tests/cases.jsonl#L208) |
-| [R265](../../../tests/cases/R265.lr) | [Nested origin](index.json#L1590) | 393 | [property](../../../tests/cases.jsonl#L209) |
-| [R266](../../../tests/cases/R266.lr) | [Configuration](index.json#L1596) | 393 | [property](../../../tests/cases.jsonl#L210) |
-| [R267](../../../tests/cases/R267.lr) | [Recovery](index.json#L1602) | 394 | [property](../../../tests/cases.jsonl#L211) |
-| [R268](../../../tests/cases/R268.lr) | [Budget](index.json#L1608) | 394 | [property](../../../tests/cases.jsonl#L212) |
-| [R269](../../../tests/cases/R269.lr) | [Fragments](index.json#L1614) | 394 | [property](../../../tests/cases.jsonl#L213) |
+| [R257](../../../tests/cases/R257.lr) | [Shared checking](index.json#L1542) | 391 | [check](../../../tests/cases.jsonl#L187) |
+| [R258](../../../tests/cases/R258.lr) | [Isolation](index.json#L1548) | 391 | [check](../../../tests/cases.jsonl#L188) |
+| [R259](../../../tests/cases/R259.lr) | [Completion](index.json#L1554) | 391 | [check](../../../tests/cases.jsonl#L189) |
+| [R260](../../../tests/cases/R260.lr) | [First-class parser](index.json#L1560) | 392 | [check](../../../tests/cases.jsonl#L190) |
+| [R261](../../../tests/cases/R261.lr) | [Effects](index.json#L1566) | 392 | [check](../../../tests/cases.jsonl#L191) |
+| [R262](../../../tests/cases/R262.lr) | [Reproduction](index.json#L1572) | 392 | [property](../../../tests/cases.jsonl#L192) |
+| [R263](../../../tests/cases/R263.lr) | [Capture](index.json#L1578) | 393 | [check](../../../tests/cases.jsonl#L193) |
+| [R264](../../../tests/cases/R264.lr) | [Validation](index.json#L1584) | 393 | [check](../../../tests/cases.jsonl#L194) |
+| [R265](../../../tests/cases/R265.lr) | [Nested origin](index.json#L1590) | 393 | [property](../../../tests/cases.jsonl#L195) |
+| [R266](../../../tests/cases/R266.lr) | [Configuration](index.json#L1596) | 393 | [property](../../../tests/cases.jsonl#L196) |
+| [R267](../../../tests/cases/R267.lr) | [Recovery](index.json#L1602) | 394 | [property](../../../tests/cases.jsonl#L197) |
+| [R268](../../../tests/cases/R268.lr) | [Budget](index.json#L1608) | 394 | [property](../../../tests/cases.jsonl#L198) |
+| [R269](../../../tests/cases/R269.lr) | [Fragments](index.json#L1614) | 394 | [property](../../../tests/cases.jsonl#L199) |
