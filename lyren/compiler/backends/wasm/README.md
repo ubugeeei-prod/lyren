@@ -68,7 +68,10 @@ Host I/O wait time is outside the budget.
 
 The [Wasm tests](../../../../tests/compiler/wasm/) exercise binary
 framing, LEB boundaries, the Preview 1 bindings, the signed address bound and pre-emission
-rejection. Include ignored tests to cover the maximum table size.
+rejection. They also run Call and Return programs, including both
+4,096-entry stacks, natively and as both modules in a reference engine,
+and require the same status and output. Include ignored tests to cover
+the maximum table size.
 For an engine-level check, use the [C0 core](../../../bootstrap/c0/core/) files.
 Lower `compiler.b0`, run that module with [the core sources](../../../bootstrap/c0/core/), LF and `b0_entry.lr`
 as input, and compare the output bytes to `compiler.b0`. Use an engine supporting at least 65,547 defined and

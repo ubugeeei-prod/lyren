@@ -162,3 +162,118 @@ let fixture : u32 -> bytes =
         | true -> alloc (write 256)
         | false -> b
     )
+
+// Execution cases centred on Call and Return. Each is a B0 program with
+// its standard input and the exit status and output that the B0 draft
+// defines for it, status 0 for Halt and 1 for a trap. The replay runs
+// each natively and, in the reference engine, as both Wasm modules.
+let execution_cases := 12
+
+// Two bytes per record: the opcode and a one-byte operand. Records past
+// the listing stay Halt.
+let fill_program :=
+  | (b ops : bytes) (pc : u32) : bytes -> match (pc * 2) == (size ops) with
+    | true  -> b
+    | false -> (
+      let op := get (ops, pc * 2);
+      let n := get (ops, (pc * 2) + 1);
+      fill_program (instruction (b, pc, op, n)) ops (pc + 1)
+    )
+
+let program :=
+  | (count : u32) (ops : bytes) : bytes -> fill_program (image count) ops 0
+
+// 0 Call 3, 1 Write, 2 Halt, 3 Const 65, 4 Return
+let returned_value :=
+  | (_ : u32) : bytes -> program 5 "\x0e\x03\x13\x00\x00\x00\x01\x41\x0f\x00"
+
+// 0 Const 63, 1 Call 5, 2 Call 5, 3 Write, 4 Halt, 5 Const 1, 6 Add,
+// 7 Return
+let repeated_call :=
+  | (_ : u32) : bytes -> (
+    let caller := "\x01\x3f\x0e\x05\x0e\x05\x13\x00\x00\x00";
+    program 8 (append_bytes (caller, "\x01\x01\x05\x00\x0f\x00"))
+  )
+
+// 0 Const 3, 1 Call 6, 2 Drop, 3 Const 33, 4 Write, 5 Halt. From 6 the
+// callee writes its digit and calls itself with one less until zero:
+// 6 Dup, 7 Zero 15, 8 Dup, 9 Const 48, 10 Add, 11 Write, 12 Const 1,
+// 13 Sub, 14 Call 6, 15 Return
+let countdown :=
+  | (_ : u32) : bytes -> (
+    let caller := "\x01\x03\x0e\x06\x02\x00\x01\x21\x13\x00\x00\x00";
+    let digit := "\x03\x00\x0d\x0f\x03\x00\x01\x30\x05\x00\x13\x00";
+    let recurse := "\x01\x01\x06\x00\x0e\x06\x0f\x00";
+    program 16 (append_bytes (caller, append_bytes (digit, recurse)))
+  )
+
+// 0 Const 65, 1 Write, 2 Jump 4, 3 Return, 4 Call 3. The saved address
+// is the record after the last one.
+let return_past_end :=
+  | (_ : u32) : bytes -> program 5 "\x01\x41\x13\x00\x0c\x04\x0f\x00\x0e\x03"
+
+// 0 Const 66, 1 Write, 2 Return
+let empty_return :=
+  | (_ : u32) : bytes -> program 3 "\x01\x42\x13\x00\x0f\x00"
+
+// 0 Call 4, 1 Write, 2 Write, 3 Halt, 4 Call 6, 5 Return, 6 Const 66,
+// 7 Const 65, 8 Return
+let two_results :=
+  | (_ : u32) : bytes -> (
+    let caller := "\x0e\x04\x13\x00\x13\x00\x00\x00\x0e\x06\x0f\x00";
+    program 9 (append_bytes (caller, "\x01\x42\x01\x41\x0f\x00"))
+  )
+
+// 0 Const 67, 1 Write, 2 Const 1, 3 Const 0, 4 Div
+let zero_divisor :=
+  | (_ : u32) : bytes -> program 6 "\x01\x43\x13\x00\x01\x01\x01\x00\x08\x00"
+
+// 0 Read, 1 Dup, 2 Write, 3 Read, 4 Write. The second Read gives the EOF
+// word, which Write refuses.
+let read_past_end :=
+  | (_ : u32) : bytes -> program 6 "\x12\x00\x03\x00\x13\x00\x12\x00\x13\x00"
+
+// Records from pc to last: each a Call of the next record, or Const 75.
+let repeated :=
+  | (b : bytes) (pc last op : u32) : bytes -> match true with
+    | _ when pc == last -> b
+    | _ when op == 14   -> repeated (instruction (b, pc, 14, pc + 1)) (pc + 1) last op
+    | _                 -> repeated (instruction (b, pc, op, 75)) (pc + 1) last op
+
+// Calls nested to the depth, then Const 75 and Write in the final frame.
+let nested_calls :=
+  | (depth : u32) : bytes -> (
+    let b := repeated (image (depth + 3)) 0 depth 14;
+    let pushed := instruction (b, depth, 1, 75);
+    instruction (pushed, depth + 1, 19, 0)
+  )
+
+// Const 75 to the depth, then a Write of the top operand.
+let pushes :=
+  | (depth : u32) : bytes -> (
+    let b := repeated (image (depth + 2)) 0 depth 1;
+    instruction (b, depth, 19, 0)
+  )
+
+// The engine reports H when the export returns after Halt and T for a
+// trap.
+let outcome_letter :=
+  | (status : u32) : u32 -> match status with
+    | 0 -> 72
+    | _ -> 84
+
+// (program, input, status, output)
+let execution_case :=
+  | (id : u32) : (bytes, bytes, u32, bytes) -> match id with
+    | 0  -> (returned_value 0, "", 0, "A")
+    | 1  -> (repeated_call 0, "", 0, "A")
+    | 2  -> (countdown 0, "", 0, "321!")
+    | 3  -> (return_past_end 0, "", 1, "A")
+    | 4  -> (empty_return 0, "", 1, "B")
+    | 5  -> (two_results 0, "", 0, "AB")
+    | 6  -> (zero_divisor 0, "", 1, "C")
+    | 7  -> (read_past_end 0, "Z", 1, "Z")
+    | 8  -> (nested_calls 4096, "", 0, "K")
+    | 9  -> (nested_calls 4097, "", 1, "")
+    | 10 -> (pushes 4096, "", 0, "K")
+    | _  -> (pushes 4097, "", 1, "")

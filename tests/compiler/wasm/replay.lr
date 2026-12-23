@@ -126,6 +126,40 @@ let make_graph : (bytes, bytes) -> u32 =
     save (append_bytes (dir, bytes "/graph"), graph)
   )
 
+let engine_leaf :=
+  | (0 : u32) -> "engine_state.lr"
+  | (1 : u32) -> "engine_run.lr"
+  | (2 : u32) -> "engine_calls.lr"
+  | (3 : u32) -> "engine_module.lr"
+  | (4 : u32) -> "engine_entry.lr"
+  | (_ : u32) -> ""
+
+// Stream the reference engine's files into one C0 unit with LF between
+// them, as core_parts does for the compiler.
+let engine_parts :=
+  | (fd : u32, buf : bytes, i : u32) : u32 -> (
+    let leaf := engine_leaf i;
+    match size leaf with
+      | 0 -> core_checked (host_close fd)
+      | _ -> (
+        let path := append_bytes ("tests/compiler/wasm/", leaf);
+        let n := core_checked (read_file (path, buf));
+        let _ := match i with
+          | 0 -> 0
+          | _ -> core_write (fd, "\n", 0, 1);
+        let _ := core_write (fd, buf, 0, n);
+        engine_parts (fd, buf, i + 1)
+      )
+  )
+
+let build_engine :=
+  | (dir lower buf : bytes) : u32 -> (
+    let source := append_bytes (dir, "/engine.lr");
+    let fd := core_checked (open_file (source, 577, 384));
+    let _ := engine_parts (fd, buf, 0);
+    compile_tool (dir, lower, source, "/engine")
+  )
+
 let build : (bytes, bytes) -> u32 =
   | (dir, lower) -> (
     let core = bytes "lyren/bootstrap/c0/core/compiler.b0";
@@ -133,6 +167,7 @@ let build : (bytes, bytes) -> u32 =
     let ready = invoke (dir, lower, core, compiler, true, 0);
     let buf = alloc 65535;
     let emitters = build_emitters (dir, lower, buf);
+    let engine = build_engine dir lower buf;
     let cli = build_cli (dir, lower, buf);
     make_graph (dir, buf)
   )
@@ -166,23 +201,90 @@ let compile_tree : (bytes, bytes) -> bytes =
 
 // Only valid B0 reaches LOWER0. A load at 1 MiB must trap at execution
 // time, while both loads must successfully lower to both Wasm targets.
-let native_result : (bytes, bytes, bytes, u32, bytes) -> u32 =
-  | (dir, lower, data, status, expected) -> (
+let native_result : (bytes, bytes, bytes, bytes, u32, bytes) -> u32 =
+  | (dir, lower, data, stdin, status, expected) -> (
     let exe = append_bytes (dir, bytes "/native");
     let output = append_bytes (dir, bytes "/native.out");
-    let input = append_bytes (dir, bytes "/empty");
-    let saved = save (input, alloc 0);
+    let input = append_bytes (dir, bytes "/native.in");
+    let saved = save (input, stdin);
     let built = invoke (dir, lower, data, exe, true, 0);
     let ran = invoke (dir, exe, input, output, false, status);
     expect_file (output, expected)
   )
 
+let decimal_text :=
+  | (n : u32) : bytes -> match n < 10 with
+    | true  -> (
+      let digit := alloc 1;
+      let _ := put (digit, 0, 48 + n);
+      digit
+    )
+    | false -> append_bytes (decimal_text (n / 10), decimal_text (n % 10))
+
+// The engine reads the module size in decimal, LF, the module and the
+// guest's input. Stream the module from the read buffer.
+let engine_request :=
+  | (path : bytes, buf : bytes, n : u32, input : bytes) : u32 -> (
+    let fd := core_checked (open_file (path, 577, 384));
+    let length := decimal_text n;
+    let _ := core_write (fd, length, 0, size length);
+    let _ := core_write (fd, "\n", 0, 1);
+    let _ := core_write (fd, buf, 0, n);
+    let _ := core_write (fd, input, 0, size input);
+    core_checked (host_close fd)
+  )
+
+// The engine writes the guest's output, its outcome letter, ten digits
+// counting executed instructions and LF.
+let engine_outcome :=
+  | (result expected : bytes) (status : u32) : u32 -> (
+    let length := size expected;
+    let framed := require ((size result) == (length + 12), "engine reply length");
+    let letter := get (result, length);
+    let outcome := require (letter == (outcome_letter status), "engine outcome");
+    require (equal_prefix (result, expected, length), "engine output")
+  )
+
+// Lower the program to one target and run the module in the engine.
+let engine_result :=
+  | (dir data input : bytes) (status : u32) (expected : bytes) (wasi : bool) : u32 -> (
+    let tool := match wasi with
+      | false -> "/wasm1"
+      | true  -> "/wasi1";
+    let module := append_bytes (dir, "/run.wasm");
+    let request := append_bytes (dir, "/engine.in");
+    let reply := append_bytes (dir, "/engine.out");
+    let _ := invoke (dir, append_bytes (dir, tool), data, module, false, 0);
+    let buf := alloc 98304;
+    let n := core_checked (read_file (module, buf));
+    let _ := engine_request (request, buf, n, input);
+    let _ := invoke (dir, append_bytes (dir, "/engine"), request, reply, false, 0);
+    engine_outcome (load_file (reply, buf)) expected status
+  )
+
+// Natively and as both Wasm modules, a program must give the same status
+// and output.
+let observe :=
+  | (dir lower data input : bytes) (status : u32) (expected : bytes) : u32 -> (
+    let native := native_result (dir, lower, data, input, status, expected);
+    let core := engine_result dir data input status expected false;
+    engine_result dir data input status expected true
+  )
+
 let check_native : (bytes, bytes, bytes, u32) -> u32 =
   | (dir, lower, data, id) -> match id with
-    | 18 -> native_result (dir, lower, data, 1, alloc 0)
-    | 19 -> native_result (dir, lower, data, 0, alloc 0)
-    | 21 -> native_result (dir, lower, data, 0, bytes "A")
+    | 18 -> observe dir lower data "" 1 ""
+    | 19 -> observe dir lower data "" 0 ""
+    | 21 -> native_result (dir, lower, data, alloc 0, 0, bytes "A")
     | _ -> 0
+
+let check_execution :=
+  | (dir lower : bytes) (id : u32) : u32 -> (
+    let (b0, input, status, expected) := execution_case id;
+    let data := append_bytes (dir, "/data.b0");
+    let _ := save (data, b0);
+    observe dir lower data input status expected
+  )
 
 let repeat_emission : (bytes, bytes, bytes, bytes) -> u32 =
   | (dir, exe, data, output) -> (
@@ -228,11 +330,13 @@ let check_image : (bytes, bytes, u32) -> u32 =
     check_target (dir, data, b, id, true)
   )
 
+// Cases 76 to 87 are the execution cases.
 let run_case : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
     | 0 -> build (dir, lower)
     | _ when id < 44 -> check_image (dir, lower, id)
-    | _ -> check_cli (dir, id)
+    | _ when id < 76 -> check_cli (dir, id)
+    | _ -> check_execution dir lower (id - 76)
 
 let worker_ok : process_result -> bool =
   | result -> match result with
@@ -251,9 +355,10 @@ let check_worker : (process_result, u32) -> u32 =
 
 // Fork before allocating fixtures. Only the worker changes stdin, and
 // its arena is reclaimed on exit. Reap before reusing any scratch path.
+// The last case is 87.
 let suite : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
-    | 76 -> (
+    | 88 -> (
       let message = bytes "native Wasm replay passed\n";
       let sent = transfer (false, 1, message, 0);
       require (sent == (size message), bytes "stdout")
