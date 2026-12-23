@@ -13,7 +13,7 @@ for the images C0 emits, one declared function at a time.
 | [lookup.lr](lookup.lr) | a query, a sidecar and an image | one subject's records, or one refusal |
 | [size.lr](size.lr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 | [profile.lr](profile.lr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
-| [report.lr](report.lr) | that sidecar, its image and a run's output | each subject's entries out of all |
+| [report.lr](report.lr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
 
 The image itself comes from C0 or the pass, and the sidecar never
 changes it. A stripped image runs as before. Its sidecar can be kept,
@@ -226,33 +226,64 @@ offset with `malformed roots@N`.
 ## Entry traces
 
 The profiling pass takes the same input as the inlining pass and writes
-through the same emitter ([emit.lr](emit.lr)). Function k of the sidecar
-gains `Const 128 + k mod 128` and `Write` in front of its first record.
-Every call and branch to that record now reaches the two records first,
-so each entry writes one trace byte and then runs the function as
-before. B0 has one output stream, so the trace interleaves with the
-program's own bytes. A program that writes only bytes below 128 keeps its
-output, and a profile counts each function's trace bytes. For
-`scale.lr`, the instrumented program writes 129, 128, 128, then `@` and
-LF: `main` once and `double` twice.
+through the same emitter ([emit.lr](emit.lr)). B0 has one output stream,
+so the trace shares it with the program's own bytes. [codes.lr](codes.lr)
+divides the byte values between them, so that any run splits into the
+program's bytes and the function entries, whatever the program writes.
 
-The instrumented image is another artifact with its own identity. Its
-sidecar moves each body by two records per earlier function and grows it
-by its own two, so `double` becomes `body 219 241`. The sidecar of the
-uninstrumented image refuses it with `rejected identity`. The pass
-refuses what the inlining pass refuses, and `trace limit` when the two
-records per function would pass 65,536 records.
+| Bytes of a run | Meaning |
+| --- | --- |
+| `b` below 128 | The program wrote `b`. |
+| 255, then `y` below 128 | The program wrote `128 + y`. |
+| `128 + k` up to 254 | Function `k`, one of the first 127, was entered. |
+| 255, `128 + j / 128`, `j % 128` | Function `127 + j` was entered. |
 
-The report reads the instrumented sidecar, exactly the image bytes it
-names and then everything a run wrote. It checks the pair and that every
-function starts with its two entry records, so the trace bytes name
-these functions, then counts up to 16 MiB of output.
+The pass puts a 16-record escape routine after the runtime and turns
+every `Write` of the program into a `Call` of it. A value of 256 or more
+reaches the routine's plain `Write` and traps there, as the program's own
+`Write` did, before any byte of it is written. Function k gains its entry
+code in front of its first record, a `Const` and a `Write` for each byte.
+Every call and branch to that record now reaches the code first, so each
+entry writes it once and then runs the function as before.
+[escape.lr](../../../tests/compiler/inspection/escape.lr) writes 127,
+128, 200, 255 and LF through `emit`, function 0. Instrumented, it writes
+`main`'s 129, then `emit`'s 128 before each of its bytes:
 
 ```text
-image 1364 4140505855
+129 128 127 128 255 0 128 255 72 128 255 127 128 10
+```
+
+An entry is a call of the function or a branch to its first record. C0
+compiles a self call in tail position as a jump past the first record,
+so a loop counts one entry however many steps it takes. In
+[fib.lr](../../../tests/compiler/inspection/fib.lr), `fib 10` enters
+`fib` 177 times, as `2 * fib 11 - 1` predicts, and `count_down 5` enters
+`count_down` once.
+
+The instrumented image is another artifact with its own identity. Its
+sidecar moves each body behind the escape routine and the entry codes in
+front of it and grows it by its own code, so `double` becomes
+`body 235 257`. The routine belongs to the runtime line. The sidecar of
+the uninstrumented image refuses the instrumented one with
+`rejected identity`. The pass refuses what the inlining pass refuses,
+`unexpected function layout` also when the runtime's last record could
+fall through into the routine, and `trace limit` when the added records
+would pass 65,536.
+
+### Report
+
+The report reads a request byte, the instrumented sidecar, exactly the
+image bytes it names and then everything a run wrote. Request `p` writes
+the profile and `o` the program's own bytes. Before it reads the run, it
+checks the pair and that the image holds the escape routine and every
+entry code, with no other `Write` and no branch into them. Every byte of
+the run then belongs to one code. For `scale.lr`:
+
+```text
+image 1444 598067
+unit entries
 entries 3
 own 2
-unowned 0
 subject 137 double
 span 133 175
 entered 2 of 3
@@ -262,15 +293,73 @@ removed
 subject 225 main
 span 221 327
 entered 1 of 3
+hot 2 of 3 double
+hot 1 of 3 main
 ```
 
-Each count comes with its denominator. `unused` has no code to enter, so
-it is `removed` rather than entered zero times. `own` counts the
-program's bytes and `unowned` trace bytes that name no function. An image
-without entries is refused with `not instrumented`, more than 128
-functions with `trace ambiguous` and a longer run with `run limit`. The
-trace carries no identity of its own, so a run of another image with as
-many functions would count the same way.
+`unit entries` names what the numbers count: function entries in one
+run, exactly. No clock and no sampling are involved and nothing is
+dropped, since a run either splits into codes or is refused. These are
+neither durations nor a build profile, which `lr build --profile NAME`
+selects. Each count comes with its denominator. `unused` has no code to
+enter, so it is `removed` rather than entered zero times. `own` counts
+the program's bytes. The `hot` lines repeat the ten subjects entered most
+often, more entries first and then in declaration order.
+
+Request `o` writes the own bytes as it decodes them. Run `p` first, which
+checks the whole run before its first byte, so that a refusal never
+follows a partial output.
+
+| Refusal, one line and exit 1 | When |
+| --- | --- |
+| `malformed request@0` | The first byte is neither `p` nor `o`. |
+| `malformed sidecar@N`, `sidecar limit@N`, `rejected target` | As for the lookup. |
+| `malformed image`, `rejected identity` | As for the lookup, and an image shorter than its sidecar says. |
+| `unsupported sidecar`, `unexpected function layout` | As for the pass. |
+| `not instrumented` | The routine or an entry code is missing, or another record writes or branches into them. |
+| `malformed trace@N` | The code at offset N of the run is cut off or holds a byte from 128 up where one below 128 belongs. |
+| `unexpected trace@N` | The code at offset N names a function the image does not have. |
+| `run limit` | The run passes 2 MiB. |
+
+The trace carries no identity of its own, so a run of another image with
+as many functions would count the same way.
+
+### Profile C0
+
+[Suite 50](../../../tests/compiler/profile/) profiles C0 while it
+compiles `scale.lr`. C0 has 156 functions, so its last 29 enter with long
+codes, and its output is a B0 image full of bytes from 128 up. Request
+`o` gives back exactly the 1,344 bytes the plain C0 writes, and the
+profile counts 6,246 entries:
+
+```text
+hot 2069 of 6246 word
+hot 1428 of 6246 save
+hot 518 of 6246 position
+hot 303 of 6246 pc
+hot 287 of 6246 emit
+hot 270 of 6246 patch
+hot 250 of 6246 peek
+hot 198 of 6246 take
+hot 165 of 6246 ins
+hot 164 of 6246 letter
+```
+
+Instrumentation costs fuel and output. Each entry spends 2 more records,
+6 past the first 127 functions. Each write spends 6 more, 14 for a byte
+from 128 up, and needs one more return stack entry and two more operand
+entries. A program that ran close to a B0 limit can trap only when
+instrumented.
+On Apple silicon with the seed lowerer, which writes one byte per call,
+C0 compiling its own source wrote a run of 1,098,138 bytes in 3.2 s
+against 0.5 s without instrumentation. Request `o` gave back exactly
+the checked-in [compiler.b0](../../bootstrap/c0/core/compiler.b0) in
+1.9 s.
+
+The report's fuel bounds the run limit. Short entry codes cost it the
+most per byte: 2 MiB of them took 1.0 s of user time, 2.5 MB still ran
+within the native fuel and 3 MB did not. These figures describe one
+machine and set no performance claim.
 
 ## Bounded traces
 
@@ -329,11 +418,13 @@ lower it as an ordinary program.
 | `inline` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `inline.lr`, `inline_main.lr` |
 | `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |
 | `size` | `identity.lr`, `sidecar.lr`, `functions.lr`, `size.lr` |
-| `profile` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `profile.lr` |
-| `report` | `identity.lr`, `sidecar.lr`, `functions.lr`, `report.lr` |
+| `profile` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `codes.lr`, `profile.lr` |
+| `report` | `identity.lr`, `sidecar.lr`, `functions.lr`, `codes.lr`, `report.lr` |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and
 replays the [inspection scenarios](../../.x/tests/inspection.jsonl).
+[Suite 50](../../../tests/compiler/profile/) runs the profiler on escaped
+output, recursion and C0 itself.
 
 ## Not yet
 
@@ -346,5 +437,8 @@ replays the [inspection scenarios](../../.x/tests/inspection.jsonl).
   source maps for Wasm are not connected.
 - Variable locations and value reconstruction, the `lr inspect` command
   and the editor are missing.
-- Measurement sessions are missing: sampling, clocks and their reports.
-  Only the bounded trace exists, without an interrupt to drive it.
+- Entry counts take several commands: `origins`, the pass, a build, the
+  run and the report. No single command runs the session yet.
+- Sampling, clocks and their reports are missing. The bounded trace has
+  no interrupt to drive it, and an entry trace carries no identity of
+  its own.

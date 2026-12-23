@@ -12,67 +12,105 @@ let traced :=
     (load image_path 16384, load sidecar_path 4096)
   )
 
-// Split a run's output: bytes below 128 are the program's own, each byte
-// from 128 up counts one entry of function byte - 128.
+// Count one entry of function k in the halfword at 2 * k.
+let count_halfword :=
+  | (counts : bytes) (k : u32) : u32 -> (
+    let low := (get (counts, 2 * k)) + 1;
+    let high_at := (2 * k) + 1;
+    let _ := put (counts, 2 * k, low % 256);
+    put (counts, high_at, (get (counts, high_at)) + (low / 256))
+  )
+
+let halfword :=
+  | (counts : bytes) (k : u32) : u32 -> (
+    let high := get (counts, (2 * k) + 1);
+    (get (counts, 2 * k)) + (high * 256)
+  )
+
+// Split a run as codes.lr defines it, apart from the report: a byte below
+// 128 is the program's own, 128 to 254 enter function byte - 128, and 255
+// with a byte below 128 is the own byte 128 + y, or with y from 128 up and
+// z it enters function 127 + (y - 128) * 128 + z.
 let split_trace :=
-  | (output own counts : bytes) (i n : u32) : u32 -> match i == (size output) with
-    | true  -> n
-    | false -> (
+  | (output own counts : bytes) (i n : u32) : u32 -> match i < (size output) with
+    | false -> n
+    | true  -> (
       let x := get (output, i);
-      match x < 128 with
-        | true  -> (
+      match true with
+        | _ when x < 128 -> (
           let _ := put (own, n, x);
           split_trace output own counts (i + 1) (n + 1)
         )
-        | false -> (
-          let at := x - 128;
-          let _ := put (counts, at, (get (counts, at)) + 1);
+        | _ when x < 255 -> (
+          let _ := count_halfword counts (x - 128);
           split_trace output own counts (i + 1) n
+        )
+        | _ when (get (output, i + 1)) < 128 -> (
+          let _ := put (own, n, 128 + (get (output, i + 1)));
+          split_trace output own counts (i + 2) (n + 1)
+        )
+        | _ -> (
+          let y := (get (output, i + 1)) - 128;
+          let _ := count_halfword counts ((127 + (y * 128)) + (get (output, i + 2)));
+          split_trace output own counts (i + 3) n
         )
     )
 
-// trace BYTE COUNT for every byte value the run wrote.
+// entry K COUNT for every function the run entered.
 let say_counts :=
-  | (fd : u32) (counts : bytes) (k : u32) : u32 -> match k == 128 with
+  | (fd : u32) (counts : bytes) (k : u32) : u32 -> match (2 * k) == (size counts) with
     | true  -> 0
     | false -> (
-      let count := get (counts, k);
+      let count := halfword counts k;
       let _ := match count with
         | 0 -> 0
         | _ -> (
-          let value := append_bytes ("trace ", digits (128 + k));
-          write_text fd (append_bytes (value, line_of " " count))
+          let entry := append_bytes ("entry ", digits k);
+          write_text fd (append_bytes (entry, line_of " " count))
         );
       say_counts fd counts (k + 1)
     )
 
+// Run a program on input and return all it wrote.
+let output_of :=
+  | (dir program input : bytes) : bytes -> (
+    let output := scratch dir "traced.out";
+    let _ := run (dir, program, input, output, false, 0);
+    load output 16384
+  )
+
+let empty_input :=
+  | (dir : bytes) : bytes -> (
+    let input := scratch dir "empty";
+    let _ := save (input, alloc 0);
+    input
+  )
+
 // Build and run an instrumented program with empty input. Returns all it
-// wrote, trace bytes included.
+// wrote, trace codes included.
 let traced_output :=
   | (dir leaf : bytes) : bytes -> (
     let image := scratch dir (append_bytes (leaf, ".traced.b0"));
     let program := scratch dir "traced";
     let _ := build (dir, append_bytes (dir, "lower3"), image, program);
-    let input := scratch dir "empty";
-    let _ := save (input, alloc 0);
-    let output := scratch dir "traced.out";
-    let _ := run (dir, program, input, output, false, 0);
-    load output 1024
+    output_of dir program (empty_input dir)
   )
 
-// Run an instrumented program. Its own bytes must be what the C0 build
-// prints. The listing keeps them and the trace's counts per byte.
+// The program's own bytes must be what the C0 build prints. The listing
+// keeps them, when they are text, and the entries of each function.
 let traced_run :=
-  | (place : bench) (leaf expected : bytes) : bytes -> (
+  | (place : bench) (leaf expected : bytes) (listed : bool) : bytes -> (
     let bench (dir, _, fd) := place;
     let raw := traced_output dir leaf;
     let own := alloc (size raw);
-    let counts := alloc 128;
+    let counts := alloc 512;
     let kept := span own 0 (split_trace raw own counts 0 0);
     let _ := expect_answer kept expected;
     let heading := append_bytes ("case run ", leaf);
     let _ := write_text fd (append_bytes (heading, ".traced\n"));
-    let _ := write_text fd kept;
+    let _ := match listed with
+      | true  -> write_text fd kept
+      | false -> 0;
     let _ := say_counts fd counts 0;
     let _ := write_text fd "exit 0\n";
     counts
@@ -80,7 +118,9 @@ let traced_run :=
 
 // inspection_identity: the trace changes the code, so the instrumented
 // image is another artifact. The C0 build's sidecar refuses it and its own
-// sidecar names it. In scale.lr, function 0 is double and 1 is main.
+// sidecar names it. The escape routine of 16 records follows the runtime,
+// and double gains its two records of entry code. In scale.lr function 0
+// is double and 1 is main.
 let identity_case :=
   | (place : bench) (origins profile : bytes) : u32 -> (
     let source := load (fixture "scale.lr") 8192;
@@ -93,12 +133,12 @@ let identity_case :=
     let name := "traced double";
     let own := lookup_case place name traced_sidecar traced_image double_at 0;
     let (start, stop) := body_of sidecar "double" double_at;
-    let extent := append_bytes (digits start, line_of " " (stop + 2));
+    let extent := append_bytes (digits (start + 16), line_of " " (stop + 18));
     let grown := append_bytes ("\nbody ", extent);
     let _ := require (contains own grown, "inspection: trace range");
-    let counts := traced_run place "scale.lr" "@\n";
-    let _ := require ((get (counts, 0)) == 2, "inspection: double entries");
-    require ((get (counts, 1)) == 1, "inspection: main entries")
+    let counts := traced_run place "scale.lr" "@\n" true;
+    let _ := require ((halfword counts 0) == 2, "inspection: double entries");
+    require ((halfword counts 1) == 1, "inspection: main entries")
   )
 
 // clamp's branches keep their targets after the entries move. The trace
@@ -108,9 +148,9 @@ let traced_clamp :=
     let bench (dir, _, _) := place;
     let (image, sidecar) := compiled dir origins "clamp.lr";
     let _ := traced dir profile "clamp.lr" image sidecar;
-    let counts := traced_run place "clamp.lr" "94\n";
-    let _ := require ((get (counts, 0)) == 2, "inspection: clamp entries");
-    require ((get (counts, 1)) == 1, "inspection: clamp's main entries")
+    let counts := traced_run place "clamp.lr" "94\n" true;
+    let _ := require ((halfword counts 0) == 2, "inspection: clamp entries");
+    require ((halfword counts 1) == 1, "inspection: clamp's main entries")
   )
 
 let profile_refused :=
@@ -137,33 +177,60 @@ let profile_refusals :=
   )
 
 let report_input :=
-  | (dir sidecar image written : bytes) : bytes -> (
+  | (dir request sidecar image written : bytes) : bytes -> (
     let path := scratch dir "report.in";
-    let _ := save (path, append_bytes (sidecar, append_bytes (image, written)));
+    let pair := append_bytes (sidecar, append_bytes (image, written));
+    let _ := save (path, append_bytes (request, pair));
     path
   )
 
 // The profile of the instrumented scale run: three entries, double twice
 // and main once, unused removed rather than entered zero times, and the
-// program's own two bytes. The C0 build carries no entries, and a cut
-// image is malformed.
+// program's own two bytes. The C0 build carries no entries, a cut image is
+// malformed, a request is p or o and a code past the functions names none
+// of them.
 let report_cases :=
   | (place : bench) (origins profile report : bytes) : u32 -> (
     let bench (dir, _, fd) := place;
     let (image, sidecar) := compiled dir origins "scale.lr";
     let (traced_image, traced_sidecar) := traced dir profile "scale.lr" image sidecar;
     let written := traced_output dir "scale.lr";
-    let input := report_input dir traced_sidecar traced_image written;
+    let input := report_input dir "p" traced_sidecar traced_image written;
     let answer := observe_case dir report input "profile report" fd 0;
     let _ := require (contains answer "\nentries 3\nown 2\n", "inspection: entries");
     let _ := require (contains answer "\nentered 2 of 3\n", "inspection: double");
     let _ := require (contains answer "\nentered 1 of 3\n", "inspection: main");
     let _ := require ((count_text answer "\nremoved\n" 0 0) == 1, "inspection: unused");
-    let plain := report_input dir sidecar image written;
+    let plain := report_input dir "p" sidecar image written;
     let _ := profile_refused place report "report_plain" plain "not instrumented";
     let cut := span traced_image 0 ((size traced_image) / 2);
-    let short := report_input dir traced_sidecar cut (alloc 0);
-    profile_refused place report "report_short" short "malformed image"
+    let short := report_input dir "p" traced_sidecar cut (alloc 0);
+    let _ := profile_refused place report "report_short" short "malformed image";
+    let unknown := report_input dir "x" traced_sidecar traced_image written;
+    let malformed := "malformed request@0";
+    let _ := profile_refused place report "report_request" unknown malformed;
+    let foreign := report_input dir "p" traced_sidecar traced_image "\x82";
+    profile_refused place report "report_foreign" foreign "unexpected trace@0"
+  )
+
+// The profiling pass and its report. Both start with identity.lr,
+// sidecar.lr and functions.lr. The pass adds emit.lr and both take the
+// trace codes from codes.lr.
+let build_profiler :=
+  | (dir : bytes) : (bytes, bytes) -> (
+    let buffer := alloc 81920;
+    let head := scratch dir "profile-head.lr";
+    let pass_head := scratch dir "profile-pass.lr";
+    let pass := scratch dir "profile.lr";
+    let reporter := scratch dir "report.lr";
+    let identity := tool_source "identity.lr";
+    let reader := tool_source "sidecar.lr";
+    let codes := tool_source "codes.lr";
+    let _ := join (buffer, head, identity, reader, tool_source "functions.lr");
+    let _ := join (buffer, pass_head, head, tool_source "emit.lr", codes);
+    let _ := join (buffer, pass, pass_head, alloc 0, tool_source "profile.lr");
+    let _ := join (buffer, reporter, head, codes, tool_source "report.lr");
+    (compile (dir, pass, "profile"), compile (dir, reporter, "report"))
   )
 
 let profile_cases :=

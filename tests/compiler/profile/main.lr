@@ -1,0 +1,46 @@
+// Suite 50 builds origins, the profiling pass and its report with the
+// suite's C0, then profiles escaped output, recursion and C0 itself and
+// reads the longest run, each group in a process of its own.
+let profile_group :=
+  | (place : bench) (origins profile report : bytes) (group : u32) : u32 ->
+    match group with
+      | 0 -> escape_case place origins profile report
+      | 1 -> fib_case place origins profile report
+      | 2 -> workload_case place origins profile report
+      | _ -> limit_cases place origins profile report
+
+// Forked from this small arena and awaited before the next, so no group
+// keeps another group's allocations. Each appends to the listing in turn.
+let profile_groups :=
+  | (place : bench) (origins profile report : bytes) (group : u32) : u32 ->
+    match group with
+      | 4 -> 0
+      | _ -> (
+        let pid := checked (host_fork 0, "profile fork");
+        match pid with
+          | 0 -> (
+            let _ := profile_group place origins profile report group;
+            process_exit 0
+          )
+          | _ -> (
+            let label := append_bytes ("profile group ", digits group);
+            let _ := expect_exit (pid, 0, label);
+            profile_groups place origins profile report (group + 1)
+          )
+      )
+
+// The whole listing must match rows.txt.
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let _ := require ((argc 0) == 3, "usage: profile LOWER0 DIR");
+    let dir := append_bytes (path_arg 2, "/");
+    let (origins, lookup, _) := build_tools dir;
+    let (profile, report) := build_profiler dir;
+    let listing := scratch dir "profile-rows.out";
+    let fd := checked (open_file (listing, 577, 384), listing);
+    let _ := profile_groups (bench (dir, lookup, fd)) origins profile report 0;
+    let _ := checked (host_close fd, listing);
+    let _ := identical ("tests/compiler/profile/rows.txt", listing);
+    show "profile rows passed through lyren/compiler/inspect\n"
+  )

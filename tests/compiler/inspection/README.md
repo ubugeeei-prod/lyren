@@ -22,6 +22,8 @@ view ([size.lr](size.lr)) and the entry trace ([profile.lr](profile.lr)).
 | [trace_fill.lr](trace_fill.lr) | Fills bounded traces past, exactly to and without capacity |
 | [trace_grow.lr](trace_grow.lr) | Recorders that allocate or write when full |
 | [shared.lr](shared.lr) | `left` and `right` both call `step`; prints `A!` |
+| [escape.lr](escape.lr) | Writes 127, 128, 200, 255 and LF through `emit` |
+| [fib.lr](fib.lr) | `fib 10`, 177 calls, and a tail-recursive loop; prints `55` |
 
 The cases cover these observations.
 
@@ -62,11 +64,14 @@ The cases cover these observations.
   image with entry traces, which has a sidecar of its own: `double`'s
   body there starts where it did and is two records longer.
 - **Entry traces.** The instrumented scale and clamp programs write their
-  own bytes unchanged. Their trace bytes count `main` once and the callee
-  twice, and clamp's branches still land inside it. The report of the
-  scale run gives `double` 2 and `main` 1 of 3 entries and `unused`
-  removed, not zero. It refuses the C0 build, which has no entries, and
-  a cut image.
+  own bytes unchanged. Their entry codes, split apart from the report,
+  count `main` once and the callee twice, and clamp's branches still land
+  inside it. The report of the scale run gives `double` 2 and `main` 1 of
+  3 entries, `unused` removed, not zero, and both again as hotspots. It
+  refuses the C0 build, which has no entries, a cut image, an unknown
+  request and a code that names no function. Suite 50 in
+  [../profile](../profile/) covers escaped output, recursion, C0 itself
+  and the run limit.
 - **Refusals.** A position in the leading comment or on the blank line
   after `double`, a malformed query, seven edits of the scale sidecar, a
   missing end line, a partial or missing image and one byte past the
