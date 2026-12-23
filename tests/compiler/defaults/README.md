@@ -106,6 +106,16 @@ evaluator's run, as a scenario row shows it.
 | [widened](pins/widened.lr) | effects | A signature may name `log` over a pure body, and nothing logs. |
 | [self_looped](pins/self_looped.lr) | self | A function that comes before the type takes the default of an entry that calls it, a circular derivation: unsupported, never accepted. |
 | [diverged](pins/diverged.lr) | self | An entry that runs a recursion whose check has ended still gives a default, which runs. |
+| [self_other](pins/self_other.lr) | self | The same program with the alias of another type. |
+| [self_direct](pins/self_direct.lr) | self | The entry takes its own default without an alias or a function between. |
+| [self_optional](pins/self_optional.lr) | self | Only an `option` around the call fixes its target. |
+| [self_guard](pins/self_guard.lr) | self | The guard of the entry takes it. |
+| [self_named](pins/self_named.lr) | self | A function that the entry uses can name the type. |
+| [self_clause](pins/self_clause.lr) | self | Another clause takes the default: unsupported, never rejected. |
+| [self_built](pins/self_built.lr) | self | The entry constructs its own type: unsupported. |
+| [self_mutual](pins/self_mutual.lr) | self | Two entries take each other's default: unsupported. |
+| [self_mention](pins/self_mention.lr) | self | The entry only names a type whose own entry takes the default: unsupported, never rejected. |
+| [self_field](pins/self_field.lr) | self | The default stands in an initializer that the entry leaves out: unsupported, never rejected. |
 
 ## Controls
 
@@ -146,6 +156,14 @@ Each of these changes made the comparison fail.
 - The one that leaves every default unsupported whose entry may diverge,
   and the one that never lowers the count of recursive uses when a check
   ends: pin diverged is `unsupported recursion@479`.
+- The checker that never rejects a default taken while the clauses of its
+  type are checked: row self and pins self_direct, self_optional and
+  self_guard are `unsupported recursion`.
+- The checker that resolves such a call only at the end of the type's
+  declaration: pin self_optional is accepted.
+- The one that always rejects it: pins self_clause, self_mutual,
+  self_mention and self_field are `rejected type`. Keeping the clause
+  while a record's initializers are checked rejects self_field alone.
 
 ## Run on Apple silicon
 

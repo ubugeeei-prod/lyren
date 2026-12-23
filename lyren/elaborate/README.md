@@ -40,15 +40,15 @@ files.
     guard replay share it.
 11. [report.lr](report.lr) prints a verdict.
 12. [records.lr](records.lr) checks record declarations with field
-    initializers, the construction of records by label and the
-    projection of their fields.
+    initializers, the construction of records by label, the projection
+    of their fields and the unit operation that a `default` call runs.
 
 Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 79,649 of C0's 81,919
-input bytes and 21,471 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 80,242 of C0's 81,919
+input bytes and 21,635 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -365,6 +365,16 @@ not a type error.
   ambiguous, a type without a unit entry has no default and a scalar has
   no implicit zero. An unknown target in a function would need
   generalization, so it is unsupported. `default` itself is no value.
+- **Circular default.** What a unit entry uses, directly or through
+  functions, values and aliases, cannot take the default that the entry
+  derives, a type error. A type is known by name while its clauses are
+  checked, but its constructors are not, so a clause that constructs its
+  own type is unsupported recursion. So is taking the default from
+  another clause of the type, from an entry of another type or from a
+  record's initializer, since the unit entry may never run those. An
+  entry that only passes on a function that takes the default is
+  rejected when the type comes first, and accepted when the function
+  does, since the entry then lacks the function's `diverge`.
 - **Effects.** A call adds the effects of the arrow it saturates,
   wherever a callee performed them. A clause infers its effects unless
   its result names them, as in `: bool / log`, which bounds the body. A
