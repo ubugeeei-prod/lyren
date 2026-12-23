@@ -582,8 +582,8 @@ change that must not alter an adapter can compare the linked files with
 and `settle` record their span and `greet` lifts or lowers a C string, so
 give the binder `abi.lr`, then `abi_callbacks.lr`, `abi_transfers.lr` or
 `abi_strings.lr`, then `$t/hook.lr`, `$t/ingest.lr`, `$t/forward.lr`,
-`$t/settle.lr`, `$t/greet.lr` or `$t/greet_call.lr`, joined in that
-order.
+`$t/settle.lr`, `$t/greet.lr`, `$t/greet_call.lr` or `$t/spell.lr`,
+joined in that order.
 For `lend` the linker places callback's export adapter, then the 57-byte
 stub that gives its code pointer, at the end, and for `settle` the
 adapter that invokes the release function, after inner's.
