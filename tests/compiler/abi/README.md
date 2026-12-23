@@ -163,10 +163,12 @@ selected. They refuse a Linux binding with the board's convention, a
 symbol starting with a digit, an empty symbol and two exports of
 ly_change. The adjacent fingerprints accept ly_change exported and
 imported alike, an export for Linux beside an import of the same symbol
-on the board, an import without an export and owned spans on both sides,
-and refuse a u32 against a record of one u32 and a u32 against an i32.
-An import before its export is refused at its own position, and 256
-bindings are refused before any check.
+on the board, an import without an export, owned spans on both sides and
+registered callbacks on both sides, and refuse a u32 against a record of
+one u32, a u32 against an i32 and a callback that ly_watch registers but
+its import passes as borrowed for the call, in the same homes. An import
+before its export is refused at its own position, and 256 bindings are
+refused before any check.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the

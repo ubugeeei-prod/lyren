@@ -102,16 +102,20 @@ The release function is a callback returning void whose own parameters,
 when the receiver succeeds, and then the receiver releases exactly once;
 after a failure the caller keeps the span and releases it.
 
-A parameter can be `c_callback_param (result, params, later)` as well, a
-callback whose own signature has `result` and `params`. It is lowered as
-two consecutive parameters too, its code pointer, then its context, a
-data address. A code pointer is a thin pointer of the target's width and
-takes the same homes as an address, while the parameter keeps it apart
-from data. Its pieces are those of one argument, the code pointer from
-byte 0 and the context from the address's width on. Lowering the
-signature does not lower the callback's own: each invocation passes the
-context first, so `c_invocation_params params` gives the parameters to
-lower for the call of the callback.
+A parameter can be `c_callback_param (lifetime, result, params, later)`
+as well, a callback whose own signature has `result` and `params`. Its
+lifetime is `c_borrowed_callback`, for the call that passes it only, or
+`c_registered_callback`, until the receiver's registry revokes it and its
+calls in flight return, as below. The sender may free the context only
+after that. Either way it is lowered as two consecutive parameters too,
+its code pointer, then its context, a data address. A code pointer is a
+thin pointer of the target's width and takes the same homes as an
+address, while the parameter keeps it apart from data. Its pieces are
+those of one argument, the code pointer from byte 0 and the context from
+the address's width on. Lowering the signature does not lower the
+callback's own: each invocation passes the context first, so
+`c_invocation_params params` gives the parameters to lower for the call
+of the callback.
 
 `c_lowered` holds the result and the pieces of each argument in order.
 `c_unlowered` names the position, 0 for the result or the C parameter,
@@ -256,11 +260,15 @@ neither instantiated nor imported, but it must still be well formed on
 its own. The fingerprint compares the result and the parameters without
 names: scalar kinds with their signedness and width, records member by
 member, a scalar apart from a record of one member, borrowed spans,
-owned spans with their release function, and callbacks with their own
-signature. An owned span and a borrowed span followed by a callback put
-the same bytes in rdi, rsi, rdx and rcx, yet their fingerprints differ,
-since only the first moves the span to its receiver. An import without an
-export of its symbol resolves to a foreign definition.
+owned spans with their release function, and callbacks with their
+lifetime and their own signature. An owned span and a borrowed span
+followed by a callback put the same bytes in rdi, rsi, rdx and rcx, yet
+their fingerprints differ, since only the first moves the span to its
+receiver. A borrowed and a registered callback put the same code pointer
+and context in the same homes too, yet a caller that lends its callback
+for the call may free the context while a receiver that registered it
+still calls it, so they differ as well. An import without an export of
+its symbol resolves to a foreign definition.
 
 ## Adapters on x86-64
 
@@ -519,8 +527,10 @@ nothing reads a C header, C++, Zig or Rust source yet, and whether a
 declaration states its peer truthfully, such as a function that claims to
 return only, is not checked. Bindings are given as data too: no manifest
 or sidecar format is read or written, the fingerprint leaves out a
-callback's lifetime and a failure policy, and nesting of callback
-signatures is bounded only by the data that the caller builds.
+failure policy, and nesting of callback signatures is bounded only by
+the data that the caller builds. A callback's lifetime is declared, not
+inferred: nothing checks that Lyren code keeps a borrowed callback only
+for the call, or that it registers a registered one, as `hook` does.
 
 Adapters exist only for x86-64 and only for the subset above. None
 exists for the board, and no adapter is part of any build yet: suite 44

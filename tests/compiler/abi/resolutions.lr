@@ -107,7 +107,7 @@ let borrowed_take :=
   | (direction : c_direction) : c_binding -> (
     let status := c_returning (c_scalar (c_signed 32));
     let own := c_release_params linux_sysv64;
-    let release := c_callback_param (c_void, own, c_params_end);
+    let release := c_callback_param (c_borrowed_callback, c_void, own, c_params_end);
     on (linux_sysv64, direction, "ly_take", status, c_bytes_param release)
   )
 
@@ -216,6 +216,24 @@ let shaped_import :=
     on (linux_sysv64, c_import, symbol, c_returning (word 0), taken)
   )
 
+// ly_watch takes a callback from a u32 to a u32 with a lifetime and returns
+// a u32. Both lifetimes put the code pointer in rdi and the context in rsi.
+let watch :=
+  | (direction : c_direction, lifetime : c_callback_lifetime) : c_binding -> (
+    let own := c_param (word 0, c_params_end);
+    let watched := c_callback_param (lifetime, c_returning (word 0), own, c_params_end);
+    on (linux_sysv64, direction, "ly_watch", c_returning (word 0), watched)
+  )
+
+// An export that registers its callback and an import that passes one with
+// lifetime.
+let watched_case :=
+  | (label : bytes, lifetime : c_callback_lifetime)
+    : (bytes, c_target, c_bindings) -> (
+    let exported := watch (c_export, c_registered_callback);
+    for_linux (label, two (exported, watch (c_import, lifetime)))
+  )
+
 // Exports and imports of one symbol: k picks which.
 let fingerprint_case :=
   | (k : u32) : (bytes, c_target, c_bindings) -> match k with
@@ -251,13 +269,18 @@ let fingerprint_case :=
       let set := two (borrowed_take c_import, owned_take c_export);
       for_linux ("the import before its export", set)
     )
+    | 7 -> watched_case ("registered callbacks on both sides", c_registered_callback)
+    | 8 -> (
+      let label := "a registered callback imported as borrowed";
+      watched_case (label, c_borrowed_callback)
+    )
     | _ -> (
       let many := copies (linux_u32 (c_export, "ly_f"), 256, c_bindings_end);
       for_linux ("256 bindings", many)
     )
 
-// Six selections, then eight fingerprints.
-let resolution_cases := 14
+// Six selections, then ten fingerprints.
+let resolution_cases := 16
 
 let adjacent_rows :=
   | (_ : u32, k : u32, extra : bytes) : u32 -> match k < resolution_cases with
