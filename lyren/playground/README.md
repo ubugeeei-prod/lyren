@@ -235,8 +235,8 @@ Linux in the native job.
   locator places it where the lr renderer does. A line or column of zero
   and a line past the end are refused.
 * The native inspector summarizes a one-instruction image and its module:
-  the fixed sections that the wasm1 backend writes, then a 490-byte code
-  section, 617 bytes in all. A bad image or module, a custom section, and
+  the fixed sections that the wasm1 backend writes, then a 476-byte code
+  section, 608 bytes in all. A bad image or module, a custom section, and
   a missing or short section each exit 1 without output.
 * The native share codec encodes known strings, including digits 62 and
   63 as `-` and `_`, and gives back every example with its input. A

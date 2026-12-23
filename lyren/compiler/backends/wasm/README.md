@@ -110,13 +110,15 @@ helper as one function, and a Call with no such Const keeps its direct
 call. A Const that starts a helper or step keeps that body. The WASI
 adapters follow as functions 11 and 12.
 
-Such a function sets global 3 to the number of its further records: 30,
-60, 5 or 6, 31 or 61 after a direct call, or 32 or 62 for a whole call.
-The run loop charges them in one step, and too little fuel traps as the
-first unpaid record would. Halt sets global 3 to 1. A local read or
-write costs one dispatch instead of 33 or 63, and a frame with its
-Return costs two instead of 13. Stack slots above the top and memory
-after a trap are not part of the result.
+The fuel lives in global 5. The run loop spends one unit per dispatch and
+stops when Halt sets global 3 to 1. Such a function pays its further
+records itself as it ends: 30, 60, 5 or 6, 32 or 62 for a whole call,
+and one more after a direct call, whose helper pays its own. Too little
+fuel traps as the first unpaid record would, and since no fused body
+writes output, paying last cannot move a byte. A local read or write
+costs one dispatch instead of 33 or 63, and a frame with its Return
+costs two instead of 13. Stack slots above the top and memory after a
+trap are not part of the result.
 
 The templates of the shared functions, both helpers, both frame steps
 and both direct calls are packed four bytes to a word in

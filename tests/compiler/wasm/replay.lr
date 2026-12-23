@@ -283,7 +283,8 @@ let fuel_search :=
     | _                               -> fuel_search buf needle (i + 1) n
 
 // The offset of the five LEB bytes of the run loop's five billion fuel
-// units in the first n. Its i64.const is the only one in either module.
+// units in the first n. No other i64.const in either module has that
+// value.
 let fuel_at :=
   | (buf : bytes) (n : u32) : u32 -> fuel_search buf "\x42\x80\xe4\x97\xd0\x12" 0 n
 
@@ -461,7 +462,21 @@ let fuel_case :=
     | 11 -> (27, 18, 1, "B")
     | 12 -> (27, 28, 1, "B")
     | 13 -> (27, 29, 1, "BA")
-    | _  -> (27, 30, 0, "BA")
+    | 14 -> (27, 30, 0, "BA")
+    // Six records, then the Call and the load's 31 by one direct call,
+    // then Write 39th and Halt 40th.
+    | 15 -> (50, 38, 1, "")
+    | 16 -> (50, 39, 1, "A")
+    | _  -> (50, 40, 0, "A")
+
+let fuel_runs := 18
+
+// Replay IDs 125 to 139 are fuel runs 0 to 14. Later runs follow the
+// later execution cases.
+let fuel_index :=
+  | (id : u32) : u32 -> match id < 140 with
+    | true  -> id - 125
+    | false -> (id + 15) - (92 + execution_cases)
 
 let check_fuel :=
   | (dir : bytes) (k : u32) : u32 -> (
@@ -490,17 +505,19 @@ let check_calls :=
     emit_checked dir (append_bytes (dir, "/wasi1")) data module b true
   )
 
-// Cases 76 to 124 are the execution cases, 125 to 139 the fuel runs, 140
-// the C0 program and 141 on the later execution cases.
+// Cases 76 to 124 are the execution cases, 125 to 139 the fuel runs and
+// 140 the C0 program. The later execution cases follow from 141, then the
+// later fuel runs.
 let run_case : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
     | 0 -> build (dir, lower)
     | _ when id < 44 -> check_image (dir, lower, id)
     | _ when id < 76 -> check_cli (dir, id)
     | _ when id < 125 -> check_execution dir lower (execution_index id)
-    | _ when id < 140 -> check_fuel dir (id - 125)
+    | _ when id < 140 -> check_fuel dir (fuel_index id)
     | 140 -> check_calls dir lower
-    | _ -> check_execution dir lower (execution_index id)
+    | _ when execution_id id -> check_execution dir lower (execution_index id)
+    | _ -> check_fuel dir (fuel_index id)
 
 let worker_ok : process_result -> bool =
   | result -> match result with
@@ -519,10 +536,10 @@ let check_worker : (process_result, u32) -> u32 =
 
 // Fork before allocating fixtures. Only the worker changes stdin, and
 // its arena is reclaimed on exit. Reap before reusing any scratch path.
-// The last case is the last execution case after 140.
+// The last case is the last of the later fuel runs.
 let suite : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
-    | _ when id == (92 + execution_cases) -> (
+    | _ when id == ((77 + execution_cases) + fuel_runs) -> (
       let message = "native Wasm replay passed\n";
       let sent = transfer (false, 1, message, 0);
       require (sent == (size message), "stdout")
