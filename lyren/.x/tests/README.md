@@ -80,6 +80,7 @@ own reader.
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |
+| TYP.SLICE | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [storage operations](../spec/43-operations.md#storage-text-and-services) | [Operations](types/slice/operations.lr) |
 | TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lr) |
 | TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lr) |
 | INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lr), [calls](inference/usage/calls.lr) |

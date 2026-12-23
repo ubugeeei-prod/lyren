@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 80,242 of C0's 81,919
-input bytes and 21,635 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 81,019 of C0's 81,919
+input bytes and 21,836 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -103,7 +103,7 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
+`option t`, `ref t`, `mut t`, `cell t`, `slice t` or a function `a -> b`. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
@@ -174,6 +174,22 @@ not a type error.
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
+- **Slice.** `slice A` borrows a contiguous initialized range of `A`,
+  as [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory)
+  describes. The fragment has no length index or array, so `slice A` is
+  the only form. `slice.get : index, ref (slice A) -> option (ref A)`
+  looks up one element as
+  [chapter 43](../.x/spec/43-operations.md#storage-text-and-services)
+  gives it. The lookup is total and adds no failure effect, so a pure
+  guard may use it, and a shared input reborrows an exclusive slice for
+  reading. The fragment has no target index type, so the index is `u32`,
+  its default integer type, as the standard library's text and word
+  slices write. `slice.at` and `slice.split_at` need a checked length and
+  `fin`, which this fragment lacks, so they stay unsupported; a slice
+  cannot yet be constructed because the array-to-slice view of
+  [chapter 10](../.x/spec/10-elaboration.md#application) needs an array.
+  A local or declaration named `slice` hides the prelude word, and its
+  `.get` is an ordinary projection.
 - **Addition.** Both operands of `+` have one integer type, any of `u8`
   to `u128` and `i8` to `i128`, which the addition has too, and it wraps
   at that width, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks
@@ -615,7 +631,9 @@ application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
-runs a program. The
+runs a program. A slice value cannot be constructed, so the evaluator
+cannot run a slice program; `slice.at`, `slice.split_at` and a
+length-indexed slice are also missing. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the

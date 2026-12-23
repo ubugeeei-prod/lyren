@@ -520,9 +520,19 @@ let retain :=
     new_type e type_future ty 0 latent at
   )
 
+// Whether a name node spells get, the member of the slice.get path.
+let spelled_get :=
+  | (b : bytes) (node : u32) : bool -> (
+    let length := (node_end b node) - (node_start b node);
+    match length == 3 with
+      | false -> false
+      | true -> ((spelled_word b node 0) % 16777216) == (packed 103 101 116 0)
+  )
+
 // A selection after a dot. The postfix await of a future, member word 21,
-// and the prelude's cell.set, word 23, are part of this fragment, and any
-// other member projects a field of a record, see records.lr.
+// the prelude's cell.set, word 23, and slice.get are part of this
+// fragment, and any other member projects a field of a record, see
+// records.lr.
 let synth_select :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let atom := first_child b node;
@@ -530,6 +540,11 @@ let synth_select :=
     match word_code b (next_sibling b atom) with
       | 21 -> await_future b e atom at
       | 23 when prelude_head b e atom word_cell -> cell_write e at
+      | _ when prelude_head b e atom word_slice -> (
+        match spelled_get b (next_sibling b atom) with
+          | true  -> slice_get e at
+          | false -> project_field b e node how
+      )
       | _  -> project_field b e node how
   )
 
@@ -542,6 +557,20 @@ let cell_write :=
     let lent := new_type e type_ref (new_type e type_cell contents 0 0 at) 0 0 at;
     let replace := new_type e type_arrow contents (prim type_unit) effect_state at;
     new_type e type_arrow lent replace 0 at
+  )
+
+// slice.get : index, ref (slice A) -> option (ref A) looks up an element
+// and adds no failure effect. The fragment has no target index type, so
+// the index is its default u32, as the standard library's slices write.
+let slice_get :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let element := fresh_meta e at;
+    let viewed := new_type e type_slice element 0 0 at;
+    let lent := new_type e type_ref viewed 0 0 at;
+    let borrowed := new_type e type_ref element 0 0 at;
+    let found := new_type e type_option borrowed 0 0 at;
+    let lookup := new_type e type_arrow lent found 0 at;
+    new_type e type_arrow (prim type_u32) lookup 0 at
   )
 
 // Awaiting consumes a future, kind 14, runs its latent effects and may
