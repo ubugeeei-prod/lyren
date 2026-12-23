@@ -252,8 +252,14 @@ so `settled` reads the budget the take has left and ends the source
 that many steps after the cursor, and moves the cursor past the items a
 skip must still drop. A take or a skip over a filter, a filter_map or
 scalars is not settled, since its stretch of the source is not known.
-Building a reversal places one constructor per stage in the arena, and
-settling a take or a skip as many again; pulls allocate nothing.
+A chain is the other exception, as Rust's Chain is double-ended when
+both parts are: reversed, it is a new chain, built by `chain`, of the
+reversal of `other` from where it starts and then that of the input
+from its cursor; once the chain has switched, only `other` is left to
+reverse. A chain still has no ends, since `ends` holds one source.
+Building a reversal places one constructor per stage in the arena,
+settling a take or a skip as many again, and a reversed chain its own
+state of two words; pulls allocate nothing.
 [reverse.lr](reverse.lr) joins after traversal.lr.
 
 `double_ended t` holds the pipeline of `t` with both ends of what it

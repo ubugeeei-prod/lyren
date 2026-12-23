@@ -1,14 +1,15 @@
 // iter.reverse of a word traversal, following
 // lyren/.x/spec/43-operations.md: the remaining items of a double-ended
-// traversal in the opposite order. Join it after traversal.lr.
+// traversal in the opposite order. Join it after traversal.lr and
+// stateful.lr.
 
 // A traversal is double-ended when its source can count down as well as
 // up and every stage is stateless: spans, listings and the scalars of
 // checked text under filters, transforms, filter_maps and counters. The
 // stages that keep state count from the front, so none of them reverses,
-// and a cycle has no last item to start from. A take or a skip over an
-// exact input is the exception, as in Rust: settled folds it into the
-// source first.
+// and a cycle has no last item to start from. Two exceptions follow
+// Rust: settled folds a take or a skip over an exact input into its
+// source, and a chain of double-ended parts reverses into a new chain.
 let reversal := (
   | reversed traversal
   | not_double_ended
@@ -153,6 +154,39 @@ let settled :=
     | stepping _               -> unchanged
     | flattening _             -> unchanged
 
+// flip, once the takes and skips of stages are settled.
+let flip_settled :=
+  | (stages : pipeline) (cursor : u32) : flipped -> match settled stages cursor with
+    | unchanged                  -> flip stages cursor
+    | stretched_to (plain, from) -> flip plain from
+    | not_stretchable            -> not_flippable
+
+// The reversed other part comes sooner and the reversed input later, as
+// a chain that chain builds, with a state of its own.
+let chain_flipped :=
+  | (input_part other_part : flipped) : flipped -> match input_part with
+    | not_flippable                  -> not_flippable
+    | flipped_to (later, later_from) -> match other_part with
+      | not_flippable                    -> not_flippable
+      | flipped_to (sooner, sooner_from) -> (
+        let first := traversal (sooner, sooner_from);
+        let afterwards := traversal (later, later_from);
+        let traversal (stages, cursor) := chain afterwards first;
+        flipped_to (stages, cursor)
+      )
+
+// Rust's Chain is double-ended when both parts are: reversed, other's
+// items come first, last first, and then the input's. A chain that has
+// switched has only other left.
+let flip_chain :=
+  | (state : bytes) (input other : pipeline) (cursor : u32) : flipped ->
+    match read_word state 0 with
+      | 0 -> (
+        let other_start := read_word state 1;
+        chain_flipped (flip_settled input cursor) (flip_settled other other_start)
+      )
+      | _ -> flip_settled other cursor
+
 // The same items counted from the other end. The new cursor is the old
 // bound and the new bound the old cursor, so items already pulled stay
 // pulled.
@@ -171,7 +205,8 @@ let flip :=
     | counted (tally, inner)     -> wrap_flipped (outer_count tally) (flip inner cursor)
     | cycling _                  -> not_flippable
     | taking _                   -> not_flippable
-    | chained _                  -> not_flippable
+    | chained (state, input, other) ->
+      flip_chain state input other cursor
     | dropping _                 -> not_flippable
     | taking_while _             -> not_flippable
     | skipping_while _           -> not_flippable
@@ -180,18 +215,13 @@ let flip :=
     | stepping _                 -> not_flippable
     | flattening _               -> not_flippable
 
-let reversed_from :=
-  | (stages : pipeline) (cursor : u32) : reversal -> match flip stages cursor with
-    | flipped_to (turned, start) -> reversed (traversal (turned, start))
-    | not_flippable              -> not_double_ended
-
 // iter.reverse: the items of the traversal not yet pulled, last first.
 // Building the reversal places one constructor per stage in the arena,
-// like building the pipeline did, and settling a take or a skip as many
-// again; pulls allocate nothing.
+// like building the pipeline did, settling a take or a skip as many
+// again, and a reversed chain its state of two words; pulls allocate
+// nothing.
 let reverse :=
   | (traversal (stages, cursor) : traversal) : reversal ->
-    match settled stages cursor with
-      | unchanged                  -> reversed_from stages cursor
-      | stretched_to (plain, from) -> reversed_from plain from
-      | not_stretchable            -> not_double_ended
+    match flip_settled stages cursor with
+      | flipped_to (turned, start) -> reversed (traversal (turned, start))
+      | not_flippable              -> not_double_ended
