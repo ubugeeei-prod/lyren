@@ -12,7 +12,7 @@ observation.
 
 ## Contents
 
-[contents.lr](contents.lr) reads the contents of 38 literals and 6 byte
+[contents.lr](contents.lr) reads the contents of 42 literals and 6 byte
 literals with [text.lr](../../../lyren/syntax/text.lr). Ten use the
 bytes of rule cases and the text or hex that
 [their SYN.LIT cases](../../../lyren/.x/tests/syntax/literals/) expect: R214 and R219 keep the
@@ -51,6 +51,16 @@ kana and 4,000 of U+1F600 in a raw string repeat their pieces, and `ff`
 after 2,000 of U+00E9 leaves no contents. The main text.lr, whose step
 for each scalar beyond ASCII called its loop again, traps on `wide`.
 
+Four more hold blank lines to the lexer, which reads a line of spaces,
+tabs and carriage returns alone as blank. Under a closing line of two
+spaces, a line of a space, a carriage return and a space and one of two
+spaces, a carriage return and two spaces both read empty, so the
+literals read LF and `a`. A carriage return before `a` ends no line, so
+`\ra` keeps it under the indentation, and a line of one space before
+it has no contents. The main text.lr, which read a carriage return as
+text there, gave the first literal no contents and the second the
+carriage return and two spaces, and failed `carriage_blank`.
+
 Last, a ZX81 generator draws 1,000 literals, ordinary, raw, multiline and
 byte literals in turn, of up to nine pieces. Each piece has a spelling
 and the bytes it decodes to, written from the literal rules apart from
@@ -73,7 +83,7 @@ ending but the last, a line without pieces empty, and none when a
 nonblank line falls short of the closing indentation. A copy of text.lr
 that read such a short line instead of refusing it passed every case
 above and failed on a line of one space under a closing line of two. The runner checks
-`contents: 38 literals and 6 byte literals, 10 of them rule cases, 4 long literals to 60002 bytes, one malformed, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
+`contents: 42 literals and 6 byte literals, 10 of them rule cases, 4 long literals to 60002 bytes, one malformed, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
 
 ## Fragments
 
@@ -83,21 +93,22 @@ hole between `[` and `]`, so R220's `"x=${1 + 2}"` renders as `x=[1 + 2]`.
 Every rendering was written from the literal rules of the
 [source profile](../../../lyren/.x/spec/03-syntax.md) and
 [chapter 14](../../../lyren/.x/spec/14-data.md#quotation-and-interpolation)
-before the decoder ran. 22 cases parse completely.
+before the decoder ran. 23 cases parse completely.
 
 - R220, R224, R221 and R212 from
   [their SYN.LIT cases](../../../lyren/.x/tests/syntax/literals/interpolation.lr),
   escapes on both sides of holes, two adjacent holes, an escaped `\${`, a
   literal without holes, the empty one and the raw string of R214, whose
   `${x}` is text.
-- Nine multiline strings: a rule title, `${id}: ${name}` over
+- Ten multiline strings: a rule title, `${id}: ${name}` over
   `law ${law}`, which renders `[id]: [name]`, LF, two spaces and
   `law [law]`, a blank line between two holes, CRLF lines, a hole that
   holds a multiline string of its own, after which ` b` goes on with its
   line, three spaces before a hole and two after it under a closing line
   of two, a hole alone on its line, tabs as the indentation, a raw
-  multiline string and a carriage return before a hole, which ends no line
-  and stays.
+  multiline string, a carriage return before a hole, which ends no line
+  and stays, and a blank line of a space, a carriage return and a space
+  after a hole.
 - Three fail where text rejects an escape and keep what rendered before:
   `"${x}\q"` fails its second fragment with `fragment_escape` at 5 and
   keeps `[x]`, `\x41` before a hole fails the first fragment at 2, and a
@@ -139,5 +150,5 @@ or missed a hole between the bounds fail `title`, `spaced`, `title`,
 `byte_escape`, `R220`, `crlf`, `carriage` and `hole`. The runner checks
 
 ```text
-fragments: 22 cases, 5 alone, 1 full, 1000 drawn, 752 rendered and 248 rejected, 755 without holes as text.lr reads them, 2000 holes, 10000 scalars and 3000 lines
+fragments: 23 cases, 5 alone, 1 full, 1000 drawn, 752 rendered and 248 rejected, 755 without holes as text.lr reads them, 2000 holes, 10000 scalars and 3000 lines
 ```
