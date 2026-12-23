@@ -549,26 +549,27 @@ from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`,
 C0's input limit, and a Linux lowerer from
 `linux_x64.lr` and `lower_entry.lr`. Then, for a subject program, a mode,
 a subject byte and a parameter byte as in `$t/replay.lr`, with the
-binder's six words first:
+binder's seven words first:
 
 ```
 "$work/binder" < $t/grow.lr > "$work/grow.bound"
-tail -c +25 "$work/grow.bound" | "$work/lower-linux" > "$work/grow.elf"
+tail -c +29 "$work/grow.bound" | "$work/lower-linux" > "$work/grow.elf"
 printf 'eg\326' > "$work/lead"
 "$work/peers" < "$work/lead" > "$work/peers.out"
-head -c 24 "$work/grow.bound" | cat "$work/lead" - "$work/peers.out" \
+head -c 28 "$work/grow.bound" | cat "$work/lead" - "$work/peers.out" \
   "$work/grow.elf" | "$work/linker" > "$work/grow-exported"
 od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported"
 ```
 
 The last command prints the export adapter after the 129-byte caller. A
 change that must not alter an adapter can compare the linked files with
-`cmp` before and after. `hook` uses the registry and `ingest` and
-`forward` record their span, so give the binder `abi.lr`, then
+`cmp` before and after. `hook` uses the registry and `ingest`, `forward`
+and `settle` record their span, so give the binder `abi.lr`, then
 `abi_callbacks.lr` or `abi_transfers.lr`, then `$t/hook.lr`,
-`$t/ingest.lr` or `$t/forward.lr`, joined in that order. For `lend`
-the linker places callback's export adapter, then the 57-byte stub that
-gives its code pointer, at the end.
+`$t/ingest.lr`, `$t/forward.lr` or `$t/settle.lr`, joined in that order.
+For `lend` the linker places callback's export adapter, then the 57-byte
+stub that gives its code pointer, at the end, and for `settle` the
+adapter that invokes the release function, after inner's.
 
 ## Limits
 
