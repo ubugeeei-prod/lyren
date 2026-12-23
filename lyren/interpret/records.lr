@@ -327,8 +327,9 @@ let exclusive_alone :=
     | _ -> exclusive_alone b v (next_sibling b pattern) (index + 1) base at
 
 // Whether the input bound at index is exclusive and another binding of
-// the running frame holds the same resource, see held_elsewhere, or
-// another input of the call keeps a reader of it, see retained_beside.
+// the running frame holds the same resource, see held_elsewhere, a
+// future of the caller keeps a reader of it, see pending_reader, or
+// another input of the call does, see retained_beside.
 let conflicting :=
   | (b v : bytes) (pattern index base : u32) : bool -> (
     let value := run_binding_value v index;
@@ -336,8 +337,33 @@ let conflicting :=
       | _ when opposite ((input_word b pattern) == word_mut) -> false
       | _ when opposite (bears_resource v value) -> false
       | _ when held_elsewhere v value (load_word v 20) base index -> true
+      | _ when pending_reader b v value (load_word v 20) base -> true
       | _ -> retained_beside b v value base index
   )
+
+// Whether a binding of the caller's frame from i up to base holds a
+// future that keeps value, see keeps_loan, and has not run, see
+// future_ran. A
+// suspended computation keeps its loans until it completes or is
+// cleaned up, as 28-computation has it, so a call that takes value alone
+// meanwhile conflicts with it, as bump h in match future (size h) with
+// | pending -> (bump h; pending.await). A clause value of the caller is
+// not asked: its loans end with its last use, which a walk of the
+// frame cannot see.
+let pending_reader :=
+  | (b v : bytes) (value i base : u32) : bool -> match i == base with
+    | true  -> false
+    | false -> (
+      let held := run_binding_value v i;
+      match true with
+        | _ when (run_binding_state v i) == held_moved ->
+          pending_reader b v value (i + 1) base
+        | _ when opposite ((value_kind v held) == value_future) ->
+          pending_reader b v value (i + 1) base
+        | _ when future_ran v held -> pending_reader b v value (i + 1) base
+        | _ when keeps_loan b v held value -> true
+        | _ -> pending_reader b v value (i + 1) base
+    )
 
 // Whether an input of the call from i on, other than skip, is a clause
 // value or a future that keeps value through a capture, which the call

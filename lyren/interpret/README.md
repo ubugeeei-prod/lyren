@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 73,784 of C0's 81,919
-bytes and 20,047 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 74,407 of C0's 81,919
+bytes and 20,234 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -83,8 +83,13 @@ frame ends, in reverse order of acquisition, and a view never does.
   capture its body names, as `reserve h (| () -> peek h)`: the call could
   read it while the `mut` input holds it. Every named binding of the
   maker is captured, so a body that never names `h` keeps no reader of
-  it. Until its call starts, or becomes a partial application, an
-  argument lent from a place is pending, and then a view.
+  it. Nor does a call while a future of the caller that has not run
+  keeps such a reader, as `bump h` in `match future (size h) with |
+  pending -> (bump h; pending.await)`, since a suspended computation
+  keeps its loans until it completes or is cleaned up. After
+  `pending.await` the same `bump h` runs. Until its call starts, or
+  becomes a partial application, an argument lent from a place is
+  pending, and then a view.
 - Nor may a place move while a loan of it is pending, as `close stream`
   in `measure stream (close stream)`: the move itself is invalid 6, the
   first event that breaks the rule, even when no call reads the stream
@@ -487,13 +492,12 @@ values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs for a numeral that its context types. So are integer
 scalars other than `u8` and `u32`, such as the `u64 3` that the checker
-accepts, and the loan that a future or a clause value bound in the
-caller's frame keeps while a later call takes the same place
-exclusively: `match future (size h) with | pending -> (bump h;
-pending.await)` runs to its value, and the checker accepts it too.
-Telling it apart from a clause value that no later use reaches needs
-the liveness of that binding. The checker also accepts the kept reader
-that a call's own input carries, which the evaluator ends with invalid
-6. The
+accepts, and the loan that a clause value bound in the caller's frame
+keeps while a later call takes the same place exclusively, which needs
+the liveness of that binding, since a clause value that no later use
+reaches keeps no live loan, and a move of the place while a future
+keeps a reader of it. The checker accepts the kept readers that the
+evaluator ends with invalid 6, a call's own input and a pending future
+of its caller. The
 [execution suite](../../tests/compiler/execution/) keeps a set's call
 of such a numeral and an addition of one as unsupported runs.
