@@ -1,0 +1,61 @@
+# Fuzzing
+
+`lr fuzz TARGET [--seed N] [--runs M]` runs a toolchain filter on M
+drawn sources, from seed N. By default it makes 100 runs from seed 0.
+Seeds and counts have at most nine digits. It prints one tally:
+
+```text
+$ lr fuzz lsp_parse --runs 64
+fuzz lsp_parse: 64 runs from seed 0, 64 passed, 0 stopped at a limit
+```
+
+A run passes, stops at a documented limit or fails. The first failure
+saves its source as `.work/fuzz/TARGET/SEED.lr` in the current
+directory, names the seed on stderr and exits 1:
+
+```text
+fuzz fmt_next: seed 7 failed, saved .work/fuzz/fmt_next/7.lr
+```
+
+A seed alone reproduces its source, so `--seed 7 --runs 1` reruns that
+case. Feed the saved file to the filter to debug it.
+
+## Sources
+
+[generate.lr](generate.lr) is the `fuzz_source` tool. It reads a decimal
+seed and writes one next-dialect expression from the pieces that
+[drawn.lr](../../tests/compiler/syntax/drawn.lr) uses. Operands alternate
+with operators, postfixes and closers, prefixes include clause heads,
+openers nest to depth 6 and one piece in sixteen is noise. Pieces join
+with or without a space. A 32-bit linear congruential generator draws
+them, and the seed is multiplied by 2654435761 first so that neighboring
+seeds start far apart. [command.lr](command.lr) makes the expression the
+body of `let x :=` and runs the target.
+
+## Targets
+
+Each target filter is the one `lr` uses, installed beside it.
+
+| Target | Passes | Stops at a limit |
+| --- | --- | --- |
+| `lsp_parse` | exits 0 with an `LTI3` tree image | exits nonzero with one `L` line, `L<reason>@<offset>` |
+| `lsp_check` | the parse passes and the checker exits 0 with one verdict line | the parse stops at a limit |
+| `fmt_next` | exits 0, and the layout lays out to itself | exits nonzero with one `Next-dialect` line |
+
+Anything else fails: a trap without its line, a signal, a second line,
+an image without its tag, or a layout that moves when formatted again.
+A recovered tree passes the parser, and the checker's `unsupported`
+verdicts pass too, since each is one verdict line.
+
+On the tools of this revision, seeds 0 to 63 pass every target. The
+[runner](../../tests/compiler/fuzz/runner.lr) pins those tallies, the
+refused arguments, `lr help fuzz` and a failure. For the failure it puts
+the generator beside a copy of `lr` as `fmt_next`, which reads only
+digits and traps without a word on any source.
+
+## Not yet
+
+- Shrinking a failing source.
+- Mutating sources by coverage.
+- Targets for C0 and the S0 dialect, whose grammar the pieces do not
+  follow.

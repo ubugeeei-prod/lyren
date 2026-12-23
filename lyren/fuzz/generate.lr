@@ -1,0 +1,215 @@
+// The source generator of lr fuzz. It reads a decimal seed and writes
+// one next-dialect source drawn from expression pieces, as
+// tests/compiler/syntax/drawn.lr draws them. The same seed always gives
+// the same source, so a seed alone reproduces a failure.
+//
+// The draw alternates operands with operators, postfixes and closing
+// delimiters, so many sources are complete. Prefixes include the clause
+// heads | x -> and | ->, and openers a handler scope, so clauses and
+// scopes nest inside expressions. One piece in sixteen is noise that may
+// break any rule. Pieces join with or without a space, so neighbors also
+// form tokens such as x0 or f( by accident.
+let fuzz_depth := 6
+
+let fuzz_operands := 9
+
+let fuzz_prefixes := 24
+
+let fuzz_openers := 28
+
+let fuzz_separator := 33
+
+let fuzz_slots := 50
+
+// A slot past the table that closes the innermost delimiter.
+let fuzz_closing := 255
+
+let fuzz_operand :=
+  | (slot : u32) : bytes -> match slot with
+    | 0 -> "x"
+    | 1 -> "0"
+    | 2 -> "y"
+    | 3 -> "9"
+    | 4 -> "\"s\""
+    | 5 -> "f"
+    | 6 -> "xs"
+    | 7 -> "true"
+    | _ -> "_"
+
+let fuzz_operator :=
+  | (slot : u32) : bytes -> match slot with
+    | 9  -> "+"
+    | 10 -> "*"
+    | 11 -> "**"
+    | 12 -> "<"
+    | 13 -> "<<"
+    | 14 -> "&&"
+    | 15 -> "=="
+    | 16 -> "|>"
+    | 17 -> "-"
+    | 18 -> "->"
+    | 19 -> "^"
+    | _  -> "<="
+
+// Postfixes, prefixes and openers.
+let fuzz_affix :=
+  | (slot : u32) : bytes -> match slot with
+    | 21 -> "?"
+    | 22 -> ".x"
+    | 23 -> "[0]"
+    | 24 -> "-"
+    | 25 -> "!"
+    | 26 -> "|x->"
+    | 27 -> "|->"
+    | 28 -> "("
+    | 29 -> "["
+    | 30 -> "{"
+    | 31 -> "(.."
+    | _  -> "with(h)("
+
+// The separator, then noise that may break any rule.
+let fuzz_noise :=
+  | (slot : u32) : bytes -> match slot with
+    | 33 -> ","
+    | 34 -> ";"
+    | 35 -> ".."
+    | 36 -> "."
+    | 37 -> ":="
+    | 38 -> ":"
+    | 39 -> "|"
+    | 40 -> "let"
+    | 41 -> "with"
+    | 42 -> "match"
+    | 43 -> "when"
+    | 44 -> "@"
+    | 45 -> "\n"
+    | 46 -> "="
+    | 47 -> ")"
+    | 48 -> "]"
+    | _  -> "}"
+
+let fuzz_text :=
+  | (slot : u32) : bytes -> match true with
+    | _ when slot < fuzz_operands -> fuzz_operand slot
+    | _ when slot < 21            -> fuzz_operator slot
+    | _ when slot < 33            -> fuzz_affix slot
+    | _                           -> fuzz_noise slot
+
+let fuzz_write :=
+  | (text : bytes, i : u32) : u32 -> match i < (size text) with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      fuzz_write (text, i + 1)
+    )
+
+// A 32-bit linear congruential step. Products wrap modulo 2^32, and the
+// draws read its upper half, whose bits have the longest periods.
+let fuzz_next :=
+  | (state : u32) : u32 -> (state * 1664525) + 1013904223
+
+let fuzz_closer :=
+  | (slot : u32) : u32 -> match slot with
+    | 29 -> 93
+    | 30 -> 125
+    | _  -> 41
+
+// Pick the next slot. An operand comes when one is wanted, otherwise an
+// operator, a postfix, an application, a closer or a separator.
+let fuzz_pick :=
+  | (wanted : bool, choice : u32, depth : u32, pick : u32) : u32 ->
+    match wanted with
+      | true  -> match true with
+        | _ when choice < 10 -> pick % fuzz_operands
+        | _ when choice < 12 -> fuzz_prefixes + (pick % 4)
+        | _ when choice < 15 -> match depth < fuzz_depth with
+          | true  -> fuzz_openers + (pick % 5)
+          | false -> pick % fuzz_operands
+        | _ -> pick % fuzz_slots
+      | false -> match true with
+        | _ when choice < 6   -> 9 + (pick % 12)
+        | _ when choice < 8   -> 21 + (pick % 3)
+        | _ when choice < 10  -> pick % fuzz_operands
+        | _ when choice == 15 -> pick % fuzz_slots
+        | _ when depth == 0   -> 9 + (pick % 12)
+        | _ when choice < 13  -> fuzz_closing
+        | _                   -> fuzz_separator
+
+// Whether an operand is wanted after slot. Noise keeps the state.
+let fuzz_wants :=
+  | (wanted : bool, slot : u32) : bool -> match true with
+    | _ when slot < fuzz_operands         -> false
+    | _ when slot < 21                    -> true
+    | _ when slot < fuzz_prefixes         -> false
+    | _ when slot < (fuzz_separator + 1)  -> true
+    | _ when slot == fuzz_closing         -> false
+    | _                                   -> wanted
+
+// Close every open delimiter, innermost first.
+let fuzz_close :=
+  | (closers : bytes, depth : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (closers, depth - 1));
+      fuzz_close (closers, depth - 1)
+    )
+
+// An opener pushes its closer while the nesting stays within fuzz_depth.
+let fuzz_deeper :=
+  | (closers : bytes, slot : u32, depth : u32) : u32 -> match true with
+    | _ when slot == fuzz_closing          -> depth - 1
+    | _ when slot < fuzz_openers           -> depth
+    | _ when fuzz_separator < (slot + 1)   -> depth
+    | _ when depth < fuzz_depth            -> (
+      let _ := put (closers, depth, fuzz_closer slot);
+      depth + 1
+    )
+    | _ -> depth
+
+let fuzz_piece :=
+  | (closers : bytes, slot : u32, depth : u32) : u32 ->
+    match slot == fuzz_closing with
+      | true  -> write (get (closers, depth - 1))
+      | false -> fuzz_write (fuzz_text slot, 0)
+
+// Write left more pieces, then an operand if one is wanted and every
+// closer.
+let fuzz_source :=
+  | (closers : bytes, left : u32, state : u32, depth : u32, wanted : bool)
+    : u32 -> match left with
+    | 0 -> (
+      let _ := match wanted with
+        | true  -> write 120
+        | false -> 0;
+      fuzz_close (closers, depth)
+    )
+    | _ -> (
+      let next := fuzz_next state;
+      let draw := next / 65536;
+      let slot := fuzz_pick (wanted, (draw / 4096) % 16, depth, draw % 64);
+      let _ := fuzz_piece (closers, slot, depth);
+      let _ := match ((draw / 1024) % 2) == 0 with
+        | true  -> 0
+        | false -> write 32;
+      let deeper := fuzz_deeper (closers, slot, depth);
+      let after := fuzz_wants (wanted, slot);
+      fuzz_source (closers, left - 1, next, deeper, after)
+    )
+
+let fuzz_seed :=
+  | (n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> n
+      | _ when (x - 48) < 10 -> fuzz_seed ((n * 10) + (x - 48))
+      | _ -> write 256
+  )
+
+// Mix the seed so that neighboring seeds start far apart, then draw the
+// number of pieces, from 4 to 67.
+let main :=
+  | (_ : u32) -> (
+    let state := fuzz_next ((fuzz_seed 0) * 2654435761);
+    let pieces := 4 + ((state / 65536) % 64);
+    fuzz_source (alloc fuzz_depth, pieces, state, 0, true)
+  )
