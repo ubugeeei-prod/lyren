@@ -80,30 +80,31 @@ let synth_group :=
       | _ when (node_detail b node) == 123 -> unsupported e missing_expression at
       | _ when inner == 0 -> prim type_unit
       | _ when (node_kind b inner) == tree_sequence ->
-        synth_sequence b e (first_child b inner) (node_detail b inner)
+        synth_sequence b e (first_child b inner) (node_detail b inner) 0
       | _ when (next_sibling b inner) == 0 -> synth b e inner how
       | _ -> unsupported e missing_expression at
   )
 
-// Each element runs in order and the last one gives the value. Earlier
-// values are discarded, which drops an owner. A trailing semicolon gives
-// unit and discards the last value too. The walk ends at the first
-// verdict, so the limit that ends the check of elements linked into a ring
-// also ends the walk.
+// Each element runs in order and the last one gives the value, checked
+// against the expected type when there is one, so (log "x"; 255) in the
+// body of : u8 ends in an octet, or a type error at 256. Earlier values
+// are discarded, which drops an owner. A trailing semicolon gives unit and
+// discards the last value too. The walk ends at the first verdict, so the
+// limit that ends the check of elements linked into a ring ends it too.
 let synth_sequence :=
-  | (b e : bytes) (element trailing : u32) : u32 -> (
+  | (b e : bytes) (element trailing expected : u32) : u32 -> (
     let next := next_sibling b element;
-    let how := match true with
-      | _ when 0 < next      -> use_discard
-      | _ when trailing == 1 -> use_discard
-      | _                    -> use_consume;
-    let ty := synth b e element how;
+    let ty := match true with
+      | _ when 0 < (next + trailing) -> synth b e element use_discard
+      | _ when expected == 0 -> synth b e element use_consume
+      | _ when check_against b e element expected use_consume -> expected
+      | _ -> reject_rule e rule_type (node_start b element);
     match next with
       | _ when elaborate_failed e -> 0
       | 0 -> match trailing with
         | 1 -> prim type_unit
         | _ -> ty
-      | _ -> synth_sequence b e next trailing
+      | _ -> synth_sequence b e next trailing expected
   )
 
 // A constructor from any type into the type of the given kind around it,
@@ -355,7 +356,8 @@ let text_literal :=
 // unsupported. A text literal, kind 3, checked against str borrows it.
 // Parentheses change neither, so (255) checks as 255. A match, kind 17,
 // checks each arm against the expected type and takes a level of depth,
-// as synth would, so nested matches stop at the depth limit. A default
+// as synth would, so nested matches stop at the depth limit, and so does
+// a sequence, kind 10, which checks its last element against it. A default
 // call checked against a known nominal type resolves at once. Any other
 // expression unifies with the expected type, and a numeral then gives
 // u32 and a text literal string.
@@ -372,6 +374,11 @@ let check_against :=
       | 3 when kind == type_str -> 0 < (text_literal b e inner target)
       | 17 when descend e (node_start b inner) ->
         0 < (ascend e (check_match b e inner expected))
+      | 10 when descend e (node_start b inner) -> (
+        let first := first_child b inner;
+        let last := synth_sequence b e first (node_detail b inner) expected;
+        unify e expected (ascend e last)
+      )
       | 7 when known_default b e inner kind -> default_now b e inner target
       | _ when kind == type_record -> check_record b e node target
       | _ -> unify e expected (synth b e node how)

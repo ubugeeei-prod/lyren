@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It keeps the table of the
 `default` calls that the checker resolves, which request `E` below
 writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,932 of C0's 81,919
-input bytes and 21,315 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,240 of C0's 81,919
+input bytes and 21,381 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -149,7 +149,10 @@ them. Any arm may have a guard.
   under `: u8` the arms `1` and `2` are octets. Otherwise each arm is
   checked against the result that the earlier arms fixed, so after an
   arm of `u8 1` the numeral `2` is an octet, and after an arm of a pure
-  function a function that logs is a type error. A guard must be
+  function a function that logs is a type error. A sequence checked
+  against a type checks its last element against it, so `(log "x"; 255)`
+  under `: u8 / log` ends in an octet and `256` there is a type error at
+  the numeral. A guard must be
   Boolean. A numeral checked against an integer type, as an argument, a
   constructor body, a typed value or the body of `| () : u8 -> 255`,
   must spell an integer within the type, so `u8 256`, `u64
@@ -535,10 +538,11 @@ missing, although the parser reads several of them. A decimal numeral with a poi
 or an exponent that spells an integer, such as `2.0` or `1e2`, is
 rejected like a fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
-defaults the literal. An expected type reaches neither the argument of
-`some` nor the end of a sequence, so `some 3` checked against
-`option u8` and `(log "x"; 255)` in the body of `: u8` are still type
-errors. Nor do arms join their types: after an arm of a pure function
+defaults the literal. An expected type does not reach the argument of
+a call, so `some 3` checked against `option u8` is still a type error,
+and a typed top-level value is checked against its type only as a
+numeral, a text literal or a match, so `let n : u8 := (1; 255)` is one
+too. Nor do arms join their types: after an arm of a pure function
 one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
