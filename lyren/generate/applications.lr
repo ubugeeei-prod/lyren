@@ -142,11 +142,107 @@ let lower_log :=
 
 // A text literal that the collect filter decoded is a text value of type
 // string, whose operand is its node, as emit_operand writes it. A literal
-// with a hole has no text yet.
+// with holes makes a new string each time it runs.
 let text_value :=
-  | (g b : bytes) (node : u32) : (u32, u32) -> match text_record g node with
-    | 0 -> not_lowered g (node_start b node)
+  | (g b : bytes) (node : u32) : (u32, u32) -> match true with
+    | _ when 0 < (first_child b node) -> lower_holes g b node
+    | _ when (text_record g node) == 0 -> not_lowered g (node_start b node)
     | _ -> (type_string, node)
+
+// A literal with holes renders each hole's value between its fragments, as
+// chapter 14 asks. The values come first, left to right, a word in decimal
+// as text_word renders it into a text of its own and a text as it is, and
+// each waits on the unwind stack as a dead entry. Then text_open starts the
+// string, text_put copies each fragment and each value in source order and
+// text_close ends it, so nothing else builds in between. A hole of another
+// type, and a fragment without text, are unsupported.
+let lower_holes :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let first := first_child b node;
+    let at := node_start b node;
+    let count := hole_values g b first 0;
+    let entry := ((unwind_count g) - count) + 1;
+    let _ := match generation_failed g with
+      | true  -> 0
+      | false -> (
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line g 0 "let _ := text_open m;";
+        put_fragments g b node first entry
+      );
+    let _ := pop_unwind g count;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let value := fresh_variable g at;
+        let _ := emit_binding g value;
+        let _ := emit_text g "text_close m;";
+        (type_string, value)
+      )
+  )
+
+// The value of each hole from hole on, as a text, each on the unwind
+// stack. Return how many there are.
+let hole_values :=
+  | (g b : bytes) (hole count : u32) : u32 -> match true with
+    | _ when hole == 0 -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let expression := first_child b hole;
+      let at := node_start b expression;
+      let (ty, operand) := lower g b expression;
+      let text := match true with
+        | _ when generation_failed g -> 0
+        | _ when is_text ty -> operand
+        | _ when ty == type_word -> rendered_word g b operand at
+        | _ -> lacking g lacking_expression at;
+      let _ := push_unwind g 0 text at;
+      hole_values g b (next_sibling b hole) (count + 1)
+    )
+
+let rendered_word :=
+  | (g b : bytes) (operand at : u32) : u32 -> (
+    let text := fresh_variable g at;
+    let _ := emit_binding g text;
+    let _ := emit_text g "text_word m ";
+    let _ := emit_operand g b operand;
+    let _ := emit_byte g 59;
+    text
+  )
+
+// text_put of the fragment before hole, then of the hole's value, the
+// unwind stack's entry, and so on, then of the last fragment. A fragment
+// is under its hole's node, the last one under the literal's, and an
+// empty one puts nothing.
+let put_fragments :=
+  | (g b : bytes) (node hole entry : u32) : u32 -> (
+    let key := match hole with
+      | 0 -> node
+      | _ -> hole;
+    let record := text_record g key;
+    let at := node_start b node;
+    let _ := match true with
+      | _ when record == 0 -> lacking g lacking_expression at
+      | _ when (load_word g (record + 8)) == 0 -> 0
+      | _ -> (
+        let _ := emit_put g at;
+        let _ := emit_text_of g key;
+        emit_byte g 59
+      );
+    match hole with
+      | 0 -> 0
+      | _ -> (
+        let _ := emit_put g (node_start b hole);
+        let _ := emit_operand g b (unwind_operand g entry);
+        let _ := emit_byte g 59;
+        put_fragments g b node (next_sibling b hole) (entry + 1)
+      )
+  )
+
+let emit_put :=
+  | (g : bytes) (at : u32) : u32 -> (
+    let _ := reserve_wildcard g at;
+    emit_on_line g 0 "let _ := text_put m "
+  )
 
 // u32 applied to a word is that word. It requests nothing.
 let lower_word :=

@@ -35,7 +35,7 @@ files follow in this order, one LF between files.
 
 | Collect filter | Generator |
 | --- | --- |
-| [lyren/syntax/text.lr](../syntax/text.lr) decodes a literal's text. | [emit.lr](emit.lr) writes the output, a text as an S0 literal, and counts frame words. |
+| [lyren/syntax/text.lr](../syntax/text.lr) and [fragments.lr](../syntax/fragments.lr) decode a literal's fragments. | [emit.lr](emit.lr) writes the output, a text as an S0 literal, and counts frame words. |
 | [collect.lr](collect.lr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
 | | [expressions.lr](expressions.lr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [applications.lr](applications.lr) lowers constructors, options, calls, `u32` and `alloc.in`, and installs and restores providers. |
@@ -235,8 +235,9 @@ parameter, `u32` or a declared sum, applied or not. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
 only.
 
-An expression is a `u32` literal, a text literal without a hole, ordinary,
-multiline or raw, a `string`, `()`, a local, a declared provider,
+An expression is a `u32` literal, a text literal, ordinary, multiline or
+raw, whose holes hold a word or a text, a `string`, `()`, a local, a
+declared provider,
 `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
 `e`, `log t` of a string `t`, whose value is unit,
 `f ()` or `f a b` with every argument and no more,
@@ -338,12 +339,23 @@ value. Status 1 means it failed and already dropped what it held.
   so it copies, and it takes no variable: a literal stands for
   `(text_of m N "hey")`, which copies the text the first time under the
   literal's node `N` and finds it there after. The text is what the
-  collect filter decoded with [text.lr](../syntax/text.lr): escapes read,
-  a multiline literal's framing line breaks and closing indentation gone
-  and a raw literal's bytes kept. The S0 literal spells a quote, a
-  backslash and every byte outside printable ASCII as `\xHH`, which C0
-  reads as that byte, so `"a\tb"` stands for `(text_of m N "a\x09b")`. A
-  literal with a hole has no text yet and is unsupported. `str` and `string` stay
+  collect filter decoded with [fragments.lr](../syntax/fragments.lr):
+  escapes read, a multiline literal's framing line breaks and closing
+  indentation gone and a raw literal's bytes kept. The S0 literal spells
+  a quote, a backslash and every byte outside printable ASCII as `\xHH`,
+  which C0 reads as that byte, so `"a\tb"` stands for
+  `(text_of m N "a\x09b")`.
+- **Holes.** A literal with holes makes a new `string` each time it runs,
+  each hole's value rendered between its fragments, as chapter 14 asks.
+  The values come first, left to right: a word in decimal, which
+  `text_word` renders into a text of its own, and a text as it is. Then
+  `text_open` starts the string, `text_put` copies each fragment and each
+  value in source order and `text_close` ends it, so nothing else builds
+  in between and the string lies in one piece. A fragment is a text under
+  the node of the hole after it, or of the literal for the last one, and
+  an empty one puts nothing. A hole of another type is unsupported, and
+  so is a literal with holes where a `str` is checked, which cannot hold
+  new text, as in the checker. `str` and `string` stay
   two types, as the checker reads them. A literal is a `string`, and
   where a `str` is checked, a literal in any parentheses lends its text
   and is a `str`, as `greet "Lyren"` for a `str` input. A match or a
@@ -467,7 +479,12 @@ byte, UTF-8 beyond ASCII included, stands for itself. A text lives in a
 table of 64 texts and 4,096 bytes, in which `text_of` copies a literal's
 text the first time it runs, so a literal that a loop runs again takes
 no more room. Limit 12 keeps every generated program within the table,
-so a full table, which would be a fault, stays out of reach.
+so a full table, which would be a fault, stays out of reach. A text that
+the program builds lives in a second table, of 256 texts and 16,384
+bytes. Built texts copy, as every text does, so nothing frees them yet,
+and the 257th built text or the 16,385th byte is a fault: `log "${n}"`
+builds two texts a turn, so 128 turns fit and a 129th stops with
+`fault: text space full`.
 Dropping a node reports it, then drops its fields right to left. A
 constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
@@ -563,10 +580,11 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 77,941 of C0's 81,919 input bytes
-and 21,083 of the 21,998 tokens it reads, and the collect filter's
-35,362 bytes and 10,046 tokens with the text decoder. In one unit,
-before the collect filter took the declarations, generation had 81,152 bytes and 21,964
+The generator's trimmed unit has 80,069 of C0's 81,919 input bytes
+and 21,661 of the 21,998 tokens it reads, and the collect filter's
+39,603 bytes and 11,226 tokens with the text and fragment decoders.
+In one unit, before the collect filter took the declarations,
+generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
 which took 1,626 bytes and 525 tokens of each, stay out of the syntax
 arena that both join. The second filter reads the image again: on
@@ -574,8 +592,8 @@ darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
 collect and 0.15 s to generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
-The runtime holds 4,096 slots and 64 texts in 71,040 bytes and walks
-trees recursively for drops and the final check.
+The runtime holds 4,096 slots, 64 literal texts and 256 built ones in
+89,472 bytes and walks trees recursively for drops and the final check.
 
 ## Not yet
 
@@ -592,8 +610,8 @@ read either, options of anything but a word, as `some (some 3)`, which
 the checker accepts, guarded option arms, a report of a value other than
 a word, unit, text or an option of a word, the other prelude words that
 the checker reads, as `bool`, a `str` or `string` field, a match or a
-sequence checked against `str`, and a literal with a hole, which the
-checker and the evaluator render.
+sequence checked against `str`, a hole of another type than a word or a
+text, as `u8`, and freeing a built text.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the
