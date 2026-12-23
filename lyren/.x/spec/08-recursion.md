@@ -55,6 +55,6 @@ a finite prefix. Runtime streams with effects keep those effects and
 cleanup duties. This rule grants no general corecursive reduction under
 paths or arbitrary higher constructors.
 
-[Cases](../tests/recursion.jsonl) are independent judgments. Arrows in field
+[Cases](../tests/types/recursion/) are independent judgments. Arrows in field
 examples denote function types inside a field. Check the complete group,
 not a single favored definition. The full-language adapter is pending.

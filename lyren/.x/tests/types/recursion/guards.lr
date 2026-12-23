@@ -1,0 +1,379 @@
+// TYP.REC - chapter 08, Recursive groups and productivity. A corecursive
+// group must be productive: a call of a member is guarded under a lazy
+// field of a coinductive constructor in the place its function returns, and
+// the unguarded edges may form no loop.
+
+// Pending until the checker reads sums and lazy. The group filter finds
+// such a stream productive, as guarded shows.
+let guard := (
+  id := "TYP.REC.013",
+  legacy := "recursion_guard",
+  scenario := "stream returns a head and delayed recursive tail",
+  observation := "one observation terminates",
+  source := "",
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// a stream's tail is lazy, so the group is coinductive.
+let delayed_tail := (
+  id := "TYP.REC.028",
+  legacy := "delayed_tail",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream",
+  ),
+)
+
+// the recursive call sits in the lazy tail it returns.
+let guarded := (
+  id := "TYP.REC.056",
+  legacy := "guarded",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let ones : () -> stream :=
+      | () -> cons (1, ones ())
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive ones",
+  ),
+)
+
+// a stream value that names itself in its lazy tail. The value's
+// initializer is its place, and the lazy field delays the name: productive.
+let cyclic_stream := (
+  id := "TYP.REC.050",
+  legacy := "cyclic_stream",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let ones : stream := cons (1, ones)
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive ones",
+  ),
+)
+
+// a stream value and a function that returns it form one group. ones delays
+// its call of more, and more needs ones at once, so only one edge is
+// unguarded: productive.
+let stream_helper := (
+  id := "TYP.REC.051",
+  legacy := "stream_helper",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let ones : stream := cons (1, more ())
+
+    let more : () -> stream :=
+      | () -> ones
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive ones,more",
+  ),
+)
+
+// the place a function returns runs through the end of a sequence, and a
+// lazy field delays a second constructor too.
+let unfolded_stream := (
+  id := "TYP.REC.058",
+  legacy := "unfolded_stream",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let pairs : () -> stream :=
+      | () -> (
+        let first := 1;
+        cons (first, cons (2, pairs ()))
+      )
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive pairs",
+  ),
+)
+
+// ones calls spin, which may never return, before it yields its
+// constructor. The group filter decides only the group's own calls, so the
+// diverge that spin carries is an effect for the checker.
+let endless_step := (
+  id := "TYP.REC.065",
+  legacy := "endless_step",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let spin : u32 -> u32 / diverge :=
+      | (n : u32) -> spin n
+
+    let ones : () -> stream :=
+      | () -> cons (spin 1, ones ())
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream diverge spin productive ones",
+  ),
+)
+
+// the result stream / log is still a stream once its effects are set aside,
+// so ones must be productive, and it is.
+let logged_stream := (
+  id := "TYP.REC.113",
+  legacy := "logged_stream",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let ones : () -> stream / log :=
+      | () -> cons (1, ones ())
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive ones",
+  ),
+)
+
+// the recursive tail is forced before the constructor returns.
+let forced := (
+  id := "TYP.REC.014",
+  legacy := "recursion_forced",
+  scenario := "force recursive tail before returning the constructor",
+  observation := "unguarded edge",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    // rest is computed first, so no delay guards the call.
+    let ones : () -> stream :=
+      | () -> (
+        let rest := ones ();
+        cons (1, rest)
+      )
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 8, text := "ones"),
+  ),
+)
+
+// a stream value in a strict field of its own constructor is needed before
+// the constructor exists.
+let strict_value := (
+  id := "TYP.REC.053",
+  legacy := "strict_value",
+  neighbor := "TYP.REC.014",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+      | pair (stream, u32)
+    )
+
+    let ones : stream := pair (ones, 1)
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 6, text := "ones"),
+  ),
+)
+
+// a strict field of a coinductive constructor does not delay the call.
+let strict_field := (
+  id := "TYP.REC.059",
+  legacy := "strict_field",
+  neighbor := "TYP.REC.014",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+      | pair (stream, u32)
+    )
+
+    let ones : () -> stream :=
+      | () -> pair (ones (), 1)
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 7, text := "ones"),
+  ),
+)
+
+// an opaque helper is trusted to guard the call.
+let helper := (
+  id := "TYP.REC.015",
+  legacy := "recursion_helper",
+  scenario := "opaque helper claimed to guard recursion without summary",
+  observation := "unknown productivity",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    // guard takes its argument lazily, yet nothing shows that it yields a
+    // constructor before it forces that argument.
+    let ones : (lazy stream -> stream) -> stream :=
+      | (guard : lazy stream -> stream) -> guard (ones guard)
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 8, text := "ones"),
+  ),
+)
+
+// Pending until the checker reads sums and lazy. The group filter finds
+// two such streams productive, as mutual_guarded shows.
+let mutual_stream := (
+  id := "TYP.REC.016",
+  legacy := "recursion_mutual_stream",
+  scenario := "f immediately calls g which yields constructor with delayed f",
+  observation := "unguarded graph acyclic",
+  source := "",
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// first calls second at once, and second delays first. Without the guarded
+// edge no cycle remains.
+let mutual_guarded := (
+  id := "TYP.REC.057",
+  legacy := "mutual_guarded",
+  neighbor := "TYP.REC.016",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let first : () -> stream :=
+      | () -> second ()
+
+    let second : () -> stream :=
+      | () -> cons (1, first ())
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive first,second",
+  ),
+)
+
+// one branch loops without a constructor.
+let bad_stream := (
+  id := "TYP.REC.017",
+  legacy := "recursion_bad_stream",
+  scenario := "one possible cycle never emits a constructor",
+  observation := "unguarded cycle",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let ready : bool := false
+
+    let numbers : u32 -> stream :=
+      | (n : u32) -> match ready with
+        | true  -> cons (n, numbers n)
+        | false -> numbers n
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 10, text := "numbers"),
+  ),
+)
+
+// two stream values that are each other. Neither yields a constructor, so
+// the loop between them is unguarded.
+let stream_pair := (
+  id := "TYP.REC.052",
+  legacy := "stream_pair",
+  neighbor := "TYP.REC.017",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let first : stream := second
+
+    let second : stream := first
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 7, text := "first"),
+  ),
+)
+
+// Pending until the next-dialect checker has paths and conversion.
+let prefix := (
+  id := "TYP.REC.018",
+  legacy := "recursion_prefix",
+  scenario := "infer equality of streams from ten identical elements",
+  observation := "insufficient evidence",
+  source := "",
+  check := (
+    status := pending,
+    verdict := reject,
+  ),
+)

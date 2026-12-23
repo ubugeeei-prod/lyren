@@ -37,12 +37,14 @@ so this unit does not carry them. Trimmed, it takes 72,756 bytes.
 
 Request `G` prints `accepted` followed by each decided group, as in
 `accepted inductive nat total even,odd` or `accepted coinductive stream
-productive ones`, or the verdict with its detail and source offset.
+productive ones`, or the verdict with its detail and source offset. With
+the source of TYP.REC.003 in
+[fields.lr](../.x/tests/types/recursion/fields.lr) saved as negative.lr:
 
 ```text
-$ printf I | cat - lyren/.x/tests/recursion/recursion_negative.lr | parse > negative.image
+$ printf I | cat - negative.lr | parse > negative.image
 $ printf G | cat - negative.image | groups
-rejected positivity@207
+rejected positivity@142
 ```
 
 Each field of a sum's constructors, each stated field type of a record

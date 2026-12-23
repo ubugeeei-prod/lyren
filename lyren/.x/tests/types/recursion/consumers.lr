@@ -1,0 +1,303 @@
+// TYP.REC - chapter 08, Recursive groups and productivity. A use of a
+// member outside the place its function returns consumes what the member
+// yields, which may force the lazy fields that guard its calls, so it fails
+// the group like an escape.
+
+// a visible helper's lazy parameter is no guard.
+let lazy_parameter := (
+  id := "TYP.REC.060",
+  legacy := "lazy_parameter",
+  neighbor := "TYP.REC.015",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let later : lazy stream -> stream :=
+      | (rest : lazy stream) -> force rest
+
+    let ones : () -> stream :=
+      | () -> later (ones ())
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 9, text := "ones"),
+  ),
+)
+
+// a local named like a constructor delays nothing.
+let shadowed_cons := (
+  id := "TYP.REC.061",
+  legacy := "shadowed_cons",
+  neighbor := "TYP.REC.015",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    // This cons is the input, a function that may force its argument.
+    let ones : ((u32, lazy stream) -> stream) -> stream :=
+      | (cons : (u32, lazy stream) -> stream) -> cons (1, ones cons)
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 7, text := "ones"),
+  ),
+)
+
+// a constructor guards a call only in the place that its function returns.
+// Here it is an argument of same_stream, whose body the filter does not
+// inspect, so the call counts as consumed.
+let passed_stream := (
+  id := "TYP.REC.062",
+  legacy := "passed_stream",
+  neighbor := "TYP.REC.014",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let same_stream : stream -> stream :=
+      | (s : stream) -> s
+
+    let ones : () -> stream :=
+      | () -> same_stream (cons (1, ones ()))
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 9, text := "ones"),
+  ),
+)
+
+// count p shrinks n, yet a loop of calls that no lazy field guards is still
+// a loop. The filter admits no such cycle in a corecursive group, even one
+// whose skips would end.
+let descending_skip := (
+  id := "TYP.REC.063",
+  legacy := "descending_skip",
+  neighbor := "TYP.REC.017",
+  source := raw """
+    let nat := (
+      | zero
+      | succ nat
+    )
+
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let count : nat -> stream :=
+      | (n : nat) -> match n with
+        | zero   -> cons (0, count zero)
+        | succ p -> count p
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 13, text := "count"),
+  ),
+)
+
+// a stream that may loop admits diverge. The group is not productive, so it
+// retains diverge, which its signature allows.
+let diverging_stream := (
+  id := "TYP.REC.064",
+  legacy := "diverging_stream",
+  neighbor := "TYP.REC.017",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let ready : bool := false
+
+    let numbers : u32 -> stream / diverge :=
+      | (n : u32) -> match ready with
+        | true  -> cons (n, numbers n)
+        | false -> numbers n
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream diverge numbers",
+  ),
+)
+
+// a and b pass the observation on at once, and c delays its call of a. Only
+// the edge from c is guarded, which leaves no unguarded loop.
+let three_streams := (
+  id := "TYP.REC.068",
+  legacy := "three_streams",
+  neighbor := "TYP.REC.016",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let a : () -> stream :=
+      | () -> b ()
+
+    let b : () -> stream :=
+      | () -> c ()
+
+    let c : () -> stream :=
+      | () -> cons (1, a ())
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive a,b,c",
+  ),
+)
+
+// the same three functions, with c calling a at once. The loop through all
+// three never yields a constructor.
+let three_unguarded := (
+  id := "TYP.REC.069",
+  legacy := "three_unguarded",
+  neighbor := "TYP.REC.017",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let a : () -> stream :=
+      | () -> b ()
+
+    let b : () -> stream :=
+      | () -> c ()
+
+    let c : () -> stream :=
+      | () -> a ()
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 6, text := "b"),
+  ),
+)
+
+// f consumes what ones yields, and tail_of forces the lazy tail that guards
+// the call of f in ones, so the tail's next observation calls f again
+// before any constructor.
+let consumed_tail := (
+  id := "TYP.REC.070",
+  legacy := "consumed_tail",
+  neighbor := "TYP.REC.016",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let tail_of : stream -> stream :=
+      | (s : stream) -> match s with
+        | cons (h, t) -> force t
+
+    let ones : () -> stream :=
+      | () -> cons (1, f ())
+
+    let f : () -> stream :=
+      | () -> tail_of (ones ())
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 13, text := "ones"),
+  ),
+)
+
+// first matches on what second yields and forces its tail, which calls
+// first again before any constructor.
+let matched_stream := (
+  id := "TYP.REC.071",
+  legacy := "matched_stream",
+  neighbor := "TYP.REC.016",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let first : () -> stream :=
+      | () -> match second () with
+        | cons (h, t) -> force t
+
+    let second : () -> stream :=
+      | () -> cons (1, first ())
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 6, text := "second"),
+  ),
+)
+
+// b consumes the value a, and tail_of forces the lazy tail of a, which is b
+// itself.
+let consumed_value := (
+  id := "TYP.REC.072",
+  legacy := "consumed_value",
+  neighbor := "TYP.REC.017",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let tail_of : stream -> stream :=
+      | (s : stream) -> match s with
+        | cons (h, t) -> force t
+
+    let a : stream := cons (1, b)
+
+    let b : stream := tail_of a
+    """,
+  check := (
+    status := pass,
+    verdict := reject,
+    rule := productivity,
+    at := (line := 11, text := "a"),
+  ),
+)
+
+// copies consumes the stream of ones, whose own group is productive, and
+// guards its call of itself.
+let outside_stream := (
+  id := "TYP.REC.073",
+  legacy := "outside_stream",
+  neighbor := "TYP.REC.013",
+  source := raw """
+    let stream := (
+      | cons (u32, lazy stream)
+    )
+
+    let head_of : stream -> u32 :=
+      | (s : stream) -> match s with
+        | cons (h, t) -> h
+
+    let ones : () -> stream :=
+      | () -> cons (1, ones ())
+
+    let copies : () -> stream :=
+      | () -> cons (head_of (ones ()), copies ())
+    """,
+  check := (
+    status := pass,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "|"),
+    groups := "coinductive stream productive ones productive copies",
+  ),
+)
