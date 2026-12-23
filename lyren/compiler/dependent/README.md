@@ -79,7 +79,9 @@ call `level (b, 0, 0)` and compiles to the same image, so the term,
 substitution and display helpers take curried inputs. For the same
 reason the core writes `: u32` as a result type only where C0 needs
 one, on a function that an earlier definition or the function itself
-calls (E28). A `: bool` or product result stays written. `next_fact`,
+calls (E28). A `: bool` or product result stays written. The solver
+adapter's prelude tables match bare numerals, since a typed arm such as
+`(0 : u32)` costs four more tokens and builds the same image. `next_fact`,
 `origin_of`, `print_slice`, `report_error`, `display_type` and
 `type_fields` keep one product input, since the editor's renderer and
 overload test call them too. The overload test finds a declaration's
