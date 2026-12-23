@@ -55,8 +55,8 @@ with the same tools. A failed control or scenario exits 1.
   first driver builds the compiler, its library interface and every
   workspace target that describes a packaged tool. The task plans, the
   error code for a missing target and every product byte must agree, and
-  the compiler must equal the checked-in image. Both builds read
-  configuration with the dedicated reader, so this checks
+  the compiler must equal the checked-in image. Both builds read the
+  first-boot members with the dedicated reader, so this checks
   reproducibility and never counts as self-hosting.
 * **Second generation.** Each self-built tool image must equal the image
   of the first driver's pinned sources in `.x/workspace.lr`. That holds
