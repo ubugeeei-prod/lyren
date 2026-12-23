@@ -103,11 +103,11 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
-function may name the effects of the call that saturates it after its
-result: `a -> b / log`. The effect names are `log`, `state`, `async`,
-`fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
-`some`, `none`, `cell : a -> cell a`,
+`option t`, `ref t`, `mut t`, `cell t`, `ptr t`, `ptr_mut t` or a
+function `a -> b`. A function may name the effects of the call that
+saturates it after its result: `a -> b / log`. The effect names are
+`log`, `state`, `async`, `fail`, `diverge`, `random` and `unsafe`. The
+prelude supplies `true`, `false`, `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
@@ -404,6 +404,20 @@ not a type error.
   hold an effect variable is unsupported too, since the variable may
   stand for failures that the result would tell apart. A place moved
   inside the scope counts as moved after it.
+- **Pointers.** `ptr t` is a shared raw pointer and `ptr_mut t` an
+  exclusive one. `ptr.from_ref` derives a shared pointer from a `ref`
+  origin and `ptr.from_mut` an exclusive one from a `mut` origin, as
+  [addresses and access authority](../.x/spec/23-provenance.md) asks;
+  neither grants access by itself. `ptr.read` reads through `ptr` and
+  `ptr.write` writes through `ptr_mut`; both request the `unsafe` effect,
+  and a shared `ptr` given where `ptr_mut` is expected is a type error,
+  since a write may not recover permission from a shared view. The
+  boundary `with unsafe (e)` discharges `unsafe` from `e` and adds its
+  other effects to the enclosing computation; `attempt` and every other
+  handler leave `unsafe` in place, and a signature names it as `/ unsafe`.
+  The documented sequence form `let _ := with unsafe;` is the missing
+  local binding below, so it is unsupported for now. A pointer result
+  keeps no loan in this fragment, as a `ref` result does not either.
 - **Ownership.** A nominal value, an option of one, an exclusive loan
   and an unsolved type never copy. A consuming use moves the place, and
   any later use of it is rejected. A `ref` input lends its argument, a
@@ -615,7 +629,10 @@ application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
-runs a program. The
+runs a program. The reference evaluator does not run pointer operations
+yet, so an accepted pointer program is unsupported there, and `ptr.read`
+does not accept a `ptr_mut` because this fragment does not narrow an
+exclusive pointer to a shared one. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
