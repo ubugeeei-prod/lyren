@@ -36,6 +36,8 @@ broken declarations.
 | --- | --- | --- |
 | CRLF signature with `α` and a Japanese comment | 0 | LF lines, UTF-8 unchanged |
 | CRLF typed head on two lines, then `\| n -> n` | 0 | Both head lines, no body |
+| CRLF typed clause right after `:=`, then `\| n -> n` | 0 | One head on its own line |
+| The same clauses laid out below `:=` | 0 | The same page |
 | NUL after a signature line | 1 | `NUL in documentation input.` |
 | 81,919 bytes, one signature of 9,099 lines | 0 | 109,384 bytes |
 | The same input followed by LF | 1 | `Documentation input exceeds 81919 bytes.` |

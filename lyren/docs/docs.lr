@@ -257,11 +257,34 @@ let clause_heads :=
       | _ -> clause_heads (b, next, indent, 0, false)
   )
 
+// lr fmt moves a clause that starts on the line of := to a line of its
+// own, two spaces in, and lays out the later clauses there too. Show its
+// head on that line, so the page does not change when the file is
+// formatted. A head that goes on below continues on its own lines.
+let inline_heads :=
+  | (b : bytes, bar : u32, below : u32) : u32 -> (
+    let (stop, depth, more, typed) := head_end (b, bar, 0, false);
+
+    let _ := match typed with
+      | true  -> (
+        let _ := text "\n  ";
+
+        escaped (b, bar, code_end (b, bar, stop, bar))
+      )
+      | false -> 0;
+
+    let open := match typed with
+      | true  -> more
+      | false -> false;
+
+    clause_heads (b, below, 2, depth, open)
+  )
+
 // A definition by clauses with no declared type shows its typed clause
 // heads, which state its inputs and result. Nothing comes between its
-// name and :=, nothing follows := on that line, and a bar starts the next.
-// lr fmt moves a clause after := to a line of its own. The mark is at most
-// the end of the input, so rest stays within the zero bytes of lookahead.
+// name and :=. A bar starts either the rest of that line or, when nothing
+// else follows :=, the next line. The mark is at most the end of the
+// input, so rest stays within the zero bytes of lookahead.
 let clauses_after :=
   | (b : bytes, name_stop : u32, mark : u32) : u32 -> (
     let rest := mark + 2;
@@ -272,19 +295,22 @@ let clauses_after :=
 
     let first := skip (b, below);
 
+    let inline := skip (b, rest);
+
     let typeless := match (skip (b, name_stop)) == mark with
       | true  -> (get (b, mark)) == 58
       | false -> false;
 
-    let alone := match typeless with
-      | true  -> (code_end (b, rest, close, rest)) == rest
-      | false -> false;
+    let alone := (code_end (b, rest, close, rest)) == rest;
 
-    match alone with
-      | true  -> match get (b, first) with
-        | 124 -> clause_heads (b, below, first - below, 0, false)
-        | _   -> 0
+    match typeless with
       | false -> 0
+      | true  -> match get (b, inline) with
+        | 124 -> inline_heads (b, inline, below)
+        | _ when alone -> match get (b, first) with
+          | 124 -> clause_heads (b, below, first - below, 0, false)
+          | _   -> 0
+        | _ -> 0
   )
 
 let comments :=
