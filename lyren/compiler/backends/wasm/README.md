@@ -76,16 +76,24 @@ reloads both frame bytes before each byte it writes, so a store that
 changes them moves its next byte, as the records do. The records after
 the first keep their own functions for any other entry.
 
-Such a function sets global 3 to the number of its further records, 30
-or 60. The run loop charges them in one step, and too little fuel traps
-as the first unpaid record would. Halt sets global 3 to 1. A local read
-costs three dispatches (Const, Call and the load) instead of 33. Stack
-slots above the top and memory after a trap are not part of the result.
+C0 also enters and leaves every frame with six records on byte 0:
+Const 0, Dup, Load, Const 1, Add or Sub, and Store. A record that starts
+either step lowers to one function that checks the peak of three
+operands, stores the new frame byte through the octet check and moves
+the program counter past the other five. Entering past frame 255 or
+leaving frame 0 traps, as the Store would.
 
-The templates of the shared functions and both helpers are packed four
-bytes to a word in [lower.lr](lower.lr). C0 compiles each literal byte
-to about five instructions, and the tool archive and the playground's
-backend module both pay for them.
+Such a function sets global 3 to the number of its further records, 30,
+60 or 5. The run loop charges them in one step, and too little fuel traps
+as the first unpaid record would. Halt sets global 3 to 1. A local read
+costs three dispatches (Const, Call and the load) instead of 33, and a
+frame costs two instead of 12. Stack slots above the top and memory
+after a trap are not part of the result.
+
+The templates of the shared functions, both helpers and both frame steps
+are packed four bytes to a word in [lower.lr](lower.lr). C0 compiles
+each literal byte to about five instructions, and the tool archive and
+the playground's backend module both pay for them.
 
 The initial 17-page memory holds 1 MiB of user bytes followed by
 two stacks of 4,096 words. WASI commands permit growth up to 32 pages for the component adapter. B0 access remains bounded to the first MiB. The budget is five billion B0 instructions.

@@ -435,10 +435,23 @@ let writer_record :=
     | _ when k < 60 -> last_store (k - 49)
     | _             -> (15, 0)
 
+// A function enters its frame with Const 0, Dup, Load, Const 1, Add and
+// Store on byte 0, and leaves it with Sub in place of Add.
+let step_record :=
+  | (change k : u32) : (u32, u32) -> match k with
+    | 0 -> (1, 0)
+    | 1 -> (3, 0)
+    | 2 -> (16, 0)
+    | 3 -> (1, 1)
+    | 4 -> (change, 0)
+    | _ -> (17, 0)
+
 let helper_record :=
   | (which k : u32) : (u32, u32) -> match which with
     | 1 -> reader_record k
-    | _ -> writer_record k
+    | 2 -> writer_record k
+    | 3 -> step_record 5 k
+    | _ -> step_record 6 k
 
 // Whether the records from offset p on spell the helper.
 let spells :=
@@ -454,11 +467,14 @@ let spells :=
       | _ -> false
   )
 
-// 1 where the word load starts, 2 where the word store starts, else 0.
+// 1 where the word load starts, 2 where the word store starts, 3 and 4
+// where a frame step enters or leaves, else 0.
 let helper_at :=
   | (b : bytes) (p : u32) : u32 -> match true with
     | _ when spells b p 1 0 31 -> 1
     | _ when spells b p 2 0 61 -> 2
+    | _ when spells b p 3 0 6  -> 3
+    | _ when spells b p 4 0 6  -> 4
     | _                        -> 0
 
 // The load pops the offset, checks the peak of three more operands, adds
@@ -506,6 +522,18 @@ let store_helper_body :=
     ((pops + peak) + (offset + low)) + (high + returned)
   )
 
+// A frame step checks the peak of three operands, adds or subtracts one
+// at byte 0 through the octet check, then skips and charges its five
+// further records.
+let step_body :=
+  | (change : u32) : u32 -> (
+    let peak := exact "\x00\x23\x01\x41\x0c\x6a\x41\x80\x80\x01\x4b\x04\x40\x00\x0b";
+    let frame := exact "\x41\x00\x41\x00\x2d\x00\x00\x41\x01";
+    let stored := (octet change) + (exact "\x10\x07\x3a\x00\x00");
+    let skipped := exact "\x23\x00\x41\x05\x6a\x24\x00\x41\x05\x24\x03\x0b";
+    (peak + frame) + (stored + skipped)
+  )
+
 let helpers : (u32, u32, u32) -> u32 =
   | (i, count, used) -> match i == count with
     | true -> used
@@ -515,7 +543,7 @@ let helpers : (u32, u32, u32) -> u32 =
       helpers (i + 1, count, (used + width) + body)
     )
 
-// A record that starts a slot helper has the helper's whole body.
+// A record that starts a slot helper or a frame step has its whole body.
 let bodies : (bytes, u32, bool, bytes, u32) -> u32 =
   | (b, p, wasi, halt, used) -> match p == (size b) with
     | true -> used
@@ -524,6 +552,8 @@ let bodies : (bytes, u32, bool, bytes, u32) -> u32 =
       let bytes_read = match helper_at b p with
         | 1 -> load_helper_body 0
         | 2 -> store_helper_body 0
+        | 3 -> step_body 106
+        | 4 -> step_body 107
         | _ -> operation (get (b, p), operand (b, p), wasi, halt);
       let body = verify (bytes_read, length);
       bodies (b, p + 5, wasi, halt, (used + width) + body)
