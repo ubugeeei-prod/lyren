@@ -6,6 +6,11 @@ let mutation :=
   | 2 -> ("(double 2) to_be 4", "size (bytes \" to_be \") to_be 7")
   // A helper may take any name the runtime does not reserve with suite_.
   | 5 -> ("env.test (", "let line := 0\n\nenv.test (")
+  // Both expectations of the first case fail. They share one heading.
+  | 6 -> (
+    "to_be 4\n    | expect (double 0) to_be 0",
+    "to_be 5\n    | expect (double 0) to_be 1"
+  )
   | _ -> ("(double 2) to_be 4", "true to_be 4")
 
 // An edit the translator must reject, and the line its T1 names. Case 8
@@ -21,6 +26,19 @@ let invalid_test :=
   | 7 -> ("should double\"", "should double", 7)
   | _ -> ("", "", 14)
 
+let rejected_at :=
+  | (dir : bytes, reader : bytes, source : bytes, line : u32) : u32 -> (
+    let input := append_bytes (dir, "suite.in");
+    let path := append_bytes (dir, "suite.err");
+    let _ := save (input, source);
+    let _ := run (dir, reader, input, path, false, 1);
+    let output := fixture path;
+    let tail := append_bytes (digits line, "\n");
+    let suffix := append_bytes ("T1@", tail);
+    let start := (size output) - (size suffix);
+    require (has_at (output, suffix, start, 0), suffix)
+  )
+
 let suite_error :=
   | (dir : bytes, reader : bytes, sample : bytes, i : u32) : u32 -> match i with
     | 9 -> 0
@@ -29,15 +47,7 @@ let suite_error :=
       let source := match i with
         | 8 -> append_bytes (sample, "unexpected")
         | _ -> replace_first (sample, from, to);
-      let input := append_bytes (dir, "suite.in");
-      let path := append_bytes (dir, "suite.err");
-      let _ := save (input, source);
-      let _ := run (dir, reader, input, path, false, 1);
-      let output := fixture path;
-      let tail := append_bytes (digits line, "\n");
-      let suffix := append_bytes ("T1@", tail);
-      let start := (size output) - (size suffix);
-      let _ := require (has_at (output, suffix, start, 0), suffix);
+      let _ := rejected_at (dir, reader, source, line);
       suite_error (dir, reader, sample, i + 1)
     )
 
@@ -54,20 +64,38 @@ let suite_body :=
     unit
   )
 
+let passing :=
+  | (_ : u32) : bytes -> "ok should double\nok wraps\n2 passed\n"
+
+// Every case runs after a failure. Each failed expectation reports its
+// line, the column of its expect and both values, and the totals end
+// the report before the run exits with status 1.
+let failed_once :=
+  | (_ : u32) : bytes -> (
+    let heading := "FAIL should double\n  9:7  expected 1, actual 0\n";
+    append_bytes (heading, "ok wraps\n1 passed, 1 failed\n")
+  )
+
+let failed_twice :=
+  | (_ : u32) : bytes -> (
+    let heading := "FAIL should double\n  8:7  expected 5, actual 4\n";
+    let second := "  9:7  expected 1, actual 0\nok wraps\n";
+    append_bytes (heading, append_bytes (second, "1 passed, 1 failed\n"))
+  )
+
 let suite_program :=
   | (dir : bytes, reader : bytes, src : bytes, i : u32) : u32 -> match i with
-    | 6 -> suite_error (dir, reader, src, 0)
+    | 7 -> suite_error (dir, reader, src, 0)
     | _ -> (
       let (from, to) := mutation i;
       let test := match i with
         | 4 -> crlf src
         | _ -> replace_first (src, from, to);
       let unit := suite_body (dir, reader, test);
-      let good := "ok should double\nok wraps\n";
       let _ := match i with
         | 3 -> (
-          // C0 diagnoses the bad call at the semicolon after its arguments.
-          let args := "(true), (4))";
+          // C0 diagnoses the bad call at the bar of the next table arm.
+          let args := "(true), (4))\n    ";
           let at := (locate_bytes (fixture unit, args, 0)) + (size args);
           let error := append_bytes ("E11@", append_bytes (digits at, "\n"));
           observe_file (dir, append_bytes (dir, "c3"), unit, 1, error)
@@ -75,15 +103,52 @@ let suite_program :=
         | _ -> (
           let exe := compile (dir, unit, "test");
           match i with
-            | 0 -> observe (dir, exe, "", 1, "FAIL should double @9 0 != 1\n")
-            | 1 -> observe (dir, exe, "", 0, append_bytes ("AA", good))
-            | _ -> observe (dir, exe, "", 0, good)
+            | 0 -> observe (dir, exe, "", 1, failed_once 0)
+            | 1 -> observe (dir, exe, "", 0, append_bytes ("AA", passing 0))
+            | 6 -> observe (dir, exe, "", 1, failed_twice 0)
+            | _ -> observe (dir, exe, "", 0, passing 0)
         );
       suite_program (dir, reader, src, i + 1)
     )
 
+// Fill b with copies of line.
+let repeated :=
+  | (b : bytes, line : bytes, i : u32) : bytes -> match i == (size b) with
+    | true  -> b
+    | false -> (
+      let _ := put (b, i, get (line, i % (size line)));
+      repeated (b, line, i + 1)
+    )
+
+// 400 expectations in one case would pass the ~255 native frames that a
+// chain of step functions allowed. The table runs them at constant depth.
+let long_case :=
+  | (dir : bytes, reader : bytes, src : bytes) : u32 -> (
+    let check := "    | expect (double 0) to_be 0\n";
+    let checks := repeated (alloc (400 * (size check)), check, 0);
+    let unit := suite_body (dir, reader, replace_first (src, check, checks));
+    observe (dir, compile (dir, unit, "test"), "", 0, passing 0)
+  )
+
+// The runtime keeps a title of at most 255 bytes. One more byte is a T1
+// at the title's line.
+let long_titles :=
+  | (dir : bytes, reader : bytes, src : bytes) : u32 -> (
+    let longest := repeated (alloc 255, "t", 0);
+    let kept := replace_first (src, "should double", longest);
+    let unit := suite_body (dir, reader, kept);
+    let rest := "\nok wraps\n2 passed\n";
+    let report := append_bytes ("ok ", append_bytes (longest, rest));
+    let _ := observe (dir, compile (dir, unit, "test"), "", 0, report);
+    let over := replace_first (src, "should double", append_bytes (longest, "t"));
+    rejected_at (dir, reader, over, 7)
+  )
+
 let suite_contract :=
   | (dir : bytes) : u32 -> (
     let reader := compile (dir, "lyren/test/suite.lr", "reader");
-    suite_program (dir, reader, fixture "tests/example-suite.lr", 0)
+    let src := fixture "tests/example-suite.lr";
+    let _ := suite_program (dir, reader, src, 0);
+    let _ := long_case (dir, reader, src);
+    long_titles (dir, reader, src)
   )
