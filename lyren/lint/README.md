@@ -20,9 +20,9 @@ below it and a missing source.
 
 `lr run tabs` builds the rule for the build host, Darwin arm64 or Linux
 x86-64, with the packaged compiler. Then it runs the program once per
-lint input: the root manifest, each package manifest and every target
-source, in that order. Each run reads one input on stdin and writes its
-findings on stdout, one line each.
+lint input: the root's `.config.lr`, each package's `.config.lr` and
+every target source, in that order. Each run reads one input on stdin
+and writes its findings on stdout, one line each.
 
 ~~~
 L20@2:1 Tab character<TAB>Indent with spaces.
