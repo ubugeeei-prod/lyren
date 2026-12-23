@@ -214,10 +214,50 @@ let fmt_layout_limit :=
     fmt_refuse (lr, over, "lr: Next-dialect layout exceeds 65535 bytes\n")
   )
 
+// A multiline string whose closing line indents with a tab moves like any
+// other. The lexer found that indentation before each other nonblank
+// line, so spaces take its place there, and a blank line keeps its bytes.
+let fmt_tabbed :=
+  | (lr : u32, work : u32) : u32 -> (
+    let path := under (work, "fmt-tabbed.lr");
+    let _ := save (path, literal "let s := \"\"\"\n\ta\n\t  b\n\n\t\"\"\"\n");
+    let want := literal "let s := \"\"\"\n  a\n    b\n\n  \"\"\"\n";
+    let _ := fmt_expect (fmt_next (lr, path), want);
+    let _ := save (path, want);
+    fmt_expect (fmt_next (lr, path), want)
+  )
+
 let fmt_repeat :=
   | (text part : bytes) (at count : u32) : u32 -> match count with
     | 0 -> at
     | _ -> fmt_repeat text part (fmt_put_text text part at 0) (count - 1)
+
+// A top-level multiline string of count lines at the margin, which its
+// layout moves two spaces in.
+let fmt_marginal :=
+  | (count : u32) : u32 -> (
+    let text := alloc (17 + (count * 2));
+    let opened := fmt_put_text text "let x := \"\"\"\n" 0 0;
+    let listed := fmt_repeat text "a\n" opened count;
+    let _ := fmt_put_text text "\"\"\"\n" listed 0;
+    literal text
+  )
+
+// Moving a multiline string may take a layout past 65,535 bytes although
+// the layout before the move fits. The largest such layout still formats
+// to itself, and one more line fails with no output.
+let fmt_moved_limit :=
+  | (lr : u32, work : u32) : u32 -> (
+    let path := under (work, "fmt-moved.lr");
+    let _ := save (path, fmt_marginal 16379);
+    let largest := fmt_next (lr, path);
+    let _ := ensure ((length largest) == 65535, "Wrong largest moved string.\n");
+    let _ := save (path, largest);
+    let _ := fmt_expect (fmt_next (lr, path), largest);
+    let _ := save (path, fmt_marginal 16380);
+    let over := append (literal "\tfmt\t--next\t", path);
+    fmt_refuse (lr, over, "lr: Next-dialect layout exceeds 65535 bytes\n")
+  )
 
 // Five thousand short groups on one line make each break measure most of
 // the line again. The width pass stops at its step budget instead of
@@ -438,6 +478,19 @@ let fmt_input_controls :=
     fmt_judged checker work pair "let f :=\n  | x y -> x\n" tree false
   )
 
+// The lines of a multiline string may move together, which keeps its
+// value, but neither one line alone nor its closing quotes alone.
+let fmt_string_controls :=
+  | (checker work : u32) (changed : bytes) : u32 -> (
+    let source := "let s := f \"\"\"\n      a\n        b\n      \"\"\"";
+    let moved := "let s := f \"\"\"\n  a\n    b\n  \"\"\"\n";
+    let _ := fmt_judged checker work source moved "laid out\n" true;
+    let line := "let s := f \"\"\"\n  a\n  b\n  \"\"\"\n";
+    let _ := fmt_judged checker work source line changed false;
+    let closing := "let s := f \"\"\"\n      a\n        b\n  \"\"\"\n";
+    fmt_judged checker work source closing changed false
+  )
+
 // The checker reads tokens and comments with the lexer. R215's multiline
 // string ends its file, and its layout adds the final line break, which
 // is no byte of the string. A layout that changes a byte of a comment
@@ -450,6 +503,7 @@ let fmt_checker_controls :=
     let changed := "fmt FAIL control a token, comment or literal changed\n";
     let spaced := "let t := 1 // c  d\n";
     let _ := fmt_judged checker work "let t := 1 // c d" spaced changed false;
+    let _ := fmt_string_controls checker work changed;
     fmt_input_controls checker work changed
   )
 
@@ -493,10 +547,12 @@ let main :=
     let _ := fmt_fixture (lr, work, "constructors");
     let _ := fmt_fixture (lr, work, "inputs");
     let _ := fmt_fixture (lr, work, "strings");
+    let _ := fmt_tabbed (lr, work);
     let _ := fmt_attached lr;
     let _ := fmt_recovered (lr, work);
     let _ := fmt_limits (lr, work);
     let _ := fmt_layout_limit (lr, work);
+    let _ := fmt_moved_limit (lr, work);
     let _ := fmt_crowded (lr, work);
     let _ := fmt_dialects lr;
     let _ := fmt_missing (lr, work);
@@ -504,7 +560,7 @@ let main :=
     let _ := fmt_fixture_as (lr, work, "bodies", "\tfmt\t");
     let _ := fmt_s0_comments (lr, work);
     let fixtures := literal "fmt: sample, width, records, locals, columns, ";
-    let laid := append (fixtures, literal "constructors, inputs, strings, ");
+    let laid := append (fixtures, literal "constructors, inputs, strings, tabs, ");
     let checked := append (laid, literal "attachment, recovery, limits, ");
     let rest := literal "dialects, missing files, S0 layouts, bodies and comments\n";
     let _ := out (append (checked, rest));

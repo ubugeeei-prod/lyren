@@ -115,16 +115,25 @@ filter that took a line break there for a comment kept the groups of a
 variant, and a second pass then removed them.
 
 The strings fixture holds multiline strings of
-[03-syntax.md](../../../lyren/.x/spec/03-syntax.md#literals), whose lines
-keep every byte wherever the line that opens them moves. A line that
-opens one with `(raw """` at exactly 88 columns stays, and one at 89
-moves its body to the next line; a line that closes one takes 88 and
-stays, or 89 and breaks its group. A record field moves to the margin
-while its string's lines keep their columns, a clause in the hole of a
-multiline string keeps the group of its input, and four quotes enclose
-three. The filter before this check measured a line from the last line
-feed of a multiline string, so the line that opened it went unmeasured
-and `opens` kept 89 columns.
+[03-syntax.md](../../../lyren/.x/spec/03-syntax.md#literals), whose
+lines move together with the line that opens them, so that the closing
+quotes sit one level past it. A line that opens one with `(raw """` at
+exactly 88 columns stays, and one at 89 moves its body to the next line;
+a line that closes one takes 88 where its quotes move to and stays, or
+89 and breaks its group. A record field moves from column 6 to 2, and
+its string's lines, a blank one aside, four columns out with it. A clause in
+the hole of a multiline string keeps the group of its input, a multiline
+string in a hole moves with the string that holds it, one in a hole of
+an ordinary string keeps every byte, and four quotes enclose three. The
+filter before this check measured a line from the last line feed of a
+multiline string, so the line that opened it went unmeasured and `opens`
+kept 89 columns. A filter that moved the strings but measured a closing
+line where it was read kept `passes` on one line, then broke it in the
+second pass. The runner also formats a string whose closing line indents
+with a tab, which spaces replace on every line that has it, and a string
+of 16,379 lines at the margin, whose move takes its layout to exactly
+65,535 bytes: it formats to itself, and one more line fails with
+`lr: Next-dialect layout exceeds 65535 bytes`.
 
 The S0 bodies fixture goes through `lr fmt` without `--next`. Each
 declaration starts its first clause on its `let` line, as the curry
@@ -157,10 +166,13 @@ library, then judges the first result without the layout pass:
   give way to the atom, as a clause input does.
 - Every byte other than whitespace between tokens must survive in order,
   so no token, glyph, comment or literal changes. The checker reads the
-  tokens and comments with the lexer, so a multiline string or a hole
-  keeps its indentation too. A comment may only change its line break
-  between LF and CRLF. Only parentheses may go, two for each group that
-  gave way.
+  tokens and comments with the lexer. The lines of a multiline string may
+  move together: it compares each nonblank line after a line feed without
+  the indentation that the least indented of them has, which the lexer
+  found to be the closing line's, so the value and the indentation of
+  each line relative to the others stay. A comment may only change its
+  line break between LF and CRLF. Only parentheses may go, two for each
+  group that gave way.
 - A recovered source must come back byte for byte.
 
 The checker keeps the parse arena, its input, both trees and the kept
@@ -176,7 +188,11 @@ must be laid out, and a layout that adds a space inside a comment, which
 must fail. Three more controls follow: `| (x) -> x // (c)` laid out
 without the group of its input must pass, the same layout without a
 parenthesis of the comment too must fail, and `| (x y) -> x` laid out
-without its group must fail with `tree changed`.
+without its group must fail with `tree changed`. A multiline string whose
+lines all move four columns out must pass, while one that moves a single
+line, or only its closing quotes, changes its value and must fail. The
+checker before the strings moved reported `tree changed` for the layout
+of the strings fixture.
 The runner prints the tally. When this was written it read
 `fmt: sources at a fixed point, 2010 laid out, 180 kept, 0 over 24 KiB`.
 The kept sources declare with `=`, as S0 and older drafts do, which the

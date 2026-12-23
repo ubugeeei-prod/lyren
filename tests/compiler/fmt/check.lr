@@ -2,10 +2,10 @@
 // holds a path, a source and the formatted text, each ended by NUL. A
 // complete source must keep its tree before name resolution and every
 // byte other than whitespace between tokens, so no token, comment or
-// literal may change. The one exception is a group that holds a single
-// atom, as the input (x) of a clause: it may give way to the atom and
-// lose exactly its two parentheses. A recovered source must come back
-// byte for byte.
+// literal may change. A group that holds a single atom, as the input (x)
+// of a clause, may give way to the atom and lose exactly its two
+// parentheses, and the lines of a multiline string may move together,
+// which keeps its value. A recovered source must come back byte for byte.
 // Print "laid out" or "kept", or else the path and the failed check, then
 // trap. Build it after the syntax library.
 //
@@ -113,6 +113,58 @@ let check_span :=
       check_span b kept writing (i + 1) end next
     )
 
+// The offset after the spaces and tabs from i, short of end.
+let check_indent_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match source_byte b i with
+      | 9  -> check_indent_end b (i + 1) end
+      | 32 -> check_indent_end b (i + 1) end
+      | _  -> i
+
+// The fewest spaces and tabs before a nonblank line that a line feed of a
+// token from i to end starts, or least if none has fewer.
+let check_least :=
+  | (b : bytes) (i end least : u32) : u32 -> (
+    let feed := lex_line_end b i end;
+    match feed < end with
+      | false -> least
+      | true  -> (
+        let line := feed + 1;
+        let stop := lex_line_end b line end;
+        let indent := (check_indent_end b line stop) - line;
+        let fewer := match true with
+          | _ when lex_blank b line stop -> least
+          | _ when indent < least -> indent
+          | _ -> least;
+        check_least b line end fewer
+      )
+  )
+
+// Keep the bytes of a token from i to end without the first least bytes of
+// each nonblank line that a line feed starts, as check_span does. Only a
+// string holds a line feed. The lexer found the indentation of the last
+// line of a multiline string before each other nonblank line, and least
+// is that indentation, so two multiline strings keep the same bytes this
+// way exactly when they have the same value and closing quotes. The
+// formatter moves every line of a multiline string together, so they
+// keep the indentation of each line relative to the others.
+let check_text :=
+  | (b kept : bytes) (writing : bool) (i end least at : u32) : u32 ->
+    match i < end with
+      | false -> at
+      | true  -> (
+        let c := source_byte b i;
+        let next := i + 1;
+        let skip := match c == 10 with
+          | true  -> match lex_blank b next (lex_line_end b next end) with
+            | true  -> 0
+            | false -> least
+          | false -> 0;
+        let kept_at := check_keep kept writing at c;
+        check_text b kept writing (next + skip) end least kept_at
+      )
+
 // A gap holds only whitespace and line comments, so a slash starts a
 // comment, which runs to its line break.
 let check_gap :=
@@ -136,7 +188,8 @@ let check_tokens :=
       | true  -> after
       | false -> (
         let end := token_end b i;
-        let next := check_span b kept writing start end after;
+        let least := check_least b start end (end - start);
+        let next := check_text b kept writing start end least after;
         check_tokens b kept writing (i + 1) end next
       )
   )
@@ -210,6 +263,24 @@ let check_parens :=
       | true  -> check_parens text (i + 1) end (count + 1)
       | false -> check_parens text (i + 1) end count
 
+// The offset after the spaces and tabs of a printed tree from i, short of
+// end.
+let check_blanks_end :=
+  | (tree : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match get (tree, i) with
+      | 9  -> check_blanks_end tree (i + 1) end
+      | 32 -> check_blanks_end tree (i + 1) end
+      | _  -> i
+
+// The offset after the byte at i of a printed tree, and after the spaces
+// and tabs that follow it if it is a line feed. A tree holds a line feed
+// only where it prints a string, whose lines check_text compares.
+let check_next :=
+  | (tree : bytes) (i end : u32) : u32 -> match get (tree, i) with
+    | 10 -> check_blanks_end tree (i + 1) end
+    | _  -> i + 1
+
 // Compare the source's tree from i with the layout's from j, both printed
 // as S-expressions. The source may hold (group n) where the layout holds
 // the atom n alone, as when a group of one input gives way to its name.
@@ -221,8 +292,10 @@ let check_dropped :=
       | false -> check_mismatch
     | true  -> match true with
       | _ when j == j_end -> check_mismatch
-      | _ when (get (left, i)) == (get (right, j)) ->
-        check_dropped left right (i + 1) i_end (j + 1) j_end dropped
+      | _ when (get (left, i)) == (get (right, j)) -> (
+        let next := check_next left i i_end;
+        check_dropped left right next i_end (check_next right j j_end) j_end dropped
+      )
       | _ -> (
         let stop := check_group_atom left i i_end;
         let resume := check_resume left right i stop j j_end;
