@@ -522,18 +522,39 @@ let digits_value :=
         | _ -> digits_value b (i + 1) stop base ((high * base) + carry) next
     )
 
-// A number keeps its high word in the record's third word, which is zero
-// for every u8 and u32. One that needs a third word is unsupported.
+// A numeral in two words, see value_u32, and one that needs more is
+// unsupported. A minus right before a number belongs to the numeral, as
+// the checker reads it, so -128 is the two's complement of 128, which the
+// checker accepted only at a signed scalar that holds it.
 let number_value :=
   | (b v : bytes) (node : u32) : u32 -> (
-    let start := node_start b node;
+    let negative := (node_kind b node) == tree_prefix;
+    let number := match negative with
+      | true  -> first_child b node
+      | false -> node;
+    let start := node_start b number;
     let (first, base) := match source_byte b (start + 1) with
       | 120 -> (start + 2, 16)
       | _   -> (start, 10);
-    let (held, high, low) := digits_value b first (node_end b node) base 0 0;
-    match held with
-      | true  -> new_value v value_u32 low 0 high start
-      | false -> lacking v lacking_expression start
+    let (held, high, low) := digits_value b first (node_end b number) base 0 0;
+    let borrow := match low with
+      | 0 -> 0
+      | _ -> 1;
+    match true with
+      | _ when opposite held -> lacking v lacking_expression start
+      | _ when negative ->
+        new_value v value_u32 (0 - low) 0 ((0 - high) - borrow) (node_start b node)
+      | _ -> new_value v value_u32 low 0 high start
+  )
+
+// A number that a constructor gives knows its scalar, in its record's
+// second word, which is zero for a numeral alone. The checker typed the
+// argument with the constructor's scalar, and a record is used at one
+// type only, so writing the scalar never contradicts another use.
+let sized :=
+  | (v : bytes) (value scalar : u32) : u32 -> (
+    let _ := store_word v (value + 8) scalar;
+    value
   )
 
 // The binder of the local or capture that a name reads at run time, or
@@ -550,10 +571,12 @@ let binder_of :=
       | _ -> 0
   )
 
-// An addition runs its left operand, then its right one, and reduces the
-// sum modulo two to the width, as unsigned operations do: u8 255 + 1 is 0.
-// The width is the one the left operand shows where it is written, or
-// else the one its value carries, and the sum carries it on.
+// An addition runs its left operand, then its right one, and wraps the
+// sum at the width of its scalar, as fixed-width addition does: u8 255 + 1
+// is 0 and i8 127 + 1 is -128. The scalar is the one the left operand
+// shows where it is written, or else the one its value carries, and the
+// sum carries it on. An addition of u128 or i128, of more bits than the
+// evaluator keeps, is unsupported, never wrapped at 64 bits.
 let evaluate_addition :=
   | (b v : bytes) (node : u32) : u32 -> (
     let left := first_child b node;
@@ -564,9 +587,9 @@ let evaluate_addition :=
       | _ when run_halted v -> 0
       | _ when 0 < written -> written
       | _ -> value_second v first;
-    let second := match width with
-      | 0 -> 0
-      | _ -> evaluate b v (next_sibling b left) take_consume;
+    let second := match kept_word width with
+      | false -> 0
+      | true  -> evaluate b v (next_sibling b left) take_consume;
     let sum := (value_first v first) + (value_first v second);
     let carry := match sum < (value_first v first) with
       | true  -> 1
@@ -574,10 +597,37 @@ let evaluate_addition :=
     let high := ((value_third v first) + (value_third v second)) + carry;
     match true with
       | _ when run_halted v -> 0
-      | _ when width == 0 -> lacking v lacking_expression at
-      | _ when width == 8 -> new_value v value_u32 (sum - ((sum / 256) * 256)) 8 0 at
-      | _ when width == 64 -> new_value v value_u32 sum 64 high at
-      | _ -> new_value v value_u32 sum width 0 at
+      | _ when opposite (kept_word width) -> lacking v lacking_expression at
+      | _ -> fixed v width sum high at
+  )
+
+// The number of a scalar of at most 64 bits from the low and high words of
+// a sum: its bits within the width, and past it copies of its sign bit for
+// a signed scalar or zeros, as value_u32 keeps them. Below 32 bits the low
+// word's remainder by span, two to the width, keeps those bits, and taking
+// span away copies a negative number's sign bit up its low word.
+let fixed :=
+  | (v : bytes) (word low high at : u32) : u32 -> (
+    let bits := word_bits word;
+    let span := match bits with
+      | 8  -> 256
+      | 16 -> 65536
+      | _  -> 0;
+    let kept := match span with
+      | 0 -> low
+      | _ -> low % span;
+    let negative := match true with
+      | _ when opposite (signed_word word) -> false
+      | _ when bits == 64 -> 2147483647 < high
+      | _ when span == 0 -> 2147483647 < kept
+      | _ -> ((span / 2) - 1) < kept;
+    let upper := match true with
+      | _ when bits == 64 -> high
+      | _ when negative -> 4294967295
+      | _ -> 0;
+    match negative with
+      | true  -> new_value v value_u32 (kept - span) word upper at
+      | false -> new_value v value_u32 kept word upper at
   )
 
 // A text holds its literal and the value of each hole, in source order,

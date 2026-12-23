@@ -174,12 +174,15 @@ not a type error.
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
-- **Addition.** Both operands of `+` have one integer type, `u8`, `u32`
-  or `u64`, which the addition has too, and it wraps at that width. An
-  addition at another integer type is unsupported. The
+- **Addition.** Both operands of `+` have one integer type, any of `u8`
+  to `u128` and `i8` to `i128`, which the addition has too, and it wraps
+  at that width, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks
+  of fixed-width addition. The
   left operand, checked first as it runs first, gives the type, so in
-  `u8 255 + 1` the numeral is an octet, while `u8 255 + 256` and
-  `u8 1 + u32 2` are type errors at the right operand. A truth value
+  `u8 255 + 1` the numeral is an octet and in `i8 1 + (-2)` an `i8`,
+  while `u8 255 + 256`, `i8 1 + 128`, `u16 1 + (-1)` and
+  `i8 1 + u8 2` are type errors at the right operand: no conversion
+  joins two integer types, not even two of one size. A truth value
   cannot be added, so `true + 2` is a type error at `true`, as row
   judgments_bad_add of [judgments.jsonl](../.x/tests/judgments.jsonl)
   says. A numeral on the left, as in `1 + u8 2` or `4294967295 + 1`,
@@ -187,7 +190,9 @@ not a type error.
   an operand of any other type and any operator other than `+` are
   unsupported. The [reference evaluator](../interpret/README.md#addition)
   adds where its left operand shows the width, so `u8 255 + u8 1`
-  returns 0, as row judgments_wrap says.
+  returns 0, as row judgments_wrap says, and an `i8` sum of 127 and 1
+  returns -128, as [RUN.NUM.541](../.x/tests/evaluation/numbers/fixed.lr)
+  says.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`

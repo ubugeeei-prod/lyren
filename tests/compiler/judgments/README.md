@@ -75,7 +75,7 @@ changes once the evaluator can run it.
 | [hex_exponent](cases/hex_exponent.lr) | judgments_max | `0x1.8p+1` is 3, so an octet holds it. The run is unsupported, since the evaluator reads no point or exponent. |
 | [hex_power](cases/hex_power.lr) | judgments_max | `0x1p7` is 128. The run is unsupported and never reads the `p` as a digit. |
 | [longer_word](cases/longer_word.lr) | judgments_max | A `u128` holds 18446744073709551616, but the evaluator keeps 64 bits: the run is unsupported, never truncated to 0. |
-| [signed_argument](cases/signed_argument.lr) | judgments_max | An `i8` input takes `(-128)`. The run is unsupported, since the evaluator keeps no negative number yet. |
+| [signed_argument](cases/signed_argument.lr) | judgments_max | An `i8` input takes `(-128)`, and the run returns -128, the least `i8`, with its sign. |
 | [argument](cases/argument.lr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
 | [beyond](cases/beyond.lr) | judgments_range | No `u32` holds 4294967296: rejected, never truncated. |
 | [grouped_range](cases/grouped_range.lr) | judgments_range | No octet holds `(256)` either. |
