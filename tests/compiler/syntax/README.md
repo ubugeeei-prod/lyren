@@ -74,10 +74,10 @@ reason, such as an update without write permission, parses completely.
 
 The [elaboration corpus](../../elaboration/cases.jsonl) keeps the other
 rows, whose whole elaboration stays pending. [settled.lr](settled.lr)
-lays out each of its 41 next-dialect rows, `greek` with its `α` and `→`
+lays out each of its 31 next-dialect rows, `greek` with its `α` and `→`
 included. Every row must parse completely, whatever its elaboration
 outcome, and lay out at a fixed point with the same tree:
-`settled: 41 rows at a fixed point, 0 recovered and never laid out`.
+`settled: 31 rows at a fixed point, 0 recovered and never laid out`.
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
 glues a name to the token after it fails `migrated_identity` with `tree
@@ -570,8 +570,8 @@ and one without rows in results fails `result`. The runner checks
 view corpora in [tests/elaboration](../../elaboration/), or the
 [case reader](../../../lyren/.x/runner/cases.lr)'s requests for the [usage](../../../lyren/.x/tests/types/usage/),
 [erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/),
-[runtime index](../../../lyren/.x/tests/types/indices/) and
-[binding](../../../lyren/.x/tests/syntax/bindings/) shards, one input
+[runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/)
+and [relation](../../../lyren/.x/tests/evidence/relations/) shards, one input
 per process to stay within a native program's memory. Their outcomes belong
 to elaboration, so the program claims only the syntax. A source rejected
 at parse must recover and never lay out, as TYP.USAGE.012 to 014 do.
@@ -581,13 +581,14 @@ of `bound`, `once` and `many` and the `?` of `failed` and `cleanup`. Like
 settled.lr it compares trees with [laid.lr](laid.lr) and prints none,
 and the same faulty layout fails TYP.USAGE.007, once `binder_ordinary`.
 The runner checks one line per input. Erasure adds three client modules,
-and the rank and runtime index shards share an input:
+the rank and runtime index shards share an input, and so do the binding
+and relation shards:
 
 ```text
 corpora: 16 next rows settle, 3 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
-corpora: 15 next rows settle, 3 rejected at parse
+corpora: 25 next rows settle, 3 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 ```
