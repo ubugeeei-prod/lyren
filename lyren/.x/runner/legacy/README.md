@@ -11,7 +11,7 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U255, F32_0–F32_7, F64_0–F64_7 |
 | EFF.TASK | [tasks](../../tests/effects/tasks/tasks.lr) | R021–R026 |
 | EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
@@ -631,3 +631,17 @@ had one ID. These cases are not pending: the checks job's literal
 adapter reproduces all seventeen from the decoded sources, and a copy
 that expected c2 81 of `\u{80}` fails with `C000080 FAIL observation
 mismatch`.
+
+## Float bits
+
+The boundary family F, the IEEE patterns that `bits` reads of selected
+f32 and f64 literals, joined RUN.NUM in floats.lr beside R155, whose
+source F64_1 already named: zero, 1.5, 0.1, 16777217, -3.125, 1e-40 and
+1e-5 at both widths, and negative zero at f32. Chapter 14's
+approximation and mathematical evidence states them: a literal rounds
+directly to its destination with ties to even, so 16777217 becomes
+16777216 at f32 and stays exact at f64, 1e-40 is a subnormal f32 and a
+normal f64, and negative zero keeps its sign bit. The floats header
+keeps its four lines, so the anchors into floats.lr hold. Each case has
+a boundary ID alone, each source had one ID, and the literal adapter
+reproduces all fifteen, so they are not pending either.
