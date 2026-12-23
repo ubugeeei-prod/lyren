@@ -164,7 +164,7 @@ let set_widths :=
 let relate_arguments :=
   | (b e g : bytes) (graph argument j : u32) : u32 -> match true with
     | _ when argument == 0 -> 0
-    | _ when j == (width_of g (graph_callee g graph)) -> 0
+    | _ when opposite (j < (width_of g (graph_callee g graph))) -> 0
     | _ -> (
       let sized := size_at b e argument;
       let input := (sized / 2) - 1;
@@ -179,23 +179,45 @@ let relate_arguments :=
 // A call that supplies fewer arguments than the callee's inputs makes a
 // function value, which escapes like any other use. A delayed call is
 // guarded and records no graph, and in a corecursive group a call outside
-// the place returned consumes what the callee yields.
+// the place returned consumes what the callee yields. held is the
+// application whose head names the callee: the call node itself, or the
+// application in parentheses at its head, as f m in (f m) n, whose
+// arguments come first.
 let record_call :=
-  | (b e g : bytes) (node callee returned : u32) : u32 -> (
-    let head := first_child b node;
+  | (b e g : bytes) (node held callee returned : u32) : u32 -> (
+    let head := first_child b held;
     let arguments := next_sibling b head;
-    let partial := (argument_count b arguments 0) < (inputs_of b e callee);
+    let later := match held == node with
+      | true  -> 0
+      | false -> next_sibling b (first_child b node);
+    let first := argument_count b arguments 0;
+    let given := argument_count b later first;
     match true with
-      | _ when partial -> refer b e g head
+      | _ when given < (inputs_of b e callee) -> refer b e g head
       | _ when returned == place_delayed -> 0
-      | _ when consumed g returned -> keep_failure g node
+      | _ when consumed g returned -> keep_failure g held
       | _ when (graph_count g) == group_graph_limit ->
         exhausted e limit_calls (node_start b node)
       | _ -> (
-        let graph := open_graph g (load_word g 48) callee node;
+        let graph := open_graph g (load_word g 48) callee held;
         let _ := relate_arguments b e g graph arguments 0;
+        let _ := relate_arguments b e g graph later first;
         add_graph e g (node_start b node)
       )
+  )
+
+// The application whose head names the callee: the call itself, or the
+// application that its head holds alone in parentheses, as f m does in
+// (f m) n.
+let held_call :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let head := first_child b node;
+    let inner := first_child b head;
+    match true with
+      | _ when opposite ((node_kind b head) == tree_group) -> node
+      | _ when opposite ((node_kind b inner) == tree_apply) -> node
+      | _ when 0 < (next_sibling b inner) -> node
+      | _ -> inner
   )
 
 // Register 56 holds the place that the function whose calls are read
