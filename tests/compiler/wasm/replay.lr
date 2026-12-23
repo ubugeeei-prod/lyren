@@ -275,22 +275,22 @@ let check_native : (bytes, bytes, bytes, u32) -> u32 =
   | (dir, lower, data, id) -> match id with
     | 18 -> observe dir lower data "" 1 ""
     | 19 -> observe dir lower data "" 0 ""
-    | 21 -> native_result (dir, lower, data, alloc 0, 0, bytes "A")
+    | 21 -> observe dir lower data "" 0 "A"
     | _ -> 0
-
-let check_execution :=
-  | (dir lower : bytes) (id : u32) : u32 -> (
-    let (b0, input, status, expected) := execution_case id;
-    let data := append_bytes (dir, "/data.b0");
-    let _ := save (data, b0);
-    observe dir lower data input status expected
-  )
 
 let repeat_emission : (bytes, bytes, bytes, bytes) -> u32 =
   | (dir, exe, data, output) -> (
     let again = append_bytes (dir, bytes "/repeat.wasm");
     let repeated_run = invoke (dir, exe, data, again, false, 0);
     require ((compare_files (output, again)) == 0, bytes "tree emission changed")
+  )
+
+// Emit valid B0 and read the module with the static reader.
+let emit_checked :=
+  | (dir exe data output b : bytes) (wasi : bool) : u32 -> (
+    let emitted := invoke (dir, exe, data, output, false, 0);
+    let stdin := require ((redirect (output, 0, 0)) == 0, output);
+    inspect (b, wasi)
   )
 
 let check_target : (bytes, bytes, bytes, u32, bool) -> u32 =
@@ -306,13 +306,24 @@ let check_target : (bytes, bytes, bytes, u32, bool) -> u32 =
         expect_file (output, alloc 0)
       )
       | true -> (
-        let emitted = invoke (dir, exe, data, output, false, 0);
-        let stdin = require ((redirect (output, 0, 0)) == 0, output);
-        let checked = inspect (b, wasi);
+        let checked = emit_checked dir exe data output b wasi;
         match id with
           | 21 -> repeat_emission (dir, exe, data, output)
           | _ -> 0
       )
+  )
+
+// The modules of an execution case also pass the static reader, which
+// knows where a slot helper starts.
+let check_execution :=
+  | (dir lower : bytes) (id : u32) : u32 -> (
+    let (b0, input, status, expected) := execution_case id;
+    let data := append_bytes (dir, "/data.b0");
+    let _ := save (data, b0);
+    let observed := observe dir lower data input status expected;
+    let module := append_bytes (dir, "/run.wasm");
+    let core := emit_checked dir (append_bytes (dir, "/wasm1")) data module b0 false;
+    emit_checked dir (append_bytes (dir, "/wasi1")) data module b0 true
   )
 
 let check_image : (bytes, bytes, u32) -> u32 =
@@ -330,7 +341,7 @@ let check_image : (bytes, bytes, u32) -> u32 =
     check_target (dir, data, b, id, true)
   )
 
-// Cases 76 to 87 are the execution cases.
+// Cases 76 to 102 are the execution cases.
 let run_case : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
     | 0 -> build (dir, lower)
@@ -355,10 +366,10 @@ let check_worker : (process_result, u32) -> u32 =
 
 // Fork before allocating fixtures. Only the worker changes stdin, and
 // its arena is reclaimed on exit. Reap before reusing any scratch path.
-// The last case is 87.
+// The last case is 102.
 let suite : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
-    | 88 -> (
+    | 103 -> (
       let message = bytes "native Wasm replay passed\n";
       let sent = transfer (false, 1, message, 0);
       require (sent == (size message), bytes "stdout")

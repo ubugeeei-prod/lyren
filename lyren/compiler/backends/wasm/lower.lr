@@ -49,10 +49,12 @@ let valid : (bytes, u32) -> bool =
 
 // One internal function per instruction. Relative stack pointers index
 // the final memory page. Wasm memarg offsets keep both stacks private.
-// The table also stores seven shared functions and two optional WASI adapters. The first byte
-// of each slot is its body size. A marker ff expands to a signed LEB.
+// The table also stores seven shared functions, two optional WASI
+// adapters, the two slot helper bodies and the patterns that select them.
+// The first byte of each slot is its body size. A marker ff expands to a
+// signed LEB.
 let slot : u32 -> u32 =
-  | op -> op * 64
+  | op -> op * 256
 
 let install : (bytes, u32, bytes, u32, u32) -> u32 =
   | (table, start, code, i, extra) -> match i == (size code) with
@@ -69,34 +71,170 @@ let install : (bytes, u32, bytes, u32, u32) -> u32 =
 let body : (bytes, u32, bytes) -> u32 =
   | (table, op, code) -> install (table, slot op, code, 0, 0)
 
+// C0 spends about five instructions on each byte of a literal, and both
+// the tool archive and the playground's backend module grow with them,
+// so the templates of the shared functions and slot helpers are packed
+// four bytes to a little-endian word. They hold no ff marker.
+// tests/compiler/wasm/module.lr spells out and checks every byte.
+let put_word : (bytes, u32, u32) -> u32 =
+  | (table, at, w) -> (
+    let a = put (table, at, w % 256);
+    let b = put (table, at + 1, (w / 256) % 256);
+    let c = put (table, at + 2, (w / 65536) % 256);
+    put (table, at + 3, w / 16777216)
+  )
+
+let eight : (bytes, u32, u32, u32, u32, u32, u32, u32, u32, u32) -> u32 =
+  | (table, at, w0, w1, w2, w3, w4, w5, w6, w7) -> (
+    let a = put_word (table, at, w0);
+    let b = put_word (table, at + 4, w1);
+    let c = put_word (table, at + 8, w2);
+    let d = put_word (table, at + 12, w3);
+    let e = put_word (table, at + 16, w4);
+    let f = put_word (table, at + 20, w5);
+    let g = put_word (table, at + 24, w6);
+    put_word (table, at + 28, w7)
+  )
+
+// The size and the first eight words of a template. Longer templates
+// continue with eight at 32-byte steps.
+let template : (bytes, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32) -> u32 =
+  | (table, op, length, w0, w1, w2, w3, w4, w5, w6, w7) -> (
+    let sized = put (table, slot op, length);
+    eight (table, (slot op) + 1, w0, w1, w2, w3, w4, w5, w6, w7)
+  )
+
 let runtime : bytes -> u32 =
   | t -> (
     // Functions 2..5 push and pop the operand and return stacks.
     // The cursors advance in bytes, capped at 4096 i32 words.
-    let push = body (t, 20, bytes
-      "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x23\x01\x20\x00\x36\x02\x80\x80\x40\x23\x01\x41\x04\x6a\x24\x01\x0b"
-    );
-    let pop = body (t, 21, bytes
-      "\x00\x23\x01\x45\x04\x40\x00\x0b\x23\x01\x41\x04\x6b\x24\x01\x23\x01\x28\x02\x80\x80\x40\x0b"
-    );
-    let rpush = body (t, 22, bytes
-      "\x00\x23\x02\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x23\x02\x20\x00\x36\x02\x80\x80\x41\x23\x02\x41\x04\x6a\x24\x02\x0b"
-    );
-    let rpop = body (t, 23, bytes
-      "\x00\x23\x02\x45\x04\x40\x00\x0b\x23\x02\x41\x04\x6b\x24\x02\x23\x02\x28\x02\x80\x80\x41\x0b"
-    );
+    let push = template (t, 20, 29,
+      1090593536, 1325498496, 184565764, 2097443,
+      2155872822, 1090593600, 19163652, 11);
+    let pop = template (t, 21, 23,
+      1157702400, 184565764, 71368995, 587277419,
+      2147624961, 737408, 0, 0);
+    let rpush = template (t, 22, 29,
+      1090659072, 1325498496, 184565764, 2097699,
+      2155872822, 1090659137, 35940868, 11);
+    let rpop = template (t, 23, 23,
+      1157767936, 184565764, 71369251, 587342955,
+      2147624962, 737664, 0, 0);
     // Functions 6 and 7 validate user addresses and unsigned bytes.
-    let address = body (t, 24, bytes
-      "\x00\x20\x00\x41\x80\x80\xc0\x00\x4f\x04\x40\x00\x0b\x20\x00\x0b");
-    let octet = body (t, 25, bytes
-      "\x00\x20\x00\x41\x80\x02\x4f\x04\x40\x00\x0b\x20\x00\x0b");
-    // Function 8 guards against reentry and spends one of five billion
-    // fuel units per iteration. Advance PC before calling the current
-    // function so a Call saves the return address directly.
-    body (t, 26, bytes
-      "\x01\x01\x7e\x23\x04\x04\x40\x00\x0b\x41\x01\x24\x04\x42\x80\xe4\x97\xd0\x12\x21\x00\x03\x40\x20\x00\x50\x04\x40\x00\x0b\x20\x00\x42\x01\x7d\x21\x00\x23\x00\x23\x00\x41\x01\x6a\x24\x00\x11\x02\x00\x23\x03\x45\x0d\x00\x0b\x0b"
-    )
+    let address = template (t, 24, 16,
+      1090527232, 12615808, 4195407, 184557579, 0, 0, 0, 0);
+    let octet = template (t, 25, 14,
+      1090527232, 72286848, 537591872, 2816, 0, 0, 0, 0);
+    run_loop t
   )
+
+// Function 8 guards against reentry and spends one of five billion fuel
+// units per iteration. It advances PC before calling the current function
+// so a Call saves the return address directly. The inner loop dispatches
+// while global 3 is zero. Halt sets it to one and the function returns. A
+// slot helper body sets it to the number of its further records, which
+// the outer loop charges together: too few units left trap, as the first
+// unpaid record would.
+let run_loop : bytes -> u32 =
+  | t -> (
+    let at = (slot 26) + 1;
+    let guard = template (t, 26, 92,
+      595460353, 4195332, 604061963, 3833610756,
+      554881175, 54526720, 1342185536, 184565764);
+    let dispatch = eight (t, at + 32,
+      21102624, 587211133, 1090528000, 2386433,
+      587203089, 869635, 1090724619, 1074021889);
+    eight (t, at + 64,
+      2099983, 1420624675, 184565764, 52625440,
+      2194861, 52691009, 185270284, 0)
+  )
+
+// C0 reads and writes frame slots through two helpers that it places
+// after the entry Jump. Each runs straight to its Return, so a record
+// that starts either sequence can do the whole helper in one function:
+// the same checks as its records, its effect, then the Return. The
+// records after the first keep their own functions for other entries.
+// Both bodies trap where a record of the helper would: an empty operand
+// stack, a peak of three operands above it, a byte past the first MiB,
+// a stored offset above 255 or a Return without an address.
+let helper_bodies : bytes -> u32 =
+  | t -> (
+    // Pop the offset, check the peak, add frame * 256, check the first
+    // and last byte, push the word, Return and charge 30 records.
+    let load_head = template (t, 29, 55,
+      276758785, 1090593539, 2151770640, 72024448,
+      1091240000, 11520, 1812103233, 570822762);
+    let load_tail = eight (t, (slot 29) + 33,
+      1778598144, 538576400, 10240, 84935184,
+      507576356, 721700, 0, 0);
+    // Pop the offset and value, check the peak, store the offset at
+    // byte 1 through the octet check, then each byte at frame * 256 +
+    // byte 1 + i after reloading both, Return and charge 60 records.
+    let store_at = (slot 30) + 1;
+    let store_head = template (t, 30, 147,
+      276759041, 268443907, 587276547, 1779712257,
+      25198657, 4195403, 536953099, 973541376);
+    let low = eight (t, store_at + 32,
+      4259840, 1090519085, 1097597568, 11521,
+      973152362, 4259840, 1090519085, 1097597568);
+    let high = eight (t, store_at + 64,
+      11521, 1778467178, 2151743776, 3829250,
+      754991360, 2151743488, 21064706, 1778384941);
+    let last = eight (t, store_at + 96,
+      543818305, 2155888897, 3829252, 754991360,
+      2151743488, 21064706, 1778384941, 543818561);
+    eight (t, store_at + 128,
+      2155888897, 980289664, 84934656, 1010892836,
+      721700, 0, 0, 0)
+  )
+
+// A pattern has one byte per record: opcode * 8 + an operand code, where
+// 0 to 3 stand for themselves, 4 for 256 and 5 for 65536. The word load
+// is the frame address plus the offset, then the halves at address + 2
+// and address, 31 records. The word store puts the offset in byte 1,
+// then stores four bytes, reloading both frame bytes for each, 61
+// records.
+let helper_patterns : bytes -> u32 =
+  | t -> (
+    let load = template (t, 31, 31,
+      940343304, 671750184, 153124888, 940343336,
+      540544296, 153124888, 940343336, 7874600);
+    let first = template (t, 32, 61,
+      411574281, 2148040713, 539506700, 210257932,
+      2148079680, 940343304, 539494696, 210257932);
+    eight (t, (slot 32) + 33,
+      2148079680, 940343304, 539494952, 210257932,
+      142608704, 674761856, 2283808779, 120)
+  )
+
+let pattern_operand : u32 -> u32 =
+  | code -> match code with
+    | 4 -> 256
+    | 5 -> 65536
+    | _ -> code
+
+// Whether the records from index on follow the pattern in the slot.
+let follows : (bytes, bytes, u32, u32, u32, u32) -> bool =
+  | (image, table, index, n, which, k) -> (
+    let expected = get (table, ((slot which) + 1) + k);
+    let p = record (index + k);
+    match true with
+      | _ when k == (get (table, slot which)) -> true
+      | _ when (index + k) == n -> false
+      | _ when (get (image, p)) == (expected / 8) ->
+        match (read_word (image, p + 1)) == (pattern_operand (expected % 8)) with
+          | true -> follows (image, table, index, n, which, k + 1)
+          | false -> false
+      | _ -> false
+  )
+
+// The function that lowers record index: a slot helper body where a
+// helper starts, otherwise the record's opcode.
+let lowered_op : (bytes, bytes, u32, u32) -> u32 =
+  | (image, table, index, n) -> match true with
+    | _ when follows (image, table, index, n, 31, 0) -> 29
+    | _ when follows (image, table, index, n, 32, 0) -> 30
+    | _ -> get (image, record index)
 
 // Save the right operand in local 0 and pop the left operand second.
 let arithmetic : (bytes, u32, u32) -> u32 =
@@ -273,24 +411,28 @@ let stream : (bytes, u32, u32, u32) -> u32 =
 let size_of : (bytes, u32) -> u32 =
   | (table, op) -> get (table, slot op)
 
+// Function i: a shared function, then one per record.
+let function_op : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (image, table, shared, i, count) -> match i < shared with
+    | true -> 20 + i
+    | false -> lowered_op (image, table, i - shared, count - shared)
+
+// A body of 128 bytes or more has a two-byte size.
 let code_size : (bytes, bytes, u32, u32, u32, u32) -> u32 =
   | (image, table, shared, i, count, total) -> match i == count with
     | true -> total
     | false -> (
-      let op = match i < shared with
-        | true -> 20 + i
-        | false -> get (image, record (i - shared));
+      let op = function_op (image, table, shared, i, count);
       let length = size_of (table, op);
-      code_size (image, table, shared, i + 1, count, (total + 1) + length)
+      let framed = (total + (leb_width length)) + length;
+      code_size (image, table, shared, i + 1, count, framed)
     )
 
 let lower : (bytes, bytes, u32, u32, u32) -> u32 =
   | (image, table, shared, i, count) -> match i == count with
     | true -> 0
     | false -> (
-      let op = match i < shared with
-        | true -> 20 + i
-        | false -> get (image, record (i - shared));
+      let op = function_op (image, table, shared, i, count);
       let arg = match i < shared with
         | true -> 0
         | false -> read_word (image, (record (i - shared)) + 1);
@@ -309,9 +451,11 @@ let prepared : u32 -> (bytes, u32, bytes) =
     let checked = match valid (image, len) with
       | false -> write 256
       | true -> 0;
-    let table = alloc (slot 29);
+    let table = alloc (slot 33);
     let helpers = runtime table;
     let bodies = instructions table;
+    let slot_helpers = helper_bodies table;
+    let patterns = helper_patterns table;
     (image, (len - 4) / 5, table)
   )
 

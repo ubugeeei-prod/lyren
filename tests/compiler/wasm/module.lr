@@ -200,15 +200,22 @@ let stack_body : u32 -> bytes =
       append_bytes (guard, append_bytes (rewind, load))
     )
 
+// An outer loop resumes dispatch after a slot helper body has charged
+// its further records. Global 3 is 1 after Halt and returns.
 let run_body : u32 -> u32 =
   | _ -> (
     let enter = exact (bytes "\x01\x01\x7e\x23\x04\x04\x40\x00\x0b\x41\x01\x24\x04");
-    let fuel = exact (bytes "\x42\x80\xe4\x97\xd0\x12\x21\x00\x03\x40");
+    let fuel = exact (bytes "\x42\x80\xe4\x97\xd0\x12\x21\x00\x03\x40\x03\x40");
     let guard = exact (bytes "\x20\x00\x50\x04\x40\x00\x0b");
     let tick = exact (bytes "\x20\x00\x42\x01\x7d\x21\x00");
     let advance = exact (bytes "\x23\x00\x23\x00\x41\x01\x6a\x24\x00");
-    let dispatch = exact (bytes "\x11\x02\x00\x23\x03\x45\x0d\x00\x0b\x0b");
-    (enter + fuel) + ((guard + tick) + (advance + dispatch))
+    let dispatch = exact (bytes "\x11\x02\x00\x23\x03\x45\x0d\x00\x0b");
+    let halted = exact (bytes "\x23\x03\x41\x01\x46\x04\x40\x0f\x0b");
+    let short = exact (bytes "\x20\x00\x23\x03\xad\x54\x04\x40\x00\x0b");
+    let charge = exact (bytes "\x20\x00\x23\x03\xad\x7d\x21\x00\x41\x00\x24\x03");
+    let resume = exact (bytes "\x0c\x00\x0b\x0b");
+    let loop = (enter + fuel) + ((guard + tick) + (advance + dispatch));
+    loop + ((halted + short) + (charge + resume))
   )
 
 let fd_call : u32 -> u32 =
@@ -338,6 +345,167 @@ let operation : (u32, u32, bool, bytes) -> u32 =
     )
     | _ -> io_body (op, wasi)
 
+// C0's slot helpers, built from the pieces that its calling convention
+// names. The frame address is Const 0, Load, Const 256, Mul, Add.
+let frame_record :=
+  | (k : u32) : (u32, u32) -> match k with
+    | 0 -> (1, 0)
+    | 1 -> (16, 0)
+    | 2 -> (1, 256)
+    | 3 -> (7, 0)
+    | _ -> (5, 0)
+
+// A little-endian halfword replaces its address on the stack.
+let half_record :=
+  | (k : u32) : (u32, u32) -> match k with
+    | 0 -> (3, 0)
+    | 1 -> (16, 0)
+    | 2 -> (4, 0)
+    | 3 -> (1, 1)
+    | 4 -> (5, 0)
+    | 5 -> (16, 0)
+    | 6 -> (1, 256)
+    | 7 -> (7, 0)
+    | _ -> (5, 0)
+
+// The word load: the frame address plus the offset, the high half at
+// address + 2, then the low half, 31 records ending in Return.
+let reader_record :=
+  | (k : u32) : (u32, u32) -> match true with
+    | _ when k < 5   -> frame_record k
+    | _ when k == 5  -> (3, 0)
+    | _ when k == 6  -> (1, 2)
+    | _ when k == 7  -> (5, 0)
+    | _ when k < 17  -> half_record (k - 8)
+    | _ when k == 17 -> (1, 65536)
+    | _ when k == 18 -> (7, 0)
+    | _ when k == 19 -> (4, 0)
+    | _ when k < 29  -> half_record (k - 20)
+    | _ when k == 29 -> (5, 0)
+    | _              -> (15, 0)
+
+// Byte i of a store goes to byte 1's offset plus the frame address,
+// plus i after the first. That takes 7 records, or 9.
+let byte_address :=
+  | (i k : u32) : (u32, u32) -> match true with
+    | _ when k == 0 -> (1, 1)
+    | _ when k == 1 -> (16, 0)
+    | _ when k < 7  -> frame_record (k - 2)
+    | _ when k == 7 -> (1, i)
+    | _             -> (5, 0)
+
+let address_length :=
+  | (i : u32) : u32 -> match i with
+    | 0 -> 7
+    | _ -> 9
+
+// Bytes 0 to 2: Dup, the address, Swap, Const 256, Rem, Store, Const 256
+// and Div.
+let byte_store :=
+  | (i k : u32) : (u32, u32) -> (
+    let a := address_length i;
+    match true with
+      | _ when k == 0       -> (3, 0)
+      | _ when k < (a + 1)  -> byte_address i (k - 1)
+      | _ when k == (a + 1) -> (4, 0)
+      | _ when k == (a + 2) -> (1, 256)
+      | _ when k == (a + 3) -> (9, 0)
+      | _ when k == (a + 4) -> (17, 0)
+      | _ when k == (a + 5) -> (1, 256)
+      | _                   -> (8, 0)
+  )
+
+// Byte 3 stores what is left: the address, Swap and Store.
+let last_store :=
+  | (k : u32) : (u32, u32) -> match true with
+    | _ when k < 9  -> byte_address 3 k
+    | _ when k == 9 -> (4, 0)
+    | _             -> (17, 0)
+
+// The word store: Const 1, Swap, Store put the offset in byte 1, then
+// four byte stores of 14, 16, 16 and 11 records and Return, 61 in all.
+let writer_record :=
+  | (k : u32) : (u32, u32) -> match true with
+    | _ when k == 0 -> (1, 1)
+    | _ when k == 1 -> (4, 0)
+    | _ when k == 2 -> (17, 0)
+    | _ when k < 17 -> byte_store 0 (k - 3)
+    | _ when k < 33 -> byte_store 1 (k - 17)
+    | _ when k < 49 -> byte_store 2 (k - 33)
+    | _ when k < 60 -> last_store (k - 49)
+    | _             -> (15, 0)
+
+let helper_record :=
+  | (which k : u32) : (u32, u32) -> match which with
+    | 1 -> reader_record k
+    | _ -> writer_record k
+
+// Whether the records from offset p on spell the helper.
+let spells :=
+  | (b : bytes) (p which k length : u32) : bool -> (
+    let at := p + (5 * k);
+    let (op, n) := helper_record which k;
+    match true with
+      | _ when k == length         -> true
+      | _ when (size b) < (at + 5) -> false
+      | _ when (get (b, at)) == op -> match (operand (b, at)) == n with
+        | true  -> spells b p which (k + 1) length
+        | false -> false
+      | _ -> false
+  )
+
+// 1 where the word load starts, 2 where the word store starts, else 0.
+let helper_at :=
+  | (b : bytes) (p : u32) : u32 -> match true with
+    | _ when spells b p 1 0 31 -> 1
+    | _ when spells b p 2 0 61 -> 2
+    | _                        -> 0
+
+// The load pops the offset, checks the peak of three more operands, adds
+// the frame address, checks its first and last byte, pushes the word,
+// returns and charges its 30 further records.
+let load_helper_body :=
+  | (_ : u32) : u32 -> (
+    let checks := exact "\x01\x01\x7f\x10\x03\x23\x01\x41\x10\x6a\x41\x80\x80\x01\x4b";
+    let trap := exact "\x04\x40\x00\x0b";
+    let frame := exact "\x41\x00\x2d\x00\x00\x41\x80\x02\x6c\x6a";
+    let bounds := exact "\x10\x06\x22\x00\x41\x03\x6a\x10\x06\x1a";
+    let load := exact "\x20\x00\x28\x00\x00\x10\x02";
+    let returned := exact "\x10\x05\x24\x00\x41\x1e\x24\x03\x0b";
+    ((checks + trap) + (frame + bounds)) + (load + returned)
+  )
+
+// Byte i goes to the frame address plus byte 1 plus i. The value
+// shifts by division so that store8 keeps its low byte.
+let byte_body :=
+  | (i : u32) : u32 -> (
+    let address := exact "\x41\x00\x2d\x00\x00\x41\x80\x02\x6c\x41\x01\x2d\x00\x00\x6a";
+    let offset := match i with
+      | 0 -> 0
+      | _ -> (octet 65) + ((octet i) + (octet 106));
+    let value := exact "\x20\x01";
+    let shift := match i with
+      | 0 -> 0
+      | 1 -> exact "\x41\x80\x02\x6e"
+      | 2 -> exact "\x41\x80\x80\x04\x6e"
+      | _ -> exact "\x41\x80\x80\x80\x08\x6e";
+    ((address + offset) + (value + shift)) + (exact "\x3a\x00\x00")
+  )
+
+// The store pops the offset and the value, checks the peak, stores the
+// offset in byte 1 through the octet check, then the four bytes, returns
+// and charges its 60 further records.
+let store_helper_body :=
+  | (_ : u32) : u32 -> (
+    let pops := exact "\x01\x02\x7f\x10\x03\x21\x00\x10\x03\x21\x01";
+    let peak := exact "\x23\x01\x41\x14\x6a\x41\x80\x80\x01\x4b\x04\x40\x00\x0b";
+    let offset := exact "\x41\x01\x20\x00\x10\x07\x3a\x00\x00";
+    let low := (byte_body 0) + (byte_body 1);
+    let high := (byte_body 2) + (byte_body 3);
+    let returned := exact "\x10\x05\x24\x00\x41\x3c\x24\x03\x0b";
+    ((pops + peak) + (offset + low)) + (high + returned)
+  )
+
 let helpers : (u32, u32, u32) -> u32 =
   | (i, count, used) -> match i == count with
     | true -> used
@@ -347,12 +515,16 @@ let helpers : (u32, u32, u32) -> u32 =
       helpers (i + 1, count, (used + width) + body)
     )
 
+// A record that starts a slot helper has the helper's whole body.
 let bodies : (bytes, u32, bool, bytes, u32) -> u32 =
   | (b, p, wasi, halt, used) -> match p == (size b) with
     | true -> used
     | false -> (
       let (length, width) = unsigned (0, 1, 1);
-      let bytes_read = operation (get (b, p), operand (b, p), wasi, halt);
+      let bytes_read = match helper_at b p with
+        | 1 -> load_helper_body 0
+        | 2 -> store_helper_body 0
+        | _ -> operation (get (b, p), operand (b, p), wasi, halt);
       let body = verify (bytes_read, length);
       bodies (b, p + 5, wasi, halt, (used + width) + body)
     )
