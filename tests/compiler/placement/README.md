@@ -204,6 +204,12 @@ gap passes as one of these rejections.
 | match_none | match_option | `none` is an immediate tag, so the held value takes no slot and drops silently: `r+0`. |
 | match_value_failure | arm_failure | A failed arm leaves the match to drop the held value with the rest: `r!9 r-N r-2 r-1`. |
 | arena_loop | local_use | A tail-recursive loop opens and closes one local arena per step, sixteen in all, and each reuses the closed one's number: `a+16 a-16` down to `a+1 a-1`. |
+| providers_fifteen | provider | Fifteen declared providers, r and s among them, fit: `p13+1`. |
+| providers_sixteen | providers_fifteen | A sixteenth reaches limit 9 at its capacity, and no program is printed. |
+| nesting_four | call | Four functions typed within one another fit: `heap+1`. |
+| nesting_five | nesting_four | A fifth reaches limit 10 at its name. |
+| locals_thirteen | local_use | Thirteen local providers fit one function, two frame words each. |
+| locals_fourteen | locals_thirteen | A fourteenth reaches limit 6 at the first, whose close comes last, before limit 11 could. |
 
 ## Controls
 
@@ -286,6 +292,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 91 programs
-for 142 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 94 programs
+for 148 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.
