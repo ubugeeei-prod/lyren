@@ -28,6 +28,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [hashed.lr](hashed.lr) | none: map.get, map.insert with an explicit hash | `110 of 110 keys agree` under a golden-ratio hash and under hash 0 |
 | [region.lr](region.lr) | operations_region, run-time part | `refused other_pool` for a release through a second pool of the same type |
 | [channel.lr](channel.lr) | operations_channel | `send 4: failed, returned 4, receiver closed` |
+| [rc.lr](rc.lr) | none: rc a of chapter 21 in the book's walk of section 6.10 | `release first: payload 7 released, weak 1 left`, then `upgrade: expired` and `record freed`; `clone: owners full, strong 2, weak 0` at limit 2 |
 | [find.lr](find.lr) | none: "Find and any stop at the first success" | `found 16, pulls: 5` over the squares of [0, 100) |
 | [chain.lr](chain.lr) | none: "Chain exhausts the pipeline input first" | `collected 0,1,10,11, input pulls: 3, other pulls: 3` |
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |

@@ -1,0 +1,281 @@
+// row none: rc a of chapter 21, with the walk of the book's section 6.10
+// in a table of one record. A weak handle keeps the record but not the
+// payload, so once the last strong owner goes, upgrading it fails and
+// releasing it frees the record. The next payload takes that record in a
+// new generation, where the handles kept from 7 name nothing. At an owner
+// limit of 2 a clone, a downgrade and an upgrade fail without changing a
+// count, and the payload is still released once. A table laid out again
+// in the same region refuses an owner from the earlier one. A region of 3
+// bytes or a limit of 0 holds no table, and a region of 19 bytes no record.
+
+let main :=
+  | (_ : u32) -> (
+    let _ := match rc_table_in (alloc 20) 4 with
+      | rc_table_ready book_table -> book_walk book_table
+      | rc_table_refused          -> print (bytes "refused\n");
+    let _ := match rc_table_in (alloc 20) 2 with
+      | rc_table_ready limit_table -> limit_walk limit_table
+      | rc_table_refused           -> print (bytes "refused\n");
+    let _ := relaid_table (alloc 20);
+    let _ := refused_table (alloc 3) 1;
+    let _ := refused_table (alloc 20) 0;
+    match rc_table_in (alloc 19) 1 with
+      | rc_table_ready no_records -> new_line no_records 1
+      | rc_table_refused          -> print (bytes "refused\n")
+  )
+
+// let owner := rc.new (u32 7); let watch := downgrade owner
+let book_walk :=
+  | (table : rc_table) : u32 -> match rc_new table 7 with
+    | rc_ready owner -> (
+      let _ := print (bytes "new 7: ");
+      let _ := print_counts owner;
+      let _ := print (bytes "downgrade owner: ");
+      match rc_downgrade owner with
+        | new_weak watch    -> (
+          let _ := print_counts owner;
+          share_owner table owner watch
+        )
+        | weak_handles_full -> print (bytes "weak handles full\n")
+        | weak_of_expired   -> print (bytes "expired\n")
+    )
+    | no_free_record -> print (bytes "new 7: no free record\n")
+
+// let peer := clone owner; drop owner
+let share_owner :=
+  | (table : rc_table) (owner : rc) (watch : weak) : u32 -> (
+    let _ := print (bytes "clone owner: ");
+    match rc_clone owner with
+      | new_owner peer -> (
+        let _ := print_counts peer;
+        let _ := release_line (bytes "release owner: ") owner;
+        upgrade_watch table owner watch peer
+      )
+      | owners_full    -> print (bytes "owners full\n")
+      | owner_expired  -> print (bytes "expired\n")
+  )
+
+// let first := upgrade watch; drop peer; drop first; upgrade watch. peer
+// still owns 7 when watch upgrades, so first keeps it after peer goes.
+let upgrade_watch :=
+  | (table : rc_table) (owner : rc) (watch : weak) (peer : rc) : u32 -> (
+    let _ := print (bytes "upgrade watch: ");
+    match weak_upgrade watch with
+      | new_owner first -> (
+        let _ := print_counts first;
+        let _ := release_line (bytes "release peer: ") peer;
+        let _ := release_line (bytes "release first: ") first;
+        let _ := upgrade_line watch;
+        let _ := weak_release_line watch;
+        let _ := print (bytes "free records: ");
+        let _ := print_decimal (rc_free_records table);
+        let _ := write 10;
+        reuse_record table owner watch
+      )
+      | owners_full     -> print (bytes "owners full\n")
+      | owner_expired   -> print (bytes "expired\n")
+  )
+
+// Payload 8 takes the freed record in its next generation. watch and
+// owner, kept from 7, name nothing there, and while 8 lives the table has
+// no record for 9.
+let reuse_record :=
+  | (table : rc_table) (owner : rc) (watch : weak) : u32 ->
+    match rc_new table 8 with
+      | rc_ready eight -> (
+        let _ := print (bytes "new 8: ");
+        let _ := print_counts eight;
+        let _ := upgrade_line watch;
+        let _ := release_line (bytes "release owner: ") owner;
+        let _ := payload_line eight;
+        let _ := new_line table 9;
+        release_line (bytes "release 8: ") eight
+      )
+      | no_free_record -> print (bytes "new 8: no free record\n")
+
+let limit_walk :=
+  | (table : rc_table) : u32 -> match rc_new table 5 with
+    | rc_ready owner -> (
+      let _ := print (bytes "limit 2, new 5: ");
+      let _ := print_counts owner;
+      let _ := print (bytes "clone: ");
+      match rc_clone owner with
+        | new_owner peer -> (
+          let _ := print_counts peer;
+          let _ := clone_line owner;
+          weaken_to_limit owner peer
+        )
+        | owners_full    -> print (bytes "owners full\n")
+        | owner_expired  -> print (bytes "expired\n")
+    )
+    | no_free_record -> print (bytes "new 5: no free record\n")
+
+// Two weak handles reach the limit, so a third downgrade fails, and so
+// does an upgrade while both strong owners remain.
+let weaken_to_limit :=
+  | (owner peer : rc) : u32 -> match rc_downgrade owner with
+    | new_weak watch    -> match rc_downgrade owner with
+      | new_weak spare    -> (
+        let _ := print (bytes "downgrade twice: ");
+        let _ := print_counts owner;
+        let _ := downgrade_line owner;
+        let _ := upgrade_line watch;
+        let _ := release_line (bytes "release peer: ") peer;
+        let _ := print (bytes "upgrade: ");
+        match weak_upgrade watch with
+          | new_owner first -> (
+            let _ := print_counts first;
+            let _ := release_line (bytes "release owner: ") owner;
+            let _ := release_line (bytes "release first: ") first;
+            let _ := weak_release_line watch;
+            weak_release_line spare
+          )
+          | owners_full     -> print (bytes "owners full\n")
+          | owner_expired   -> print (bytes "expired\n")
+      )
+      | weak_handles_full -> print (bytes "second downgrade: weak handles full\n")
+      | weak_of_expired   -> print (bytes "second downgrade: expired\n")
+    | weak_handles_full -> print (bytes "downgrade: weak handles full\n")
+    | weak_of_expired   -> print (bytes "downgrade: expired\n")
+
+// A second table laid out in the same region keeps each record's
+// generation, so the owner of payload 3 in the first table cannot release
+// payload 6 of the second.
+let relaid_table :=
+  | (region : bytes) : u32 -> match rc_table_in region 1 with
+    | rc_table_ready first_table -> match rc_new first_table 3 with
+      | rc_ready three -> second_table_in region three
+      | no_free_record -> print (bytes "new 3: no free record\n")
+    | rc_table_refused           -> print (bytes "refused\n")
+
+let second_table_in :=
+  | (region : bytes) (three : rc) : u32 -> match rc_table_in region 1 with
+    | rc_table_ready second_table -> match rc_new second_table 6 with
+      | rc_ready six   -> (
+        let _ := release_line (bytes "release 3 after a new table: ") three;
+        payload_line six
+      )
+      | no_free_record -> print (bytes "new 6: no free record\n")
+    | rc_table_refused            -> print (bytes "refused\n")
+
+let refused_table :=
+  | (region : bytes) (owner_limit : u32) : u32 -> (
+    let _ := print (bytes "table of ");
+    let _ := print_decimal (size region);
+    let _ := print (bytes " bytes, limit ");
+    let _ := print_decimal owner_limit;
+    match rc_table_in region owner_limit with
+      | rc_table_ready table -> (
+        let _ := print (bytes ": free records ");
+        let _ := print_decimal (rc_free_records table);
+        write 10
+      )
+      | rc_table_refused     -> print (bytes ": refused\n")
+  )
+
+// "strong 2, weak 1" for the payload of owner.
+let print_counts :=
+  | (owner : rc) : u32 -> (
+    let (owners, handles) := rc_counts owner;
+    let _ := print (bytes "strong ");
+    let _ := print_decimal owners;
+    let _ := print (bytes ", weak ");
+    let _ := print_decimal handles;
+    write 10
+  )
+
+let release_line :=
+  | (label : bytes) (owner : rc) : u32 -> (
+    let _ := print label;
+    let _ := match rc_release owner with
+      | owners_left count                 -> (
+        let _ := print (bytes "strong ");
+        let _ := print_decimal count;
+        print (bytes " left")
+      )
+      | payload_released (payload, kept) -> (
+        let _ := print (bytes "payload ");
+        let _ := print_decimal payload;
+        match kept == 0 with
+          | true  -> print (bytes " released, record freed")
+          | false -> (
+            let _ := print (bytes " released, weak ");
+            let _ := print_decimal kept;
+            print (bytes " left")
+          )
+      )
+      | not_an_owner                      -> print (bytes "not an owner");
+    write 10
+  )
+
+let weak_release_line :=
+  | (handle : weak) : u32 -> (
+    let _ := print (bytes "release weak: ");
+    let _ := match weak_release handle with
+      | weak_handles_left count -> (
+        let _ := print (bytes "weak ");
+        let _ := print_decimal count;
+        print (bytes " left")
+      )
+      | record_freed            -> print (bytes "record freed")
+      | not_a_weak_handle       -> print (bytes "not a weak handle");
+    write 10
+  )
+
+// An upgrade that is expected to fail. One that succeeds prints the new
+// counts, which no .out line expects.
+let upgrade_line :=
+  | (handle : weak) : u32 -> (
+    let _ := print (bytes "upgrade: ");
+    match weak_upgrade handle with
+      | new_owner owner -> print_counts owner
+      | owners_full     -> print (bytes "owners full\n")
+      | owner_expired   -> print (bytes "expired\n")
+  )
+
+// A clone that is expected to find the limit.
+let clone_line :=
+  | (owner : rc) : u32 -> (
+    let _ := print (bytes "clone: ");
+    match rc_clone owner with
+      | new_owner peer -> print_counts peer
+      | owners_full    -> (
+        let _ := print (bytes "owners full, ");
+        print_counts owner
+      )
+      | owner_expired  -> print (bytes "expired\n")
+  )
+
+// A downgrade that is expected to find the limit.
+let downgrade_line :=
+  | (owner : rc) : u32 -> (
+    let _ := print (bytes "downgrade: ");
+    match rc_downgrade owner with
+      | new_weak _        -> print_counts owner
+      | weak_handles_full -> (
+        let _ := print (bytes "weak handles full, ");
+        print_counts owner
+      )
+      | weak_of_expired   -> print (bytes "expired\n")
+  )
+
+let payload_line :=
+  | (owner : rc) : u32 -> (
+    let _ := print (bytes "payload: ");
+    let _ := match rc_payload owner with
+      | payload_of payload -> print_decimal payload
+      | payload_gone       -> print (bytes "gone");
+    write 10
+  )
+
+let new_line :=
+  | (table : rc_table) (payload : u32) : u32 -> (
+    let _ := print (bytes "new ");
+    let _ := print_decimal payload;
+    match rc_new table payload with
+      | rc_ready owner -> (
+        let _ := print (bytes ": ");
+        print_counts owner
+      )
+      | no_free_record -> print (bytes ": no free record\n")
+  )
