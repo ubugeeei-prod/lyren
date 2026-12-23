@@ -437,14 +437,12 @@ let name_width :=
         | false -> 0
     )
 
-// A fixed integer type of the given width and sign. Two types with the
-// same width and sign share a head, whether or not a prelude name fixes
-// the width.
+// A fixed integer type of the given width and sign flag. Two types with
+// the same width and sign share a head, whether or not a prelude name
+// fixes the width.
 let fixed_type :=
-  | (e : bytes) (width : u32) (signed : bool) (at : u32) : u32 -> (
-    let ty := new_type e 28 (width + (match signed with
-      | true  -> 65536
-      | false -> 0)) 0 0 at;
+  | (e : bytes) (width flag : u32) (at : u32) : u32 -> (
+    let ty := new_type e 28 (width + flag) 0 0 at;
     match ty with
       | 0 -> 0
       | _ -> store_word e (ty + 8) ty
@@ -470,7 +468,9 @@ let scalar_named :=
           let width := name_width b (start + 1) (node_end b node) 0;
           match width with
             | 0 -> reject_rule e rule_type start
-            | _ -> fixed_type e width (source_byte b start == 105) start
+            | _ -> fixed_type e width (match source_byte b start with
+              | 105 -> 65536
+              | _ -> 0) start
         )
       | _ -> 0
   )
@@ -527,7 +527,7 @@ let copy_digits :=
   | (b : bytes) (i end d : u32) : u32 -> match i < end with
     | false -> d
     | true -> (
-      let _ := put (b, syntax_source_base + (67000 + d), source_byte b i);
+      let _ := put (b, syntax_source_base + d, source_byte b i);
       copy_digits b (i + 1) end (d + 1)
     )
 
@@ -555,23 +555,23 @@ let decimal_fits :=
   | (b e : bytes) (first end : u32) (negative : bool) (ty : u32) : bool -> (
     let spec := integer_bits e ty;
     let width := spec % 65536;
+    let (bits, power) := match 380 < (end - first) with
+      | true -> (0, 0)
+      | false -> (
+          let last := copy_digits b first end 67000;
+          binary_bits b 67000 last 0 1
+        );
     match true with
-      | _ when 380 < (end - first) -> 0 < (unsupported e missing_expression first)
-      | _ -> (
-          let length := copy_digits b first end 0;
-          let (bits, power) := binary_bits b 67000 (67000 + length) 0 1;
-          match opposite (spec < 65536) with
-            | true -> match negative with
-              | false -> bits < width
-              | true -> match bits < width with
-                | true -> true
-                | false -> match bits == width with
-                  | true -> 0 < power
-                  | false -> false
-            | false -> match negative with
-              | true -> false
-              | false -> opposite (width < bits)
-        )
+      | _ when bits == 0 -> 0 < (unsupported e missing_expression first)
+      | _ when spec < 65536 -> match negative with
+          | true -> false
+          | false -> opposite (width < bits)
+      | _ when negative -> match bits < width with
+          | true -> true
+          | false -> match bits == width with
+            | true -> 0 < power
+            | false -> false
+      | _ -> bits < width
   )
 
 // Whether the integer type holds a numeral. The digits are compared as
