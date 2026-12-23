@@ -5,8 +5,7 @@ The [specification](../spec/README.md) owns the rules. A case
 owns its input and expected observations. Replay owns the measured result.
 The status in each phase of a case records the required adapter coverage
 at this revision. A claimed pass must be reproduced. A phase that a case
-leaves out is inapplicable. A pending phase needs an adapter. Neither
-earns a pass.
+leaves out is inapplicable. A pending phase needs an adapter. Neither earns a pass.
 
 ## Where to add a case
 
