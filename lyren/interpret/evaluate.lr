@@ -15,6 +15,7 @@ let evaluate_node :=
   | (b v : bytes) (node how : u32) : u32 -> match node_kind b node with
     | 1  -> evaluate_name b v node how
     | 2  -> number_value b v node
+    | 27 when (node_detail b node) == 45 -> number_value b v node
     | 3  -> string_value b v node
     | 6 when (node_detail b node) == 43 -> evaluate_addition b v node
     | 7  -> evaluate_apply b v node
@@ -209,17 +210,21 @@ let made_declared :=
       | _ -> written_as b v written (declared_constant b v value at)
   )
 
-// A number whose written type is u8, u32 or u64 carries that width, which
+// A number whose written type is an integer type carries its scalar, which
 // its numeral alone does not: a top-level value's signature, as for
 // let big : u32 := 256, or the result type of the clause a call ran, as
-// for | () : u8 -> 200. A value that carries a width keeps it. The width
+// for | () : u8 -> 200. A value that carries a scalar keeps it. The scalar
 // goes into the record, as sized writes it, so a call takes no new record.
+// The evaluator keeps 64 bits, so a number written as a u128 or an i128 is
+// unsupported at its type, never read as another scalar.
 let written_as :=
   | (b v : bytes) (written result : u32) : u32 -> (
     let width := scalar_width b v written;
     match true with
       | _ when width == 0 -> result
       | _ when opposite ((value_kind v result) == value_u32) -> result
+      | _ when opposite (kept_word width) ->
+        lacking v lacking_expression (node_start b written)
       | _ when 0 < (value_second v result) -> result
       | _ -> sized v result width
   )
@@ -241,7 +246,8 @@ let declared_value :=
 let prelude_run_value :=
   | (b v : bytes) (node : u32) : u32 -> (
     let at := node_start b node;
-    match word_code b node with
+    let word := word_code b node;
+    match word with
       | 1  -> shared_prelude word_some
       | 2  -> shared_value shared_none
       | 3  -> shared_value shared_true
@@ -252,7 +258,7 @@ let prelude_run_value :=
       | 15 -> shared_prelude word_fail
       | 20 -> shared_prelude word_future
       | 22 -> shared_prelude word_cell
-      | 28 -> plain_value v value_prelude word_u64 at
+      | _ when kept_word word -> plain_value v value_prelude word at
       | _  -> lacking v lacking_expression at
   )
 
@@ -591,10 +597,10 @@ let call_chosen :=
   )
 
 // The prelude's some wraps its argument and cell makes a cell that owns
-// it. log records its string as an event and gives unit. The scalar
-// constructors u32, u8 and u64 give their argument, which the checker held to
-// the type, with its width, see sized. fail raises its argument, which
-// then belongs to the failure.
+// it. log records its string as an event and gives unit. The constructor
+// of an integer scalar, as u8 or i64, gives its argument, which the
+// checker held to the type, with its scalar, see sized. fail raises its
+// argument, which then belongs to the failure.
 // None of them keeps a loan.
 let call_prelude :=
   | (b v : bytes) (word argument at : u32) : u32 -> (
@@ -615,19 +621,7 @@ let call_prelude :=
         let _ := observe v event_log value 0 at;
         shared_value shared_unit
       )
-      | _ when word == word_u8 -> sized v value 8
-      | _ when word == word_u64 -> sized v value 64
-      | _ -> sized v value 32
-  )
-
-// A number that a constructor gives knows its width, in its record's
-// second word, which is zero for a numeral alone. The checker typed the
-// argument with the constructor's scalar, and a record is used at one
-// type only, so writing the width never contradicts another use.
-let sized :=
-  | (v : bytes) (value width : u32) : u32 -> (
-    let _ := store_word v (value + 8) width;
-    value
+      | _ -> sized v value word
   )
 
 // Apply a callee to the arguments from argument on.
