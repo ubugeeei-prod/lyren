@@ -251,7 +251,7 @@ generator refuses is listed with its verdict, as a case is.
 | prelude_bool | The prelude's `bool`, not read here yet. | unsupported name at `bool` |
 | unknown_call | `missing 3`, a name nothing gives a meaning. | rejected scope at `missing` |
 | log_call | Logs keep their order across a call. | `log start`, `log note`, then `value 5` |
-| log_hole | A hole in a log's text. | unsupported expression |
+| log_hole | A hole in a log's text renders its word. | `log n=4`, then `value 5` |
 | log_escape | An escape in a log's text decodes to a tab, which the entry spells. | `log a\tb`, then `value 5` |
 | nullary_call | `five ()` runs a nullary `five`. | `value 5` |
 | nullary_extra | `five () 3` would apply the word `five ()` gives. | unsupported input at `five` |
@@ -270,24 +270,31 @@ generator refuses is listed with its verdict, as a case is.
 | text_spelled | Escapes of a tab, a line break, `$`, a quote, a backslash, UTF-8 and a control. | the value spelled as the evaluator spells it |
 | text_raw | `raw "a\nb"` keeps its backslash, as RUN.UNIT.023. | `value "a\\nb"` |
 | text_lines | A multiline literal without its framing and closing indentation. | `value "line one\n  line two"` |
+| text_hole | `"hello ${name}"` of a str input, as RUN.UNIT.003. | `value "hello Lyren"` |
+| text_hole_word | `"count=${count ()}"`, a word in decimal, as RUN.UNIT.019. | `value "count=3"` |
+| text_hole_lines | A multiline rule title with a str and a word, as RUN.UNIT.018. | `value "rule width\n  at line 88"` |
+| text_hole_nested | Holes of a call that builds a text, of a literal, and in a log. | `log n=4`, then `value "ab7cd"` |
+| text_hole_str | A literal with holes for a str input. | unsupported expression |
+| text_built | 128 turns that build the 256 texts the runtime holds. | 128 logs, then `value 0` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
 offsets, and so are text_log_str and text_input rejected for type. It
 accepts prelude_log and log_call, whose runs log `hi` and `start,note` as
 the programs do, prelude_bool, whose run gives `value true`,
-option_nested, whose run gives `value some (some 3)`, log_hole, whose
-run logs `n=4`, and word_entry, which the evaluator does not run either:
-its `main` takes no unit. It rejects option_twice for coverage at its
-`match`, since no arm takes `none`, where the generator stops earlier, at
-the repeated arm. It accepts text_value, text_log, text_lent,
-text_first, text_table, log_escape and the four decoded texts, whose
-runs give the same values and logs, byte for byte, and text_count and
-text_bytes, whose runs log every text, so limit 12 is the generator's
-own. It rejects text_mixed for type at the
-generator's offset: without a written result the first arm's string
-fixes the match's type. text_applied is unsupported there too, as a
-type.
+option_nested, whose run gives `value some (some 3)`, and word_entry,
+which the evaluator does not run either: its `main` takes no unit. It
+rejects option_twice for coverage at its `match`, since no arm takes
+`none`, where the generator stops earlier, at the repeated arm. It
+accepts text_value, text_log, text_lent, text_first, text_table,
+log_escape, log_hole, the four decoded texts and the four programs with
+holes, whose runs give the same values and logs, byte for byte, and
+text_count and text_bytes, whose runs log every text, so limit 12 is the
+generator's own. It rejects text_mixed for type at the generator's
+offset: without a written result the first arm's string fixes the
+match's type. text_applied and text_hole_str are unsupported there too,
+at the same offsets. text_built matches its numerals, which the checker
+does not read yet.
 
 ## Controls
 
@@ -389,7 +396,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 The replay builds the parse filter, the collect filter and the
-generator, then 102 programs for 155 rows and 20 for the value
+generator, then 102 programs for 155 rows and 26 for the value
 programs. On darwin-01 runs took 1 min 22 s to 3 min 34 s, 21 to 25 s of
 it user time. The rest, system time in the system linker, the first run
 of each new executable and the processes that each row starts, varies
