@@ -160,13 +160,14 @@ single clause, a header broken by a comment and a header one byte past
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
 block that a `with` binding scopes over. Seven more lay out the
-[brackets](#brackets) forms, two the [rows of effects](#effects), six
+[brackets](#brackets) forms, nine the [rows of effects](#effects), six
 the complete handler neighbors of scopes.lr and three the
-[constructor results](#constructors). It prints no tree: each layout
-must also keep its source's tree, as [laid.lr](laid.lr) checks, and a
-copy of the layout that glues a name to the next token fails `table`
-with `tree changed`. The runner checks the summary line,
-`aligned: 27 layouts at a fixed point`.
+[constructor results](#constructors). The book's console record, a
+product, stays on its line. It prints no tree: each layout must also
+keep its source's tree, as [laid.lr](laid.lr) checks, and a copy of the
+layout that glues a name to the next token fails `table` with
+`tree changed`. The runner checks the summary line,
+`aligned: 34 layouts at a fixed point`.
 
 [fixtures.lr](fixtures.lr) reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/) in a third process. Each must parse
@@ -541,9 +542,10 @@ runner checks `constructors: 18 cases at a fixed point`.
 [21-resources](../../../lyren/.x/spec/21-resources.md), one effect, rows in
 a clause, a local binding, a callback and a constructor, a row ended by
 an arrow, and the console record and a pair, whose commas separate
-components. A value, a guard, a trailing comma and a bar recover. Every
-complete case lays out at a fixed point, and 8,188 effects stay one node
-at the token limit. The parser before this rule fails `spec`, a copy that
+components. A value, a guard, a trailing comma and a bar recover, and
+8,188 effects stay one node at the token limit. The program prints trees
+without the layout: [aligned.lr](aligned.lr) pins layouts of the
+complete forms. The parser before this rule fails `spec`, a copy that
 reads rows in every mode fails `console` and one without rows in results
 fails `result`. The runner checks `effects: 13 cases, 8188 effects in one row`.
 
