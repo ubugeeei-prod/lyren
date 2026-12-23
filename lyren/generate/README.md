@@ -377,7 +377,13 @@ Apple silicon `count (n + 1) + 0` from `0` up to `252` under `main`
 returned, and one level more trapped silently with exit status 1.
 A scope holds its handler, the previous provider and a live entry that
 restores it, so eight nested scopes around a leaf fit one function and
-a ninth reaches limit 6 before any output.
+a ninth reaches limit 6 before any output. A local provider takes two
+frame words, its binding and the wildcard of its close, so thirteen fit
+one function and a fourteenth reaches limit 6 at the first one, whose
+close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
+Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
+capacity. Four functions typed within one another fit, and a fifth
+reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
 has 72,660 of C0's 81,919 input bytes and 19,747 of its 21,999 tokens.
