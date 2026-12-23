@@ -422,20 +422,20 @@ column and pad their header by one space, while か takes two columns and
 its mark none, so its header needs no padding. Two keep a leading byte
 order mark as the first bytes of the layout, before `let x := 1` and
 before a comment that starts the source. Two keep the spelling of
-`1.25e-2` and `2.5E+10` while spacing the code around them. Seven place a
-dot or `?`: after a multiline string `?` and `.n` keep the space its
-closing quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` as
-`0x1 .f`, while `x.0.size`, `1.f` and `"a"?` close up. Five keep a string
-on the line after the name `raw`, an argument as in `(app raw "x")`, on a
-line of its own, also in a group and in a header, which stays unaligned,
-while `raw "x"` stays a raw string and `raw x` joins its line. Before a
-line-starting close five comments stay one level in, in a sequence, a sum
-and brackets, and keep a bar's line or the margin at the end. Three break
-a group holding a comment, a call, a pair and the groups around a nested
-one, while `(y)` stays. Last, `syntax_grapheme`'s e and U+0301 is one
-name of 3 bytes, 2 scalars, the bytes that continue none, and 1 grapheme
-by the layout's count. The runner checks
-`lexical: 30 layouts at a fixed point, a grapheme of 2 scalars`.
+`1.25e-2` and `2.5E+10` while spacing the code around them. Seven place a dot
+or `?`: after a multiline string `?` and `. n` keep the space its closing
+quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps both, as `.f`
+is a projection, while `x.0.size`, `1.f` and `"a"?` close up. Five keep a
+string on the line after the name `raw`, an argument as in `(app raw "x")`,
+on a line of its own, also in a group and in a header, which stays
+unaligned, while `raw "x"` stays a raw string and `raw x` joins its line.
+Before a line-starting close five comments stay one level in, in a sequence,
+a sum and brackets, and keep a bar's line or the margin at the end. Three
+break a group holding a comment, a call, a pair and the groups around a
+nested one, while `(y)` stays. Two give each projection element of a broken
+sequence or brackets its own line, and `map .name (.a)` stays. Last, e and
+U+0301 is one name of 3 bytes, 2 scalars and 1 grapheme by the layout's
+count. The runner checks `lexical: 33 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
