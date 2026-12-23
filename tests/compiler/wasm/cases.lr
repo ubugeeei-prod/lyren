@@ -167,7 +167,7 @@ let fixture : u32 -> bytes =
 // its standard input and the exit status and output that the B0 draft
 // defines for it, status 0 for Halt and 1 for a trap. The replay runs
 // each natively and, in the reference engine, as both Wasm modules.
-let execution_cases := 27
+let execution_cases := 38
 
 // Two bytes per record: the opcode and a one-byte operand. Records past
 // the listing stay Halt.
@@ -364,12 +364,78 @@ let store_at_depth :=
     with_store (instruction (call, depth + 3, 19, 0)) (depth + 5)
   )
 
+// C0's frame steps, as module.lr spells them: 3 enters and 4 leaves.
+let with_enter :=
+  | (b : bytes) (pc : u32) : bytes -> place_helper b pc 3 0 6
+
+let with_leave :=
+  | (b : bytes) (pc : u32) : bytes -> place_helper b pc 4 0 6
+
+// Const 0, Load and Write from pc: the frame byte.
+let write_frame :=
+  | (b : bytes) (pc : u32) : bytes -> (
+    let address := instruction (b, pc, 1, 0);
+    instruction (instruction (address, pc + 1, 16, 0), pc + 2, 19, 0)
+  )
+
+// 0 Const 0, 1 Const 64, 2 Store, enters at 3 and 9, the frame byte from
+// 15, a leave at 18 and the frame byte from 24: BA.
+let enter_and_leave :=
+  | (_ : u32) : bytes -> (
+    let b := program 28 "\x01\x00\x01\x40\x11\x00";
+    let entered := with_enter (with_enter b 3) 9;
+    write_frame (with_leave (write_frame entered 15) 18) 24
+  )
+
+// 0 Const 0, 1 Const first, 2 Store, the step at 3, the frame byte from 9.
+let one_step :=
+  | (first which : u32) : bytes -> (
+    let b := instruction (program 13 "\x01\x00\x01\x00\x11\x00", 1, 1, first);
+    write_frame (place_helper b 3 which 0 6) 9
+  )
+
+// 0 Const 0, 1 Const 64, 2 Jump 6, then the enter at 3, whose Const 1 at
+// 6 adds to the 64. The frame byte from 9 is A.
+let into_step :=
+  | (_ : u32) : bytes ->
+    write_frame (with_enter (program 13 "\x01\x00\x01\x40\x0c\x06") 3) 9
+
+// Const 75 to the depth, the enter, then a Write of a 75. The step's peak
+// is three operands.
+let step_at_depth :=
+  | (depth : u32) : bytes -> (
+    let b := repeated (image (depth + 8)) 0 depth 1;
+    instruction (with_enter b depth, depth + 6, 19, 0)
+  )
+
+// 0 Const 74, 1 Write, then the first length records of the enter as
+// the last records. Execution runs past the end and traps.
+let step_at_end :=
+  | (length : u32) : bytes ->
+    place_helper (program (2 + length) "\x01\x4a\x13\x00") 2 3 0 length
+
 // The engine reports H when the export returns after Halt and T for a
 // trap.
 let outcome_letter :=
   | (status : u32) : u32 -> match status with
     | 0 -> 72
     | _ -> 84
+
+// Cases 27 to 37 run C0's frame steps.
+let step_case :=
+  | (id : u32) : (bytes, bytes, u32, bytes) -> match id with
+    | 27 -> (enter_and_leave 0, "", 0, "BA")
+    | 28 -> (one_step 254 3, "", 0, "\xff")
+    | 29 -> (one_step 255 3, "", 1, "")
+    | 30 -> (one_step 1 4, "", 0, "\x00")
+    | 31 -> (one_step 0 4, "", 1, "")
+    // Const 2 in place of Const 1 is an ordinary sequence.
+    | 32 -> (instruction (one_step 64 3, 6, 1, 2), "", 0, "B")
+    | 33 -> (into_step 0, "", 0, "A")
+    | 34 -> (step_at_depth 4093, "", 0, "K")
+    | 35 -> (step_at_depth 4094, "", 1, "")
+    | 36 -> (step_at_end 6, "", 1, "J")
+    | _  -> (step_at_end 5, "", 1, "J")
 
 // Cases 12 to 26 call or enter C0's slot helpers.
 let helper_case :=
@@ -390,7 +456,8 @@ let helper_case :=
     | 23 -> (store_wide_offset 0, "", 1, "D")
     | 24 -> (store_without_value 0, "", 1, "")
     | 25 -> (store_at_depth 4091, "", 0, "K")
-    | _  -> (store_at_depth 4092, "", 1, "")
+    | 26 -> (store_at_depth 4092, "", 1, "")
+    | _  -> step_case id
 
 // (program, input, status, output)
 let execution_case :=

@@ -50,9 +50,9 @@ let valid : (bytes, u32) -> bool =
 // One internal function per instruction. Relative stack pointers index
 // the final memory page. Wasm memarg offsets keep both stacks private.
 // The table also stores seven shared functions, two optional WASI
-// adapters, the two slot helper bodies and the patterns that select them.
-// The first byte of each slot is its body size. A marker ff expands to a
-// signed LEB.
+// adapters, the bodies of the two slot helpers and the two frame steps,
+// and the patterns that select them. The first byte of each slot is its
+// body size. A marker ff expands to a signed LEB.
 let slot : u32 -> u32 =
   | op -> op * 256
 
@@ -207,6 +207,32 @@ let helper_patterns : bytes -> u32 =
       142608704, 674761856, 2283808779, 120)
   )
 
+// C0 enters a frame with Const 0, Dup, Load, Const 1, Add and Store on
+// byte 0, and leaves it with Sub in place of Add. A record that starts
+// either step checks the peak of three operands, stores the new frame
+// byte through the octet check, skips its five further records and
+// charges them. Leaving frame 0 or entering past 255 traps as the Store
+// would.
+let frame_step : (bytes, u32, u32) -> u32 =
+  | (t, op, change) -> (
+    let head = template (t, op, 42,
+      1090593536, 2151770636, 72024448, 1091240000,
+      754991360, 21037056, 973541482, 2293760);
+    let tail = eight (t, (slot op) + 33,
+      610927937, 604324096, 2819, 0, 0, 0, 0, 0);
+    put (t, (slot op) + 25, change)
+  )
+
+// The enter body adds with i32.add (106) and the leave body subtracts
+// with i32.sub (107). Their six-record patterns follow.
+let frame_steps : bytes -> u32 =
+  | t -> (
+    let enter = frame_step (t, 33, 106);
+    let leave = frame_step (t, 34, 107);
+    let entering = template (t, 35, 6, 159389704, 34856, 0, 0, 0, 0, 0, 0);
+    template (t, 36, 6, 159389704, 34864, 0, 0, 0, 0, 0, 0)
+  )
+
 let pattern_operand : u32 -> u32 =
   | code -> match code with
     | 4 -> 256
@@ -228,12 +254,14 @@ let follows : (bytes, bytes, u32, u32, u32, u32) -> bool =
       | _ -> false
   )
 
-// The function that lowers record index: a slot helper body where a
-// helper starts, otherwise the record's opcode.
+// The function that lowers record index: a slot helper or frame step
+// body where one starts, otherwise the record's opcode.
 let lowered_op : (bytes, bytes, u32, u32) -> u32 =
   | (image, table, index, n) -> match true with
     | _ when follows (image, table, index, n, 31, 0) -> 29
     | _ when follows (image, table, index, n, 32, 0) -> 30
+    | _ when follows (image, table, index, n, 35, 0) -> 33
+    | _ when follows (image, table, index, n, 36, 0) -> 34
     | _ -> get (image, record index)
 
 // Save the right operand in local 0 and pop the left operand second.
@@ -451,11 +479,12 @@ let prepared : u32 -> (bytes, u32, bytes) =
     let checked = match valid (image, len) with
       | false -> write 256
       | true -> 0;
-    let table = alloc (slot 33);
+    let table = alloc (slot 37);
     let helpers = runtime table;
     let bodies = instructions table;
     let slot_helpers = helper_bodies table;
     let patterns = helper_patterns table;
+    let steps = frame_steps table;
     (image, (len - 4) / 5, table)
   )
 
