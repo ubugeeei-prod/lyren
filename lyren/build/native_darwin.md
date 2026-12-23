@@ -43,7 +43,9 @@ cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
 cat "$native/darwin_macho.lr" > "$work/arm64.lr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lr" >> "$work/arm64.lr"
 cat "$native/darwin_host.lr" >> "$work/arm64.lr"
-cat "$work/arm64.lr" "$native"/{darwin_threads,darwin_process}.lr > "$work/link.lr"
+# C0 reads at most 81,919 bytes, so the linker drops its comment lines.
+cat "$work/arm64.lr" "$native"/{darwin_threads,darwin_process}.lr |
+  sed '/^[[:space:]]*\/\//d' > "$work/link.lr"
 cat "$work/core.lr" "$native"/{linux_x64,process}.lr lyren/build/native.lr \
   > "$work/driver.lr"
 
