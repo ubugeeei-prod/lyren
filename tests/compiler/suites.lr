@@ -138,6 +138,16 @@ let profile_parts :=
     append_bytes (harness, append_bytes (cases, "profile/main"))
   )
 
+// The scheduler that runs these suites, checked on units of its own. Its
+// sources live beside the build driver's native host code.
+let schedule_parts :=
+  | (_ : u32) -> (
+    let driver := "../../lyren/build/";
+    let library := append_bytes (driver, "native/schedule ");
+    let checks := append_bytes (driver, "tests/schedule");
+    append_bytes ("native/run native/elf ", append_bytes (library, checks))
+  )
+
 // The loan matrix, then the destruction replay, whose main runs it.
 let destruction_parts :=
   | (_ : u32) -> (
@@ -209,7 +219,11 @@ let members :=
   | 48 -> ("", destruction_parts 0)
   | 49 -> ("", dependent_parts "inference/replay")
   | 50 -> ("", profile_parts 0)
+  | 51 -> ("schedule", schedule_parts 0)
   | _ -> ("", "")
+
+// The members `replay --all` runs, numbered from zero.
+let suite_count := 52
 
 let name_end : (bytes, u32) -> u32 =
   | (names, i) -> match true with
@@ -268,15 +282,40 @@ let run_suite : u32 -> u32 =
     launch_suite (dir, extra)
   )
 
-let all_suites :=
-  | 51 -> 0
-  | i  -> (
-    let pid := checked (host_fork 0, "suite fork");
-    match pid with
-      | 0 -> run_suite i
-      | _ -> (
-        let label := append_bytes ("suite ", digits i);
-        let _ := expect_exit (pid, 0, label);
-        all_suites (i + 1)
-      )
+let execute :=
+  | (args : argv) : u32 -> (
+    let n := checked (argv_size (args, 0), "argv");
+    let packed := pack_argv (args, alloc n, 0);
+    unexpected ("exec errno ", alloc 0, 0 - (host_exec packed))
   )
+
+let bind_source :=
+  | (image : bytes) : u32 -> (
+    let binder := "./bind";
+    let pid := checked (host_fork 0, "fork");
+    match pid with
+      | 0 -> (
+        let fd := checked (redirect (image, 1, 384), image);
+        let _ := require (fd == 1, image);
+        execute (arg (binder, no_args))
+      )
+      | _ -> expect_exit (pid, 0, binder)
+  )
+
+// Build an LRP2 program from stdin with files named by prefix. Keep
+// compiler and linker failures separate from test failures, then replace
+// this process with the program, which receives the seed, dir and extra.
+let launch_from :=
+  | (prefix : bytes) (dir : bytes) (extra : argv) : u32 -> (
+    let seed := path_arg 1;
+    let image := append_bytes (prefix, "image");
+    let exe := append_bytes (prefix, "suite");
+    let _ := bind_source image;
+    let _ := build (prefix, "./link", image, exe);
+    let inputs := arg (seed, arg (dir, extra));
+    execute (arg (exe, inputs))
+  )
+
+let launch_suite :=
+  | (dir : bytes, extra : argv) : u32 ->
+    launch_from (append_bytes (dir, "/.runner-")) dir extra

@@ -1,35 +1,19 @@
-// Build an LRP2 suite from stdin. Keep compiler and linker failures
-// separate from test failures, then replace this process with the suite.
-let execute :=
-  | (args : argv) : u32 -> (
-    let n := checked (argv_size (args, 0), "argv");
-    let packed := pack_argv (args, alloc n, 0);
-    unexpected ("exec errno ", alloc 0, 0 - (host_exec packed))
-  )
-
-let bind_source :=
-  | (image : bytes) : u32 -> (
-    let binder := "./bind";
-    let pid := checked (host_fork 0, "fork");
-    match pid with
-      | 0 -> (
-        let fd := checked (redirect (image, 1, 384), image);
-        let _ := require (fd == 1, image);
-        execute (arg (binder, no_args))
-      )
-      | _ -> expect_exit (pid, 0, binder)
-  )
-
-let launch_suite :=
-  | (dir : bytes, extra : argv) : u32 -> (
-    let seed := path_arg 1;
-    let prefix := append_bytes (dir, "/.runner-");
-    let image := append_bytes (prefix, "image");
-    let exe := append_bytes (prefix, "suite");
-    let _ := bind_source image;
-    let _ := build (prefix, "./link", image, exe);
-    let inputs := arg (seed, arg (dir, extra));
-    execute (arg (exe, inputs))
+// --all hands over to a second runner bound from suites.lr, the shared
+// scheduler and schedule.lr, which runs the members several at a time.
+// The workflow binds a fixed list of files, so the scheduler arrives
+// through that unit. Its files use their own prefix, because the shared
+// suites rewrite the .runner- files while it runs.
+let launch_scheduler :=
+  | (_ : u32) : u32 -> (
+    let dir := path_arg 2;
+    let harness := "native/run native/elf native/bootstrap ";
+    let library := "../../lyren/build/native/schedule suites schedule";
+    let source := append_bytes (dir, "/.schedule-source");
+    let _ := compose (source, append_bytes (harness, library));
+    let clang := match argc 0 with
+      | 5 -> arg (path_arg 4, no_args)
+      | _ -> no_args;
+    launch_from (append_bytes (dir, "/.schedule-")) dir (arg ("--all", clang))
   )
 
 let main :=
@@ -37,8 +21,8 @@ let main :=
     let _ := select_output 2;
     match argc 0 with
       | 3 -> launch_suite (path_arg 2, no_args)
-      | 4 when arg_is (3, "--all") -> all_suites 0
-      | 5 when arg_is (3, "--all") -> all_suites 0
+      | 4 when arg_is (3, "--all") -> launch_scheduler 0
+      | 5 when arg_is (3, "--all") -> launch_scheduler 0
       | 4 -> launch_suite (path_arg 2, arg (path_arg 3, no_args))
       | _ -> fail "usage: replay LOWER0 DIR [CLANG]"
   )

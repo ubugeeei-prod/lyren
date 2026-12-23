@@ -154,3 +154,33 @@ returning seconds modulo 2^32 and nanoseconds. A failed read traps.
 The [fold benchmark](../../../tests/compiler/fold/measure.lr) measures
 intervals shorter than an hour. Units without this declaration retain
 the LRP1 or LRP2 format and original routine layout.
+
+## Run units concurrently
+
+[schedule.lr](schedule.lr) runs units 0 to N - 1 of a host program in
+their own processes, at most W at a time. It needs only the LRP2 imports,
+so it binds on Linux and Darwin alike. The program defines three hooks:
+`unit_waits (i, j)` for an edge to an earlier unit j, `unit_run i` for
+the work and its exit code, and `unit_failed (i, status)`, which writes
+the reason for a raw wait status to stderr. `schedule_units N W PREFIX`
+returns the lowest failed unit, or N when every unit passed.
+
+- A unit starts once every unit it waits for has passed. Index order is
+  always a serial order, and W = 1 runs the units one at a time in it.
+- Unit i writes its streams to `PREFIXi.out` and `PREFIXi.err`. The
+  caller copies them to its own stdout and stderr in index order, so each
+  stream carries exactly the bytes of a serial run.
+- Nothing after the lowest failed unit is shown and no later unit starts.
+  A later unit that already ran beside it leaves only its files.
+- A monitor process waits for each unit and exits with a code that names
+  its slot. The caller's wait for any child therefore identifies the unit
+  even after a trap, an early exit or an exec. The caller must have no
+  other children while the call runs.
+- Every started process is reaped before the call returns. The scratch
+  files remain for the caller. There is no timeout, and no unit runs on
+  a thread.
+
+The [scheduler test](../tests/schedule.lr) forces overlap, the worker
+bound, edges and the failure order through marker files rather than
+timing. The native replay runs it as suite 51 and runs every suite through
+the scheduler, as [its schedule](../../../tests/compiler/schedule.lr) says.

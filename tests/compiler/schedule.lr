@@ -1,0 +1,50 @@
+// Run every member of suites.lr through lyren/build/native/schedule.lr,
+// four at a time, as many as the CI runner has cores. Each stream of the
+// replay carries the bytes of the serial loop it replaced, and the first
+// failed suite in index order fails the replay with the same message.
+let suite_workers := 4
+
+let shares_directory :=
+  | (i : u32) : bool -> (
+    let (name, _) := members i;
+    (size name) == 0
+  )
+
+// A member with its own directory runs beside the others. The suites that
+// share the bootstrap directory reuse its fixed scratch files and the
+// tools suite 0 builds there, so they run one at a time in index order.
+// From suite 13 on, shared suites also read the Wasm emitters that suite 4
+// leaves in its directory.
+let unit_waits :=
+  | (later : u32, earlier : u32) : bool -> match shares_directory later with
+    | false -> false
+    | true  -> match shares_directory earlier with
+      | true  -> true
+      | false -> match earlier with
+        | 4 -> 12 < later
+        | _ -> false
+
+let unit_run :=
+  | (i : u32) : u32 -> run_suite i
+
+// The message expect_exit gave in the serial loop.
+let unit_failed :=
+  | (i : u32, status : u32) : u32 -> (
+    let (reason, value) := match true with
+      | _ when host_error status   -> (" errno ", 0 - status)
+      | _ when (status % 128) == 0 -> (" exit ", (status / 256) % 256)
+      | _                          -> (" signal ", status % 128);
+    let _ := show (append_bytes ("suite ", digits i));
+    let _ := show (append_bytes (reason, digits value));
+    show "\n"
+  )
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _ := select_output 2;
+    let scratch := append_bytes (path_arg 2, "/.schedule-");
+    let first_failed := schedule_units suite_count suite_workers scratch;
+    match first_failed == suite_count with
+      | true  -> 0
+      | false -> process_exit 1
+  )
