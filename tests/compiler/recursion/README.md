@@ -121,6 +121,8 @@ Each of these changes made the replay fail.
   product_subject is `rejected termination at f`.
 - Giving every part of a product pattern the size of the subject's first
   part: case product_second becomes `accepted inductive nat total f`.
+- Binding a `let`'s pattern without the parts of its value, as the filter
+  did: case let_parts is `rejected termination at f`.
 - Counting the name of a value in a delayed place as an edge: case
   cyclic_stream becomes `rejected productivity at ones`.
 - Recording a use that consumes a member's stream as an unguarded edge:
@@ -168,12 +170,12 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 79,243 of C0's 81,919 input bytes and
-21,927 of its 21,999 tokens, so its tokens bind first. A change to any of
+The trimmed group filter takes 79,210 of C0's 81,919 input bytes and
+21,919 of its 21,999 tokens, so its tokens bind first. A change to any of
 its files, the shared ones included, must stay within them, or the suite
 stops at `recursion tools exit 1`.
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about 12 s,
-including five compilations and 207 sources, against 12 to 15 s for the
+including five compilations and 211 sources, against 12 to 15 s for the
 comparator that it replaced.
