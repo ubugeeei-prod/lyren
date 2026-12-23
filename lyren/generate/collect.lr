@@ -78,7 +78,9 @@ let declare :=
       | _ -> add_declared g name value bucket at
   )
 
-// A declaration is its name, then its value. A signature is not read yet.
+// A declaration is its name, then its signature if it writes one, then its
+// value. The signature stays in the tree after the name, see
+// function_signed.
 let collect_declared :=
   | (g b : bytes) (node : u32) : u32 -> match node with
     | 0 -> 0
@@ -86,15 +88,16 @@ let collect_declared :=
       | false -> 0
       | true  -> (
         let name := first_child b node;
-        let value := next_sibling b name;
+        let after := next_sibling b name;
+        let value := match (node_kind b after) == tree_signature with
+          | true  -> next_sibling b after
+          | false -> after;
         let at := node_start b node;
         let _ := match true with
           | _ when opposite ((node_kind b node) == tree_declaration) ->
             lacking g lacking_declaration at
           | _ when opposite ((node_kind b name) == tree_name) ->
             lacking g lacking_declaration at
-          | _ when (node_kind b value) == tree_signature ->
-            lacking g lacking_declaration (node_start b value)
           | _ -> declare g b name value;
         collect_declared g b (next_sibling b node)
       )
@@ -268,23 +271,91 @@ let declare_provider :=
   )
 
 // A sum declares its constructors, which join the table after the unit's
-// own names. A clause list that is no sum is a function.
+// own names. A clause list that is no sum is a function. Only a function
+// may write a signature.
 let classify :=
   | (g b : bytes) (index : u32) : u32 -> match index < (declared_count g) with
     | false -> 0
     | true  -> (
       let value := declared_value g index;
       let kind := declared_kind g index;
+      let after := next_sibling b (declared_name g index);
+      let signed := match kind == 0 with
+        | true  -> (node_kind b after) == tree_signature
+        | false -> false;
+      let function := match kind == 0 with
+        | true  -> (node_kind b value) == tree_clauses
+        | false -> false;
       let _ := match true with
         | _ when generation_failed g -> 0
+        | _ when function -> function_signed g b index value after
+        | _ when signed -> lacking g lacking_declaration (node_start b after)
         | _ when kind == kind_sum -> declare_sum g b index
         | _ when 0 < kind -> 0
         | _ when arena_value b value -> declare_provider g b index value
-        | _ when (node_kind b value) == tree_clauses ->
-          declare_meaning g index kind_function 0
         | _ -> lacking g lacking_declaration (node_start b value);
       classify g b (index + 1)
     )
+
+// A signature writes the type of the function's one clause: an arrow from
+// each input's written type, () for a unit input, to the result, without
+// effects. A clause that writes its result must write the signature's, and
+// the generator checks the body against the signature's otherwise. Any
+// other signature is unsupported, as is one of several clauses.
+let function_signed :=
+  | (g b : bytes) (index value signature : u32) : u32 -> (
+    let clause := first_child b value;
+    let patterns := first_child b clause;
+    let ty := first_child b signature;
+    let fits := match true with
+      | _ when opposite ((node_kind b signature) == tree_signature) -> true
+      | _ when 0 < (next_sibling b clause) -> false
+      | _ -> signature_fits g b ty (first_child b patterns) (next_sibling b patterns);
+    match fits with
+      | true  -> declare_meaning g index kind_function 0
+      | false -> lacking g lacking_declaration (node_start b signature)
+  )
+
+// Whether the arrows of ty, from here on, take the inputs from pattern on
+// at their written types and give a result that the clause's written
+// result at result equals, when the clause writes one.
+let signature_fits :=
+  | (g b : bytes) (ty pattern result : u32) : bool -> (
+    let left := child_of b ty;
+    let right := sibling_of b left;
+    let arrow := match (node_kind b ty) == tree_infix with
+      | true  -> (node_detail b ty) == 10
+      | false -> false;
+    let effects := match (node_kind b right) == tree_infix with
+      | true  -> (node_detail b right) == 47
+      | false -> false;
+    match true with
+      | _ when pattern == 0 -> match (node_kind b result) == tree_result with
+        | true  -> (signed_type g b ty) == (signed_type g b (child_of b result))
+        | false -> true
+      | _ when opposite arrow -> false
+      | _ when effects -> false
+      | _ when generation_failed g -> false
+      | _ when opposite ((signed_type g b left) == (input_written g b pattern)) -> false
+      | _ -> signature_fits g b right (next_sibling b pattern) result
+  )
+
+// A type that a signature or a clause writes.
+let signed_type :=
+  | (g b : bytes) (node : u32) : u32 -> written_type g b node lacking_declaration
+
+// The written type of an input (x : t) or (_ : t), or unit for (), or zero.
+let input_written :=
+  | (g b : bytes) (pattern : u32) : u32 -> (
+    let inner := child_of b pattern;
+    let typed := match (node_kind b pattern) == tree_group with
+      | true  -> (node_kind b inner) == tree_ascription
+      | false -> false;
+    match true with
+      | _ when unit_group b pattern -> type_unit
+      | _ when typed -> signed_type g b (next_sibling b (child_of b inner))
+      | _ -> 0
+  )
 
 // Collect a parsed unit whose tree the generator reads: complete and with
 // declarations. Any other tree gives an empty table.

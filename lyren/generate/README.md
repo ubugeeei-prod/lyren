@@ -220,6 +220,7 @@ describes for options.
 | `let f := \| () -> body` | A function of the unit input, which binds nothing. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
 | `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so it may call itself. |
+| `let f : u32 -> string := \| (n : u32) -> body` | A function whose signature types its one clause. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
@@ -228,6 +229,16 @@ a declared sum, applied or not, or the input is `()`, which matches
 unit. The prelude's types other than `option` take no argument, so
 `str u32` is unsupported, as the checker reads it. A function takes at
 most 14 inputs besides unit ones.
+
+A signature is an arrow from each input's written type, `()` for a unit
+input, to the result, as `string -> string` for `| (t : string) -> body`.
+The collect filter compares it with the clause's written inputs and
+result, and the generator checks the body against the result it writes,
+as against a written result type, so `let f : u32 -> string := | (x :
+u32) -> x` is rejected for type at the body, where the checker rejects it
+at the signature. A signature that differs from its clause, one with
+effects, one of several clauses and one of anything but a function are
+unsupported.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -580,9 +591,9 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 80,069 of C0's 81,919 input bytes
-and 21,661 of the 21,998 tokens it reads, and the collect filter's
-39,603 bytes and 11,226 tokens with the text and fragment decoders.
+The generator's trimmed unit has 80,749 of C0's 81,919 input bytes
+and 21,829 of the 21,998 tokens it reads, and the collect filter's
+41,713 bytes and 11,758 tokens with the text and fragment decoders.
 In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
