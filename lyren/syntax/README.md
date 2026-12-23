@@ -136,10 +136,15 @@ ran out of native fuel. A run of three or more on one line, as in
 
 A hole in a multiline string reads as in an ordinary one and must close
 on its line, so a multiline string embedded in the hole closes itself
-before the hole does, not the string around it. A hole left open makes
-the literal one error token up to where the hole failed. `\$` keeps `${`
-as text, and a raw multiline string has no holes. The lines of an
-embedded string must carry the closing indentation of the outer one too.
+before the hole does, not the string around it. A hole that its line
+break leaves open stays in the literal, which reads on to its closing
+line, and the parser gives the hole `(missing close)`, so a declaration
+after the literal keeps its tree, as in an editor while `${` is typed.
+Any other failed hole, one with a line comment among them, or a
+malformed byte makes the literal one error token up to where it failed.
+`\$` keeps `${` as text, and a raw multiline string has no holes. The
+lines of an embedded string must carry the closing indentation of the
+outer one too.
 
 The name `raw` followed by a quote, after optional spaces and tabs on the
 same line, makes that string raw, and one string token covers both, as
@@ -364,6 +369,7 @@ before it.
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
 | `"x=${1 + }"`, `"${}"` | the hole keeps `(missing operand)` |
 | `"a${)}b"`, `"${let}"` | the hole keeps a missing operand and the token as an error |
+| `"""`, `a ${x` and `"""` on three lines | the hole keeps `x` and `(missing close)` |
 | `let f : a / x, := g` | the row keeps `(missing operand)` after its comma |
 
 A local binding that reaches the end of input or another `let` without
