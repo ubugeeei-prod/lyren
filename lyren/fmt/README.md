@@ -63,8 +63,10 @@ and writes the
 [layout](../syntax/README.md#layout) of a complete tree, which changes
 only whitespace between tokens, once the [clause inputs](#clause-inputs)
 are spelled by application. Comments, literals and glyphs such as `→`
-keep their bytes, the text parses to the same tree, and a second pass
-prints it unchanged. A blank line after a comment stays, so
+keep their bytes, but the lines of a
+[multiline string](#multiline-strings) move with the line that opens
+it, which keeps its value. The text parses to the same tree, and a
+second pass prints it unchanged. A blank line after a comment stays, so
 [lr docs](../build/docs.md) finds the same documented declarations
 before and after formatting.
 
@@ -157,6 +159,53 @@ widths and the aligned arrows therefore count the layout's own text, and
 a second pass finds nothing left to omit. A source without such a group
 is parsed once.
 
+### Multiline strings
+
+[03-syntax.md](../.x/spec/03-syntax.md#literals) removes the indentation
+of a multiline string's closing line from every other nonblank line, so
+moving all of its lines together keeps its value. The filter does that
+whenever the line that opens one moves: the closing quotes go one level
+past the indentation of that line, and every other nonblank line keeps
+its place relative to them. In
+[strings.lr](../../tests/compiler/fmt/strings.lr) a record field
+
+```text
+let case := (
+      id := "X.001",
+      source := raw """
+        | (x) -> z
+        """,
+)
+```
+
+becomes
+
+```text
+let case := (
+  id := "X.001",
+  source := raw """
+    | (x) -> z
+    """,
+)
+```
+
+and a string on a body that moves to its own line moves in with it. The
+closing indentation may hold tabs: spaces take its place on every line
+that has it. A blank line, which becomes empty in the value, keeps its
+bytes. A multiline string inside a hole moves with the string that holds
+it, while one inside a hole of an ordinary string keeps every byte, since
+that string has no closing line of its own. Two strings on one line,
+the second opening where the first closes, both go one level past the
+line that opens the first. The placement reads only the layout and the
+string's own bytes, never the source's line breaks or indentation, so a
+second pass finds every string in place. When this was written, 2,027
+of the 2,030 representative sources that the formatter tests read
+already placed their strings this way.
+
+The filter writes the layout first, reads it as source again and writes
+it a second time with the strings moved. A layout that the move takes
+past 65,535 bytes fails like any other, with no partial text.
+
 ### Line width
 
 The layout of lyren/syntax never breaks a line for its width. Between
@@ -185,10 +234,11 @@ follows the name `raw`, which the layout keeps on a line of its own.
   past the line that opened it, and the closing delimiter starts a line
   at that line's level. Inner groups break in turn while their lines
   still pass the limit.
-- A multiline string keeps every byte, so its own lines never move. The
-  line that opens one ends at its first line break and the line that
-  closes one starts after its last, and each passes the limit on its own,
-  as in [strings.lr](../../tests/compiler/fmt/strings.lr).
+- A multiline string breaks no line of its own. The line that opens one
+  ends at its first line break and the line that closes one starts after
+  its last, where its [closing quotes](#multiline-strings) will be, and
+  each passes the limit on its own, as in
+  [strings.lr](../../tests/compiler/fmt/strings.lr).
 
 For example, [wide.lr](../../tests/compiler/fmt/wide.lr) holds
 
@@ -272,4 +322,11 @@ open a multiline string 1,130, which also took lexer.lr and
 expressions.lr, 43,304 bytes, from 0.185 s to 0.19 s. Omitting 3,000
 groups from 1,000 declarations in 28 KB took 0.30 s instead of 0.24 s,
 the second parse included, and a source without such a group costs no
-second parse. The filter stays out of the tool archive.
+second parse. Moving multiline strings took 420 bytes and no token, as
+the change also reused the lexer's line ends and byte search, compared
+new and raw as packed words and dropped each clause's alignment as it
+breaks. Its second read and write took lexer.lr and expressions.lr,
+43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
+take 0.17 s. The unit binds 21,986 of C0's 21,999 tokens, its process
+prefix included, so tokens rather than bytes bound what it can still
+take. The filter stays out of the tool archive.

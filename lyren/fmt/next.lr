@@ -1,7 +1,8 @@
 // lr fmt --next runs this filter after the lyren/syntax sources and
 // width.lr. It reads next-dialect source on standard input and writes its
 // layout, with the lines that pass 88 columns broken where the tree
-// allows, records one field per line and local groups kept. A recovered
+// allows, records one field per line, local groups kept and multiline
+// strings moved with the lines that open them. A recovered
 // source comes back byte for byte, so text that did not parse completely
 // is never rewritten. A limit writes one line that names it, then traps,
 // so no partial text escapes.
@@ -31,44 +32,35 @@ let write_bytes :=
 let write_text :=
   | (text : bytes) : u32 -> write_bytes text 0 (size text)
 
-let write_decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> write_decimal (n / 10);
-    write (48 + (n % 10))
-  )
-
 // The parser limits of lyren/syntax/README.md by failure reason. Reason 7
 // is the tree height. The parser fails with no other reason.
-let limit_name :=
-  | 1 -> "source"
-  | 2 -> "token"
-  | 3 -> "node"
-  | 4 -> "depth"
-  | 5 -> "repair"
-  | 6 -> "step"
-  | _ -> "height"
+let limit_text :=
+  | 1 -> "Next-dialect source limit at byte "
+  | 2 -> "Next-dialect token limit at byte "
+  | 3 -> "Next-dialect node limit at byte "
+  | 4 -> "Next-dialect depth limit at byte "
+  | 5 -> "Next-dialect repair limit at byte "
+  | 6 -> "Next-dialect step limit at byte "
+  | _ -> "Next-dialect height limit at byte "
 
-// A parser limit names the source offset where the parse stopped.
+// A parser limit names the source offset where the parse stopped, which
+// out spells in decimal.
 let report_limit :=
-  | (reason at : u32) : u32 -> (
-    let _ := write_text "Next-dialect ";
-    let _ := write_text (limit_name reason);
-    let _ := write_text " limit at byte ";
-    let _ := write_decimal at;
+  | (out : bytes) (reason at : u32) : u32 -> (
+    let _ := reset_output out;
+    let _ := emit_decimal out at;
+    let _ := write_text (limit_text reason);
+    let _ := write_bytes out output_start (load_word out 0);
     let _ := write 10;
     write 256
   )
 
-// A layout may take no more bytes than a source, so every layout can be
-// read, formatted and checked again. One past that has no source offset
-// to name.
+// A layout may take no more bytes than a source, syntax_source_limit, so
+// every layout can be read, formatted and checked again. One past that has
+// no source offset to name.
 let report_layout :=
   | (_ : u32) : u32 -> (
-    let _ := write_text "Next-dialect layout exceeds ";
-    let _ := write_decimal syntax_source_limit;
-    let _ := write_text " bytes\n";
+    let _ := write_text "Next-dialect layout exceeds 65535 bytes\n";
     write 256
   )
 
@@ -110,26 +102,20 @@ let fmt_record :=
       | _ -> false
   )
 
-let fmt_same_bytes :=
-  | (b : bytes) (at : u32) (text : bytes) (i : u32) : bool -> match i < (size text) with
-    | false -> true
-    | true  -> match (source_byte b (at + i)) == (get (text, i)) with
+// The word that packed computes from the letters of new, as the lexer
+// packs raw into word_raw.
+let fmt_word_new := 7824750
+
+// Whether a node spells the three letters that word packs, which only a
+// name does. A literal to compare with would allocate on every call.
+let fmt_word :=
+  | (b : bytes) (node word : u32) : bool -> (
+    let start := node_start b node;
+    let letters := (load_word b (syntax_source_base + start)) % 16777216;
+    match ((node_end b node) - start) == 3 with
+      | true  -> letters == word
       | false -> false
-      | true  -> fmt_same_bytes b at text (i + 1)
-
-// Whether a node is the name that text spells.
-let fmt_spelled :=
-  | (b : bytes) (name : u32) (text : bytes) : bool -> (
-    let start := node_start b name;
-    let length := (node_end b name) - start;
-    match true with
-      | _ when opposite ((node_kind b name) == tree_name) -> false
-      | _ when length == (size text) -> fmt_same_bytes b start text 0
-      | _ -> false
   )
-
-let fmt_new :=
-  | (b : bytes) (name : u32) : bool -> fmt_spelled b name "new"
 
 // The record that a declaration's value spells, alone or as the one
 // argument of new, or 0.
@@ -140,7 +126,7 @@ let fmt_record_of :=
       let name := first_child b value;
       let argument := next_sibling b name;
       match true with
-        | _ when opposite (fmt_new b name) -> 0
+        | _ when opposite (fmt_word b name fmt_word_new) -> 0
         | _ when (next_sibling b argument) == 0 -> match fmt_record b argument with
           | true  -> argument
           | false -> 0
@@ -221,15 +207,6 @@ let fmt_locals :=
       fmt_locals b (next_sibling b node)
     )
 
-// Whether the bytes from i to end hold no slash. Inside a group of one
-// name the gaps hold only whitespace and comments, so a slash starts one.
-let fmt_comment_free :=
-  | (b : bytes) (i end : u32) : bool -> match i < end with
-    | false -> true
-    | true  -> match source_byte b i with
-      | 47 -> false
-      | _  -> fmt_comment_free b (i + 1) end
-
 // A quantifier glyph is a name to the parser too, but never a binder.
 let fmt_identifier :=
   | (b : bytes) (node : u32) : bool -> match (node_kind b node) == tree_name with
@@ -237,18 +214,19 @@ let fmt_identifier :=
     | false -> false
 
 // A group in parentheses that holds one identifier and no comment, as the
-// input (x) of a clause. The name raw keeps its group: the lexer reads raw
-// and a quote after it on its line as one raw string, so | (raw) "x" ->
-// would lose an input.
+// input (x) of a clause. Inside it the gaps hold only whitespace and
+// comments, so a slash starts one. The name raw keeps its group: the lexer
+// reads raw and a quote after it on its line as one raw string, so
+// | (raw) "x" -> would lose an input.
 let fmt_bare_input :=
   | (b : bytes) (item : u32) : bool -> (
     let name := first_child b item;
     match true with
       | _ when opposite (fmt_parenthesized b item) -> false
       | _ when opposite (fmt_identifier b name) -> false
-      | _ when fmt_spelled b name "raw" -> false
+      | _ when fmt_word b name word_raw -> false
       | _ when (next_sibling b name) == 0 ->
-        fmt_comment_free b (node_start b item) (node_end b item)
+        opposite (holds_byte b (node_start b item) (node_end b item) 47)
       | _ -> false
   )
 
@@ -332,6 +310,81 @@ let fmt_canonical :=
       | 0 -> root
       | _ -> syntax_parse b length
 
+// Write the bytes of a multiline string from i to end into out, with each
+// nonblank line after a line feed losing the spaces of its closing line
+// and gaining target spaces instead. The lexer found those spaces before
+// every other nonblank line, and blank lines, which become empty in its
+// value, keep their bytes, so the value stays.
+let fmt_block :=
+  | (b out : bytes) (i end spaces target : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let c := source_byte b i;
+      let _ := emit out c;
+      let next := i + 1;
+      // Only a nonblank line that a line feed starts moves.
+      let stays := match c == 10 with
+        | true  -> lex_blank b next (lex_line_end b next end)
+        | false -> true;
+      match stays with
+        | true  -> fmt_block b out next end spaces target
+        | false -> (
+          let _ := layout_spaces out target;
+          fmt_block b out (next + spaces) end spaces target
+        )
+    )
+
+// Write the layout that b holds as source into out from token i, after the
+// gap that starts at previous. A multiline string goes with the line that
+// opens it: its closing quotes go one level past that line's indentation
+// and its other lines follow them. A line starts after a line break in a
+// gap, so indent is the indentation of the last line a string did not
+// start.
+let fmt_strings :=
+  | (b out : bytes) (i previous indent : u32) : u32 -> (
+    let start := token_start b i;
+    let end := token_end b i;
+    // Only spaces follow the last line feed of a gap.
+    let level := start - (fmt_resume b previous start (start - indent));
+    let close := fmt_resume b start end start;
+    let quotes := lex_indent_end b close;
+    let _ := emit_span out b previous start;
+    // As in fmt_column_after, a multiline string is a string whose last
+    // line holds only its closing quotes after their indentation. Any other
+    // token keeps its bytes.
+    let _ := match (lex_quotes_end b quotes) == end with
+      | true  -> fmt_block b out start end (quotes - close) (level + 2)
+      | false -> emit_span out b start end;
+    match (token_kind b i) == token_eof with
+      | true  -> 0
+      | false -> fmt_strings b out (i + 1) end level
+  )
+
+// Copy the layout from i in out to the source of b, which then holds the
+// layout's length bytes as read.
+let fmt_copy_layout :=
+  | (b out : bytes) (i length : u32) : u32 -> match i < length with
+    | false -> syntax_reset b length
+    | true  -> (
+      let _ := put (b, syntax_source_base + i, get (out, output_start + i));
+      fmt_copy_layout b out (i + 1) length
+    )
+
+// The layout keeps every string as read. Read it as source again and write
+// it with the multiline strings moved, unless either text outgrows the
+// buffer: the overflow flag of the first stays set.
+let fmt_rewrite :=
+  | (b out : bytes) : u32 -> (
+    let length := output_length out;
+    let _ := fmt_copy_layout b out 0 length;
+    let _ := lex_tokens b 0 length;
+    let _ := store_word out 0 output_start;
+    let _ := fmt_strings b out 0 0 0;
+    match output_overflowed out with
+      | false -> write_bytes out output_start (load_word out 0)
+      | true  -> report_layout 0
+  )
+
 // Only a complete tree is laid out. A recovered source comes back as read.
 let lay_out :=
   | (b out : bytes) (root length : u32) : u32 -> match syntax_complete b with
@@ -345,9 +398,8 @@ let lay_out :=
       let _ := store_word b fmt_fitting 0;
       let _ := store_word b fmt_left fmt_steps;
       let _ := fmt_wrap b root;
-      match syntax_write b out with
-        | true  -> write_bytes out output_start (load_word out 0)
-        | false -> report_layout 0
+      let _ := syntax_write b out;
+      fmt_rewrite b out
     )
 
 let main :=
@@ -358,6 +410,6 @@ let main :=
     let length := read_source_bytes b 0;
     let root := syntax_parse b length;
     match syntax_failed b with
-      | true  -> report_limit (syntax_failure b) (load_word b 4)
+      | true  -> report_limit out (syntax_failure b) (load_word b 4)
       | false -> lay_out b out (fmt_canonical b root length) length
   )

@@ -42,9 +42,19 @@ let fmt_resume :=
       | 10 -> fmt_resume b (i + 1) end (i + 1)
       | _  -> fmt_resume b (i + 1) end at
 
+// A register beside those of the layout, the parser's token index while it
+// ran: the indentation of the line being measured.
+let fmt_indent := 16
+
 // The column after token i written at column. A token of one byte is one
-// ASCII column. A multiline string ends on a line of its own, so the
-// count starts again after its last line feed.
+// ASCII column. Only a string holds a line feed, and it ends the line that
+// opens it at its first line feed, a CR before it aside. A line that
+// passes the limit there gives one column past it. Otherwise the count
+// starts again on the string's last line. Only a multiline string's last
+// line holds nothing but its closing quotes after their indentation, since
+// an ordinary string holds a line feed only in a hole, which its last line
+// closes. Those quotes go one level past the line that opens the string,
+// as next.lr writes them.
 let fmt_column_after :=
   | (b : bytes) (i column : u32) : u32 -> (
     let start := token_start b i;
@@ -53,12 +63,26 @@ let fmt_column_after :=
       | true  -> column + 1
       | false -> (
         let resume := fmt_resume b start end start;
-        let before := match resume == start with
-          | true  -> column
-          | false -> 0;
-        layout_graphemes b resume end before
+        let quotes := lex_indent_end b resume;
+        let feed := lex_line_end b start end;
+        let opening := match (source_byte b (feed - 1)) == 13 with
+          | true  -> feed - 1
+          | false -> feed;
+        match true with
+          | _ when resume == start -> layout_graphemes b start end column
+          | _ when fmt_columns < (layout_graphemes b start opening column) ->
+            fmt_columns + 1
+          | _ when (lex_quotes_end b quotes) == end ->
+            layout_graphemes b quotes end ((load_word b fmt_indent) + 2)
+          | _ -> layout_graphemes b resume end 0
       )
   )
+
+// The column after token i, which starts a line at the indentation that a
+// multiline string on that line reads.
+let fmt_first :=
+  | (b : bytes) (i : u32) : u32 ->
+    fmt_column_after b i (store_word b fmt_indent ((fmt_level b i) * 2))
 
 // The column where token i starts, on a line that reaches column.
 let fmt_before :=
@@ -69,36 +93,6 @@ let fmt_before :=
 // The column after token i, which continues a line that reaches column.
 let fmt_advance :=
   | (b : bytes) (i column : u32) : u32 -> fmt_column_after b i (fmt_before b i column)
-
-// The offset of the first line feed from i to end, or end.
-let fmt_first_feed :=
-  | (b : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> end
-    | true  -> match source_byte b i with
-      | 10 -> i
-      | _  -> fmt_first_feed b (i + 1) end
-
-// A multiline string ends the line that opens it at its first line feed,
-// a CR before it aside. Whether the string i, starting at column, takes
-// that line past the limit. A string without a line feed never does here.
-let fmt_opening_wide :=
-  | (b : bytes) (i column : u32) : bool -> (
-    let start := token_start b i;
-    let end := token_end b i;
-    let feed := fmt_first_feed b start end;
-    let stop := match (source_byte b (feed - 1)) == 13 with
-      | true  -> feed - 1
-      | false -> feed;
-    match feed == end with
-      | true  -> false
-      | false -> fmt_columns < (layout_graphemes b start stop column)
-  )
-
-// Only a string token holds a line feed, so no other token is scanned.
-let fmt_opens_wide :=
-  | (b : bytes) (i column : u32) : bool -> match (token_kind b i) == token_string with
-    | true  -> fmt_opening_wide b i column
-    | false -> false
 
 // A register beside those of the layout: the token where the last count of
 // a line stopped.
@@ -118,12 +112,7 @@ let fmt_line_rest :=
   | (b : bytes) (i column : u32) : u32 -> match true with
     | _ when fmt_columns < column -> fmt_stopped b i column
     | _ when fmt_starts b i -> fmt_stopped b i column
-    | _ -> (
-      let at := fmt_before b i column;
-      match fmt_opens_wide b i at with
-        | true  -> fmt_stopped b i (fmt_columns + 1)
-        | false -> fmt_line_rest b (i + 1) (fmt_column_after b i at)
-    )
+    | _ -> fmt_line_rest b (i + 1) (fmt_advance b i column)
 
 // The column after token end, adding the tokens from i to end to a line
 // that reaches column. A token that starts a line starts the count again.
@@ -131,7 +120,7 @@ let fmt_through :=
   | (b : bytes) (i end column : u32) : u32 -> match end < i with
     | true  -> column
     | false -> match fmt_starts b i with
-      | true  -> fmt_through b (i + 1) end (fmt_column_after b i ((fmt_level b i) * 2))
+      | true  -> fmt_through b (i + 1) end (fmt_first b i)
       | false -> fmt_through b (i + 1) end (fmt_advance b i column)
 
 // A register beside those of the layout: one past the first token of the
@@ -152,18 +141,14 @@ let fmt_left := 52
 
 let fmt_steps := 65536
 
+// Whether steps remain once n are spent. n steps or more spend them all.
 let fmt_spend :=
   | (b : bytes) (n : u32) : bool -> (
     let left := load_word b fmt_left;
-    match n < left with
-      | true  -> (
-        let _ := store_word b fmt_left (left - n);
-        true
-      )
-      | false -> (
-        let _ := store_word b fmt_left 0;
-        false
-      )
+    let rest := match n < left with
+      | true  -> left - n
+      | false -> 0;
+    0 < (store_word b fmt_left rest)
   )
 
 // Whether the line holding token i passes the limit. The end token always
@@ -177,7 +162,7 @@ let fmt_too_wide :=
       match (load_word b fmt_fitting) == (start + 1) with
         | true  -> false
         | false -> (
-          let first := fmt_column_after b start ((fmt_level b start) * 2);
+          let first := fmt_first b start;
           let wide := fmt_columns < (fmt_line_rest b (start + 1) first);
           let scanned := (i - start) + ((load_word b fmt_stop) - start);
           let _ := fmt_spend b scanned;
@@ -195,14 +180,6 @@ let fmt_list_fits :=
       | true  -> false
       | false -> fmt_list_fits b (next_sibling b clause)
 
-let fmt_unalign :=
-  | (b : bytes) (clause : u32) : u32 -> match clause with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (b, (token_row (clause_arrow b clause)) + 3, 0);
-      fmt_unalign b (next_sibling b clause)
-    )
-
 // Every row that starts a line from i to end goes one level in. A token
 // after a comment follows the last row on its own.
 let fmt_shift :=
@@ -219,10 +196,9 @@ let fmt_shift :=
 let fmt_grouped :=
   | (b : bytes) (node : u32) : bool -> (
     let kind := node_kind b node;
-    match true with
-      | _ when kind == tree_group    -> true
-      | _ when kind == tree_brackets -> true
-      | _ -> false
+    match kind == tree_group with
+      | true  -> true
+      | false -> kind == tree_brackets
   )
 
 // The token after the last of a clause's body.
@@ -276,15 +252,15 @@ let fmt_header :=
       | false -> first_token b slots;
     let level := (token_indent b bar) + 1;
     let atoms := first_child b patterns;
-    let column := fmt_column_after b bar ((token_indent b bar) * 2);
     let long := match fmt_spend b (ending - bar) with
-      | true  -> fmt_columns < (fmt_through b (bar + 1) (ending - 1) column)
+      | true  -> fmt_columns < (fmt_through b (bar + 1) (ending - 1) (fmt_first b bar))
       | false -> false;
     match long with
       | false -> 0
       | true  -> (
         let after := fmt_after b body;
-        let filled := fmt_items b atoms 0 tail level column true;
+        // The items are measured from the bar's line again.
+        let filled := fmt_items b atoms 0 tail level (fmt_first b bar) true;
         let _ := fmt_items b slots body ending level filled (atoms == 0);
         let _ := fmt_spend b ((ending - bar) + (after - arrow));
         match (fmt_line_start b arrow) == bar with
@@ -313,20 +289,23 @@ let fmt_drop_body :=
     set_layout b first layout_line (level + 1)
   )
 
-// A clause first breaks its header, then moves its body if the arrow's
-// line still passes the limit. A bar deeper than 63 levels has no column
-// left to gain.
+// A clause of a list that does not fit gives up its arrow's alignment,
+// which only its own line measures, then breaks its header and moves its
+// body if the arrow's line still passes the limit. A bar deeper than 63
+// levels has no column left to gain.
 let fmt_clause :=
-  | (b : bytes) (clause body : u32) : u32 ->
+  | (b : bytes) (clause body : u32) : u32 -> (
+    let arrow := clause_arrow b clause;
+    let _ := put (b, (token_row arrow) + 3, 0);
     match 63 < (token_indent b (first_token b clause)) with
       | true  -> 0
       | false -> (
-        let arrow := clause_arrow b clause;
         let _ := fmt_header b clause body;
         match fmt_hangs b body arrow with
           | true  -> fmt_drop_body b body arrow
           | false -> 0
       )
+  )
 
 // In a list whose lines all fit, no header breaks and no body moves.
 let fmt_clauses :=
@@ -342,15 +321,9 @@ let fmt_clauses :=
     )
 
 // A list gives up its arrow alignment once any of its lines passes the
-// limit. Its headers stay as they are.
+// limit, clause by clause. Otherwise its headers stay as they are.
 let fmt_list :=
-  | (b : bytes) (first : u32) : u32 -> (
-    let fits := fmt_list_fits b first;
-    let _ := match fits with
-      | true  -> 0
-      | false -> fmt_unalign b first;
-    fmt_clauses b first fits
-  )
+  | (b : bytes) (first : u32) : u32 -> fmt_clauses b first (fmt_list_fits b first)
 
 let fmt_lines :=
   | (b : bytes) (element level : u32) : u32 -> match element with
