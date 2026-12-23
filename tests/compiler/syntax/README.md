@@ -377,7 +377,11 @@ second decoding U+110000 to the malformed `f4 90 80 80`, and fail
 `carriage_return` and `past_max_escape`.
 For `syntax_text`, the precomposed U+00E9 and e with U+0301 read as their
 own bytes and the program requires the two contents to differ, since
-strings are never normalized.
+strings are never normalized. Four long literals decode in constant call
+depth: 30,000 of U+00E9 in 60,002 bytes, 1,000 multiline lines of four
+kana and 4,000 of U+1F600 in a raw string repeat their pieces, and `ff`
+after 2,000 of U+00E9 leaves no contents. The main text.lr, whose step
+for each scalar beyond ASCII called its loop again, traps on `wide`.
 
 Last, a ZX81 generator draws 1,000 literals, ordinary, raw, multiline and
 byte literals in turn, of up to nine pieces. Each piece has a spelling
@@ -400,9 +404,8 @@ are the lines without the closing indentation, each with its own line
 ending but the last, a line without pieces empty, and none when a
 nonblank line falls short of the closing indentation. A copy of text.lr
 that read such a short line instead of refusing it passed every case
-above and failed on a line of one space under a closing line of two. The
-runner checks
-`contents: 38 literals and 6 byte literals, 10 of them rule cases, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
+above and failed on a line of one space under a closing line of two. The runner checks
+`contents: 38 literals and 6 byte literals, 10 of them rule cases, 4 long literals to 60002 bytes, one malformed, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
 
 [bits.lr](bits.lr), [agree.lr](agree.lr) and [decimals.lr](decimals.lr)
 check the values of numerals; [numerals.md](numerals.md) describes them.
