@@ -29,6 +29,7 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 | depend | [depend.lr](depend.lr): `size (width := 512,)` with `height : u32 := width` | accepted, value `size (width 512, height 512)` |
 | derive | [derive.lr](derive.lr): `make` derives the default of a record whose initializer acquires a `handle`, and `main` never calls it | accepted, `drops -`: nothing acquired |
 | owned | [owned.lr](owned.lr): `keep (default ()) (default ())` | accepted, `drops keep,keep` |
+| failure | [failure.lr](failure.lr): `quad ()`, whose defaults acquire `first` and `second`, then `fail (reason 7)` for c before d's `fourth` | accepted, `drops quad,quad,end`, `failed reason 7`: b then a released once, d never made |
 | apply_scalar | [apply_scalar.lr](apply_scalar.lr): `saved ()` | rejected type |
 | range | [range.lr](range.lr): `retry_count 256` | rejected type |
 | plain | [plain.lr](plain.lr): `count ()` after `new u8` | rejected type |
@@ -50,7 +51,12 @@ run acquires nothing; calling it instead reports `drops end,end`. In
 this fragment the acquisition of a nominal resource stands for the
 allocation of these rows, since no allocation effect exists yet. In row
 guard the random source is `roll : () -> u8 / random`, whose signature
-names the effect.
+names the effect. In row failure the initializers run in `quad`'s frame,
+so both drops count for `quad`, and the failure carries `reason` on to
+main's caller, which drops it at the end. Request `D` of the evaluator
+names their order, `destroys second,first,reason`, which the
+[destruction replay](../../../../tests/compiler/destruction/README.md)
+pins for explicit fields in case failing_third.
 
 These rows are pending until the checker or a runner has the feature in
 the second column.
@@ -61,7 +67,6 @@ the second column.
 | effects | An allocation effect, so a default can carry allocation beside failure |
 | shared, self, consume | Copyable nominal values, local `let`, and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
-| failure | Failure handling in the evaluator, which stops at a raised failure, and cleanup of initialized fields |
 
 ## Ordered products
 
