@@ -369,16 +369,19 @@ after a multiline string `?` and `. n` keep the space its closing quotes need,
 while `x.0.size`, `1.f` and `"a"?` close up. Five keep a string after the name
 `raw` on a line of its own, an argument as in `(app raw "x")`, also in a group and
 in a header, which stays unaligned, while `raw "x"` stays raw and `raw x` joins its
-line. Before a line-starting close five comments stay one level in, in a sequence,
-a sum and brackets, and keep a bar's line or the margin at the end. Three break a
-group holding a comment, a call, a pair and the groups around a nested one, while
-`(y)` stays. Two give each projection element of a broken sequence or brackets its
-own line, and `map .name (.a)` stays. Seven count the levels of a group, a match or
-a callback's bars from a line that a comment or a string after `raw` continued, and
-an element after a comment or a callback on its own line keeps its level. Eight check a
-single pipe, aligned chains, projection stages, clauses, postfix grouping, comments and
-CRLF. Last, e and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
-`lexical: 54 layouts at a fixed point, a grapheme of 2 scalars`.
+line. Last, e and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
+`lexical: 26 layouts at a fixed point, a grapheme of 2 scalars`.
+
+[lines.lr](lines.lr) lays out the lines that comments, groups, callbacks and pipes
+start, in another process. Before a line-starting close five comments stay one level
+in, in a sequence, a sum and brackets, and keep a bar's line or the margin at the end.
+Three break a group holding a comment, a call, a pair and the groups around a nested
+one, while `(y)` stays. Two give each projection element of a broken sequence or
+brackets its own line, and `map .name (.a)` stays. Nine count the levels of a group,
+a match or a callback's bars from a line that a comment or a string after `raw`
+continued, and an element after a comment or a callback on its own line keeps its
+level. Eight check a single pipe, aligned chains, projection stages, clauses, postfix
+grouping, comments and CRLF. The runner checks `lines: 28 layouts at a fixed point`.
 
 ## Brackets
 

@@ -1,7 +1,8 @@
 // Layouts of lexical forms from lyren/syntax/lexer.lr: strings with holes
-// and lines, graphemes of several scalars, a leading byte order mark, the
-// tokens before a dot or a ?, the name raw before a string, comments in
-// groups and the lines that comments continue.
+// and lines, graphemes of several scalars, a leading byte order mark,
+// numbers, the tokens before a dot or a ? and the name raw before a
+// string. lines.lr lays out the lines that comments, groups, callbacks and
+// pipes start in a process of its own.
 // Each layout was written from the rules in lyren/syntax/README.md. It
 // must keep the tree of its source and lay out to itself again.
 
@@ -28,7 +29,6 @@ let lexical_unaligned :=
 let lexical_literals :=
   | (b out : bytes) : u32 -> (
     let holes := "let s := \"${\"a\"}\" // kept\n";
-
     let _ := lexical_layout b out holes holes;
     let block := "let s := f (\n\"\"\"\n    a\n  \"\"\")";
     let laid := "let s := f (\"\"\"\n    a\n  \"\"\")\n";
@@ -102,7 +102,6 @@ let lexical_marks :=
     let marked := "\xef\xbb\xbflet x := 1\n";
     let _ := lexical_layout b out "\xef\xbb\xbflet x:=1" marked;
     let noted := "\xef\xbb\xbf// c\nlet x := 1\n";
-
     lexical_layout b out noted noted
   )
 
@@ -146,145 +145,6 @@ let lexical_raw :=
     lexical_layout b out "let u := raw\nx" "let u := raw x\n"
   )
 
-// A comment on a line of its own before a closing delimiter on its own
-// line stays with the elements one level in, in a nested sequence, a sum
-// and brackets, where it once moved out to the margin of the close. Before
-// a sibling bar a comment takes the bar's line, and at the end of input
-// the margin.
-let lexical_comments :=
-  | (b out : bytes) : u32 -> (
-    let nested := "let f := (let g := (a; b\n// inner\n); g\n// outer\n)";
-
-    let inner := "let f := (\n  let g := (\n    a;\n    b\n    // inner\n  );\n";
-
-    let laid := check_join inner "  g\n  // outer\n)\n";
-
-    let _ := lexical_layout b out nested laid;
-    let sum := "let o := ( | none | some a\n// more\n)";
-
-    let listed := "let o := (\n  | none\n  | some a\n  // more\n)\n";
-
-    let _ := lexical_layout b out sum listed;
-    let held := "let l := [(a; b)\n// end\n]";
-
-    let bracketed := "let l := [\n  (\n    a;\n    b\n  )\n  // end\n]\n";
-
-    let _ := lexical_layout b out held bracketed;
-    let arms := "let m := match a with\n// first\n| 0 -> 1 | _ -> 2";
-
-    let matched := "let m := match a with\n  // first\n  | 0 -> 1\n  | _ -> 2\n";
-
-    let _ := lexical_layout b out arms matched;
-    lexical_layout b out "let n := 1\n// last" "let n := 1\n// last\n"
-  )
-
-// A group that holds a comment breaks like one that holds a sequence,
-// since the token after a comment starts a line, and so does each group
-// around it. Kept on one line, f (x // c then ) left the close and the
-// next element on continuation lines. A group without one stays put.
-let lexical_held :=
-  | (b out : bytes) : u32 -> (
-    let call := "let a := f (x // input\n)";
-
-    let _ := lexical_layout b out call "let a := f (\n  x // input\n)\n";
-
-    let pair := "let c := g (p, // first\nq)";
-
-    let _ := lexical_layout b out pair "let c := g (\n  p, // first\n  q\n)\n";
-
-    let deep := "let v := f (g (x // deep\n)) (y)";
-
-    let around := "let v := f (\n  g (\n    x // deep\n  )\n) (y)\n";
-
-    lexical_layout b out deep around
-  )
-
-// A projection that is an element of a broken group starts its own line
-// like any other element. Giving its dot the space of a name once took that
-// line away, as in (.a; .b then ). Inside a line the dot keeps that space.
-let lexical_projections :=
-  | (b out : bytes) : u32 -> (
-    let listed := "let v := (\n  .a;\n  .b\n)\n";
-    let _ := lexical_layout b out "let v := (.a; .b)" listed;
-    let arms := "let w := [.a, match q with | 0 -> .b | _ -> .c]";
-    let head := "let w := [\n  .a,\n  match q with\n";
-    let matched := check_join head "    | 0 -> .b\n    | _ -> .c\n]\n";
-    let _ := lexical_layout b out arms matched;
-    lexical_layout b out "let u := map  .name (.a)" "let u := map .name (.a)\n"
-  )
-
-// A group or a match that opens on a line that a comment or a string after
-// raw continued counts its levels from that line, and a second comment
-// adds none. Counted from the line before, the elements sat on the line of
-// the opening delimiter and the close left of it, and the bars of a match
-// on its own line. An element after a comment keeps the element's level.
-let lexical_continued :=
-  | (b out : bytes) : u32 -> (
-    let pair := "let v := f // c\n(a; b) (c; d)";
-
-    let calls := "let v := f // c\n  (\n    a;\n    b\n  ) (\n    c;\n    d\n  )\n";
-
-    let _ := lexical_layout b out pair calls;
-    let twice := "let t := f // a\n  x // b\n  (\n    a;\n    b\n  )\n";
-
-    let _ := lexical_layout b out "let t := f // a\nx // b\n(a; b)" twice;
-
-    let arms := "let m := // c\nmatch q with | 0 -> 1 | _ -> 2";
-
-    let matched := "let m := // c\n  match q with\n    | 0 -> 1\n    | _ -> 2\n";
-
-    let _ := lexical_layout b out arms matched;
-    let quoted := "let s := raw\n  \"x\" (\n    a;\n    b\n  )\n";
-    let _ := lexical_layout b out "let s := raw\n\"x\" (a; b)" quoted;
-    let body := "let w := | x -> g x // c\n[a; b] | _ -> 0";
-
-    let deep := "let w :=\n  | x -> g x // c\n    [\n      a;\n      b\n    ]\n";
-
-    let _ := lexical_layout b out body (check_join deep "  | _ -> 0\n");
-    let element := "let u := (\n// lead\n(a; b), c)";
-
-    let kept := "let u := (\n  // lead\n  (\n    a;\n    b\n  ),\n  c\n)\n";
-
-    lexical_layout b out element kept
-  )
-
-// Bars go one level below the line of the token before the first, the with
-// of a callback or a match too. On a line that a comment continued they
-// once sat beside that with.
-let lexical_callbacks :=
-  | (b out : bytes) : u32 -> (
-    let passed := "let v := f // c\nx with | a -> b | c -> d";
-
-    let under := "let v := f // c\n  x with\n    | a -> b\n    | c -> d\n";
-
-    let _ := lexical_layout b out passed under;
-    let arms := "let w := match x // c\nwith | 0 -> 1 | _ -> 2";
-
-    let matched := "let w := match x // c\n  with\n    | 0 -> 1\n    | _ -> 2\n";
-
-    let _ := lexical_layout b out arms matched;
-    let inline := "let u := f x with | a -> b | c -> d";
-    lexical_layout b out inline "let u := f x with\n  | a -> b\n  | c -> d\n"
-  )
-
-// The expected indentation follows the tree even on a single input line.
-let lexical_pipes :=
-  | (b out : bytes) : u32 -> (
-    let _ := lexical_layout b out "x|>f a" "x |> f a\n";
-    let _ := lexical_layout b out "x|>f|>g" "x\n  |> f\n  |> g\n";
-    let lhs := "let ys := xs |> filter .active |> map .name";
-    let rhs := "let ys :=\n  xs\n    |> filter .active\n    |> map .name\n";
-    let _ := lexical_layout b out lhs rhs;
-    let _ := lexical_layout b out
-      "| x -> x |> f |> g" "| x ->\n  x\n    |> f\n    |> g\n";
-    let _ := lexical_layout b out
-      "(x|>f|>g).await?" "(\n  x\n    |> f\n    |> g\n).await?\n";
-    let _ := lexical_layout b out "x |> f // a\n |> g" "x\n  |> f // a\n  |> g\n";
-
-    let _ := lexical_layout b out "x |> f |> .name" "x\n  |> f\n  |> .name\n";
-    lexical_layout b out "x\r\n |> f |> g" "x\r\n  |> f\r\n  |> g\r\n"
-  )
-
 // syntax_grapheme: e and U+0301 are one name of 3 bytes, 2 scalars and 1
 // grapheme. The program counts scalars as the bytes that continue none,
 // apart from the lexer, and graphemes with the layout's own count.
@@ -320,12 +180,6 @@ let main :=
     let _ := lexical_numbers b out;
     let _ := lexical_apart b out;
     let _ := lexical_raw b out;
-    let _ := lexical_comments b out;
-    let _ := lexical_held b out;
-    let _ := lexical_projections b out;
-    let _ := lexical_continued b out;
-    let _ := lexical_callbacks b out;
-    let _ := lexical_pipes b out;
     let _ := lexical_counts b;
-    check_put "lexical: 54 layouts at a fixed point, a grapheme of 2 scalars\n"
+    check_put "lexical: 26 layouts at a fixed point, a grapheme of 2 scalars\n"
   )

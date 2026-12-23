@@ -28,6 +28,7 @@ unit carries only what its program uses.
 | Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), after the arena, the lexer and the output buffer alone | None |
 | Decimals | [numerals.lr](../../../lyren/syntax/numerals.lr), [decimal.lr](../../../lyren/syntax/decimal.lr), [decimals.lr](decimals.lr), after the arena, the lexer and the output buffer alone | None |
 | Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [lexical.lr](lexical.lr) | None |
+| Lines | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [lines.lr](lines.lr) | None |
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [brackets.lr](brackets.lr) | None |
 | Operators | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [operators.lr](operators.lr) | None |
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [holes.lr](holes.lr) | None |
@@ -136,6 +137,11 @@ no rows. The settling list now ends before rewrite.lr and rows.lr, which
 the programs that read rows on standard input add after it: on a553f48c
 aligned takes 21,015 tokens and compiles to the image it had, while
 layouts, settled, corpora and relaid keep their tokens and bytes.
+lexical, which prints trees, then took 81,689 of the 81,919 bytes, the
+next limit a library change would reach. Its layouts of the lines that
+comments, groups, callbacks and pipes start moved to
+[lines.lr](lines.lr), a process of its own: on 23ed76cd lexical takes
+77,550 bytes and 21,085 tokens, and lines 76,939 bytes and 20,872 tokens.
 Measure the trimmed bytes and the tokens of each program before the
 library grows.
 
