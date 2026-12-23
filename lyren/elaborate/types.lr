@@ -78,17 +78,18 @@ let type_effects :=
 let constructors_of :=
   | (e : bytes) (t : u32) : u32 -> load_word e (t + 12)
 
-// Two types share a head when their kinds agree, and nominal types also
-// their declaration. An unknown type shares none.
+// Two types share a head when their kinds agree, and nominal types, kind
+// 6, also their declaration. An unknown type, 11, shares none.
 let same_head :=
   | (e : bytes) (left right : u32) : bool -> (
     let l := resolve e left;
     let r := resolve e right;
     let kind := type_kind e l;
-    match true with
+    match kind with
       | _ when opposite (kind == (type_kind e r)) -> false
-      | _ when kind == type_nominal -> (type_first e l) == (type_first e r)
-      | _ -> opposite (kind == type_meta)
+      | 6  -> (type_first e l) == (type_first e r)
+      | 11 -> false
+      | _  -> true
   )
 
 // The constructor whose input has the head of this type, or zero. Inputs
@@ -145,39 +146,38 @@ let resolve :=
     | _ when (type_first e t) == 0 -> t
     | _ -> resolve e (type_first e t)
 
-// Copying needs a capability. Scalars, shared loans and functions copy. A
-// nominal type, an exclusive loan, a future, which has one owner, a cell,
-// whose copy would split its state, and an unsolved type never copy.
+// Copying needs a capability. Scalars, shared loans and functions copy,
+// and an option, kind 7, when its payload does. A nominal type, 6, an
+// exclusive loan, 9, an unsolved type, 11, a future, 14, which has one
+// owner, and a cell, 15, whose copy would split its state, never copy.
 let copyable :=
   | (e : bytes) (t : u32) : bool -> (
     let r := resolve e t;
-    let kind := type_kind e r;
-    match true with
-      | _ when kind == type_nominal -> false
-      | _ when kind == type_option -> copyable e (type_first e r)
-      | _ when kind == type_mut -> false
-      | _ when kind == type_meta -> false
-      | _ when kind == type_future -> false
-      | _ when kind == type_cell -> false
-      | _ -> true
+    match type_kind e r with
+      | 7  -> copyable e (type_first e r)
+      | 6  -> false
+      | 9  -> false
+      | 11 -> false
+      | 14 -> false
+      | 15 -> false
+      | _  -> true
   )
 
 // Whether a value of this type holds a type of the given kind, directly,
-// in an option or as a nominal representation: a cell, which threads
-// would share, or an unknown, which generalization would leave open. An
-// unknown also stays open in the result of a function, after any number
-// of inputs, while a function holds no cell of its own. A type has one
-// part to look into at most, so the walk is a loop on the step budget:
-// a function of 64 inputs is no deeper than one.
+// in an option, kind 7, or as a nominal representation, 6: a cell, which
+// threads would share, or an unknown, which generalization would leave
+// open. An unknown also stays open in the result of a function, 10, after
+// any number of inputs, while a function holds no cell of its own. A type
+// has one part to look into at most, so the walk is a loop on the step
+// budget: a function of 64 inputs is no deeper than one.
 let holds_kind :=
   | (e : bytes) (ty kind : u32) : bool -> (
     let r := resolve e ty;
     let found := type_kind e r;
-    let inner := match true with
-      | _ when found == type_option -> type_first e r
-      | _ when found == type_nominal -> type_second e r
-      | _ when kind == type_cell -> 0
-      | _ when found == type_arrow -> type_second e r
+    let inner := match found with
+      | 7 -> type_first e r
+      | 6 -> type_second e r
+      | 10 when opposite (kind == type_cell) -> type_second e r
       | _ -> 0;
     match true with
       | _ when found == kind -> true
@@ -187,20 +187,21 @@ let holds_kind :=
         | false -> false
   )
 
-// Two types of the same kind agree when their parts agree. A nominal type
-// agrees only with its own declaration, and arrows and futures also need
-// their effects to fit.
+// Two types of the same kind agree when their parts agree. A nominal type,
+// kind 6, agrees only with its own declaration and an effect variable, 13,
+// only with itself. Arrows, 10, and futures, 14, also need their effects
+// to fit, and the contents of cells, 15, agree both ways.
 let unify_same :=
   | (e : bytes) (left right : u32) : bool -> (
     let kind := type_kind e left;
     let same_first := (type_first e left) == (type_first e right);
-    match true with
+    match kind with
       | _ when opposite (kind == (type_kind e right)) -> false
-      | _ when kind == type_nominal -> same_first
-      | _ when kind == type_effect_variable -> same_first
-      | _ when kind == type_arrow -> unify_arrows e left right
-      | _ when kind == type_future -> unify_futures e left right
-      | _ when kind == type_cell -> unify_contents e left right
+      | 6  -> same_first
+      | 13 -> same_first
+      | 10 -> unify_arrows e left right
+      | 14 -> unify_futures e left right
+      | 15 -> unify_contents e left right
       | _ when type_nominal < kind -> unify e (type_first e left) (type_first e right)
       | _ -> true
   )
@@ -241,12 +242,13 @@ let unify_arrows :=
       | false -> false
   )
 
-// Solve a metavariable or compare structure. The depth limit stops a cyclic
-// solution, which this unifier does not rule out, with a limit verdict. A
-// missing type, left by an earlier verdict, unifies with nothing, and an
-// overload set only with itself or, found where a function is expected,
-// through the candidate the expected domain chooses, so no unknown stands
-// for a set.
+// Solve a metavariable or compare structure. A solution is the other type,
+// stored in the unknown's first word, and store_word gives the word it
+// stores, never zero here. The depth limit stops a cyclic solution, which
+// this unifier does not rule out, with a limit verdict. A missing type,
+// left by an earlier verdict, unifies with nothing, and an overload set
+// only with itself or, found where a function is expected, through the
+// candidate the expected domain chooses, so no unknown stands for a set.
 let unify :=
   | (e : bytes) (first second : u32) : bool -> match descend e 0 with
     | false -> false
@@ -259,14 +261,8 @@ let unify :=
         | _ when left == right -> true
         | _ when (type_kind e left) == type_candidate -> unselected e
         | _ when (type_kind e right) == type_candidate -> select_by_domain e left right
-        | _ when (type_kind e left) == type_meta -> (
-          let _ := store_word e (left + 4) right;
-          true
-        )
-        | _ when (type_kind e right) == type_meta -> (
-          let _ := store_word e (right + 4) left;
-          true
-        )
+        | _ when (type_kind e left) == type_meta -> 0 < (store_word e (left + 4) right)
+        | _ when (type_kind e right) == type_meta -> 0 < (store_word e (right + 4) left)
         | _ -> unify_same e left right;
       let _ := ascend e 0;
       result
@@ -440,20 +436,22 @@ let scalar_named :=
 // signed ones. No row fills its 40 bytes, so a zero ends each.
 let limit_offset := 66048
 
+let install_limit :=
+  | (b digits : bytes) (row : u32) : u32 ->
+    install_words b digits (limit_offset + (row * 40)) 0
+
 let install_limits :=
   | (b : bytes) : u32 -> (
-    let _ := install_words b "255" limit_offset 0;
-    let _ := install_words b "65535" (limit_offset + 40) 0;
-    let _ := install_words b "4294967295" (limit_offset + 80) 0;
-    let _ := install_words b "18446744073709551615" (limit_offset + 120) 0;
-    let u128 := "340282366920938463463374607431768211455";
-    let _ := install_words b u128 (limit_offset + 160) 0;
-    let _ := install_words b "127" (limit_offset + 200) 0;
-    let _ := install_words b "32767" (limit_offset + 240) 0;
-    let _ := install_words b "2147483647" (limit_offset + 280) 0;
-    let _ := install_words b "9223372036854775807" (limit_offset + 320) 0;
-    let i128 := "170141183460469231731687303715884105727";
-    install_words b i128 (limit_offset + 360) 0
+    let _ := install_limit b "255" 0;
+    let _ := install_limit b "65535" 1;
+    let _ := install_limit b "4294967295" 2;
+    let _ := install_limit b "18446744073709551615" 3;
+    let _ := install_limit b "340282366920938463463374607431768211455" 4;
+    let _ := install_limit b "127" 5;
+    let _ := install_limit b "32767" 6;
+    let _ := install_limit b "2147483647" 7;
+    let _ := install_limit b "9223372036854775807" 8;
+    install_limit b "170141183460469231731687303715884105727" 9
   )
 
 // The row of an integer type's limit. The signed types start at row 5, and
@@ -573,7 +571,8 @@ let numeric_candidates :=
 // argument whose type is still unknown leaves every candidate, so it is
 // ambiguous too. So is an overload set passed as the argument: it has
 // no head of its own, and no input type is known yet to choose one of
-// its candidates. The annotation of a result never chooses.
+// its candidates. Their kinds, 11 and 12, are adjacent. The annotation of
+// a result never chooses.
 let apply_candidate :=
   | (b e : bytes) (list argument : u32) : u32 -> (
     let at := node_start b argument;
@@ -583,8 +582,7 @@ let apply_candidate :=
       | false -> resolve e (synth b e argument use_consume);
     let (chosen, count) := match true with
       | _ when numeral -> numeric_candidates e list 0 0
-      | _ when (type_kind e found) == type_meta -> (0, 2)
-      | _ when (type_kind e found) == type_candidate -> (0, 2)
+      | _ when ((type_kind e found) - type_meta) < 2 -> (0, 2)
       | _ -> (constructor_for e list found, 1);
     let arrow := type_first e chosen;
     let fits := match true with
