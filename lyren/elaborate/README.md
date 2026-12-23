@@ -103,7 +103,7 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
+`option t`, `ref t`, `mut t`, `cell t`, `fin n` or a function `a -> b`. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
@@ -174,6 +174,15 @@ not a type error.
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
+  A `fin n` type holds the naturals below `n`. The bound is a plain
+  decimal numeral that fits a `u32`; a sign, a parenthesized bound, a
+  hex form or another type expression is unsupported. A numeral checked
+  against `fin n` is a type error unless it is a decimal natural below
+  `n`: `fin 4` takes 3 and rejects 4, `fin 1` takes 0 and rejects 1,
+  `fin 0` takes no value, and `-0` is zero. A hex numeral at a fin is
+  rejected. Fin types unify only with their own bound, share one head
+  for overloads, and are no fixed-width integer: addition and a text
+  hole do not take one.
 - **Addition.** Both operands of `+` have one integer type, any of `u8`
   to `u128` and `i8` to `i128`, which the addition has too, and it wraps
   at that width, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks
@@ -607,7 +616,10 @@ missing, although the parser reads several of them. A decimal numeral with a poi
 or an exponent that spells an integer, such as `2.0` or `1e2`, is
 rejected like a fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
-defaults the literal. Nor do arms join their types: after an arm of a
+defaults the literal. A `fin` bound with a sign, a parenthesis or a hex
+form, and a hex numeral at a `fin`, are unsupported or rejected, and a
+`fin` in an addition or a text hole is unsupported. Nor do arms join
+their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
