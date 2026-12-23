@@ -415,27 +415,27 @@ own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that
 split the holes made the layout put spaces into the literal. A multiline
 string keeps its indentation when the layout joins it to its line, and a
 clause header that holds one keeps the arrows of its list unaligned.
-Three layouts align `| é -> 1` with `| bb -> 2`: with the precomposed
-U+00E9, with e and U+0301 from `syntax_grapheme`, and with か and the
-combining U+3099. Each is one grapheme. The two spellings of é take one
-column and pad their header by one space, while か takes two columns and
-its mark none, so its header needs no padding. Two keep a leading byte
-order mark as the first bytes of the layout, before `let x := 1` and
-before a comment that starts the source. Two keep the spelling of
-`1.25e-2` and `2.5E+10` while spacing the code around them. Seven place a dot
-or `?`: after a multiline string `?` and `. n` keep the space its closing
-quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps both, as `.f`
-is a projection, while `x.0.size`, `1.f` and `"a"?` close up. Five keep a
-string on the line after the name `raw`, an argument as in `(app raw "x")`,
-on a line of its own, also in a group and in a header, which stays
-unaligned, while `raw "x"` stays a raw string and `raw x` joins its line.
-Before a line-starting close five comments stay one level in, in a sequence,
-a sum and brackets, and keep a bar's line or the margin at the end. Three
-break a group holding a comment, a call, a pair and the groups around a
-nested one, while `(y)` stays. Two give each projection element of a broken
-sequence or brackets its own line, and `map .name (.a)` stays. Last, e and
-U+0301 is one name of 3 bytes, 2 scalars and 1 grapheme by the layout's
-count. The runner checks `lexical: 33 layouts at a fixed point, a grapheme of 2 scalars`.
+Three layouts align `| é -> 1` with `| bb -> 2`: the precomposed U+00E9,
+e and U+0301 from `syntax_grapheme`, and か with the combining U+3099, each
+one grapheme. Both spellings of é take one column and pad by one space,
+while か takes two and its mark none. Two keep a leading byte order mark
+first, before `let x := 1` and before a comment. Two keep the spelling of
+`1.25e-2` and `2.5E+10` while spacing the code around them. Seven place a
+dot or `?`: after a multiline string `?` and `. n` keep the space its
+closing quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps
+both, as `.f` is a projection, while `x.0.size`, `1.f` and `"a"?` close
+up. Five keep a string on the line after the name `raw`, an argument as in
+`(app raw "x")`, on a line of its own, also in a group and in a header,
+which stays unaligned, while `raw "x"` stays a raw string and `raw x`
+joins its line. Before a line-starting close five comments stay one level
+in, in a sequence, a sum and brackets, and keep a bar's line or the margin
+at the end. Three break a group holding a comment, a call, a pair and the
+groups around a nested one, while `(y)` stays. Two give each projection
+element of a broken sequence or brackets its own line, and `map .name (.a)`
+stays. Five count the levels of a group or match from a line that a
+comment or a string after `raw` continued, and an element after a comment
+keeps its level. Last, e and U+0301 make 3 bytes, 2 scalars and 1
+grapheme. The runner checks `lexical: 39 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
