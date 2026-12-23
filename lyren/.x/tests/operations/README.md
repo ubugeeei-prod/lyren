@@ -40,7 +40,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [partial.lr](partial.lr) | none: iter.filter_map, find_map | `collected 0,2147483648, pulls: 5` for a scale by 2^31 over [0, 4), `found 2147483648, pulls: 2` for find_map over 3, 1, 0 |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
 | [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
-| [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min, max_by_key, min_by_key | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7), `6` for the item of 6, 4, 7, 3 nearest to 5 |
+| [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7) |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
@@ -241,22 +241,11 @@ and nth 5 of five items is none. A listing of 30, 10, 40, 20 has max 40
 and min 10, and a reversed span still has min 2. An overflow at item 2
 stops max, last and all after three pulls, while nth 1 returns
 2147483648 before reaching it. The max of the 200000 words of
-[0, 200000), without a counted stage, is 199999. Keyed by
-`distance_to 5`, min_by_key over [2, 7) gives the nearest item, 5, and
-max_by_key the farthest, 2, after six pulls each. The distances of 6, 4, 7, 3 are
-1, 1, 2, 2, so the nearest is 6, the first of its key, and the farthest
-3, the last of its key, where max and min give 7 and 3; with every key 0
-under a scale by 0, max_by_key gives the last item 6 and min_by_key the
-first, 2. An empty span gives none, the farthest even word of [1, 10)
-is 8 after ten pulls, the farthest of 0 to 3 from 4294967295 is 0, at a
-key that just fits, a squared key fails at 65536 after two pulls, an
-overflow below fails at 2, and the item of [0, 200000) nearest to 150000
-is 150000. Controls: nth counting skips gives none for the evens, all
-stopping at the first passing item answers true for both spans and the
-overflow, last keeping the first item gives 2, a max that allocates 8
-bytes a pull traps before its last line, a max_by_key keeping the first
-of equal keys changes three lines, and a min_by_key keeping the last of
-them two.
+[0, 200000), without a counted stage, is 199999. Controls: nth counting
+skips gives none for the evens, all stopping at the first passing item
+answers true for both spans and the overflow, last keeping the first
+item gives 2, and a max that allocates 8 bytes a pull traps before its
+last line.
 
 ends.lr joins the text library of chars.lr and then
 [ends.lr](../../../std/traversal/ends.lr), and prints every pull with its
