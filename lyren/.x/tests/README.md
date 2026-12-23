@@ -84,7 +84,7 @@ own reader.
 | TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lr) |
 | INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lr), [calls](inference/usage/calls.lr) |
 | INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lr), [projections](inference/views/projections.lr), [certificates](inference/views/certificates.lr) |
-| PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr) |
+| PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr), [deductions](evidence/relations/deductions.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -239,12 +239,11 @@ node reports its location unchecked. Every check input must parse
 completely, with `target` declared once at its `context` unless the
 check covers the unit. Each request runs once per shard in a fresh
 process. A shard holds at most 65,535 bytes and each decoded string
-8,184. A longer one stops the reader,
-never a truncated copy. Never trim an input to evade a resource limit.
-A pairing request reads its shard twice in one arena of about 1 MB that
-nothing frees. A string literal allocates there each time it runs, so a
-loop over input bytes spells its message only on failure. The reader
-still allocates per token, so keep a shard to about a dozen cases.
+8,184. A longer one stops the reader, never a truncated copy. Never
+trim an input to evade a resource limit. A pairing request reads its
+shard twice in one arena of about 1 MB that nothing frees, and each
+string literal that runs allocates there, as suite_input explains.
+Keep a shard to about a dozen cases.
 
 ## The next-dialect checker
 
@@ -388,10 +387,11 @@ the exit status, the reply and an empty line, as in
   `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
   `unused_linear` E49. A name that no scope resolves is E32 at that name,
   so `unbound_name` and `forward_reference`, a later binder's name, are
-  E32 too, as INF.NAME.007 and 012 observe. A value whose universe is
-  not the declared one is E38, a type that does not convert, so
-  `level_mismatch` is E38, as TYP.TERM.003 observes. A rule without a
-  code stays `pending`.
+  E32 too, as INF.NAME.007 and 012 observe. An argument outside its
+  domain is E37 at it, so `input_mismatch` is E37, as PRF.REL.012
+  observes. A value whose type or universe is not the declared one is
+  E38, so `result_mismatch` and `level_mismatch` are E38, as PRF.REL.013
+  and TYP.TERM.003 observe. A rule without a code stays `pending`.
 - A pending check shows the reply and claims nothing, and so does a check
   that names the next-dialect checker.
 
