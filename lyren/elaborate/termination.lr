@@ -181,17 +181,12 @@ let relate_arguments :=
 // guarded and records no graph, and in a corecursive group a call outside
 // the place returned consumes what the callee yields. held is the
 // application whose head names the callee: the call node itself, or the
-// application in parentheses at its head, as f m in (f m) n, whose
-// arguments come first.
+// innermost application in parentheses at its head, as f m in (f m) n,
+// whose arguments come first.
 let record_call :=
   | (b e g : bytes) (node held callee returned : u32) : u32 -> (
     let head := first_child b held;
-    let arguments := next_sibling b head;
-    let later := match held == node with
-      | true  -> 0
-      | false -> next_sibling b (first_child b node);
-    let first := argument_count b arguments 0;
-    let given := argument_count b later first;
+    let given := supplied b node 0;
     match true with
       | _ when given < (inputs_of b e callee) -> refer b e g head
       | _ when returned == place_delayed -> 0
@@ -200,24 +195,59 @@ let record_call :=
         exhausted e limit_calls (node_start b node)
       | _ -> (
         let graph := open_graph g (load_word g 48) callee held;
-        let _ := relate_arguments b e g graph arguments 0;
-        let _ := relate_arguments b e g graph later first;
+        let _ := relate_levels b e g graph node given;
         add_graph e g (node_start b node)
       )
   )
 
-// The application whose head names the callee: the call itself, or the
-// application that its head holds alone in parentheses, as f m does in
-// (f m) n.
-let held_call :=
+// The application that a call's head holds alone in parentheses, as f m
+// does in (f m) n, or zero. It stands lower than the call, so a chain of
+// them ends within the byte that holds a node's height, even in an image
+// that the parser did not write.
+let inner_call :=
   | (b : bytes) (node : u32) : u32 -> (
     let head := first_child b node;
     let inner := first_child b head;
     match true with
-      | _ when opposite ((node_kind b head) == tree_group) -> node
-      | _ when opposite ((node_kind b inner) == tree_apply) -> node
-      | _ when 0 < (next_sibling b inner) -> node
+      | _ when opposite ((node_kind b head) == tree_group) -> 0
+      | _ when opposite ((node_kind b inner) == tree_apply) -> 0
+      | _ when 0 < (next_sibling b inner) -> 0
+      | _ when opposite ((node_height b inner) < (node_height b node)) -> 0
       | _ -> inner
+  )
+
+// The application whose head names the callee: the call itself, or the
+// innermost one that its head holds, as f m in (f m) n and ((f m) n) k.
+let held_call :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := inner_call b node;
+    match inner with
+      | 0 -> node
+      | _ -> held_call b inner
+  )
+
+// n plus the arguments that a call and the applications it holds supply.
+let supplied :=
+  | (b : bytes) (node n : u32) : u32 -> (
+    let inner := inner_call b node;
+    let given := argument_count b (next_sibling b (first_child b node)) n;
+    match inner with
+      | 0 -> given
+      | _ -> supplied b inner given
+  )
+
+// Relate the arguments of a call and of each application it holds as one
+// list, whose innermost level comes first: a level's arguments stop where
+// those of the level around it start.
+let relate_levels :=
+  | (b e g : bytes) (graph node stop : u32) : u32 -> (
+    let arguments := next_sibling b (first_child b node);
+    let first := stop - (argument_count b arguments 0);
+    let inner := inner_call b node;
+    let _ := relate_arguments b e g graph arguments first;
+    match inner with
+      | 0 -> 0
+      | _ -> relate_levels b e g graph inner first
   )
 
 // Register 56 holds the place that the function whose calls are read
