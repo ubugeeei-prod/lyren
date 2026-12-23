@@ -150,3 +150,88 @@ let find_components :=
     let _ := search_from e g 0 declared;
     mark_recursive g 0 declared
   )
+
+// The closure of a group's size-change graphs under composition, which
+// termination.lr reads: a loop of calls is the composition of the graphs
+// along it. The graph records and the closure's budget are termination.lr's.
+
+// Through one input between two calls: unknown unless both steps relate,
+// smaller when either step shrinks.
+let step_relation :=
+  | (first second : u32) : u32 -> match true with
+    | _ when first == 0 -> 0
+    | _ when second == 0 -> 0
+    | _ when first == 2 -> 2
+    | _ -> second
+
+let better :=
+  | (left right : u32) : u32 -> match left < right with
+    | true  -> right
+    | false -> left
+
+// Entry k, i of the call of a followed by the call of c: the best relation
+// through any input j of the function in between.
+let composed_entry :=
+  | (g : bytes) (a c k i j stop best : u32) : u32 -> match j == stop with
+    | true  -> best
+    | false -> (
+      let through := step_relation (entry g a j i) (entry g c k j);
+      composed_entry g a c k i (j + 1) stop (better best through)
+    )
+
+// Fill only the entries of inputs that both ends have, a step each, so
+// the work follows the functions' widths.
+let fill_composition :=
+  | (e g : bytes) (a c graph k i : u32) : u32 -> (
+    let rows := width_of g (graph_callee g c);
+    let columns := width_of g (graph_caller g a);
+    let middle := width_of g (graph_callee g a);
+    match true with
+      | _ when opposite (k < rows) -> graph
+      | _ when opposite (i < columns) -> fill_composition e g a c graph (k + 1) 0
+      | _ when opposite (closure_step e g) -> graph
+      | _ -> (
+        let _ := set_entry g graph k i (composed_entry g a c k i 0 middle 0);
+        fill_composition e g a c graph k (i + 1)
+      )
+  )
+
+// Open the composition of a and c in the next free record.
+let compose :=
+  | (e g : bytes) (a c : u32) : u32 -> (
+    let caller := graph_caller g a;
+    let graph := open_graph g caller (graph_callee g c) (graph_origin g a);
+    fill_composition e g a c graph 0 0
+  )
+
+let compose_into_group :=
+  | (e g : bytes) (a c : u32) : u32 ->
+    match (graph_callee g a) == (graph_caller g c) with
+      | false -> 0
+      | true  -> match (graph_count g) == group_graph_limit with
+        | true  -> exhausted e limit_calls (load_word g 60)
+        | false -> (
+          let _ := compose e g a c;
+          add_graph e g (load_word g 60)
+        )
+
+// Each graph meets every graph before it and itself once, in both orders,
+// so every composition of two graphs of the group is in the closure.
+let meet :=
+  | (e g : bytes) (x y : u32) : u32 -> match true with
+    | _ when x < y -> 0
+    | _ when opposite (closure_step e g) -> 0
+    | _ -> (
+      let _ := compose_into_group e g x y;
+      let _ := compose_into_group e g y x;
+      meet e g x (y + 1)
+    )
+
+let close_graphs :=
+  | (e g : bytes) (x : u32) : u32 -> match true with
+    | _ when opposite (x < (graph_count g)) -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let _ := meet e g x 0;
+      close_graphs e g (x + 1)
+    )

@@ -34,11 +34,13 @@ so this unit does not carry them. Trimmed, it takes 76,900 bytes.
 3. [components.lr](components.lr) finds the strongly connected
    components of these references with Tarjan's search, which keeps its
    own stack, since B0 code has only 255 native frames. A component is a
-   recursive group when a member names a member, itself included.
+   recursive group when a member names a member, itself included. It
+   also closes a group's size-change graphs under composition.
 4. [positivity.lr](positivity.lr) checks each group that holds a sum, a
    record or a nominal type.
 5. [termination.lr](termination.lr) reads the calls of each group of
-   functions as size-change graphs and closes them.
+   functions as size-change graphs, has them closed and decides from
+   their loops.
 
 Request `G` prints `accepted` followed by each decided group, as in
 `accepted inductive nat total even,odd` or `accepted coinductive stream
