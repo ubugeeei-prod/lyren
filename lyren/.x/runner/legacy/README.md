@@ -13,6 +13,7 @@ source bytes and the observation that
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R138, R155, P01–P03, U255, F64_1 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
+| TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr) | R158–R171, P06a/b |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
 
 ## Reading a case
@@ -92,8 +93,11 @@ An expectation is no claim that anything observes it. The checks job
 requires the literal adapter to pass every boundary ID, and the full run
 shows what it reproduces besides: R096, R155, R203 and R207 at this
 revision. Every other legacy case is pending, whatever the compiler
-adapter's report says, until an adapter checks it for its rule. The
-sections below record what each stage answered when a slice moved.
+adapter's report says, until an adapter checks it for its rule. An
+observation that a current rule contradicts stays as history and never
+counts as covered, whatever an adapter answers; [Labels](#labels) lists
+those found so far. The sections below record what each stage answered
+when a slice moved.
 
 ## Moving a slice
 
@@ -266,3 +270,39 @@ earlier draft. [Chapter 43](../../spec/43-operations.md) decodes with
 `text.from_utf8` and iterates with `text.graphemes`. R200 observes only
 the nfc half of its law, and no case compares the two spellings without
 nfc or writes a code point past U+10FFFF as a char.
+
+## Labels
+
+The book's labeled product laws R158–R171 and the pair P06 follow
+chapter 2's labels, spread and assignment and chapter 7's products, so
+they form TYP.PROD: construction, lookup, order and repeated, unknown,
+missing or shorthand fields in labels.lr, initializers in defaults.lr
+and spreads in spreads.lr. R162 and P06b both reject a repeated label but
+differ in bytes, so they stay apart. The literal adapter answers
+`unsupported` for all sixteen, and with `D` the dependent checker stops
+at the `=` of the first field (E31) in R162, P06a and P06b.
+
+[Chapter 2](../../spec/02-language.md#labels-spread-and-assignment)
+supersedes the draft examples R158, R160, R161 and R165 wherever they
+conflict, and three of them do:
+
+| Case | ID | Legacy observation | Current rule |
+| --- | --- | --- | --- |
+| TYP.PROD.001 | R158 | `()` asks connect for its defaults | A bare `()` remains unit ([chapter 7](../../spec/07-defaults.md#expected-record-type)) |
+| TYP.PROD.004 | R161 | Fields out of declaration order are accepted | Explicit fields follow declaration order |
+| TYP.PROD.010 | R165 | A bare `x` reads as `x = x` | `(x, y)` is positional, with no shorthand |
+
+R160's anonymous product keeps its observation under the current rules.
+The next checker shows the current side of R161 and R165 on suite 39's
+programs: [ordered](../../../../tests/compiler/defaults/cases/ordered.lr)
+is accepted, [reversed](../../../../tests/compiler/defaults/cases/reversed.lr)
+is `rejected type@160` and
+[bare_names](../../../../tests/compiler/defaults/cases/bare_names.lr)
+`rejected type@154`. It also rejects a repeated label in a product
+literal, `let p := (x := u32 1, x := u32 2)`, as `scope@22`, an unknown
+field as `type@91` and a missing required one as `type@66`, and accepts
+`(a := u32 1, b := u32 2)`, so R162, R163, R164 and P06 have controls in
+the next dialect. There a product of one field needs its trailing comma:
+`(x := u32 42,)` is accepted and `(x := u32 42)` stays
+`unsupported tree@0`, while chapter 2 says only that a trailing comma
+can mark a singleton.

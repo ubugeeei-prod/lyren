@@ -47,6 +47,7 @@ own reader.
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | Legacy [sharing](evaluation/terms/sharing.lr), [order](evaluation/terms/order.lr), [clauses](evaluation/terms/clauses.lr), [application](evaluation/terms/application.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
+| TYP.PROD | [Labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [products](../spec/07-defaults.md#products) | Legacy [labels](types/products/labels.lr), [defaults](types/products/defaults.lr), [spreads](types/products/spreads.lr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
 
