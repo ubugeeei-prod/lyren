@@ -52,35 +52,17 @@ name the rule that each rejection breaks.
 
 ## Borrowed views
 
-[views.jsonl](views.jsonl) has one public oracle per scenario under the
-[view contract](../../lyren/.x/spec/10-elaboration.md#borrowed-views). Each source is
-the expression to check in a fresh scope. The harness supplies the listed
-context. Compare the accepted core adjustment or the failed obligation,
-independent of message wording. A missing checker feature, broken setup or
-parser failure is unsupported. These are pending conformance scenarios.
-
-- Provide initialized places `buf : array u8 8` (exclusive access allowed),
-  `shared : ref (array u8 8)`, `exclusive : mut (array u8 8)` and
-  `words : array u32 8`. Use `read` and `edit` on shared and exclusive
-  slice loans of u8 respectively. `inspect` takes a shared array loan.
-  All three return unit. `hold` takes two exclusive u8 slice loans.
-- Provide a nominal `packet` with an initialized payload and a place
-  `msg : packet`. `project` explicitly lends its payload as a shared
-  u8 slice. `direct` designates that checked projection. `none` registers
-  nothing. `array_only` designates only a shared array projection.
-  `competing` designates two different direct projections for the same key.
-- Invalid candidate contexts replace the direct projection with the
-  indicated defect. Fail at registration or evidence checking. A later
-  missing-view error alone does not establish rejection of the defect.
-- `dispatch` has two disjoint nominal input heads, shared loans of
-  `header` and `trailer`. In `header_only` the packet can lend only a
-  header. This must not select an overload. `get_msg ()` records one
-  evaluation and returns a shared packet loan valid throughout the call.
-
-The internal built-in milestone can exercise the `builtin` rows alone.
-It has no separate expected answers. All rows are required for publication.
-For accepted insertions compare explicit and inferred lowering, including
-evaluation count, effects, allocation, metadata and retained payload.
+The rows of the former views.jsonl, one public oracle per scenario under
+the [view contract](../../lyren/.x/spec/10-elaboration.md#borrowed-views),
+are now INF.VIEW.001 to 022 in the [view shards](../../lyren/.x/tests/inference/views/),
+with their former IDs as `legacy` and their sources byte for byte. Each
+is an expression checked in the `environment` that its case names, the
+row's context, which the shard comments define. Each accepted row's core
+adjustment is the case's `observation`, and each rejection names a rule,
+a place and, as its message, the row's failed obligation. A missing
+checker feature, broken setup or parser failure is unsupported. All are
+pending, and all are required for publication, beyond the internal
+built-in milestone of [builtins.lr](../../lyren/.x/tests/inference/views/builtins.lr).
 
 ## Higher-rank parameters
 

@@ -398,7 +398,7 @@ fallback, extra dynamic dispatch or duplicated evaluation is permitted.
 
 ### Release gate
 
-Run the [view cases](../../../tests/elaboration/README.md#borrowed-views) through
+Run the [view cases](../tests/inference/views/) through
 the shared checker and inspect the selected core operations. Missing user
 view support is unsupported even on negative tests. Require positive and
 negative user cases, independently checked evidence, agreement across

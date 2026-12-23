@@ -564,14 +564,10 @@ and one without rows in results fails `result`. The runner checks
 
 ## Corpora
 
-[corpora.lr](corpora.lr) reads every next-dialect row of the usage and
-view corpora in [tests/elaboration](../../elaboration/), or the
-[case reader](../../../lyren/.x/runner/cases.lr)'s requests for the [usage](../../../lyren/.x/tests/types/usage/),
-[erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/),
-[runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/),
-[relation](../../../lyren/.x/tests/evidence/relations/), [name](../../../lyren/.x/tests/inference/names/)
-and [term](../../../lyren/.x/tests/types/terms/) shards, one input per process
-to stay within a native program's memory.
+[corpora.lr](corpora.lr) reads the [case reader](../../../lyren/.x/runner/cases.lr)'s requests for the [usage](../../../lyren/.x/tests/types/usage/), [erasure](../../../lyren/.x/tests/types/erasure/),
+[rank](../../../lyren/.x/tests/inference/rank/), [runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/), [relation](../../../lyren/.x/tests/evidence/relations/),
+[name](../../../lyren/.x/tests/inference/names/), [term](../../../lyren/.x/tests/types/terms/), [identity](../../../lyren/.x/tests/types/identity/), [usage inference](../../../lyren/.x/tests/inference/usage/)
+and [view](../../../lyren/.x/tests/inference/views/) shards, one run per process to stay within a native program's memory.
 Their outcomes belong to elaboration, so the program claims only the
 syntax. A source rejected at parse must recover and never lay out, as
 TYP.USAGE.012 to 014 do. Every other one must parse completely and lay
@@ -582,13 +578,14 @@ settled.lr it compares trees with [laid.lr](laid.lr) and prints none,
 and the same faulty layout fails TYP.USAGE.007, once `binder_ordinary`.
 The runner checks one line per input. Erasure adds three client modules,
 the rank and runtime index shards share an input, and so do the binding,
-relation, name and term shards:
+relation, name and term shards, then the identity, usage inference and view shards:
 
 ```text
 corpora: 16 next rows settle, 3 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 50 next rows settle, 3 rejected at parse
+corpora: 6 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 ```
