@@ -158,23 +158,24 @@ let abi_copy :=
 let abi_tools := new (bytes, bytes, bytes, bytes, bytes)
 
 // Compile a program through the test binder and lower its image with the
-// backend under test. The binder's output starts with four words, the
-// subject's index, the widths of its input and result and inner's index,
-// which outlive the buffer as their own copy.
+// backend under test. The binder's output starts with six words, the
+// subject's index, the widths of its input and result and the indices of
+// inner, callback and callback_code, which outlive the buffer as their own
+// copy.
 let bound_source :=
   | (tools : abi_tools, name : bytes, source : bytes) : (bytes, bytes) -> (
     let abi_tools (dir, buffer, binder, _, _) := tools;
     let bound_path := append_bytes (dir, append_bytes (name, ".bound"));
     let _ := run (dir, binder, source, bound_path, false, 0);
     let n := checked (read_file (bound_path, buffer), bound_path);
-    let _ := require (16 < n, bound_path);
+    let _ := require (24 < n, bound_path);
     let image := append_bytes (dir, append_bytes (name, ".b0"));
     let fd := unit_file image;
-    let _ := write_part (fd, buffer, 16, n);
+    let _ := write_part (fd, buffer, 24, n);
     let _ := checked (host_close fd, image);
     let elf := append_bytes (dir, append_bytes (name, ".elf"));
     let _ := build (dir, append_bytes (dir, "lower3"), image, elf);
-    (abi_copy (buffer, 0, alloc 16, 0), elf)
+    (abi_copy (buffer, 0, alloc 24, 0), elf)
   )
 
 // A program of tests/compiler/abi on its own.
@@ -197,7 +198,7 @@ let library_elf :=
   )
 
 // Write the peers for a mode, a subject and a parameter, then link those
-// three bytes, the binder's four words, the peers and the ELF into an
+// three bytes, the binder's six words, the peers and the ELF into an
 // executable, run it and observe its status and stdout.
 let linked_run :=
   | (tools : abi_tools, built : (bytes, bytes), link : (u32, u32, u32),
@@ -216,7 +217,7 @@ let linked_run :=
     let input := append_bytes (dir, "abi-adapter.in");
     let fd := unit_file input;
     let _ := write_part (fd, leading, 0, 3);
-    let _ := write_part (fd, words, 0, 16);
+    let _ := write_part (fd, words, 0, 24);
     let _ := source_part (fd, buffer, written);
     let _ := source_part (fd, buffer, elf);
     let _ := checked (host_close fd, input);
@@ -276,7 +277,8 @@ let adapted_runs :=
     let _ := registry_runs tools;
     let _ := reentry_runs tools;
     let _ := relay_runs tools;
-    onward_runs tools
+    let _ := onward_runs tools;
+    lent_runs tools
   )
 
 // Seven words, the last on the stack: 1 to 7 weigh 140 in either
@@ -532,6 +534,18 @@ let onward_runs :=
     let _ := linked_run (tools, passed, (110, 113, 0), "forward-stored", 0, alloc 0);
     let _ := linked_run (tools, passed, (110, 113, 22), "forward-mismatch", 3, alloc 0);
     linked_run (tools, passed, (110, 81, 22), "forward-refused", 0, alloc 0)
+  )
+
+// A function of Lyren code passed to C as a callback: lend hands callback
+// with its code pointer, a null context and 20 to ly_apply, whose provider
+// jumps through the pointer, so callback's export adapter runs inside the
+// import's call and gives 3 * 20 + 1, and lend adds one: 62 passes and 63
+// exits 3.
+let lent_runs :=
+  | (tools : abi_tools) : u32 -> (
+    let lending := bound_elf (tools, "lend");
+    let _ := linked_run (tools, lending, (110, 121, 62), "lend-applied", 0, alloc 0);
+    linked_run (tools, lending, (110, 121, 63), "lend-mismatch", 3, alloc 0)
   )
 
 let listing :=

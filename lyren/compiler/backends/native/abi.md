@@ -418,6 +418,17 @@ places the context and the arguments, then, before popping the words,
 assembles the code pointer from the first two in r11 and traps if it is
 null. It calls r11 instead of `callee`.
 
+A function of Lyren code crosses to C as a callback through an export
+adapter of its own, of the callback's invocation signature, the context
+first. `x64_code_pointer (address, out)` emits the 57-byte B0 function
+that stands for that adapter's code pointer: it requires its u32 argument
+and room for one more word, replaces the argument with the two words of
+`address`, low then 0, and returns as a B0 return does. Lyren code passes
+the pair on to C as a callback's code pointer, with a context of its own
+choice. The adapter runs inside the import that called C, so it continues
+above the waiting frames as any export entered while the state is set
+does.
+
 During its C call an import adapter keeps the operand and return stack
 tops in the machine state, two words at `x64_machine_state`, 0x1108000,
 just past the B0 machine's data segment, and restores the previous pair
@@ -436,9 +447,10 @@ argument words in place of result words. An import adapter passes a
 callback to C as Lyren code holds it, the code pointer and the context
 that C code gave it, placed as the pieces of a record of two addresses
 and neither checked nor changed, and an owned span the same way, as the
-parts that C code gave. Lyren code has no code pointer of its own to
-give, as a callback or as a release function, so it has no owned span of
-its own to pass. A record over 16 bytes takes the stack
+parts that C code gave. Lyren code gives a code pointer of its own only
+through a stub that a linker places, and has no release function of its
+own, so it has no owned span of its own to pass. A record over 16 bytes
+takes the stack
 path member by member in both directions; its padding is neither read
 nor written. Floating values cross as their bits: a Lyren function holds
 a double as two words and a float as one, since S0 has no floating type.
@@ -499,19 +511,20 @@ and the selection program from `abi.lr`, `abi_calls.lr`,
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
 from the seven C0 core sources followed by `$t/export_entry.lr`, the peers
-from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`, `abi_calls.lr`,
-`abi_x64.lr`, `abi_x64_import.lr` and `$t/adapter.lr`, trimmed by a build
-of `lyren/build/native/bind_input.lr` first since its comments take it
-past C0's input limit, and a Linux lowerer from `linux_x64.lr` and
-`lower_entry.lr`. Then, for a subject program, a mode, a subject byte and
-a parameter byte as in `$t/replay.lr`:
+from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`,
+`abi_calls.lr`, `abi_x64.lr`, `abi_x64_import.lr` and `$t/adapter.lr`,
+trimmed by a build of `lyren/build/native/bind_input.lr` first since its
+comments take it past C0's input limit, and a Linux lowerer from
+`linux_x64.lr` and `lower_entry.lr`. Then, for a subject program, a mode,
+a subject byte and a parameter byte as in `$t/replay.lr`, with the
+binder's six words first:
 
 ```
 "$work/binder" < $t/grow.lr > "$work/grow.bound"
-tail -c +17 "$work/grow.bound" | "$work/lower-linux" > "$work/grow.elf"
+tail -c +25 "$work/grow.bound" | "$work/lower-linux" > "$work/grow.elf"
 printf 'eg\326' > "$work/lead"
 "$work/peers" < "$work/lead" > "$work/peers.out"
-head -c 16 "$work/grow.bound" | cat "$work/lead" - "$work/peers.out" \
+head -c 24 "$work/grow.bound" | cat "$work/lead" - "$work/peers.out" \
   "$work/grow.elf" | "$work/linker" > "$work/grow-exported"
 od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported"
 ```
@@ -521,7 +534,9 @@ change that must not alter an adapter can compare the linked files with
 `cmp` before and after. `hook` uses the registry and `ingest` and
 `forward` record their span, so give the binder `abi.lr`, then
 `abi_callbacks.lr` or `abi_transfers.lr`, then `$t/hook.lr`,
-`$t/ingest.lr` or `$t/forward.lr`, joined in that order.
+`$t/ingest.lr` or `$t/forward.lr`, joined in that order. For `lend`
+the linker places callback's export adapter, then the 57-byte stub that
+gives its code pointer, at the end.
 
 ## Limits
 
@@ -536,9 +551,14 @@ callback crosses from C into Lyren code, which
 holds it as four words and can invoke it. The registry decides whether a
 call may begin, but Lyren code must ask it and report each return:
 nothing yet stops code from invoking a callback without asking. A call
-revoked while it runs on the processor would need a second export in one
-image, which suite 44's linker does not build yet. The registry serves
-one thread, since S0 has no threads,
+revoked while it runs on the processor would need one registry in two
+exports of one image: suite 44's linker builds the second export for a
+lent callback, but S0 code has no global through which both reach the
+registry. A function of Lyren code crosses to C only through the stub
+that a linker places for `callback_code`: S0 has no function values, so
+the pairing of the stub with its function is the linker's, and the
+context is whatever two words Lyren code passes. The registry serves one
+thread, since S0 has no threads,
 and no request synchronizes. A code pointer is not a member type of
 records. A span crosses as a bytes value of u8
 only, borrowed for the call: into C as its own bytes, and from C as a
