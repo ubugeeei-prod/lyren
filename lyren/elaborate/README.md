@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 80,242 of C0's 81,919
-input bytes and 21,635 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 81,508 of C0's 81,919
+input bytes and 21,949 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -103,15 +103,19 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
+`option t`, `ref t`, `mut t`, `cell t`, `box t`, `vec t`, `provider` or
+a function `a -> b`. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
-`fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
+`fail`, `diverge`, `random` and `alloc`. The prelude supplies `true`,
+`false`,
 `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
-as `u8 : u8 -> u8` in `u8 3`, and the failure handler `attempt`. The
+as `u8 : u8 -> u8` in `u8 3`, the failure handler `attempt`,
+`box : a -> box a / alloc, fail`, `box.init : a -> box a / alloc, fail`,
+`arena : u32 -> provider` and `alloc : provider -> handler`. The
 integer types are `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`,
 `i64` and `i128`.
 
@@ -123,8 +127,9 @@ An expression is a name, a number, a string, an application, an
 addition `a + b`, `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
-`p.name`, a match or a handler scope `with attempt (e)` whose value a
-sequence discards. An arm's pattern is a name for what it matches, `_`,
+`p.name`, a match, `box e`, `box.init e`, `arena n`, `alloc p`, or a
+handler scope `with h (e)` whose value a sequence discards when `h` is
+`attempt`. An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
 as in `some (some n)` or `some none`, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
@@ -193,6 +198,21 @@ not a type error.
   returns 0, as row judgments_wrap says, and an `i8` sum of 127 and 1
   returns -128, as [RUN.NUM.541](../.x/tests/evaluation/numbers/fixed.lr)
   says.
+- **Storage.** `box t` and `vec t` are owning types and never copy, so a
+  second consuming use of a place is an ownership error. `box e` and
+  `box.init e` give a box of the payload's type and request allocation,
+  which adds the `alloc` and `fail` effects, so a pure signature does not
+  admit them. `box.init` is the direct initializer and has the same type
+  and effects here; the evaluator cannot run either form yet. `vec t`
+  names an owned vector and has no construction form in this fragment.
+  `arena n` makes a `provider` from a `u32` capacity, and `alloc p`
+  makes a handler from a provider. A `with` scope whose handler has that
+  handler type checks its body as it is, as
+  [construction in place](../.x/spec/25-placement.md) asks. The checker
+  does not track provider regions or their lifetimes, so it does not
+  reject a value that escapes a local provider; the
+  [placement replay](../../tests/compiler/placement/README.md) owns
+  those rules in the generator.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
@@ -588,11 +608,12 @@ each case.
 
 ## Not yet
 
-Effect rows of several variables, recursion without a signature,
+Effect rows of several variables, an effect list of several names,
+recursion without a signature,
 the group filter's certificates in the checker, reading a cell, `sync`,
 isolated local state,
 written future types, results and the scopes that keep them, handler
-values outside a scope, `alloc` and its providers, the sequence form
+values other than `attempt` and `alloc`, the sequence form
 `let _ := with h;`, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, projections that move
@@ -615,7 +636,12 @@ application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
-runs a program. The
+runs a program. Provider regions, a local provider's scope, `vec`
+construction and its capacity annotation, the two-argument array
+initializer of `box.init`, and the evaluator's runtime support for
+`box`, `box.init`, `arena` and `alloc` are missing; the
+evaluator unit is at C0's size limit and needs the reader split of
+[PR 1659](https://github.com/ubugeeei-prod/lyren/pull/1659) first. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
