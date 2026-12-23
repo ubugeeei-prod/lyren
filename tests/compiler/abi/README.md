@@ -195,7 +195,8 @@ bytes and one as a plain address, although each crosses in rdi alike.
 The listing of calls lowers a C string as one address and counts it as
 one parameter toward the limit, returns a C string result in rax or r0,
 and refuses one as a status payload. The adjacent resolutions bind C
-string results on both sides and refuse one imported as an address.
+string results on both sides and refuse one imported as an address and
+one that may be null imported as never null.
 
 No row names a C string, so the string program checks none and lists
 adjacent strings only. From C, ASCII text, a lone terminator and UTF-8
@@ -343,6 +344,8 @@ would pass C0's input limit of 81,919 bytes.
 | Both | [spell.lr](spell.lr) | A 119-byte caller of `uint32_t ly_spell (uint32_t (*code) (void *, const char *), void *context)`, each's without n, passing its own 15-byte callback in rdi and a context holding 10 on its stack in rsi, with the sentinels. `spell` lowers "Lyren" into 8 bytes and passes it to `inner`, whose first block jumps to the adapter that `x64_invoke` emits, which places the context in rdi and, after its scan, the name's address in rsi. The callback returns the name's length plus the u32 at its context, and `spell` adds one. | Expecting 16 exits 0, expecting 17 exits 3 |
 | Import | [label_call.lr](label_call.lr) | A 16-byte provider of `const char *ly_label (void)`, declared UTF-8 with 8 accessible bytes, that returns the address of "Lyren", a zero byte and "!!" after its `ret`, with the parameter in place of the zero byte. The import adapter copies the 8 bytes into the arena, and main lifts them with `c_lift_cstring` and writes the length, 200 without a terminator, or 100 plus the offset of ill-formed UTF-8. | Parameter 0 writes 05, parameter 1 writes c8 |
 | Import | [label_call.lr](label_call.lr) | A 3-byte provider that returns a null address. | The adapter traps after the call: exit 1, nothing written |
+| Import | [label_call.lr](label_call.lr) | The 16-byte provider behind a declaration where a null address stands for no string. | Writes 05, as without it |
+| Import | [label_call.lr](label_call.lr) | The 3-byte null provider behind that declaration. | The adapter gives the empty value and main writes 00: exit 0 |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider

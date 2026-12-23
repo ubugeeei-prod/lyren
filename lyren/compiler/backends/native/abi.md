@@ -125,9 +125,11 @@ terminator, so every such string is refused as unterminated, and the
 export adapter traps at a bound above 1 MiB, as for a span. The
 fingerprint compares both, so a string of another encoding or bound, or
 a plain address in the same register, is a different binding. A result
-can be `c_returning_string (encoding, length)` alike, returned and lowered
-as an address. No status payload carries one, so `c_lower_status` refuses
-it at the result as outside the profile.
+can be `c_returning_string (encoding, length, policy)` alike, returned and
+lowered as an address, where the policy `c_never_null` or `c_null_as_none`
+says whether a null address stands for no string; the fingerprint compares
+it too. No status payload carries one, so `c_lower_status` refuses it at
+the result as outside the profile.
 
 `c_lowered` holds the result and the pieces of each argument in order.
 `c_unlowered` names the position, 0 for the result or the C parameter,
@@ -189,8 +191,9 @@ among its first bytes, as many as it holds or as the declaration makes
 accessible, whichever is fewer, so the callee never reads past either.
 Lyren code makes such a value with `c_lower_cstring`. A C string result of
 an import is copied like an export's parameter, from the address in rax,
-before Lyren code runs again; no export returns one, since its bytes would
-be lent past the return without an explicit loan.
+before Lyren code runs again, and a null address traps unless the policy
+makes it the empty value; no export returns one, since its bytes would be
+lent past the return without an explicit loan.
 
 | Request | Gives | Refuses |
 | --- | --- | --- |
