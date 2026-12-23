@@ -351,7 +351,9 @@ status.
 - The generator reports a word in decimal, unit as `()`, an option of a
   word as its constructor applies and text between quotes, and refuses
   any other value. It runs a text literal only on one line without an
-  escape or a hole, so a native run of any other text stays `pending`.
+  escape or a hole, as in `native heap 0 success value "hello Lyren",
+  native pass` for RUN.UNIT.002, so a native run of any other text stays
+  `pending`.
 
 ## The dependent checker
 
