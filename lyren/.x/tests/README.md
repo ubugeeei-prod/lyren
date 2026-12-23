@@ -13,7 +13,9 @@ earns a pass.
 Use one numbered product per behavior under `<domain>/<family>/`.
 Keep multiline input and structured expectations together. Put executable
 adapters in [the runner directory](../runner/). The [specification](../spec/)
-defines the rule. Link to it from the family index below.
+defines the rule. Link to it from the family index below, and append the
+shard's path to [shards.txt](../runner/shards.txt), which lists every shard
+that the document runner replays, in order.
 
 This index covers selected syntax, inference, checking, effect and
 resource rules. Older fixtures and JSONL manifests still feed other
@@ -407,35 +409,29 @@ cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
 chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 "$work/matrix"
 printf U > "$work/lists"
-families=(inference/{application,constructors,indices,patterns,rank,names}
-  ownership/{evidence,resources,projections}
-  syntax/{inputs,bindings} effects/{failure,batch}
-  types/{usage,erasure,indices,terms} evidence/relations operations/traversal
-  types/identity)
-for family in "${families[@]}"; do
-  for shard in lyren/.x/tests/"$family"/*.lr; do
-    printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
-    printf R | cat - "$shard" | "$work/cases" > "$work/requests"
-    "$work/replay" < "$work/requests"
-    printf O > "$work/observed"
-    for ((k = 0; ; k++)); do
-      printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
-      test -s "$work/source" || break
-      printf I | cat - "$work/source" | "$work/parse" > "$work/image"
-      printf G | cat - "$work/image" | "$work/groups" >> "$work/observed"
-      printf C | cat - "$work/image" | "$work/check" >> "$work/observed"
-    done
-    printf '\n' | cat "$work/observed" - "$shard" | "$work/cases"
-    for ((k = 0; ; k++)); do
-      printf 'W%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
-      test -s "$work/source" || break
-      status=0
-      printf X | cat - "$work/source" | "$work/dependent" > "$work/reply" || status=$?
-      { printf 'D%d\n%d\n' "$k" "$status"; cat "$work/reply"; printf '\n'; } |
-        cat - "$shard" | "$work/cases"
-    done
+while read -r leaf <&3; do
+  shard=lyren/.x/tests/$leaf
+  printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
+  printf R | cat - "$shard" | "$work/cases" > "$work/requests"
+  "$work/replay" < "$work/requests"
+  printf O > "$work/observed"
+  for ((k = 0; ; k++)); do
+    printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
+    test -s "$work/source" || break
+    printf I | cat - "$work/source" | "$work/parse" > "$work/image"
+    printf G | cat - "$work/image" | "$work/groups" >> "$work/observed"
+    printf C | cat - "$work/image" | "$work/check" >> "$work/observed"
   done
-done
+  printf '\n' | cat "$work/observed" - "$shard" | "$work/cases"
+  for ((k = 0; ; k++)); do
+    printf 'W%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
+    test -s "$work/source" || break
+    status=0
+    printf X | cat - "$work/source" | "$work/dependent" > "$work/reply" || status=$?
+    { printf 'D%d\n%d\n' "$k" "$status"; cat "$work/reply"; printf '\n'; } |
+      cat - "$shard" | "$work/cases"
+  done
+done 3< lyren/.x/runner/shards.txt
 "$work/cases" < "$work/lists"
 ```
 
