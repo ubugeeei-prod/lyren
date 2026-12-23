@@ -71,6 +71,8 @@ the checker.
 | [record_negative](cases/record_negative.lr) | negative | A record's field `next : node -> u32` puts `node` in a domain. |
 | [record_option](cases/record_option.lr) | tree | A field `tail : option cell` is positive; the checker leaves the recursive record unsupported. |
 | [record_initializer](cases/record_initializer.lr) | unknown | A field typed by its initializer `(none : option (link -> u32))` is checked too. |
+| [record_stated](cases/record_stated.lr) | tree | The type `(none : option link)` states is the field's, and it is positive. |
+| [record_lambda](cases/record_lambda.lr) | negative | `next := \| (l : link) -> 0` states no type and has `link` in a domain. |
 | [nominal_negative](cases/nominal_negative.lr) | negative | The representation of `new (knot -> u32)` puts `knot` in a domain. |
 | [nominal_option](cases/nominal_option.lr) | tree | `new (option chain)` is positive. |
 | [record_forest](cases/record_forest.lr) | mutual | A sum and a record that hold each other form one positive group. |
@@ -158,6 +160,10 @@ Each of these changes made the replay fail.
   record_initializer and record_mutual.
 - Checking no representation of a nominal type: case nominal_negative
   becomes `accepted inductive knot`, `verdict: differs from the status`.
+- Reading no type that an initializer states, as the filter did: case
+  record_stated is `rejected positivity at link`.
+- Checking no initializer without a stated type: case record_lambda
+  becomes `accepted inductive link`.
 - Delaying every field of a coinductive constructor: case strict_field
   becomes `accepted coinductive stream productive ones`.
 - Letting a constructor delay outside the place returned: case
@@ -233,8 +239,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,723 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,854 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 91
+other builds shared the machine, including six compilations and 93
 programs.
