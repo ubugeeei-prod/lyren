@@ -12,6 +12,7 @@ source bytes and the observation that
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
+| MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
@@ -368,3 +369,20 @@ written signature, `let forever := | (x : u32) : u32 -> forever x` is
 forever x` asks to be total and is `rejected termination@37`. The next
 checker then leaves the accepted group `unsupported recursion@4`, and no
 stage measures a stack, allocation or query budget yet.
+
+## Allocation
+
+The rule index's allocation and address laws R013–R020 follow chapter
+21's placement and costs, so they form MEM.ALLOC: the caller's region,
+exhaustion and initialization in regions.lr, pinned handles and local
+pins in pins.lr, and awaiting and cancelling futures in futures.lr.
+R018 and R019 name the same bytes, `t.await`, but differ in context and
+observation, so they stay two cases with one digest. The other sources
+had one ID each. Chapter 21 states R013, R014 and R016–R019, chapter 25
+adds that a full arena never retries on the heap, and chapter 29 never
+retries parent cancellation (R020). R015 boxes `large ()`, and chapter
+21 promises direct initialization only for `box.init`, so its zero
+full-size temporaries are the law's alone. The literal adapter answers
+`unsupported` for all eight, the compiler adapter has no scenario
+setup, and the next checker rejects `box` as `scope`, so none is checked
+for its rule yet.
