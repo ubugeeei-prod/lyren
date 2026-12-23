@@ -58,6 +58,13 @@ the checker.
 | [summarized](cases/summarized.lr) | unknown | `list` keeps its parameter positive, so a rose tree may hold `list rose`. |
 | [negative_summary](cases/negative_summary.lr) | unknown | `test` takes its parameter in a domain, so `test bad` hides `bad -> bool`. |
 | [covariant](cases/covariant.lr) | unknown | `ref tree` is covariant, yet `ref` has no summary. |
+| [future_held](cases/future_held.lr) | unknown | The prelude's `future` keeps its parameter positive, like `option`. |
+| [mut_opaque](cases/mut_opaque.lr) | unknown | `mut` has no summary either: `mut tree` is rejected. |
+| [cell_opaque](cases/cell_opaque.lr) | unknown | Nor has `cell`: `cell tree` is rejected. |
+| [either_positive](cases/either_positive.lr) | tree | Each side of a binary sum is checked, so `tree \| u32` is positive. |
+| [either_negative](cases/either_negative.lr) | negative | `(tree -> u32) \| u32` puts `tree` in a domain on one side. |
+| [effect_codomain](cases/effect_codomain.lr) | field | The effects in `u32 -> tree / log` are no type: `tree` is in the codomain. |
+| [effect_domain](cases/effect_domain.lr) | negative | `tree -> u32 / log` keeps `tree` in the domain. |
 | [opaque_free](cases/opaque_free.lr) | unknown | An opaque `f` is harmless while it holds no tree. |
 | [unfolded](cases/unfolded.lr) | alias | A member alias `nat -> tree` unfolds to a positive body. |
 | [family_alias](cases/family_alias.lr) | alias | An alias family outside the group keeps its parameter negative. |
@@ -131,6 +138,7 @@ the checker.
 | [nested_input](cases/nested_input.lr) | subterm | The input pattern `(succ (succ n))` decomposes twice: `f n` is total. |
 | [product_subject](cases/product_subject.lr) | mutual_down | `match (m, n) with \| (succ p, q) -> f p q`: each part keeps its input's size, so `p` is smaller than `m`. |
 | [product_second](cases/product_second.lr) | same | `\| (x, succ r) -> f r (succ (succ r))` shrinks `n`, not `m`, and `f zero 5` never ends. |
+| [implicit_input](cases/implicit_input.lr) | subterm | `{e : effect}` takes no argument, so `drain p` is a full call on a smaller `n`: total. |
 | [split_family](cases/split_family.lr) | tree | A family split into one clause per index is no function: unsupported `type`. |
 | [split_negative](cases/split_negative.lr) | negative | The same form with a field `bad n -> u32` is not accepted either. |
 | [split_later](cases/split_later.lr) | negative | Nor is it when only the second clause yields the sum, after `\| zero -> u32`. |
@@ -144,6 +152,14 @@ Each of these changes made the replay fail.
   `verdict: differs from the status`.
 - Giving `ref` a summary: case covariant is accepted, `verdict: differs
   from the status`.
+- Taking `future` out of the prelude heads that keep their parameter:
+  case future_held is `rejected positivity at tree`.
+- Reading a binary sum, or the effects after a result, as an opaque
+  type: case either_positive, or effect_codomain, is `rejected
+  positivity at tree`.
+- Counting an implicit input as an argument: case implicit_input becomes
+  `accepted inductive nat diverge drain`, and the listing differs from
+  rows.txt.
 - Not unfolding a member alias: row alias is accepted, `verdict:
   differs from the status`.
 - Counting an equal input as shrinking: row same becomes `accepted total
@@ -242,5 +258,5 @@ printf R | cat - image | ./evaluator
 The trimmed group filter takes 81,854 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 93
+other builds shared the machine, including six compilations and 101
 programs.
