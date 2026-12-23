@@ -231,7 +231,10 @@ empty line, as in
 - A rejection that says `pass` must report the code of its rule at an
   offset within the text of its `at`. Its README gives the codes:
   `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
-  `unused_linear` E49. A rule without a code stays `pending`.
+  `unused_linear` E49. A name that no scope resolves is E32 at that name,
+  so `unbound_name` and `forward_reference`, a later binder's name, are
+  E32 too, as INF.NAME.007 and 012 observe. A rule without a code stays
+  `pending`.
 - A pending check shows the reply and claims nothing.
 
 The fragment has no shorthand type binders, products or literal
@@ -365,7 +368,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 64 pass, check 25 pass and 334 pending, ...`, and the
+`phases: syntax 64 pass, check 27 pass and 332 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
