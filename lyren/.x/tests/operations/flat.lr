@@ -1,0 +1,136 @@
+// rule: iter.flat_map (20-std-crosswalk.md, Iterator)
+// No row covers flat_map. up_to is the book's `| n -> iter.range 0 n`:
+// over the rows [1, 4) it expands 1, 2 and 3 into 0, then 0, 1, then
+// 0, 1, 2, and a counted stage under it sees four pulls, one per row and
+// one for the end. Adjacent cases: an empty expansion between two others,
+// an empty input, repetitions including none, a filter below, a nested
+// flat_map, a take that stops inside an expansion, a collection after two
+// pulls, an overflow, one expansion of 100000 words, exact lengths at the
+// edge of u32, and refused reversals and ends.
+
+let counted_line :=
+  | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_gathered (collect source);
+    print_pulls tally
+  )
+
+// flat_map over a counted source, collected, then the source's pulls.
+let flat_line :=
+  | (label : bytes) (expansion : word_expansion) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    counted_line label tally (flat_map expansion (counting tally source))
+  )
+
+let print_exactness :=
+  | (evidence : exactness) : u32 -> match evidence with
+    | exactly count -> (
+      let _ := print (bytes "exactly ");
+      print_decimal count
+    )
+    | not_exact     -> print (bytes "not exact")
+
+let exact_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_exactness (exact_remaining source);
+    write 10
+  )
+
+let refused_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match reverse source with
+      | reversed _       -> print (bytes "reversed")
+      | not_double_ended -> print (bytes "not double-ended");
+    let _ := match double_ended source with
+      | ends_ready _ -> print (bytes ", ends")
+      | ends_refused -> print (bytes ", no ends");
+    write 10
+  )
+
+// Pull count times and return the state after them.
+let pulled_times :=
+  | (count : u32) (source : traversal) : traversal -> match count with
+    | 0 -> source
+    | _ -> (
+      let step (_, _, rest) := next source;
+      pulled_times (count - 1) rest
+    )
+
+let listing :=
+  | (first second third : u32) : traversal -> (
+    let region := alloc 12;
+    let _ := write_word region 0 first;
+    let _ := write_word region 1 second;
+    let _ := write_word region 2 third;
+    each_word region
+  )
+
+let expansions :=
+  | (_ : u32) : u32 -> (
+    let _ := flat_line (bytes "up_to of [1,4)") up_to (span 1 4);
+    let _ := flat_line (bytes "up_to of 3,0,2") up_to (listing 3 0 2);
+    let _ := flat_line (bytes "up_to of [4,4)") up_to (span 4 4);
+    let _ := flat_line (bytes "repeated 2 of [5,8)") (repeated 2) (span 5 8);
+    let _ := flat_line (bytes "repeated 0 of [5,8)") (repeated 0) (span 5 8);
+    let evens := filter (multiple_of 2) (span 1 7);
+    let _ := flat_line (bytes "up_to of evens") up_to evens;
+    let cells := flat_map up_to (span 1 3);
+    flat_line (bytes "repeated 2 of up_to of [1,3)") (repeated 2) cells
+  )
+
+// A take ends inside the third expansion without another pull of the
+// rows; two pulls leave the rest of the first repetition to collect; an
+// overflow below passes with its word.
+let partial :=
+  | (_ : u32) : u32 -> (
+    let rows := new_tally 0;
+    let lazy := take 5 (flat_map up_to (counting rows (span 1 100000)));
+    let _ := counted_line (bytes "take 5 of up_to") rows lazy;
+    let items := new_tally 0;
+    let three := flat_map (repeated 3) (counting items (span 0 4));
+    let rest := pulled_times 2 three;
+    let _ := counted_line (bytes "repeated 3 after two pulls") items rest;
+    let overflowing := map (scaled 2147483648) (span 0 4);
+    let _ := flat_line (bytes "repeated 1 of an overflow") (repeated 1) overflowing;
+    match count_items (flat_map up_to (span 100000 100001)) with
+      | tallied count  -> (
+        let _ := print (bytes "count of up_to 100000: ");
+        let _ := print_decimal count;
+        write 10
+      )
+      | count_failed _ -> print (bytes "count failed\n")
+  )
+
+// A repetition multiplies the items left, then adds the words left of the
+// current one; both steps can leave u32.
+let exact_lengths :=
+  | (_ : u32) : u32 -> (
+    let three := flat_map (repeated 3) (span 0 4);
+    let _ := exact_line (bytes "exact repeated 3 of [0,4)") three;
+    let _ := exact_line (bytes "exact after two pulls") (pulled_times 2 three);
+    let _ := exact_line (bytes "exact up_to of [1,4)") (flat_map up_to (span 1 4));
+    let _ := exact_line (bytes "exact up_to of [4,4)") (flat_map up_to (span 4 4));
+    let last_row := pulled_times 1 (flat_map up_to (span 3 4));
+    let _ := exact_line (bytes "exact up_to of [3,4) after a pull") last_row;
+    let widest := repeated 4294967295;
+    let _ := exact_line (bytes "exact widest of [0,1)") (flat_map widest (span 0 1));
+    let _ := exact_line (bytes "exact widest of [0,2)") (flat_map widest (span 0 2));
+    let half := repeated 2147483647;
+    let fits := pulled_times 1 (flat_map half (span 0 2));
+    let _ := exact_line (bytes "exact half of [0,2) after a pull") fits;
+    let beyond := pulled_times 1 (flat_map half (span 0 3));
+    exact_line (bytes "exact half of [0,3) after a pull") beyond
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := expansions 0;
+    let _ := partial 0;
+    let _ := exact_lengths 0;
+    refused_line (bytes "flat_map") (flat_map up_to (span 0 3))
+  )

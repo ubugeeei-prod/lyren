@@ -41,6 +41,7 @@ skip, so each pull does a bounded amount of work.
 | `map_while change t` | iter.map_while: transformed items until a transform leaves u32, which ends the traversal | lazy |
 | `scan step initial t` | iter.scan: the running result of a fold step after each item, ending when it leaves u32 | lazy |
 | `step_by n t` | iter.step_by: the first item and every nth after it | `striding` with a traversal, or `zero_stride` for n = 0 |
+| `flat_map expansion t` | iter.flat_map: the words of each item's expansion in order, `up_to` for the words 0 up to the item, the book's `\| n -> iter.range 0 n`, or `repeated k` for the item k times | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
@@ -70,9 +71,9 @@ skip, so each pull does a bounded amount of work.
 | `fill_into slots t` | iter.fill_into the caller's size / 4 word slots | `filled` with the residual, `drained`, `fill_failed` |
 
 Every stage but take, chain, skip, take_while, skip_while, map_while,
-scan and step_by is stateless, so the successor shares the pipeline and
-only the cursor moves. A pull returns a product and stores nothing;
-building a pipeline places its constructors in the arena once.
+scan, step_by and flat_map is stateless, so the successor shares the
+pipeline and only the cursor moves. A pull returns a product and stores
+nothing; building a pipeline places its constructors in the arena once.
 `take` also places a budget word there and spends one unit per emitted
 item, not per pull, so a filtered skip costs nothing. `chain` places two
 words: whether its input has ended and where `other` starts. The pull
@@ -86,7 +87,12 @@ polling its input again, and skip_while emits it and every item after
 it, whether they pass or not. map_while and scan record their end the
 same way, scan keeps its running result in a second word, and step_by
 its step and the items left to drop before the next emission; those
-items come out as skips. A consumer stops at
+items come out as skips. `flat_map` places two words: how many words of
+the current expansion are left and the item it expands. A pull with
+words left emits the next of them without polling its input; otherwise
+it pulls the input once and starts the expansion of the item it gets,
+so an empty expansion comes out as a skip and a long one costs one
+pull per word. A consumer stops at
 `done`, at a failure, or when it has what it needs, and never pulls
 again. `fill_into` checks its capacity before each pull, so zero slots
 pull nothing and full slots return the residual without polling it:
@@ -145,6 +151,10 @@ to 0; take_while and skip_while are not exact until their test has
 failed, then take_while is exactly 0 and skip_while its input's rest.
 map_while and scan are exact only once they have ended, and step_by of
 an exact input counts the item after the drop and every nth after it.
+flat_map adds the words left of the current expansion to those still to
+come: `repeated k` makes k of each item of an exact input, unless the
+total leaves u32, while `up_to` depends on the items and is exact only
+once its input has none left.
 `zip_exact right left` compares both counts first and returns
 `lengths_differ` or `length_unknown` without pulling either side, so a
 zip it returns never ends with `pair_unmatched` unless a transform
@@ -216,21 +226,24 @@ The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
 rule that both stop at the first success, chain against the rule
 that it exhausts the pipeline input first, enumerate against its
-numbering, text_chars against scalars of every width, and reverse
-against the order of what remains.
+numbering, text_chars against scalars of every width, reverse against
+the order of what remains, and flat_map against the order of each
+expansion.
 
 ## Limits
 
 S0 has no type parameters and passes no functions, so items are words
-and a filter or transform is a value of `word_test` (`multiple_of`,
-`below`, `at_least`, `equal_to`) or `word_map`: a closure becomes data,
-and the set of stages is fixed here. Neither is a
-dictionary: a user-defined sink, fold step or source needs a new
-constructor. The budget of `take` and the state of `chain` are shared by
-every successor, so an older state pulled again sees them as they are
-now. A zip and an enumeration yield pairs, which are not words, so
-neither is a traversal and neither composes with the other stages or
-consumers; only `unzip` consumes a zip.
+and a filter, transform or expansion is a value of `word_test`
+(`multiple_of`, `below`, `at_least`, `equal_to`), `word_map` or
+`word_expansion` (`up_to`, `repeated`): a closure becomes data, and the
+set of stages is fixed here. None is a dictionary: a user-defined sink,
+fold step, source or expansion, such as the squares below each item,
+needs a new constructor. The state of a stage that keeps one, such as
+the budget of `take` or the expansion of `flat_map`, is shared by every
+successor, so an older state pulled again sees it as it is now. A zip
+and an enumeration yield pairs, which are not words, so neither is a
+traversal and neither composes with the other stages or consumers; only
+`unzip` consumes a zip.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
