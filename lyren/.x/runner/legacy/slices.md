@@ -484,14 +484,15 @@ in tests/cases, besides P08, P17 and the boundary families.
 
 ## Boundary families
 
-The boundary families C, F, N, I and U moved whole, each into the
+The boundary families C, F, N, I, U and X moved whole, each into the
 shards of its rule. Each case has a boundary ID alone, and each source
 had one ID. None is pending: the checks job's literal adapter reproduces
 every one from the decoded sources, and a copy with one wrong
 expectation fails, as `C000080 FAIL observation mismatch` shows for c2
 81 of `\u{80}`, `N1258` for an accepted `let n : i8 := 128`, `I1053`
-for `div (-128) (3)` truncated to -42 and `U127` for `(u8 127) + 1` read
-as the signed -128.
+for `div (-128) (3)` truncated to -42, `U127` for `(u8 127) + 1` read
+as the signed -128 and `X128` for `bytes "\x80"` written as the UTF-8 c2
+80 of U+0080.
 
 - C, the 17 scalar escapes of bytes literals, joined SYN.LIT in
   scalars.lr. As chapter 3's literals state, a scalar up to `\u{7f}`
@@ -526,3 +527,10 @@ as the signed -128.
   U255's `(u8 255) + 1`, which shares addition.lr with R096, wraps to
   zero. The cases carry no comments: the header of each shard states the
   rule, and the source and value of each case show the rest.
+- X, `bytes "\xHH"` for each octet from 00 to fe, joined SYN.LIT in eight
+  shards named for the hex range, from byte_escapes_00_1f.lr to
+  byte_escapes_e0_fe.lr, beside X255 and R203 in bytes.lr. Chapter 3
+  keeps `\xHH` for bytes literals, and chapter 14 decodes it as one
+  octet, so each case writes its octet alone, even the continuations and
+  leads of UTF-8 and the octets that UTF-8 never uses, which the shard
+  headers name.
