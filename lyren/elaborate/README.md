@@ -91,13 +91,13 @@ used that way.
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32` | A transparent alias: the scalar type itself, and `word 3` is `u32 3`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
-| `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: clauses of one input each, selected by the head of that input. |
+| `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
-A type is `bool`, `u32`, `u8`, `str`, `string`, `()`, a nominal type,
+A type is `bool`, `u32`, `u8`, `u64`, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
