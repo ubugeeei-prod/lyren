@@ -251,6 +251,8 @@ generator refuses is listed with its verdict, as a case is.
 | log_call | Logs keep their order across a call. | `log start`, `log note`, then `value 5` |
 | log_hole | A hole in a log's text. | unsupported expression |
 | log_escape | An escape in a log's text. | unsupported expression |
+| nullary_call | `five ()` runs a nullary `five`. | `value 5` |
+| nullary_extra | `five () 3` would apply the word `five ()` gives. | unsupported input at `five` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
