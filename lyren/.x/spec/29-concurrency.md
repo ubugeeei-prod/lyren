@@ -25,6 +25,163 @@ order. On an escaping failure cancel unfinished siblings and retain all
 committed failures. A child wrapped in attempt returns its failure as data.
 No cancellation can silently consume a pending linear success value.
 
+## Scope arbitration
+
+A scope owns its children until each child is quiescent and every result
+has an owner. Choosing an outcome, completing cleanup and returning to the
+caller are separate events. This applies equally to inline polling and to
+work submitted to an executor. No scheduling or allocation is implicit
+in constructing a [future](28-computation.md#suspension).
+
+### Inputs and effects
+
+For a fixed product of futures, both combinators consume the product once
+and return a future. Evaluate the inputs once in source order. If construction
+fails partway, retain the effects already performed and clean up the
+initialized prefix. Cancel and join any submitted work in that prefix.
+A consumed handle cannot be polled, submitted or used in another slot.
+
+* Join preserves product shape, labels, order and individual result types.
+  The empty product completes with unit. A singleton still gives a
+  singleton product. Already completed members can wait for other members.
+* Race requires at least one input and a common checked result type.
+  A singleton returns its element. Inject into a chosen sum explicitly
+  when the alternatives differ. Never infer a new union from a tie.
+  A dynamically sized input needs evidence of nonemptiness or an explicit
+  empty case before racing. Never park an empty race indefinitely.
+* Include the effects of all reachable polls, construction, losing paths
+  and mandatory cleanup in their actual phases. Await carries async even
+  when optimized to immediate delivery. A fixed product uses no implicit
+  vector. Charge retained slots, registration, scheduling and any explicit
+  overflow storage under the [resource contract](31-cost.md).
+
+```lr
+let collect :=
+  | (x : result u8 u16) (y : result u8 u32) ->
+    (join (future (with attempt (x?)), future (with attempt (y?)))).await
+
+let stop :=
+  | (x : result u8 u16) (y : result u8 u32) ->
+    with attempt ((join (future (x?), future (y?))).await)
+```
+
+Collect returns a pair of results. Both children can report errors as
+data. Stop returns one result with success type `(u8, u8)` and error type
+`(u16 | u32)`. The first escaping failure stops the join. The injection
+identifies the [failure domain](21-resources.md#typed-failure-composition),
+independently of the branch that won. A selective handler leaves other
+domains intact. A captured error is also a successful value for race.
+Parent cancellation never becomes an error payload through attempt.
+
+### Transition at a poll boundary
+
+1. Assign each admitted child an immutable position in input order.
+   Seal admission when closing begins. Synchronize admission and closure
+   so that a concurrent submission either joins the owned set or fails
+   without transferring its captures. Never leave an unregistered interval
+   in which work can run. A child may own a nested scope subject to the
+   same rule. No descendant or callback may outlive its permitted loans.
+2. Take one snapshot as in [commitment](#commitment). A wake requests a
+   poll. It is not a terminal report. Coalesce wakes per live registration.
+   Poll a given child exclusively at most once per turn. Queue new wakes
+   for a subsequent turn. A perpetually self-waking child cannot prevent
+   another ready sibling from receiving its turn while the scope is open.
+   Distinguish an already deposited outcome from a request to run code.
+   Never start losing work merely to fill a batch.
+3. An accepted terminal report transfers its value or cause to the
+   corresponding slot once. Freeze it there until disposition. A slot
+   cannot report twice. Earlier held join successes still occupy their
+   original slots. Synchronize publication with consumption under the
+   [memory model](22-memory.md). A batch boundary alone supplies no
+   ordering between unrelated child accesses.
+4. Apply the following table top to bottom to an open scope. Use input
+   position only within the current batch. A later lower position cannot
+   displace an earlier decision. A tie does not grant permission to
+   reorder observable argument evaluation.
+
+| First applicable condition | Decision |
+| --- | --- |
+| Parent cancellation | Cancel the scope |
+| Monotonic time at or past the armed deadline | Expire the scope |
+| Race with any terminal report | Take the lowest reporting position, success or failure |
+| Join with escaping failures | Take the lowest failing position |
+| Join with every slot successful | Take the product in input order |
+| Otherwise | Hold completed values and wait for remaining children |
+
+5. Commit exactly one decision. For a waiting join, a held success commits
+   that slot only. A later deadline can still win the scope. After a
+   terminal decision no event reopens the scope or initiates another retry.
+   Late notifications for revoked registrations carry no authority over
+   reused storage. An in-flight producer still owes its acknowledgement
+   and the disposition of any acquired payload.
+
+### Closing and publication
+
+Stop admitting work. Signal every unfinished child before waiting for
+any one of them. Cancellation of an unpolled child releases its captures
+without entering its body. Running children cooperate at cancellation
+points. Recursively drain descendants, required closes and in-flight
+registrations. Revoke callbacks and establish quiescence before returning
+borrowed storage to the parent. Synchronous drop may take this path only
+when no mandatory asynchronous work remains or responsibility transfers
+to a checked enclosing owner. Dropping a handle never detaches its child.
+
+Preserve each child's local reverse acquisition order. Independent cleanup
+may overlap. Respect cross-child lifetime dependencies and serialize
+observable reports by the same batch and position rule. Never hold a
+synchronous guard across a drain that may suspend. A non-cooperating
+foreign call needs a completion or cancellation contract for bounded
+return. Without progress evidence the drain may remain pending. Timeout
+cannot authorize freeing storage early.
+
+| Slot at closing | Required disposition |
+| --- | --- |
+| Unfinished | Request stop, join and discharge remaining captures |
+| Selected success | Hold for delivery until all mandatory cleanup succeeds |
+| Unselected or invalidated success | Discharge exactly once, including any contained error value |
+| Primary escaping failure | Transfer the typed cause once |
+| Other escaping failure | Retain its committed identity and fulfill its payload contract |
+
+Check all possible dispositions before accepting the program. In
+particular, a linear result can lose a race, or a held join result can
+lose its recipient. Require a verified consuming action or ownership
+transfer on each such exit. Never synthesize disposal for an outstanding
+duty. Plan enough capacity before admission for all required typed
+outcomes. [Bounded history](#bounded-reporting) is optional and cannot
+own the only copy of a required result.
+
+Finish mandatory cleanup under the cancellation mask. A late parent
+request or deadline cannot replace the committed decision. If cleanup
+fails after a selected success, promote the first committed cleanup
+failure, discharge the withheld success and finish all remaining cleanup.
+Later failures are secondary. For an existing failure, deadline or
+cancellation keep the original primary. A losing child's ordinary failure
+does not override a race winner. A failure of required cleanup does.
+Publish once, only after all non-delivered slots and cleanup obligations
+have been accounted for. A parent receives either a fully initialized
+success or the final non-success outcome.
+
+### Replay and lowering
+
+Record semantic positions, admission order, snapshot membership,
+monotonic clock observations, parent signals, terminal reports, cleanup
+reports and disposition order for deterministic arbitration replay.
+Exclude worker IDs and pointer order. Given equal inputs require equal
+decisions, deliveries, release counts and primary causes. Reproducing
+child computations also requires their external inputs and synchronization
+observations. Do not promise identical schedules across live runs.
+
+A fused implementation may specialize positions, remove dead tags, use
+caller-provided storage and omit proved unnecessary cancellation checks.
+Preserve poll boundaries observable by competing events, the winning
+cause, all cleanup and wake obligations, and the resulting resource
+bounds. Flattening nested races can change which cleanup finishes before
+a parent sees a report. Require equivalence before such a rewrite.
+
+See the [finite arbitration matrix](../tests/README.md#scope-model) and
+the [timeline scenarios](../tests/concurrency.jsonl) for distinct
+observations of ordering, recovery and diagnostic retention.
+
 ## Recovery
 
 Cancellation is cooperative at checked suspension and explicit poll points.

@@ -25,6 +25,7 @@ conflicting expectations against the rule before counting either as covered.
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
+| EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/) |
 | EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lr), [propagation](effects/failure/propagation.lr), [identity](effects/failure/identity.lr), [selection](effects/failure/selection.lr), [scopes](effects/failure/scopes.lr), [values](effects/failure/values.lr), [boundaries](effects/failure/boundaries.lr), [ownership](effects/failure/ownership.lr) |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
 | SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lr), [annotations](syntax/inputs/components.lr) |
@@ -73,7 +74,7 @@ shards never changes its ID.
 
 Use the next-dialect products in
 [constraints.lr](inference/application/constraints.lr). Each source is
-self-contained. The [reader](../runner/ir.lr) parses data without running its
+self-contained. The [reader](../runner/ir.lr) parses [phase claims](../runner/claims.lr) without running its
 declarations. Raw multiline strings preserve embedded escapes. Use a
 longer delimiter around an embedded triple quote. Keep invalid UTF-8 as
 a byte fixture in the [binary-safe corpus](../../../tests/README.md).
@@ -159,6 +160,33 @@ fails shows its exit status, never a verdict. An observation is evidence,
 not a claim: the claims stay pending until the checker prints the type of
 `target` and the rule a rejection breaks.
 
+## Scope model
+
+[EFF.BATCH](effects/batch/) checks [scope arbitration](../spec/29-concurrency.md#scope-arbitration).
+The [batch evaluator](../runner/resources.lr) receives two reports already
+available at one boundary. Each is pending, ready, caught (an error as
+data) or failed (an escaping request). Signal is quiet, deadline, cancel
+or both. The eight mode and signal pairs each cover all 16 report pairs.
+A waiting scope has only idle cleanup. Each terminal decision is checked
+with successful and failing mandatory cleanup. One race and five join
+snapshots wait, giving 6 + 2 times 122 = 250 observations.
+
+The expected string names the final outcome and both slot dispositions
+in input order. Poll means eligible for later polling. Hold retains a
+completed value. Deliver and deliver_err distinguish ordinary and captured
+values. Release consumes a withheld value. Cancel_join requires a stop
+and acknowledgement. Primary and secondary identify escaping causes.
+The model assumes each unused payload has a valid discharge and all
+required cleanup completes. It does not execute tasks or establish
+progress, synchronization or compiler support.
+
+[Shape](effects/batch/shapes.lr) and [composition](effects/batch/composition.lr)
+cases separately track typing, evaluation and ownership. The existing
+[timeline cases](concurrency.jsonl) cover events arriving in different
+batches, including late cancellation. Keep the batch shards split by
+cleanup outcome so observation replay fits the bootstrap arena.
+
+
 ## Resource models
 
 For `model := (status, value)`, the [reference evaluator](../runner/resources.lr)
@@ -204,7 +232,7 @@ lexer=(lyren/syntax/{arena,lexer}.lr)
 common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lr)
 helpers=(tests/compiler/syntax/{checks,trees}.lr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
-  lyren/.x/runner/{ir,cases}.lr | "$work/c0" | "$seed" > "$work/cases"
+  lyren/.x/runner/{ir,claims,cases}.lr | "$work/c0" | "$seed" > "$work/cases"
 cat "${common[@]}" "${helpers[@]}" lyren/syntax/text.lr \
   lyren/.x/runner/{ir,resources,replay}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
@@ -221,7 +249,7 @@ cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.
 chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}
 "$work/matrix"
 printf U > "$work/lists"
-families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources} syntax/inputs effects/failure)
+families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources} syntax/inputs effects/{failure,batch})
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"

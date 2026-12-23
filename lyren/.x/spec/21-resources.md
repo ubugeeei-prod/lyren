@@ -242,6 +242,8 @@ Combine these constraints through products and captures. `arc (mutex u64)` can c
 
 `future` retains a computation. `fork` submits work. Postfix `.await` can suspend and carries the async effect. Creating two futures and awaiting them sequentially does not promise overlap. Scoped tasks cannot escape their parent. An unstarted future still owns its captures. Check cancellation paths, sendability and pinning at actual suspension points.
 
+See [scope arbitration](29-concurrency.md#scope-arbitration) for result ownership.
+
 `join` combines pending work. Capturing each child's failure with `attempt` before joining preserves ordered outcomes. Letting failure escape can cancel siblings. `race` cancels the losers and completes required cleanup before exposing the winner. Preserve sequential versus parallel failure structure, including failed rollback. Do not retry parent cancellation.
 
 `retry 3` counts the first attempt. A timeout outside retry shares one deadline. A timeout inside starts per attempt and is retryable only when the failure policy selects it. Recreate consumed resources inside each attempt. A stream can suspend with retained state and must release it on early abandonment. An infinite definition still needs a separate productivity argument for finite observations. Recovery, simultaneous events and bounded failure histories remain open [#73](https://github.com/ubugeeei-prod/lyren/issues/73).

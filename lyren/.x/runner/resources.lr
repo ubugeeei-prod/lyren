@@ -1,4 +1,4 @@
-// Finite reference observations for chapter 31. No target program runs.
+// Finite reference observations for chapters 29 and 31. No target program runs.
 let resource_choice :=
   | (id value left right : bytes) : bool -> match check_same value left 0 with
     | true -> true
@@ -69,6 +69,90 @@ let stack_model :=
     format_copy out
   )
 
+// A finite arbitration model for chapter 29. The inputs are child reports
+// already owned by the scope, including values returned as error data.
+let child_report :=
+  | (id s : bytes) : u32 -> match check_same s "pending" 0 with
+    | true -> 0
+    | false -> match check_same s "ready" 0 with
+      | true -> 1
+      | false -> match resource_choice id s "caught" "failed" with
+        | true -> 2
+        | false -> 3
+
+// 0 waits, 1 and 2 pick a value, 3 returns both, 4 and 5 pick a failure.
+let choose_children :=
+  | (race : bool) (a b : u32) : u32 -> match race with
+    | true -> match a with
+      | 3 -> 4
+      | 0 -> match b with
+        | 0 -> 0
+        | 3 -> 5
+        | _ -> 2
+      | _ -> 1
+    | false -> match a with
+      | 3 -> 4
+      | _ -> match b with
+        | 3 -> 5
+        | _ -> match both (0 < a) (0 < b) with
+          | true -> 3
+          | false -> 0
+
+let batch_choice :=
+  | (id signal : bytes) (race : bool) (a b : u32) : u32 ->
+    match either (check_same signal "cancel" 0) (check_same signal "both" 0) with
+      | true -> 6
+      | false -> match resource_choice id signal "deadline" "quiet" with
+        | true -> 7
+        | false -> choose_children race a b
+
+let batch_outcome :=
+  | (0 : u32) -> "wait"
+  | (1 : u32) -> "left"
+  | (2 : u32) -> "right"
+  | (3 : u32) -> "pair"
+  | (4 : u32) -> "left_error"
+  | (5 : u32) -> "right_error"
+  | (6 : u32) -> "cancel"
+  | (7 : u32) -> "deadline"
+  | (_ : u32) -> "cleanup_error"
+
+let disposition :=
+  | (report side choice : u32) : bytes -> match choice with
+    | 0 -> match report with
+      | 0 -> " poll"
+      | _ -> " hold"
+    | _ -> match report with
+      | 0 -> " cancel_join"
+      | 3 -> match choice == (side + 3) with
+        | true -> " primary"
+        | false -> " secondary"
+      | _ -> match either (choice == 3) (choice == side) with
+        | true -> match report with
+          | 1 -> " deliver"
+          | _ -> " deliver_err"
+        | false -> " release"
+
+let batch_model :=
+  | (id : bytes) (r : case_reader) : bytes -> (
+    let race := resource_choice id (name_field r "mode") "race" "join";
+    let signal := name_field r "signal";
+    let a := child_report id (name_field r "left");
+    let b := child_report id (name_field r "right");
+    let chosen := batch_choice id signal race a b;
+    let cleanup := name_field r "cleanup";
+    let final := match chosen with
+      | 0 -> (let _ := check_require id (check_same cleanup "idle" 0) "idle"; 0)
+      | _ -> match resource_choice id cleanup "failed" "clean" with
+        | true -> match chosen < 4 with
+          | true -> 8
+          | false -> chosen
+        | false -> chosen;
+    let left := disposition a 1 final;
+    let right := disposition b 2 final;
+    check_join (batch_outcome final) (check_join left right)
+  )
+
 let resource_model :=
   | (id b out expected : bytes) : u32 -> (
     let pos := alloc 4;
@@ -76,10 +160,12 @@ let resource_model :=
     let r := case_reader (b, pos, out);
     let _ := expect_text r "let";
     let _ := product_open r "target";
-    let owners := resource_choice id (name_field r "model") "owners" "stack";
-    let actual := match owners with
-      | true -> owner_model id r
-      | false -> stack_model id out r;
+    let kind := name_field r "model";
+    let actual := match check_same kind "batch" 0 with
+      | true -> batch_model id r
+      | false -> match resource_choice id kind "owners" "stack" with
+        | true -> owner_model id r
+        | false -> stack_model id out r;
     let _ := expect_text r ")";
     let _ := check_require id (at_end r) "trailing input";
     check_require id (check_same actual expected 0) "wrong model result"

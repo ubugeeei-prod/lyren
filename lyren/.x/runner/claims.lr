@@ -1,0 +1,152 @@
+// The source line, counted from 1, and the exact text at which a phase
+// reports its finding. Line 0 is no location.
+let location := new (u32, bytes)
+
+let read_location :=
+  | (r : case_reader) : location -> (
+    let _ := product_open r "at";
+    let line := number_field r "line";
+    let text := text_field r "text";
+    let _ := product_close r;
+    location (line, text)
+  )
+
+let finding := new (bytes, location, bytes)
+
+let no_finding :=
+  | (_ : u32) : finding -> finding ("", location (0, ""), "")
+
+// A rule names the obligation that fails. The message is illustrative.
+let read_finding :=
+  | (r : case_reader) : finding -> (
+    let rule := name_field r "rule";
+    let at := read_location r;
+    let message := text_field r "message";
+    finding (rule, at, message)
+  )
+
+// syntax := (status, tree) and, for a recovered source, its finding.
+let syntax_claim := new (bytes, bytes, finding)
+
+let claims_tree :=
+  | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> present status
+
+let read_syntax :=
+  | (r : case_reader) : syntax_claim -> match peek_is r "syntax" with
+    | false -> syntax_claim ("", "", no_finding 0)
+    | true  -> (
+      let _ := product_open r "syntax";
+      let status := status_field r;
+      let tree := text_field r "tree";
+      let recovered := match peek_is r "rule" with
+        | true  -> read_finding r
+        | false -> no_finding 0;
+      let _ := product_close r;
+      syntax_claim (status, tree, recovered)
+    )
+
+// check := (status, context, verdict) and the inferred type of target for
+// accept, or the finding for reject. The context is the type that target
+// is declared with, empty when it has none.
+let check_claim := new (bytes, bytes, bytes, bytes, finding)
+
+let check_context :=
+  | (check_claim (status, context, verdict, inferred, refused) : check_claim) : bytes ->
+    context
+
+let read_check :=
+  | (r : case_reader) : check_claim -> match peek_is r "check" with
+    | false -> check_claim ("", "", "", "", no_finding 0)
+    | true  -> (
+      let _ := product_open r "check";
+      let status := status_field r;
+      let context := text_field r "context";
+      let verdict := one_of r (name_field r "verdict") "accept" "reject";
+      let accepted := check_same verdict "accept" 0;
+      let inferred := match accepted with
+        | true  -> text_field r "inferred"
+        | false -> "";
+      let refused := match accepted with
+        | true  -> no_finding 0
+        | false -> read_finding r;
+      let _ := product_close r;
+      check_claim (status, context, verdict, inferred, refused)
+    )
+
+// execute := (status, value): the value that running target gives.
+let execute_claim := new (bytes, bytes)
+
+let read_execute :=
+  | (r : case_reader) : execute_claim -> match peek_is r "execute" with
+    | false -> execute_claim ("", "")
+    | true  -> (
+      let _ := product_open r "execute";
+      let status := status_field r;
+      let value := text_field r "value";
+      let _ := product_close r;
+      execute_claim (status, value)
+    )
+
+// editor := (status, at, preview, message): what an editor shows at a
+// location and the edit it proposes.
+let editor_claim := new (bytes, location, bytes, bytes)
+
+let read_editor :=
+  | (r : case_reader) : editor_claim -> match peek_is r "editor" with
+    | false -> editor_claim ("", location (0, ""), "", "")
+    | true  -> (
+      let _ := product_open r "editor";
+      let status := status_field r;
+      let at := read_location r;
+      let preview := text_field r "preview";
+      let message := text_field r "message";
+      let _ := product_close r;
+      editor_claim (status, at, preview, message)
+    )
+
+// Model observations are independent of target checking and execution.
+let read_model :=
+  | (r : case_reader) : bytes -> match peek_is r "model" with
+    | false -> ""
+    | true  -> (
+      let _ := product_open r "model";
+      let _ := reader_require r (check_same (status_field r) "pass" 0) "model status";
+      let value := text_field r "value";
+      let _ := reader_require r (present value) "missing model value";
+      let _ := product_close r;
+      value
+    )
+
+let fixture :=
+  new (bytes, bytes, syntax_claim, check_claim, execute_claim, editor_claim, bytes)
+
+let read_case :=
+  | (r : case_reader) : fixture -> (
+    let _ := expect_text r "let";
+    let _ := take_token r token_name;
+    let _ := expect_text r ":=";
+    let _ := expect_text r "(";
+    let id := text_field r "id";
+    let source := text_field r "source";
+    let parsed := read_syntax r;
+    let checked := read_check r;
+    let ran := read_execute r;
+    let edited := read_editor r;
+    let model := read_model r;
+    let _ := expect_text r ")";
+    fixture (id, source, parsed, checked, ran, edited, model)
+  )
+
+// Read a source from standard input into the arena, as the parser expects
+// it at syntax_source_base. Return its length.
+let suite_input :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> i
+      | _          -> (
+        let _ := case_require "suite" (i < syntax_source_limit) "too large";
+        let _ := put (b, syntax_source_base + i, c);
+        suite_input b (i + 1)
+      )
+  )

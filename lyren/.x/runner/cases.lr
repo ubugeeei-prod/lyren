@@ -326,7 +326,7 @@ let list_shard :=
   )
 
 // The lists of every shard, one line per case beginning with its ID. Each
-// line is compared with the lines before it, so the input is bounded.
+// line contributes one ID to the bounded uniqueness check.
 let list_limit := 262144
 
 let read_lists :=
@@ -335,7 +335,9 @@ let read_lists :=
     match c with
       | 4294967295 -> i
       | _          -> (
-        let _ := case_require "lists" (i < (size b)) "too large";
+        let _ := match i < (size b) with
+          | true -> 0
+          | false -> case_fail "lists" "too large";
         let _ := put (b, i, c);
         read_lists b (i + 1)
       )
@@ -364,35 +366,57 @@ let same_word :=
       | true  -> same_word b (i + 1) (j + 1) (length - 1)
       | false -> false
 
-// Whether a line before the one at s begins with the same word.
-let seen_before :=
-  | (b : bytes) (i s length : u32) : bool -> match i < s with
-    | false -> false
-    | true  -> (
-      let w := word_end b i s;
-      match both ((w - i) == length) (same_word b i s length) with
-        | true  -> true
-        | false -> seen_before b (next_line b i s) s length
+// At least eight ID bytes and one separator per line, except the last.
+// Even a full list contains fewer than 32768 distinct well-formed IDs.
+// Store start + 1 so zero marks a free slot. Always compare the full ID.
+let clear_slots :=
+  | (slots : bytes) (i : u32) : u32 -> match i < (size slots) with
+    | false -> 0
+    | true -> (
+      let _ := store_word slots i 0;
+      clear_slots slots (i + 4)
     )
 
+let id_slot :=
+  | (b : bytes) (i end h : u32) : u32 -> match i < end with
+    | false -> h * 4
+    | true -> id_slot b (i + 1) end (((h * 131) + (get (b, i))) % 32768)
+
+let seen_before :=
+  | (slots b : bytes) (slot s length : u32) : bool ->
+    match load_word slots slot with
+      | 0 -> (let _ := store_word slots slot (s + 1); false)
+      | _ -> (
+        let i := (load_word slots slot) - 1;
+        let w := word_end b i s;
+        let same := match (w - i) == length with
+          | false -> false
+          | true -> same_word b i s length;
+        match same with
+          | true -> true
+          | false -> seen_before slots b ((slot + 4) % (size slots)) s length
+      )
+
 let check_lists :=
-  | (b : bytes) (s n count : u32) : u32 -> match s < n with
+  | (slots b : bytes) (s n count : u32) : u32 -> match s < n with
     | false -> count
     | true  -> (
       let w := word_end b s n;
       let id := slice_text b s w;
       let _ := well_formed id;
-      let _ := match seen_before b 0 s (w - s) with
+      let _ := match seen_before slots b (id_slot b s w 0) s (w - s) with
         | true  -> case_fail id "duplicate ID"
         | false -> 0;
-      check_lists b (next_line b s n) n (count + 1)
+      check_lists slots b (next_line b s n) n (count + 1)
     )
 
 let unique_ids :=
   | (_ : u32) : u32 -> (
     let b := alloc list_limit;
     let n := read_lists b 0;
-    let count := check_lists b 0 n 0;
+    let slots := alloc 131072;
+    let _ := clear_slots slots 0;
+    let count := check_lists slots b 0 n 0;
     let _ := check_put "conformance: ";
     let _ := put_decimal count;
     check_put " unique IDs\n"
