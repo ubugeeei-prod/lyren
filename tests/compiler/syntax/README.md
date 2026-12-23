@@ -431,10 +431,9 @@ group holding a comment, a call, a pair and the groups around a nested one, whil
 `(y)` stays. Two give each projection element of a broken sequence or brackets its
 own line, and `map .name (.a)` stays. Seven count the levels of a group, a match or
 a callback's bars from a line that a comment or a string after `raw` continued, and
-an element after a comment or a callback on its own line keeps its level.
-Eight check a single pipe, aligned chains, projection stages, clauses, postfix
-grouping, comments and CRLF. Last, e and U+0301 make 3 bytes, 2 scalars and
-1 grapheme. The runner checks
+an element after a comment or a callback on its own line keeps its level. Eight check a
+single pipe, aligned chains, projection stages, clauses, postfix grouping, comments and
+CRLF. Last, e and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
 `lexical: 54 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
@@ -453,9 +452,8 @@ and `let xs[0] := 1` misses its `:=`, since a declaration name takes no
 index. `u8 3` still applies `u8`, while the superseded `(0 x : nat)` of
 [TYP.USAGE.013](../../../lyren/.x/tests/types/usage/rejections.lr) keeps
 `(error 0 x)`, since a number takes no arguments, and the whole
-`frame_length` declaration of the
-[design notes](../../../lyren/.x/spec/00-design.md), written with `:=`,
-parses completely. Eight read
+`frame_length` declaration of the [design notes](../../../lyren/.x/spec/00-design.md),
+written with `:=`, parses completely. Eight read
 spreads from rule 16: `(..base, y := 2)` from [R169](../../../lyren/.x/tests/types/products/spreads.lr#L10),
 `(..p, 0)` from [R171](../../../lyren/.x/tests/types/products/spreads.lr#L37),
 `buf (..x, data := [1, 2, 3])` from [R178](../../../lyren/.x/tests/types/products/spreads.lr#L137) and
