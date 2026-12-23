@@ -186,6 +186,25 @@ let x64_lift_span :=
       | false -> (false, lifted)
   )
 
+// A C string from C as a bytes value of the arena: the length bytes from
+// its address that its declaration makes accessible, terminator included,
+// copied as a span of that length would be, with its address in rax and
+// the length in r11 from mov r11, imm32. Even an empty string has its
+// terminator there, so a null address traps. Lyren code finds the
+// terminator and checks the encoding, as c_lift_cstring of abi_strings.lr
+// does.
+let x64_lift_string :=
+  | (out : bytes, at : u32, length : u32, pieces : c_pieces) : (bool, u32) -> (
+    let (address_from, address_home) := x64_piece (pieces, 0);
+
+    let (addressed, address) :=
+      x64_member_wide (out, at, address_home, address_from, 0);
+
+    let counted := x64_word (out, x64_three (out, address, 73, 199, 195), length);
+
+    (addressed, x64_copy_span (out, counted))
+  )
+
 // The words of the first parameter from its pieces, and the parameters
 // after it. A callback's code pointer and context pass through unchecked:
 // only an invocation needs the code pointer. So do an owned span's after
@@ -218,6 +237,11 @@ let x64_parameter :=
 
       (fine, next, rest)
     )
+    | c_string_param (_, length, rest) -> (
+      let (fine, next) := x64_lift_string (out, at, length, pieces);
+
+      (fine, next, rest)
+    )
 
 // Every argument's words in order, read before the fuel takes r8.
 let x64_arguments :=
@@ -242,6 +266,7 @@ let x64_inputs :=
     | c_bytes_param _    -> x64_arguments (out, at, params, passed)
     | c_owned_param _    -> x64_arguments (out, at, params, passed)
     | c_callback_param _ -> x64_arguments (out, at, params, passed)
+    | c_string_param _   -> x64_arguments (out, at, params, passed)
 
 // Fuel, then a B0 call: the return address after these instructions, 7, 3,
 // 5 and 2 bytes long, goes on the return stack before the jump.
