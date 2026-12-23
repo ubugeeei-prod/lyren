@@ -136,9 +136,53 @@ let settled_stride :=
       | stretched_to (plain, from) -> stretched_to (stepping (state, plain), from)
       | not_stretchable            -> not_stretchable
 
+// A chain of the input and of other starting at other_start, with a
+// state of its own.
+let fresh_chain :=
+  | (input other : pipeline) (other_start : u32) : pipeline -> (
+    let state := alloc 8;
+    let _ := write_word state 1 other_start;
+    chained (state, input, other)
+  )
+
+// The chain of the settled parts, from the input's cursor, or unchanged
+// when neither part had a take or a skip.
+let rechained :=
+  | (input_changed : bool) (input : pipeline) (cursor : u32)
+    (other_part : stretch) (other : pipeline) (other_start : u32) : stretch ->
+    match other_part with
+      | not_stretchable            -> not_stretchable
+      | unchanged                  -> match input_changed with
+        | false -> unchanged
+        | true  -> stretched_to (fresh_chain input other other_start, cursor)
+      | stretched_to (plain, from) ->
+        stretched_to (fresh_chain input plain from, cursor)
+
+// A chain settles its input from the cursor and other from where it
+// starts, or other alone at the cursor once the chain has switched.
+let settled_chain :=
+  | (state : bytes) (input other : pipeline) (cursor : u32) : stretch ->
+    match read_word state 0 with
+      | 0 -> (
+        let other_start := read_word state 1;
+        let other_part := settled other other_start;
+        match settled input cursor with
+          | not_stretchable            -> not_stretchable
+          | unchanged                  ->
+            rechained false input cursor other_part other other_start
+          | stretched_to (plain, from) ->
+            rechained true plain from other_part other other_start
+      )
+      | _ -> match settled other cursor with
+        | unchanged                  -> unchanged
+        | stretched_to (plain, from) ->
+          stretched_to (chained (state, input, plain), from)
+        | not_stretchable            -> not_stretchable
+
 // The pipeline with every take and skip folded into its source, or
 // unchanged when it has none. Every other stage that keeps state stays,
-// for flip and ends.lr to refuse, and a step_by is settled through.
+// for flip and ends.lr to refuse, and a step_by and a chain are settled
+// through.
 let settled :=
   | (stages : pipeline) (cursor : u32) : stretch -> match stages with
     | span_until _             -> unchanged
@@ -154,7 +198,7 @@ let settled :=
     | counted (tally, inner)   -> settled_in (outer_count tally) inner cursor
     | cycling _                -> unchanged
     | taking (budget, inner)   -> settled_stretch inner cursor 0 (read_word budget 0)
-    | chained _                -> unchanged
+    | chained (state, input, other) -> settled_chain state input other cursor
     | dropping (budget, inner) ->
       settled_stretch inner cursor (read_word budget 0) 4294967295
     | taking_while _           -> unchanged
