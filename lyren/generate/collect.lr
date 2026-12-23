@@ -1,14 +1,16 @@
 // The collect filter: the first half of generation, in a unit of its own.
-// It reads a tree image, collects the unit's declarations and reads its
-// sums, constructors and providers, then writes their table, which the
-// generator loads after the same image. Every name of a unit,
-// constructors included, shares one scope, so a clause can name a later
-// declaration.
+// It reads a tree image, collects the unit's declarations, reads its
+// sums, constructors and providers and decodes its literals, then writes
+// their table, which the generator loads after the same image. Every name
+// of a unit, constructors included, shares one scope, so a clause can name
+// a later declaration.
 //
-// The table holds the bytes "LTD1", the numbers of declarations and of
-// declared providers as words, the declaration records, then the name
-// buckets, as they lie in the generator's arena. A recovered tree or one
-// without declarations gives an empty table, so the generator reports it.
+// The table holds the bytes "LTD2", the numbers of declarations and of
+// declared providers as words, the declaration records, the name buckets,
+// the numbers of texts and of their bytes as words, the text records and
+// the text bytes, as they lie in the generator's arena. A recovered tree
+// or one without declarations gives an empty table, so the generator
+// reports it.
 
 // Link a new declaration at the head of its bucket. Return its index, or
 // the limit after a verdict.
@@ -294,7 +296,54 @@ let collect_unit :=
     | _ -> (
       let _ := collect_declared g b (first_child b root);
       let _ := mark_sums g b 0;
-      classify g b 0
+      let _ := classify g b 0;
+      let out := alloc (generate_text_capacity + 8);
+      collect_texts g b out syntax_node_base
+    )
+
+// The text of every literal that lyren/syntax/text.lr decodes, its escapes
+// read, a multiline literal's framing removed and a raw literal's bytes
+// kept, in the order of the node records, each record read once. A literal
+// with a hole or with an escape that the text rules reject has no text
+// here, so the generator leaves it unsupported. The runtime holds 64 texts
+// in 4,096 bytes, so a literal beyond either reaches limit 12 before any
+// program is written, and no program fills the runtime's table.
+let collect_texts :=
+  | (g b out : bytes) (node : u32) : u32 -> (
+    let count := load_word g 116;
+    let used := load_word g 120;
+    let _ := store_word out 0 8;
+    let _ := store_word out 4 0;
+    let decoded := match (node_kind b node) == tree_string with
+      | true  -> syntax_contents b out (node_start b node) (node_end b node)
+      | false -> false;
+    let length := (load_word out 0) - 8;
+    let at := node_start b node;
+    match true with
+      | _ when opposite (node < (load_word b 20)) -> 0
+      | _ when opposite decoded -> collect_texts g b out (node + 20)
+      | _ when 0 < (load_word out 4) -> exceeded g exceeded_texts at
+      | _ when count == generate_text_limit -> exceeded g exceeded_texts at
+      | _ when generate_text_capacity < (used + length) ->
+        exceeded g exceeded_texts at
+      | _ -> (
+        let record := generate_text_base + (count * 12);
+        let _ := store_word g record node;
+        let _ := store_word g (record + 4) used;
+        let _ := store_word g (record + 8) length;
+        let _ := copy_text g out (generate_text_bytes + used) 8 (length + 8);
+        let _ := store_word g 116 (count + 1);
+        let _ := store_word g 120 (used + length);
+        collect_texts g b out (node + 20)
+      )
+  )
+
+let copy_text :=
+  | (g out : bytes) (to i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put (g, to, get (out, i));
+      copy_text g out (to + 1) (i + 1) stop
     )
 
 let write_word :=
@@ -308,11 +357,16 @@ let write_word :=
 let write_table :=
   | (g : bytes) : u32 -> (
     let records := declaration_record (declared_count g);
-    let _ := write_text "LTD1";
+    let texts := generate_text_base + ((load_word g 116) * 12);
+    let _ := write_text "LTD2";
     let _ := write_word (declared_count g);
     let _ := write_word (load_word g 56);
     let _ := write_range g generate_declaration_base records;
-    write_range g generate_bucket_base generate_local_base
+    let _ := write_range g generate_bucket_base generate_local_base;
+    let _ := write_word (load_word g 116);
+    let _ := write_word (load_word g 120);
+    let _ := write_range g generate_text_base texts;
+    write_range g generate_text_bytes (generate_text_bytes + (load_word g 120))
   )
 
 let main :=

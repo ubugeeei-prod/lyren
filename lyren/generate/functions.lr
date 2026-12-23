@@ -395,16 +395,16 @@ let restricted :=
     | _ -> 0
 
 // The table that the collect filter wrote after the image, see collect.lr.
-// Its records and buckets load where the collect filter kept them. A
-// table that does not start with "LTD1" or whose counts exceed the limits
-// is no table. Its links are not checked, as an image's are not.
+// Its records, buckets and texts load where the collect filter kept them.
+// A table that does not start with "LTD2" or whose counts exceed the
+// limits is no table. Its links are not checked, as an image's are not.
 let load_declarations :=
   | (g : bytes) : bool -> (
     let magic := read_image_word 0;
     let count := read_image_word 0;
     let providers := read_image_word 0;
     let fits := match true with
-      | _ when opposite (magic == (packed 76 84 68 49)) -> false
+      | _ when opposite (magic == (packed 76 84 68 50)) -> false
       | _ when generate_declaration_limit < count -> false
       | _ -> providers < 16;
     match fits with
@@ -415,27 +415,39 @@ let load_declarations :=
         let _ := read_image_bytes g generate_bucket_base generate_local_base;
         let _ := store_word g 16 count;
         let _ := store_word g 56 providers;
-        true
+        let texts := read_image_word 0;
+        let used := read_image_word 0;
+        load_texts g texts used
       )
   )
 
+let load_texts :=
+  | (g : bytes) (count used : u32) : bool -> match true with
+    | _ when generate_text_limit < count -> false
+    | _ when generate_text_capacity < used -> false
+    | _ -> (
+      let records := generate_text_base + (count * 12);
+      let _ := read_image_bytes g generate_text_base records;
+      let _ := read_image_bytes g generate_text_bytes (generate_text_bytes + used);
+      let _ := store_word g 116 count;
+      let _ := store_word g 120 used;
+      true
+    )
+
 // Generate a parsed unit, whose program prints main's value after the
 // outcome when reported. A recovered tree is unsupported unless a scope
-// lacks its body. A unit with more text than the runtime holds reaches
-// limit 12 at the first literal beyond it. Return the verdict, zero when
-// the whole program was generated.
+// lacks its body. Return the verdict, zero when the whole program was
+// generated.
 let generate_unit :=
   | (g b : bytes) (root restriction : u32) (reported : bool) : u32 -> (
     let _ := clear_registers g 0 generate_declaration_base;
     let _ := clear_registers g generate_bucket_base generate_local_base;
     let _ := store_word g 64 restriction;
-    let unheld := unheld_text b syntax_node_base 0 0;
     let _ := match true with
       | _ when root == 0 -> lacking g lacking_tree 0
       | _ when opposite (syntax_complete b) -> recovered_unit g b
       | _ when (node_detail b root) == 0 -> lacking g lacking_tree 0
       | _ when opposite (load_declarations g) -> lacking g lacking_tree 0
-      | _ when 0 < unheld -> exceeded g exceeded_texts (node_start b unheld)
       | _ -> (
         let _ := type_functions g b 0;
         let _ := emit_text g "// Generated from a next-dialect unit.\n";
