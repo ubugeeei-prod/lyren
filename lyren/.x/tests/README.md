@@ -64,6 +64,7 @@ own reader.
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [integer division](../spec/16-division.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr), [negative by negative](evaluation/numbers/negative_by_negative.lr), [negative by positive](evaluation/numbers/negative_by_positive.lr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lr), [positive by negative](evaluation/numbers/positive_by_negative.lr), [positive by positive](evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lr), [20–3f](evaluation/numbers/byte_successors_20_3f.lr), [40–5f](evaluation/numbers/byte_successors_40_5f.lr), [60–7f](evaluation/numbers/byte_successors_60_7f.lr), [80–9f](evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lr) |
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lr), [budgets](evaluation/costs/budgets.lr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | Legacy [sharing](evaluation/terms/sharing.lr), [order](evaluation/terms/order.lr), [clauses](evaluation/terms/clauses.lr), [application](evaluation/terms/application.lr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [operations](effects/handlers/operations.lr), [resumption](effects/handlers/resumption.lr) |
@@ -186,7 +187,8 @@ let output := (
   names none.
 - `execute := (status, value)` and `editor := (status, at, preview,
   message)` follow only an accepted check. Run compares the resulting
-  value. Keep effects, drops and allocation traces separate when
+  value, spelled as Lyren writes it, as `"3"` or `"\"hello Lyren\""`.
+  Keep effects, drops and allocation traces separate when
   observable: a run that records events gives them in order as
   `trace := ("g",)` instead of a value, as INF.USE.021 does. Preview
   checks the original type, then the specified edits in order against
@@ -205,9 +207,10 @@ also come with the check of its unit, as in SYN.BIND, since the replay of
 the tree parses the unit completely. The parser has an adapter, so a
 syntax claim says `pass`. A check says `pass` only where the checker that
 it names observes it: [the next-dialect checker](#the-next-dialect-checker)
-or [the dependent checker](#the-dependent-checker). Other checks,
-execution and editor observations stay `pending` until an adapter
-observes them. Neither a pending nor a missing phase earns a pass.
+or [the dependent checker](#the-dependent-checker). A run says `pass`
+only where [the reference evaluator](#the-reference-evaluator) observes
+it. Other checks, runs and editor observations stay `pending` until an
+adapter observes them. Neither a pending nor a missing phase earns a pass.
 
 [cases.lr](../runner/cases.lr) is the only reader of case data,
 [lists.lr](../runner/lists.lr) adds request `U`, and
@@ -239,7 +242,8 @@ Every check source also goes to the next-dialect checkers of
 [lyren/elaborate](../../elaborate/README.md). Request `S` with a number
 writes the source of that check case. The parse filter turns it into a
 tree image, and the group filter and the checker each print one line for
-it. Request `O` takes those two lines for every check case and pairs
+it. A third line follows from [the reference evaluator](#the-reference-evaluator).
+Request `O` takes those three lines for every check case and pairs
 them, as in
 `INF.APP.014 observed groups accepted, check unsupported type at 2:10`,
 where a trailing source offset reads as a line and column. A filter that
@@ -265,6 +269,30 @@ fails shows its exit status, never a verdict.
 - Any other line is evidence, not a claim. An unsupported feature, an
   exhausted limit or a false rejection, such as `rejected scope` at the
   Greek binder of INF.NAME.002, never earns a pass.
+
+## The reference evaluator
+
+The [reference evaluator](../../interpret/README.md) runs `main` of a
+unit with request `R` on the same image, but only once the checker prints
+`accepted`. Nothing runs a unit that the checker refused, and its third
+line reads `unchecked`, which the pairing requires. After an acceptance
+the line shows the run, as in
+`RUN.UNIT.001 observed groups accepted, check accepted, check pass, run
+entries 0 body - drops - value 3, execute pass`. A unit without `main`
+shows `run unsupported 4`, the evaluator's missing entry.
+
+- A run says `pass` only after a check of the entire unit that passes
+  by `next` and accepts, and only for a `value`. The run must complete,
+  so its line starts with `entries`, and end in ` value ` and that value.
+  The line then ends in `, execute pass`. A failed run, an invalid,
+  unsupported or exhausted one, or another value never earns a pass.
+- The evaluator prints a text value as the checker read its literal, not
+  decoded. A claim of a text value holds only where that spelling is the
+  value's own, as for RUN.UNIT.002. RUN.UNIT.006 decodes `\u{4c}` to L,
+  so its run stays `pending` while the line shows `"hello \u{4c}yren"`.
+- No adapter lists the events of a `trace`, gives a unit's `default`
+  resolutions to the evaluator or runs a `target`, so those runs stay
+  `pending`.
 
 ## The dependent checker
 
@@ -442,11 +470,14 @@ cat lyren/syntax/arena.lr "$e"/{tree,words,print,arena,scope,report,groups}.lr \
 cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.lr \
   "$e"/{expressions,guards,declarations,print,report,records,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/check"
+cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
+  lyren/interpret/{arena,values,evaluate,guards,records,run,observe,main}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
-chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
+chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,evaluate,dependent}
 "$work/matrix"
 printf U > "$work/lists"
 while read -r leaf <&3; do
@@ -460,7 +491,13 @@ while read -r leaf <&3; do
     test -s "$work/source" || break
     printf I | cat - "$work/source" | "$work/parse" > "$work/image"
     printf G | cat - "$work/image" | "$work/groups" >> "$work/observed"
-    printf C | cat - "$work/image" | "$work/check" >> "$work/observed"
+    printf C | cat - "$work/image" | "$work/check" > "$work/checked"
+    cat "$work/checked" >> "$work/observed"
+    if printf 'accepted\n' | cmp -s - "$work/checked"; then
+      printf R | cat - "$work/image" | "$work/evaluate" >> "$work/observed"
+    else
+      printf 'unchecked\n' >> "$work/observed"
+    fi
   done
   printf '\n' | cat "$work/observed" - "$shard" | "$work/cases"
   for ((k = 0; ; k++)); do
@@ -477,7 +514,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 34 pass and 461 pending, ...`, and the
+`phases: syntax 76 pass, check 41 pass and 464 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

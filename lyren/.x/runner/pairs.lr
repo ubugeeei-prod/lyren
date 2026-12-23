@@ -1,10 +1,11 @@
 // Pair the cases of a shard with what adapters observe of their sources.
 // cases.lr comes first and checks every case before any request here.
 // Request S writes the source of a check case for the next-dialect
-// checkers, and request O pairs it with the lines they print. Request W
-// writes the source of a case that the dependent checker observes, and
-// request D pairs that case with the checker's reply. A check that passes
-// must hold of the checker that it names, and only of that one.
+// checkers and the reference evaluator, and request O pairs it with the
+// lines they print. Request W writes the source of a case that the
+// dependent checker observes, and request D pairs that case with the
+// checker's reply. A check that passes must hold of the checker that it
+// names, and only of that one.
 
 // A number of a request, ended by LF.
 let case_number :=
@@ -58,12 +59,13 @@ let source_of :=
       | true  -> 0
       | false -> source_of r request (pick_source request wanted (read_case r))
 
-// Request O, two observation lines per check case and an empty line, then
-// a shard pairs each check case with its lines: what the group filter and
-// the checker printed for the source of request S. An offset after the
-// last @ of a line reads as a line and column of that source, from 1.
-// Every buffer comes from the arena that already holds the lexed shard,
-// and 64 KiB here left too little to read a shard of 19 cases twice.
+// Request O, three observation lines per check case and an empty line,
+// then a shard pairs each check case with its lines: what the group
+// filter, the checker and the evaluator printed for the source of request
+// S. An offset after the last @ of a line reads as a line and column of
+// that source, from 1. Every buffer comes from the arena that already
+// holds the lexed shard, and 64 KiB here left too little to read a shard
+// of 19 cases twice.
 let observation_limit := 16384
 
 let read_observations :=
@@ -169,6 +171,10 @@ let inside_finding :=
     both ((end - (size text)) < (offset + 1)) (offset < end)
   )
 
+// Whether the checker's line from s to e accepts the unit.
+let accepted_line :=
+  | (b : bytes) (s e : u32) : bool -> both ((e - s) == 8) (occurs_at b "accepted" s 0)
+
 // What a check that names the next-dialect checker claims of the line from
 // s to e that the checker printed: accepted, or rejected with the word of
 // its rule at an offset within its finding, as in rejected scope@13.
@@ -176,7 +182,7 @@ let next_required :=
   | (id source : bytes) (check_claim (_, _, _, verdict, _, _, _, refused) : check_claim)
     (b : bytes) (s e : u32) : bytes -> match check_same verdict "accept" 0 with
     | true  -> (
-      let accepted := both ((e - s) == 8) (occurs_at b "accepted" s 0);
+      let accepted := accepted_line b s e;
       let _ := case_require id accepted "the next checker does not accept it";
       ", check pass"
     )
@@ -192,27 +198,71 @@ let next_required :=
       ", check pass"
     )
 
-// Pair a check case with its two observation lines from s: the group
-// filter's and the checker's. A check that names the next-dialect checker
-// must hold of the checker's line first. Give where the next case's lines
-// start.
+// The runner runs the evaluator on a unit only once the checker accepts
+// it, and writes unchecked for any other unit, never an observation.
+let ran_as_checked :=
+  | (accepted : bool) (b : bytes) (s e : u32) : bool -> (
+    let unchecked := both ((e - s) == 9) (occurs_at b "unchecked" s 0);
+    match accepted with
+      | true  -> match unchecked with
+        | true  -> false
+        | false -> true
+      | false -> unchecked
+  )
+
+// What a run that passes claims of the evaluator's line from s to e: a
+// run that completed, which starts with entries, and whose last words give
+// main's value, as in entries 0 body - drops - value 3.
+let run_required :=
+  | (id : bytes) (run_claim (status, expected) : run_claim) (b : bytes) (s e : u32)
+    : bytes -> match check_same status "pass" 0 with
+    | false -> ""
+    | true  -> (
+      let ending := check_join " " expected;
+      let room := (size ending) < ((e - s) + 1);
+      let valued := match room with
+        | true  -> occurs_at b ending (e - (size ending)) 0
+        | false -> false;
+      let completed := both (occurs_at b "entries " s 0) valued;
+      let _ := case_require id completed "the run does not give the claimed value";
+      ", execute pass"
+    )
+
+// Pair a check case with its three observation lines from s: the group
+// filter's, the checker's and the evaluator's. A check that names the
+// next-dialect checker must hold of the checker's line first, and a run
+// that passes of the evaluator's. Give where the next case's lines start.
 let observe_lines :=
-  | (id source : bytes) (checked : check_claim) (b : bytes) (s n : u32) : u32 -> (
+  | (id source : bytes) (checked : check_claim) (ran : run_claim) (b : bytes)
+    (s n : u32) : u32 -> (
     let _ := case_require id (s < n) "no observation";
     let grouped := line_end b s n;
     let _ := case_require id ((grouped + 1) < n) "one observation";
     let checked_end := line_end b (grouped + 1) n;
+    let _ := case_require id ((checked_end + 1) < n) "two observations";
+    let run_end := line_end b (checked_end + 1) n;
+    let accepted := accepted_line b (grouped + 1) checked_end;
+    let agreed := ran_as_checked accepted b (checked_end + 1) run_end;
+    let _ := case_require id agreed "a run that does not follow the check";
     let claim := match check_same (checker_of checked) "next" 0 with
       | true  -> next_required id source checked b (grouped + 1) checked_end
       | false -> "";
+    let run := run_required id ran b (checked_end + 1) run_end;
     let _ := check_put id;
     let _ := check_put " observed groups ";
     let _ := put_observation source b s grouped;
     let _ := check_put ", check ";
     let _ := put_observation source b (grouped + 1) checked_end;
     let _ := check_put claim;
+    let _ := match accepted with
+      | true  -> (
+        let _ := check_put ", run ";
+        put_observation source b (checked_end + 1) run_end
+      )
+      | false -> 0;
+    let _ := check_put run;
     let _ := write 10;
-    checked_end + 1
+    run_end + 1
   )
 
 // A whole case fills most of a frame, so the lines have a helper.
@@ -223,7 +273,7 @@ let observe_case :=
     ) : fixture)
     : u32 -> match counted_by 83 dialect environment parsed checked with
     | false -> s
-    | true  -> observe_lines id source checked b s n
+    | true  -> observe_lines id source checked ran b s n
 
 let observe_all :=
   | (r : case_reader) (b : bytes) (s n : u32) : u32 -> match at_end r with
