@@ -15,6 +15,7 @@ source bytes and the observation that
 | EFF.TASK | [tasks](../../tests/effects/tasks/tasks.lr) | R021–R026 |
 | EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
+| MEM.CHECK | [machine](../../tests/ownership/validation/machine.lr), [boundaries](../../tests/ownership/validation/boundaries.lr), [models](../../tests/ownership/validation/models.lr) | R084–R095 |
 | MEM.OWN | [moves](../../tests/ownership/owners/moves.lr), [closures](../../tests/ownership/owners/closures.lr), [cleanup](../../tests/ownership/owners/cleanup.lr) | R001, R002, R004–R012 |
 | MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lr) | R069–R075 |
 | TYP.PROOF | [proofs](../../tests/types/proofs/proofs.lr) | R034–R036, R061, R063, R064, P07a/b |
@@ -578,3 +579,19 @@ decoded source and answers `unsupported` for the other fifteen. Six
 laws stay in tests/cases until the reader decodes them: R204's lone ff
 byte, the escaped values of R214 and R219, and R215, R217 and R218,
 whose sources hold three quotes in a row.
+
+## Validation
+
+The rule index's low-level validation laws R084–R095 form MEM.CHECK:
+atomic orders, lane arithmetic, lane masks and assembly outputs in
+machine.lr, address spaces, calling conventions, C layout and the
+unsafe boundary in boundaries.lr, and model-checked accesses and
+generated inputs in models.lr. Chapters 21, 14, 35 and 23 state nine of
+them. Three are the laws' alone: no chapter states R086's lane count
+rule, R094's fitting generated inputs or R095's shrinking. R092 and
+R093 name the same bytes, `unsafe (ptr.write p 1)`, under different
+setups and observations, so they stay two cases with one digest. The
+other sources had one ID each. The literal adapter answers
+`unsupported` for all twelve, which are scenarios or expressions without
+a literal value. This leaves six laws in tests/cases, besides P08, P17
+and the boundary families.

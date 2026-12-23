@@ -128,18 +128,18 @@ Each ID opens the exact source fixture. The observation opens its expected recor
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R084](../../../tests/cases/R084.lr) | [Atomics](index.json#L504) | 343 | [check](../../../tests/cases.jsonl#L1) |
-| [R085](../../../tests/cases/R085.lr) | [SIMD](index.json#L510) | 343 | [value](../../../tests/cases.jsonl#L2) |
-| [R086](../../../tests/cases/R086.lr) | [Masks](index.json#L516) | 343 | [check](../../../tests/cases.jsonl#L3) |
-| [R087](../../../tests/cases/R087.lr) | [Address spaces](index.json#L522) | 344 | [check](../../../tests/cases.jsonl#L4) |
-| [R088](../../../tests/cases/R088.lr) | [Calling convention](index.json#L528) | 344 | [check](../../../tests/cases.jsonl#L5) |
-| [R089](../../../tests/cases/R089.lr) | [C layout](index.json#L534) | 344 | [value](../../../tests/cases.jsonl#L6) |
-| [R090](../../../tests/cases/R090.lr) | [Assembly](index.json#L540) | 345 | [check](../../../tests/cases.jsonl#L7) |
-| [R091](../../../tests/cases/R091.lr) | [Unsafe boundary](index.json#L546) | 345 | [check](../../../tests/cases.jsonl#L8) |
-| [R092](../../../tests/cases/R092.lr) | [Use after free](index.json#L552) | 345 | [model](../../../tests/cases.jsonl#L9) |
-| [R093](../../../tests/cases/R093.lr) | [Read-only](index.json#L558) | 345 | [model](../../../tests/cases.jsonl#L10) |
-| [R094](../../../tests/cases/R094.lr) | [Generation](index.json#L564) | 346 | [property](../../../tests/cases.jsonl#L11) |
-| [R095](../../../tests/cases/R095.lr) | [Shrinking](index.json#L570) | 346 | [value](../../../tests/cases.jsonl#L12) |
+| [R084](../tests/ownership/validation/machine.lr#L10) | [Atomics](index.json#L504) | 343 | [check](../tests/ownership/validation/machine.lr#L20) |
+| [R085](../tests/ownership/validation/machine.lr#L25) | [SIMD](index.json#L510) | 343 | [value](../tests/ownership/validation/machine.lr#L35) |
+| [R086](../tests/ownership/validation/machine.lr#L40) | [Masks](index.json#L516) | 343 | [check](../tests/ownership/validation/machine.lr#L50) |
+| [R087](../tests/ownership/validation/boundaries.lr#L10) | [Address spaces](index.json#L522) | 344 | [check](../tests/ownership/validation/boundaries.lr#L20) |
+| [R088](../tests/ownership/validation/boundaries.lr#L25) | [Calling convention](index.json#L528) | 344 | [check](../tests/ownership/validation/boundaries.lr#L35) |
+| [R089](../tests/ownership/validation/boundaries.lr#L40) | [C layout](index.json#L534) | 344 | [value](../tests/ownership/validation/boundaries.lr#L50) |
+| [R090](../tests/ownership/validation/machine.lr#L55) | [Assembly](index.json#L540) | 345 | [check](../tests/ownership/validation/machine.lr#L65) |
+| [R091](../tests/ownership/validation/boundaries.lr#L55) | [Unsafe boundary](index.json#L546) | 345 | [check](../tests/ownership/validation/boundaries.lr#L65) |
+| [R092](../tests/ownership/validation/models.lr#L11) | [Use after free](index.json#L552) | 345 | [model](../tests/ownership/validation/models.lr#L21) |
+| [R093](../tests/ownership/validation/models.lr#L26) | [Read-only](index.json#L558) | 345 | [model](../tests/ownership/validation/models.lr#L36) |
+| [R094](../tests/ownership/validation/models.lr#L41) | [Generation](index.json#L564) | 346 | [property](../tests/ownership/validation/models.lr#L51) |
+| [R095](../tests/ownership/validation/models.lr#L56) | [Shrinking](index.json#L570) | 346 | [value](../tests/ownership/validation/models.lr#L66) |
 | [R096](../tests/evaluation/numbers/addition.lr#L8) | [Wrapping](index.json#L576) | 346 | [value](../tests/evaluation/numbers/addition.lr#L17) |
 
 ## Mathematical and machine numbers
@@ -292,7 +292,7 @@ and [the target cases](../tests/defaults/products.jsonl).
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R204](../../../tests/cases/R204.lr) | [Encoding](index.json#L1224) | 377 | [check](../../../tests/cases.jsonl#L13) |
+| [R204](../../../tests/cases/R204.lr) | [Encoding](index.json#L1224) | 377 | [check](../../../tests/cases.jsonl#L1) |
 | [R205](../tests/syntax/literals/text.lr#L95) | [Borrowing](index.json#L1230) | 377 | [ir](../tests/syntax/literals/text.lr#L104) |
 | [R206](../tests/syntax/literals/text.lr#L109) | [Ownership](index.json#L1236) | 377 | [infer](../tests/syntax/literals/text.lr#L119) |
 | [R207](../tests/syntax/literals/escapes.lr#L9) | [Unicode escape](index.json#L1242) | 377 | [hex](../tests/syntax/literals/escapes.lr#L18) |
@@ -302,12 +302,12 @@ and [the target cases](../tests/defaults/products.jsonl).
 | [R211](../tests/syntax/literals/interpolation.lr#L10) | [Parameters](index.json#L1266) | 379 | [property](../tests/syntax/literals/interpolation.lr#L20) |
 | [R212](../tests/syntax/literals/interpolation.lr#L25) | [Pipelines](index.json#L1272) | 379 | [text](../tests/syntax/literals/interpolation.lr#L34) |
 | [R213](../tests/syntax/literals/interpolation.lr#L39) | [Streaming](index.json#L1278) | 379 | [resource](../tests/syntax/literals/interpolation.lr#L49) |
-| [R214](../../../tests/cases/R214.lr) | [Raw strings](index.json#L1284) | 379 | [text](../../../tests/cases.jsonl#L14) |
-| [R215](../../../tests/cases/R215.lr) | [Indentation](index.json#L1290) | 380 | [text](../../../tests/cases.jsonl#L15) |
+| [R214](../../../tests/cases/R214.lr) | [Raw strings](index.json#L1284) | 379 | [text](../../../tests/cases.jsonl#L2) |
+| [R215](../../../tests/cases/R215.lr) | [Indentation](index.json#L1290) | 380 | [text](../../../tests/cases.jsonl#L3) |
 | [R216](../tests/syntax/literals/escapes.lr#L35) | [Empty string](index.json#L1296) | 380 | [text](../tests/syntax/literals/escapes.lr#L44) |
-| [R217](../../../tests/cases/R217.lr) | [Newlines](index.json#L1302) | 380 | [text](../../../tests/cases.jsonl#L16) |
-| [R218](../../../tests/cases/R218.lr) | [Delimiters](index.json#L1308) | 380 | [text](../../../tests/cases.jsonl#L17) |
-| [R219](../../../tests/cases/R219.lr) | [Regex](index.json#L1314) | 381 | [text](../../../tests/cases.jsonl#L18) |
+| [R217](../../../tests/cases/R217.lr) | [Newlines](index.json#L1302) | 380 | [text](../../../tests/cases.jsonl#L4) |
+| [R218](../../../tests/cases/R218.lr) | [Delimiters](index.json#L1308) | 380 | [text](../../../tests/cases.jsonl#L5) |
+| [R219](../../../tests/cases/R219.lr) | [Regex](index.json#L1314) | 381 | [text](../../../tests/cases.jsonl#L6) |
 | [R220](../tests/syntax/literals/interpolation.lr#L53) | [Holes](index.json#L1320) | 381 | [text](../tests/syntax/literals/interpolation.lr#L62) |
 | [R221](../tests/syntax/literals/interpolation.lr#L66) | [Nesting](index.json#L1326) | 381 | [text](../tests/syntax/literals/interpolation.lr#L75) |
 | [R222](../tests/syntax/literals/escapes.lr#L48) | [Invalid escape](index.json#L1332) | 382 | [check](../tests/syntax/literals/escapes.lr#L57) |
