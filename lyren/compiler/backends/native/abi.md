@@ -117,19 +117,19 @@ callback's own: each invocation passes the context first, so
 `c_invocation_params params` gives the parameters to lower for the call
 of the callback.
 
-`c_string_param (encoding, accessible, later)` is a C string: one
+`c_string_param (encoding, accessible, policy, later)` is a C string: one
 parameter, the address of its first byte, lowered as an address is. Its
-declaration states the encoding and how many bytes are accessible from
-that address, terminator included; a bound of 0 leaves no room for the
+declaration states the encoding, how many bytes are accessible from that
+address, terminator included, and whether a null address stands for no
+string (`c_null_as_none`, which Lyren code sees as the empty value) or
+never comes (`c_never_null`); a bound of 0 leaves no room for the
 terminator, so every such string is refused as unterminated, and the
 export adapter traps at a bound above 1 MiB, as for a span. The
-fingerprint compares both, so a string of another encoding or bound, or
-a plain address in the same register, is a different binding. A result
-can be `c_returning_string (encoding, length, policy)` alike, returned and
-lowered as an address, where the policy `c_never_null` or `c_null_as_none`
-says whether a null address stands for no string; the fingerprint compares
-it too. No status payload carries one, so `c_lower_status` refuses it at
-the result as outside the profile.
+fingerprint compares all three, so a string of another encoding, bound or
+policy, or a plain address in the same register, is a different binding.
+A result can be `c_returning_string (encoding, length, policy)` alike,
+returned and lowered as an address. No status payload carries one, so
+`c_lower_status` refuses it at the result as outside the profile.
 
 `c_lowered` holds the result and the pieces of each argument in order.
 `c_unlowered` names the position, 0 for the result or the C parameter,

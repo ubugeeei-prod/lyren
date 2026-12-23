@@ -124,34 +124,10 @@ let x64_unpack_area :=
       x64_unpack_area (out, pushed, later, laid, i + 1)
     )
 
-// A C string from rax: its declared accessible bytes, n of them,
-// terminator included, copied to the arena as a span of that length is,
-// with the length in r11 from mov r11, imm32, and pushed as a bytes value.
-// The copy is made before Lyren code runs again, so it never sees C's
-// storage. A null address traps, since a string's terminator is always
-// accessible, unless the declaration lets it stand for no string: then
-// test rax, rax and jne over the empty value, xor eax, eax and two pushes,
-// and a jmp over the 94 bytes of the copy, as for an empty span.
-let x64_unpack_string :=
-  | (out : bytes, at : u32, n : u32, policy : c_null_policy) : (bool, u32) -> (
-    let counted := x64_word (out, x64_three (out, at, 73, 199, 195), n);
-
-    match policy with
-      | c_never_null   -> (true, x64_copy_span (out, counted))
-      | c_null_as_none -> (
-        let tested := x64_two (out, x64_three (out, counted, 72, 133, 192), 117, 14);
-
-        let zeroed := x64_push_word (out, x64_two (out, tested, 49, 192));
-
-        let skipped := x64_two (out, x64_push_word (out, zeroed), 235, 94);
-
-        (true, x64_copy_span (out, skipped))
-      )
-  )
-
 // Push each result member from its home, or for a void result the word
 // that stands for it: mov dword [rbx], 0, then add ebx, 4, or a C string's
-// bytes value.
+// bytes value, copied from the address in rax by x64_copy_string before
+// Lyren code runs again, so that it never sees C's storage.
 let x64_unpack_result :=
   | (out : bytes, at : u32, result : c_result, returned : c_returned)
     : (bool, u32) -> match result with
@@ -170,7 +146,7 @@ let x64_unpack_result :=
           | c_returns_through _ -> x64_unpack_area (out, at, fields, laid, 0)
           | c_returns_nothing   -> (false, at)
     )
-    | c_returning_string (_, n, policy) -> x64_unpack_string (out, at, n, policy)
+    | c_returning_string (_, n, policy) -> (true, x64_copy_string (out, at, n, policy))
 
 // Make room for the result's words below the return stack and push them,
 // from rax and rdx or from the result area, which is then released. Then
