@@ -35,7 +35,7 @@ darwin_cache() {
     {
         printf '%s\n' "$sdk" "$linker"
         /usr/bin/xcrun --sdk macosx --show-sdk-version
-        /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,native_host.lr,workspace.lr,darwin_pack.lr} \
+        /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,native_host.lr,workspace.lr,darwin_sources.lr,darwin_pack.lr} \
             "$seed" "$c/compiler.b0" "$c"/*.lr "$n"/*.lr lyren/build/native/records.lr
     } > "$w/toolchain"
     find lyren -name .x -prune -o -name '*.lr' -exec /usr/bin/shasum -a 256 {} + |
@@ -79,7 +79,7 @@ darwin_tools() {
         mach "$tool"
     done
     echo 'Building workspace packer' >&2
-    cat "$w/api.lr" .x/{workspace,darwin_pack}.lr |
+    cat "$w/api.lr" .x/{workspace,darwin_sources,darwin_pack}.lr |
         "$w/bind" | "$w/link" > "$w/pack.o"
     mach pack
 }

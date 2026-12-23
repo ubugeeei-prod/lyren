@@ -326,7 +326,8 @@ package=$(mktemp -d)
 cp "$work"/{bind,link,arm64.lr} "$package/"
 cat "$native"/{process,host_process,report_process}.lr \
   lyren/build/native/records.lr .x/native_host.lr > "$package/api.lr"
-cat "$package/api.lr" .x/{workspace,darwin_pack}.lr > "$package/pack.lr"
+cat "$package/api.lr" .x/{workspace,darwin_sources,darwin_pack}.lr \
+  > "$package/pack.lr"
 "$package/bind" < "$package/pack.lr" > "$package/pack.lrp"
 "$package/link" < "$package/pack.lrp" > "$package/pack.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
