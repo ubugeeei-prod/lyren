@@ -14,6 +14,7 @@ for the images C0 emits, one declared function at a time.
 | [size.lr](size.lr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 | [profile.lr](profile.lr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
 | [report.lr](report.lr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
+| [session.lr](session.lr) | the program's input; arguments name the tools, a source and an output file | the profile of one run and its exit status |
 
 The image itself comes from C0 or the pass, and the sidecar never
 changes it. A stripped image runs as before. Its sidecar can be kept,
@@ -361,6 +362,66 @@ most per byte: 2 MiB of them took 1.0 s of user time, 2.5 MB still ran
 within the native fuel and 3 MB did not. These figures describe one
 machine and set no performance claim.
 
+### Session
+
+[session.lr](session.lr) runs every step for one program and its input:
+
+```text
+session TOOLS FILE OUTPUT < input > profile
+```
+
+TOOLS holds native builds of `c0`, `origins`, `profile`, `report` and
+`lower`, and the session keeps its intermediate files there, so give
+each concurrent session its own directory. The session compiles FILE
+with `c0`, writes its sidecar with `origins`, instruments the image and
+lowers it. On Linux `lower` writes an executable. On Darwin it writes a
+Mach-O object, which the session links with `/usr/bin/ld` against the SDK
+that `xcrun` names. It runs the program on standard input, asks the
+report for request `p`, which checks the whole run, then for `o`. The
+program's own output goes to OUTPUT, the profile to standard output and
+then the run's status:
+
+```text
+$ session tools tests/compiler/inspection/fib.lr fib.out < /dev/null
+image 1759 3525846976
+unit entries
+entries 179
+own 3
+...
+hot 177 of 179 fib
+hot 1 of 179 count_down
+hot 1 of 179 main
+exit 0
+```
+
+`fib.out` then holds `55` and LF. A program that traps is a result, not
+a failure: [trap.lr](../../../tests/compiler/inspection/trap.lr) writes `A`
+before it divides by zero, and its profile ends with `exit 1`. A step
+that fails stops the session with exit 1 before OUTPUT or the profile is
+written. Its standard error names the step and shows what it wrote, such
+as `session: c0 failed` and `E19@37` for a source with an unknown name.
+The run limit of the report applies.
+
+Build each tool once, as the [Build](#build) table lists for the three
+inspection tools. `c0` is the checked-in
+[compiler.b0](../../bootstrap/c0/core/compiler.b0) lowered by the seed.
+`lower` is the [native backend](../backends/native/) for the host:
+`linux_x64.lr` and `lower_entry.lr` on Linux, `darwin_macho.lr` and
+`darwin_arm64.lr` on Darwin. The session itself is a process program:
+bind `process.lr`, `host_process.lr`, `lyren/build/native/host.lr` and
+`session.lr` and link the table with the host's process linker, as the
+[native replay](../../../.github/workflows/check.yml) does for its
+runner. [Suite 50](../../../tests/compiler/profile/) builds all of
+them this way and runs sessions on Linux, and on Apple silicon with the
+Darwin process linker.
+
+On Apple silicon one session of C0 compiling `scale.lr` took 2.9 s,
+including the first run of each new executable, and its OUTPUT matched
+the plain C0's image byte for byte. A session of the
+[lint filter](../../lint/lint.lr) on this directory's `report.lr` counted
+16,088 entries, 9,255 of them in `name_part`, and wrote the same empty
+OUTPUT as the plain filter.
+
 ## Bounded traces
 
 [trace.lr](trace.lr) records events into storage the caller provides,
@@ -420,6 +481,7 @@ lower it as an ordinary program.
 | `size` | `identity.lr`, `sidecar.lr`, `functions.lr`, `size.lr` |
 | `profile` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `codes.lr`, `profile.lr` |
 | `report` | `identity.lr`, `sidecar.lr`, `functions.lr`, `codes.lr`, `report.lr` |
+| `session` | `process.lr`, `host_process.lr`, `lyren/build/native/host.lr`, `session.lr`, bound and linked |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and
 replays the [inspection scenarios](../../.x/tests/inspection.jsonl).
@@ -437,8 +499,10 @@ output, recursion and C0 itself.
   source maps for Wasm are not connected.
 - Variable locations and value reconstruction, the `lr inspect` command
   and the editor are missing.
-- Entry counts take several commands: `origins`, the pass, a build, the
-  run and the report. No single command runs the session yet.
+- The session needs its tools built first, and `lr` has no `profile`
+  command that would find them. Installing `origins`, `profile` and
+  `report` as `lr` filters would add 34,462 packed bytes to the tool
+  archive.
 - Sampling, clocks and their reports are missing. The bounded trace has
   no interrupt to drive it, and an entry trace carries no identity of
   its own.
