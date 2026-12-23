@@ -343,7 +343,15 @@ and leaves f0 b1, nth_back 3 finds 1 and leaves f0, and rfold appends
 the digits of [1, 3) chained to [5, 7) as 6521. A take or a skip in a
 part is settled into it: take 2 of [0, 9) chained to [5, 7) gives f0 b6
 f1 b5, and [0, 3) chained to skip 1 of [5, 8) gives 7, 6, 2, 1, 0 from
-the back; a settled that leaves chains unchanged refuses both. An
+the back; a settled that leaves chains unchanged refuses both. The
+`orders` lines pull ten traversals built afresh in four orders, fb,
+ffb, fbb and from the back alone, and check that the items from the
+front, then those from the back last first, are the items `next`
+emits, each once: spans, filters, takes, skips, step_by over a span and
+a take, and chains with filtered, taken and skipped parts all give 4 of
+4. Back pulls of a step_by that ignore the stride give 0 of 4 for both
+step_by lines, and a chain whose back never leaves other 1 to 3 of 4
+for every chain. An
 overflow at either end reports its word and the ends still meet. From
 the back, rfind of an even word in [1, 10) finds
 8 and leaves [1, 8); no word reaches 20; an overflow fails the search.
