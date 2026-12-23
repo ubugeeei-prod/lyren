@@ -299,7 +299,7 @@ The last cases bind locals in a sequence:
 a local is in scope from the element after its binding
 a typed local checks its value first
 an initializer does not see its own local
-a loan past its local and a mutable local are unsupported
+a loan past a local, mut and an untyped numeral are unsupported
 a ring of bindings ends at the limit of bindings
 ```
 
@@ -309,11 +309,13 @@ which the checker once reported as an unsupported expression at the
 first `let`. In case local_wide `256` is no octet, a type error at the
 numeral, byte 157, and in case local_itself the `x` of `let x := x;` is
 an unknown name at byte 130. In case local_loan, `same k` would return
-a loan of `k`, which is dropped at the end of the sequence, and in case
-local_mut `let z := mut 4;` asks for a mutable place: both are
-unsupported. Linking the elements of local_text into a ring binds the
-same two locals again on each turn, so the check ends at the limit of
-512 bindings.
+a loan of `k`, which is dropped at the end of the sequence, in case
+local_mut `let z := mut 4;` asks for a mutable place, and in case
+local_numeral `let n := 3;` leaves the numeral's type to the octet that
+the clause returns, which full Lyren solves and this fragment would fix
+as a `u32`: all three are unsupported. Linking the elements of
+local_text into a ring binds the same two locals again on each turn, so
+the check ends at the limit of 512 bindings.
 
 Before the walks of a call's arguments, a sequence's elements and a
 string's holes ended at the first verdict, the checker kept walking each
