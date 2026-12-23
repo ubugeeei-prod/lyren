@@ -190,7 +190,9 @@ The adjacent C strings resolve UTF-8 strings of 32 accessible bytes on
 both sides and refuse an import as raw bytes, one with 16 accessible
 bytes and one as a plain address, although each crosses in rdi alike.
 The listing of calls lowers a C string as one address and counts it as
-one parameter toward the limit.
+one parameter toward the limit, returns a C string result in rax or r0,
+and refuses one as a status payload. The adjacent resolutions bind C
+string results on both sides and refuse one imported as an address.
 
 No row names a C string, so the string program checks none and lists
 adjacent strings only. From C, ASCII text, a lone terminator and UTF-8
@@ -263,15 +265,15 @@ passes a callback from C on to C, `forward`, which passes an owned span
 from C on to C, `lend`, which passes a function of its own to C as a
 callback, `settle`, which releases a span that its C callee refused, and
 `greet`, which takes a C string from C and, in greet_call.lr, passes one
-to C, and `spell`, which passes one to a callback from C. ingest, hook,
-forward, settle, greet, greet_call and spell are each joined after abi.lr
-and their module. A test binder, the C0 core
+to C, `spell`, which passes one to a callback from C, and `label`, which
+gets one back from C. ingest, hook, forward, settle, greet, greet_call,
+spell and label_call are each joined after abi.lr and their module. A test binder, the C0 core
 sources followed by [export_entry.lr](export_entry.lr), compiles a
 program and writes the relocated B0 index of its subject, the first of
 `change`, `add`, `seven`, `measure`, `tally`, `outer`, `keep`, `grow`,
 `add64`, `negate`, `swap`, `digest`, `note`, `ready`, `bell`, `each`,
-`ingest`, `hook`, `again`, `relay`, `forward`, `lend`, `settle`, `greet`
-and `spell` that it defines, the widths of its
+`ingest`, `hook`, `again`, `relay`, `forward`, `lend`, `settle`, `greet`,
+`spell` and `label` that it defines, the widths of its
 input and result and the indices of `inner`, `callback`, `callback_code`
 and `inner_release`, or 0 for each, before the image. The backend under
 test, `lower3`, turns the
@@ -336,6 +338,8 @@ would pass C0's input limit of 81,919 bytes.
 | Import | [greet_call.lr](greet_call.lr) | A 16-byte provider of ly_greet that counts the bytes before the zero byte at rdi, plus an increment. main lowers "Lyren" into 8 bytes and "Lyren!!" into 16 with `c_lower_cstring` and writes what each call gives, then passes "Lyren!!!" in 16, whose terminator lies past the 8 accessible bytes. | Increment 0 writes 05 07, increment 1 writes 06 08, then the adapter traps before the third call: exit 1 |
 | Import | [greet_bare.lr](greet_bare.lr) | The same provider. main passes the literal "Lyren", which holds no zero byte. | The adapter traps before the call: exit 1, nothing written |
 | Both | [spell.lr](spell.lr) | A 119-byte caller of `uint32_t ly_spell (uint32_t (*code) (void *, const char *), void *context)`, each's without n, passing its own 15-byte callback in rdi and a context holding 10 on its stack in rsi, with the sentinels. `spell` lowers "Lyren" into 8 bytes and passes it to `inner`, whose first block jumps to the adapter that `x64_invoke` emits, which places the context in rdi and, after its scan, the name's address in rsi. The callback returns the name's length plus the u32 at its context, and `spell` adds one. | Expecting 16 exits 0, expecting 17 exits 3 |
+| Import | [label_call.lr](label_call.lr) | A 16-byte provider of `const char *ly_label (void)`, declared UTF-8 with 8 accessible bytes, that returns the address of "Lyren", a zero byte and "!!" after its `ret`, with the parameter in place of the zero byte. The import adapter copies the 8 bytes into the arena, and main lifts them with `c_lift_cstring` and writes the length, 200 without a terminator, or 100 plus the offset of ill-formed UTF-8. | Parameter 0 writes 05, parameter 1 writes c8 |
+| Import | [label_call.lr](label_call.lr) | A 3-byte provider that returns a null address. | The adapter traps after the call: exit 1, nothing written |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -409,7 +413,10 @@ byte, and the two traps show that the scan stops at the declared bytes
 and at the bytes value's own size, past which the arena may hold a zero.
 `spell` scans its name after the invocation adapter has placed the
 context in rdi, which the scan uses: 16 comes back only when the scan
-gives rdi back and the name arrives in rsi.
+gives rdi back and the name arrives in rsi. `label` gets a C string back
+from C: the copy stops at the 8 declared bytes, past which the adapter's
+own code starts with 81 and holds zero bytes, so a copy that reached one
+of them would find a terminator and write 108 for the ill-formed 81.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a

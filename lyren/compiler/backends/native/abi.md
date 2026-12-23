@@ -124,7 +124,10 @@ that address, terminator included; a bound of 0 leaves no room for the
 terminator, so every such string is refused as unterminated, and the
 export adapter traps at a bound above 1 MiB, as for a span. The
 fingerprint compares both, so a string of another encoding or bound, or
-a plain address in the same register, is a different binding.
+a plain address in the same register, is a different binding. A result
+can be `c_returning_string (encoding, length)` alike, returned and lowered
+as an address. No status payload carries one, so `c_lower_status` refuses
+it at the result as outside the profile.
 
 `c_lowered` holds the result and the pieces of each argument in order.
 `c_unlowered` names the position, 0 for the result or the C parameter,
@@ -184,7 +187,10 @@ into the arena, and the Lyren function lifts that image. The import
 adapter passes the address of a bytes value only when a zero byte lies
 among its first bytes, as many as it holds or as the declaration makes
 accessible, whichever is fewer, so the callee never reads past either.
-Lyren code makes such a value with `c_lower_cstring`.
+Lyren code makes such a value with `c_lower_cstring`. A C string result of
+an import is copied like an export's parameter, from the address in rax,
+before Lyren code runs again; no export returns one, since its bytes would
+be lent past the return without an explicit loan.
 
 | Request | Gives | Refuses |
 | --- | --- | --- |
@@ -582,8 +588,8 @@ change that must not alter an adapter can compare the linked files with
 and `settle` record their span and `greet` lifts or lowers a C string, so
 give the binder `abi.lr`, then `abi_callbacks.lr`, `abi_transfers.lr` or
 `abi_strings.lr`, then `$t/hook.lr`, `$t/ingest.lr`, `$t/forward.lr`,
-`$t/settle.lr`, `$t/greet.lr`, `$t/greet_call.lr` or `$t/spell.lr`,
-joined in that order.
+`$t/settle.lr`, `$t/greet.lr`, `$t/greet_call.lr`, `$t/spell.lr` or
+`$t/label_call.lr`, joined in that order.
 For `lend` the linker places callback's export adapter, then the 57-byte
 stub that gives its code pointer, at the end, and for `settle` the
 adapter that invokes the release function, after inner's.
