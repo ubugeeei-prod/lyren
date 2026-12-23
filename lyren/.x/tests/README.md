@@ -75,6 +75,7 @@ own reader.
 | TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lr) |
 | TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lr) |
 | INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lr), [calls](inference/usage/calls.lr) |
+| INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lr), [projections](inference/views/projections.lr), [certificates](inference/views/certificates.lr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr) |
 
 Start with the first pending observation you can independently check.
@@ -448,7 +449,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 34 pass and 403 pending, ...`, and the
+`phases: syntax 76 pass, check 34 pass and 425 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
