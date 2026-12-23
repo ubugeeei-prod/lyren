@@ -2,6 +2,22 @@
 set -eu
 
 CDPATH= cd -P "$(dirname "$0")"
+if [ "${1-}" = dev ]; then
+    shift
+    flake=path:./.x/nix
+    features='nix-command flakes'
+    if [ "${1-}" = --full ]; then
+        shift
+    elif [ "$(uname -sm)" = 'Darwin arm64' ]; then
+        # nix develop also brings in a second SDK and Clang through stdenv.
+        unset DEVELOPER_DIR SDKROOT
+        export LYREN_NIX_BOOT=1
+        if [ "$#" -eq 0 ]; then set -- -c bash --norc -i; fi
+        exec nix --extra-experimental-features "$features" shell "$flake#dev" "$@"
+    fi
+    exec nix --extra-experimental-features "$features" develop "$flake" "$@"
+fi
+
 if [ "${1-}" = boot ]; then
     [ "$#" -eq 1 ] || { echo 'Usage: ./x boot' >&2; exit 2; }
     exec bash .x/boot.sh

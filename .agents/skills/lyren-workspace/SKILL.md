@@ -33,8 +33,8 @@ lr=$(cat .work/boot-path)
   it before debugging an unexpected result. Reboot after changing packed
   tool sources or moving a checkout. Preserve the adjacent workspace-tools
   directory. A successful boot updates the marker at the end.
-- A Git SHA-256 checkout can use `nix develop path:./.x/nix` when Nix
-  cannot open the repository. On Apple silicon check Xcode command line
+- Use `./x dev` for SHA-256 checkouts. Use `./x dev --full` to run
+  `mlir-translate` directly. On Apple silicon check Xcode command line
   tools and MLIR_TRANSLATE. A Linux target artifact cannot run on macOS.
 - Inspect [task definitions](../../../.config.lr). The check group runs lint,
   a bootstrap build, smoke and selected suites. For a CLI, parser or LSP

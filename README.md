@@ -33,10 +33,15 @@ known gaps and handoff criteria.
 Run setup and build commands only in a trusted checkout or isolated environment.
 The current [frozen mode](lyren/build/packages.md) does not sandbox tasks.
 
-Enter **`nix develop`**, then run **`./x boot`** once to build `lr`
-from the checked-in seed. If Nix reports an unknown Git object format
-for a SHA-256 checkout, use `nix develop path:./.x/nix` instead.
-Apple silicon also needs Xcode Command Line Tools.
+With Nix, run **`./x dev`**, then **`./x boot`** once to build `lr`.
+To build without entering an interactive shell, run `./x dev -c ./x boot`.
+The launcher selects the pinned flake by path so Git SHA-256 checkouts
+work even when Nix cannot open the repository.
+
+On Apple silicon, install Xcode Command Line Tools for the SDK, Clang
+and linker. The lightweight shell defers MLIR 17 until boot. Use
+`./x dev --full` to put `mlir-translate` on PATH up front. On Linux
+x86-64 both commands enter the same development shell.
 
 Without Nix, follow the prerequisites for [Linux x86-64](.x/checks.md)
 or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).
