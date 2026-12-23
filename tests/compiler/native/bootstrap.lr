@@ -1,153 +1,243 @@
 // Join complete source files with one additional LF, preserving all bytes.
-let write_part : (u32, bytes, u32, u32) -> u32 =
-  | (fd, buf, i, end) -> match i == end with
-    | true -> 0
+let write_part :=
+  | (fd : u32, buf : bytes, i : u32, end : u32) : u32 -> match i == end with
+    | true  -> 0
     | false -> (
-      let n = host_write (fd, i, end - i, buf);
-      let _ = checked (n, bytes "write source");
-      let _ = require (0 < n, bytes "short source write");
+      let n := host_write (fd, i, end - i, buf);
+
+      let _ := checked (n, "write source");
+
+      let _ := require (0 < n, "short source write");
+
       write_part (fd, buf, i + n, end)
     )
 
 // Copy a source through buf one buffer at a time, so a part may be longer
 // than the buffer. A short read only means more reads follow.
-let stream_source : (u32, u32, bytes) -> u32 =
-  | (fd, from, buf) -> (
-    let n = checked (host_read (from, 0, size buf, buf), bytes "read source");
+let stream_source :=
+  | (fd : u32, from : u32, buf : bytes) : u32 -> (
+    let n := checked (host_read (from, 0, size buf, buf), "read source");
+
     match n with
       | 0 -> 0
       | _ -> (
-        let _ = write_part (fd, buf, 0, n);
+        let _ := write_part (fd, buf, 0, n);
+
         stream_source (fd, from, buf)
       )
   )
 
-let source_part : (u32, bytes, bytes) -> u32 =
-  | (fd, buf, path) -> (
-    let from = checked (open_file (path, 0, 0), path);
-    let _ = stream_source (fd, from, buf);
+let source_part :=
+  | (fd : u32, buf : bytes, path : bytes) : u32 -> (
+    let from := checked (open_file (path, 0, 0), path);
+
+    let _ := stream_source (fd, from, buf);
+
     checked (host_close from, path)
   )
 
-let join : (bytes, bytes, bytes, bytes, bytes) -> u32 =
-  | (buf, dest, first, middle, last) -> (
-    let fd = checked (open_file (dest, 577, 384), dest);
-    let lf = bytes "\n";
-    let _ = source_part (fd, buf, first);
-    let _ = write_part (fd, lf, 0, 1);
-    let _ = match size middle with
+let join :=
+  | (buf : bytes, dest : bytes, first : bytes, middle : bytes, last : bytes) : u32 -> (
+    let fd := checked (open_file (dest, 577, 384), dest);
+
+    let lf := "\n";
+
+    let _ := source_part (fd, buf, first);
+
+    let _ := write_part (fd, lf, 0, 1);
+
+    let _ := match size middle with
       | 0 -> 0
       | _ -> (
-        let _ = source_part (fd, buf, middle);
+        let _ := source_part (fd, buf, middle);
+
         write_part (fd, lf, 0, 1)
       );
-    let _ = source_part (fd, buf, last);
+
+    let _ := source_part (fd, buf, last);
+
     checked (host_close fd, dest)
   )
 
-let sources : bytes -> u32 =
-  | dir -> (
-    let buf = alloc 65535;
-    let core = core_path dir;
-    let native = bytes "lyren/compiler/backends/native/";
-    let linux = append_bytes (native, bytes "linux_x64.lr");
-    let c0 = append_bytes (dir, bytes "c0.lr");
-    let lower = append_bytes (dir, bytes "lower.lr");
-    let direct = append_bytes (dir, bytes "direct.lr");
-    let check = append_bytes (dir, bytes "check.lr");
-    let slots = append_bytes (dir, bytes "slots.lr");
-    let frames = append_bytes (dir, bytes "frames.lr");
-    let _ = join (buf, c0, core, alloc 0, bytes "lyren/bootstrap/c0/core/b0_entry.lr");
-    let _ = join (buf, lower, linux, alloc 0, append_bytes (native, bytes "lower_entry.lr"));
-    let _ = join (buf, direct, core, linux, append_bytes (native, bytes "compile_entry.lr"));
-    let _ = join (buf, check, core, alloc 0, bytes "lyren/compiler/check_entry.lr");
-    let _ = join (buf, slots, core, alloc 0, append_bytes (native, bytes "slot_cases.lr"));
-    join (buf, frames, core, alloc 0, append_bytes (native, bytes "darwin_frame_cases.lr"))
+let sources :=
+  | (dir : bytes) : u32 -> (
+    let buf := alloc 65535;
+
+    let core := core_path dir;
+
+    let native := "lyren/compiler/backends/native/";
+
+    let linux := append_bytes (native, "linux_x64.lr");
+
+    let c0 := append_bytes (dir, "c0.lr");
+
+    let lower := append_bytes (dir, "lower.lr");
+
+    let direct := append_bytes (dir, "direct.lr");
+
+    let check := append_bytes (dir, "check.lr");
+
+    let slots := append_bytes (dir, "slots.lr");
+
+    let frames := append_bytes (dir, "frames.lr");
+
+    let _ := join (buf, c0, core, alloc 0, "lyren/bootstrap/c0/core/b0_entry.lr");
+
+    let _ := join (buf, lower, linux, alloc 0, append_bytes (native, "lower_entry.lr"));
+
+    let _ := join (buf, direct, core, linux, append_bytes (native, "compile_entry.lr"));
+
+    let _ := join (buf, check, core, alloc 0, "lyren/compiler/check_entry.lr");
+
+    let _ := join (buf, slots, core, alloc 0, append_bytes (native, "slot_cases.lr"));
+
+    join (buf, frames, core, alloc 0, append_bytes (native, "darwin_frame_cases.lr"))
   )
 
 // The seed may use a different machine code layout. Obtain the baseline
 // ELF pair from the Lyren backend before comparing compiler generations.
-let bootstrap : (bytes, bytes) -> u32 =
-  | (dir, seed) -> (
-    let _ = sources dir;
-    let compiler = bytes "lyren/bootstrap/c0/core/compiler.b0";
-    let c0 = append_bytes (dir, bytes "c0");
-    let rebuilt = append_bytes (dir, bytes "c0.b0");
-    let image = append_bytes (dir, bytes "lower.b0");
-    let lower = append_bytes (dir, bytes "lower");
-    let _ = run (dir, seed, compiler, c0, true, 0);
-    let _ = run (dir, c0, append_bytes (dir, bytes "c0.lr"), rebuilt, false, 0);
-    let _ = identical (compiler, rebuilt);
-    let _ = run (dir, c0, append_bytes (dir, bytes "lower.lr"), image, false, 0);
-    let _ = identical (bytes "tests/bootstrap/lower.b0", image);
-    let _ = run (dir, seed, image, lower, true, 0);
-    let _ = build (dir, lower, rebuilt, append_bytes (dir, bytes "c1"));
-    build (dir, lower, image, append_bytes (dir, bytes "lower1"))
+let bootstrap :=
+  | (dir : bytes, seed : bytes) : u32 -> (
+    let _ := sources dir;
+
+    let compiler := "lyren/bootstrap/c0/core/compiler.b0";
+
+    let c0 := append_bytes (dir, "c0");
+
+    let rebuilt := append_bytes (dir, "c0.b0");
+
+    let image := append_bytes (dir, "lower.b0");
+
+    let lower := append_bytes (dir, "lower");
+
+    let _ := run (dir, seed, compiler, c0, true, 0);
+
+    let _ := run (dir, c0, append_bytes (dir, "c0.lr"), rebuilt, false, 0);
+
+    let _ := identical (compiler, rebuilt);
+
+    let _ := run (dir, c0, append_bytes (dir, "lower.lr"), image, false, 0);
+
+    let _ := identical ("tests/bootstrap/lower.b0", image);
+
+    let _ := run (dir, seed, image, lower, true, 0);
+
+    let _ := build (dir, lower, rebuilt, append_bytes (dir, "c1"));
+
+    build (dir, lower, image, append_bytes (dir, "lower1"))
   )
 
-let rebuild : (bytes, bytes, bytes, bytes, bytes, bytes, bytes) -> u32 =
-  | (dir, compiler, lower, source, reference, first, output) -> (
-    let image = append_bytes (dir, bytes "stage.b0");
-    let _ = run (dir, compiler, source, image, false, 0);
-    let _ = identical (reference, image);
-    let _ = build (dir, lower, image, output);
+let rebuild :=
+  | (
+    dir : bytes, compiler : bytes, lower : bytes, source : bytes,
+    reference : bytes, first : bytes, output : bytes
+  ) : u32 -> (
+    let image := append_bytes (dir, "stage.b0");
+
+    let _ := run (dir, compiler, source, image, false, 0);
+
+    let _ := identical (reference, image);
+
+    let _ := build (dir, lower, image, output);
+
     identical (first, output)
   )
 
-let generation : (bytes, bytes, bytes) -> u32 =
-  | (dir, previous, next) -> (
-    let c = append_bytes (dir, bytes "c");
-    let l = append_bytes (dir, bytes "lower");
-    let compiler = append_bytes (c, previous);
-    let lower = append_bytes (l, previous);
-    let cs = append_bytes (dir, bytes "c0.lr");
-    let ls = append_bytes (dir, bytes "lower.lr");
-    let ci = bytes "lyren/bootstrap/c0/core/compiler.b0";
-    let li = append_bytes (dir, bytes "lower.b0");
-    let first = append_bytes (dir, bytes "c1");
-    let backend = append_bytes (dir, bytes "lower1");
-    let _ = rebuild (dir, compiler, lower, cs, ci, first, append_bytes (c, next));
-    rebuild (dir, compiler, lower, ls, li, backend, append_bytes (l, next))
+// Generation previous rebuilds both B0 images, equal to the references,
+// and links generation next, equal to generation 1.
+let generation :=
+  | (dir : bytes, previous : bytes, next : bytes) : u32 -> (
+    let compilers := append_bytes (dir, "c");
+
+    let lowerers := append_bytes (dir, "lower");
+
+    let compiler := append_bytes (compilers, previous);
+
+    let lower := append_bytes (lowerers, previous);
+
+    let compiler_source := append_bytes (dir, "c0.lr");
+
+    let lower_source := append_bytes (dir, "lower.lr");
+
+    let compiler_image := "lyren/bootstrap/c0/core/compiler.b0";
+
+    let lower_image := append_bytes (dir, "lower.b0");
+
+    let first := append_bytes (dir, "c1");
+
+    let backend := append_bytes (dir, "lower1");
+
+    let _ := rebuild (
+      dir, compiler, lower, compiler_source, compiler_image, first,
+      append_bytes (compilers, next)
+    );
+
+    rebuild (
+      dir, compiler, lower, lower_source, lower_image, backend,
+      append_bytes (lowerers, next)
+    )
   )
 
-let compile : (bytes, bytes, bytes) -> bytes =
-  | (dir, source, name) -> (
-    let compiler = append_bytes (dir, bytes "c3");
-    let lower = append_bytes (dir, bytes "lower3");
-    let image = append_bytes (dir, bytes "program.b0");
-    let exe = append_bytes (dir, name);
-    let _ = run (dir, compiler, source, image, false, 0);
-    let _ = build (dir, lower, image, exe);
+let compile :=
+  | (dir : bytes, source : bytes, name : bytes) : bytes -> (
+    let compiler := append_bytes (dir, "c3");
+
+    let lower := append_bytes (dir, "lower3");
+
+    let image := append_bytes (dir, "program.b0");
+
+    let exe := append_bytes (dir, name);
+
+    let _ := run (dir, compiler, source, image, false, 0);
+
+    let _ := build (dir, lower, image, exe);
+
     exe
   )
 
-let direct_tools : bytes -> u32 =
-  | dir -> (
-    let source = append_bytes (dir, bytes "direct.lr");
-    let check = append_bytes (dir, bytes "check.lr");
-    let first = compile (dir, source, bytes "direct1");
-    let checker = compile (dir, check, bytes "lyren-check");
-    let second = append_bytes (dir, bytes "direct2");
-    let _ = build (dir, first, source, second);
+let direct_tools :=
+  | (dir : bytes) : u32 -> (
+    let source := append_bytes (dir, "direct.lr");
+
+    let check := append_bytes (dir, "check.lr");
+
+    let first := compile (dir, source, "direct1");
+
+    let checker := compile (dir, check, "lyren-check");
+
+    let second := append_bytes (dir, "direct2");
+
+    let _ := build (dir, first, source, second);
+
     identical (first, second)
   )
 
-let direct_again : bytes -> u32 =
-  | dir -> (
-    let source = append_bytes (dir, bytes "direct.lr");
-    let first = append_bytes (dir, bytes "direct1");
-    let second = append_bytes (dir, bytes "direct2");
-    let third = append_bytes (dir, bytes "lyrenc");
-    let _ = build (dir, second, source, third);
+let direct_again :=
+  | (dir : bytes) : u32 -> (
+    let source := append_bytes (dir, "direct.lr");
+
+    let first := append_bytes (dir, "direct1");
+
+    let second := append_bytes (dir, "direct2");
+
+    let third := append_bytes (dir, "lyrenc");
+
+    let _ := build (dir, second, source, third);
+
     identical (first, third)
   )
 
-let checker_again : bytes -> u32 =
-  | dir -> (
-    let source = append_bytes (dir, bytes "check.lr");
-    let compiler = append_bytes (dir, bytes "lyrenc");
-    let checker = append_bytes (dir, bytes "lyren-check");
-    let next = append_bytes (dir, bytes "check-again");
-    let _ = build (dir, compiler, source, next);
+let checker_again :=
+  | (dir : bytes) : u32 -> (
+    let source := append_bytes (dir, "check.lr");
+
+    let compiler := append_bytes (dir, "lyrenc");
+
+    let checker := append_bytes (dir, "lyren-check");
+
+    let next := append_bytes (dir, "check-again");
+
+    let _ := build (dir, compiler, source, next);
+
     identical (checker, next)
   )
