@@ -1,0 +1,170 @@
+// Matches on a word. match s with | p -> e evaluates s once and runs only
+// the arm whose pattern its value matches: a u32 numeral, or a final _ or
+// name, which binds the value for that arm. Each arm runs in a group of
+// its own, like the part that attempt protects, so a failure inside an
+// arm undoes only what the arm acquired, and then the match fails and
+// undoes what the enclosing code holds. A destination therefore threads
+// through the selected arm, and no other arm requests anything.
+let lower_match :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let subject := first_child b node;
+    let first := child_of b (sibling_of b subject);
+    let (ty, operand) := lower g b subject;
+    let _ := match true with
+      | _ when generation_failed g -> 0
+      | _ when first == 0 -> lacking g lacking_expression (node_start b node)
+      | _ when ty == type_word -> check_arms g b first first
+      | _ -> lacking g lacking_expression (node_start b subject);
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> select_arm g b operand first (node_start b node)
+  )
+
+// Every arm is unguarded and has one pattern: a u32 numeral that no
+// earlier arm names, or _ or a name, which must come last. C0 refuses a
+// repeated or an unreachable arm. A match that misses a value is rejected
+// for coverage.
+let check_arms :=
+  | (g b : bytes) (first clause : u32) : u32 -> (
+    let stepped := generation_step g (node_start b clause);
+    match stepped with
+      | false -> 0
+      | true  -> check_arm g b first clause
+  )
+
+let check_arm :=
+  | (g b : bytes) (first clause : u32) : u32 -> (
+    let patterns := child_of b clause;
+    let pattern := child_of b patterns;
+    let body := sibling_of b patterns;
+    let next := sibling_of b clause;
+    let at := node_start b pattern;
+    let numeral := (node_kind b pattern) == tree_number;
+    let (fit, _) := match numeral with
+      | true  -> literal_value b at (node_end b pattern) 0
+      | false -> (literal_fits, 0);
+    let again := match numeral with
+      | true  -> repeated g b pattern first clause
+      | false -> false;
+    match true with
+      | _ when 0 < (sibling_of b pattern) -> lacking g lacking_expression at
+      | _ when (node_kind b body) == tree_guard -> lacking g lacking_expression at
+      | _ when (node_kind b pattern) == tree_name -> match next with
+        | 0 -> 0
+        | _ -> lacking g lacking_expression (node_start b next)
+      | _ when opposite numeral -> lacking g lacking_expression at
+      | _ when fit == literal_wide -> refuse g violated_type at
+      | _ when opposite (fit == literal_fits) -> lacking g lacking_expression at
+      | _ when again -> lacking g lacking_expression at
+      | _ when next == 0 -> refuse g violated_coverage at
+      | _ -> check_arms g b first next
+  )
+
+// Whether an arm before stop already names the numeral. Each comparison
+// takes a step, so a long list of arms ends in the step limit.
+let repeated :=
+  | (g b : bytes) (pattern clause stop : u32) : bool -> match clause == stop with
+    | true  -> false
+    | false -> match generation_step g (node_start b clause) with
+      | false -> false
+      | true  -> (
+        let earlier := child_of b (child_of b clause);
+        let same := match (node_kind b earlier) == tree_number with
+          | false -> false
+          | true  -> same_numeral b earlier pattern;
+        match same with
+          | true  -> true
+          | false -> repeated g b pattern (sibling_of b clause) stop
+      )
+
+let same_numeral :=
+  | (b : bytes) (left right : u32) : bool -> (
+    let (_, first) := literal_value b (node_start b left) (node_end b left) 0;
+    let (_, second) := literal_value b (node_start b right) (node_end b right) 0;
+    first == second
+  )
+
+// The status and the value of the selected arm land in two variables, and
+// the failure arm after the match undoes what the enclosing code holds.
+let select_arm :=
+  | (g b : bytes) (operand first at : u32) : (u32, u32) -> (
+    let (status, value) := begin_step g at;
+    let _ := emit_text g "match ";
+    let _ := emit_operand g b operand;
+    let _ := emit_text g " with";
+    let ty := lower_arms g b operand first value 0;
+    let _ := end_step g status at;
+    (ty, value)
+  )
+
+// Every arm must give the type of the first. The value reaches what any
+// arm's value reaches.
+let lower_arms :=
+  | (g b : bytes) (operand clause value expected : u32) : u32 -> match clause with
+    | 0 -> expected
+    | _ -> (
+      let ty := lower_arm g b operand clause value;
+      let at := node_start b (sibling_of b (child_of b clause));
+      let agreed := match expected with
+        | 0 -> ty
+        | _ -> expected;
+      match true with
+        | _ when generation_failed g -> 0
+        | _ when is_result ty -> lacking g lacking_handler at
+        | _ when opposite (ty == agreed) -> refuse g violated_type at
+        | _ -> lower_arms g b operand (sibling_of b clause) value agreed
+    )
+
+// One arm runs in a group whose floor is the unwind stack as the match
+// found it. A name binds the subject's value for the arm. An arm may not
+// move an owned value from outside the match yet, since the other arms
+// would still hold it.
+let lower_arm :=
+  | (g b : bytes) (operand clause value : u32) : u32 -> (
+    let patterns := child_of b clause;
+    let pattern := child_of b patterns;
+    let body := sibling_of b patterns;
+    let floor := unwind_floor g;
+    let groups := load_word g 40;
+    let mark := local_count g;
+    let outer := live_entries g (unwind_count g) 0;
+    let _ := emit_line g 2;
+    let _ := emit_text g "| ";
+    let _ := emit_pattern g b pattern;
+    let _ := emit_text g " -> (";
+    let _ := store_word g 32 (unwind_count g);
+    let _ := store_word g 40 (groups + 1);
+    let _ := bind_pattern g b pattern operand;
+    let (ty, result) := lower g b body;
+    let _ := emit_line g 0;
+    let _ := emit_text g "(0, ";
+    let _ := emit_operand g b result;
+    let _ := emit_byte g 41;
+    let _ := close_groups g (load_word g 40) (groups + 1);
+    let _ := store_word g 40 groups;
+    let _ := store_word g 32 floor;
+    let _ := store_word g 20 mark;
+    let _ := emit_line g 2;
+    let _ := emit_byte g 41;
+    let _ := set_region g value (union_of (region_of g value) (region_of g result));
+    match outer == (live_entries g (unwind_count g) 0) with
+      | true  -> ty
+      | false -> lacking g lacking_expression (node_start b body)
+  )
+
+// A numeral pattern keeps its spelling. A name matches any value, as _
+// does, so S0 sees _ and the arm reads the subject's operand instead.
+let emit_pattern :=
+  | (g b : bytes) (pattern : u32) : u32 -> (
+    let numeral := (node_kind b pattern) == tree_number;
+    match numeral with
+      | true  -> emit_spelling g b pattern
+      | false -> emit_byte g 95
+  )
+
+let bind_pattern :=
+  | (g b : bytes) (pattern operand : u32) : u32 -> match wildcard_name b pattern with
+    | true  -> 0
+    | false -> match (node_kind b pattern) == tree_name with
+      | true  -> push_local g pattern type_word operand 0 (node_start b pattern)
+      | false -> 0
