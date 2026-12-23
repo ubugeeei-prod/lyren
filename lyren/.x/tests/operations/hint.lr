@@ -5,7 +5,10 @@
 // between the bounds. Adjacent cases: pulled, empty, reversed and listed
 // sources, the scalars of "hello" with U+00E9 for its e, every stage that
 // keeps state before and after it ends, step 0, a take of an endless
-// cycle, a cycle of an empty span, and sums and products that leave u32.
+// cycle, a cycle of an empty span, sums and products that leave u32,
+// zips of uneven sides, a filter, a cycle and a held left item, an
+// enumeration near its last index, and peekables before and after a
+// peek, also of an end and past a skip.
 
 let print_bound :=
   | (upper : upper_bound) : u32 -> match upper with
@@ -20,16 +23,21 @@ let print_evidence :=
     )
     | not_exact     -> print (bytes "not exact")
 
-// The label, then lower..upper and the exact count of exact.lr.
-let print_hint :=
-  | (label : bytes) (source : traversal) : u32 -> (
-    let hint (lower, upper) := size_hint source;
+// The label, then lower..upper.
+let print_bounds :=
+  | (label : bytes) (hint (lower, upper) : hint) : u32 -> (
     let _ := print (bytes "size_hint ");
     let _ := print label;
     let _ := print (bytes ": ");
     let _ := print_decimal lower;
     let _ := print (bytes "..");
-    let _ := print_bound upper;
+    print_bound upper
+  )
+
+// The bounds, then the exact count of exact.lr.
+let print_hint :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print_bounds label (size_hint source);
     let _ := print (bytes ", ");
     print_evidence (exact_remaining source)
   )
@@ -186,6 +194,98 @@ let cycle_hints :=
       | not_cyclable       -> print (bytes "cycle refused\n")
   )
 
+// The bounds of a zip, an enumeration or a peekable, then the items its
+// pulls emit before the end.
+let counted_bounds_line :=
+  | (label : bytes) (bounds : hint) (count : u32) : u32 -> (
+    let _ := print_bounds label bounds;
+    let _ := print (bytes ", items ");
+    let _ := print_decimal count;
+    write 10
+  )
+
+let count_pairs :=
+  | (count : u32) (pairs : zipped) : u32 -> (
+    let pair_step (kind, _, _, rest) := next_pair pairs;
+    match kind with
+      | pair_done       -> count
+      | pair_skipped    -> count_pairs count rest
+      | pair_emitted    -> count_pairs (count + 1) rest
+      | pair_unmatched  -> count
+      | pair_overflowed -> count
+  )
+
+let count_indexed :=
+  | (count : u32) (numbered : enumerated) : u32 -> (
+    let index_step (kind, _, _, rest) := next_indexed numbered;
+    match kind with
+      | index_done       -> count
+      | index_skipped    -> count_indexed count rest
+      | index_emitted    -> count_indexed (count + 1) rest
+      | index_overflowed -> count
+      | index_exhausted  -> count
+  )
+
+let count_peeked :=
+  | (count : u32) (looked : peekable) : u32 -> (
+    let peek_step (kind, _, rest) := next_peeked looked;
+    match kind with
+      | done       -> count
+      | skipped    -> count_peeked count rest
+      | emitted    -> count_peeked (count + 1) rest
+      | overflowed -> count
+  )
+
+let zip_line :=
+  | (label : bytes) (pairs : zipped) : u32 -> (
+    let bounds := zip_hint pairs;
+    counted_bounds_line label bounds (count_pairs 0 pairs)
+  )
+
+let indexed_line :=
+  | (label : bytes) (numbered : enumerated) : u32 -> (
+    let bounds := enumerate_hint numbered;
+    counted_bounds_line label bounds (count_indexed 0 numbered)
+  )
+
+let peeked_line :=
+  | (label : bytes) (looked : peekable) : u32 -> (
+    let bounds := peeked_hint looked;
+    counted_bounds_line label bounds (count_peeked 0 looked)
+  )
+
+let zip_hints :=
+  | (_ : u32) : u32 -> (
+    let _ := zip_line (bytes "zip of [0,3) and [5,10)") (zip (span 5 10) (span 0 3));
+    let evens := filter (multiple_of 2) (span 0 10);
+    let _ := zip_line (bytes "zip of evens and [0,3)") (zip (span 0 3) evens);
+    let _ := match cycle (span 0 2) with
+      | cycling_over round -> (
+        let label := bytes "zip of [0,4) and a cycle";
+        let _ := zip_line label (zip round (span 0 4));
+        zip_line (bytes "zip of a cycle and [0,3)") (zip (span 0 3) round)
+      )
+      | not_cyclable       -> print (bytes "cycle refused\n");
+    let high := filter (at_least 2) (span 0 5);
+    let pair_step (_, _, _, holding_seven) := next_pair (zip high (span 7 9));
+    zip_line (bytes "zip holding 7") holding_seven
+  )
+
+let peek_hints :=
+  | (_ : u32) : u32 -> (
+    let _ := indexed_line (bytes "enumerate of [2,7)") (enumerate (span 2 7));
+    let late := enumerated (span 0 10, 4294967293);
+    let _ := indexed_line (bytes "enumerate at 4294967293") late;
+    let _ := peeked_line (bytes "peekable of [2,7)") (peekable_of (span 2 7));
+    let peek_step (_, _, peeked) := peek (peekable_of (span 2 7));
+    let _ := peeked_line (bytes "peekable of [2,7) after a peek") peeked;
+    let peek_step (_, _, at_end) := peek (peekable_of (span 4 4));
+    let _ := peeked_line (bytes "peekable of [4,4) after a peek") at_end;
+    let odd_first := peekable_of (filter (multiple_of 2) (span 1 6));
+    let peek_step (_, _, first_even) := peek odd_first;
+    peeked_line (bytes "peekable of evens after a peek") first_even
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := source_hints 0;
@@ -195,6 +295,8 @@ let main :=
     let _ := stride_hints 0;
     let _ := expansion_hints 0;
     let _ := cycle_hints 0;
+    let _ := zip_hints 0;
+    let _ := peek_hints 0;
     let longest := chain (span 0 10) (span 0 4294967295);
     uncounted_line (bytes "chain of [0,4294967295) and [0,10)") longest
   )

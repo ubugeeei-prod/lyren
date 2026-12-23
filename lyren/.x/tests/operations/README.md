@@ -363,10 +363,11 @@ back pulls of [0, 200000) find 0 in constant depth. Controls: an index
 not shifted by one changes eight lines, one not counted down five, a
 search from the front eight, and a miss that answers the index two.
 
-hint.lr joins the text library of chars.lr, then zip.lr, exact.lr and
-[hint.lr](../../../std/traversal/hint.lr). Each line prints the hint,
-the exact count of exact.lr and the items that pulling the traversal to
-its end counts, which lie between the bounds. Spans, a listing and a
+hint.lr joins the text library of chars.lr, then zip.lr, exact.lr,
+peek.lr, enumerate.lr and [hint.lr](../../../std/traversal/hint.lr).
+Each line prints the hint, the exact count of exact.lr and the items
+that pulling the traversal to its end counts, which lie between the
+bounds. Spans, a listing and a
 reversed span have their count as both bounds, also after two pulls.
 The five scalars of "hello" with U+00E9 have 2..6 for six bytes, 2..5
 after a pull and 2..6 reversed, and an empty text 0..0, though scalars
@@ -385,13 +386,23 @@ up_to 2..2 when only its last expansion is left. The cycle of [0, 3)
 has 4294967295..none and its take of 7 has 7..7, the cycle of a filter
 0..none, and that of [4, 4) 0..0. A repetition of 4294967295 words for
 each item and a chain past u32 keep 4294967295 as the lower bound and
-have no upper one. Controls: a filter that keeps the lower bound
-changes 11 lines, scalars of one byte each three, a cycle with a lower
-bound of 0 two, and a take that leaves an unbounded input unbounded, a
-chain that restarts the other after the switch, a skip_while that
-keeps only the upper bound after its failure, a step_by that ignores
-the items it drops, a flat_map that forgets the words left and a lower
-bound that wraps one each.
+have no upper one. The zip of [0, 3) and [5, 10) has 3..3, of a filter
+and [0, 3) 0..3, of [0, 4) and a cycle 4..4, and of a cycle and [0, 3)
+3..3; after a pull that holds 7 while the right side skips, the zip of
+[7, 9) with the filter of [0, 5) at least 2 has 0..2 for its two pairs.
+An enumeration of [2, 7) has 5..5 and one at index 4294967293 of
+[0, 10) 2..2 for the two indices it has left. A peekable of [2, 7) has
+5..5 before and after a peek, of [4, 4) 0..0 after it peeked the end,
+and of the even words of [1, 6) 1..4 after peeking 2. Controls: a
+filter that keeps the lower bound changes 11 lines, scalars of one
+byte each three, a cycle with a lower bound of 0 two, a peekable that
+forgets its held item two, and a take that leaves an unbounded input
+unbounded, a chain that restarts the other after the switch, a
+skip_while that keeps only the upper bound after its failure, a
+step_by that ignores the items it drops, a flat_map that forgets the
+words left, a lower bound that wraps, a zip that forgets its held
+item, one that leaves an unbounded left side unbounded and an
+enumeration without its index cap one each.
 
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back
