@@ -13,11 +13,14 @@ other nonzero exit as a CI failure even if a report can be rendered.
 {
   jq -r '.[] | [.id,.group] | @tsv' lyren/.x/spec/index.json
   echo
-  jq -r '[.id,.expect.status] | @tsv' tests/cases.jsonl
+  jq -r '[.id,.expect.status] | @tsv' "$work/rows"
   echo
   cat adapter.log
 } | "$work/lr" exec .x/coverage.lr > report.md
 ```
+
+`$work/rows` holds every legacy ID: the runner writes the manifest and
+the rows of the [legacy cases](../lyren/.x/runner/legacy/README.md).
 
 The first two sections describe rule IDs and case expectations. Each R
 case links to one rule by ID. The last section lists every non-pass.

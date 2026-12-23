@@ -34,6 +34,11 @@ together. Preserve arbitrary source bytes. Avoid global replacements.
 Run the manifest verifier and the affected adapter, then record which
 pipeline observed the result.
 
+Cases move out of this manifest into the families of
+[lyren/.x/tests](../lyren/.x/tests/README.md) by concept. Each keeps its
+IDs, digest and observation as a [legacy case](../lyren/.x/runner/legacy/README.md),
+and one case holds every ID that named the same source.
+
 ## Running the corpus
 
 Build the [native runner and partial adapter](corpus/) on Linux x86-64.
@@ -47,8 +52,9 @@ temporary directory in `work`.
 ```
 
 Every invocation checks rule identities, paths and SHA-256 digests.
-Verification also probes response handling for all 1,386 cases. The second
-command requires exact matches on the 1,077 boundary inputs. The third
+Verification also probes response handling for all 1,386 IDs, the legacy
+cases' among them. The second command requires exact matches on the
+1,077 boundary inputs. The third
 selects 16 floating-point examples. The [report driver](../.x/coverage.md)
 also checks the [finite model](reference.lr), compatibility and build traces.
 The [compiler adapter](corpus/README.md#compiler-adapter) checks expression

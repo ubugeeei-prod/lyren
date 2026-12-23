@@ -24,7 +24,8 @@ equals signs. Keep positive and negative controls around a rejection.
 3. For a new ID or count change inspect [audit](../../../.x/audit.lr),
    [comparison](../../../tests/corpus/compare.lr), [runner](../../../tests/corpus/run.lr),
    [CI transport](../../../.x/corpus.lr), rule index, pair checks, buffer limits
-   and coverage. Preserve one-to-one hashes and all corruption checks.
+   and coverage. Preserve one-to-one hashes and all corruption checks. To
+   move IDs into `lyren/.x/tests`, follow the [legacy cases](../../../lyren/.x/runner/legacy/README.md#moving-a-slice).
 4. Build the [runner and adapter](../../../tests/corpus/README.md) in the same
    private absolute work directory. Build C0 and runner first, then literals.
    In the same Bash session run the checks below. Replace T for another family.

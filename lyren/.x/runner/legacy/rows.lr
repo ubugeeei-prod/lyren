@@ -1,0 +1,128 @@
+// The rows that the corpus runner and its audit read. Each legacy ID of a
+// case in the shards below gets back the row that tests/cases.jsonl gave
+// it, which also names the case and the file in dir that holds the
+// decoded source. dir/rows is tests/cases.jsonl followed by those rows, so
+// every reader of the manifest sees all of its IDs, wherever each lives.
+
+// The shards of legacy cases, then an empty path.
+let legacy_shard :=
+  | (0 : u32) : bytes -> "lyren/.x/tests/effects/staging/comptime.lr"
+  | (1 : u32) : bytes -> "lyren/.x/tests/effects/staging/initialization.lr"
+  | (2 : u32) : bytes -> "lyren/.x/tests/evaluation/numbers/addition.lr"
+  | (3 : u32) : bytes -> "lyren/.x/tests/evaluation/numbers/floats.lr"
+  | (4 : u32) : bytes -> "lyren/.x/tests/syntax/literals/bytes.lr"
+  | (5 : u32) : bytes -> "lyren/.x/tests/syntax/literals/numerals.lr"
+  | (_ : u32) : bytes -> ""
+
+// A JSON member that follows the one before it.
+let legacy_member :=
+  | (key value : bytes) : u32 -> (
+    let _ := emit ", ";
+    let _ := quote (key, 0, size key);
+    let _ := emit ": ";
+    quote (value, 0, size value)
+  )
+
+// What the ID observes, as the expect object of tests/cases.jsonl.
+let legacy_expect_object :=
+  | (legacy_expect (status, observe, value) : legacy_expect) : u32 -> (
+    let _ := legacy_member "observe" observe;
+    let _ := emit ", \"expect\": {\"status\": ";
+    let _ := quote (status, 0, size status);
+    let _ := match legacy_same observe "check" with
+      | true  -> 0
+      | false -> legacy_member observe value;
+    emit "}}\n"
+  )
+
+// The row of one legacy ID in the order of tests/cases.jsonl, with the
+// case after the ID.
+let legacy_row :=
+  | (id file : bytes) (c : legacy_case) : u32 -> (
+    let legacy_case (case_id, ids, form, context, digest, source, expected) := c;
+    let _ := emit "{\"id\": ";
+    let _ := quote (id, 0, size id);
+    let _ := legacy_member "case" case_id;
+    let _ := legacy_member "file" file;
+    let _ := legacy_member "sha256" digest;
+    let _ := legacy_member "form" form;
+    let _ := legacy_member "context" context;
+    legacy_expect_object expected
+  )
+
+// Write the decoded source of one legacy ID to dir, then its row, unless
+// the case has no ID in this role.
+let legacy_alias_row :=
+  | (dir id : bytes) (c : legacy_case) : u32 -> match size id with
+    | 0 -> 0
+    | _ -> (
+      let legacy_case (case_id, ids, form, context, digest, source, expected) := c;
+      let leaf := append_bytes (id, ".lr");
+      let file := append_bytes (dir, append_bytes ("/", leaf));
+      let _ := require ((write_file (file, source)) == (size source));
+      legacy_row id file c
+    )
+
+let legacy_case_rows :=
+  | (dir : bytes) (c : legacy_case) : u32 -> (
+    let legacy_case (case_id, ids, form, context, digest, source, expected) := c;
+    let legacy_ids (law_id, pair_id, point_id) := ids;
+    let _ := legacy_alias_row dir law_id c;
+    let _ := legacy_alias_row dir pair_id c;
+    legacy_alias_row dir point_id c
+  )
+
+// The cases of one shard, which share the family of its first case.
+let legacy_shard_rows :=
+  | (dir : bytes) (r : legacy_reader) (taken : legacy_taken) (family : bytes)
+    (cases_read : u32) : u32 -> match legacy_more r with
+      | false -> cases_read
+      | true  -> (
+        let c := legacy_next_case r taken family;
+        let legacy_case (id, ids, form, context, digest, source, expected) := c;
+        let _ := legacy_case_rows dir c;
+        legacy_shard_rows dir r taken (legacy_family id) (cases_read + 1)
+      )
+
+// Read every shard into the same buffer and return the number of cases.
+let legacy_shards :=
+  | (dir text : bytes) (taken : legacy_taken) (shard cases_read : u32) : u32 -> (
+    let path := legacy_shard shard;
+    match size path with
+      | 0 -> cases_read
+      | _ -> (
+        let n := read_file (path, text);
+        let _ := require (n < (size text));
+        let cursor := alloc 4;
+        let _ := save (cursor, 0, 0);
+        let r := legacy_reader (path, text, n, cursor);
+        let counted := legacy_shard_rows dir r taken "" cases_read;
+        legacy_shards dir text taken (shard + 1) counted
+      )
+  )
+
+let legacy_rows_path :=
+  | (dir : bytes) : bytes -> append_bytes (dir, "/rows")
+
+// Write dir/legacy and the sources beside it in a child, whose arena and
+// standard output end with it, then join the manifest and dir/legacy into
+// dir/rows. A shard that the reader refuses stops the run here, before
+// any audit or adapter runs.
+let legacy_rows :=
+  | (dir : bytes) : bytes -> (
+    let legacy := append_bytes (dir, "/legacy");
+    let rows := legacy_rows_path dir;
+    let errors := append_bytes (dir, "/legacy.err");
+    let child := host_fork 0;
+    let _ := match child with
+      | 0 -> (
+        let _ := require ((redirect (legacy, 1, 384)) == 1);
+        let _ := legacy_shards dir (alloc 65536) (legacy_none_taken 0) 0 0;
+        process_exit 0
+      )
+      | _ -> success (wait_process child);
+    let manifest := arg ("tests/cases.jsonl", arg (legacy, no_args));
+    let joined := arg ("/bin/cat", manifest);
+    let _ := success (wait_process (spawn (joined, "/dev/null", rows, errors, false)));
+    rows
+  )

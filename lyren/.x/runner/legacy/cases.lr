@@ -1,0 +1,589 @@
+// Read the legacy cases of lyren/.x/tests as inert data. A case stands for
+// rows of tests/cases.jsonl and their source files: it keeps every legacy
+// ID that named its source, the source's SHA-256 digest and the
+// observation of the legacy protocol, as README.md describes. The reader
+// takes the bytes of a shard in order and runs nothing. It decodes a
+// plain string of printable ASCII and a raw multiline string, and refuses
+// any other text rather than guess at its contents.
+
+// A shard's path, its buffer, how many bytes of it hold the shard and a
+// cursor at the next byte to read. A shard fits a 64 KiB buffer, which
+// one reader after another may reuse.
+let legacy_reader := new (bytes, bytes, u32, bytes)
+
+let legacy_at :=
+  | (legacy_reader (path, text, n, cursor) : legacy_reader) : u32 -> word (cursor, 0)
+
+let legacy_move :=
+  | (legacy_reader (path, text, n, cursor) : legacy_reader) (i : u32) : u32 -> (
+    let _ := save (cursor, 0, i);
+    i
+  )
+
+// The line of offset i, counting from one.
+let legacy_line :=
+  | (text : bytes) (i count : u32) : u32 -> match i with
+    | 0 -> count
+    | _ -> match get (text, i - 1) with
+      | 10 -> legacy_line text (i - 1) (count + 1)
+      | _  -> legacy_line text (i - 1) count
+
+// Stop at the first byte that the reader cannot take, naming the shard and
+// the line on standard error, so that a malformed case is never skipped or
+// read in part.
+let legacy_refuse :=
+  | (r : legacy_reader) (i : u32) (what : bytes) : u32 -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    let _ := select_output 2;
+    let _ := emit path;
+    let _ := emit ":";
+    let _ := decimal (legacy_line text i 1);
+    let _ := emit ": ";
+    let _ := emit what;
+    let _ := emit "\n";
+    write 256
+  )
+
+let legacy_require :=
+  | (r : legacy_reader) (ok : bool) (what : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> legacy_refuse r (legacy_at r) what
+
+let legacy_byte :=
+  | (text : bytes) (i n : u32) : u32 -> match i < n with
+    | true  -> get (text, i)
+    | false -> 0
+
+let legacy_line_end :=
+  | (text : bytes) (i n : u32) : u32 -> match (legacy_byte text i n) with
+    | 0  -> i
+    | 10 -> i
+    | _  -> legacy_line_end text (i + 1) n
+
+// Skip spaces, line breaks and line comments from i.
+let legacy_blank :=
+  | (text : bytes) (i n : u32) : u32 -> match legacy_byte text i n with
+    | 32 -> legacy_blank text (i + 1) n
+    | 10 -> legacy_blank text (i + 1) n
+    | 47 when (legacy_byte text (i + 1) n) == 47 ->
+      legacy_blank text (legacy_line_end text i n) n
+    | _  -> i
+
+// A name in a product: lower-case letters, digits and underscores.
+let legacy_name_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when c == 95       -> true
+    | _ when (c - 97) < 26 -> true
+    | _                    -> (c - 48) < 10
+
+let legacy_word_end :=
+  | (text : bytes) (i n : u32) : u32 ->
+    match legacy_name_byte (legacy_byte text i n) with
+      | true  -> legacy_word_end text (i + 1) n
+      | false -> i
+
+let legacy_spelled :=
+  | (text : bytes) (i n : u32) (key : bytes) : bool ->
+    match (i + (size key)) < (n + 1) with
+      | true  -> equal (text, i, key, 0, size key)
+      | false -> false
+
+// Whether key comes next, after any blank.
+let legacy_next :=
+  | (r : legacy_reader) (key : bytes) : bool -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    legacy_spelled text (legacy_blank text (legacy_at r) n) n key
+  )
+
+// Take key after any blank. A key that is a name must end there, so that
+// id never takes the start of identity.
+let legacy_take :=
+  | (r : legacy_reader) (key : bytes) : u32 -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    let i := legacy_blank text (legacy_at r) n;
+    let stop := i + (size key);
+    let whole := match legacy_spelled text i n key with
+      | false -> false
+      | true  -> match legacy_name_byte (get (key, 0)) with
+        | false -> true
+        | true  -> (legacy_word_end text i n) == stop;
+    match whole with
+      | true  -> legacy_move r stop
+      | false -> legacy_refuse r i (append_bytes ("expected ", key))
+  )
+
+let legacy_copy :=
+  | (out : bytes) (at : u32) (text : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> at
+    | true  -> (
+      let _ := put (out, at, get (text, i));
+      legacy_copy out (at + 1) text (i + 1) stop
+    )
+
+let legacy_slice :=
+  | (text : bytes) (i stop : u32) : bytes -> (
+    let part := alloc (stop - i);
+    let _ := legacy_copy part 0 text i stop;
+    part
+  )
+
+let legacy_name :=
+  | (r : legacy_reader) : bytes -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    let i := legacy_blank text (legacy_at r) n;
+    let stop := legacy_word_end text i n;
+    let _ := match i < stop with
+      | true  -> 0
+      | false -> legacy_refuse r i "expected a name";
+    let _ := legacy_move r stop;
+    legacy_slice text i stop
+  )
+
+// The text of a plain string ends at its closing quote. It holds printable
+// ASCII without a backslash or a dollar sign, which would start an escape
+// or a hole.
+let legacy_plain_end :=
+  | (text : bytes) (i n : u32) : u32 -> (
+    let c := legacy_byte text i n;
+    match true with
+      | _ when c == 34       -> i
+      | _ when c == 36       -> i
+      | _ when c == 92       -> i
+      | _ when (c - 32) < 95 -> legacy_plain_end text (i + 1) n
+      | _                    -> i
+  )
+
+let legacy_string :=
+  | (r : legacy_reader) : bytes -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    let opening := legacy_blank text (legacy_at r) n;
+    let _ := legacy_take r "\"";
+    let stop := legacy_plain_end text (opening + 1) n;
+    let _ := match legacy_byte text stop n with
+      | 34 -> 0
+      | _  -> legacy_refuse r stop "expected the end of a plain string";
+    let _ := legacy_move r (stop + 1);
+    legacy_slice text (opening + 1) stop
+  )
+
+let legacy_indent :=
+  | (text : bytes) (i n : u32) : u32 -> match legacy_byte text i n with
+    | 32 -> legacy_indent text (i + 1) n
+    | _  -> i
+
+// The line break that ends the content line through i. A raw string here
+// holds printable ASCII and spaces, and no run of three quotes.
+let legacy_content_end :=
+  | (r : legacy_reader) (i : u32) : u32 -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    let c := legacy_byte text i n;
+    match true with
+      | _ when c == 10                            -> i
+      | _ when legacy_spelled text i n "\"\"\"" ->
+        legacy_refuse r i "three quotes inside a raw string"
+      | _ when (c - 32) < 95                      -> legacy_content_end r (i + 1)
+      | _ -> legacy_refuse r i "a byte that this reader does not decode"
+  )
+
+// The start of the closing line, spaces and three quotes, at or after the
+// content line that starts at i.
+let legacy_closing :=
+  | (r : legacy_reader) (i : u32) : u32 -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    match legacy_spelled text (legacy_indent text i n) n "\"\"\"" with
+      | true  -> i
+      | false -> legacy_closing r ((legacy_content_end r i) + 1)
+  )
+
+// Copy the content lines from i up to the closing line into out from at,
+// without the width spaces that indent the closing line. A blank line
+// reads as empty. Each line keeps its line break except the last, whose
+// break belongs to the delimiter. Return the end of the copy.
+let legacy_lines :=
+  | (r : legacy_reader) (out : bytes) (i close width at : u32) : u32 ->
+    match i < close with
+      | false -> at
+      | true  -> (
+        let legacy_reader (path, text, n, cursor) := r;
+        let lf := legacy_content_end r i;
+        let lead := (legacy_indent text i n) - i;
+        let copied := match true with
+          | _ when (i + lead) == lf -> at
+          | _ when lead < width     ->
+            legacy_refuse r i "a line outside the closing indentation"
+          | _ -> legacy_copy out at text (i + width) lf;
+        let next := match (lf + 1) < close with
+          | false -> copied
+          | true  -> (
+            let _ := put (out, copied, 10);
+            copied + 1
+          );
+        legacy_lines r out (lf + 1) close width next
+      )
+
+// raw, spaces, three quotes and a line break, the content lines, then a
+// closing line of spaces and three quotes. The bytes read as the lexer's
+// syntax_contents reads them for these sources.
+let legacy_raw :=
+  | (r : legacy_reader) : bytes -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    let _ := legacy_take r "raw";
+    let quotes := legacy_indent text (legacy_at r) n;
+    let _ := match legacy_spelled text quotes n "\"\"\"" with
+      | true  -> legacy_move r (quotes + 3)
+      | false -> legacy_refuse r quotes "expected three quotes after raw";
+    let opening := legacy_at r;
+    let _ := match legacy_byte text opening n with
+      | 10 -> 0
+      | _  -> legacy_refuse r opening "expected a line break after the quotes";
+    let close := legacy_closing r (opening + 1);
+    let width := (legacy_indent text close n) - close;
+    let scratch := alloc (close - (opening + 1));
+    let end := legacy_lines r scratch (opening + 1) close width 0;
+    let _ := legacy_move r ((close + width) + 3);
+    legacy_slice scratch 0 end
+  )
+
+let legacy_field :=
+  | (r : legacy_reader) (key : bytes) : u32 -> (
+    let _ := legacy_take r key;
+    legacy_take r ":="
+  )
+
+// A comma follows every field except that the last one of a product may
+// end at its closing parenthesis.
+let legacy_field_end :=
+  | (r : legacy_reader) : u32 -> match legacy_next r "," with
+    | true  -> legacy_take r ","
+    | false -> legacy_require r (legacy_next r ")") "expected , or )"
+
+let legacy_text_field :=
+  | (r : legacy_reader) (key : bytes) : bytes -> (
+    let _ := legacy_field r key;
+    let value := legacy_string r;
+    let _ := legacy_field_end r;
+    value
+  )
+
+let legacy_name_field :=
+  | (r : legacy_reader) (key : bytes) : bytes -> (
+    let _ := legacy_field r key;
+    let value := legacy_name r;
+    let _ := legacy_field_end r;
+    value
+  )
+
+let legacy_same :=
+  | (value spelling : bytes) : bool -> match (size value) == (size spelling) with
+    | true  -> equal (value, 0, spelling, 0, size spelling)
+    | false -> false
+
+let legacy_in :=
+  | (c : u32) (first last : u32) : bool -> match first < (c + 1) with
+    | true  -> c < (last + 1)
+    | false -> false
+
+let legacy_at_in :=
+  | (value : bytes) (i first last : u32) : bool -> match i < (size value) with
+    | true  -> legacy_in (get (value, i)) first last
+    | false -> false
+
+let legacy_digits :=
+  | (value : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> true
+    | true  -> match legacy_at_in value i 48 57 with
+      | true  -> legacy_digits value (i + 1) stop
+      | false -> false
+
+let legacy_capitals :=
+  | (value : bytes) (i : u32) : u32 -> match legacy_at_in value i 65 90 with
+    | true  -> legacy_capitals value (i + 1)
+    | false -> i
+
+// DOMAIN.FAMILY.NNN, as lyren/.x/tests/README.md gives new IDs.
+let legacy_case_id :=
+  | (value : bytes) : bool -> (
+    let domain := legacy_capitals value 0;
+    let family := legacy_capitals value (domain + 1);
+    let serial := family + 1;
+    let dotted := match legacy_at_in value domain 46 46 with
+      | true  -> legacy_at_in value family 46 46
+      | false -> false;
+    match true with
+      | _ when domain < 2                   -> false
+      | _ when family < (domain + 2)        -> false
+      | _ when (size value) == (serial + 3) -> match dotted with
+        | true  -> legacy_digits value serial (serial + 3)
+        | false -> false
+      | _                                   -> false
+  )
+
+// A capital letter and digits to stop.
+let legacy_numbered :=
+  | (value : bytes) (letter stop : u32) : bool ->
+    match legacy_at_in value 0 letter letter with
+      | true  -> legacy_digits value 1 stop
+      | false -> false
+
+// R and three digits, as the rule index numbers its laws.
+let legacy_law_id :=
+  | (value : bytes) : bool -> match (size value) == 4 with
+    | true  -> legacy_numbered value 82 4
+    | false -> false
+
+// P, two digits, then a for the accepted half or b for the rejected one.
+let legacy_pair_id :=
+  | (value : bytes) : bool -> match (size value) == 4 with
+    | false -> false
+    | true  -> match legacy_numbered value 80 3 with
+      | true  -> legacy_at_in value 3 97 98
+      | false -> false
+
+// The families of boundary inputs: U, X and T for the 256 byte values, I
+// and N for integers, C for Unicode scalars and F for float bit patterns.
+let legacy_boundary_family :=
+  | (85 : u32) : bool -> true
+  | (88 : u32) : bool -> true
+  | (84 : u32) : bool -> true
+  | (73 : u32) : bool -> true
+  | (78 : u32) : bool -> true
+  | (67 : u32) : bool -> true
+  | (70 : u32) : bool -> true
+  | (_ : u32)  : bool -> false
+
+let legacy_id_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when c == 95              -> true
+    | _ when legacy_in c 48 57    -> true
+    | _ when legacy_in c 65 90    -> true
+    | _                           -> legacy_in c 97 122
+
+let legacy_id_bytes :=
+  | (value : bytes) (i : u32) : bool -> match i < (size value) with
+    | false -> true
+    | true  -> match legacy_id_byte (get (value, i)) with
+      | true  -> legacy_id_bytes value (i + 1)
+      | false -> false
+
+// An ID of a boundary family, such as U255, I1037, C00d800 or F64_1.
+let legacy_boundary_id :=
+  | (value : bytes) : bool -> match legacy_in (size value) 4 7 with
+    | false -> false
+    | true  -> match legacy_boundary_family (get (value, 0)) with
+      | true  -> legacy_id_bytes value 1
+      | false -> false
+
+let legacy_role_id :=
+  | (role value : bytes) : bool -> match true with
+    | _ when legacy_same role "law"  -> legacy_law_id value
+    | _ when legacy_same role "pair" -> legacy_pair_id value
+    | _                              -> legacy_boundary_id value
+
+// The legacy IDs that named the source of a case: an example of a law, a
+// half of a pair and a boundary input, each empty when the case has none.
+let legacy_ids := new (bytes, bytes, bytes)
+
+let legacy_alias :=
+  | (r : legacy_reader) (role : bytes) : bytes -> match legacy_next r role with
+    | false -> ""
+    | true  -> (
+      let value := legacy_text_field r role;
+      let shaped := legacy_role_id role value;
+      let _ := legacy_require r shaped "a legacy ID of another shape";
+      value
+    )
+
+// legacy := (law, pair, boundary), in this order, with one ID at least.
+let legacy_aliases :=
+  | (r : legacy_reader) : legacy_ids -> (
+    let _ := legacy_field r "legacy";
+    let _ := legacy_take r "(";
+    let law_id := legacy_alias r "law";
+    let pair_id := legacy_alias r "pair";
+    let point_id := legacy_alias r "boundary";
+    let named := ((size law_id) + (size pair_id)) + (size point_id);
+    let _ := legacy_require r (0 < named) "expected a legacy ID";
+    let _ := legacy_take r ")";
+    let _ := legacy_field_end r;
+    legacy_ids (law_id, pair_id, point_id)
+  )
+
+// The status, then the observation that the legacy protocol names, check
+// for a status alone, and the value that it observes.
+let legacy_expect := new (bytes, bytes, bytes)
+
+let legacy_status :=
+  | (status : bytes) : bool -> match legacy_same status "accepted" with
+    | true  -> true
+    | false -> legacy_same status "rejected"
+
+// A value of any observation but check, which a status alone states.
+let legacy_observed :=
+  | (r : legacy_reader) (status : bytes) : legacy_expect -> (
+    let observe := legacy_name r;
+    let reserved := match legacy_same observe "check" with
+      | true  -> true
+      | false -> legacy_same observe "status";
+    let _ := match reserved with
+      | true  -> legacy_refuse r (legacy_at r) "a value named check or status"
+      | false -> 0;
+    let _ := legacy_take r ":=";
+    let value := legacy_string r;
+    let _ := legacy_field_end r;
+    let accepted := legacy_same status "accepted";
+    let _ := legacy_require r accepted "a value without accepted";
+    legacy_expect (status, observe, value)
+  )
+
+// expect := (status) for a check, or (status := accepted, KIND := value)
+// for the observation named KIND.
+let legacy_expectation :=
+  | (r : legacy_reader) : legacy_expect -> (
+    let _ := legacy_field r "expect";
+    let _ := legacy_take r "(";
+    let status := legacy_name_field r "status";
+    let _ := legacy_require r (legacy_status status) "expected accepted or rejected";
+    let expected := match legacy_next r ")" with
+      | true  -> legacy_expect (status, "check", "")
+      | false -> legacy_observed r status;
+    let _ := legacy_take r ")";
+    let _ := legacy_field_end r;
+    expected
+  )
+
+let legacy_form :=
+  | (form : bytes) : bool -> match true with
+    | _ when legacy_same form "expr"   -> true
+    | _ when legacy_same form "module" -> true
+    | _                                -> legacy_same form "scenario"
+
+let legacy_hex :=
+  | (value : bytes) (i : u32) : bool -> match i < (size value) with
+    | false -> true
+    | true  -> match legacy_at_in value i 48 57 with
+      | true  -> legacy_hex value (i + 1)
+      | false -> match legacy_at_in value i 97 102 with
+        | true  -> legacy_hex value (i + 1)
+        | false -> false
+
+// The SHA-256 digest of the source, 64 lower-case hex digits.
+let legacy_digest :=
+  | (value : bytes) : bool -> match (size value) == 64 with
+    | true  -> legacy_hex value 0
+    | false -> false
+
+// A case: its ID, the legacy IDs, the form and the context of a scenario,
+// the source's digest, the source and the expected observation.
+let legacy_case :=
+  new (bytes, legacy_ids, bytes, bytes, bytes, bytes, legacy_expect)
+
+let legacy_context :=
+  | (r : legacy_reader) (form : bytes) : bytes ->
+    match legacy_same form "scenario" with
+      | false -> ""
+      | true  -> (
+        let context := legacy_text_field r "context";
+        let _ := legacy_require r (0 < (size context)) "a scenario without context";
+        context
+      )
+
+// id, legacy, dialect, form, context for a scenario alone, sha256, source
+// and expect, in this order.
+let legacy_read :=
+  | (r : legacy_reader) : legacy_case -> (
+    let _ := legacy_take r "let";
+    let _ := legacy_name r;
+    let _ := legacy_take r ":=";
+    let _ := legacy_take r "(";
+    let id := legacy_text_field r "id";
+    let _ := legacy_require r (legacy_case_id id) "an ID other than DOMAIN.FAMILY.NNN";
+    let ids := legacy_aliases r;
+    let dialect := legacy_name_field r "dialect";
+    let drafted := legacy_same dialect "draft";
+    let _ := legacy_require r drafted "a dialect other than draft";
+    let form := legacy_name_field r "form";
+    let _ := legacy_require r (legacy_form form) "an unknown form";
+    let context := legacy_context r form;
+    let digest := legacy_text_field r "sha256";
+    let hashed := legacy_digest digest;
+    let _ := legacy_require r hashed "a digest other than 64 hex digits";
+    let _ := legacy_field r "source";
+    let source := legacy_raw r;
+    let _ := legacy_field_end r;
+    let expected := legacy_expectation r;
+    let _ := legacy_take r ")";
+    legacy_case (id, ids, form, context, digest, source, expected)
+  )
+
+// Whether a case follows the cursor, past blanks and comments.
+let legacy_more :=
+  | (r : legacy_reader) : bool -> (
+    let legacy_reader (path, text, n, cursor) := r;
+    (legacy_blank text (legacy_at r) n) < n
+  )
+
+// DOMAIN.FAMILY. of an ID, which every case of a shard shares.
+let legacy_family :=
+  | (id : bytes) : bytes -> (
+    let domain := legacy_capitals id 0;
+    legacy_slice id 0 ((legacy_capitals id (domain + 1)) + 1)
+  )
+
+// The IDs of the cases read so far, each followed by a line break, and a
+// cursor at their end. 32 KiB holds more IDs than the corpus has.
+let legacy_taken := new (bytes, bytes)
+
+let legacy_none_taken :=
+  | (_ : u32) : legacy_taken -> (
+    let cursor := alloc 4;
+    let _ := save (cursor, 0, 0);
+    legacy_taken (alloc 32768, cursor)
+  )
+
+let legacy_after_line :=
+  | (text : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match get (text, i) with
+      | 10 -> i + 1
+      | _  -> legacy_after_line text (i + 1) stop
+
+// Whether one of the IDs in names before stop is id.
+let legacy_seen :=
+  | (names id : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> (
+      let next := legacy_after_line names i stop;
+      match (next - i) == ((size id) + 1) with
+        | true  -> match equal (names, i, id, 0, size id) with
+          | true  -> true
+          | false -> legacy_seen names id next stop
+        | false -> legacy_seen names id next stop
+    )
+
+let legacy_claim :=
+  | (r : legacy_reader) (taken : legacy_taken) (id : bytes) : u32 -> (
+    let legacy_taken (names, cursor) := taken;
+    let stop := word (cursor, 0);
+    let _ := match legacy_seen names id 0 stop with
+      | true  -> legacy_refuse r (legacy_at r) "a case ID that an earlier case has"
+      | false -> 0;
+    let room := (stop + (size id)) < (size names);
+    let _ := legacy_require r room "more cases than the reader holds";
+    let end := legacy_copy names stop id 0 (size id);
+    let _ := put (names, end, 10);
+    save (cursor, 0, end + 1)
+  )
+
+// Read the next case of a shard, whose first case gave family, and take
+// its ID. family is empty for the first case.
+let legacy_next_case :=
+  | (r : legacy_reader) (taken : legacy_taken) (family : bytes) : legacy_case -> (
+    let c := legacy_read r;
+    let legacy_case (id, ids, form, context, digest, source, expected) := c;
+    let shared := match size family with
+      | 0 -> true
+      | _ -> legacy_same (legacy_family id) family;
+    let _ := legacy_require r shared "a case of another family than the shard's";
+    let _ := legacy_claim r taken id;
+    c
+  )

@@ -20,6 +20,8 @@ still feed other suites. Before retiring one, compare its source bytes,
 context, phase and expected observations. Preserve distinct obligations
 and historical IDs even when two examples share a program. Resolve
 conflicting expectations against the rule before counting either as covered.
+Cases from tests/cases keep their IDs and observations as
+[legacy cases](../runner/legacy/README.md), read by their own reader.
 
 ## Finding work
 
@@ -35,6 +37,9 @@ conflicting expectations against the rule before counting either as covered.
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lr), [squares](inference/indices/squares.lr), [systems](inference/indices/systems.lr), [symbolic](inference/indices/symbolic.lr), [retention](inference/indices/retention.lr) |
 | MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lr), [Places](ownership/evidence/places.lr), [Joins](ownership/evidence/joins.lr), [Guards](ownership/evidence/guards.lr) |
+| SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration) | Legacy [numerals](syntax/literals/numerals.lr), [bytes](syntax/literals/bytes.lr) |
+| RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [floats](evaluation/numbers/floats.lr) |
+| EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [initialization](effects/staging/initialization.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
