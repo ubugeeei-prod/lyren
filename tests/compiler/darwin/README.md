@@ -88,6 +88,49 @@ test ! -s "$work/out"
 test ! -s "$work/err"
 ```
 
+## Worker threads
+
+[threads.lr](threads.lr) exercises the [LRP5 workers](../../../lyren/build/native_darwin.md#worker-threads).
+Append it to the full report prefix, the thread imports and the shared
+host library. Expect tag `LRP5`, then link as above with `unit=threads`.
+The Linux cross-linker must reject the same table with exit 1 and no
+output.
+
+```
+cat "$work/imports.lr" "$native"/{report_process,thread_process}.lr \
+  "$shared/host.lr" "$cases/threads.lr" > "$work/threads.lr"
+```
+
+Run each mode from an empty directory. Every run should exit 0 with
+empty stderr except where the table says otherwise. Without arguments
+the program runs four jobs on four threads and again serially. Stdout
+must be exactly `3304990752 1568170625 4126317794 2389497667` and a
+newline on every run. Stderr reports both times in milliseconds.
+
+| Arguments | Checks |
+| --- | --- |
+| none | Equal hashes, four distinct kernel threads besides the caller, overlapping intervals |
+| `repeat` | 200 rounds of eight workers, each hash checked |
+| `bound` | Handles 1–16 in order, EAGAIN for a seventeenth, reuse after join |
+| `fail` | Status 1 after a trap and 7 after `process_exit 7`, both empty, sibling intact |
+| `stream` | Status 3 after a worker's B0 write. Stderr is exactly `lr: I/O error` and a newline |
+| `join` | EINVAL for a repeated handle, 0 and 17 |
+| `refuse` | EPERM for thirteen process-wide requests in a worker and for `host_finish` in the caller |
+| `private` | Neither side sees the other's write after the spawn |
+| `truncate` | A 100-byte result joined into 10 bytes reports 100 and leaves the next byte |
+| `fork` | A forked child exits at once and the caller still joins its worker |
+| `drain` | The caller returns without joining. Afterwards `drained` holds `ok` and a newline |
+| `abort` | Exit 1 after the caller traps. `drained` is still complete |
+
+```
+run=$(mktemp -d "$work/threads.XXXXXXXX")
+(cd "$run" && env -i "$work/threads" drain)
+printf 'ok\n' | cmp - "$run/drained"
+```
+
+Linked without the exit drain, the same `drain` run leaves no file. The
+process ends while its worker is still running.
+
 ## Check malformed images and runtime guards
 
 Build [images.lr](images.lr) as a plain native generator. The selector
@@ -121,8 +164,10 @@ the linker itself exits 1 with no object bytes.
 | N | Reject | 65537 records |
 
 Also truncate each valid table one byte before its B0 header, at 23,
-63, 67 and 83 bytes respectively. Each prefix must be rejected. Changing
-the fourth tag byte to `5` must also fail before any object output.
+63, 67, 83 and 99 bytes respectively. Each prefix must be rejected.
+Changing the fourth tag byte to `6` must also fail before any object
+output. So must an LRP4 table relabeled `LRP5`, whose B0 header is then
+read as indices.
 
 ## Workspace commands
 

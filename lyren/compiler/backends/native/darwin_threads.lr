@@ -1,0 +1,331 @@
+// LRP5 worker routines for darwin_process.lr, appended after darwin_host.lr.
+// host_spawn copies the caller's B0 memory, both stacks and the scratch
+// slice into a new block, then resumes that copy on a pthread. Nothing is
+// shared: a worker publishes only through host_finish, and the caller sees
+// the bytes after pthread_join. Handles 1..16 index a table at x25 + 64,
+// which the unbuffered streams and B0 code never touch.
+// A control block holds the pthread at 0, the worker block at 8, both
+// stack offsets at 16 and 24, the result at 32 and its length at 40.
+// Branch opcodes with imm19, here b.al and cbz or cbnz on one register.
+let always := 1409286158
+
+let zero_x0 := 3019898880
+
+let zero_x1 := 3019898881
+
+let zero_x9 := 3019898889
+
+let nonzero_x9 := 3036676105
+
+let zero_w0 := 872415232
+
+let nonzero_w0 := 889192448
+
+// adr xd, target. Every target precedes the instruction in __text, so
+// the 21-bit distance wraps. Its low two bits sit above the opcode.
+let address_of :=
+  | (b : bytes, register : u32, target : u32) -> (
+    let distance := (target - (host_position b)) % 2097152;
+    let low := 536870912 * (distance % 4);
+    let high := 32 * (distance / 4);
+    instruction (b, (268435456 + low) + (high + register))
+  )
+
+// A worker frame stores argv as NULL. Process-wide requests return -EPERM
+// there before any shared routine runs.
+let caller_only :=
+  | (b : bytes, n : u32) -> (
+    let _ := require_words (b, n);
+    // ldr x9,[sp,#88] / cbnz x9,caller / mov w0,#-1
+    let _ := arm (b, "\xe9\x2f\x40\xf9");
+    let caller := pending (b, nonzero_x9);
+    let _ := arm (b, "\x00\x00\x80\x12");
+    let _ := scalar (b, n);
+    resolve (b, caller)
+  )
+
+// Workers keep descriptors they own. The standard streams stay with the
+// caller so their bytes keep a single, deterministic writer.
+let private_descriptor :=
+  | (b : bytes, n : u32) -> (
+    let _ := require_words (b, n);
+    let _ := arm (b, "\xe9\x2f\x40\xf9");
+    let caller := pending (b, nonzero_x9);
+    // ldur w9,[x20,#-4n] reads the descriptor / cmp w9,#3
+    let _ := match n with
+      | 1 -> arm (b, "\x89\xc2\x5f\xb8\x3f\x0d\x00\x71")
+      | _ -> arm (b, "\x89\xc2\x5e\xb8\x3f\x0d\x00\x71");
+    let owned := pending (b, at_least);
+    let _ := arm (b, "\x00\x00\x80\x12");
+    let _ := scalar (b, n);
+    let _ := resolve (b, caller);
+    resolve (b, owned)
+  )
+
+// pipe and tmpfile mark close-on-exec in a second call. Only the caller
+// can fork, so it alone creates such descriptors and no exec inherits one
+// in between. A refused pipe still returns the pair (-EPERM, 0).
+let caller_pipe :=
+  | (b : bytes) -> (
+    let _ := pair_room b;
+    let _ := arm (b, "\xe9\x2f\x40\xf9");
+    let caller := pending (b, nonzero_x9);
+    // mov w9,#-1 / stp w9,wzr,[x20,#-4] / add x20,x20,#4
+    let _ := arm (b, "\x09\x00\x80\x12\x89\xfe\x3f\x29\x94\x12\x00\x91");
+    let _ := jump_to (b, 500);
+    resolve (b, caller)
+  )
+
+let select_guard :=
+  | (b : bytes) -> (
+    let entry := host_position b;
+    let _ := require_words (b, 1);
+    let _ := arm (b, "\xe9\x2f\x40\xf9");
+    let _ := condition (b, nonzero_x9, 720);
+    let _ := arm (b, "\x00\x00\x80\x12");
+    let _ := scalar (b, 1);
+    entry
+  )
+
+// A forked child has only the calling thread. Forget the copied handles
+// there so its exit path never joins a thread it does not have.
+let fork_routine :=
+  | (b : bytes) -> (
+    let entry := host_position b;
+    let _ := caller_only (b, 1);
+    let _ := library_call (b, 11);
+    // cbnz w0,parent / add x10,x25,#64 / eight stp xzr,xzr,[x10,#16i]
+    let parent := pending (b, nonzero_w0);
+    let _ := arm (b, "\x2a\x03\x01\x91\x5f\x7d\x00\xa9\x5f\x7d\x01\xa9");
+    let _ := arm (b, "\x5f\x7d\x02\xa9\x5f\x7d\x03\xa9\x5f\x7d\x04\xa9");
+    let _ := arm (b, "\x5f\x7d\x05\xa9\x5f\x7d\x06\xa9\x5f\x7d\x07\xa9");
+    let _ := resolve (b, parent);
+    let _ := checked_result (b, 1, 0);
+    entry
+  )
+
+// pthread calls this with x0 = control block. Build the process frame
+// with argc 0, argv NULL, both descriptors -1 and the block at 136. Rebase
+// the copied stacks, take fresh fuel and return 0 from host_spawn.
+let worker_entry :=
+  | (b : bytes) -> (
+    let entry := host_position b;
+    // stp x29,x30,[sp,#-144]! / mov x29,sp / save x19..x26 at 16..79
+    let _ := arm (b, "\xfd\x7b\xb7\xa9\xfd\x03\x00\x91\xf3\x53\x01\xa9");
+    let _ := arm (b, "\xf5\x5b\x02\xa9\xf7\x63\x03\xa9\xf9\x6b\x04\xa9");
+    // stp xzr,xzr,[sp,#80] / stp w9,w9,[sp,#96] with w9 = -1
+    let _ := arm (b, "\xff\x7f\x05\xa9\x09\x00\x80\x12\xe9\x27\x0c\x29");
+    // zero 104..135, x0 at 136 / ldr x19,[x0,#8] / ldp x9,x10,[x0,#16]
+    let _ := arm (b, "\xff\xff\x06\xa9\xff\x03\x08\xa9");
+    let _ := arm (b, "\x13\x04\x40\xf9\x09\x28\x41\xa9");
+    // x23..x25 as in the process entry, then x20 and x21 by offset
+    let _ := arm (b, "\x77\x02\x44\x91\xf8\x12\x40\x91\x19\x23\x40\x91");
+    let _ := arm (b, "\x74\x02\x09\x8b\x75\x02\x0a\x8b");
+    let _ := arm (b, "\x16\x40\x9e\xd2\xb6\x40\xa5\xf2\x36\x00\xc0\xf2");
+    let _ := address_of (b, 26, trap);
+    let _ := arm (b, "\x09\x00\x80\x52");
+    let _ := jump_to (b, 496);
+    entry
+  )
+
+// Every failure after the frame below exists ends here. free(NULL) does
+// nothing, so one path releases whatever was allocated. [sp] index,
+// [sp + 8] control, [sp + 16] block, [sp + 24] the negative errno.
+let spawn_cleanup :=
+  | (b : bytes) -> (
+    let entry := host_position b;
+    let _ := arm (b, "\xe0\x0b\x40\xf9");
+    let _ := library_call (b, 2);
+    let _ := arm (b, "\xe0\x07\x40\xf9");
+    let _ := library_call (b, 2);
+    let _ := arm (b, "\xe0\x1b\x40\xb9\xff\x83\x00\x91");
+    let _ := scalar (b, 1);
+    entry
+  )
+
+// Return the lowest free handle, -EAGAIN when all 16 are live, -ENOMEM or
+// pthread's error. Publish the handle only after the thread exists.
+// Nothing traps while the 32-byte frame is live.
+let spawn_worker :=
+  | (b : bytes) -> (
+    let start := worker_entry b;
+    let cleanup := spawn_cleanup b;
+    let entry := host_position b;
+    let _ := caller_only (b, 1);
+    // x10 = table, x11 = index / ldr x9,[x10,x11,lsl #3] / cbz x9,free
+    let _ := arm (b, "\x2a\x03\x01\x91\x0b\x00\x80\xd2");
+    let scan := host_position b;
+    let _ := arm (b, "\x49\x79\x6b\xf8");
+    let free := pending (b, zero_x9);
+    let _ := arm (b, "\x6b\x05\x00\x91\x7f\x41\x00\xf1");
+    let _ := condition (b, below, scan);
+    let _ := arm (b, "\x40\x04\x80\x12");
+    let _ := scalar (b, 1);
+
+    // calloc the control block, then the worker block. Both start NULL
+    // and the error starts as -ENOMEM: stp x11,xzr,[sp] / stp xzr,x9,...
+    let _ := resolve (b, free);
+    let _ := arm (b, "\xff\x83\x00\xd1\xeb\x7f\x00\xa9\x69\x01\x80\x12");
+    let _ := arm (b, "\xff\x27\x01\xa9\x20\x00\x80\xd2\x01\x08\x80\xd2");
+    let _ := library_call (b, 1);
+    let _ := condition (b, zero_x0, cleanup);
+    let _ := arm (b, "\xe0\x07\x00\xf9\x20\x00\x80\xd2");
+    let _ := arm (b, "\x21\x02\xa0\xd2\x21\x10\x40\x91");
+    let _ := library_call (b, 1);
+    let _ := condition (b, zero_x0, cleanup);
+
+    // memcpy(block, x19, 0x10c010) also takes the scratch slice at x25 + 8.
+    let _ := arm (b, "\xe0\x0b\x00\xf9\xe1\x03\x13\xaa");
+    let _ := arm (b, "\x02\x02\xa0\xd2\x02\x02\x98\xf2");
+    let _ := library_call (b, 24);
+
+    // Record the block and the stack offsets x20 - x19 and x21 - x19, then
+    // pthread_create(&control->thread, NULL, worker entry, control).
+    let _ := arm (b, "\xe0\x87\x40\xa9\x01\x04\x00\xf9\x89\x02\x13\xcb");
+    let _ := arm (b, "\xaa\x02\x13\xcb\x09\x28\x01\xa9");
+    let _ := arm (b, "\xe3\x03\x00\xaa\x01\x00\x80\xd2");
+    let _ := address_of (b, 2, start);
+    let _ := library_call (b, 22);
+    let started := pending (b, zero_w0);
+    let _ := arm (b, "\xe0\x03\x00\x4b\xe0\x1b\x00\xb9");
+    let _ := jump_to (b, cleanup);
+
+    // str control,[table,index,lsl #3] / handle = index + 1
+    let _ := resolve (b, started);
+    let _ := arm (b, "\xeb\x03\x40\xa9\x2a\x03\x01\x91\x40\x79\x2b\xf8");
+    let _ := arm (b, "\x60\x05\x00\x11\xff\x83\x00\x91");
+    let _ := scalar (b, 1);
+    entry
+  )
+
+// Replace (handle, base, length) with (w9, w10). Enter at invalid for
+// (-EINVAL, 0), at zero for a zero length or at done with both set.
+let join_result :=
+  | (b : bytes) -> (
+    let invalid := host_position b;
+    let _ := arm (b, "\xa9\x02\x80\x12");
+    let zero := host_position b;
+    let _ := arm (b, "\x0a\x00\x80\x52");
+    let done := host_position b;
+    let _ := arm (b, "\x94\x12\x00\xd1\x89\x2a\x3f\x29");
+    let _ := jump_to (b, 500);
+    (invalid, zero, done)
+  )
+
+// (handle, buffer) -> (status, length). Consume the handle, wait, copy at
+// most the buffer's capacity and report the full length. Free the result
+// and the control block. Unknown or repeated handles give (-EINVAL, 0).
+let join_worker :=
+  | (b : bytes) -> (
+    let (invalid, zero, done) := join_result b;
+    let entry := host_position b;
+    let _ := region (b, 3);
+    let _ := arm (b, "\xe9\x2f\x40\xf9");
+    let caller := pending (b, nonzero_x9);
+    let _ := arm (b, "\x09\x00\x80\x12");
+    let _ := jump_to (b, zero);
+    // w9 = handle - 1 must be below 16 and name a live control block.
+    let _ := resolve (b, caller);
+    let _ := arm (b, "\x89\x42\x5f\xb8\x29\x05\x00\x51\x3f\x41\x00\x71");
+    let _ := condition (b, at_least, invalid);
+    let _ := arm (b, "\x2a\x03\x01\x91\x40\x79\x69\xf8");
+    let _ := condition (b, zero_x0, invalid);
+
+    // Clear the entry, then pthread_join(control->thread, sp + 8).
+    // [sp] control, [sp + 8] thread result, [sp + 16] status and length
+    let _ := arm (b, "\x5f\x79\x29\xf8\xff\x83\x00\xd1\xe0\x03\x00\xf9");
+    let _ := arm (b, "\x00\x00\x40\xf9\xe1\x23\x00\x91");
+    let _ := library_call (b, 23);
+    let joined := pending (b, zero_w0);
+
+    // Keep the handle if the wait failed and return (-errno, 0).
+    let _ := arm (b, "\xe9\x03\x00\x4b\xe0\x03\x40\xf9\x8a\x42\x5f\xb8");
+    let _ := arm (b, "\x4a\x05\x00\x51\x2b\x03\x01\x91\x60\x79\x2a\xf8");
+    let _ := arm (b, "\xff\x83\x00\x91");
+    let _ := jump_to (b, zero);
+
+    // memcpy(x19 + base, result, min(length, capacity)) unless NULL
+    let _ := resolve (b, joined);
+    let _ := arm (b, "\xe9\x03\x40\xf9\xe0\x07\x40\xf9\x2a\x29\x40\xb9");
+    let _ := arm (b, "\xe0\x2b\x02\x29\x8b\x32\x7f\x29\x5f\x01\x0c\x6b");
+    let _ := arm (b, "\x42\x31\x8c\x1a\x60\x02\x0b\x8b\x21\x11\x40\xf9");
+    let empty := pending (b, zero_x1);
+    let _ := library_call (b, 24);
+    let _ := resolve (b, empty);
+    let _ := arm (b, "\xe9\x03\x40\xf9\x20\x11\x40\xf9");
+    let _ := library_call (b, 2);
+    let _ := arm (b, "\xe0\x03\x40\xf9");
+    let _ := library_call (b, 2);
+    let _ := arm (b, "\xe9\x2b\x42\x29\xff\x83\x00\x91");
+    let _ := jump_to (b, done);
+    entry
+  )
+
+// A worker copies its result to calloc storage, one byte longer so an
+// empty result still has an address, and ends with status 0 through
+// Halt's path. That path joins nothing, flushes and frees the block.
+let finish_worker :=
+  | (b : bytes) -> (
+    let entry := host_position b;
+    let _ := region (b, 2);
+    let _ := arm (b, "\xe9\x2f\x40\xf9");
+    let worker := pending (b, zero_x9);
+    let _ := arm (b, "\x00\x00\x80\x12");
+    let _ := scalar (b, 2);
+
+    // calloc(1, length + 1). Store it and the length in the control
+    // block at [sp + 136], then memcpy(result, x19 + base, length).
+    let _ := resolve (b, worker);
+    let _ := arm (b, "\x81\x05\x00\x11\x20\x00\x80\xd2");
+    let _ := library_call (b, 1);
+    let _ := condition (b, zero_x0, trap);
+    let _ := arm (b, "\xe9\x47\x40\xf9\x20\x11\x00\xf9\x81\x0a\x7f\x29");
+    let _ := arm (b, "\x22\x29\x00\xb9\x61\x02\x01\x8b");
+    let _ := library_call (b, 24);
+    let _ := arm (b, "\x14\x00\x80\x52");
+    let _ := jump_to (b, 120);
+    entry
+  )
+
+// The low word of the kernel thread ID distinguishes running threads.
+let thread_identity :=
+  | (b : bytes) -> (
+    let entry := host_position b;
+    let _ := require_words (b, 1);
+    // pthread_threadid_np(NULL, sp) into a 16-byte slot
+    let _ := arm (b, "\xff\x43\x00\xd1\x00\x00\x80\xd2\xe1\x03\x00\x91");
+    let _ := library_call (b, 25);
+    let _ := arm (b, "\xe9\x03\x40\xb9\xff\x43\x00\x91");
+    let _ := jump_to (b, 496);
+    entry
+  )
+
+// Halt, traps and process_exit call this from 120 with the status in w20.
+// Join every live worker and release its result before the usual flush,
+// so no worker outlives the exit path. [sp] LR, [sp + 8] index,
+// [sp + 16] control.
+let drain_workers :=
+  | (b : bytes) -> (
+    let entry := host_position b;
+    let _ := arm (b, "\xff\x83\x00\xd1\xfe\x03\x00\xf9\xff\x0b\x00\xb9");
+    let scan := host_position b;
+    let _ := arm (b, "\xe9\x0b\x40\xb9\x2a\x03\x01\x91\x40\x79\x69\xf8");
+    let idle := pending (b, zero_x0);
+
+    // Clear the entry, pthread_join(thread, NULL), free result and control.
+    // The worker already freed its own block on the way out.
+    let _ := arm (b, "\x5f\x79\x29\xf8\xe0\x0b\x00\xf9\x00\x00\x40\xf9");
+    let _ := arm (b, "\x01\x00\x80\xd2");
+    let _ := library_call (b, 23);
+    let _ := arm (b, "\xe9\x0b\x40\xf9\x20\x11\x40\xf9");
+    let _ := library_call (b, 2);
+    let _ := arm (b, "\xe0\x0b\x40\xf9");
+    let _ := library_call (b, 2);
+    let _ := resolve (b, idle);
+    let _ := arm (b, "\xe9\x0b\x40\xb9\x29\x05\x00\x11\xe9\x0b\x00\xb9");
+    let _ := arm (b, "\x3f\x41\x00\x71");
+    let _ := condition (b, below, scan);
+    let _ := arm (b, "\xfe\x03\x40\xf9\xff\x83\x00\x91");
+    let _ := jump_to (b, 340);
+    entry
+  )
