@@ -116,10 +116,11 @@ Anywhere else U+FEFF is one error token.
 A hole opens at `${` in a string and closes at its matching brace.
 Braces inside it nest, and a quote opens an embedded string with holes of
 its own, so `"a${"b${1}"}"` is one string token and its layout keeps
-every byte. A line comment in a hole runs past the end of the line, and a
-line break or the end of input before the hole closes makes the whole
-literal one error token, as in `"${a"`. Each nested hole takes one level
-of the nesting limit. `\$` keeps `${` as text.
+every byte. A line comment in a hole hides the rest of its line, closing
+brace included, and a line break or the end of input before the hole
+closes makes the whole literal one error token, as in `"${a"`. Each
+nested hole takes one level of the nesting limit. `\$` keeps `${` as
+text.
 
 A run of three or more quotes followed by a line break opens a multiline
 string. It ends on the first line that holds optional spaces and tabs,
@@ -137,13 +138,13 @@ ran out of native fuel. A run of three or more on one line, as in
 A hole in a multiline string reads as in an ordinary one and must close
 on its line, so a multiline string embedded in the hole closes itself
 before the hole does, not the string around it. A hole that its line
-break leaves open, also through an ordinary string in it that the line
-break leaves open, stays in the literal, which reads on to its closing
-line, and the parser gives the hole `(missing close)` and the open string
-an error, so a declaration after the literal keeps its tree, as in an
-editor while `${f "` is typed. Any other failed hole, one with a line
-comment among them, or a malformed byte makes the literal one error token
-up to where it failed.
+break leaves open, also after a line comment in it or through an
+ordinary string in it that the line break leaves open, stays in the
+literal, which reads on to its closing line, and the parser gives the
+hole `(missing close)` and the open string an error, so a declaration
+after the literal keeps its tree, as in an editor while `${f "` is
+typed. Any other failed hole or a malformed byte makes the literal one
+error token up to where it failed.
 `\$` keeps `${` as text, and a raw multiline string has no holes. The
 lines of an embedded string must carry the closing indentation of the
 outer one too.
@@ -371,7 +372,7 @@ before it.
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
 | `"x=${1 + }"`, `"${}"` | the hole keeps `(missing operand)` |
 | `"a${)}b"`, `"${let}"` | the hole keeps a missing operand and the token as an error |
-| `"""`, `a ${x` and `"""` on three lines | the hole keeps `x` and `(missing close)` |
+| `"""`, `a ${x` or `a ${x // c}` and `"""` on three lines | the hole keeps `x` and `(missing close)` |
 | `"""`, `a ${f "b` and `"""` on three lines | the hole keeps `(app f (error "b))` and `(missing close)` |
 | `let f : a / x, := g` | the row keeps `(missing operand)` after its comma |
 

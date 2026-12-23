@@ -219,7 +219,10 @@ token with its literal, and a multiline string embedded in a hole closes
 itself, so its closing line followed by `}` does not close the string
 around it. `\${` stays text. A hole open at the end of its line leaves the
 literal one string token to its closing line, so `let g := 2` after it
-lexes as before. A raw multiline string reads `${` as text.
+lexes as before. A raw multiline string reads `${` as text. The last two
+cases hide the closing brace of such a hole behind a line comment, before
+LF and before CRLF, and the hole stays open at the break in the same way.
+The lexer that failed a hole at its comment ended the literal there.
 Three more read names in holes: `raw` before a quote in a hole makes a
 raw string, whose backslash then escapes nothing and whose `${` is text,
 while `braw "x"` is a name and an ordinary string.
@@ -298,9 +301,10 @@ after a malformed byte in a literal. `é` and U+1F600 stay in a comment.
 `e2 82` cut short by the end and the overlong `c0 80` in a `///` comment
 are an error token per byte, and the CRLF after them is trivia again. A
 quote after the error opens a string, so the rest of the line never
-hides in the comment. In a hole the literal's error token ends before
-the malformed byte, which is an error of its own. The main lexer kept
-each of these bytes in its comment and fails `comment_malformed`.
+hides in the comment. In a hole the hole reads on after the comment, so
+the literal's error token ends right after the malformed byte, as after
+any other in a hole. The main lexer kept each of these bytes in its
+comment and fails `comment_malformed`.
 
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
@@ -341,7 +345,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 120 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 122 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) and [fragments.lr](fragments.lr) check the
@@ -435,7 +439,7 @@ the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
 
 ## Holes
 
-[holes.lr](holes.lr) pins 27 located trees written from rule 17 of the
+[holes.lr](holes.lr) pins 29 located trees written from rule 17 of the
 [syntax library](../../../lyren/syntax/README.md), in a process of its
 own. The rule cases come from [lyren/.x/tests](../../../lyren/.x/tests/): R220 renders
 `(+ 1 2)` in a hole, R212 a pipeline, R221 nests a literal with a hole of
@@ -456,15 +460,18 @@ before the missing close, and an open hole in the multiline string of a
 closed hole recovers inside it. Two more leave an ordinary string open
 at the line break in such a hole, after LF and after CRLF: the string is
 an error in the hole, `(app f (error "b))` before `(missing close@23)`.
+Two more hide the closing brace behind a line comment, after `x` and
+right after `${`, and recover the same way with the comment as trivia.
 The lexer before these rules made each literal an error token up to its
-open hole or string, and its closing run opened a string that swallowed
-`let g := 2`. None of them may be laid out. Every complete case
-lays out at a fixed point, and two layouts keep the bytes of a hole and
-keep a match in a hole from breaking the group around it.
+open hole or string, or up to the comment's end, and its closing run
+opened a string that swallowed `let g := 2`. None of them may be laid
+out. Every complete case lays out at a fixed point, and two layouts keep
+the bytes of a hole and keep a match in a hole from breaking the group
+around it.
 
 Copies of the library that read strings as leaves, laid out a clause list in a hole
 or let a match in a hole break its group each failed one of these checks. The
-runner checks `holes: 27 cases, 2 layouts at a fixed point`. The step budget and
+runner checks `holes: 29 cases, 2 layouts at a fixed point`. The step budget and
 the token limit of holes run with the other [limits](#limits) in their own process.
 
 [edits.lr](edits.lr) follows `syntax_edit` at the tree level, without the
