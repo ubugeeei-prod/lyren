@@ -36,6 +36,8 @@ the number of checked rows. The listing must match [rows.txt](rows.txt).
 | `layout_nan` | Witness for the quiet NaN 0x7fc00000 in `float 32` |
 | `layout_inactive` | Read and drop none of `option (pair (fin 254, box (uint 64)))` with only byte 0 initialized |
 | `layout_abi` | Whether `option (fin 254)` may cross a C boundary without a binding |
+| `layout_packed` | Size and alignment of `packed (uint 8, uint 32)` on sysv64 |
+| `layout_packed_abi` | Whether a packed product may cross a C boundary without a binding |
 
 Rows use sysv64 unless they name a target. The adjacent types show the
 other side of each rule. A reference on wasm32 and a raw pointer need a
@@ -55,6 +57,12 @@ a pair of integers cross directly. `option (fin 254)` has the size of
 `uint 8` but still needs a foreign codec, as do a boolean and a pair
 holding an option. A box and an atomic cell need a declared protocol,
 and wasm32 has no C profile here.
+
+A packed product of `uint 8` and `uint 32` has size 5 and alignment 1,
+with its second field at byte 1. Byte 1 is padding in the C layout, so
+the adjacent witness accepts a live value there only when the product is
+packed. At the C boundary a packed product needs a foreign codec, since
+packing is not the C layout.
 
 The adjacent witnesses accept a spare code of `fin 254`, the code left
 after `option (fin 254)`, a spare tag code, zero of a sysv64 reference

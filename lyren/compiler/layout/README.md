@@ -26,11 +26,20 @@ wasm32, both little endian.
 | `pointer` | A raw nullable pointer of the target width, no spare code. |
 | `uninit r`, `atomic r` | The layout of r without its niche. |
 | `pair (a, b)` | a at offset 0, then b at the next offset meeting its alignment, size rounded up to the larger alignment. The niche is that of the field with the most spare codes, the first on a tie. |
+| `packed (a, b)` | a at offset 0, then b directly after it. The size is their sum and the alignment is one. The niche is that of the field with the most spare codes, the first on a tie. |
 | `option r` | See below. |
 
 The specification fixes how a product lends its niche, not where its
 fields go. Pairs keep declaration order until a placement rule is
 settled.
+
+The design book's explicit layout form `layout packed header` selects
+the packed product layout. Packing removes padding before, between and
+after the fields, so this engine gives it alignment one; the design book
+does not state the packed alignment separately. A packed product is not
+a C layout, so it needs a foreign codec. The engine spells the product
+as `packed (a, b)`. A wider product stays a nested pair, and the inner
+pair keeps its own layout.
 
 Option declares none before some. `option_codec` chooses its encoding and
 `option_layout` applies it.
@@ -98,11 +107,13 @@ the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
 
 Sums other than option and field reordering are not modeled. A wider
 product is a nested pair, and the inner pair keeps its own alignment as
-a nested field would. Witnesses are checked one at a time, and no layout
-yet uses an accepted witness to place a code. A layout records one niche,
-so a pair offers only the niche of the field it lends. References, boxes,
-raw pointers, uninit storage, atomic cells and pairs have no reader, so
-no foreign bytes become such values. Drops count box releases.
+a nested field would. A packed product packs its two immediate fields
+only. `layout c` and `layout (align n)` are not modeled. Witnesses are
+checked one at a time, and no layout yet uses an accepted witness to
+place a code. A layout records one niche, so a pair offers only the
+niche of the field it lends. References, boxes, raw pointers, uninit
+storage, atomic cells and pairs have no reader, so no foreign bytes
+become such values. Drops count box releases.
 Destructors of other types, moved places and partial moves are not
 modeled. Integer and floating widths are trusted to be 8, 16, 32 or 64
 bits. Another width still aligns to at least one byte, so no layout
