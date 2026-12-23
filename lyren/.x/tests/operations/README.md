@@ -184,10 +184,10 @@ step_by 5 of two items the first, and over the evens of [1, 13) step 2
 gives 2, 6, 10; step_by 0 is refused as `zero stride`. Exact lengths:
 map_while and scan only after their end (0); step_by 2 of seven items 4,
 step_by 3 of ten 4, and 3 after the first pull; a filter loses it. A
-step_by of a span reverses, as reverse.lr checks, but has no ends; a
-step_by of a filter, map_while and scan do neither. Controls: a scan
-that keeps no running result changes six lines, a map_while that fails
-instead of ending three, and a step_by that drops n items between
+step_by of a span reverses and has ends, as reverse.lr and ends.lr
+check; a step_by of a filter, map_while and scan do neither. Controls:
+a scan that keeps no running result changes six lines, a map_while that
+fails instead of ending three, and a step_by that drops n items between
 emissions five.
 
 flat.lr joins the same files as skips.lr and counts the input's pulls
@@ -327,8 +327,12 @@ alternately, and the reversed scalars start their front at o.
 and "ab" do not, and the empty text does. take 2 of [0, 5) has the ends
 of [0, 2), f0 b1 f- b-, skip 3 of [0, 6) those of [3, 6), and a filter
 over take 4 of [0, 9) skips 3 at the back; a take of a filter and a
-chain are refused. An overflow at either end reports its word and the
-ends still meet. From the back, rfind of an even word in [1, 10) finds
+chain are refused. step_by 3 of [0, 10) gives f0 b9 b6, then drops 1
+and 2 at the front before f3, so the back is done at 6 while the front
+still drops 4 and 5; step_by 4 from the back alone gives 8, 4, 0, and
+step_by 2 of the reversed [0, 6) gives 1, 3, 5 from the back; a step_by
+of a filter is refused. An overflow at either end reports its word and
+the ends still meet. From the back, rfind of an even word in [1, 10) finds
 8 and leaves [1, 8); no word reaches 20; an overflow fails the search.
 nth_back 2 of [2, 7) is 4 and leaves [2, 4), nth_back 2 of the even
 words of [1, 10) is also 4 because skips are not items, and nth_back 5
@@ -342,7 +346,10 @@ allocates 8 bytes traps on the way. Controls: a back pull that does not
 move the back changes 25 of the 33 lines, a span whose back pull keeps
 its bound changes 18, and nth_back counting skips, rfind returning the
 ends before its item, and remaining keeping the source's bound each
-change one line.
+change one line; a step_by whose back pulls ignore the stride changes
+three, and one whose back ignores the items still to drop, one that
+counts a reversed source the wrong way and one whose front pulls are
+not strided one each.
 
 rposition.lr joins the files of skips.lr and then
 [rposition.lr](../../../std/traversal/rposition.lr), and counts every
@@ -356,12 +363,14 @@ two pulls; the last item below 4 of the reversed [0, 6) is 0, at index
 5 after one; an overflow at the back fails at 3 in the first pull; the
 last item of at least 5 of take 4 of [2, 9) is 5, at index 3 after one,
 and the last below 4 of skip 2 of [0, 8) is 3, at index 1 after five;
-and [4, 4) has none after one. A filter, a take of a filter and the
-endless cycle of [0, 3) are not exact, and a chain has no ends, so none
-of them is searchable, and nothing is pulled to decide. The 200000
-back pulls of [0, 200000) find 0 in constant depth. Controls: an index
-not shifted by one changes eight lines, one not counted down five, a
-search from the front eight, and a miss that answers the index two.
+and [4, 4) has none after one. The last item below 5 of step_by 3 of
+[0, 10), 3, is at index 1 after three back pulls. A filter, a take of a
+filter and the endless cycle of [0, 3) are not exact, and a chain has
+no ends, so none of them is searchable, and nothing is pulled to
+decide. The 200000 back pulls of [0, 200000) find 0 in constant depth.
+Controls: an index not shifted by one changes nine lines, one not
+counted down six, a search from the front nine, and a miss that
+answers the index two.
 
 hint.lr joins the text library of chars.lr, then zip.lr, exact.lr,
 peek.lr, enumerate.lr and [hint.lr](../../../std/traversal/hint.lr).
