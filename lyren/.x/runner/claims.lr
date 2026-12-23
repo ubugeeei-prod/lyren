@@ -233,8 +233,10 @@ let read_check :=
 // (status, trace := ("g",)): the events that the run records, in order.
 // The reader keeps the status and what the run must show: value and the
 // value after a space, as in value 2, or trace and its events, as in
-// trace (g). A case that runs nothing has empty texts.
-let run_claim := new (bytes, bytes)
+// trace (g). After them native := pass or pending claims the same value
+// of the program that lyren/generate writes for the unit, run natively.
+// A case that runs nothing has empty texts.
+let run_claim := new (bytes, bytes, bytes)
 
 let read_expected :=
   | (r : case_reader) : bytes -> match peek_is r "trace" with
@@ -250,35 +252,41 @@ let read_expected :=
       check_join "value " value
     )
 
+// The status of the native run that a case claims, or empty text.
+let read_native :=
+  | (r : case_reader) : bytes -> match peek_is r "native" with
+    | false -> ""
+    | true  -> one_of r (name_field r "native") "pass" "pending"
+
 let read_execute :=
   | (r : case_reader) : run_claim -> match peek_is r "execute" with
-    | false -> run_claim ("", "")
+    | false -> run_claim ("", "", "")
     | true  -> (
       let _ := product_open r "execute";
       let status := status_field r;
       let expected := read_expected r;
+      let native := read_native r;
       let _ := product_close r;
-      run_claim (status, expected)
+      run_claim (status, expected, native)
     )
 
 // editor := (status, at, preview, message): what an editor shows at a
 // location and the edit it proposes. No adapter compares the preview or
-// the message yet, so the reader requires both and keeps the location.
-let editor_claim := new (bytes, location)
-
+// the message yet, so the reader requires both, requires the location to
+// lie on its line of the case's source and keeps the status alone.
 let read_editor :=
-  | (r : case_reader) : editor_claim -> match peek_is r "editor" with
-    | false -> editor_claim ("", location (0, ""))
+  | (r : case_reader) (id source : bytes) : bytes -> match peek_is r "editor" with
+    | false -> ""
     | true  -> (
       let _ := product_open r "editor";
       let status := status_field r;
-      let at := read_location r;
+      let _ := located id source (read_location r);
       let preview := text_field r "preview";
       let _ := reader_require r (present preview) "missing preview";
       let message := text_field r "message";
       let _ := reader_require r (present message) "missing message";
       let _ := product_close r;
-      editor_claim (status, at)
+      status
     )
 
 // Model observations are independent of target checking and execution.
@@ -317,7 +325,9 @@ let read_environment :=
 
 // A case: its ID, the ID of an older suite that it replaces or empty
 // text, the dialect of its source, the environment that the source needs,
-// the source, its claims and its model.
+// the source, its claims, of the editor its status alone, and its model.
+// Every function that takes a whole case holds it in its frame, so the
+// editor's location is checked as it is read.
 let fixture :=
   new (
     bytes,
@@ -328,7 +338,7 @@ let fixture :=
     syntax_claim,
     check_claim,
     run_claim,
-    editor_claim,
+    bytes,
     bytes
   )
 
@@ -346,7 +356,7 @@ let read_case :=
     let parsed := read_syntax r;
     let checked := read_check r;
     let ran := read_execute r;
-    let edited := read_editor r;
+    let edited := read_editor r id source;
     let model := read_model r;
     let _ := expect_text r ")";
     fixture (
