@@ -230,26 +230,59 @@ let development :=
     ensure (kept, "A development scope changed the product build.\n")
   )
 
+// Run lr --ai test .x in dir and return its stderr after the expected status.
+let scope_test :=
+  | (driver dir : u32) (expected : u32) : u32 ->
+    checked_status (dir, lr_request driver dir "\t--ai\ttest\t.x", expected)
+
 // An explicit test request reads the development configuration that
-// product requests never parse. A broken one is rejected like a manifest
-// and builds nothing. A valid scope without targets passes, and one that
-// declares a target fails as unsupported instead of passing.
+// product requests never parse. As for a member, a first-boot manifest
+// goes to its reader and any other file to the configuration service, so
+// a broken file gets one reader's code and is never retried by the other.
+// A rejection builds nothing. A valid scope without targets passes, and
+// one that declares a target fails as unsupported instead of passing.
 let explicit_test :=
   | (driver work : u32) -> (
     let dir := fixture_copy (work, "explicit test");
     let _ := invalid_config (dir, ".x");
-    let rejected := checked_status (dir, lr_request driver dir "\ttest\t.x", 1);
-    let _ := expect_text (rejected, ".x/.config.lr");
-    let _ := untouched dir;
     let config := under (dir, ".x/.config.lr");
+    // The unclosed group ends at the end of the module itself.
+    let rejected := scope_test driver dir 1;
+    let _ := expect_text (rejected, "\"code\":\"E10\",\"path\":\".x/.config.lr\"");
+    let at := cat (literal "\"offset\":", digits (length (file config)), literal ",");
+    let _ := expect_text (rejected, record_text at);
+    let _ := untouched dir;
+    let _ := save (config, literal "let env.workspace.schema.(nope)");
+    let _ := expect_text (scope_test driver dir 1, "\"code\":\"C9\"");
     let head := literal "let env.workspace.schema.(package, edition, suite)\n\n";
     let declared := literal "let tests : package = (\n  edition = edition.s0_7,\n)\n";
     let _ := save (config, append (head, declared));
-    let _ := checked_status (dir, lr_request driver dir "\ttest\t.x", 0);
+    let _ := scope_test driver dir 0;
     let spec := literal "\nlet spec : suite = (\n  source = \"spec.lr\",\n)\n";
     let _ := save (config, cat (head, declared, spec));
-    let unsupported := checked_status (dir, lr_request driver dir "\ttest\t.x", 1);
-    expect_text (unsupported, "cannot run yet")
+    let _ := expect_text (scope_test driver dir 1, "cannot run yet");
+    explicit_module driver dir config
+  )
+
+// The scope as an ordinary module of env.std.build. Without a public root
+// it is C12 from the configuration service. With one and no targets it
+// passes on every request without writing .work, and a declared suite
+// still cannot run.
+let explicit_module :=
+  | (driver dir config : u32) : u32 -> (
+    let root := literal "development :=\n  | (_ : request) ->\n    package (s0_7, ";
+    let empty := append (root, literal "no_targets)\n");
+    let _ := save (config, append (literal "let ", empty));
+    let _ := expect_text (scope_test driver dir 1, "\"code\":\"C12\"");
+    let public := literal "let {public} ";
+    let _ := save (config, append (public, empty));
+    let _ := scope_test driver dir 0;
+    let _ := scope_test driver dir 0;
+    let _ := untouched dir;
+    let suite := literal "more (suite (\"spec\", \"spec.lr\", no_targets),";
+    let spec := append (suite, literal " no_targets))\n");
+    let _ := save (config, cat (public, root, spec));
+    expect_text (scope_test driver dir 1, "cannot run yet")
   )
 
 // A product request issued from inside development scopes still finds the
