@@ -108,6 +108,9 @@ layout's tree with [laid.lr](laid.lr) and leaves out observe.lr: on
 4dd6f890 scopes takes 70,157 and aligned 77,531 with 24 layouts. The
 postfix `?`, the shifts, the chains and `**` then left brackets.lr for
 [operators.lr](operators.lr): brackets takes 80,798 and operators 78,602.
+The three written layouts of constructors.lr then moved to aligned.lr,
+as those of brackets did: on 815adc02 constructors takes 80,528 instead
+of 81,478 and aligned 78,248.
 Measure the trimmed unit of each program before the library grows.
 
 ## Run on Apple silicon

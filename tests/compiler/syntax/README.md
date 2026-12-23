@@ -160,12 +160,13 @@ single clause, a header broken by a comment and a header one byte past
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
 block that a `with` binding scopes over. Seven more lay out the
-[brackets](#brackets) forms, two the [rows of effects](#effects) and six
-the complete handler neighbors of scopes.lr. It prints no tree: each
-layout must also keep its source's tree, as [laid.lr](laid.lr) checks,
-and a copy of the layout that glues a name to the next token fails
-`table` with `tree changed`. The runner checks the summary line,
-`aligned: 24 layouts at a fixed point`.
+[brackets](#brackets) forms, two the [rows of effects](#effects), six
+the complete handler neighbors of scopes.lr and three the
+[constructor results](#constructors). It prints no tree: each layout
+must also keep its source's tree, as [laid.lr](laid.lr) checks, and a
+copy of the layout that glues a name to the next token fails `table`
+with `tree changed`. The runner checks the summary line,
+`aligned: 27 layouts at a fixed point`.
 
 [fixtures.lr](fixtures.lr) reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/) in a third process. Each must parse
@@ -525,13 +526,13 @@ a result, and a match arm with a result and no arrow leaves the next bar
 a sibling. Six cases must recover: a result after a bare bar, a later
 one, a bare arrow, a stray arrow before another constructor, a missing
 result type and a trailing bar. Every complete case lays out at a fixed
-point. Two written layouts keep each result on the line of its
-constructor, and a third aligns the arrows of the family split on its
-indices. The same file built from the parser before this rule fails the
-indexed case, and a copy of clauses.lr that counted no repair for a
-missing name fails the first unnamed case. [Limits](#limits) checks the
-repair limit of unnamed constructors. The runner checks
-`constructors: 18 cases, 3 layouts at a fixed point`.
+point. In [aligned.lr](aligned.lr) two written layouts keep each result
+on the line of its constructor, and a third aligns the arrows of the
+family split on its indices. The same file built from the parser before
+this rule fails the indexed case, and a copy of clauses.lr that counted
+no repair for a missing name fails the first unnamed case.
+[Limits](#limits) checks the repair limit of unnamed constructors. The
+runner checks `constructors: 18 cases at a fixed point`.
 
 ## Effects
 
