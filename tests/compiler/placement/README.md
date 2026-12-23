@@ -245,13 +245,18 @@ generator refuses is listed with its verdict, as a case is.
 | option_twice | A second arm for `some`. | unsupported expression at `some` |
 | option_nested | `some (some 3)`. | unsupported instance at `some` |
 | option_word | A word is no option: `payload 3`. | rejected type at `3` |
+| prelude_log | The prelude's `log`, not read here yet. | unsupported name at `log` |
+| prelude_bool | The prelude's `bool`, not read here yet. | unsupported name at `bool` |
+| unknown_call | `missing 3`, a name nothing gives a meaning. | rejected scope at `missing` |
 
-The checker rejects unit_word, word_unit and option_word for type and
-option_cover for coverage at the same offsets. It accepts word_entry,
-which the evaluator does not run either: its `main` takes no unit. It
-also accepts option_nested, whose run gives `value some (some 3)`, and
-rejects option_twice for coverage at its `match`, since no arm takes
-`none`, where the generator stops earlier, at the repeated arm.
+The checker rejects unit_word, word_unit and option_word for type,
+option_cover for coverage and unknown_call for scope at the same
+offsets. It accepts prelude_log, whose run logs `hi` and gives
+`value 5`, prelude_bool, whose run gives `value true`, option_nested,
+whose run gives `value some (some 3)`, and word_entry, which the
+evaluator does not run either: its `main` takes no unit. It rejects
+option_twice for coverage at its `match`, since no arm takes `none`,
+where the generator stops earlier, at the repeated arm.
 
 ## Controls
 
