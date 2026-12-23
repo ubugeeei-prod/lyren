@@ -158,6 +158,38 @@ follows abi_records.lr and handles the slot in both directions:
 | `c_take_status`, after a foreign call | Reads the payload with `c_read_image`, which can still refuse it | Returns the status without reading the slot, which the callee left untouched |
 | `c_give_status`, returning to a foreign caller | Writes the payload with `c_write_image` and returns 0, or refuses without writing | Returns the status without writing. A failure with status 0 is refused, since the caller would read a slot holding no payload |
 
+## Callbacks with a registered lifetime
+
+A callback that Lyren code keeps beyond the call that passed it has a
+registered lifetime. [abi_callbacks.lr](abi_callbacks.lr) follows abi.lr
+and keeps such callbacks in a registry, a table of 28-byte slots in the
+arena from `c_registry slots`. `c_register (registry, code, context)`
+takes the first vacant slot and gives `c_handle (slot, generation)`, or
+`c_unregistered c_full` when no slot is vacant. Then Lyren code asks the
+registry before each call and reports each return:
+
+| Request | Live registration | Revoked registration | Unknown handle |
+| --- | --- | --- | --- |
+| `c_enter` before a call | `c_admitted (code, context)`, one more call in flight | `c_rejected c_revoked`: no call | `c_rejected c_unknown` |
+| `c_leave` after the call returns | `c_live` | `c_draining n` while n calls remain, then `c_quiescent context` at the last return | `c_lifetime_refused c_unknown` |
+| `c_revoke` | `c_quiescent context` with no call in flight, otherwise `c_draining n` | `c_lifetime_refused c_revoked` | `c_lifetime_refused c_unknown` |
+
+`c_quiescent` hands back the context, which may be released only then, so
+the context outlives every call in flight. A return without a call in
+flight is refused as `c_not_in_flight`. A draining slot is not vacant,
+since it still holds that context.
+
+A slot's generation counts the registrations it has taken, so no handle
+has generation 0. A slot of generation 2^32 - 1 is retired rather than
+taken again, so no handle is issued twice: the handle of an ended
+registration keeps meaning that registration, and calls through it are
+rejected, as revoked until its slot is taken again and as unknown after,
+never admitted for a later registration. Every request checks the slot
+index against the table before it computes an offset. A slot count whose
+bytes would pass 2^32 - 1 gets an empty table, which refuses every
+registration, rather than a smaller one that wrapped. Each request takes
+constant work except registration, which scans the slots once.
+
 ## Adapters on x86-64
 
 [abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr.
@@ -331,7 +363,9 @@ Build the span and status program the same way from `abi.lr`,
 and `spans.lr`, and compare its listing with `spans.txt`. Build the object program from
 `abi.lr`, `abi_objects.lr`, `words.lr` and `objects.lr`, and run it on
 `abi.jsonl`, one NUL byte and `lyren/bootstrap/b0/mlir/linux0.static`.
-Compare its listing with `objects.txt`.
+Compare its listing with `objects.txt`. Build the callback program from
+`abi.lr`, `abi_callbacks.lr`, `words.lr` and `callbacks.lr`, and compare
+its listing with `callbacks.txt`.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
@@ -355,7 +389,8 @@ od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported
 
 The last command prints the export adapter after the 129-byte caller. A
 change that must not alter an adapter can compare the linked files with
-`cmp` before and after.
+`cmp` before and after. `hook` uses the registry, so give the binder
+`abi.lr`, `abi_callbacks.lr` and `$t/hook.lr` joined in that order.
 
 ## Limits
 
@@ -364,9 +399,13 @@ are not modeled. An owned span crosses from C only, and nothing but the
 Lyren code that receives it decides that it releases the span once and
 only after it succeeds: no checker or adapter enforces that rule yet. A
 callback crosses from C into Lyren code, which
-holds it as four words and can invoke it, but nothing registers one with
-a lifetime, revokes it or waits for calls in flight, and a code pointer
-is not a member type of records. A span crosses as a bytes value of u8
+holds it as four words and can invoke it. The registry decides whether a
+call may begin, but Lyren code must ask it and report each return:
+nothing yet stops code from invoking a callback without asking, and only
+a reentrant export adapter would let a call be revoked while it runs on
+the processor. The registry serves one thread, since S0 has no threads,
+and no request synchronizes. A code pointer is not a member type of
+records. A span crosses as a bytes value of u8
 only, borrowed for the call: into C as its own bytes, and from C as a
 copy. The export
 adapter applies the checks of `c_lift_span` that need no regions, since

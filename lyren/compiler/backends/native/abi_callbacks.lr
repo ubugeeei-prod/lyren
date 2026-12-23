@@ -1,0 +1,218 @@
+// Callbacks with a registered lifetime, after abi.lr, as
+// lyren/.x/spec/36-freestanding.md asks of them: a call after revocation is
+// rejected, and the context outlives every call in flight. Lyren code that
+// keeps a callback from C registers it here, asks before each call and
+// reports each return. The registry is a table of 28-byte slots in the
+// arena. A slot holds a callback's code pointer at byte 0 and its context
+// at byte 8, two words each as the adapters pass them, then its state at
+// 16, its calls in flight at 20 and at 24 its generation, the number of
+// registrations it has taken.
+
+// Why the registry refuses: no registration has the handle, no slot can
+// take one, the registration was revoked, or a call ends that never began.
+let c_callback_refusal := (
+  | c_unknown
+  | c_full
+  | c_revoked
+  | c_not_in_flight
+)
+
+// A new registration's handle, its slot and the slot's generation, or why
+// there is none.
+let c_registered := (
+  | c_handle (u32, u32)
+  | c_unregistered c_callback_refusal
+)
+
+// Whether a call may begin: the code pointer and the context to call with,
+// or why not.
+let c_admission := (
+  | c_admitted ((u32, u32), (u32, u32))
+  | c_rejected c_callback_refusal
+)
+
+// What a revocation or the end of a call leaves: a live registration, a
+// revoked one with that many calls still in flight, or one that ended, with
+// the context that may be released now. Or why the request was refused.
+let c_lifetime := (
+  | c_live
+  | c_draining u32
+  | c_quiescent (u32, u32)
+  | c_lifetime_refused c_callback_refusal
+)
+
+// The registration that a handle names, live or revoked, with the byte
+// offset of its slot, or none. A revoked registration is still draining,
+// or it ended and its slot stays free until a registration takes it.
+let c_lookup := (
+  | c_live_at u32
+  | c_revoked_at u32
+  | c_no_registration
+)
+
+let c_slot_bytes := 28
+
+// The state word of a slot.
+let c_slot_free := 0
+
+let c_slot_live := 1
+
+let c_slot_draining := 2
+
+// A slot of this generation is retired: taking it again would issue a
+// handle that an earlier registration had.
+let c_last_generation := 4294967295
+
+// The first slot count whose bytes pass 2^32 - 1.
+let c_slot_limit := 153391690
+
+// A registry of slots, all free, since alloc gives zero bytes. A count whose
+// bytes would wrap gets an empty table, which refuses every registration as
+// full, rather than a smaller table.
+let c_registry :=
+  | (slots : u32) : bytes -> match slots < c_slot_limit with
+    | true  -> alloc (slots * c_slot_bytes)
+    | false -> alloc 0
+
+let c_slots :=
+  | (registry : bytes) : u32 -> (size registry) / c_slot_bytes
+
+let c_state_lookup :=
+  | (registry : bytes, at : u32) : c_lookup ->
+    match (c_word (registry, at + 16)) == c_slot_live with
+      | true  -> c_live_at at
+      | false -> c_revoked_at at
+
+// The registration that a handle names. The index is checked against the
+// table before the product, which then cannot wrap. Only a registration
+// gives a slot a generation above 0, so a handle of generation 0 names
+// none, and neither does one whose generation differs from its slot's,
+// which was taken again since. A free slot of the handle's generation held
+// its registration until it ended, which only a revocation begins.
+let c_look_up :=
+  | (registry : bytes, handle : (u32, u32)) : c_lookup -> (
+    let (index, generation) := handle;
+    match index < (c_slots registry) with
+      | false -> c_no_registration
+      | true  -> (
+        let at := c_slot_bytes * index;
+        let current := c_word (registry, at + 24);
+        match generation with
+          | 0                            -> c_no_registration
+          | _ when generation == current -> c_state_lookup (registry, at)
+          | _                            -> c_no_registration
+      )
+  )
+
+// A live registration of that generation with no call in flight.
+let c_store :=
+  | (registry : bytes, at : u32, code : (u32, u32), context : (u32, u32),
+     generation : u32) : u32 -> (
+    let (code_low, code_high) := code;
+    let (context_low, context_high) := context;
+    let _ := c_put_word (registry, at, code_low);
+    let _ := c_put_word (registry, at + 4, code_high);
+    let _ := c_put_word (registry, at + 8, context_low);
+    let _ := c_put_word (registry, at + 12, context_high);
+    let _ := c_put_word (registry, at + 16, c_slot_live);
+    let _ := c_put_word (registry, at + 20, 0);
+    c_put_word (registry, at + 24, generation)
+  )
+
+// Whether the slot at at can take a registration: it is free and not
+// retired. A draining slot still holds the context of a call in flight.
+let c_vacant :=
+  | (registry : bytes, at : u32) : bool ->
+    match (c_word (registry, at + 16)) == c_slot_free with
+      | true  -> (c_word (registry, at + 24)) < c_last_generation
+      | false -> false
+
+// Register a callback in the first vacant slot from i on, whose generation
+// grows by one.
+let c_register_from :=
+  | (registry : bytes, code : (u32, u32), context : (u32, u32), i : u32)
+    : c_registered -> match i < (c_slots registry) with
+    | false -> c_unregistered c_full
+    | true  -> (
+      let at := c_slot_bytes * i;
+      match c_vacant (registry, at) with
+        | false -> c_register_from (registry, code, context, i + 1)
+        | true  -> (
+          let generation := (c_word (registry, at + 24)) + 1;
+          let _ := c_store (registry, at, code, context, generation);
+          c_handle (i, generation)
+        )
+    )
+
+let c_register :=
+  | (registry : bytes, code : (u32, u32), context : (u32, u32)) : c_registered ->
+    c_register_from (registry, code, context, 0)
+
+// Admit a call of the live registration at at: one more in flight. Lyren
+// code reports each return, so the count is that of the calls running,
+// each of which holds a frame of its caller, and it cannot wrap.
+let c_admit :=
+  | (registry : bytes, at : u32) : c_admission -> (
+    let _ := c_put_word (registry, at + 20, (c_word (registry, at + 20)) + 1);
+    let code := (c_word (registry, at), c_word (registry, at + 4));
+    let context := (c_word (registry, at + 8), c_word (registry, at + 12));
+    c_admitted (code, context)
+  )
+
+// Before a call: a live registration admits it with its code pointer and
+// context. One that was revoked, whether draining or ended, rejects it, and
+// so does a handle that names no registration.
+let c_enter :=
+  | (registry : bytes, handle : (u32, u32)) : c_admission ->
+    match c_look_up (registry, handle) with
+      | c_live_at at      -> c_admit (registry, at)
+      | c_revoked_at _    -> c_rejected c_revoked
+      | c_no_registration -> c_rejected c_unknown
+
+// Free a slot whose registration ended and hand back its context.
+let c_ended :=
+  | (registry : bytes, at : u32) : c_lifetime -> (
+    let _ := c_put_word (registry, at + 16, c_slot_free);
+    c_quiescent (c_word (registry, at + 8), c_word (registry, at + 12))
+  )
+
+// A registration with flight calls in flight: live, or revoked and still
+// draining, or revoked with none left, which ends it.
+let c_settled :=
+  | (registry : bytes, at : u32, flight : u32) : c_lifetime -> (
+    let _ := c_put_word (registry, at + 20, flight);
+    match true with
+      | _ when (c_word (registry, at + 16)) == c_slot_live -> c_live
+      | _ when 0 < flight                                  -> c_draining flight
+      | _                                                  -> c_ended (registry, at)
+  )
+
+// The return of a call of the registration at at, which must be in flight.
+let c_return_at :=
+  | (registry : bytes, at : u32) : c_lifetime -> (
+    let flight := c_word (registry, at + 20);
+    match flight with
+      | 0 -> c_lifetime_refused c_not_in_flight
+      | _ -> c_settled (registry, at, flight - 1)
+  )
+
+// After a call returns: one fewer in flight. The last return after a
+// revocation ends the registration and frees its slot.
+let c_leave :=
+  | (registry : bytes, handle : (u32, u32)) : c_lifetime ->
+    match c_look_up (registry, handle) with
+      | c_live_at at      -> c_return_at (registry, at)
+      | c_revoked_at at   -> c_return_at (registry, at)
+      | c_no_registration -> c_lifetime_refused c_unknown
+
+// Revoke a registration: no call begins after this. With no call in
+// flight it ends at once, and otherwise at the last return.
+let c_revoke :=
+  | (registry : bytes, handle : (u32, u32)) : c_lifetime ->
+    match c_look_up (registry, handle) with
+      | c_live_at at      -> (
+        let _ := c_put_word (registry, at + 16, c_slot_draining);
+        c_settled (registry, at, c_word (registry, at + 20))
+      )
+      | c_revoked_at _    -> c_lifetime_refused c_revoked
+      | c_no_registration -> c_lifetime_refused c_unknown

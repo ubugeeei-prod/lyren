@@ -1,0 +1,51 @@
+// hook keeps the callback of a C caller of uint32_t ly_hook (uint32_t
+// (*code) (void *, uint32_t), void *context, uint32_t n) in a registry of
+// lyren/compiler/backends/native/abi_callbacks.lr, which suite 44 joins
+// before this file, and offers it the events 0 to n - 1, revoking it after
+// the first. The registry rejects every later call, so only one reaches C,
+// and hook returns the number of calls made. inner stands for the
+// callback: suite 44 redirects its first block to an adapter that calls
+// the code pointer with the context first, so this body never runs. main
+// never runs either, since the caller is the entry point.
+let inner :=
+  | (code : (u32, u32), context : (u32, u32), x : u32) : u32 -> 0
+
+// Call the callback with the event when the registry admits the call, and
+// report the return: 1 for a call made, 0 for a rejected one.
+let offered :=
+  | (registry : bytes, handle : (u32, u32), event : u32) : u32 ->
+    match c_enter (registry, handle) with
+      | c_rejected _               -> 0
+      | c_admitted (code, context) -> (
+        let _ := inner (code, context, event);
+        let _ := c_leave (registry, handle);
+        1
+      )
+
+// Offer the events from event to n - 1 and count the calls made.
+let offer_all :=
+  | (registry : bytes, handle : (u32, u32), event : u32, n : u32, calls : u32)
+    : u32 -> match event < n with
+    | false -> calls
+    | true  -> (
+      let made := offered (registry, handle, event);
+      offer_all (registry, handle, event + 1, n, calls + made)
+    )
+
+// Offer event 0, revoke the registration, then offer the others.
+let hook :=
+  | (code : (u32, u32), context : (u32, u32), n : u32) : u32 -> (
+    let registry := c_registry 1;
+    match c_register (registry, code, context) with
+      | c_unregistered _ -> 0
+      | c_handle handle  -> match n with
+        | 0 -> 0
+        | _ -> (
+          let first := offered (registry, handle, 0);
+          let _ := c_revoke (registry, handle);
+          offer_all (registry, handle, 1, n, first)
+        )
+  )
+
+let main :=
+  | (_ : u32) -> write 77
