@@ -72,32 +72,43 @@ let report_layout :=
     write 256
   )
 
-// A component with a label: a field and its type (kind 11), or a field
-// assigned a value or a default (kind 25).
+// A group keeps its opening delimiter as its detail. Braces hold named
+// arguments instead of components.
+let fmt_parenthesized :=
+  | (b : bytes) (node : u32) : bool -> match (node_kind b node) == tree_group with
+    | true  -> (node_detail b node) == 40
+    | false -> false
+
+// A component with a label: a field and its type, or a field assigned a
+// value or a default.
 let fmt_labeled :=
   | (b : bytes) (component : u32) : bool -> match component with
     | 0 -> true
-    | _ -> match node_kind b component with
-      | 11 -> fmt_labeled b (next_sibling b component)
-      | 25 -> fmt_labeled b (next_sibling b component)
-      | _  -> false
-
-// Whether a group in parentheses holds a product of two or more labeled
-// components. Braces (detail 123) hold named arguments instead.
-let fmt_record :=
-  | (b : bytes) (group : u32) : bool -> match node_kind b group with
-    | 8 -> (
-      let content := first_child b group;
-      let first := first_child b content;
+    | _ -> (
+      let kind := node_kind b component;
+      let rest := next_sibling b component;
       match true with
-        | _ when content == 0 -> false
-        | _ when (node_detail b group) == 123 -> false
-        | _ when (node_kind b content) == 9 -> match next_sibling b first with
-          | 0 -> false
-          | _ -> fmt_labeled b first
+        | _ when kind == tree_ascription -> fmt_labeled b rest
+        | _ when kind == tree_assignment -> fmt_labeled b rest
         | _ -> false
     )
-    | _ -> false
+
+// Whether a group in parentheses holds a product of two or more labeled
+// components.
+let fmt_record :=
+  | (b : bytes) (group : u32) : bool -> (
+    let content := first_child b group;
+    match true with
+      | _ when opposite (fmt_parenthesized b group) -> false
+      | _ when content == 0 -> false
+      | _ when (node_kind b content) == tree_tuple -> (
+        let first := first_child b content;
+        match next_sibling b first with
+          | 0 -> false
+          | _ -> fmt_labeled b first
+      )
+      | _ -> false
+  )
 
 let fmt_same_bytes :=
   | (b : bytes) (at : u32) (text : bytes) (i : u32) : bool -> match i < (size text) with
@@ -125,7 +136,7 @@ let fmt_new :=
 let fmt_record_of :=
   | (b : bytes) (value : u32) : u32 -> match true with
     | _ when fmt_record b value -> value
-    | _ when (node_kind b value) == 7 -> (
+    | _ when (node_kind b value) == tree_apply -> (
       let name := first_child b value;
       let argument := next_sibling b name;
       match true with
@@ -192,19 +203,21 @@ let fmt_groups :=
       fmt_groups b (next_sibling b element)
     )
 
-// Sequences are kind 10. A string (kind 3) keeps every byte, and the
-// nodes of the expressions in its holes lie inside its one token.
+// A string keeps every byte, and the nodes of the expressions in its holes
+// lie inside its one token.
 let fmt_locals :=
   | (b : bytes) (node : u32) : u32 -> match node with
     | 0 -> 0
     | _ -> (
-      let _ := match node_kind b node with
-        | 3  -> 0
-        | 10 -> (
-          let _ := fmt_groups b (next_sibling b (first_child b node));
-          fmt_locals b (first_child b node)
+      let kind := node_kind b node;
+      let elements := first_child b node;
+      let _ := match true with
+        | _ when kind == tree_string -> 0
+        | _ when kind == tree_sequence -> (
+          let _ := fmt_groups b (next_sibling b elements);
+          fmt_locals b elements
         )
-        | _  -> fmt_locals b (first_child b node);
+        | _ -> fmt_locals b elements;
       fmt_locals b (next_sibling b node)
     )
 
@@ -216,12 +229,6 @@ let fmt_comment_free :=
     | true  -> match source_byte b i with
       | 47 -> false
       | _  -> fmt_comment_free b (i + 1) end
-
-// A group keeps its opening delimiter as its detail.
-let fmt_parenthesized :=
-  | (b : bytes) (node : u32) : bool -> match (node_kind b node) == tree_group with
-    | true  -> (node_detail b node) == 40
-    | false -> false
 
 // A quantifier glyph is a name to the parser too, but never a binder.
 let fmt_identifier :=

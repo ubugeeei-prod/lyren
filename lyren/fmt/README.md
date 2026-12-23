@@ -249,7 +249,7 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 74,573 bytes of C0's 81,919, since the trim drops
+Its trimmed unit is 76,590 bytes of C0's 81,919, since the trim drops
 the spaces that separate no two tokens. Measured as each landed, the
 width pass took 7,204 bytes, the record rule 2,250, the local groups
 1,049, the step budget 1,009, wide columns in the layout 350, the
