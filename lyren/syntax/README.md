@@ -420,12 +420,12 @@ complete tree is laid out, so no uncertain region of a recovered source moves.
   group element. A standalone clause list starts at the margin.
 - Two or more sibling clauses align their arrows when every header, from
   the bar up to the arrow, stays on its line and the widest takes at
-  most 88 columns, one per grapheme. A combining mark from U+0300 to
-  U+036F joins the scalar before it, so `é` written as e and U+0301
-  takes one column, as the precomposed `é` does. A grapheme that East
-  Asian Width marks wide or fullwidth, such as kana, Han, Hangul or a
-  fullwidth form, takes two, so `| ユーザー -> 1` lines up with
-  `| id       -> 2`. A comment inside a header keeps the list unaligned.
+  most 88 columns, one per grapheme. The marks U+0300 to U+036F, U+3099,
+  U+309A and U+FE20 to U+FE2F join the scalar before them, so `é` written
+  as e and U+0301 takes one column, as the precomposed `é` does. A
+  grapheme that East Asian Width marks wide or fullwidth, such as kana,
+  Han, Hangul or a fullwidth form, takes two, so `| ユーザー -> 1` lines up
+  with `| id       -> 2`. A comment inside a header keeps the list unaligned.
 - A group that contains a clause list, a match, a sequence, a sum or a
   comment puts each element on its own line one level in and closes on the
   line that opened it, even one after a comment. A sum puts each
