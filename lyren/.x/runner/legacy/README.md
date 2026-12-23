@@ -26,7 +26,7 @@ source bytes and the observation that
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
 | SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240, P18a/b |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P16, P19, X255 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr) | R124, R189–R203, R205–R213, R216, R220–R225, P00, P09–P13, P15, P16, P19, X255 |
 
 ## Reading a case
 
@@ -562,3 +562,19 @@ The literal adapter answers `unsupported` for all eight. P08, an array
 of two elements at lengths 2 and 3, and P17, nat at type 0 and type 1,
 stay in tests/cases: chapter 9 states them under levels and dependent
 terms, which the levels work owns.
+
+## Quotation
+
+Sixteen of the rule index's strings and interpolation laws joined
+SYN.LIT: borrowing, ownership, C strings and the three lengths of a
+grapheme in text.lr; scalar and byte escapes, empty quotes, an unknown
+escape and decoded spans in escapes.lr; and SQL parameters, piped,
+streamed, plain and nested holes, static concatenation and separators
+in interpolation.lr. Chapter 14's text representations and quotation
+and interpolation state each of them; R212's source is that chapter's
+own example. Each source had one ID, and every observation agrees with
+the current rules. The literal adapter still reproduces R207 from its
+decoded source and answers `unsupported` for the other fifteen. Six
+laws stay in tests/cases until the reader decodes them: R204's lone ff
+byte, the escaped values of R214 and R219, and R215, R217 and R218,
+whose sources hold three quotes in a row.
