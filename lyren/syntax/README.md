@@ -649,10 +649,11 @@ from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
 The checker, the evaluator and the generator do not read a scope,
-brackets, an index, `?`, a chain or a spread yet, and the tree image's
-kind table stops before them. The editor reports a scope's missing body
-with the message for a clause body and an open bracket as an open
-parenthesis. The specification ranks no range operator yet, so a byte
+brackets, an index, `?`, a chain or a spread yet. The tree image carries
+the codes of the first thirty-five kinds, up to the hole, which the
+editor reads, and a row of effects travels unchecked. The editor reports
+a scope's missing body with the message for a clause body and an open
+bracket as an open parenthesis. The specification ranks no range operator yet, so a byte
 range such as `s[i..j]` keeps its dots as an error. The `cleanup` row of
 [usage.jsonl](../../tests/elaboration/usage.jsonl), written before the
 handler rules, spells `let _ := with defer (finish x);`, which rule 13
