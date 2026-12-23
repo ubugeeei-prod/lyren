@@ -186,23 +186,41 @@ let x64_lift_span :=
       | false -> (false, lifted)
   )
 
-// A C string from C as a bytes value of the arena: the length bytes from
-// its address that its declaration makes accessible, terminator included,
-// copied as a span of that length would be, with its address in rax and
-// the length in r11 from mov r11, imm32. Even an empty string has its
-// terminator there, so a null address traps. Lyren code finds the
-// terminator and checks the encoding, as c_lift_cstring of abi_strings.lr
-// does.
+// A C string's accessible bytes from the address in rax, n of them,
+// terminator included, copied to the arena as a span of that length is,
+// with the length in r11 from mov r11, imm32, and pushed as a bytes value.
+// A null address traps, since a string's terminator is always accessible,
+// unless the declaration lets it stand for no string: then test rax, rax
+// and jne over the empty value, xor eax, eax and two pushes, and a jmp
+// over the 94 bytes of the copy, as for an empty span. Imports copy their
+// C string results the same way.
+let x64_copy_string :=
+  | (out : bytes, at : u32, n : u32, policy : c_null_policy) : u32 -> (
+    let counted := x64_word (out, x64_three (out, at, 73, 199, 195), n);
+
+    match policy with
+      | c_never_null   -> x64_copy_span (out, counted)
+      | c_null_as_none -> (
+        let tested := x64_two (out, x64_three (out, counted, 72, 133, 192), 117, 14);
+
+        let zeroed := x64_push_word (out, x64_two (out, tested, 49, 192));
+
+        x64_copy_span (out, x64_two (out, x64_push_word (out, zeroed), 235, 94))
+      )
+  )
+
+// A C string from C as a bytes value of the arena, its address in rax.
+// Lyren code finds the terminator and checks the encoding, as
+// c_lift_cstring of abi_strings.lr does.
 let x64_lift_string :=
-  | (out : bytes, at : u32, length : u32, pieces : c_pieces) : (bool, u32) -> (
+  | (out : bytes, at : u32, n : u32, policy : c_null_policy, pieces : c_pieces)
+    : (bool, u32) -> (
     let (address_from, address_home) := x64_piece (pieces, 0);
 
     let (addressed, address) :=
       x64_member_wide (out, at, address_home, address_from, 0);
 
-    let counted := x64_word (out, x64_three (out, address, 73, 199, 195), length);
-
-    (addressed, x64_copy_span (out, counted))
+    (addressed, x64_copy_string (out, address, n, policy))
   )
 
 // The words of the first parameter from its pieces, and the parameters
@@ -212,13 +230,13 @@ let x64_lift_string :=
 let x64_parameter :=
   | (out : bytes, at : u32, params : c_params, pieces : c_pieces)
     : (bool, u32, c_params) -> match params with
-    | c_params_end                     -> (false, at, params)
-    | c_bytes_param rest               -> (
+    | c_params_end                        -> (false, at, params)
+    | c_bytes_param rest                  -> (
       let (fine, next) := x64_lift_span (out, at, pieces);
 
       (fine, next, rest)
     )
-    | c_owned_param rest               -> (
+    | c_owned_param rest                  -> (
       let (lifted, spanned) := x64_lift_span (out, at, pieces);
 
       let (fine, next) := x64_argument (out, spanned, x64_owner 0, pieces);
@@ -227,18 +245,18 @@ let x64_parameter :=
         | true  -> (fine, next, rest)
         | false -> (false, next, rest)
     )
-    | c_param (value, rest)            -> (
+    | c_param (value, rest)               -> (
       let (fine, next) := x64_argument (out, at, value, pieces);
 
       (fine, next, rest)
     )
-    | c_callback_param (_, _, _, rest) -> (
+    | c_callback_param (_, _, _, rest)    -> (
       let (fine, next) := x64_argument (out, at, x64_callback 0, pieces);
 
       (fine, next, rest)
     )
-    | c_string_param (_, length, rest) -> (
-      let (fine, next) := x64_lift_string (out, at, length, pieces);
+    | c_string_param (_, n, policy, rest) -> (
+      let (fine, next) := x64_lift_string (out, at, n, policy, pieces);
 
       (fine, next, rest)
     )

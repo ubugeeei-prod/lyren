@@ -201,27 +201,33 @@ let c_encoding_code :=
     | c_utf8      -> 1
     | c_raw_bytes -> 2
 
-// C strings of the same encoding and the same accessible length. Each
-// crosses as one address, so only the declarations differ.
-let c_same_string :=
-  | (encoding : c_encoding, length : u32, others : c_encoding, their_length : u32)
-    : bool -> match (c_encoding_code encoding) == (c_encoding_code others) with
-    | true  -> length == their_length
-    | false -> false
-
 let c_null_code :=
   | (policy : c_null_policy) : u32 -> match policy with
     | c_never_null   -> 1
     | c_null_as_none -> 2
 
-// C string results of the same null policy, then as c_same_string has it.
+// C strings of the same null policy, encoding and accessible length. Each
+// crosses as one address, so only the declarations differ.
+let c_same_string :=
+  | (encoding : c_encoding, length : u32, policy : c_null_policy, others : c_encoding,
+     their_length : u32, their_policy : c_null_policy) : bool -> (
+    let same_policy := (c_null_code policy) == (c_null_code their_policy);
+
+    let same_encoding := match same_policy with
+      | true  -> (c_encoding_code encoding) == (c_encoding_code others)
+      | false -> false;
+
+    match same_encoding with
+      | true  -> length == their_length
+      | false -> false
+  )
+
+// A C string result like c_same_string's.
 let c_same_returned :=
   | (encoding : c_encoding, length : u32, policy : c_null_policy, b : c_result)
     : bool -> match b with
     | c_returning_string (others, their_length, their_policy) ->
-      match (c_null_code policy) == (c_null_code their_policy) with
-        | true  -> c_same_string (encoding, length, others, their_length)
-        | false -> false
+      c_same_string (encoding, length, policy, others, their_length, their_policy)
     | c_void        -> false
     | c_returning _ -> false
 
@@ -240,7 +246,8 @@ let c_same_result :=
 
 // Whether two parameter lists agree kind by kind: a value of the same type,
 // a borrowed span, an owned span, a callback of the same lifetime and
-// signature or a C string of the same encoding and accessible length.
+// signature or a C string of the same null policy, encoding and accessible
+// length.
 let c_same_params :=
   | (a : c_params, b : c_params) : bool -> match a with
     | c_params_end                   -> c_ends b
@@ -249,8 +256,8 @@ let c_same_params :=
     | c_owned_param later            -> c_owned_then (later, b)
     | c_callback_param (lifetime, result, own, later) ->
       c_callback_then (lifetime, result, own, later, b)
-    | c_string_param (encoding, accessible, later) ->
-      c_string_then (encoding, accessible, later, b)
+    | c_string_param (encoding, accessible, policy, later) ->
+      c_string_then (encoding, accessible, policy, later, b)
 
 let c_ends :=
   | (b : c_params) : bool -> match b with
@@ -325,12 +332,16 @@ let c_callback_then :=
 
 // A C string like c_same_string's, then the same rest.
 let c_string_then :=
-  | (encoding : c_encoding, accessible : u32, later : c_params, b : c_params)
-    : bool -> match b with
-    | c_string_param (others, their_accessible, rest) ->
-      match c_same_string (encoding, accessible, others, their_accessible) with
+  | (encoding : c_encoding, accessible : u32, policy : c_null_policy, later : c_params,
+     b : c_params) : bool -> match b with
+    | c_string_param (others, their_accessible, their_policy, rest) -> (
+      let same := c_same_string (encoding, accessible, policy, others, their_accessible,
+                                 their_policy);
+
+      match same with
         | true  -> c_same_params (later, rest)
         | false -> false
+    )
     | c_params_end       -> false
     | c_param _          -> false
     | c_bytes_param _    -> false
