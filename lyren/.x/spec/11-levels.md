@@ -75,7 +75,7 @@ Never cache it as disequality, reuse it to refute a proposition, choose
 another overload or publish a partially checked interface. Explicit
 evidence remains checkable with automation disabled.
 
-[Cases](../tests/levels.jsonl) use independent mathematical judgments.
+[Cases](../tests/types/levels/README.md) use independent mathematical judgments.
 Variables are rigid unless identified as unknowns. A blocked judgment
 requires further information and cannot be published as accepted. These
 cases await a kernel adapter. No claim about the bootstrap dialect follows.
