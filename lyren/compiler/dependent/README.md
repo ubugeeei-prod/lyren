@@ -83,7 +83,12 @@ call `level (b, 0, 0)` and compiles to the same image, so the term,
 substitution and display helpers take curried inputs. For the same
 reason the core writes `: u32` as a result type only where C0 needs
 one, on a function that an earlier definition or the function itself
-calls (E28). A `: bool` or product result stays written. The solver
+calls (E28). A `: bool` or product result stays written. A record's
+tag is read with `tag_of b term`, which costs half the tokens of
+`get (b, term)`, about 280 in each unit that joins the core, and one
+call: the boundary case of thirteen wraps took 0.23 to 0.24 s instead
+of 0.22 s on darwin-01. A byte inside a record, such as the binder marks
+at `record + 2`, is still read with `get`. The solver
 adapter's prelude tables match bare numerals, since a typed arm such as
 `(0 : u32)` costs four more tokens and builds the same image. `next_fact`,
 `origin_of`, `print_slice`, `report_error`, `display_type` and
