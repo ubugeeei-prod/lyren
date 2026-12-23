@@ -507,12 +507,10 @@ error token. None of them may be laid out. Every complete case lays out
 at a fixed point, and two layouts keep the bytes of a hole and keep a
 match in a hole from breaking the group around it.
 
-Copies of the library that read strings as leaves, laid out a clause
-list in a hole or let a match in a hole break its group each failed one
-of these checks. The runner checks
-`holes: 21 cases, 2 layouts at a fixed point`. The step budget and the
-token limit of holes run with the other [limits](#limits) in their own
-process.
+Copies of the library that read strings as leaves, laid out a clause list in a hole
+or let a match in a hole break its group each failed one of these checks. The
+runner checks `holes: 21 cases, 2 layouts at a fixed point`. The step budget and
+the token limit of holes run with the other [limits](#limits) in their own process.
 
 [edits.lr](edits.lr) follows `syntax_edit` at the tree level, without the
 layout. It deletes the inner closing brace of `let s := "${f {x}}"`,
