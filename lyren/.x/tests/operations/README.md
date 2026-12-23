@@ -36,7 +36,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [peek.lr](peek.lr) | none: iter.peekable, peek, next_if | `1x2 2x3 3x1, pulls: 7` for the runs of 1, 1, 2, 2, 2, 3 |
 | [parts.lr](parts.lr) | none: iter.reduce, partition, unzip | `1234` for reduce of digits over [1, 5), `2,4,6,8 \| 1,3,5,7,9` for partition of [1, 10) |
 | [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
-| [flat.lr](flat.lr) | none: iter.flat_map | `collected 0,0,1,0,1,2, pulls: 4` for up_to over the rows [1, 4) |
+| [flat.lr](flat.lr) | none: iter.flat_map | `collected 0,0,1,0,1,2, pulls: 4` for up_to over the rows [1, 4), `collected 2,1,0,1,0,0, pulls: 4` for its reversal |
 | [partial.lr](partial.lr) | none: iter.filter_map, find_map | `collected 0,2147483648, pulls: 5` for a scale by 2^31 over [0, 4), `found 2147483648, pulls: 2` for find_map over 3, 1, 0 |
 | [cycle.lr](cycle.lr) | none: iter.cycle | `collected 0,1,2,0,1,2,0, pulls: 9` for a take of 7 over the cycle of [0, 3) |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
