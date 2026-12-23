@@ -4,7 +4,7 @@
 
 Lyren combines low-latency systems programming, functional programming and machine-checked mathematics. Uniform binding, clauses, products, sums and ordinary term application should keep the number of special forms small. A programmer should be able to state and prove a bound on a buffer operation, choose storage and inspect the resulting code in the same language. No required tracing collector, mandatory runtime, implicit heap fallback or default libc dependency is part of that design.
 
-[Behavioral coverage and test entry points](../../../tests/conformance/README.md)
+[Behavioral coverage and test entry points](../tests/README.md)
 
 ## Reading order
 

@@ -42,7 +42,7 @@ implementation coverage. This chapter specifies separate compilation.
 
 ## Inference across an application
 
-[INF.APP cases](../../../tests/conformance/README.md#finding-work)
+[INF.APP cases](../tests/README.md#finding-work)
 
 For a known head, share the scoped unknowns of **one instantiation**
 across the entire application, including earlier callbacks, later
