@@ -63,6 +63,7 @@ skip, so each pull does a bounded amount of work.
 | `unzip pairs` | iter.unzip of a zip in [zip.lr](zip.lr): the left and the right items in two regions that grow | `unzipped_into (lefts, rights)`, `unzip_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
+| `size_hint t` | iter.size_hint in [hint.lr](hint.lr): at least and at most how many items t has left, without pulling | `hint (lower, upper)` with `bounded n` or `unbounded` |
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
 | `peekable_of t` | iter.peekable in [peek.lr](peek.lr): `peek` looks at the next item and holds it, `next_peeked` takes it, `next_if test` takes it only when it passes | a `peek_step` with the kind, the word and the peekable after it; next_if gives `skipped` for an item it leaves held |
 | `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
@@ -179,6 +180,26 @@ ends.
 zip it returns never ends with `pair_unmatched` unless a transform
 overflows. [exact.lr](exact.lr) joins after traversal.lr and zip.lr.
 
+`size_hint t` reads the bounds of Rust's size_hint from the same
+pipeline, again without pulling it. A span or listing has its count as
+both bounds, and the scalars of text at least a quarter of the bytes
+left and at most all of them. A transform and a counter keep both
+bounds and a filter or filter_map only the upper one. take caps both at
+its budget, so the take of 7 of an endless cycle is 7..7, skip lowers
+both, and chain adds those of its parts: a lower bound stops at
+4294967295 and an upper bound past u32 becomes `unbounded`. step_by
+maps both through its stride. take_while, map_while and scan keep only
+the upper bound until they end and are 0..0 after; skip_while keeps it
+until its test fails and then has its input's bounds. flat_map counts
+the words left of the current expansion and, for `repeated k`, k for
+each item to come, while `up_to` has no upper bound until its input is
+spent. A cycle of an empty input is 0..0; any other is unbounded, with
+4294967295 as its lower bound when its input has an item, as Rust gives
+usize::MAX. Wherever `exact_remaining` gives exactly n, the bounds are
+n..n, which makes skip_while after its failure tighter than Rust's.
+A zip, a peekable and an enumeration have no hint yet.
+[hint.lr](hint.lr) joins after traversal.lr.
+
 `peekable_of t` wraps `t` with room for one held step. `peek` pulls the
 next step that is not a skip and holds it, so a second peek pulls
 nothing; `next_peeked` returns the held step, or pulls when none is
@@ -261,8 +282,9 @@ that it exhausts the pipeline input first, enumerate against its
 numbering, text_chars against scalars of every width, reverse against
 the order of what remains, flat_map against the order of each expansion,
 filter_map and find_map against map and map_while over the same
-transforms, cycle against where each round starts, and rposition
-against position over the same span.
+transforms, cycle against where each round starts, rposition against
+position over the same span, and size_hint against the items it
+bounds.
 
 ## Limits
 
