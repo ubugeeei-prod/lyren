@@ -656,8 +656,7 @@ done 3< lyren/.x/runner/shards.txt
 "$work/cases" < "$work/lists"
 ```
 
-Count unique obligations by phase, including pending ones. The last
-request prints them, as in
+Count unique obligations by phase, including pending ones. The last request prints them, as in
 `phases: syntax 82 pass, check 115 pass and 577 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
