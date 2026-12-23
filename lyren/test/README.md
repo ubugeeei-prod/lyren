@@ -39,11 +39,13 @@ ok wraps
 1 passed, 1 failed
 ```
 
-After a failure the program traps once the totals are out, so the exit
-status is 1. lr currently shows that output as a single diagnostic on
-stderr. Lines count from the start of the translator's input. A label
-suite's input starts with its library sources, so its lines number the
-joined unit rather than the suite's own file.
+After a failure the program traps once the totals are out. lr passes
+the report through to stdout unchanged and exits with status 1. On
+stderr it adds `lr: Test failed.` for a B0 suite, or the program path
+and its exit status for a native one. Lines count from the start of the
+translator's input. A label suite's input starts with its library
+sources, so its lines number the joined unit rather than the suite's
+own file.
 
 The bootstrap accepts u32 expressions separated by a space, to_be and a
 space. Evaluation is left to right and each expression runs once.

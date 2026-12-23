@@ -119,7 +119,8 @@ toolchain show`. Modes 1 and 2 stop at the first missing or unusable
 pin, and mode 2 prints the ID, executable and `bin` directory that the
 driver binds, with empty fields for the bundled lr. Mode 3 prints the
 bundled lr and then operation 31's rows for `lr toolchain list`. Operation 36
-drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
+gives the suite an empty stdin and the driver's own stdout, so its report
+streams as it runs. A failure adds only the path and exit status on fd 3.
 Operation 43 prints nothing for an accepted source and the checker's
 `E<code>@<offset>` line without its LF for a rejection. Operation 45
 takes the absolute PROGRAM path. It asks xcrun for the SDK path and
@@ -186,9 +187,8 @@ These fixed metadata commands run with empty environments. LRP4 limits
 each packed request to 32768 bytes including helper fields and NULs.
 Large inventories must fit the S0 arena. Supervised delegation preserves
 normal exit codes, mapping signals to 128 plus the signal number. Some
-uncommon system errors use a generic diagnostic. Closing a full suite
-pipe cannot force a child that ignores broken pipes to exit. There is no
-timeout or process isolation.
+uncommon system errors use a generic diagnostic. There is no timeout,
+output limit or process isolation.
 
 See the [native test instructions](../../../../tests/compiler/tools/README.md)
 for staging and the Linux acceptance criteria.
