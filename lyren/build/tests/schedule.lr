@@ -151,27 +151,54 @@ let serial :=
       | false -> 7
   )
 
+// Two interleaved chains: unit i of the long run waits for unit i - 2 and
+// finds its marker, so edges hold across a large table.
+let chained :=
+  | (unit : u32) : u32 -> (
+    let before := match unit < 2 with
+      | true  -> true
+      | false -> marked (append_bytes ("done", digits (unit - 2)));
+    match before with
+      | false -> 8
+      | true  -> (
+        let _ := mark (append_bytes ("done", digits unit));
+        say unit
+      )
+  )
+
+let long_run := 100
+
+// The context holds the scenario letter. In the long run each answer
+// allocates, as the replay's members rows do. 4,950 answers fit in the
+// arena once each, but a scheduler that asked again on every scan would
+// exhaust it and trap.
 let unit_waits :=
-  | (i : u32, j : u32) : bool -> match scenario 0 with
-    | 101 -> match i with
-      | 1 -> j == 0
+  | (context : bytes, later : u32, earlier : u32) : bool ->
+    match get (context, 0) with
+      | 101 -> match later with
+        | 1 -> earlier == 0
+        | _ -> false
+      | 102 -> match later with
+        | 2 -> earlier == 1
+        | _ -> false
+      | 109 -> (
+        let _ := alloc 64;
+        (earlier + 2) == later
+      )
       | _ -> false
-    | 102 -> match i with
-      | 2 -> j == 1
-      | _ -> false
-    | _ -> false
 
 let unit_run :=
-  | (unit : u32) : u32 -> match scenario 0 with
+  | (context : bytes, unit : u32) : u32 -> match get (context, 0) with
     | 111 -> ordered unit
     | 98  -> bounded unit
     | 101 -> edges unit
     | 102 -> failing unit
     | 108 -> lowest unit
+    | 109 -> chained unit
     | _   -> serial unit
 
 let unit_failed :=
-  | (unit : u32, status : u32) : u32 -> (
+  | (_ : bytes, unit : u32, status : u32) : u32 -> (
     let code := (status / 256) % 256;
     let _ := show (append_bytes ("unit ", digits unit));
     let _ := show (append_bytes (" exit ", digits code));
@@ -183,9 +210,10 @@ let run_scenario :=
   | (_ : u32) : u32 -> (
     let units := match scenario 0 with
       | 102 -> 4
+      | 109 -> long_run
       | _   -> 3;
     let workers := (get (path_arg 4, 0)) - 48;
-    let finished := schedule_units units workers (marker "unit-");
+    let finished := schedule_units units workers (marker "unit-") (path_arg 3);
     match finished == units with
       | true  -> 0
       | false -> process_exit 1
@@ -229,19 +257,27 @@ let never_ran :=
         | false -> 0
   )
 
-let units_out :=
-  | (_ : u32) : bytes -> "unit 0\nunit 1\nunit 2\n"
+// "unit 0\n" through the line before `last`, as a serial run prints them.
+let unit_lines :=
+  | (unit last : u32) (text : bytes) : bytes -> match unit == last with
+    | true  -> text
+    | false -> (
+      let line := append_bytes (append_bytes ("unit ", digits unit), "\n");
+      unit_lines (unit + 1) last (append_bytes (text, line))
+    )
 
 let check_scenarios :=
   | (_ : u32) : u32 -> (
-    let _ := check_twice "o" "3" 0 (units_out 0) "note 0\n";
-    let _ := check_twice "b" "2" 0 (units_out 0) "";
-    let _ := check_twice "e" "3" 0 (units_out 0) "";
+    let three := unit_lines 0 3 (alloc 0);
+    let _ := check_twice "o" "3" 0 three "note 0\n";
+    let _ := check_twice "b" "2" 0 three "";
+    let _ := check_twice "e" "3" 0 three "";
     let _ := check_twice "f" "2" 1 "unit 0\nunit 1\n" "reason 1\nunit 1 exit 3\n";
     let _ := never_ran "f";
     let _ := check_twice "l" "2" 1 "unit 0\n" "unit 0 exit 2\n";
     let _ := never_ran "l";
-    let _ := check_twice "s" "1" 0 (units_out 0) "";
+    let _ := check_twice "s" "1" 0 three "";
+    let _ := check_twice "m" "4" 0 (unit_lines 0 long_run (alloc 0)) "";
     show "scheduled units kept serial output, edges, bounds and the first failure\n"
   )
 

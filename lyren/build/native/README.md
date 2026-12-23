@@ -159,12 +159,16 @@ the LRP1 or LRP2 format and original routine layout.
 
 [schedule.lr](schedule.lr) runs units 0 to N - 1 of a host program in
 their own processes, at most W at a time. It needs only the LRP2 imports,
-so it binds on Linux and Darwin alike. The program defines three hooks:
-`unit_waits (i, j)` for an edge to an earlier unit j, `unit_run i` for
-the work and its exit code, and `unit_failed (i, status)`, which writes
-the reason for a raw wait status to stderr. `schedule_units N W PREFIX`
-returns the lowest failed unit, or N when every unit passed.
+so it binds on Linux and Darwin alike. The program defines three hooks,
+each given the caller's context bytes: `unit_waits (context, i, j)` for
+an edge to an earlier unit j, `unit_run (context, i)` for the work and
+its exit code, and `unit_failed (context, i, status)`, which writes the
+reason for a raw wait status to stderr. `schedule_units N W PREFIX
+CONTEXT` returns the lowest failed unit, or N when every unit passed.
 
+- Each pair is asked once before any unit starts and kept as a bit, so
+  N is at most 1,024. A literal allocates every time C0 evaluates it, so
+  read anything costly into the context first.
 - A unit starts once every unit it waits for has passed. Index order is
   always a serial order, and W = 1 runs the units one at a time in it.
 - Unit i writes its streams to `PREFIXi.out` and `PREFIXi.err`. The

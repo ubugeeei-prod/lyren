@@ -1,14 +1,15 @@
 // Run the units 0 to total - 1 of a native program in their own processes,
 // at most `workers` at a time. The program defines the work with three
-// hooks.
+// hooks, each given the caller's context bytes.
 //
-//   unit_waits  : (u32, u32) -> bool  whether unit i waits for unit j
-//   unit_run    : u32 -> u32          the work of unit i and its exit code
-//   unit_failed : (u32, u32) -> u32   why unit i failed, written to stderr
-//                                     from its raw wait status
+//   unit_waits  : (bytes, u32, u32) -> bool  whether unit i waits for j
+//   unit_run    : (bytes, u32) -> u32        the work of unit i, its exit code
+//   unit_failed : (bytes, u32, u32) -> u32   why unit i failed, written to
+//                                            stderr from its raw wait status
 //
 // Only edges to earlier units count, so index order is always a serial
-// order of the same work. A unit starts once every unit it waits for has
+// order of the same work. unit_waits is asked once for each such pair
+// before any unit starts. A unit starts once every unit it waits for has
 // passed. Each unit writes its stdout and stderr into files named by the
 // scratch prefix, and the caller copies them to its own streams in index
 // order. Each stream therefore carries the bytes of a serial run, in
@@ -22,12 +23,17 @@
 // the call returns. The caller must have no other child processes.
 
 // Total units, slots, one state byte per unit, the unit in each slot plus
-// one (zero for a free slot), the scratch prefix and a copy buffer.
-let schedule_plan := new (u32, u32, bytes, bytes, bytes, bytes)
+// one (zero for a free slot), the edges as bits, the scratch prefix, the
+// caller's context and a copy buffer.
+let schedule_plan := new (u32, u32, bytes, bytes, bytes, bytes, bytes, bytes)
 
 // Unit states. Freshly allocated arena storage is zero, so every unit
 // starts out waiting.
 //   0 waiting, 1 running, 2 passed, 3 failed
+
+// The edge from unit `later` to unit `earlier` is bit later * total +
+// earlier. A thousand units take 128 KiB of the arena.
+let schedule_most := 1024
 
 let schedule_word :=
   | (b : bytes, at : u32) : u32 -> (
@@ -43,6 +49,43 @@ let schedule_set :=
     let _ := put (b, at + 2, (value / 65536) % 256);
     put (b, at + 3, value / 16777216)
   )
+
+let schedule_bit :=
+  | 0 -> 1
+  | 1 -> 2
+  | 2 -> 4
+  | 3 -> 8
+  | 4 -> 16
+  | 5 -> 32
+  | 6 -> 64
+  | _ -> 128
+
+let schedule_edge :=
+  | (edge_bits : bytes) (pair : u32) : bool -> (
+    let bits := get (edge_bits, pair / 8);
+    let weight := schedule_bit (pair % 8);
+    ((bits / weight) % 2) == 1
+  )
+
+let schedule_mark :=
+  | (edge_bits : bytes) (pair : u32) : u32 -> (
+    let at := pair / 8;
+    put (edge_bits, at, (get (edge_bits, at)) + (schedule_bit (pair % 8)))
+  )
+
+// Ask about each pair of a unit and an earlier one, row by row.
+let schedule_ask :=
+  | (edge_bits context : bytes) (unit_total later earlier : u32) : u32 ->
+    match true with
+      | _ when later == unit_total -> 0
+      | _ when earlier == later ->
+        schedule_ask edge_bits context unit_total (later + 1) 0
+      | _ -> (
+        let _ := match unit_waits (context, later, earlier) with
+          | true  -> schedule_mark edge_bits ((later * unit_total) + earlier)
+          | false -> 0;
+        schedule_ask edge_bits context unit_total later (earlier + 1)
+      )
 
 let schedule_copy :=
   | (into : bytes, at : u32, from_bytes : bytes, i : u32) : u32 ->
@@ -126,28 +169,33 @@ let schedule_show :=
 // stderr first: a failed unit's reason ends its stderr file.
 let schedule_replay :=
   | (plan : schedule_plan) (unit : u32) : u32 -> (
-    let schedule_plan (_, _, _, _, prefix, window) := plan;
+    let schedule_plan (_, _, _, _, _, prefix, _, window) := plan;
     let _ := schedule_show (schedule_path prefix unit ".err", 2, window);
     schedule_show (schedule_path prefix unit ".out", 1, window)
   )
 
 // A unit can start when each earlier unit it waits for has passed.
 let schedule_ready :=
-  | (states : bytes) (unit prior : u32) : bool -> match prior == unit with
-    | true  -> true
-    | false -> match unit_waits (unit, prior) with
-      | false -> schedule_ready states unit (prior + 1)
-      | true  -> match get (states, prior) with
-        | 2 -> schedule_ready states unit (prior + 1)
-        | _ -> false
+  | (states edge_bits : bytes) (unit_total unit prior : u32) : bool ->
+    match prior == unit with
+      | true  -> true
+      | false -> match schedule_edge edge_bits ((unit * unit_total) + prior) with
+        | false -> schedule_ready states edge_bits unit_total unit (prior + 1)
+        | true  -> match get (states, prior) with
+          | 2 -> schedule_ready states edge_bits unit_total unit (prior + 1)
+          | _ -> false
 
-// The lowest waiting unit below limit that can start, or limit.
+// The lowest waiting unit from `unit` on and below limit that can start,
+// or limit.
 let schedule_next :=
-  | (states : bytes) (unit limit : u32) : u32 -> match unit < limit with
-    | false -> limit
-    | true  -> match get (states, unit) with
-      | 0 when schedule_ready states unit 0 -> unit
-      | _ -> schedule_next states (unit + 1) limit
+  | (plan : schedule_plan) (unit limit : u32) : u32 -> (
+    let schedule_plan (unit_total, _, states, _, edge_bits, _, _, _) := plan;
+    match unit < limit with
+      | false -> limit
+      | true  -> match get (states, unit) with
+        | 0 when schedule_ready states edge_bits unit_total unit 0 -> unit
+        | _ -> schedule_next plan (unit + 1) limit
+  )
 
 let schedule_free :=
   | (slots : bytes) (slot width : u32) : u32 -> match slot == width with
@@ -160,18 +208,19 @@ let schedule_free :=
 // code is the unit's result. A unit may also replace itself with another
 // program, which then reports for it.
 let schedule_work :=
-  | (stdout_fd stderr_fd unit : u32) : u32 -> match host_dup (stdout_fd, 1) with
-    | 1 -> match host_dup (stderr_fd, 2) with
-      | 2 -> process_exit (unit_run unit)
+  | (context : bytes) (stdout_fd stderr_fd unit : u32) : u32 ->
+    match host_dup (stdout_fd, 1) with
+      | 1 -> match host_dup (stderr_fd, 2) with
+        | 2 -> process_exit (unit_run (context, unit))
+        | _ -> process_exit 126
       | _ -> process_exit 126
-    | _ -> process_exit 126
 
 // The reason follows the unit's own stderr, which already advanced the
 // shared file offset.
 let schedule_report :=
-  | (stderr_fd unit status : u32) : u32 -> (
+  | (context : bytes) (stderr_fd unit status : u32) : u32 -> (
     let _ := host_dup (stderr_fd, 2);
-    let _ := unit_failed (unit, status);
+    let _ := unit_failed (context, unit, status);
     1
   )
 
@@ -179,7 +228,7 @@ let schedule_report :=
 // another program still reports. The exit code 2 + 2 * slot, plus one on
 // failure, tells the caller's wait for any child which slot finished.
 let schedule_monitor :=
-  | (prefix : bytes) (unit slot : u32) : bool -> (
+  | (prefix context : bytes) (unit slot : u32) : bool -> (
     let stdout_fd := host_open (577, 384, schedule_path prefix unit ".out");
     let stderr_fd := host_open (577, 384, schedule_path prefix unit ".err");
     let worker := match true with
@@ -187,12 +236,12 @@ let schedule_monitor :=
       | _ when schedule_error stderr_fd -> stderr_fd
       | _ -> host_fork 0;
     let status := match worker with
-      | 0 -> schedule_work stdout_fd stderr_fd unit
+      | 0 -> schedule_work context stdout_fd stderr_fd unit
       | _ when schedule_error worker -> worker
       | _ -> host_wait worker;
     let failure := match status with
       | 0 -> 0
-      | _ -> schedule_report stderr_fd unit status;
+      | _ -> schedule_report context stderr_fd unit status;
     let _ := process_exit ((2 + (2 * slot)) + failure);
     false
   )
@@ -201,11 +250,11 @@ let schedule_monitor :=
 // unit has finished.
 let schedule_start :=
   | (plan : schedule_plan) (unit : u32) : bool -> (
-    let schedule_plan (_, width, states, slots, prefix, _) := plan;
+    let schedule_plan (_, width, states, slots, _, prefix, context, _) := plan;
     let slot := schedule_free slots 0 width;
     let monitor := host_fork 0;
     match monitor with
-      | 0 -> schedule_monitor prefix unit slot
+      | 0 -> schedule_monitor prefix context unit slot
       | _ when schedule_error monitor -> false
       | _ -> (
         let _ := put (states, unit, 1);
@@ -218,8 +267,8 @@ let schedule_start :=
 // below the next one to replay has passed, so the search starts there.
 let schedule_fill :=
   | (plan : schedule_plan) (running limit shown : u32) : u32 -> (
-    let schedule_plan (_, width, states, _, _, _) := plan;
-    let next := schedule_next states shown limit;
+    let schedule_plan (_, width, _, _, _, _, _, _) := plan;
+    let next := schedule_next plan shown limit;
     match true with
       | _ when running == width -> running
       | _ when next == limit -> running
@@ -243,7 +292,7 @@ let schedule_lost :=
 // unit so far, or the previous limit.
 let schedule_settle :=
   | (plan : schedule_plan) (limit : u32) : u32 -> (
-    let schedule_plan (_, width, states, slots, _, _) := plan;
+    let schedule_plan (_, width, states, slots, _, _, _, _) := plan;
     let status := host_wait 4294967295;
     let code := (status / 256) % 256;
     let slot := (code - 2) / 2;
@@ -270,7 +319,7 @@ let schedule_settle :=
 // past limit once the failed unit is shown.
 let schedule_flush :=
   | (plan : schedule_plan) (limit shown : u32) : u32 -> (
-    let schedule_plan (unit_total, _, states, _, _, _) := plan;
+    let schedule_plan (unit_total, _, states, _, _, _, _, _) := plan;
     match shown < unit_total with
       | false -> shown
       | true  -> match get (states, shown) with
@@ -285,16 +334,18 @@ let schedule_flush :=
         | _ -> shown
   )
 
+let schedule_complain :=
+  | (message : bytes) (unit : u32) : u32 -> (
+    let _ := host_write (2, 0, size message, message);
+    unit
+  )
+
 // Nothing runs and nothing can start. Every unit below limit has been
 // replayed unless a fork failed with no other unit left to wait for.
 let schedule_end :=
   | (limit shown : u32) : u32 -> match shown < limit with
     | false -> limit
-    | true  -> (
-      let message := "schedule: cannot start a unit process\n";
-      let _ := host_write (2, 0, size message, message);
-      shown
-    )
+    | true  -> schedule_complain "schedule: cannot start a unit process\n" shown
 
 let schedule_loop :=
   | (plan : schedule_plan) (running limit shown : u32) : u32 -> (
@@ -318,10 +369,18 @@ let schedule_width :=
     | _ -> workers
 
 let schedule_units :=
-  | (unit_total workers : u32) (prefix : bytes) : u32 -> (
-    let width := schedule_width workers unit_total;
-    let states := alloc unit_total;
-    let slots := alloc (4 * width);
-    let plan := schedule_plan (unit_total, width, states, slots, prefix, alloc 8192);
-    schedule_loop plan 0 unit_total 0
-  )
+  | (unit_total workers : u32) (prefix context : bytes) : u32 ->
+    match schedule_most < unit_total with
+      | true  -> schedule_complain "schedule: more than 1024 units\n" 0
+      | false -> (
+        let width := schedule_width workers unit_total;
+        let edge_bits := alloc (((unit_total * unit_total) / 8) + 1);
+        let _ := schedule_ask edge_bits context unit_total 0 0;
+        let states := alloc unit_total;
+        let slots := alloc (4 * width);
+        let window := alloc 8192;
+        let plan := schedule_plan (
+          unit_total, width, states, slots, edge_bits, prefix, context, window
+        );
+        schedule_loop plan 0 unit_total 0
+      )
