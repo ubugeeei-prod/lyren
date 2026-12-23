@@ -263,13 +263,15 @@ let list_case :=
             let _ := put_text source;
             put_text model
           )
-          | _ -> (let _ := check_put id; check_put " model pass\n")
+          | 84 -> (let _ := check_put id; check_put " model pass\n")
+          | _  -> 0
       )
       | false -> (
         let _ := validate id source parsed checked ran edited;
         match request with
           | 82 -> put_request id source parsed checked
-          | _  -> put_claims id parsed checked ran edited
+          | 84 -> put_claims id parsed checked ran edited
+          | _  -> 0
       );
     prefix
   )
@@ -283,8 +285,10 @@ let list_all :=
         list_all r request prefix (n + 1)
       )
 
-let list_shard :=
-  | (request : u32) : u32 -> (
+// Read the shard after the request and check every case, for request V
+// without a word, then start again at its first case.
+let shard_reader :=
+  | (request : u32) : case_reader -> (
     let b := alloc syntax_arena_size;
     let length := suite_input b 0;
     let _ := syntax_reset b length;
@@ -292,7 +296,16 @@ let list_shard :=
     let _ := case_require "suite" ((syntax_failure b) == 0) "invalid input";
     let pos := alloc 4;
     let _ := store_word pos 0 0;
-    list_all (case_reader (b, pos, alloc 8192)) request "" 0
+    let r := case_reader (b, pos, alloc 8192);
+    let _ := list_all r request "" 0;
+    let _ := store_word pos 0 0;
+    r
+  )
+
+let list_shard :=
+  | (request : u32) : u32 -> (
+    let _ := shard_reader request;
+    0
   )
 
 // The lists of every shard, one line per case beginning with its ID. Each
@@ -368,9 +381,176 @@ let unique_ids :=
     check_put " unique IDs\n"
   )
 
+// Request S, a case number and LF, then a shard writes the source of that
+// check case, counted from 0 among the cases that claim a check, and
+// nothing past the last one. An adapter checks it and returns a line.
+let case_number :=
+  | (n : u32) : u32 -> (
+    let c := read 0;
+    match c == 10 with
+      | true  -> n
+      | false -> (
+        let _ := case_require "request" (both (47 < c) (c < 58)) "expected a number";
+        let _ := case_require "request" (n < 65536) "number too large";
+        case_number ((10 * n) + (c - 48))
+      )
+  )
+
+let claims_check :=
+  | (check_claim (status, context, verdict, inferred, refused) : check_claim) : bool ->
+    present status
+
+let source_written := 4294967295
+
+// Count the wanted check case down and write its source when it comes.
+let pick_source :=
+  | (wanted : u32) (fixture (id, source, parsed, checked, ran, edited, model) : fixture)
+    : u32 -> match claims_check checked with
+    | false -> wanted
+    | true  -> match wanted with
+      | 0 -> (
+        let _ := check_put source;
+        source_written
+      )
+      | _ -> wanted - 1
+
+let source_of :=
+  | (r : case_reader) (wanted : u32) : u32 -> match at_end r with
+    | true  -> 0
+    | false -> match wanted == source_written with
+      | true  -> 0
+      | false -> source_of r (pick_source wanted (read_case r))
+
+// Request O, two observation lines per check case and an empty line, then
+// a shard pairs each check case with its lines: what the group filter and
+// the checker printed for the source of request S. An offset after the
+// last @ of a line reads as a line and column of that source, from 1.
+let observation_limit := 65536
+
+let read_observations :=
+  | (b : bytes) (i : u32) (fresh : bool) : u32 -> (
+    let c := read 0;
+    let _ := case_require "observations" (c < 256) "cut short";
+    let _ := case_require "observations" (i < (size b)) "too large";
+    match c == 10 with
+      | true  -> match fresh with
+        | true  -> i
+        | false -> (
+          let _ := put (b, i, c);
+          read_observations b (i + 1) true
+        )
+      | false -> (
+        let _ := put (b, i, c);
+        read_observations b (i + 1) false
+      )
+  )
+
+// The last @ from s to e, or e.
+let last_at :=
+  | (b : bytes) (s i e : u32) : u32 -> match i == s with
+    | true  -> e
+    | false -> match get (b, i - 1) with
+      | 64 -> i - 1
+      | _  -> last_at b s (i - 1) e
+
+let digits_from :=
+  | (b : bytes) (i e : u32) : bool -> match i == e with
+    | true  -> true
+    | false -> (
+      let c := get (b, i);
+      match both (47 < c) (c < 58) with
+        | true  -> digits_from b (i + 1) e
+        | false -> false
+    )
+
+// Whether the bytes from i to e are one to five decimal digits.
+let offset_digits :=
+  | (b : bytes) (i e : u32) : bool -> match both (i < e) ((e - i) < 6) with
+    | true  -> digits_from b i e
+    | false -> false
+
+let decimal_from :=
+  | (b : bytes) (i e n : u32) : u32 -> match i == e with
+    | true  -> n
+    | false -> (
+      let digit := (get (b, i)) - 48;
+      decimal_from b (i + 1) e ((10 * n) + digit)
+    )
+
+let put_position :=
+  | (source : bytes) (i offset line begin : u32) : u32 -> match i < offset with
+    | true  -> match get (source, i) with
+      | 10 -> put_position source (i + 1) offset (line + 1) (i + 1)
+      | _  -> put_position source (i + 1) offset line begin
+    | false -> (
+      let _ := put_decimal line;
+      let _ := write 58;
+      put_decimal ((offset - begin) + 1)
+    )
+
+// The observed line, with a trailing @offset of the source read as a
+// position. Anything else is shown as the adapter wrote it.
+let put_observation :=
+  | (source b : bytes) (s e : u32) : u32 -> (
+    let at := last_at b s e e;
+    let offset := match both (at < e) (offset_digits b (at + 1) e) with
+      | true  -> decimal_from b (at + 1) e 0
+      | false -> source_written;
+    match offset < ((size source) + 1) with
+      | true  -> (
+        let _ := check_span b s at;
+        let _ := check_put " at ";
+        put_position source 0 offset 1 0
+      )
+      | false -> check_span b s e
+  )
+
+let line_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i < n with
+    | false -> i
+    | true  -> match get (b, i) with
+      | 10 -> i
+      | _  -> line_end b (i + 1) n
+
+// Pair one case, if it claims a check, with its two observation lines from
+// s: the group filter's and the checker's. Give where the next case's
+// lines start.
+let observe_case :=
+  | (b : bytes) (s n : u32)
+    (fixture (id, source, parsed, checked, ran, edited, model) : fixture) : u32 ->
+    match claims_check checked with
+      | false -> s
+      | true  -> (
+        let _ := case_require id (s < n) "no observation";
+        let grouped := line_end b s n;
+        let _ := case_require id ((grouped + 1) < n) "one observation";
+        let checked_end := line_end b (grouped + 1) n;
+        let _ := check_put id;
+        let _ := check_put " observed groups ";
+        let _ := put_observation source b s grouped;
+        let _ := check_put ", check ";
+        let _ := put_observation source b (grouped + 1) checked_end;
+        let _ := write 10;
+        checked_end + 1
+      )
+
+let observe_all :=
+  | (r : case_reader) (b : bytes) (s n : u32) : u32 -> match at_end r with
+    | true  -> case_require "observations" (s == n) "left over"
+    | false -> observe_all r b (observe_case b s n (read_case r)) n
+
 let main :=
   | (_ : u32) -> match read 0 with
     | 84 -> list_shard 84
     | 82 -> list_shard 82
     | 85 -> unique_ids 0
-    | _  -> case_fail "request" "expected T, R or U"
+    | 83 -> (
+      let wanted := case_number 0;
+      source_of (shard_reader 86) wanted
+    )
+    | 79 -> (
+      let b := alloc observation_limit;
+      let n := read_observations b 0 true;
+      observe_all (shard_reader 86) b 0 n
+    )
+    | _  -> case_fail "request" "expected T, R, U, S or O"
