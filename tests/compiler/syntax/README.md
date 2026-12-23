@@ -470,10 +470,10 @@ read rule 15: `(request ()?; finish x)` from
 and a lone `?` is an error. Shifts bind between `&` and `+`, and a
 spaced `a < < b` is a chain whose middle operand is missing. Four read
 comparison chains: `0 < mark 3 < mark 5`
-from [R229](../../cases/R229.lr) shares `mark 3` between two links, a
+from [R229](../../../lyren/.x/tests/syntax/operators/precedence.lr#L12) shares `mark 3` between two links, a
 chain of `<`, `<=` and `==` sits under `&&`, `(a < b) < c` stays one
 comparison of a group, and `a < b <` keeps a missing operand in its last
-link. Three read `**`: `a ** b ** c` from [R232](../../cases/R232.lr)
+link. Three read `**`: `a ** b ** c` from [R232](../../../lyren/.x/tests/syntax/operators/precedence.lr#L56)
 nests to the right, `2 * x ** 2 + y * z` binds it tightest, and a spaced
 `a * * b` stays two multiplications with a missing operand. The runner
 checks `operators: 12 cases at a fixed point`.

@@ -25,6 +25,7 @@ source bytes and the observation that
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R065–R068, R142–R154, R156 |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
+| SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240 |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
 
 ## Reading a case
@@ -67,11 +68,11 @@ let byte_wraps := (
   reading as a text in parentheses.
 
 The reader refuses rather than guesses. A plain string holds printable
-ASCII without a backslash or a dollar sign. A raw string opens with
-three quotes and a line break, holds printable ASCII, spaces and
-well-formed UTF-8 without three quotes in a row, and closes on a line
-of spaces and three quotes. Every content line starts with that
-indentation or is blank, and the last line break belongs to the
+ASCII and well-formed UTF-8 without a backslash or a dollar sign. A raw
+string opens with three quotes and a line break, holds printable ASCII,
+spaces and well-formed UTF-8 without three quotes in a row, and closes
+on a line of spaces and three quotes. Every content line starts with
+that indentation or is blank, and the last line break belongs to the
 delimiter, as `syntax_contents` in [text.lr](../../../syntax/text.lr)
 reads it. [ids.lr](ids.lr) checks the shape of every ID, keeps each case
 ID once and each case in its shard's family. A shard has at most 65,535
@@ -532,3 +533,19 @@ effects during build evaluation for R261. Each source had one ID, and
 every observation agrees with the current rules. The literal adapter
 answers `unsupported` for all thirteen. This finishes the rule index's
 syntax extension groups.
+
+## Operators
+
+The rule index's names and operators R226–R240 form SYN.OP: scripts,
+arrow glyphs and NFC identifiers in names.lr, which chapter 3's tokens
+and source spans state; chains, precedence, mixfix, associativity,
+transitivity, cycles, unrelated operators and selective imports in
+precedence.lr; and partial application, overloading, recovery and
+formatting in resolution.lr, which chapter 2's operators and extension
+scopes and chapter 32's idempotent formatting state. Each source had one
+ID, and every observation agrees with the current rules. The contexts
+of R230, R233, R235 and R236 name `⊗` and `⊕`, so plain strings now
+hold well-formed UTF-8 too, and a malformed sequence in one stops the
+reader at its line (`precedence.lr:32: expected the end of a plain
+string`). The literal adapter answers `unsupported` for all fifteen.
+The syntax README's links to R229 and R232 follow the cases.
