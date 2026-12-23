@@ -14,7 +14,7 @@ Keep multiline input and structured expectations together. Put executable
 adapters in [the runner directory](../runner/). The [specification](../spec/)
 defines the rule. Link to it from the family index below.
 
-This index covers application only. Older fixtures and JSONL manifests
+This index covers applications and higher kinds. Older fixtures and JSONL manifests
 still feed other suites. Before retiring one, compare its source bytes,
 context, phase and expected observations. Preserve distinct obligations
 and historical IDs even when two examples share a program. Resolve
@@ -26,6 +26,7 @@ conflicting expectations against the rule before counting either as covered.
 | --- | --- | --- |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
+| INF.KIND | [Higher kinds](../spec/09-types.md#higher-kinds-and-dictionaries) | [Explicit arguments](inference/constructors/explicit.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -41,7 +42,7 @@ against the current chapter, including any later overrides.
 ```bash
 git grep -n -E '^#{1,3} ' -- 'lyren/.x/spec/[0-9]*.md'
 git grep -n '^| D' -- lyren/.x/spec/37-decisions.md
-git grep -n 'pending' -- 'lyren/.x/tests/inference/application/*.lr' 'tests/compiler/*/rows.txt'
+git grep -n 'pending' -- 'lyren/.x/tests/inference/*/*.lr' 'tests/compiler/*/rows.txt'
 ```
 
 The chapter number is a reading order. D numbers identify historical
@@ -111,7 +112,7 @@ cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
 chmod 700 "$work/replay" "$work/matrix"
 "$work/matrix"
-for shard in lyren/.x/tests/inference/application/*.lr; do
+for shard in lyren/.x/tests/inference/{application,constructors}/*.lr; do
   "$work/replay" < "$shard" >> "$work/cases.log"
 done
 cat "$work/cases.log"
