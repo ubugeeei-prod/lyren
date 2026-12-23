@@ -1,11 +1,11 @@
 // Suite 41 builds the parse filter and the next-dialect code generator in
-// lyren/generate and replays lyren/.x/tests/placement.jsonl and the
-// adjacent cases. For an event row it writes the chapter's declarations,
-// the providers r and s and the row's expression as main, parses it into
-// a tree image, generates S0, compiles it with C0 with the runtime and
-// runs it. The events, heap requests and outcome the program prints must
-// spell the row's expect. The listing of checked and pending rows must
-// match rows.txt.
+// lyren/generate and replays lyren/.x/tests/placement.jsonl, the adjacent
+// cases and the handler cases. For an event row it writes the chapter's
+// declarations, the providers r and s and the row's expression as main,
+// parses it into a tree image, generates S0, compiles it with C0 with the
+// runtime and runs it. The events, heap requests and outcome the program
+// prints must spell the row's expect. The listing of checked and pending
+// rows must match rows.txt.
 let syntax_source :=
   | (leaf : bytes) : bytes -> append_bytes ("lyren/syntax/", leaf)
 
@@ -74,12 +74,23 @@ let trimmed_units :=
     (parser, generator)
   )
 
+// The request byte, then a source or an image, with nothing between them,
+// so the offset of a verdict counts from the start of the program.
+let request_input :=
+  | (path buffer request source : bytes) : bytes -> (
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := write_part (fd, request, 0, 1);
+    let _ := source_part (fd, buffer, source);
+    let _ := checked (host_close fd, path);
+    path
+  )
+
 // Request I of the parse filter writes the image of the source after it.
 let image_of :=
   | (dir parser buffer program : bytes) : bytes -> (
     let input := append_bytes (dir, "placement-parse-input");
     let image := append_bytes (dir, "placement-row.image");
-    let _ := join (buffer, input, append_bytes (dir, "placement-request"), "", program);
+    let _ := request_input input buffer "I" program;
     let _ := run (dir, parser, input, image, false, 0);
     image
   )
@@ -251,24 +262,14 @@ let restriction_request :=
       )
   )
 
-// The request byte, then the image, with nothing between them.
-let request_input :=
-  | (dir buffer request image : bytes) : bytes -> (
-    let path := append_bytes (dir, "placement-generate-input");
-    let fd := checked (open_file (path, 577, 384), path);
-    let _ := write_part (fd, request, 0, 1);
-    let _ := source_part (fd, buffer, image);
-    let _ := checked (host_close fd, path);
-    path
-  )
-
 // Parse the program, then run the generator on its image. The generator
 // exits zero with a program or prints one verdict line and traps.
 let generated_by :=
   | (dir generator buffer request program output : bytes) : bool -> (
     let parser := append_bytes (dir, "placement-parse");
     let image := image_of dir parser buffer program;
-    let input := request_input dir buffer request image;
+    let path := append_bytes (dir, "placement-generate-input");
+    let input := request_input path buffer request image;
     let error := append_bytes (dir, "stderr");
     let pid := spawn (arg (generator, no_args), input, output, error, false);
     let code := match wait_process pid with
@@ -294,6 +295,45 @@ let verdict_words :=
     span_bytes verdict 0 (verdict_end verdict 0)
   )
 
+let past_opening :=
+  | (source : bytes) (i : u32) : u32 -> match i < (size source) with
+    | false -> i
+    | true  -> match get (source, i) with
+      | 40 -> past_opening source (i + 1)
+      | _  -> i
+
+let word_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when (c - 97) < 26 -> true
+    | _ when (c - 48) < 10 -> true
+    | _ when c == 95 -> true
+    | _ -> c == 46
+
+// A word of letters, digits, underscores and the dots of a selection.
+let word_stop :=
+  | (source : bytes) (i : u32) : u32 -> match i < (size source) with
+    | false -> i
+    | true  -> match word_byte (get (source, i)) with
+      | true  -> word_stop source (i + 1)
+      | false -> i
+
+// The verdict words, then the word at the verdict's offset in the program,
+// after any opening parentheses, as in rejected region at a. So the
+// listing pins where each verdict arose. The whole suite runs in one B0
+// arena, so a row's program is read within 2 KiB.
+let verdict_text :=
+  | (program output : bytes) : bytes -> (
+    let line := read_text output 128;
+    let sign := verdict_end line 0;
+    let words := span_bytes line 0 sign;
+    let source := read_text program 2048;
+    let start := past_opening source (number_from line (sign + 1) (size line) 0);
+    let named := span_bytes source start (word_stop source start);
+    match size named with
+      | 0 -> words
+      | _ -> append_bytes (words, append_bytes (" at ", named))
+  )
+
 let same_span :=
   | (left right : bytes) (start stop : u32) : bool ->
     match (stop - start) == (size left) with
@@ -304,13 +344,13 @@ let same_span :=
 // A rejection or an exhausted limit is never the outcome of a row that
 // expects events.
 let refused_row :=
-  | (output : bytes) : bytes -> (
+  | (program output : bytes) : bytes -> (
     let words := verdict_words output;
     let pending := match (size words) < 12 with
       | true  -> false
       | false -> spells_at words "unsupported " 0 0;
     match pending with
-      | true  -> append_bytes (append_bytes (" ", words), "\n")
+      | true  -> append_bytes (append_bytes (" ", verdict_text program output), "\n")
       | false -> (
         let _ := show words;
         let _ := fail " is no outcome of an event row";
@@ -323,19 +363,75 @@ let refused :=
     | true  -> false
     | false -> true
 
-// A row that expects a verdict must be refused with exactly those words.
+// The verdict that the reading of a rule calls for, or nothing. A reading
+// cites the rule word for word.
+let reading_of :=
+  | (readings rule : bytes) (i : u32) : bytes -> match i < (size readings) with
+    | false -> ""
+    | true  -> (
+      let stop := line_stop readings i;
+      let (cited, cited_end) := text_field readings "\"rule\":" i stop;
+      match same_span rule readings cited cited_end with
+        | true  -> (
+          let (called, called_end) := text_field readings "\"verdict\":" i stop;
+          span_bytes readings called called_end
+        )
+        | false -> reading_of readings rule (stop + 1)
+    )
+
+// Whether a reading's verdict refines the row's own, as rejected region
+// refines rejected.
+let refines :=
+  | (reading stated : bytes) : bool -> match (size stated) < (size reading) with
+    | false -> false
+    | true  -> match spells_at reading stated 0 0 with
+      | false -> false
+      | true  -> (get (reading, size stated)) == 32
+
+// The words that a verdict row expects. A row that states a rule takes
+// the verdict of the rule's reading in readings.jsonl, which must refine
+// the row's verdict. Nothing means that the rule has no reading yet.
+let expected_words :=
+  | (rows : bytes) (i stop : u32) : bytes -> (
+    let (said, said_end) := text_field rows "\"verdict\":" i stop;
+    let (rule, rule_end) := text_field rows "\"rule\":" i stop;
+    let stated := span_bytes rows said said_end;
+    match rule == rule_end with
+      | true  -> stated
+      | false -> (
+        let readings := read_text "tests/compiler/placement/readings.jsonl" 1024;
+        let reading := reading_of readings (span_bytes rows rule rule_end) 0;
+        match true with
+          | _ when (size reading) == 0 -> ""
+          | _ when refines reading stated -> reading
+          | _ -> (
+            let _ := fail "placement rows: a reading must refine the row's verdict";
+            ""
+          )
+      )
+  )
+
+// A row that expects a verdict must be refused with exactly the expected
+// words. A row whose rule has no reading is pending.
 let verdict_row :=
   | (dir generator buffer : bytes) (rows : bytes) (i stop : u32) : bytes -> (
+    let wanted := expected_words rows i stop;
+    match size wanted with
+      | 0 -> " pending\n"
+      | _ -> refused_as dir generator buffer wanted rows i stop
+  )
+
+let refused_as :=
+  | (dir generator buffer wanted : bytes) (rows : bytes) (i stop : u32) : bytes -> (
     let program := row_program dir buffer rows i stop;
     let output := append_bytes (dir, "placement-row.s0");
-    let (wanted, wanted_end) := text_field rows "\"verdict\":" i stop;
     let request := restriction_request rows i stop;
     let generated := generated_by dir generator buffer request program output;
     let words := match refused generated with
       | true  -> verdict_words output
       | false -> "a program";
-    match same_span words rows wanted wanted_end with
-      | true  -> append_bytes (append_bytes (" ", words), "\n")
+    match same_span words wanted 0 (size wanted) with
+      | true  -> append_bytes (append_bytes (" ", verdict_text program output), "\n")
       | false -> (
         let _ := show words;
         let _ := fail " differs from the expected verdict";
@@ -349,7 +445,7 @@ let event_row :=
     let generated := append_bytes (dir, "placement-row.s0");
     let request := restriction_request rows i stop;
     match generated_by dir generator buffer request program generated with
-      | false -> refused_row generated
+      | false -> refused_row program generated
       | true  -> (
         let unit := append_bytes (dir, "placement-row-unit.lr");
         let _ := join (buffer, unit, "lyren/generate/runtime.lr", "", generated);
@@ -389,8 +485,9 @@ let scenario_row :=
       | false -> program_row dir generator buffer scenarios start stop
   )
 
+// Each row's id, after the prefix of its file, then its outcome.
 let replay_rows :=
-  | (dir generator buffer listing scenarios : bytes) (rows : bytes) (i : u32) : bytes ->
+  | (dir generator buffer listing scenarios prefix rows : bytes) (i : u32) : bytes ->
     match i < (size rows) with
       | false -> listing
       | true  -> (
@@ -403,9 +500,9 @@ let replay_rows :=
           | _ -> scenario_row dir generator buffer scenarios name;
         let line := match stop == i with
           | true  -> ""
-          | false -> append_bytes (name, outcome);
+          | false -> append_bytes (append_bytes (prefix, name), outcome);
         let next := append_bytes (listing, line);
-        replay_rows dir generator buffer next scenarios rows (stop + 1)
+        replay_rows dir generator buffer next scenarios prefix rows (stop + 1)
       )
 
 let main :=
@@ -419,12 +516,14 @@ let main :=
     let (parse_source, generate_source) := trimmed_units dir parse generate;
     let _ := compile (dir, parse_source, "placement-parse");
     let generator := compile (dir, generate_source, "placement-generate");
-    let _ := save (append_bytes (dir, "placement-request"), "I");
     let rows := read_text "lyren/.x/tests/placement.jsonl" 16384;
     let scenarios := read_text "tests/compiler/placement/scenarios.jsonl" 16384;
-    let listed := replay_rows dir generator buffer "" scenarios rows 0;
+    let listed := replay_rows dir generator buffer "" scenarios "" rows 0;
     let cases := read_text "tests/compiler/placement/cases.jsonl" 16384;
-    let listing := replay_rows dir generator buffer listed scenarios cases 0;
+    let adjacent := replay_rows dir generator buffer listed scenarios "" cases 0;
+    let handlers := read_text "lyren/.x/tests/placement/handlers.jsonl" 4096;
+    let named := "handlers/";
+    let listing := replay_rows dir generator buffer adjacent scenarios named handlers 0;
     let path := append_bytes (dir, "placement-rows.out");
     let _ := save (path, listing);
     let _ := identical ("tests/compiler/placement/rows.txt", path);

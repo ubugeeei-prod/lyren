@@ -1,5 +1,6 @@
 // Applications: a constructor with its payload, a call with its arguments,
-// u32 of a word and alloc.in with a provider and an expression.
+// u32 of a word, the handler alloc of a provider and alloc.in with a
+// provider and an expression.
 let lower_application :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let head := first_child b node;
@@ -44,6 +45,7 @@ let apply_declared :=
       | _ when 0 < declared -> not_lowered g at
       | _ when spelled b head 3 (packed 117 51 50 0) 0 -> lower_word g b argument
       | _ when box_word b head -> lower_box g b argument at
+      | _ when alloc_word b head -> alloc_handler g b argument
       | _ -> failed_pair (refuse g violated_scope (node_start b head))
   )
 
@@ -70,40 +72,16 @@ let provider_value :=
     (type_provider, value)
   )
 
-// The provider of alloc.in or with alloc. A declared provider is its
-// number. Any other expression of provider type, such as an input or a
-// call, is evaluated once into a variable. Return whether the provider
-// is a number and the number or the variable.
-let lower_provider :=
-  | (g b : bytes) (node : u32) : (bool, u32) -> (
-    let declared := find_declared g b node;
-    let named := match (node_kind b node) == tree_name with
-      | true  -> (find_local g b node) == 0
-      | false -> false;
-    let constant := match named with
-      | false -> false
-      | true  -> match declared with
-        | 0 -> false
-        | _ -> (declared_kind g (declared - 1)) == kind_provider;
-    match constant with
-      | true  -> (true, declared_field g (declared - 1) 1)
-      | false -> (
-        let (ty, operand) := lower g b node;
-        match true with
-          | _ when generation_failed g -> (true, 0)
-          | _ when ty == type_provider -> (false, operand)
-          | _ -> (true, refuse g violated_type (node_start b node))
-      )
-  )
-
-// alloc.in p e installs p, evaluates e right there and restores the
-// previous provider on every exit. No thunk holds e, nothing wraps its
-// value, and a value e merely names keeps its origin.
+// alloc.in p e is the stage spelling of with (alloc p) (e), which
+// lyren/.x/tests/placement.jsonl still uses. It lowers the same way: it
+// makes the handler, installs it, evaluates e right there and restores
+// the previous provider on every exit. No thunk holds e, nothing wraps
+// its value, and a value e merely names keeps its origin.
 let lower_placement :=
   | (g b : bytes) (head provider body at : u32) : (u32, u32) -> (
     let qualifier := first_child b head;
     let member := next_sibling b qualifier;
-    let named := match spelled b qualifier 5 (packed 97 108 108 111) 99 with
+    let named := match alloc_word b qualifier with
       | true  -> spelled b member 2 (packed 105 110 0 0) 0
       | false -> false;
     match true with
@@ -112,28 +90,23 @@ let lower_placement :=
       | _ when body == 0 -> failed_pair (lacking g lacking_input at)
       | _ when 0 < (next_sibling b body) -> failed_pair (lacking g lacking_input at)
       | _ -> (
-        let (constant, selected) := lower_provider g b provider;
-        place_within g b constant selected body at
+        let (ty, handler) := alloc_handler g b provider;
+        protect g b ty handler body false at
       )
   )
 
-// Select a provider and push the entry that restores the previous one.
-// Return the variable that holds the previous provider, whose region
-// entry keeps the previous provider's regions. A top-level provider has
-// none.
+// Select the provider of an alloc handler and push the entry that
+// restores the previous one. Return the variable that holds the previous
+// provider, whose region entry keeps the previous provider's regions.
 let install_provider :=
-  | (g : bytes) (constant : bool) (selected at : u32) : u32 -> (
+  | (g : bytes) (handler at : u32) : u32 -> (
     let saved := fresh_variable g at;
-    let regions := match constant with
-      | true  -> 0
-      | false -> region_of g selected;
+    let regions := region_of g handler;
     let _ := emit_line g 0;
     let _ := emit_text g "let ";
     let _ := emit_variable g saved;
     let _ := emit_text g " := provider_select m ";
-    let _ := match constant with
-      | true  -> emit_decimal g selected
-      | false -> emit_variable g selected;
+    let _ := emit_variable g handler;
     let _ := emit_byte g 59;
     let _ := push_unwind g unwind_restore saved at;
     let _ := store_word g 68 ((load_word g 68) + 1);
@@ -149,17 +122,6 @@ let restore_provider :=
     let _ := store_word g 84 (region_of g saved);
     pop_unwind g 1
   )
-
-let place_within :=
-  | (g b : bytes) (constant : bool) (selected body at : u32) : (u32, u32) ->
-    match generation_failed g with
-      | true  -> (0, 0)
-      | false -> (
-        let saved := install_provider g constant selected at;
-        let (ty, operand) := lower g b body;
-        let _ := restore_provider g saved at;
-        (ty, operand)
-      )
 
 // One field takes the payload as it is, two take a parenthesized pair.
 let field_nodes :=

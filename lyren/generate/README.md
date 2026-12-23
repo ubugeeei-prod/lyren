@@ -1,21 +1,22 @@
 # Next-dialect code generation
 
-The current stage uses `alloc.in r e` and `let _ := with alloc r;`.
-See [the target forms](../.x/spec/25-placement.md) for the migration to
-first-class handlers. Suite 41 checks the stage forms only.
-
 This library translates a complete next-dialect unit from the
 [syntax library](../syntax/) to S0 source, which C0 compiles to B0 and
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions with typed inputs, local bindings, `u32`,
-providers as values, `alloc.in` with preallocated providers and the
-handlers `alloc` and `attempt` of `let _ := with h;`. The generated
-program requests each payload slot from the selected provider, in
-evaluation order, and undoes what it holds on every failure. The
-[next-dialect checker](../elaborate/) does not read sums or providers
-yet, so the generator resolves this fragment itself and refuses
-everything else.
+providers as values, preallocated providers and the
+[first-class handlers](../.x/spec/28-computation.md#handler-values)
+`alloc p` and `attempt` with their scopes `with h (e)` and
+`let _ := with h;`. The generated program requests each payload slot
+from the selected provider, in evaluation order, and undoes what it
+holds on every failure. The [next-dialect checker](../elaborate/) does
+not read sums, providers or handlers yet, so the generator resolves this
+fragment itself and refuses everything else.
+
+`alloc.in p e` is the earlier stage spelling of `with (alloc p) (e)`.
+[placement.jsonl](../.x/tests/placement.jsonl) still uses it, and it
+lowers the same way.
 
 The generator does not parse. The checker's parse filter writes a tree
 image and the generator loads it, so its unit carries only the parser's
@@ -31,9 +32,9 @@ between files.
 4. [expressions.lr](expressions.lr) lowers names, literals, groups and
    sequences, and emits the steps that can fail.
 5. [applications.lr](applications.lr) lowers constructors, calls, `u32`
-   and `alloc.in`.
-6. [handlers.lr](handlers.lr) lowers bindings with a handler and
-   discards their results.
+   and `alloc.in`, and installs and restores providers.
+6. [handlers.lr](handlers.lr) lowers handler values, scopes and
+   bindings with a handler, and discards their results.
 7. [functions.lr](functions.lr) types and emits functions, providers and
    the entry, and provides `generate_unit`.
 8. [regions.lr](regions.lr) tracks which providers a value reaches and
@@ -72,7 +73,7 @@ let sample :=
 let r := arena 3
 
 let main :=
-  | -> alloc.in r (sample ())
+  | -> with (alloc r) (sample ())
 ```
 
 `sample` becomes this function. Both leaves are built before the parent
@@ -132,13 +133,14 @@ of the parameter holds one word, so the parameter is instantiated at
 
 An expression is a `u32` literal, a local, a declared provider, `c e` or
 `c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
-`u32 e`, `box e`, `box.init e`, `alloc.in p e` for any provider
-expression `p`, a parenthesized
-expression or a sequence of `let x := e;` and `let _ := e;` bindings and
-discarded expressions that ends with an expression. In a sequence,
-`let _ := with alloc r;` and `let _ := with attempt;` hand the rest of
-the sequence to a handler, and `let a := arena 3;` opens a local
-provider for the rest.
+`u32 e`, `box e`, `box.init e`, the handler `alloc p` for any provider
+expression `p`, the handler `attempt`, a scope `with h (e)` for any
+handler expression `h`, `alloc.in p e`, a parenthesized expression or a
+sequence of `let x := e;` and `let _ := e;` bindings and discarded
+expressions that ends with an expression. In a sequence,
+`let _ := with h;` protects the rest of the sequence with the handler
+`h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
+`let a := arena 3;` opens a local provider for the rest.
 
 ## Lowering
 
@@ -153,17 +155,23 @@ value. Status 1 means it failed and already dropped what it held.
   group whose first arm undoes the live entries newest first: it drops
   handles and restores providers, then returns the failure. The rest of
   the function nests in the second arm.
-- **Providers.** `alloc.in r e` installs `r`, evaluates `e` right there
-  and restores the previous provider on success and in every failure
-  arm. Nothing delays `e` in a thunk, wraps its value or moves a value
-  that `e` merely names to `r`. The block form `let _ := with alloc r;`
-  does the same for the rest of its sequence.
-- **Failure handlers.** `let _ := with attempt;` runs the rest of the
-  sequence in a group of its own. A failure arm inside it ends that group
-  instead of the function and undoes only what the rest acquired, so the
-  enclosing provider and locals survive. The status and the value form a
-  result, which can only be discarded so far: a discarded result drops
-  its owned value only when the handled computation succeeded.
+- **Handlers.** A handler is an ordinary value. `alloc p` evaluates `p`
+  once and holds its number, so it copies and can be bound, reused and
+  returned, and it reaches what `p` reaches. Making or binding it
+  requests nothing and installs nothing. `attempt` holds nothing.
+- **Scopes.** `with h (e)` evaluates `h` once under the surrounding
+  provider. For `alloc p` it installs `p`, evaluates `e` right there and
+  restores the previous provider on success and in every failure arm.
+  Nothing delays `e` in a thunk, wraps its value or moves a value that
+  `e` merely names to `p`. `let _ := with h;` does the same for the rest
+  of its sequence, and `alloc.in p e` is `with (alloc p) (e)`. A value
+  of another type is no handler: rejected for type.
+- **Failure handlers.** `attempt` runs what it protects in a group of its
+  own. A failure arm inside it ends that group instead of the function
+  and undoes only what the protected part acquired, so the enclosing
+  provider and locals survive. The status and the value form a result,
+  which can only be discarded so far: a discarded result drops its owned
+  value only when the handled computation succeeded.
 - **Ownership.** A use of an owned local moves it and clears its entry,
   and a second use is rejected. An owned local still held when its scope
   ends is dropped there. A discarded owned value is dropped at once.
@@ -188,7 +196,9 @@ value. Status 1 means it failed and already dropped what it held.
   local providers its function opened, its inputs and the provider its
   caller selected. A slot's handle reaches the provider that granted it
   and whatever its fields reach, and moving a handle to another provider,
-  as `alloc.in r x` does, changes nothing. A call's result reaches what
+  as `with (alloc r) (x)` does, changes nothing. A handler `alloc a`
+  reaches `a`, so it cannot outlive a local `a` even when it was never
+  installed. A call's result reaches what
   its callee's summary names, with the arguments and the selected
   provider in place of the inputs and the caller's provider. A value that
   reaches a local provider when the provider's scope ends is rejected for
@@ -260,15 +270,16 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 64,689 of C0's 81,919 input bytes and 15,756 of its 21,999 tokens.
+has 64,652 of C0's 81,919 input bytes and 15,806 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
 
 ## Not yet
 
-Other handlers, a named binding of a handler, results kept or returned,
-partial application and several clauses, constructors without a
+Other handlers, naming a handler's input as in `let x := with h;`,
+inputs of handler type, results kept or returned, partial application
+and several clauses, constructors without a
 payload, other instantiations of a type parameter, matches, explicit
 region annotations, a direct initializer that names its destination,
 pinning, cancellation and direct arrays are missing. Recursive

@@ -648,10 +648,11 @@ between `syntax_lay_out` and `syntax_write`, and
 from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
-The checker, the evaluator and the generator do not read a scope,
-brackets, an index, `?`, a chain or a spread yet. The tree image carries
-the codes of the first thirty-five kinds, up to the hole, which the
-editor reads, and a row of effects travels unchecked. The editor reports
+The checker and the evaluator do not read a scope, brackets, an index,
+`?`, a chain or a spread yet, and the [generator](../generate/) reads
+only the scope. The tree image carries the codes of the first
+thirty-five kinds, up to the hole, which the editor reads, and a row of
+effects travels unchecked. The editor reports
 a scope's missing body with the message for a clause body and an open
 bracket as an open parenthesis. The specification ranks no range operator yet, so a byte
 range such as `s[i..j]` keeps its dots as an error. The `cleanup` row of
