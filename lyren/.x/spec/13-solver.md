@@ -42,9 +42,11 @@ For an omitted proof such as a bound on array access, first check local
 evidence and conversion. Then run applicable built-in theories, including
 their combinations, without an extra keyword. For natural indices, from
 a local proof of i + 1 < n derive i < n by transitivity with i < i + 1.
-Reconstruct that derivation against the same n and i. Neither perform
-a runtime check nor insert a trusted assertion. An unresolved obligation
-requires evidence before the declaration can be accepted.
+Reconstruct that derivation against the same n and i. The solver never
+inserts a runtime check or trusted assertion. An ordinary proof parameter
+requires checked evidence. For a declared [operation precondition](30-execution.md#operation-preconditions)
+the elaborator may instead handle an undecided goal with the operation's
+typed failure path. The resulting check supplies no unconditional proof.
 
 Allow explicitly scoped lemmas. Importing an unrelated module cannot
 silently extend the rule set. Erasure alone never requests proof search

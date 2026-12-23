@@ -4,6 +4,23 @@ The `panic_free_` rows are [full-language requirements](../../../lyren/.x/spec/3
 Pending rows do not establish compiler support. The bootstrap trap in
 `execution_release` is deliberately limited to its recorded stage.
 
+## Operation preconditions
+
+Suite 47 compiles and runs [obligations.lr](obligations.lr) against
+[obligations.txt](obligations.txt). Each row gives one outcome of evidence
+checking. Columns represent a mandatory proof, a closed pure boundary,
+a permitted failure and a local handler. D means direct execution, R
+rejection, G a guard with outward failure and C a guard with local capture.
+In order, proof permits all four, refutation rejects all four, an unknown
+goal permits the last two, and invalid evidence rejects all four.
+
+This finite decision model starts after proof replay. The `obligation_`
+rows in [execution.jsonl](../../../lyren/.x/tests/execution.jsonl) are
+pending end-to-end cases for [the full rule](../../../lyren/.x/spec/30-execution.md#operation-preconditions).
+Model agreement does not establish inference or emitted code quality.
+
+## Replay
+
 Suite 47 runs the [execution scenarios](../../../lyren/.x/tests/execution.jsonl)
 in the [reference evaluator](../../../lyren/interpret/), the interpreter
 that [checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)

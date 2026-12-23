@@ -12,6 +12,10 @@ Solve constraints before defaulting. Unconstrained whole numbers default to arbi
 
 ## Arithmetic
 
+Apply [operation preconditions](30-execution.md#operation-preconditions)
+to shifts and explicit range-restricted conversions. Range checking never
+permits implicit narrowing or changes an explicitly wrapping operation.
+
 See the [division contract](16-division.md) for stage boundaries, signed overflow and proof-directed failure handling.
 
 | Expression or condition | Required observation |

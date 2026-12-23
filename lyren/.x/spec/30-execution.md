@@ -36,6 +36,78 @@ insufficient. No new keyword or user-selectable safety switch is involved.
   a stage trap. It grants no permission to lower a safe failed check to
   that trap. See the [target observations](../tests/execution.jsonl).
 
+## Operation preconditions
+
+In full Lyren, an operation can declare a decidable precondition, a
+check that is safe on every admitted operand and a specific failure
+effect. Resolve the operation and operand types [before proof search](42-inference.md).
+Apply this rule uniformly at every use, including generic bodies.
+
+| Operation | Condition on the evaluated operands | Failure if unresolved |
+| --- | --- | --- |
+| Array or slice place `xs[i]` | Nonnegative index below current initialized length | `fail bounds` |
+| [Integer division and remainder](16-division.md), exact rational division | Divisor is nonzero | `fail zero_divisor` |
+| Fixed-width shift | Count is nonnegative and strictly below the bit width | `fail invalid_shift` |
+| Explicit range-restricted integer conversion | Source value fits the destination range | `fail out_of_range` |
+
+1. Bind operands once in source order. Generate the condition on those
+   values. Use checked [local evidence and deterministic search](13-solver.md#automatic-search),
+   including valid branch refinements and loop invariants. A proof about
+   one read does not authorize a different read. Invalidate facts when
+   their dependencies can change. Preserve every operand effect.
+2. A checked proof discharges this obligation. Introduce neither a guard
+   nor its failure effect. A checked refutation under consistent source
+   facts rejects the operation even under a handler. Check intrinsically
+   invalid constants in every arm. Never infer refutation from failed
+   search. Reject invalid submitted evidence.
+3. If undecided, insert the declared check before the operation and infer
+   its failure effect. The success edge supplies evidence for this use.
+   The failure edge requests the declared failure before any invalid
+   operation. A handler such as `attempt` may discharge the effect.
+   Reject a residual effect outside the permitted row. A pure signature
+   cannot silently widen. An unhandled failure at comptime yields no value.
+4. A deterministic logical search limit may leave a goal undecided.
+   Cancellation, infrastructure failure or wall-clock timeout cannot
+   select a different interface. Commit effects at elaboration. Later
+   optimization may remove redundant checks or fold a failing branch
+   while preserving prior effects and cleanup. It cannot introduce a
+   source error, alter the published row or retry overload selection.
+
+Only operations with the declared safe fallback qualify. Explicit proof
+parameters, loan validity, exclusive access and lifetime obligations
+remain static. Preserve the contracts of wrapping arithmetic, IEEE
+division and operations that already return failure as data, including
+`slice.get`. Never discharge a memory obligation with an index test.
+
+### Indexing
+
+```lr
+let byte_at :=
+  | {n @ 0 : nat} (xs : ref (array u8 n)) (i : fin n) : u8 ->
+    xs[i]
+
+let lookup :=
+  | (xs : ref (array u8 4)) (i : u32) : u8 / fail bounds ->
+    xs[i]
+```
+
+For `byte_at`, the index carries the bound. For `lookup`, 3 succeeds and
+4 requests failure. Removing the failure allowance while retaining the
+unconstrained index rejects the second declaration. With no result
+annotation infer the effect. A dynamic check requires the current length
+to be available at runtime. Reject a check that would read erased data
+unless another retained source supplies the length.
+
+Indexing selects a [place](21-resources.md#places-bits-and-raw-memory).
+Apply the same bounds rule to reads, borrows and writes. Check before
+forming an invalid address, issuing the element loan, dropping the old
+element or storing. Preserve initialization, representable offset and
+[access authority](24-layout.md). A failed write leaves the destination
+untouched by that assignment. Keep the string indexing rules separate.
+
+See [acceptance cases](../tests/execution.jsonl) and the
+[decision model](../../../tests/compiler/execution/README.md#operation-preconditions).
+
 ## No implicit permission for undefined behavior
 
 A well-typed safe program under its declared environment assumptions

@@ -39,6 +39,10 @@ failure, divergence or cleanup. Fusion preserves pull order and short circuit.
 
 ## Storage, text and services
 
+[Bracket indexing](30-execution.md#indexing) may request `fail bounds`.
+For optional lookup use `slice.get`. For a statically bounded borrow
+use `slice.at`. Neither library operation adds that failure effect.
+
 | Path | Inputs | Result or requirement |
 | --- | --- | --- |
 | slice.get | index, ref slice[A] | option (ref A) |

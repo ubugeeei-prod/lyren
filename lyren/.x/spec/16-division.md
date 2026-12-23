@@ -36,6 +36,7 @@ S0 revision 7 uses unsigned u32 slash and percent for truncating quotient
 and remainder. Either traps on an evaluated zero divisor. An unselected
 arm never traps. Keep the seed and its sources on their declared stage.
 
+The following rules specialize [operation preconditions](30-execution.md#operation-preconditions).
 In full Lyren use div, mod, quot and rem. Reject built-in slash and percent
 on resolved integers. Keep [exact and IEEE division](14-data.md)
 separate. Do not default an unresolved fraction to integer division.
