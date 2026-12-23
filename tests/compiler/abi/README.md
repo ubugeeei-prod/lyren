@@ -261,8 +261,9 @@ whose callback calls it again from inside the call, `relay`, which
 passes a callback from C on to C, `forward`, which passes an owned span
 from C on to C, `lend`, which passes a function of its own to C as a
 callback, `settle`, which releases a span that its C callee refused, and
-`greet`, which takes a C string. ingest, hook, forward, settle and greet
-are each joined after abi.lr and their module. A test binder, the C0 core
+`greet`, which takes a C string from C and, in greet_call.lr, passes one
+to C. ingest, hook, forward, settle, greet and greet_call are each joined
+after abi.lr and their module. A test binder, the C0 core
 sources followed by [export_entry.lr](export_entry.lr), compiles a
 program and writes the relocated B0 index of its subject, the first of
 `change`, `add`, `seven`, `measure`, `tally`, `outer`, `keep`, `grow`,
@@ -330,6 +331,8 @@ would pass C0's input limit of 81,919 bytes.
 | Export | [greet.lr](greet.lr) | The greet caller with "Lyren!!!", no zero byte among the 8. | 200 comes back: exit 0 |
 | Export | [greet.lr](greet.lr) | The greet caller with a byte ff at offset 2, before the terminator. | 102 comes back: exit 0 |
 | Export | [greet.lr](greet.lr) | The greet caller with a null address. | The adapter traps before reading a byte: exit 1 |
+| Import | [greet_call.lr](greet_call.lr) | A 16-byte provider of ly_greet that counts the bytes before the zero byte at rdi, plus an increment. main lowers "Lyren" into 8 bytes and "Lyren!!" into 16 with `c_lower_cstring` and writes what each call gives, then passes "Lyren!!!" in 16, whose terminator lies past the 8 accessible bytes. | Increment 0 writes 05 07, increment 1 writes 06 08, then the adapter traps before the third call: exit 1 |
+| Import | [greet_bare.lr](greet_bare.lr) | The same provider. main passes the literal "Lyren", which holds no zero byte. | The adapter traps before the call: exit 1, nothing written |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -397,7 +400,10 @@ from C as the copy of exactly the bytes that its declaration makes
 accessible: the bytes ff after the terminator are copied but never read,
 "Lyren!!!" is refused as unterminated, which a copy past the 8 bytes
 could have ended with a later zero, and a null address never reaches
-Lyren code.
+Lyren code. Into C, the provider reads up to the terminator, so it sees
+"Lyren!!" whole only when the adapter's scan reaches the last accessible
+byte, and the two traps show that the scan stops at the declared bytes
+and at the bytes value's own size, past which the arena may hold a zero.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
