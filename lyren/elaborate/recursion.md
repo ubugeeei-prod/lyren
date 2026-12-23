@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 76,900 bytes.
+so this unit does not carry them. Trimmed, it takes 77,244 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -78,11 +78,12 @@ positively.
   alone is not strict positivity.
 - **Coinduction.** A group that occurs under `lazy` is coinductive,
   since its values may go on forever, and every other group of types is
-  inductive. So would be a group at a parameter that its type holds
-  under `lazy`, as `tree` in `wrap tree` with
-  `wrap := | a -> ( | w (lazy a) )`, yet a summary records only
-  positivity: such a parameter is unsupported `type` rather than an
-  inductive group whose decompositions shrink.
+  inductive. A summary also records whether its type holds the
+  parameter under `lazy`, so a group at such a parameter is coinductive
+  too, as `tree` in `wrap tree` with `wrap := | a -> ( | w (lazy a) )`,
+  and the fact passes on to a summary that holds the parameter in
+  `wrap`. A function over such a tree that asks to be total is
+  rejected, since its decompositions shrink nothing.
 - **Results.** A constructor may state its result, as an indexed family
   does in `nil : ilist a 0` and `cons (a, ilist a n) : ilist a (succ n)`.
   The result's arguments may refine the family's indices, yet an index
