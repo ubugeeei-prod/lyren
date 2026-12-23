@@ -152,8 +152,9 @@ only.
 
 An expression is a `u32` literal, a local, a declared provider, `c e` or
 `c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
-`u32 e`, `a + b` of two words, which wraps as chapter 14 gives
-fixed-width addition, `box e`, `box.init e`, the handler `alloc p` for
+`u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
+2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
+4294967295, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
@@ -363,7 +364,7 @@ restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 80,924 of C0's 81,919 input bytes and 19,640 of its 21,999 tokens.
+has 81,161 of C0's 81,919 input bytes and 19,689 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -374,10 +375,10 @@ Other handlers, naming a handler's input as in `let x := with h;`,
 inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, matches
 on a value that no local holds, binding a handle field, guarded arms,
-an arm that moves an owned value from outside
-the match, explicit
-region annotations, a direct initializer that names its destination,
-pinning, cancellation and direct arrays are missing. Functions that call
+an arm that moves an owned value from outside the match, division,
+comparisons and the other operators, explicit region annotations, a
+direct initializer that names its destination, pinning, cancellation
+and direct arrays are missing. Functions that call
 each other and a function that calls itself without a written result
 type are unsupported, termination is not checked, and no generated
 program bounds its own call depth. See the
