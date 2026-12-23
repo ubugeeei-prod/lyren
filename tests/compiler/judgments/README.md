@@ -235,6 +235,19 @@ and holes make new text each time the literal runs. In case late_escape
 `\q` follows a hole that renders, and the checker still rejects it at
 its backslash, where it once stopped at the first hole.
 
+Two more cases read record fields in holes:
+
+```text
+a copyable field in a hole is read by value
+a field that does not copy in a hole is unsupported
+```
+
+In case field_hole, `"${r.id}: ${r.limit} columns"` reads a `string`
+and a `u8` through a `ref` loan of the record. A hole only reads its
+value, so it takes the copy that a projection gives, and the record
+stays in place. In case owner_hole the field is a handle, which does not
+copy, and reading it in place would need a place inside the record.
+
 Before the walks of a call's arguments, a sequence's elements and a
 string's holes ended at the first verdict, the checker kept walking each
 ring after its first verdict until the native fuel ran out, and the
@@ -304,4 +317,4 @@ On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
 15 s of wall time and 4.6 s of user time, including four compilations,
 46 fixtures, the 432 programs of the numeral matrix, the five cyclic
-images and the three text cases.
+images, the three text cases and the two field cases.
