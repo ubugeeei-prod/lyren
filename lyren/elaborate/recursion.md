@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 81,814 bytes.
+so this unit does not carry them. Trimmed, it takes 81,909 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -51,8 +51,8 @@ positively.
 
 - **Direct and product.** A member, a member applied to arguments free
   of the group as `tree a`, and a product of positive parts are
-  positive. A member applied to the group itself, as `tree (tree a)`,
-  is not.
+  positive, a labeled part, as `left : tree`, by its type. A member
+  applied to the group itself, as `tree (tree a)`, is not.
 - **Functions.** The domain of a function type must be free of the
   group, so `tree -> nat` and `(tree -> nat) -> nat` are rejected: two
   negations repair nothing. The codomain is checked in turn.
@@ -86,9 +86,7 @@ initializer that states its type, as `next := (none : option link)`,
 gives the field that type, which is checked like a stated field type.
 A field typed only by any other initializer could hide the group, as
 `next := | (l : link) -> 0` does, so any occurrence in that initializer
-offends. A payload with labels is read as no type yet, so
-`| node (left : tree, right : tree)` is still rejected for positivity
-although each part is the group itself.
+offends.
 
 Chapter 08 also requires a stated result to be the family that declares
 the constructor. While it reads each sum's references, in any group or
