@@ -44,6 +44,12 @@ The `alias` client exercises the intentionally different new meaning.
 These rows are pending until a dialect-aware adapter can observe their
 contracts. Keep them outside the existing R-series pass count.
 
+The rows of [omitted names](../../lyren/.x/spec/10-elaboration.md#which-names-can-be-omitted),
+from `latin` to `later`, are now INF.NAME.001 to 012 in the
+[name shard](../../lyren/.x/tests/inference/names/shorthand.lr), with
+their former IDs as `legacy`. Each claims the check of its unit, and
+each rejection a rule and place.
+
 ## Runtime indices
 
 The cases of the [runtime index rules](../../lyren/.x/spec/10-elaboration.md#runtime-indices)
