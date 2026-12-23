@@ -1,7 +1,8 @@
 # C boundary probes
 
-Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It builds eight programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
+Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr),
+joined after [tools.lr](tools.lr), which holds the builders and the run
+helpers. It builds eight programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
