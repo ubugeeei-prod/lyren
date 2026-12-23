@@ -416,24 +416,24 @@ between tokens alone: LF code around a raw string that holds CRLF stays LF, and
 CRLF code around a string of LF lines stays CRLF. Three layouts align `| é -> 1`
 with `| bb -> 2`: the precomposed U+00E9, e and U+0301 from `syntax_grapheme`, and
 か with the combining U+3099, each one grapheme. Both spellings of é take one
-column and pad by one space, while か takes two and its mark none. Two keep a
-leading byte order mark first, before `let x := 1` and before a comment. Two keep
-the spelling of `1.25e-2` and `2.5E+10` while spacing the code around them. Seven
-place a dot or `?`: after a multiline string `?` and `. n` keep the space its
-closing quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps both, as
-`.f` is a projection, while `x.0.size`, `1.f` and `"a"?` close up. Five keep a
-string on the line after the name `raw`, an argument as in `(app raw "x")`, on a
-line of its own, also in a group and in a header, which stays unaligned, while
-`raw "x"` stays a raw string and `raw x` joins its line. Before a line-starting
-close five comments stay one level in, in a sequence, a sum and brackets, and keep
-a bar's line or the margin at the end. Three break a group holding a comment, a
-call, a pair and the groups around a nested one, while `(y)` stays. Two give
-each projection element of a broken sequence or brackets its own line, and
-`map .name (.a)` stays. Seven count the levels of a group, a match or a
-callback's bars from a line that a comment or a string after `raw` continued,
-and an element after a comment or a callback on its own line keeps its level.
-Last, e and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
-`lexical: 44 layouts at a fixed point, a grapheme of 2 scalars`.
+column and pad by one space, while か takes two and its mark none. Two align quoted
+headers: U+303F, the ambiguous U+3248 and e with U+FE20 take one column, their wide
+neighbors two. Two keep a byte order mark first, before `let x := 1` and before a
+comment. Two keep `1.25e-2` and `2.5E+10` as spelled. Seven place a dot or `?`:
+after a multiline string `?` and `. n` keep the space its closing quotes need,
+`x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps both, as `.f` is a projection,
+while `x.0.size`, `1.f` and `"a"?` close up. Five keep a string after the name
+`raw` on a line of its own, an argument as in `(app raw "x")`, also in a group and
+in a header, which stays unaligned, while `raw "x"` stays raw and `raw x` joins its
+line. Before a line-starting close five comments stay one level in, in a sequence,
+a sum and brackets, and keep a bar's line or the margin at the end. Three break a
+group holding a comment, a call, a pair and the groups around a nested one, while
+`(y)` stays. Two give each projection element of a broken sequence or brackets its
+own line, and `map .name (.a)` stays. Seven count the levels of a group, a match or
+a callback's bars from a line that a comment or a string after `raw` continued, and
+an element after a comment or a callback on its own line keeps its level. Last, e
+and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
+`lexical: 46 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
