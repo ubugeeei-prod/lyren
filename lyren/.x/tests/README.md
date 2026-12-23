@@ -26,7 +26,7 @@ conflicting expectations against the rule before counting either as covered.
 | --- | --- | --- |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
-| INF.KIND | [Higher kinds](../spec/09-types.md#higher-kinds-and-dictionaries) | [Explicit arguments](inference/constructors/explicit.lr) |
+| INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the

@@ -243,7 +243,8 @@ An omitted parameter creates a scoped unknown. It does not imply erasure.
    equations first. A solution must pass occurs, scope, level and usage
    checks. A higher-order pattern unknown applied to distinct bound variables
    may abstract over just those variables. Postpone blocked equations.
-   Never guess an arbitrary inverse of a type family.
+   Apply [constructor recovery](42-inference.md#recovering-omitted-constructors)
+   to residual applications. Never guess an arbitrary inverse of a type family.
 3. Use the [clause rules](04-typed-clauses.md#one-lexical-overload-set) for
    static dispatch. Resolve an explicit dictionary before a unique local
    implicit, then the defining origin. A blocked candidate is not a failed

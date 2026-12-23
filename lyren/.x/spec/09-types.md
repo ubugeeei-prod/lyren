@@ -29,6 +29,8 @@ let n = id {u = 0} {a = u64} (u64 42)
 
 ## Higher kinds and dictionaries
 
+For omitted constructors use [application inference](42-inference.md#recovering-omitted-constructors).
+
 Type parameters, functions over types, associated types and type families use ordinary terms. A constructor of kind `type u -> type v` can be passed to another definition. A dependent field can name a previous field of its enclosing product. For instance an iterator dictionary can expose `item : type` and `next : mut self -> option item`. A module is a value of the same dependent product machinery.
 
 A property packages operations and, where applicable, laws. Resolve an explicit argument first, then a unique locally supplied implicit, then the default designated by the defining type. Report ties within the selected tier. Merely importing another dictionary cannot replace a default. A foreign property for a foreign type can have a named local implementation. Deriving several capabilities introduces only the requested capabilities and their justified consequences. Check generated definitions like ordinary source. See [#72](https://github.com/ubugeeei-prod/lyren/issues/72).

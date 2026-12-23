@@ -108,6 +108,69 @@ through the expected arrow. An editor may offer either valid input
 when both completions check, but must recheck each proposed repair
 against the surrounding contract before presenting it as sufficient.
 
+## Recovering omitted constructors
+
+Use ordinary application and [scoped unknowns](10-elaboration.md#from-source-to-an-explicit-term)
+for functions between universes. The following rule selects a canonical
+elaboration within a restricted set of solutions. It adds no equation to
+conversion and makes no claim that arbitrary functions are injective.
+
+```lr
+let probe : {f : type 0 -> type 0} -> f u8 -> f bool -> (f u8, f bool) :=
+  | x y -> (x, y)
+
+let inferred := probe (some (u8 7))
+let written := probe {f := option} (some (u8 7))
+let fixed := probe {f := (| _ -> option u8)} (some (u8 7))
+```
+
+Both `option` and the constant function send `u8` to `option u8`.
+The remaining parameter distinguishes them. The first two bindings
+accept `option bool` next. The third accepts `option u8` next.
+The same rule recovers `result bool` from `result bool u8`.
+No standard library name has special priority.
+
+1. Honor written arguments. First propagate independent constraints
+   across the [whole application](#inference-across-an-application),
+   including expected types, conversion and scoped higher-order pattern
+   solutions. A solved function checks by ordinary application. Keep
+   each instantiation separate. Never overwrite an independent solution.
+2. For a residual equation `?F a1 ... ak ≡ C p1 ... pm` with k positive,
+   expose the checked application structure on the right by ordinary
+   transparent reduction. Either orientation is valid. Require a known
+   rigid data constructor at the type level, with visible type identity
+   and a checked telescope. Never unfold a nominal representation.
+   A stuck computation or unknown head supplies no proposal.
+3. When m is at least k, propose the prefix `C p1 ... p(m-k)` for
+   `?F` and equate each remaining argument with its corresponding
+   `ai`. Work on elaborated arguments with binder modes preserved.
+   Check the prefix against the required kind and check the suffix in
+   order, substituting earlier arguments into dependent domains.
+   Require occurs, scope, universe, usage and region checks. For example,
+   `?F ?A ≡ option (option bool)` exposes `option` and `option bool`.
+   Do not flatten the argument or permute indices.
+4. Collect proposals without committing speculative substitutions.
+   All demands for one unknown must agree by checked conversion and
+   all suffix equations must hold. Wake blocked constraints when their
+   dependencies change. Reject conflicting heads or arguments in either
+   order. If no solution is available at the binding boundary, request
+   the missing constructor locally. Do not invent a constant function,
+   search for a wrapper, invert a family or use dictionary availability,
+   proof search, layout or optimization cost to resolve the choice.
+   The existing distinct-variable pattern rule remains available.
+5. Insert the recovered arguments and independently recheck the explicit
+   term. Compare inferred and written applications modulo conversion and
+   binder renaming. Preserve constructor origin, retained arguments,
+   evidence, effects and usage. An expanded type query shows the chosen
+   substitution. Specialization and erasure consume that same checked
+   term. Inference introduces no runtime search, dispatch or allocation
+   and grants no extra permission to erase a value.
+
+[Recovery cases](../tests/inference/constructors/recovery.lr) compare
+partial applications at a second input type. [Constraint cases](../tests/inference/constructors/constraints.lr)
+cover rejection, explicit repairs, reversed demands and fresh calls.
+The syntax runner cannot establish inferred types or Core equivalence.
+
 ## Producer-owned public inference
 
 For each package instance and supported configuration, the defining
