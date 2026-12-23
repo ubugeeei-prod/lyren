@@ -330,17 +330,40 @@ let corpus_stop :=
     | 0 -> i
     | _ -> corpus_stop list (i + 1)
 
-// Count the checker's verdict, large when the checker never read the
-// source, or refused when lr fmt --next stopped at a limit.
+// The tally's slot for the checker's verdict, large when the checker never
+// read the source, or refused when lr fmt --next stopped at a limit.
+let corpus_slot :=
+  | (verdict : u32) : u32 -> match true with
+    | _ when is (verdict, "laid out\n") -> 0
+    | _ when is (verdict, "kept\n") -> 1
+    | _ when is (verdict, "large\n") -> 2
+    | _ when is (verdict, "refused\n") -> 3
+    | _ -> fail "The checker printed an unknown verdict.\n"
+
+// The runner's arena is never freed, and each source fills it with its
+// text, its layouts and the checker's input, so a forked child judges each
+// source and exits with 64 plus its verdict's slot, or with 68 for a source
+// that it skipped. No failure exits that way: fail exits with 1, and a
+// command that cannot start with 127. The parent keeps only the list of
+// paths and the tally, however many sources there are.
+let corpus_exit :=
+  | (verdict : u32) : u32 -> process_exit (64 + (corpus_slot verdict))
+
+let corpus_skipped := 68
+
+// Wait for the child that judged a source and count its verdict. A child
+// that failed has already explained itself on stderr.
 let corpus_count :=
-  | (verdict : u32) (counts : bytes) : u32 -> (
-    let slot := match true with
-      | _ when is (verdict, "laid out\n") -> 0
-      | _ when is (verdict, "kept\n") -> 4
-      | _ when is (verdict, "large\n") -> 8
-      | _ when is (verdict, "refused\n") -> 12
-      | _ -> fail "The checker printed an unknown verdict.\n";
-    store_word (counts, slot, (load_word (counts, slot)) + 1)
+  | (pid : u32) (counts : bytes) : u32 -> (
+    let status := io_result (host_wait pid);
+    let slot := (status / 256) - 64;
+    let judged := match (status % 128) == 0 with
+      | true  -> slot < 5
+      | false -> false;
+    let _ := ensure (judged, "A formatter check failed.\n");
+    match slot with
+      | 4 -> 0
+      | _ -> store_word (counts, slot * 4, (load_word (counts, slot * 4)) + 1)
   )
 
 // The names are NUL-terminated paths. buffer adds one byte after them.
@@ -350,8 +373,10 @@ let corpus_scan :=
     | false -> 0
     | true  -> (
       let stop := corpus_stop list i;
-      let path := slice (names, i, stop);
-      let _ := corpus_count (corpus_file lr checker path copy) counts;
+      let pid := io_result (host_fork 0);
+      let _ := match pid with
+        | 0 -> corpus_exit (corpus_file lr checker (slice (names, i, stop)) copy)
+        | _ -> corpus_count pid counts;
       corpus_scan lr checker names copy list counts (stop + 1)
     )
 
