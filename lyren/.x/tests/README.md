@@ -66,7 +66,7 @@ own reader.
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [integer division](../spec/16-division.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr), [negative by negative](evaluation/numbers/negative_by_negative.lr), [negative by positive](evaluation/numbers/negative_by_positive.lr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lr), [positive by negative](evaluation/numbers/positive_by_negative.lr), [positive by positive](evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lr), [20–3f](evaluation/numbers/byte_successors_20_3f.lr), [40–5f](evaluation/numbers/byte_successors_40_5f.lr), [60–7f](evaluation/numbers/byte_successors_60_7f.lr), [80–9f](evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lr) |
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lr), [budgets](evaluation/costs/budgets.lr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | Legacy [sharing](evaluation/terms/sharing.lr), [order](evaluation/terms/order.lr), [clauses](evaluation/terms/clauses.lr), [application](evaluation/terms/application.lr) |
-| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [operations](effects/handlers/operations.lr), [resumption](effects/handlers/resumption.lr) |
@@ -290,7 +290,9 @@ the line shows the run, as in
 entries 0 body - drops - value 3, execute pass`, and the log entries of
 a run that logged, in order, after `logs`, as in `logs start,note value
 5` for RUN.UNIT.012. A unit without `main` shows `run unsupported 4`,
-the evaluator's missing entry.
+the evaluator's missing entry. The line breaks of a value that spans
+lines, as a multiline text printed as written for RUN.UNIT.014, become
+spaces, so each run stays one line.
 
 - A run says `pass` only after a check of the entire unit that passes
   by `next` and accepts. The run must complete, so its line starts with
@@ -560,8 +562,8 @@ while read -r leaf <&3; do
     printf C | cat - "$work/image" | "$work/check" > "$work/checked"
     cat "$work/checked" >> "$work/observed"
     if printf 'accepted\n' | cmp -s - "$work/checked"; then
-      printf L | cat - "$work/image" | "$work/evaluate" | "$work/observe" \
-        >> "$work/observed"
+      printf L | cat - "$work/image" | "$work/evaluate" | "$work/observe" |
+        paste -s -d ' ' - >> "$work/observed"
       if printf V | cat - "$work/image" | "$work/generate" > "$work/program"; then
         cat "$g/runtime.lr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
@@ -588,7 +590,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 78 pass, check 63 pass and 498 pending, ...`, and the
+`phases: syntax 78 pass, check 73 pass and 493 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
