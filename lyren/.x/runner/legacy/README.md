@@ -11,7 +11,7 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr) | R096, R125–R138, R155, P01–P03, U255, F64_1 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R109, R125–R138, R155, P01–P03, U255, F64_1 |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R189–R193, R203, P00, P10–P13, P19, X255 |
 
 ## Reading a case
@@ -192,3 +192,14 @@ the dependent checker stops at a slash or a name in every module case
 accepted and `u32 1 + u8 2` rejected as `type`, so P02's rule runs
 there; `div` is no name in scope and a slash is unsupported, so P01 and
 P03 have no next-dialect control yet.
+
+## Machine and mathematical numbers
+
+The laws R097–R109 joined RUN.NUM. The float laws went to floats.lr,
+R100 and R101 to exact.lr with R125's growth, R105 to approximation.lr
+beside R136, and the four library laws to constructions.lr, which also
+took R137 and R138: that shard follows chapter 14's paragraph on library
+constructions law by law. Moving a case kept its ID. The literal adapter
+answers `unsupported` for all thirteen. R097 stops the dependent checker
+at its fraction (E30), and spelled `let x : f32 := f32 1.5` the next
+checker rejects `f32` as `scope`, so no stage knows the float types yet.
