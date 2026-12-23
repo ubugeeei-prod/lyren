@@ -28,7 +28,7 @@ files.
 5. [ownership.lr](ownership.lr) decides how a use treats a place, lends
    places to calls and keeps the moved states that match arms start from.
 6. [effects.lr](effects.lr) holds effect sets, solves effect variables
-   per call and unifies effects.
+   per call, unifies effects and checks handler scopes.
 7. [expressions.lr](expressions.lr) checks names, applications, groups,
    sequences and clause values, and records the default calls it
    resolves.
@@ -44,8 +44,9 @@ files.
 
 Append [main.lr](main.lr) for the filter. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 77,247 of C0's 81,919
-input bytes and the parse filter 48,452.
+workspace builder does. Trimmed, the filter takes 78,526 of C0's 81,919
+input bytes and 21,240 of its 21,999 tokens, and the parse filter 48,452
+bytes.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -105,9 +106,10 @@ result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
-input and never returns, and a constructor for each integer type, such
-as `u8 : u8 -> u8` in `u8 3`. The integer types are `u8`, `u16`, `u32`,
-`u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`.
+input and never returns, a constructor for each integer type, such
+as `u8 : u8 -> u8` in `u8 3`, and the failure handler `attempt`. The
+integer types are `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`,
+`i64` and `i128`.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
@@ -116,7 +118,8 @@ result `: b / e`. The variable takes no argument.
 An expression is a name, a number, a string, an application, an
 addition `a + b`, `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
-future `future e`, its postfix await `f.await` or a match. An arm's
+future `future e`, its postfix await `f.await`, a match or a handler
+scope `with attempt (e)` whose value a sequence discards. An arm's
 pattern is `some x`, `none`, `true`, `false`, `_` or a name for the
 whole subject. Any arm may have a guard.
 
@@ -306,6 +309,22 @@ whole subject. Any arm may have a guard.
   solves stays in the call's effects, so no guard and no bound without
   it admits the call. A clause value keeps its body's effects latent
   until a call.
+- **Handlers.** `with h (e)` evaluates the handler `h` once, then checks
+  `e` as a computation of its own, as
+  [handler values](../.x/spec/28-computation.md#handler-values) asks.
+  The prelude's `attempt` handles every failure of what it protects, so
+  `fail` leaves the effects of `e` and every other effect joins the
+  enclosing computation: under a pure signature or in a guard,
+  `(with attempt (risky stop); 2)` is accepted where `(risky stop; 2)`
+  is an effect error, while a `log` inside the scope still reaches the
+  signature. A known value that is no handler, as `u32 3` in
+  `with (u32 3) (e)`, is a type error at it, and `alloc` is unsupported.
+  The scope gives `result t e`, which this fragment cannot hold, so it
+  supports only a scope that a sequence discards: any element but the
+  last, and the last before a trailing semicolon. A body whose effects
+  hold an effect variable is unsupported too, since the variable may
+  stand for failures that the result would tell apart. A place moved
+  inside the scope counts as moved after it.
 - **Ownership.** A nominal value, an option of one, an exclusive loan
   and an unsolved type never copy. A consuming use moves the place, and
   any later use of it is rejected. A `ref` input lends its argument, a
@@ -459,7 +478,9 @@ each case.
 Effect rows of several variables, recursion without a signature,
 the group filter's certificates in the checker, reading a cell, `sync`,
 isolated local state,
-written future types, failure handlers, randomness, usage annotations,
+written future types, results and the scopes that keep them, handler
+values outside a scope, `alloc` and its providers, the sequence form
+`let _ := with h;`, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, field projection, sums,
 selections other than `.await` and `cell.set`, local `let`, other
