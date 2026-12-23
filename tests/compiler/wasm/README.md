@@ -82,7 +82,7 @@ harness or host self-test entry belongs in this translation unit.
 | 114–118 | Calls of the word load and store after 4,095 and 4,096 return addresses, and a Call of the load's second record, which must stay an ordinary Call |
 | 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
 | 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
-| 125–139 | Fuel runs in the engine: cases 0, 12, 21 and 27 with a budget on each side of every Write and the Halt |
+| 125–139 | Fuel runs in the engine: the programs of cases 76, 88, 97 and 103 with a budget on each side of every Write and the Halt |
 | 140 | Compile [calls.lr](calls.lr) with C0: a pair of result words, a bytes argument, three arguments, a self tail call, recursion and a sum result. It writes `ABC{DEF?` natively and as both modules in the engine, and both modules pass the static reader |
 
 [Cases](cases.lr) independently classify B0 before either emitter sees it.
@@ -153,8 +153,9 @@ could spend its five billion units of B0 fuel. The 65,536-record images
 exceed the budget and run only natively. The tree example takes 86,193
 instructions as wasm1.
 
-Cases 125 to 139 observe fuel exhaustion instead. Each lowers execution
-case 0, 12, 21 or 27 to both modules, replaces the run loop's
+Cases 125 to 139 observe fuel exhaustion instead. Each lowers the
+program of case 76, 88, 97 or 103 (execution cases 0, 12, 21 and 27 in
+`fuel_case`) to both modules, replaces the run loop's
 `i64.const` of five billion, the only one in either module, with a few
 units in the same five LEB bytes, and runs it in the engine. Every B0
 record costs one unit, so a program traps at the first record that
