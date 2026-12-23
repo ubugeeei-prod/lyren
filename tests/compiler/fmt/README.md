@@ -30,6 +30,7 @@ formatter ran.
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lr: Missing source file PATH`, then nothing |
 | S0 | The five [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
 | S0 bodies | [bodies.lr](bodies.lr), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
+| S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
 
 A limit or a refused argument exits with status 1, prints nothing on
 stdout and one line on stderr, and the next run succeeds. A recovered
