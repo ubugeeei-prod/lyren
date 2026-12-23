@@ -147,6 +147,33 @@ its body, and one that only reads takes nothing.
 | [awaited_owner](cases/awaited_owner.lr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
 | [cancelled_view](cases/cancelled_view.lr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
 
+## Coverage boundary
+
+The [borrow contract](../../../lyren/.x/spec/26-destruction.md#borrow-checking)
+requires non-lexical regions and checks through storage release. Rows with
+`nll_` and `storage_` prefixes record pending expectations. Promote each
+by adding a program, checking its observation and updating the listing.
+The [writers case](cases/writers.lr) already rejects two exclusive inputs
+to one call. Compare [readers](cases/readers.lr) and [reservation](../../../lyren/.x/tests/destruction/destruction_reserve.lr).
+A passing call matrix alone does not verify region solving or reclamation.
+
+## Location-sensitive model
+
+[Part 7 of Rust Challenge](https://github.com/ubugeeei/rust-challenge-2026/blob/81465c869e524a5bdbc476fc470061c28bbc5bb4/rust-semantics-quiz.md#part-7-polonius-new)
+motivates conditional return, loop and signature cases. The normative
+reference is the [Lyren contract](../../../lyren/.x/spec/26-destruction.md#location-sensitive-loans-and-non-lexical-regions).
+
+Suite 48 also compiles [origins.lr](origins.lr). Each bit of
+[origins.txt](origins.txt) answers whether a conflicting loan reaches
+a write. The graph starts with one issued loan. In order, check a miss
+after conditional return (0), a retained reader (1), an early transfer
+to the return origin (1), a clean retry (0), a retained retry (1), a
+loan carried around a back edge (1) and a kill on that edge (0).
+A missing hit-to-return path emits 2 and fails the comparison.
+This finite model tests propagation over supplied edges. It does not
+extract facts from source, validate foreign assumptions or prove the
+full checker correct.
+
 ## Loan matrix
 
 The rows and cases are single examples. [loans.lr](loans.lr) checks the

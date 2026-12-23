@@ -304,6 +304,10 @@ whole subject. Any arm may have a guard.
   subject. Arms are alternatives: each starts from the moved states
   before the match, and afterwards a place counts as moved if any arm
   moved it. A declared value can be lent but never moved out.
+- **Borrow-checking boundary.** The call checks below cover a fragment of
+  the [target algorithm](../.x/spec/26-destruction.md#borrow-checking).
+  Call-local state cannot establish general region inference across loops,
+  escaping references or cancellation. See [Suite 48](../../tests/compiler/destruction/).
 - **Loans.** A local lent to a call, perhaps in parentheses, stays lent
   until the call returns, after its later arguments. While it is lent it
   may be lent shared again or copied: moving it and lending it

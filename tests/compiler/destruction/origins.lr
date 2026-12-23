@@ -1,0 +1,88 @@
+// A single issued loan, three points, two origins per point. Node 2*p
+// holds the lookup result at p, node 2*p+1 the reference being returned.
+// Input graphs are already filtered by origin liveness and loan kills.
+// An edge within a point is a subset fact. Across points it carries a
+// live origin along a CFG edge. Run the same query separately per loan.
+let edge :=
+  | (graph : bytes) (src dst : u32) -> put (graph, (src * 6) + dst, 1)
+
+let clear_graph :=
+  | (graph : bytes) (i : u32) : u32 -> match i with
+    | 36 -> 0
+    | _ -> (
+      let _ := put (graph, i, 0);
+      clear_graph graph (i + 1)
+    )
+
+// Transitive closure. At step k, paths through vertices below k are known.
+let close_graph :=
+  | (graph : bytes) (i : u32) : u32 -> match i with
+    | 216 -> 0
+    | _ -> (
+      let k := i / 36;
+      let src := (i / 6) % 6;
+      let dst := i % 6;
+      let _ := match get (graph, (src * 6) + k) with
+        | 0 -> 0
+        | _ -> match get (graph, (k * 6) + dst) with
+          | 0 -> 0
+          | _ -> edge graph src dst;
+      close_graph graph (i + 1)
+    )
+
+// Point 0 issues the loan. Point 1 returns it on a hit, point 2
+// mutates on a miss. A retained lookup reaches the write directly.
+// A transfer at 0 instead of 1 also reaches it via the return origin.
+// A dead lookup on the miss does not carry into a retry.
+let lookup :=
+  | (retain early retry : u32) : u32 -> (
+    let graph := alloc 36;
+    let _ := clear_graph graph 0;
+    let _ := edge graph 0 2;
+    let _ := edge graph 2 3;
+    let _ := edge graph 1 5;
+    let _ := match retain with
+      | 0 -> 0
+      | _ -> edge graph 0 4;
+    let _ := match early with
+      | 0 -> 0
+      | _ -> edge graph 0 1;
+    let _ := match retry with
+      | 0 -> 0
+      | _ -> edge graph 5 1;
+    let _ := close_graph graph 0;
+    match get (graph, 3) with
+      | 0 -> 2
+      | _ -> match get (graph, 4) with
+        | 0 -> get (graph, 5)
+        | _ -> 1
+  )
+
+// The write at point 1 can be reached with the loan only on a later
+// iteration. A kill on the back edge cuts that path.
+let carried :=
+  | (kill : u32) : u32 -> (
+    let graph := alloc 36;
+    let _ := clear_graph graph 0;
+    let _ := edge graph 0 4;
+    let _ := edge graph 4 5;
+    let _ := match kill with
+      | 0 -> edge graph 5 1
+      | _ -> 0;
+    let _ := edge graph 1 3;
+    let _ := close_graph graph 0;
+    get (graph, 3)
+  )
+
+// 0 means no conflict, 1 means a live loan at the invalidating write.
+let main :=
+  | (_ : u32) -> (
+    let _ := write (48 + (lookup 0 0 0));
+    let _ := write (48 + (lookup 1 0 0));
+    let _ := write (48 + (lookup 0 1 0));
+    let _ := write (48 + (lookup 0 0 1));
+    let _ := write (48 + (lookup 1 0 1));
+    let _ := write (48 + (carried 0));
+    let _ := write (48 + (carried 1));
+    write 10
+  )

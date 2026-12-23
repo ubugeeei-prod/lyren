@@ -73,6 +73,137 @@ permissions. Last use includes deferred cleanup and suspended continuations.
 For indexed places require checked disjointness or use an explicit split
 that checks bounds at runtime. Distinct syntax alone proves nothing.
 
+## Borrow checking
+
+**Full-language contract.** Keep the [existing syntax](21-resources.md#usage-and-lifetime).
+For overlapping ordinary storage, permit any number of shared loans or
+one active exclusive loan. Two independently usable exclusive loans are
+forbidden even when neither callee writes. A shared loan also excludes an
+active exclusive loan. Ownership alone never overrides a live conflict.
+Check every access through its authorizing path, including implicit calls.
+Interior mutation requires its own checked protocol. It cannot issue two
+overlapping exclusive references.
+
+| Operation through an independent path | Shared loan | Exclusive reservation | Active exclusive loan |
+| --- | --- | --- | --- |
+| Read or borrow shared | Allow | Allow until activation | Reject |
+| Reserve an eligible exclusive call input | Check again at activation | Reject | Reject |
+| Activate or immediately borrow exclusively | Reject | Reject another loan | Reject |
+| Write, move out, destroy or release | Reject | Reject | Reject |
+
+The table assumes overlap and otherwise valid operations. A reborrow
+derives a child from the authorizing loan. Suspend conflicting parent
+rights throughout the child use, including uses through aliases. Restore
+only still-valid rights after the child ends. Independent sibling fields
+may be borrowed exclusively together. A whole object overlaps every
+field. Unknown indices overlap unless a checked split or valid proof
+establishes disjoint ranges. Preserve dependent and representation
+invariants even for physically disjoint bytes.
+
+### Location-sensitive loans and non-lexical regions
+
+Use the [rustc MIR pipeline](https://rustc-dev-guide.rust-lang.org/borrow-check.html)
+for moves and constraint generation. Use the location-sensitive
+[Polonius loan rules](https://rust-lang.github.io/polonius/rules/loans.html)
+as the semantic baseline for loan flow. An origin here is a set of
+possible loans at a program point, distinct from the allocation origin
+in the [pointer contract](23-provenance.md). Use Lyren's typed control-flow
+graph before optimization. No external solver or runtime loan table is
+required.
+
+1. Lower each body to ordered operations on places. Identify storage roots,
+   field, variant, dereference and index projections, loan issuance, uses,
+   moves, writes, storage death and implicit drops. Include failure,
+   deferred work, suspension, resumption and cancellation successors.
+2. Build move paths. Propagate possible initialization and possible
+   absence forward to a fixed point. Require definite initialization
+   for reads. An assignment restores only the initialized subtree.
+   Keep conditional cleanup obligations separate from loan liveness.
+3. Compute use and drop liveness backwards, including all values retained
+   by closures, handlers and pending cleanup. Keep signature regions
+   universal. Generate fresh local origins and point-specific subset
+   constraints from assignments, calls and reborrows, respecting variance.
+   Track distinct entry and operation points so issuance, access and
+   invalidation remain ordered. An outlives bound allowing a reference
+   from a to be used at b carries its possible loans from a into b.
+4. At each point seed the issued loans, close the local subset edges
+   transitively and propagate membership along those edges. Carry a subset
+   relation to a successor only when both endpoints remain live there.
+   Carry a loan in an origin to a successor only if that origin stays live
+   and the loan was not killed. Keep universal placeholders live and
+   validate their flows against declared or implied bounds. Reject
+   escaping locals and unproved universal relations. Iterate to the least
+   fixed point, taking unions at joins and revisiting loop back edges.
+5. A loan is live at a point when a live origin there contains it.
+   Check invalidations against incoming live loans before stopping
+   propagation. Killing a fact cannot excuse the conflicting operation.
+   Overwriting a reference variable alone cannot kill a loan held by
+   another live origin. Check each access against initialization,
+   authority, the conflict table and cleanup obligations.
+6. A returned loan on a lookup hit can flow into the return origin only
+   on that path. On a miss with no retained loan, allow insertion and a
+   fresh borrow, including on a retry loop. Reject the write when an alias
+   survives on that edge. A function returning a reference derived from
+   either input may retain both at a join. Use published access summaries,
+   never a guess from the current callee body, to split a receiver.
+7. A fast conservative pass may prove acceptance. Resolve possible
+   conflicts with point-sensitive facts before reporting a loan error.
+   Sparse or incremental solvers must agree with full recomputation.
+   Check every exit. Early loan expiry cannot move observable destruction.
+   Keep [raw access validity](18-interfaces.md#raw-access-model) separate.
+
+### Reservation and activation
+
+Follow [two-phase borrowing](https://rustc-dev-guide.rust-lang.org/borrow-check/two-phase-borrows.html)
+for eligible compiler-inserted exclusive borrows and reborrows passed
+directly to a single call. Lyren uses positional application, so eligibility
+is independent of argument position. Require one activation use dominated
+by the reservation. Explicit loans, stored references and escaping partial
+applications take effect immediately.
+
+Reserve while evaluating the argument. Check all live overlapping loans
+again immediately before entering the call. Activate only on success.
+Discard unactivated reservations on failure. Use the inferred lifetime
+after activation, including any loan carried by the result. A call returning
+a reference does not automatically end its input loan.
+
+For a writable stream, `reserve stream (size stream)` permits a temporary
+reader that ends before entry. `append stream stream` with exclusive and
+shared inputs fails at activation. `swap stream stream` with two exclusive
+inputs already fails at the second reservation. See the [loan matrix](../../../tests/compiler/destruction/README.md#loan-matrix)
+and [region inference reference](https://rustc-dev-guide.rust-lang.org/borrow-check/region-inference.html).
+
+## Storage obligations
+
+Track the right to release storage separately from the live payload.
+This is a static obligation unless a provider requires runtime tracking.
+
+1. A successful reservation establishes an origin, layout, provider and
+   release policy. No payload is live yet. Register each initialized
+   projection after success. On failure use the construction cleanup
+   below. A failed reservation creates no release duty.
+2. A move transfers the relevant obligation once. No copy of an address
+   transfers it. Moving a handle need not move the payload. Reject a
+   relocation of pinned storage or invalidation of a live loan, including
+   vector growth that may relocate and arena reset. End every affected
+   safe loan before invalidating storage. Stale raw pointers stay invalid
+   even when a later allocation reuses the numeric address.
+3. On ordinary cleanup destroy live payloads before returning storage
+   through the matching provider with its required layout. Reject duplicate
+   release and mismatched providers. Stack slots end with their storage
+   scope. A bump provider can reclaim in bulk after outstanding payload
+   duties are discharged and dependent loans have ended. The last strong
+   owner of an explicitly counted value destroys its payload. Outstanding
+   weak handles can postpone control storage reclamation.
+4. Preserve explicit [manual destruction and linear duties](21-resources.md#usage-and-lifetime).
+   Suppressing automatic destruction cannot justify reading dead bytes or
+   reclaiming storage beneath a safe reference. Do not assume eventual
+   reclamation of cycles. No tracing collector or implicit counting is
+   required.
+
+The [scenario ledger](../tests/destruction.jsonl) distinguishes pending
+`nll_` and `storage_` observations from executable stage evidence.
+
 ## Field updates
 
 Given a writable point declared with independent fields x then y, both

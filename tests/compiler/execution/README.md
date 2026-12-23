@@ -1,5 +1,9 @@
 # Execution scenario replay
 
+The `panic_free_` rows are [full-language requirements](../../../lyren/.x/spec/30-execution.md#panic-free-safe-code).
+Pending rows do not establish compiler support. The bootstrap trap in
+`execution_release` is deliberately limited to its recorded stage.
+
 Suite 47 runs the [execution scenarios](../../../lyren/.x/tests/execution.jsonl)
 in the [reference evaluator](../../../lyren/interpret/), the interpreter
 that [checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)

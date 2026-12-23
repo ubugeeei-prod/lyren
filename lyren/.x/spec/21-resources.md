@@ -21,7 +21,8 @@ let checked =
   )
 ```
 
-A plain let binds the whole result. Postfix `?` takes the success payload or requests failure. Combine distinct failure types as distinguishable alternatives, deduplicating equal types. `attempt` turns the enclosed failure into result data without hiding unrelated effects. Scoped escape, failure, abandonment and cancellation all count as exits for ownership.
+[Panic-free safe code](30-execution.md#panic-free-safe-code) forbids
+partial extraction and implicit aborts. A plain let binds the whole result. Postfix `?` takes the success payload or requests failure. Combine distinct failure types as distinguishable alternatives, deduplicating equal types. `attempt` turns the enclosed failure into result data without hiding unrelated effects. Scoped escape, failure, abandonment and cancellation all count as exits for ownership.
 
 Ordinary arguments are strict. A `lazy (a / e)` parameter delays evaluation and carries the latent effect. `force` consumes that computation. Share its result by binding it. Repeated execution uses an ordinary function. Only explicit memoization reuses a keyed result. An unused lazy argument must be safe to abandon. For Boolean conjunction, false can ignore the delayed right side. For disjunction, true can ignore it. The evaluation behavior follows from the parameter and clauses, without a special short-circuit evaluation mode imposed on all overloads.
 
@@ -47,6 +48,11 @@ Check higher-order forwarding and callback invocation separately.
 Register delayed cleanup with `let _ = with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor. See [inferred requirements and public move permissions](26-destruction.md).
 
 `ref a` borrows for sharing. `mut a` in a parameter requests exclusive access. `mut e` in a value creates a mutable place. Infer automatic borrowing at argument positions according to the required type. A short exclusive reborrow suspends conflicting access to the parent without consuming it. A reserved exclusive borrow can permit temporary reads that end before activation. This also applies beyond the first argument.
+
+Apply [non-lexical borrow checking](26-destruction.md#borrow-checking) and
+[storage obligations](26-destruction.md#storage-obligations) together.
+Write permission on a place does not eliminate the need for exclusivity.
+An inferred state effect records an operation, never grants permission.
 
 Infer regions from use and outlives constraints. Release a borrow at last use. State input-to-result relationships explicitly as `ref {r} a` when the public signature leaves multiple possibilities. Returning one of two references requires a usable common region. Never return a reference to a dead local. A function that lends only `nodes` does not prevent another function from updating separate `errors` when their published access sets establish disjointness. Treat unknown overlap conservatively. Erase region parameters after checking.
 
