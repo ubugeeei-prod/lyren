@@ -182,7 +182,8 @@ Each case changes one thing next to a row or another case.
 | [partial_unapplied](cases/partial_unapplied.lr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
 | [set_order](cases/set_order.lr) | argument_order | An overload set's argument runs first, then its value, a seconds handle, selects the seconds candidate, which runs and gives 2. |
 | [set_failure](cases/set_failure.lr) | argument_failure | A failing argument of a set ends the call before any candidate is selected. |
-| [set_widths](cases/set_widths.lr) | set_order | A number that a u8 and a u32 candidate both take selects neither, so the call stays `unsupported 2`, where the checker chose by the type. |
+| [set_widths](cases/set_widths.lr) | set_order | `u8 7` carries its width, so of a u8 and a u32 candidate only the u8 one takes it, as the checker chose by the type: 1. |
+| [set_relayed](cases/set_relayed.lr) | set_widths | A numeral that `relay`'s u8 input types carries no width, so both candidates may take it, and the call stays `unsupported 2`. |
 | [set_numeral](cases/set_numeral.lr) | set_widths | A numeral selects the one candidate whose input is a number. |
 | [set_alias](cases/set_alias.lr) | set_order | An alias of meters in a candidate's input takes a meters handle and no seconds handle. |
 | [set_option](cases/set_option.lr) | set_numeral | `none` selects the option candidate over the Boolean one. |
@@ -198,7 +199,7 @@ Each case changes one thing next to a row or another case.
 | [group_apart](cases/group_apart.lr) | group_fallback | A group's clauses on either side of another head's clause still form one group. |
 | [group_constructor](cases/group_constructor.lr) | set_constructor | Constructor clauses of one head run their guards the same way. |
 | [group_value](cases/group_value.lr) | set_closure | A clause value of one head is a group too. |
-| [group_widths](cases/group_widths.lr) | set_widths | A u8 group beside a u32 candidate: a number may take both heads, so `unsupported 2`. |
+| [group_widths](cases/group_widths.lr) | set_widths | A u8 group beside a u32 candidate: `u8 5` takes only the group, whose guard runs once and holds: 1. |
 | [group_depth](cases/group_depth.lr) | set_depth | A chain of 12 groups whose guard calls the next group holds at every level. |
 | [group_frames](cases/group_frames.lr) | set_frames | A chain of 34 such groups ends with `limit 7`, since a guard takes a level of its own. |
 | [group_implicit](cases/group_implicit.lr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
@@ -206,12 +207,13 @@ Each case changes one thing next to a row or another case.
 | [capture_set_modes](cases/capture_set_modes.lr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
 | [add_set_result](cases/add_set_result.lr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
 | [add_group_result](cases/add_group_result.lr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
-| [add_set_mixed](cases/add_set_mixed.lr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call untold, so the addition stays `unsupported 1`. |
+| [add_set_mixed](cases/add_set_mixed.lr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call unwritten, but the hours candidate's `u32 255` carries its width: 256. |
 | [add_local_call](cases/add_local_call.lr) | add_input | `f (u8 255) + 1` for an input written `f : u8 -> u8` adds as an octet: 0. |
 | [add_local_wide](cases/add_local_wide.lr) | add_local_call | For `f : u8 -> u32` the arrow's result decides: 256. |
 | [add_local_curried](cases/add_local_curried.lr) | add_local_call | For `f : u8 -> u8 -> u8` with both arguments supplied, the second arrow's result: 0. |
 | [add_local_effects](cases/add_local_effects.lr) | add_local_call | For `f : u8 -> u8 / log`, past the effect: the callback logs `called`, and the sum is 0. |
-| [add_local_untyped](cases/add_local_untyped.lr) | add_local_call | A match binder bound to a function has no type written after it, so the addition stays `unsupported 1`. |
+| [add_local_untyped](cases/add_local_untyped.lr) | add_local_call | A match binder bound to a function has no type written after it, but its result `u8 200` and each sum carry the width: `(200 + 100) + 250` is 38 in octets. |
+| [add_relayed](cases/add_relayed.lr) | add_local_untyped | That binder's result for a bare numeral, which its context types, carries no width, so the addition stays `unsupported 1`. |
 
 ## Controls
 
@@ -366,6 +368,16 @@ Each of these changes made the replay fail when its cases were added.
   stops as `unsupported 1`.
 - Reading an arrow's result without passing its effects. Case
   add_local_effects then stops as `unsupported 1`.
+- Before numbers carried their width, cases set_widths and group_widths
+  stopped as `unsupported 2`, and add_set_mixed and add_local_untyped as
+  `unsupported 1`.
+- Not recording the width that `u8 n` or `u32 n` gives, or reading only
+  the widths written in the source. Case add_set_mixed then stops as
+  `unsupported 1`.
+- Selecting a number's candidate by its class alone. Case set_widths
+  then stops as `unsupported 2`.
+- Making a sum that carries no width. Case add_local_untyped then stops
+  as `unsupported 1` at its outer addition.
 
 ## Run on Apple silicon
 
@@ -389,4 +401,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 12.0 s,
-including five compilations and 112 programs.
+including five compilations and 114 programs.

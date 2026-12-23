@@ -38,8 +38,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 81,017 of C0's 81,919
-bytes and 19,603 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 81,555 of C0's 81,919
+bytes and 19,738 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -160,10 +160,13 @@ the caller's scope, then runs the clause in a frame of its own. As
   group whose input may take it, by a class that every type of one head
   shares: unit, a Boolean, a number of either width, text, an option, a
   function, a cell, or a nominal value of one declaration, read through
-  aliases and through `ref` and `mut`. Where one head alone may take the
+  aliases and through `ref` and `mut`. A number that `u8 n` or `u32 n`
+  made, or an addition, carries its width, see [Addition](#addition), and
+  takes only an input of that scalar. Where one head alone may take the
   value, it is the checker's choice. A value that two heads may take, as
-  a number that a `u8` and a `u32` input both take, selects none, and
-  the call is unsupported 2 rather than guessed. So is a set whose
+  a numeral typed by its context, which a `u8` and a `u32` input both
+  take, selects none, and the call is unsupported 2 rather than guessed.
+  So is a set whose
   clauses do not all lend, or all take, their argument, before it runs,
   since how it runs depends on the clause. The
   [inference replay](../../tests/compiler/inference/) pins the choice
@@ -199,13 +202,22 @@ group, that the call runs has that width too, so
 `describe (seconds 3) + 1` adds as an octet when every candidate of
 `describe` writes `u8`. When one candidate writes `u32` instead, the
 checker still knows the width from the candidate it chose, which the
-evaluator does not keep, and the addition stays unsupported 1. A call of
-a local or a capture whose binder is written with a function type gives
-the width of the type that its arrows give once the call's arguments
-are applied, past any effects, so `f (u8 255) + 1` is an octet addition
-for `(f : u8 -> u8 / log)` and a `u32` one for `(f : u8 -> u32)`. Any
-other left operand, as an arm's binder or a local written with an alias
-of a function type, stays unsupported 1 rather than guess the width.
+evaluator does not keep. A call of a local or a capture whose binder is
+written with a function type gives the width of the type that its arrows
+give once the call's arguments are applied, past any effects, so
+`f (u8 255) + 1` is an octet addition for `(f : u8 -> u8 / log)` and a
+`u32` one for `(f : u8 -> u32)`.
+
+Where nothing written shows the width, the left operand's value may
+carry it. `u8 n` and `u32 n` give a number that carries its width, since
+the checker typed `n` with the constructor's scalar and a value is used
+at one type only, and an addition's sum carries the width it reduced by.
+So `describe (hours 3) + 1` is a `u32` addition when the hours candidate
+gives `u32 255`, and `g (u8 255) + 1` is an octet one when `g` is an
+arm's binder. A numeral carries none, as the checker types it by its
+context, so an addition whose left value is a numeral that nothing
+written types, as `g 255` for that binder, stays unsupported 1 rather
+than guess the width. The left operand runs before that is known.
 
 ```lr
 let bump :=
@@ -325,11 +337,13 @@ clause as it selects a candidate of an overload set, see [Calls](#calls):
 That clause runs in a frame of the nominal declaration, which owns the
 argument, and its body gives the representation. `main` reports such a
 value with its declaration and representation, as `value retry_count
-3`. The scalar constructors `u32` and `u8` give their numeral.
+3`. The scalar constructors `u32` and `u8` give their argument, which
+then carries its width.
 
 The checker selects a clause by the argument's type, which this
-evaluator does not keep. When a number fits two heads, as it fits both a
-u8 and a u32 input, the call is unsupported rather than guessed.
+evaluator does not keep. When a number fits two heads, as a numeral
+without a constructor fits both a u8 and a u32 input, the call is
+unsupported rather than guessed.
 Constructor clauses of one head are a group too, whose guards run in
 the nominal declaration's frame, as in `new u32 with | (n : u32) when
 big n -> 3 | (m : u32) -> m`.
@@ -452,11 +466,12 @@ value, products other than records, field projection, sums beyond
 a failure, destructors with effects, constructor clauses and top-level
 values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
-`u32` inputs. So are integer scalars other than `u8` and `u32`, such as
-the `u64 3` that the checker accepts, and the loan that a future or a
-clause value keeps while a later call takes the same place exclusively:
+`u32` inputs for a numeral that its context types. So are integer
+scalars other than `u8` and `u32`, such as the `u64 3` that the checker
+accepts, and the loan that a future or a clause value keeps while a
+later call takes the same place exclusively:
 `match future (size h) with | pending -> (bump h; pending.await)` runs
 to its value, and the checker accepts it too. The
 [execution suite](../../tests/compiler/execution/) keeps a clause value
-that consumes two owners' handles, and such calls of a set and of a
-group, as unsupported runs.
+that consumes two owners' handles, a set's call of such a numeral and
+an addition of one, as unsupported runs.
