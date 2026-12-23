@@ -21,9 +21,7 @@ let synth_node :=
     | 2  -> match numeral_fits b node type_u32 with
       | true  -> prim type_u32
       | false -> unsupported e missing_expression (node_start b node)
-    | 3  -> match text_literal b e node with
-      | true  -> prim type_string
-      | false -> 0
+    | 3  -> text_literal b e node (prim type_string)
     | 6 when (node_detail b node) == 43 -> synth_addition b e (first_child b node)
     | 7  -> synth_apply b e node
     | 8  -> synth_group b e node how
@@ -270,8 +268,8 @@ let text_escape :=
       | _   -> 0
     | _ -> 0
 
-// Check a quoted body from i to its closing quote at end. An invalid
-// escape rejects the literal. The check stops at the first hole, ${.
+// Check the text of a literal from i to end, between its holes. An
+// invalid escape rejects the literal at its backslash.
 let text_body :=
   | (b e : bytes) (i end : u32) : bool -> match i < end with
     | false -> true
@@ -285,42 +283,63 @@ let text_body :=
           )
           | _ -> text_body b e next end
       )
-      | 36 when (source_byte b (i + 1)) == 123 -> false
       | _ -> text_body b e (i + 1) end
 
 // A hole holds an expression with ordinary inference, as chapter 14 asks,
-// which reads its places through shared loans, so an error in any hole
-// rejects the literal. How a hole's value renders is not in this fragment,
-// so a literal with holes is unsupported at its first hole once they all
-// check. The walk ends at the first verdict, so holes linked into a ring
-// stop there too.
-let text_holes :=
-  | (b e : bytes) (hole at : u32) : bool -> match hole with
-    | _ when elaborate_failed e -> false
-    | 0 -> (
-      let _ := unsupported e missing_expression at;
-      false
-    )
+// which reads its places through shared loans. Its value renders as text:
+// an integer in decimal, as R220 renders a sum, and text as it is, as R221
+// renders a nested string. No other type renders in this fragment.
+let renders :=
+  | (b e : bytes) (hole : u32) : bool -> (
+    let shown := resolve e (synth b e (first_child b hole) use_shared);
+    let kind := type_kind e shown;
+    match true with
+      | _ when integer_type e shown -> true
+      | _ when kind == type_string -> true
+      | _ -> kind == type_str
+  )
+
+// Check the parts of a literal in source order, its text from i and its
+// holes from hole on, and return the offset of the first hole that does
+// not render, plus one, or zero. Such a hole is unsupported, so an error
+// in any later part wins over it. Each hole must end past the parts
+// before it, so holes linked into a ring, which only a crafted image
+// holds, stop at the first one met again.
+let text_parts :=
+  | (b e : bytes) (hole i end unrendered : u32) : u32 -> match hole with
+    | _ when elaborate_failed e -> 0
+    | 0 -> match text_body b e i end with
+      | true  -> unrendered
+      | false -> 0
+    | _ when opposite (i < (node_end b hole)) -> unsupported e missing_complete_tree i
+    | _ when opposite (text_body b e i (node_start b hole)) -> 0
     | _ -> (
-      let _ := synth b e (first_child b hole) use_shared;
-      text_holes b e (next_sibling b hole) at
+      let rendered := renders b e hole;
+      let first := match unrendered with
+        | 0 when opposite rendered -> (node_start b hole) + 1
+        | _ -> unrendered;
+      text_parts b e (next_sibling b hole) (node_end b hole) end first
     )
 
-// Both text types share the escapes, so str and string reject the same
-// literals. A raw literal starts with its prefix raw and has no escapes to
-// check. Its text is unsupported, as an interpolation is.
+// A literal of the text type ty. Both text types share the escapes, so
+// str and string reject the same literals. A raw literal starts with its
+// prefix raw and keeps every byte as written: it has no escapes and no
+// holes. A literal with holes makes new text each time it runs, which a
+// str, borrowing text that exists, cannot hold here.
 let text_literal :=
-  | (b e : bytes) (node : u32) : bool -> (
+  | (b e : bytes) (node ty : u32) : u32 -> (
     let start := node_start b node;
     let holes := first_child b node;
-    match source_byte b start with
-      | 114 -> (
-        let _ := unsupported e missing_expression start;
-        false
-      )
-      | _ -> match text_body b e (start + 1) ((node_end b node) - 1) with
-        | true  -> true
-        | false -> text_holes b e holes (node_start b holes)
+    let unrendered := match source_byte b start with
+      | 114 -> 0
+      | _   -> text_parts b e holes (start + 1) ((node_end b node) - 1) 0;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when holes == 0 -> ty
+      | _ when (type_kind e ty) == type_str ->
+        unsupported e missing_expression (node_start b holes)
+      | _ when unrendered == 0 -> ty
+      | _ -> unsupported e missing_expression (unrendered - 1)
   )
 
 // The form of the expression decides first, then the expected type. A
@@ -344,7 +363,7 @@ let check_against :=
       | false -> false;
     match node_kind b inner with
       | _ when bounded -> numeral_fits b inner kind
-      | 3 when kind == type_str -> text_literal b e inner
+      | 3 when kind == type_str -> 0 < (text_literal b e inner target)
       | 17 when descend e (node_start b inner) ->
         0 < (ascend e (check_match b e inner expected))
       | 7 when known_default b e inner kind -> default_now b e inner target
@@ -376,33 +395,9 @@ let known_default :=
       | _ -> names_default b e head
   )
 
-// Resolutions are 12-byte records, one per default call: the call node,
-// the type it constructs and the nominal declaration whose unit entry runs
-// there, plus one. A call whose type is still unknown records zero until
-// the end of its declaration resolves it.
-let resolution_row :=
-  | (index : u32) : u32 -> elaborate_resolution_base + (index * 12)
-
-let resolution_count :=
-  | (e : bytes) : u32 -> load_word e 68
-
-let add_resolution :=
-  | (e : bytes) (node target declared at : u32) : u32 -> (
-    let index := resolution_count e;
-    match index < elaborate_resolution_limit with
-      | false -> exhausted e limit_resolutions at
-      | true  -> (
-        let row := resolution_row index;
-        let _ := store_word e row node;
-        let _ := store_word e (row + 4) target;
-        let _ := store_word e (row + 8) declared;
-        store_word e 68 (index + 1)
-      )
-  )
-
 // The call runs the target's unit operation where it stands, so its
 // effects join the computation that makes the call, as a guard's, and the
-// operation must exist.
+// operation must exist. main.lr keeps the table of resolutions.
 let default_now :=
   | (b e : bytes) (node target : u32) : bool -> (
     let argument := next_sibling b (first_child b node);

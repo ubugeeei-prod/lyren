@@ -630,10 +630,10 @@ the 666-line limit, so the next lexical form, such as a character
 literal, needs a second lexer file, which every parser unit list then
 names. The tree
 keeps a string with lines or the raw prefix as one leaf, and a string
-with holes as one token with a child per hole. No consumer reads
-literal contents or hole trees yet: the next-dialect checker reports a
-raw literal and a hole unsupported, and the reference evaluator logs a
-string's source bytes. No consumer reads a constructor's result either:
+with holes as one token with a child per hole. The next-dialect checker
+types each hole's tree, and no consumer reads literal contents yet: the
+reference evaluator logs a string's source bytes. No consumer reads a
+constructor's result either:
 the next-dialect checker reports a sum declaration unsupported, and the
 recursion groups of lyren/elaborate read the payloads only. The checker
 reports a row of effects as `unsupported effects` at its first effect.
