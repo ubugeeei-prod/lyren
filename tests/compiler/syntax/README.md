@@ -359,7 +359,8 @@ standard input selects a half: `c` runs the cases, the edit and the
 random draws in 0.35 s, and `s` the three long literals in 0.62 s. In one
 process they took 0.98 s of the native fuel of about 1.1 s, which left
 the lexer little room to grow before the program trapped silently. Any
-other byte fails. The runner checks the summary line of each half:
+other byte fails. The runner compares the summary lines of the halves
+with [tokens.out](tokens.out):
 
 ```text
 tokens: 126 cases, 1 edit, 2000 random
@@ -491,7 +492,8 @@ around it.
 
 Copies of the library that read strings as leaves, laid out a clause list in a hole
 or let a match in a hole break its group each failed one of these checks. The
-runner checks `holes: 30 cases, 2 layouts at a fixed point`. The step budget and
+runner compares the summary line with [holes.out](holes.out),
+`holes: 30 cases, 2 layouts at a fixed point`. The step budget and
 the token limit of holes run with the other [limits](#limits) in their own process.
 
 [edits.lr](edits.lr) follows `syntax_edit` at the tree level, without the

@@ -82,7 +82,8 @@ are the lines without the closing indentation, each with its own line
 ending but the last, a line without pieces empty, and none when a
 nonblank line falls short of the closing indentation. A copy of text.lr
 that read such a short line instead of refusing it passed every case
-above and failed on a line of one space under a closing line of two. The runner checks
+above and failed on a line of one space under a closing line of two. The runner compares
+the summary with [contents.out](contents.out),
 `contents: 42 literals and 6 byte literals, 10 of them rule cases, 4 long literals to 60002 bytes, one malformed, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
 
 ## Fragments
@@ -147,7 +148,8 @@ a hole, read a line of spaces before a hole as blank, kept the framing
 line break, kept the text of a failed fragment, kept the closing quote,
 wrote LF for CRLF, read a carriage return before a hole as a line break
 or missed a hole between the bounds fail `title`, `spaced`, `title`,
-`byte_escape`, `R220`, `crlf`, `carriage` and `hole`. The runner checks
+`byte_escape`, `R220`, `crlf`, `carriage` and `hole`. The runner compares
+the summary with [fragments.out](fragments.out):
 
 ```text
 fragments: 23 cases, 5 alone, 1 full, 1000 drawn, 752 rendered and 248 rejected, 755 without holes as text.lr reads them, 2000 holes, 10000 scalars and 3000 lines
