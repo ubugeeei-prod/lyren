@@ -240,11 +240,12 @@ binder, and so is a match or a sequence whose value is `u8 255`, as in
 `(log "first"; u8 255) + 1`. A call's value takes the width that the
 result type of the clause it ran writes, which the checker held the body
 to, so `g 255 + 1` is an octet addition when that clause is
-`| (x : u8) : u8 -> x`, and so is `x + u8 100` for the arm's binder of
+`| (x : u8) : u8 -> x`, and so is `x + (u8 100)` for the arm's binder of
 `match small () with | x -> ...` when small writes `u8`, or a future's
 awaited call of it. Of an overload set, the candidate that ran decides,
 not the first one. The width goes into the record, as `u8 n` writes it,
-so 5,555 such calls take no record more. A numeral carries none
+so a call takes no new record, and the 5,555 calls of call_values still
+fit the 4,096 records. A numeral carries none
 otherwise, as the checker types it by its context, so an addition whose
 left value is a numeral that nothing written types, as `g 255` when the
 clause writes no result type, stays unsupported 1 rather than guess the
