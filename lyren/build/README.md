@@ -320,11 +320,12 @@ Run `lr new` to choose a name and template. The default `app` includes
 cross-compilation profiles. Choose `minimal` for a native development
 profile, the same example and tests. Both support `lr run check`.
 
-The minimal template writes a [typed workspace](../std/build/#workspaces).
-Its root `.config.lr` and `app/.config.lr` are ordinary modules of
+Both templates write a [typed workspace](../std/build/#workspaces).
+Their root `.config.lr` and `app/.config.lr` are ordinary modules of
 env.std.build, and the root's value lists the tasks `check`, `lint`,
 `build` and `test`. `lr run check --explain` prints the same plan for
-both templates. The app template still writes manifests.
+both templates. The app template's root also lists its profiles in a
+helper, `app_profiles`.
 
 For scripts use `lr new demo` or `lr new demo --template minimal`.
 Use `lr init demo` in an existing
@@ -340,14 +341,12 @@ lr run check
 ~~~
 
 The program prints `Hello, demo!`. A build without `--profile` uses the
-workspace's `dev` binding. Existing manifests retain their declared
-backends. New manifests use the following binding for both direct builds
+workspace's `dev` profile. Existing workspaces retain their declared
+backends. New projects use the following profile for both direct builds
 and the generated build task.
 
 ~~~lr
-let dev : profile = (
-  backend = backend.native,
-)
+let dev := profile ("dev", native);
 ~~~
 
 | Generated profile | Binary output under `.work/PROFILE/app/` |
@@ -360,7 +359,7 @@ let dev : profile = (
 
 See [WebAssembly profiles](wasm.md#webassembly-profiles) for adapter selection.
 
-`backend.native` supports Darwin arm64 and Linux x86-64. Other hosts
+The `native` backend supports Darwin arm64 and Linux x86-64. Other hosts
 fail during planning. To request bytecode explicitly, run
 `lr build //app:main --profile b0`. With native dev, `lr test //app:main`
 builds and executes `.work/dev/app/main` from the workspace root with

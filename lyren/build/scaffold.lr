@@ -52,80 +52,66 @@ let copy :=
 let text :=
   | (s : bytes) : u32 -> copy (s, 0, size s, false)
 
-// The app template keeps a first-boot manifest.
-let workspace_file :=
-  | (b : bytes, n : u32) : u32 -> (
-    let path := text ".config.lr\n";
-    let schema := text (
-      "let env.workspace.schema.(workspace, member, profile, backend, task, action)\n\n"
-    );
-    let start := text "let ";
-    let name := copy (b, 0, n, true);
-    let root := text (
-      "_workspace : workspace = (\n  extension = \"lr\",\n  repository = \"local/"
-    );
-    let project := copy (b, 0, n, false);
-    let close := text "\",\n)\n\n";
-    let app := text "let app : member = (\n  path = \"app\",\n)\n\n";
-    let dev := text "let dev : profile = (\n  backend = backend.native,\n)\n\n";
-    let profiles := extra_profiles 0;
-    let lint := text "let lint : task = (\n  action = action.lint,\n)\n\n";
-    let build := text (
-      "let build : task = (\n  action = action.build,\n  target = \"//app:main\",\n  profile = dev,\n)\n\n"
-    );
-    let test := text (
-      "let test : task = (\n  action = action.test,\n  target = \"tests/example.lr\",\n)\n\n"
-    );
-    let check := text (
-      "let check : task = (\n  action = action.group,\n  deps = [lint, build, test],\n)\n"
-    );
-    write 0
-  )
-
-let extra_profiles :=
+// The app template's profiles: the host, B0, both native targets and the
+// four WebAssembly profiles of the app manifest it replaces, in its order.
+let app_profiles :=
   | (_ : u32) : u32 -> (
-    let release := text "let release : profile = (\n  backend = backend.native,\n)\n\n";
-    let portable := text "let b0 : profile = (\n  backend = backend.b0,\n)\n\n";
-    let mac := text (
-      "let darwin_arm64 : profile = (\n  backend = backend.darwin_arm64,\n)\n\n"
-    );
-    let linux := text (
-      "let linux_x64 : profile = (\n  backend = backend.linux_x64,\n)\n\n"
-    );
-    let wasm := text "let wasm1 : profile = (\n  backend = backend.wasm1,\n)\n\n";
-    let wasi := text (
-      "let wasip1 : profile = (\n  backend = backend.wasip1,\n  features = (\n    simd = false,\n    threads = false,\n  ),\n)\n\n"
-    );
-    let p2 := text "let wasip2 : profile = (\n  backend = backend.wasip2,\n)\n\n";
-    let p3 := text "let wasip3 : profile = (\n  backend = backend.wasip3,\n)\n\n";
-    0
+    let about := text "// dev and release build for the host. b0 writes a B0 image, ";
+    let targets := text "darwin_arm64\n// and linux_x64 build for those ";
+    let wasm := text "hosts, and wasm1 to wasip3 write\n// WebAssembly. ";
+    let features := text "wasip1 forbids simd and threads, and wasip2 and wasip3\n";
+    let adapters := text "// need the tasks adapt_wasip2 or adapt_wasip3 and ";
+    let wit := text "component_wit.\nlet app_profiles :=\n";
+    let head := text "  | (dev : profile) : profiles -> (\n";
+    let release := text "    let release := profile (\"release\", native);\n";
+    let portable := text "    let portable := profile (\"b0\", b0);\n";
+    let mac := text "    let mac := profile (\"darwin_arm64\", darwin_arm64);\n";
+    let linux := text "    let linux := profile (\"linux_x64\", linux_x64);\n";
+    let core := text "    let core := profile (\"wasm1\", ";
+    let core_end := text "wasm1 backend_defaults);\n";
+    let scalar := text "    let scalar := forbid (\"simd\", ";
+    let threads := text "forbid (\"threads\", backend_defaults));\n";
+    let preview1 := text "    let preview1 := profile (\"wasip1\", ";
+    let preview1_end := text "wasip1 scalar);\n";
+    let preview2 := text "    let preview2 := profile (\"wasip2\", ";
+    let preview2_end := text "wasip2 backend_defaults);\n";
+    let preview3 := text "    let preview3 := profile (\"wasip3\", ";
+    let preview3_end := text "wasip3 backend_defaults);\n";
+    let components := text "    let components := more_profiles (preview2, ";
+    let last := text "more_profiles (preview3, no_profiles));\n";
+    let web := text "    let web := more_profiles (core, ";
+    let web_end := text "more_profiles (preview1, components));\n";
+    let hosts := text "    let hosts := more_profiles (mac, ";
+    let hosts_end := text "more_profiles (linux, web));\n";
+    let listed := text "    more_profiles (dev, more_profiles (release, ";
+    text "more_profiles (portable, hosts)))\n  )\n\n"
   )
 
-let package_file :=
-  | (_ : u32) : u32 -> (
-    let path := text "app/.config.lr\n";
-    let schema := text "let env.workspace.schema.(package, edition, binary)\n\n";
-    let package := text "let app : package = (\n  edition = edition.s0_7,\n)\n\n";
-    let main_target := text "let main : binary = (\n  source = \"main.lr\",\n)\n";
-    write 0
-  )
-
-// The minimal template's root is an ordinary module of env.std.build. Its
-// workspace value lists every task that lr run can start and the order of
-// each task's steps, so nothing is registered by a binding's name.
+// Both templates write a root that is an ordinary module of env.std.build.
+// Its workspace value lists every task that lr run can start and the order
+// of each task's steps, so nothing is registered by a binding's name. The
+// minimal root has only the dev profile.
 let typed_workspace :=
-  | (b : bytes, n : u32) : u32 -> (
+  | (b : bytes, n : u32, minimal : bool) : u32 -> (
     let path := text ".config.lr\n";
     let start := text "// The workspace of ";
 
     let project := copy (b, 0, n, false);
-    let about := text ".\n// It lists the app package, the dev profile and ";
+    let about := match minimal with
+      | true  -> text ".\n// It lists the app package, the dev profile and "
+      | false -> text ".\n// It lists the app package, its build profiles and ";
 
     let listed := text "the tasks that lr run can\n// start. ";
 
     let order := text "lr tasks lists check, lint, build and test, ";
     let runs := text "and lr run check runs\n";
     let once := text "// lint, build and test in this order, each once.\n";
+    let helper := match minimal with
+      | true  -> 0
+      | false -> (
+        let _ := text "\n";
+        app_profiles 0
+      );
 
     let root := text "let {public} root :=\n  | (_ : request) -> (\n";
     let dev := text "    let dev := profile (\"dev\", native);\n\n";
@@ -143,7 +129,9 @@ let typed_workspace :=
     let app := text "      more_members (member (\"app\", \"app\", no_tasks), ";
     let only := text "no_members),\n";
     let pins := text "      no_tools,\n";
-    let profiles := text "      more_profiles (dev, no_profiles),\n";
+    let profiles := match minimal with
+      | true  -> text "      more_profiles (dev, no_profiles),\n"
+      | false -> text "      app_profiles dev,\n";
     let tasks := text "      more_tasks (check, steps)\n    )\n  )\n";
     write 0
   )
@@ -196,12 +184,8 @@ let main :=
       | true  -> read 0
       | false -> first;
     let n := read_name (b, 0, start);
-    let workspace := match minimal with
-      | true  -> typed_workspace (b, n)
-      | false -> workspace_file (b, n);
-    let package := match minimal with
-      | true  -> typed_package 0
-      | false -> package_file 0;
+    let workspace := typed_workspace (b, n, minimal);
+    let package := typed_package 0;
     let entry := main_file (b, n);
     let suite := suite_file 0;
     let readme := text "README.md\n# ";
