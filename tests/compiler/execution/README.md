@@ -181,6 +181,8 @@ Each case changes one thing next to a row or another case.
 | [future_once](cases/future_once.lr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
 | [add_order](cases/add_order.lr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |
 | [add_wrap32](cases/add_wrap32.lr) | add_order | The largest `u32` plus one is 0. |
+| [add_wide](cases/add_wide.lr) | add_wrap32 | Two `u64` numbers whose sum passes 2^32 carry into the high word: `value 5000000000`. Before: `unsupported 1`. |
+| [add_wide_chain](cases/add_wide_chain.lr) | add_wide | A second addition carries again from a sum that has a high word already: `value 12000000000`. |
 | [add_chain](cases/add_chain.lr) | add_order | Addition associates left, and each octet sum wraps. |
 | [add_input](cases/add_input.lr) | add_order | `x + 1` for an input written `x : u8` wraps 255 + 1 to 0. |
 | [add_capture](cases/add_capture.lr) | add_input | A capture of that input adds as an octet too. |
@@ -441,5 +443,6 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 13.7 s,
-including five compilations and 128 programs.
+Mach-O objects with the system linker, ran the whole suite in 21.8 s
+while the six other evaluator suites ran, including five compilations
+and 130 programs.

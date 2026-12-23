@@ -585,17 +585,34 @@ let lookup_capture :=
         | false -> lookup_capture b v name (value_third v capture)
     )
 
-// The decimal value of a number token. The checker accepts a numeral only
-// as an integer that its u8 or u32 holds, so the value never wraps here.
+// The decimal value of a number token as its high and low words. The
+// checker accepts a numeral only as an integer that its u8, u32 or u64
+// holds, so the value never wraps here. Each digit multiplies the low
+// word by ten in 16-bit halves, whose products fit a word, and carries
+// what passes 2^32 into the high word.
 let decimal_value :=
-  | (b : bytes) (i stop n : u32) : u32 -> match i < stop with
-    | false -> n
-    | true  -> decimal_value b (i + 1) stop ((n * 10) + ((source_byte b i) - 48))
+  | (b : bytes) (i stop high low : u32) : (u32, u32) -> match i < stop with
+    | false -> (high, low)
+    | true  -> (
+      let digit := (source_byte b i) - 48;
+      let top := (low / 65536) * 10;
+      let bottom := ((low_half low) * 10) + digit;
+      let carry := (top + (bottom / 65536)) / 65536;
+      let next := ((low_half top) * 65536) + bottom;
+      decimal_value b (i + 1) stop ((high * 10) + carry) next
+    )
 
+// The low 16 bits of a word.
+let low_half :=
+  | (word : u32) : u32 -> word - ((word / 65536) * 65536)
+
+// A number keeps its high word in the record's third word, which only a
+// u64 reads.
 let number_value :=
   | (b v : bytes) (node : u32) : u32 -> (
     let start := node_start b node;
-    plain_value v value_u32 (decimal_value b start (node_end b node) 0) start
+    let (high, low) := decimal_value b start (node_end b node) 0 0;
+    new_value v value_u32 low 0 high start
   )
 
 // The binder of the local or capture that a name reads at run time, or
@@ -630,10 +647,15 @@ let evaluate_addition :=
       | 0 -> 0
       | _ -> evaluate b v (next_sibling b left) take_consume;
     let sum := (value_first v first) + (value_first v second);
+    let carry := match sum < (value_first v first) with
+      | true  -> 1
+      | false -> 0;
+    let high := ((value_third v first) + (value_third v second)) + carry;
     match true with
       | _ when run_halted v -> 0
       | _ when width == 0 -> lacking v lacking_expression at
       | _ when width == 8 -> new_value v value_u32 (sum - ((sum / 256) * 256)) 8 0 at
+      | _ when width == 64 -> new_value v value_u32 sum 64 high at
       | _ -> new_value v value_u32 sum width 0 at
   )
 
