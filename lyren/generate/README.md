@@ -5,8 +5,8 @@ This library translates a complete next-dialect unit from the
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions with typed inputs that may call
-themselves, local bindings, `u32`, providers as values, preallocated
-providers and the
+themselves, local bindings, `u32`, unit, providers as values,
+preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
 `alloc p` and `attempt` with their scopes `with h (e)` and
 `let _ := with h;`. The generated program requests each payload slot
@@ -51,9 +51,11 @@ whole-line comments and spaces that separate no two tokens with
 does. The filter reads a request byte, then an
 image, on standard input and prints the program, or one verdict line and
 traps, so no partial program escapes. The request names the build
-restriction: `G` none, `H` `no_heap`, `A` `no_alloc`. A malformed image
-is an unsupported tree. Join [runtime.lr](runtime.lr) and the program
-with one LF and compile the result with C0.
+restriction: `G` none, `H` `no_heap`, `A` `no_alloc`. `V` has none, and
+its program also prints main's value after the outcome, see
+[Values](#values). A malformed image is an unsupported tree. Join
+[runtime.lr](runtime.lr) and the program with one LF and compile the
+result with C0.
 
 ```text
 $ printf I | cat - unit.lr | parse > unit.image
@@ -135,19 +137,62 @@ With seven slots in `r`, `with (alloc r) (build 0)` prints `r+0`,
 children. With five, the second parent fails, and each call drops what
 it holds: `r-N`, `r-3`, `r-2`, then `r-1` and `r-0`.
 
+## Values
+
+The [next-dialect checker](../elaborate/) and the
+[reference evaluator](../interpret/) read a program whose `main` takes
+unit. The same image runs natively:
+
+```lr
+let add :=
+  | (a : u32) (b : u32) : u32 -> a + b
+
+let main :=
+  | () -> add 2 3
+```
+
+```text
+$ printf C | cat - add_call.image | elaborate
+accepted
+$ printf R | cat - add_call.image | interpret
+entries 0 body - drops - value 5
+$ printf V | cat - add_call.image | generate > add_call.s0
+```
+
+A unit input binds nothing and takes no parameter, so `lr_main` takes
+the machine alone. Request `V` ends the entry with a report:
+
+```lr
+let main :=
+  | (_ : u32) -> (
+    let m := machine_new 0;
+    let (outcome, result) := lr_main m;
+    let _ := machine_finish m outcome result 0;
+    report_word outcome result
+  )
+```
+
+The program prints `heap 0`, `success` and `value 5`. A value is
+reported as the evaluator prints it, a word in decimal and unit as `()`,
+and only after a success. A value of another type has no report yet, so
+`V` leaves such an entry unsupported. Requests `G`, `H` and `A` print no
+value, and the programs they give are the same as before `V` existed.
+
 ## Fragment
 
 | Declaration | Meaning |
 | --- | --- |
 | `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with at most one type parameter. |
 | `let f := \| -> body` | A nullary function. |
+| `let f := \| () -> body` | A function of the unit input, which binds nothing. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
 | `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so it may call itself. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
-| `let main := \| -> body` | The entry, a nullary function. |
+| `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
-An input's type is `u32`, `provider` or a declared sum, applied or not. A
-function takes at most 14 inputs.
+An input's type is `u32`, `provider` or a declared sum, applied or not,
+or the input is `()`, which matches unit. A function takes at most 14
+inputs besides unit ones.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -155,7 +200,7 @@ parameter, `u32` or a declared sum, applied or not. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
 only.
 
-An expression is a `u32` literal, a local, a declared provider, `c e` or
+An expression is a `u32` literal, `()`, a local, a declared provider, `c e` or
 `c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
 `u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
@@ -230,6 +275,12 @@ value. Status 1 means it failed and already dropped what it held.
   them: their entries leave before the failure arm, and the callee drops
   an owned input on every exit where it still holds it, the last input
   first. A declared provider used as a value is its number.
+- **Unit.** `()` holds nothing, so its operand is zero, a unit input
+  takes no parameter of the generated function and a unit argument
+  passes none: `five ()` for `| () : u32 -> 5` calls `lr_five m`. A
+  word where unit is expected, as `five 3`, and unit where a word is, as
+  `next ()` for `| (n : u32) : u32 -> n + 1`, are type errors at the
+  argument, where the checker rejects them too.
 - **Types.** A function is typed by lowering it without output, a callee
   on its first call, then lowered again with output. Both passes follow
   the same path. A written result type must be the body's type, or the
@@ -409,7 +460,7 @@ capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 75,564 of C0's 81,919 input bytes and 20,530 of its 21,999 tokens.
+has 76,864 of C0's 81,919 input bytes and 20,843 of its 21,999 tokens.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,176 bytes and walks trees
@@ -424,7 +475,9 @@ arms, an arm that moves an owned value from outside the match, reading a
 handle field through a loan without consuming the value, division,
 comparisons and the other operators,
 explicit region annotations, a direct initializer that names its
-destination, pinning, cancellation and direct arrays are missing.
+destination, pinning, cancellation and direct arrays are missing, and so
+are grouped inputs such as `(a b : u32)`, which the checker does not
+read either, and a report of a value other than a word or unit.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the

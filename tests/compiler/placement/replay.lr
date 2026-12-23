@@ -524,6 +524,49 @@ let replay_rows :=
         replay_rows dir generator buffer scenarios prefix rows fd (stop + 1)
       )
 
+let value_source :=
+  | (name extension : bytes) : bytes ->
+    append_bytes (append_bytes ("tests/compiler/placement/values/", name), extension)
+
+// A value program is a whole unit, generated for request V, so its program
+// prints main's value after the outcome. That output must be its .out file
+// exactly. A program the generator refuses is listed with its verdict.
+let value_row :=
+  | (dir generator buffer name : bytes) : bytes -> (
+    let program := value_source name ".lr";
+    let generated := append_bytes (dir, "placement-row.s0");
+    match generated_by dir generator buffer "V" program generated with
+      | false -> append_bytes (append_bytes (" ", verdict_text program generated), "\n")
+      | true  -> (
+        let unit := append_bytes (dir, "placement-row-unit.lr");
+        let _ := join (buffer, unit, "lyren/generate/runtime.lr", "", generated);
+        let exe := compile (dir, unit, "placement-row");
+        let expected := read_text (value_source name ".out") 256;
+        let _ := observe_file (dir, exe, program, 0, expected);
+        " passed\n"
+      )
+  )
+
+// Each name of values.txt runs in a child, as each row does.
+let replay_values :=
+  | (dir generator buffer names : bytes) (fd i : u32) : u32 ->
+    match i < (size names) with
+      | false -> 0
+      | true  -> (
+        let stop := line_stop names i;
+        let pid := checked (host_fork 0, "value fork");
+        let _ := match pid with
+          | 0 -> (
+            let name := span_bytes names i stop;
+            let outcome := value_row dir generator buffer name;
+            let line := append_bytes (append_bytes ("values/", name), outcome);
+            let _ := write_part (fd, line, 0, size line);
+            process_exit 0
+          )
+          | _ -> expect_exit (pid, 0, "value program");
+        replay_values dir generator buffer names fd (stop + 1)
+      )
+
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
@@ -539,11 +582,13 @@ let main :=
     let scenarios := read_text "tests/compiler/placement/scenarios.jsonl" 16384;
     let cases := read_text "tests/compiler/placement/cases.jsonl" 32768;
     let handlers := read_text "lyren/.x/tests/placement/handlers.jsonl" 4096;
+    let values := read_text "tests/compiler/placement/values.txt" 1024;
     let path := append_bytes (dir, "placement-rows.out");
     let fd := checked (open_file (path, 577, 384), path);
     let _ := replay_rows dir generator buffer scenarios "" rows fd 0;
     let _ := replay_rows dir generator buffer scenarios "" cases fd 0;
     let _ := replay_rows dir generator buffer scenarios "handlers/" handlers fd 0;
+    let _ := replay_values dir generator buffer values fd 0;
     let _ := checked (host_close fd, path);
     let _ := identical ("tests/compiler/placement/rows.txt", path);
     show "placement rows passed through generated native programs\n"
