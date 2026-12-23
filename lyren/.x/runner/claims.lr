@@ -50,18 +50,21 @@ let read_location :=
     location (line, text)
   )
 
-let finding := new (bytes, location, bytes)
+let finding := new (bytes, location)
 
 let no_finding :=
-  | (_ : u32) : finding -> finding ("", location (0, ""), "")
+  | (_ : u32) : finding -> finding ("", location (0, ""))
 
-// A rule names the obligation that fails. The message is illustrative.
+// A rule names the obligation that fails, and at where it fails. A message
+// follows, which is illustrative: the reader requires one but keeps none,
+// since no adapter compares prose.
 let read_finding :=
   | (r : case_reader) : finding -> (
     let rule := name_field r "rule";
     let at := read_location r;
     let message := text_field r "message";
-    finding (rule, at, message)
+    let _ := reader_require r (present message) "missing message";
+    finding (rule, at)
   )
 
 // syntax := (status, tree), with the finding of a recovered source before
@@ -94,12 +97,13 @@ let check_scope := new (bool, bytes)
 // check := (status, context, verdict) and the inferred type of target for
 // accept, or the finding for reject. An accept leaves the type out where
 // the rules leave it open, and may name the inputs of target that are
-// erased, written or inferred, as zero := ("n", "h") or zero := ().
-let check_claim := new (bytes, check_scope, bytes, bytes, bytes, finding)
+// erased, written or inferred, as zero := ("n", "h") or zero := (). A
+// check that passes names, after its status, the checker that observes
+// it: next, the next-dialect checker of lyren/elaborate, or dependent.
+let check_claim := new (bytes, bytes, check_scope, bytes, bytes, bytes, finding)
 
 let check_context :=
-  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
-    : check_scope -> context
+  | (check_claim (_, _, context, _, _, _, _) : check_claim) : check_scope -> context
 
 // A case without a context claims a check of its entire unit.
 let read_scope :=
@@ -138,12 +142,19 @@ let read_zero :=
       names
     )
 
+// The checker that a check names, as in checker := next, or empty text.
+let read_checker :=
+  | (r : case_reader) : bytes -> match peek_is r "checker" with
+    | true  -> one_of r (name_field r "checker") "next" "dependent"
+    | false -> ""
+
 let read_check :=
   | (r : case_reader) : check_claim -> match peek_is r "check" with
-    | false -> check_claim ("", check_scope (true, ""), "", "", "", no_finding 0)
+    | false -> check_claim ("", "", check_scope (true, ""), "", "", "", no_finding 0)
     | true  -> (
       let _ := product_open r "check";
       let status := status_field r;
+      let checker := read_checker r;
       let context := read_scope r;
       let verdict := one_of r (name_field r "verdict") "accept" "reject";
       let accepted := check_same verdict "accept" 0;
@@ -157,7 +168,7 @@ let read_check :=
         | true  -> no_finding 0
         | false -> read_finding r;
       let _ := product_close r;
-      check_claim (status, context, verdict, inferred, erased, refused)
+      check_claim (status, checker, context, verdict, inferred, erased, refused)
     )
 
 // execute := (status, value): the value that running target gives.

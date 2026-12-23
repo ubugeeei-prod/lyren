@@ -86,11 +86,10 @@ let located_end :=
   | (source : bytes) (location (line, text) : location) : u32 ->
     (find_text source text (line_start source line 0)) + (size text)
 
+// A finding lies on the line that it names. The reader already required
+// its message.
 let valid_finding :=
-  | (id source : bytes) (finding (rule, at, message) : finding) : u32 -> (
-    let _ := located id source at;
-    case_require id (0 < (size message)) "missing message"
-  )
+  | (id source : bytes) (finding (rule, at) : finding) : u32 -> located id source at
 
 // The code that the dependent checker reports for a failed obligation, or
 // empty text for one that it cannot tell apart. Its README lists them. A
@@ -108,16 +107,35 @@ let dependent_code :=
     | _ when check_same rule "unused_linear" 0     -> "E49"
     | _                                            -> ""
 
-// Only the parser and the dependent checker have adapters so far. Any other
-// phase that a case claims stays pending.
+// The word that the next-dialect checker of lyren/elaborate prints for a
+// failed obligation, or empty text for one that it cannot tell apart. Its
+// report.lr names every word. A name that neither the unit nor the prelude
+// gives a meaning is scope. A name of a value where a type belongs is
+// type, the only kind it checks. A use that leaves more than one candidate
+// of an overload set is ambiguous.
+let next_word :=
+  | (rule : bytes) : bytes -> match true with
+    | _ when check_same rule "unbound_name" 0    -> "scope"
+    | _ when check_same rule "kind_mismatch" 0   -> "type"
+    | _ when check_same rule "ambiguous_input" 0 -> "ambiguous"
+    | _                                          -> ""
+
+// What the checker that a passing check names reports for a rule.
+let checker_word :=
+  | (checker rule : bytes) : bytes -> match check_same checker "next" 0 with
+    | true  -> next_word rule
+    | false -> dependent_code rule
+
+// Only the parser and the checkers have adapters so far. Any other phase
+// that a case claims stays pending.
 let pending_only :=
   | (id status : bytes) : u32 -> match present status with
     | false -> 0
     | true  -> case_require id (check_same status "pending" 0) "unsupported phase claim"
 
 let check_accepts :=
-  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
-    : bool -> check_same verdict "accept" 0
+  | (check_claim (_, _, _, verdict, _, _, _) : check_claim) : bool ->
+    check_same verdict "accept" 0
 
 // A run or an editor preview follows an accepted check.
 let validate_follow :=
@@ -146,7 +164,7 @@ let validate_follow :=
 let validate_tree :=
   | (id source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
     : u32 -> (
-    let finding (rule, at, message) := recovered;
+    let finding (rule, at) := recovered;
     let _ := case_require id (check_same status "pass" 0) "syntax claims pass";
     let _ := case_require id (0 < (size tree)) "missing tree";
     match present rule with
@@ -154,42 +172,55 @@ let validate_tree :=
       | true  -> valid_finding id source recovered
   )
 
-// A check passes only through the dependent checker, which reports the
-// verdict, the type of target and, for the rules that it tells apart, a
-// code at an offset. A reject whose rule it cannot tell apart stays pending.
-// A check of the entire unit has no target to give a type or zero list.
+// A check passes through the checker that it names. Both report the
+// verdict and, for the rules that they tell apart, a word or code at an
+// offset. Only the dependent checker prints the type of target, so a
+// check of next gives no type or zero list. A reject whose rule its
+// checker cannot tell apart stays pending. A check of the entire unit has
+// no target to give a type or zero list.
 let validate_check :=
   | (id source : bytes)
-    (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
+    (check_claim (status, checker, context, verdict, inferred, erased, refused)
+      : check_claim)
     : u32 -> (
     let _ := case_require id (present status) "missing expectation";
+    let named := match check_same status "pass" 0 with
+      | true  -> present checker
+      | false -> left_out checker;
+    let _ := case_require id named "a check names its checker exactly when it passes";
     let check_scope (targeted, declared) := context;
     let untyped := both (left_out inferred) (left_out erased);
     let _ := case_require id (either targeted untyped) "a unit has no target";
+    let typed := match check_same checker "next" 0 with
+      | true  -> untyped
+      | false -> true;
+    let _ := case_require id typed "the next checker prints no type";
     match check_same verdict "accept" 0 with
       | true  -> 0
       | false -> (
-        let finding (rule, at, message) := refused;
+        let finding (rule, at) := refused;
         let _ := valid_finding id source refused;
-        let told := present (dependent_code rule);
+        let told := present (checker_word checker rule);
         let observed := either (check_same status "pending" 0) told;
         case_require id observed "no adapter tells this rule apart"
       )
   )
 
 let claims_check :=
-  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
-    : bool -> present status
+  | (check_claim (status, _, _, _, _, _, _) : check_claim) : bool -> present status
+
+// The checker that a passing check names, or empty text.
+let checker_of :=
+  | (check_claim (_, checker, _, _, _, _, _) : check_claim) : bytes -> checker
 
 let recovered_tree :=
   | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> (
-    let finding (rule, at, message) := recovered;
+    let finding (rule, at) := recovered;
     present rule
   )
 
 let checks_target :=
-  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
-    : bool -> (
+  | (check_claim (_, _, context, _, _, _, _) : check_claim) : bool -> (
     let check_scope (targeted, declared) := context;
     targeted
   )
@@ -234,16 +265,16 @@ let put_phase :=
 
 let put_syntax :=
   | (syntax_claim (status, tree, recovered) : syntax_claim) : u32 -> (
-    let finding (rule, at, message) := recovered;
+    let finding (rule, at) := recovered;
     let _ := put_phase " syntax " status;
     put_phase " recovered " rule
   )
 
 let put_check :=
-  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
-    : u32 -> (
-    let finding (rule, at, message) := refused;
+  | (check_claim (status, checker, _, verdict, _, _, refused) : check_claim) : u32 -> (
+    let finding (rule, at) := refused;
     let _ := put_phase " check " status;
+    let _ := put_phase " by " checker;
     let _ := put_phase " " verdict;
     put_phase " " rule
   )
@@ -307,7 +338,7 @@ let put_text :=
 let put_request :=
   | (id source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
     (checked : check_claim) : u32 -> (
-    let finding (rule, at, message) := recovered;
+    let finding (rule, at) := recovered;
     let check_scope (targeted, context) := check_context checked;
     let kind := match true with
       | _ when present rule   -> 114
@@ -329,8 +360,8 @@ let put_request :=
 
 let model_only :=
   | (syntax_claim (syn, tree, recovered) : syntax_claim)
-    (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
-    : bool -> both (left_out syn) (left_out status)
+    (check_claim (status, _, _, _, _, _, _) : check_claim) : bool ->
+    both (left_out syn) (left_out status)
 
 // A model case claims nothing else. List it for T or write its model for R.
 let list_model :=
