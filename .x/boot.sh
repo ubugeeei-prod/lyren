@@ -19,12 +19,14 @@ mach() {
 }
 
 translate() {
+    printf 'Compiling %s\n' "$2" >&2
     "$mlir" --mlir-to-llvmir "$1" -o "$w/$2.ll"
     /usr/bin/clang -Wno-override-module -O1 "$w/$2.ll" -o "$w/$2"
 }
 
 case $(uname -s)-$(uname -m) in
     Darwin-arm64)
+        echo 'Locating macOS SDK' >&2
         sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
         mlir=${MLIR_TRANSLATE:-$(command -v mlir-translate || echo /opt/homebrew/opt/llvm@17/bin/mlir-translate)}
         translate "$m/seed.mlir" seed
@@ -44,9 +46,11 @@ case $(uname -s)-$(uname -m) in
         cat "$n/darwin_host.lr" >> "$w/arm64.lr"
         cat "$w/arm64.lr" "$n/darwin_process.lr" > "$w/link.lr"
         for tool in bind link; do
+            printf 'Building %s\n' "$tool" >&2
             "$w/c0" < "$w/$tool.lr" | "$w/lower" > "$w/$tool.o"
             mach "$tool"
         done
+        echo 'Building workspace packer' >&2
         cat "$w/api.lr" .x/{workspace,darwin_pack}.lr |
             "$w/bind" | "$w/link" > "$w/pack.o"
         mach pack
@@ -64,7 +68,9 @@ case $(uname -s)-$(uname -m) in
     *) echo 'Expected Apple silicon or Linux x86-64.' >&2; exit 1 ;;
 esac
 
+echo 'Building workspace tools' >&2
 "$w/pack" "$w"
+echo 'Checking lr tasks' >&2
 "$w/lr" tasks >/dev/null
 printf '%s\n' "$w/lr" > "$w/current"
 trap - EXIT
