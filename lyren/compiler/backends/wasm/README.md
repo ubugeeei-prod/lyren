@@ -103,10 +103,11 @@ Halt sets global 3 to 1. A local read or write costs two dispatches
 costs two instead of 13. Stack slots above the top and memory after a
 trap are not part of the result.
 
-The templates of the shared functions, both helpers and both frame steps
-are packed four bytes to a word in [lower.lr](lower.lr). C0 compiles
-each literal byte to about five instructions, and the tool archive and
-the playground's backend module both pay for them.
+The templates of the shared functions, both helpers, both frame steps
+and both direct calls are packed four bytes to a word in
+[lower.lr](lower.lr). C0 compiles each literal byte to about five
+instructions, and the tool archive and the playground's backend module
+both pay for them.
 
 The initial 17-page memory holds 1 MiB of user bytes followed by
 two stacks of 4,096 words. WASI commands permit growth up to 32 pages for the component adapter. B0 access remains bounded to the first MiB. The budget is five billion B0 instructions.
@@ -115,9 +116,10 @@ Host I/O wait time is outside the budget.
 The [Wasm tests](../../../../tests/compiler/wasm/) exercise binary
 framing, LEB boundaries, the Preview 1 bindings, the signed address bound and pre-emission
 rejection. They also run Call and Return programs, including both
-4,096-entry stacks, natively and as both modules in a reference engine,
-and require the same status and output. Include ignored tests to cover
-the maximum table size.
+4,096-entry stacks and a C0-compiled program, natively and as both
+modules in a reference engine, and require the same status and output.
+Engine runs with a few units of fuel check every charge above. Include
+ignored tests to cover the maximum table size.
 For an engine-level check, use the [C0 core](../../../bootstrap/c0/core/) files.
 Lower `compiler.b0`, run that module with [the core sources](../../../bootstrap/c0/core/), LF and `b0_entry.lr`
 as input, and compare the output bytes to `compiler.b0`. Use an engine supporting at least 65,547 defined and
