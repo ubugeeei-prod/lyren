@@ -1,144 +1,7 @@
-// Replay tests/elaboration/erasure.jsonl through the CLI filter. Every row
-// is a fresh next-dialect module, so requests D and X force dependent
-// checking. A zero list names the target's own inputs whose written or
-// inferred usage is 0 in the expanded preview.
-//
-// Pending rows need a construct this fragment lacks.
-let pending_erasure :=
-  | (id : bytes) : bool -> match true with
-    | _ when same_text (id, "branch")           -> true
-    | _ when same_text (id, "capture")          -> true
-    | _ when same_text (id, "implicit_runtime") -> true
-    | _ when same_text (id, "index")            -> true
-    | _ when same_text (id, "bound")            -> true
-    | _ when same_text (id, "invalid_proof")    -> true
-    | _ when same_text (id, "strict_read")      -> true
-    | _ when same_text (id, "transport")        -> true
-    | _ when same_text (id, "literal_pattern")  -> true
-    | _                                         -> same_text (id, "linear")
-
-let opening_bracket :=
-  | 40  -> true
-  | 123 -> true
-  | _   -> false
-
-let closing_bracket :=
-  | 41  -> true
-  | 125 -> true
-  | _   -> false
-
-// Offset of the bracket that closes the binder whose domain starts at i.
-let domain_end :=
-  | (ty : bytes) (i depth : u32) : u32 -> match true with
-    | _ when i == (size ty)                 -> i
-    | _ when opening_bracket (get (ty, i)) -> domain_end ty (i + 1) (depth + 1)
-    | _ when closing_bracket (get (ty, i)) -> match depth with
-      | 0 -> i
-      | _ -> domain_end ty (i + 1) (depth - 1)
-    | _ -> domain_end ty (i + 1) depth
-
-let name_end :=
-  | (ty : bytes) (i : u32) : u32 -> match true with
-    | _ when i == (size ty)       -> i
-    | _ when (get (ty, i)) == 32 -> i
-    | _                          -> name_end ty (i + 1)
-
-let listed :=
-  | (zeros label : bytes) : bytes -> (
-    let quoted := append_bytes ("\"", append_bytes (label, "\""));
-    match size zeros with
-      | 1 -> append_bytes (zeros, quoted)
-      | _ -> append_bytes (zeros, append_bytes (",", quoted))
-  )
-
-// A binder of the outer telescope starts at i.
-let binder_at :=
-  | (ty : bytes) (i : u32) : bool -> match (i + 8) < (size ty) with
-    | true  -> matches_at (ty, i, "forall ", 0)
-    | false -> false
-
-// Walk the outer telescope of a printed type, such as
-// forall (n @ 0 : nat) -> nat. A usage inside a domain belongs to a
-// nested function, never to the target, so skip each domain whole.
-let zero_inputs :=
-  | (ty : bytes) (i : u32) (zeros : bytes) : bytes -> match binder_at ty i with
-    | false -> append_bytes (zeros, "]")
-    | true  -> (
-      let label_end := name_end ty (i + 8);
-      let close := domain_end ty label_end 0;
-      let more := match matches_at (ty, label_end, " @ 0 :", 0) with
-        | true  -> listed zeros (slice_of (ty, i + 8, label_end))
-        | false -> zeros;
-      zero_inputs ty (close + 5) more
-    )
-
-// The expected list as written in the row, brackets included.
-let zero_field :=
-  | (b : bytes, start : u32, end : u32) : bytes -> (
-    let open := key_end (b, start, end, "\"zero\":");
-    let _ := require (0 < open, "missing zero list");
-    slice_of (b, open, key_end (b, open, end, "]"))
-  )
-
-let target_zeros :=
-  | (dir cli source : bytes) : bytes ->
-    zero_inputs (query_type dir cli "X" source "\ttarget\t") 0 "["
-
-// Publish the previous module first. Both modules check alone and the old
-// client checks against the previous one. The change is compatible when
-// the zero lists agree and that client still checks against the new
-// module. It is breaking when the client fails with a usage violation.
-let compatibility :=
-  | (dir cli b : bytes) (start end : u32) (source zeros : bytes) : bytes -> (
-    let previous := field (b, start, end, "\"previous\":\"");
-    let client := append_bytes ("\n\n", field (b, start, end, "\"client\":\""));
-    let old := cli_status dir cli "D" (append_bytes (previous, client));
-    let _ := require (old == 0, "old client rejected by the previous module");
-    let before := target_zeros dir cli previous;
-    let replay := cli_status dir cli "D" (append_bytes (source, client));
-    let reply := read_text (append_bytes (dir, "stdout"));
-    match replay with
-      | 0 when same_text (before, zeros)         -> "compatible"
-      | 0                                        -> "unreviewed"
-      | _ when matches_at (reply, 0, "E49@", 0) -> "breaking"
-      | _                                        -> "rejected"
-  )
-
-// An accepted row checks under D. Its expanded target type must list the
-// same zero inputs. Every supported rejection is a usage violation.
-let erasure_row :=
-  | (dir cli b : bytes) (start end : u32) (id : bytes) : u32 -> (
-    let source := field (b, start, end, "\"source\":\"");
-    let status := cli_status dir cli "D" source;
-    let _ := match key_end (b, start, end, "\"status\":\"rejected\"") with
-      | 0 -> (
-        let _ := require_row (id, status == 0);
-        let _ := expect (cli, append_bytes (dir, "stdout"), "D");
-        let zeros := target_zeros dir cli source;
-        let _ := require_row (id, same_text (zeros, zero_field (b, start, end)));
-        match key_end (b, start, end, "\"previous\":\"") with
-          | 0 -> 0
-          | _ -> (
-            let observed := compatibility dir cli b start end source zeros;
-            let wanted := field (b, start, end, "\"compatibility\":\"");
-            require_row (id, same_text (observed, wanted))
-          )
-      )
-      | _ -> rejected_as dir id status "E49@";
-    1
-  )
-
-let erasure_rows :=
-  | (dir cli b : bytes) (i tally : u32) : u32 -> match i < (size b) with
-    | false -> tally
-    | true  -> (
-      let end := row_end (b, i);
-      let id := field (b, i, end, "\"id\":\"");
-      let counted := match pending_erasure id with
-        | true  -> 0
-        | false -> erasure_row dir cli b i end id;
-      erasure_rows dir cli b (end + 1) (tally + counted)
-    )
+// Erasure through the CLI filter, next to the TYP.ERASE cases in
+// lyren/.x/tests/types/erasure, which the conformance runner pairs with the
+// same filter: numerals, inference through calls, the expanded preview
+// and grammar selection. Requests D and X force dependent checking.
 
 // Adjacent numerals: an expected nat keeps any exact value, an argument
 // takes the type of its domain and nat never converts to u32. Without
@@ -234,9 +97,6 @@ let routing_cases :=
 let erasure_replay :=
   | (dir : bytes) : u32 -> (
     let cli := append_bytes (dir, "evidence-cli");
-    let rows := read_text "tests/elaboration/erasure.jsonl";
-    let tally := erasure_rows dir cli rows 0 0;
-    let _ := require (tally == 10, "expected 10 checked erasure rows");
     let _ := preview_cases dir cli;
     let _ := routing_cases dir cli;
     let _ := inference_cases dir cli 0;
@@ -252,5 +112,5 @@ let verify_erasure :=
         let _ := erasure_replay dir;
         process_exit 0
       )
-      | _ -> expect_exit (pid, 0, "erasure rows")
+      | _ -> expect_exit (pid, 0, "erasure checks")
   )

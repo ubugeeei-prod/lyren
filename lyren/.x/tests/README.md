@@ -43,6 +43,7 @@ own reader.
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [floats](evaluation/numbers/floats.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
+| TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -123,7 +124,9 @@ let output := (
 - `check := (status, context, verdict, ...)` gives the type `target` is
   declared with as `context`, empty when it has none. Accept adds the
   exact `inferred` type of `target`, compared by conversion, unless the
-  rules leave that type open. Reject adds the failed obligation as
+  rules leave that type open. It may add `zero := ("n", "h")`, the inputs
+  of target's own telescope that are erased, written or inferred, or
+  `zero := ()` for none. Reject adds the failed obligation as
   `rule`, where it fails as `at` and an illustrative `message`. A parser
   error, crash, timeout, unsupported feature or unrelated error never
   satisfies a negative case.
@@ -199,7 +202,9 @@ empty line, as in
 - A check that says `pass` must accept, and its `inferred` type must be
   the type of the first fact named `target`, without the `forall` that
   the filter writes before each binder. Text equality is stricter than
-  conversion, so a renamed binder fails.
+  conversion, so a renamed binder fails. Its `zero` list must name the
+  binders of that type's outer telescope that print `@ 0`, in order. A
+  quantity inside a domain belongs to a nested function.
 - A rejection that says `pass` must report the code of its rule at an
   offset within the text of its `at`. Its README gives the codes:
   `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
@@ -208,7 +213,8 @@ empty line, as in
 
 The fragment has no shorthand type binders, products or literal
 patterns, and its numerals are `u32`. A case whose rules leave a type
-open, as for the numeral in TYP.USAGE.003, claims acceptance alone.
+open, as for the numeral in TYP.USAGE.003, claims acceptance alone, or
+only its zero list as TYP.ERASE.012 does.
 
 ## Scope model
 
@@ -304,7 +310,7 @@ chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 "$work/matrix"
 printf U > "$work/lists"
 families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources}
-  syntax/inputs effects/{failure,batch} types/usage)
+  syntax/inputs effects/{failure,batch} types/{usage,erasure})
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"

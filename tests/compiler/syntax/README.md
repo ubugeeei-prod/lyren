@@ -568,24 +568,25 @@ and one without rows in results fails `result`. The runner checks
 
 ## Corpora
 
-[corpora.lr](corpora.lr) reads every next-dialect row of the erasure,
-rank, usage and view corpora in [tests/elaboration](../../elaboration/),
-or the requests that the [reader of case data](../../../lyren/.x/runner/cases.lr)
-writes for the [usage shards](../../../lyren/.x/tests/types/usage/), one
-input per process so each run stays within a native program's memory.
-Their outcomes belong to elaboration, so the program claims only the
-syntax. A source rejected at parse must recover and never lay out, as
-TYP.USAGE.012 to 014 do. Every other one must parse completely and lay
-out at a fixed point with the same tree, whatever its elaboration
-outcome, including the brackets of `bound`, `once` and `many` and the
-`?` of `failed` and `cleanup`. Like settled.lr it compares trees with
-[laid.lr](laid.lr) and prints none, and the same faulty layout fails
-TYP.USAGE.007, the former `binder_ordinary`. The runner checks one line
-for the usage shards, then one per corpus:
+[corpora.lr](corpora.lr) reads every next-dialect row of the rank, usage
+and view corpora in [tests/elaboration](../../elaboration/), or the
+[case reader](../../../lyren/.x/runner/cases.lr)'s requests for the
+[usage](../../../lyren/.x/tests/types/usage/) and
+[erasure](../../../lyren/.x/tests/types/erasure/) shards, one input per
+process to stay within a native program's memory. Their outcomes belong
+to elaboration, so the program claims only the syntax. A source rejected
+at parse must recover and never lay out, as TYP.USAGE.012 to 014 do.
+Every other one must parse completely and lay out at a fixed point with
+the same tree, whatever its elaboration outcome, including the brackets
+of `bound`, `once` and `many` and the `?` of `failed` and `cleanup`. Like
+settled.lr it compares trees with [laid.lr](laid.lr) and prints none,
+and the same faulty layout fails TYP.USAGE.007, once `binder_ordinary`.
+The runner checks one line per input, the erasure shards with the 19
+sources of the former rows and three client modules:
 
 ```text
 corpora: 16 next rows settle, 3 rejected at parse
-corpora: 20 next rows settle, 0 rejected at parse
+corpora: 22 next rows settle, 0 rejected at parse
 corpora: 14 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse

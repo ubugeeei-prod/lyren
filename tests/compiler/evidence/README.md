@@ -79,36 +79,20 @@ global name after `@` and the literal 2. The
 [usage fixture](../../dependent/usage.lr) must check and print braces and
 each written usage in its interface.
 
-## Erasure rows
+## Erasure
 
-Next, [erasure.lr](erasure.lr) sends each row of
-[erasure.jsonl](../../elaboration/erasure.jsonl) with request byte D,
-which selects the dependent grammar for these next-dialect modules. An
-accepted row must return D with status 0. Its `zero` list must name
-exactly the inputs of the outer telescope of `target` that print `@ 0`
-in the expanded preview (request X), written or inferred. Usages inside
-a domain belong to a nested function. Every rejected row must report the
-usage violation E49.
+The erasure rows are the cases TYP.ERASE.001 to 022 of the
+[erasure shards](../../../lyren/.x/tests/types/erasure/), which keep
+their former IDs as `legacy`. The
+[conformance runner](../../../lyren/.x/tests/README.md#the-dependent-checker)
+sends each one to the CLI filter with its request X and compares the
+`zero` list of target from the expanded type. The old `previous` and
+`client` modules of `freeze` and `regression` are now three modules of
+their own: the client against the previous target, the frozen one and
+the regressed one, which reports E49.
 
-A row with a `previous` module and a `client` publishes the previous
-module first. Both modules and the old client against the previous
-module must check. The change is `compatible` when both zero lists agree
-and the old client still checks against the new module, and `breaking`
-when that client reports E49. `freeze` turns an inferred zero into a
-written one. `regression` starts to return the input.
-
-Ten rows pass: `inferred`, `explicit`, `retained`, `return_zero`,
-`implicit_zero`, `forward`, `runtime_call`, `implicit_operation`, `freeze`
-and `regression`. The other 10 are skipped by id and the replay requires
-exactly ten checked rows.
-
-- `branch`, `capture`, `implicit_runtime`, `invalid_proof` and `transport`
-  need `match`, closures, named implicit arguments or paths. They stop
-  with E31.
-- `index`, `bound`, `strict_read` and `linear` need references, arrays,
-  bounds, effects or linear types, and `literal_pattern` literal patterns.
-
-The expanded preview must print `f : forall (k @ 0 : nat) -> u32` when
+[erasure.lr](erasure.lr) keeps the adjacent checks. The expanded preview
+must print `f : forall (k @ 0 : nat) -> u32` when
 `f` only forwards `k` to an unannotated `i` that ignores its input, while
 T prints `i : forall (n : nat) -> u32`. Six adjacent sources check the
 inference under D: the chain itself and an erased argument for such an

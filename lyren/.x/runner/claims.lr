@@ -50,16 +50,48 @@ let read_syntax :=
 // check := (status, context, verdict) and the inferred type of target for
 // accept, or the finding for reject. The context is the type that target
 // is declared with, empty when it has none. An accept leaves the type out
-// where the rules leave it open.
-let check_claim := new (bytes, bytes, bytes, bytes, finding)
+// where the rules leave it open, and may name the inputs of target that
+// are erased, written or inferred, as zero := ("n", "h") or zero := ().
+let check_claim := new (bytes, bytes, bytes, bytes, bytes, finding)
 
 let check_context :=
-  | (check_claim (status, context, verdict, inferred, refused) : check_claim) : bytes ->
-    context
+  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
+    : bytes -> context
+
+// The names of a zero list as (n, h), or () for none, after its opening
+// parenthesis.
+let zero_names :=
+  | (r : case_reader) (names : bytes) : bytes -> match peek_is r ")" with
+    | true  -> (
+      let _ := advance r;
+      check_join names ")"
+    )
+    | false -> (
+      let name := take_token r token_string;
+      let _ := reader_require r (present name) "empty name";
+      let listed := match size names with
+        | 1 -> check_join names name
+        | _ -> check_join (check_join names ", ") name;
+      let _ := match peek_is r "," with
+        | true  -> advance r
+        | false -> reader_require r (peek_is r ")") "expected , or )";
+      zero_names r listed
+    )
+
+// A zero list that a case leaves out reads as empty text.
+let read_zero :=
+  | (r : case_reader) : bytes -> match peek_is r "zero" with
+    | false -> ""
+    | true  -> (
+      let _ := product_open r "zero";
+      let names := zero_names r "(";
+      let _ := field_end r;
+      names
+    )
 
 let read_check :=
   | (r : case_reader) : check_claim -> match peek_is r "check" with
-    | false -> check_claim ("", "", "", "", no_finding 0)
+    | false -> check_claim ("", "", "", "", "", no_finding 0)
     | true  -> (
       let _ := product_open r "check";
       let status := status_field r;
@@ -69,11 +101,14 @@ let read_check :=
       let inferred := match accepted with
         | true  -> optional_text r "inferred"
         | false -> "";
+      let erased := match accepted with
+        | true  -> read_zero r
+        | false -> "";
       let refused := match accepted with
         | true  -> no_finding 0
         | false -> read_finding r;
       let _ := product_close r;
-      check_claim (status, context, verdict, inferred, refused)
+      check_claim (status, context, verdict, inferred, erased, refused)
     )
 
 // execute := (status, value): the value that running target gives.
