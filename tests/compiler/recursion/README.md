@@ -75,6 +75,7 @@ the checker.
 | [deep_chain](cases/deep_chain.lr) | alias | A 24th ends with `limit depth` instead of a native trap. |
 | [endless_alias](cases/endless_alias.lr) | alias | `wrap := option (wrap \| tree)` unfolds into itself: `rejected type`. |
 | [alias_mut](cases/alias_mut.lr) | alias | An alias of the prelude type `mut tree` unfolds, and `mut` has no summary. |
+| [value_family](cases/value_family.lr) | tree | A family over a value, `\| (n : nat) -> ( ... )`, is not checked yet: unsupported `type`. |
 | [summary_chain](cases/summary_chain.lr) | unknown | 15 types each check the next one's summary within their own. |
 | [deep_summaries](cases/deep_summaries.lr) | unknown | A 16th nested summary ends with `limit depth` instead of a native trap. |
 | [second_parameter](cases/second_parameter.lr) | unknown | `pair a b` takes `b` in a domain, so `pair u32 tree` offends in the second position. |
@@ -147,6 +148,7 @@ the checker.
 | [product_second](cases/product_second.lr) | same | `\| (x, succ r) -> f r (succ (succ r))` shrinks `n`, not `m`, and `f zero 5` never ends. |
 | [implicit_input](cases/implicit_input.lr) | subterm | `{e : effect}` takes no argument, so `drain p` is a full call on a smaller `n`: total. |
 | [parenthesized_argument](cases/parenthesized_argument.lr) | subterm | `drain (n)` keeps the size of `n` inside the parentheses: total. |
+| [lambda_input](cases/lambda_input.lr) | same | The input of a local `g := \| (succ m) -> f m` has no size, and `f (succ n)` calls `f (succ n)` through it. |
 | [split_family](cases/split_family.lr) | tree | A family split into one clause per index is no function: unsupported `type`. |
 | [split_negative](cases/split_negative.lr) | negative | The same form with a field `bad n -> u32` is not accepted either. |
 | [split_later](cases/split_later.lr) | negative | Nor is it when only the second clause yields the sum, after `\| zero -> u32`. |
@@ -180,6 +182,12 @@ Each of these changes made the replay fail.
 - Declaring a constructor without the check for a name already
   declared: case shared_constructor becomes `accepted inductive tree
   inductive bush`.
+- Giving the inputs of every clause list a size, a local function's
+  among them: case lambda_input becomes `accepted inductive nat total
+  f`, though it never ends.
+- Checking the payloads of a family over a value as if its parameter
+  were a type: case value_family becomes `accepted inductive nat
+  inductive vec`, `verdict: names another rule`.
 - Not unfolding a member alias: row alias is accepted, `verdict:
   differs from the status`.
 - Counting an equal input as shrinking: row same becomes `accepted total
@@ -278,5 +286,5 @@ printf R | cat - image | ./evaluator
 The trimmed group filter takes 81,854 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 109
+other builds shared the machine, including six compilations and 111
 programs.
