@@ -1,0 +1,193 @@
+# Recursive groups
+
+[Next-dialect checking](README.md) · [08 · Recursive groups and productivity](../.x/spec/08-recursion.md) · [Recursion replay](../../tests/compiler/recursion/)
+
+The group filter checks what
+[recursive groups and productivity](../.x/spec/08-recursion.md) asks
+of a unit after name resolution and before any type: it finds the
+recursive groups, checks that each group of types is strictly positive
+and decides whether each group of functions terminates or, when it
+returns a stream, is productive. It checks the
+[binding scopes](README.md#binding-scopes) first. A unit goes on
+to the checker only once the filter accepts it. Concatenate
+`lyren/syntax/arena.lr`, `tree.lr`, `words.lr`, `print.lr`, `arena.lr`,
+`scope.lr` and `report.lr`, which give it the checker's declaration
+table, scope rules, limits and verdicts without any type, then these
+files and [recursion.lr](recursion.lr) for the filter. The checker's
+effect sets, moved states and default resolutions stay in its own files,
+so this unit does not carry them. Trimmed, it takes 81,854 bytes.
+
+1. [groups.lr](groups.lr) holds the filter's arena and reads what each
+   declaration is: a sum, which declares its constructors as names of
+   the unit, a record, a nominal type, a transparent alias of a type, a
+   function or another value.
+2. [references.lr](references.lr) records which declarations each one
+   names in its signature and value. Clause inputs, arm patterns, local
+   bindings and record fields shadow declarations, since a local wins
+   over a declaration, and a constructor stands for its sum. The same
+   walk reads the interface of each public binding.
+3. [components.lr](components.lr) finds the strongly connected
+   components of these references with Tarjan's search, which keeps its
+   own stack, since B0 code has only 255 native frames. A component is a
+   recursive group when a member names a member, itself included.
+4. [positivity.lr](positivity.lr) checks each group that holds a sum, a
+   record or a nominal type.
+5. [termination.lr](termination.lr) reads the calls of each group of
+   functions as size-change graphs and closes them.
+
+Request `G` prints `accepted` followed by each decided group, as in
+`accepted inductive nat total even,odd` or `accepted coinductive stream
+productive ones`, or the verdict with its detail and source offset.
+
+```text
+$ printf I | cat - lyren/.x/tests/recursion/recursion_negative.lr | parse > negative.image
+$ printf G | cat - negative.image | groups
+rejected positivity@207
+```
+
+Each field of a sum's constructors, each stated field type of a record
+and a nominal type's representation may name the group only strictly
+positively.
+
+- **Direct and product.** A member, a member applied to arguments free
+  of the group as `tree a`, and a product of positive parts are
+  positive. A member applied to the group itself, as `tree (tree a)`,
+  is not.
+- **Functions.** The domain of a function type must be free of the
+  group, so `tree -> nat` and `(tree -> nat) -> nat` are rejected: two
+  negations repair nothing. The codomain is checked in turn.
+- **Aliases.** A transparent alias that names the group belongs to it,
+  and its body is checked where it occurs.
+- **Summaries.** A type applied to an argument that names the group
+  must keep that parameter strictly positive. The filter checks the
+  parameter at the type's own declaration: `list a` with `cons (a, list
+  a)` keeps it, while `test a` with `check (a -> bool)` and an alias
+  family `| a -> (a -> bool)` do not. The prelude's `option`, `future`
+  and `lazy` keep theirs. `ref`, `mut`, `cell` and any parameter of the
+  type being declared, such as `f` in `| (f : type -> type) -> ...`,
+  have no summary, so the group may not occur inside them: covariance
+  alone is not strict positivity.
+- **Coinduction.** A group that occurs under `lazy` is coinductive,
+  since its values may go on forever, and every other group of types is
+  inductive.
+- **Results.** A constructor may state its result, as an indexed family
+  does in `nil : ilist a 0` and `cons (a, ilist a n) : ilist a (succ n)`.
+  The result's arguments may refine the family's indices, yet an index
+  that names the group, as `shape (shape a)`, hides another occurrence of
+  it and is rejected. The arguments are references of the sum, so an
+  index alone can make a family recursive.
+
+A rejection carries the offset of the offending occurrence. An
+initializer that states its type, as `next := (none : option link)`,
+gives the field that type, which is checked like a stated field type.
+A field typed only by any other initializer could hide the group, as
+`next := | (l : link) -> 0` does, so any occurrence in that initializer
+offends.
+
+Chapter 08 also requires a stated result to be the family that declares
+the constructor. While it reads each sum's references, in any group or
+none, the filter rejects for `type` a result whose head is not that
+family, as `leaf : nat` in a `tree` or a constructor of `a` that states
+`b`. A result in parentheses is read inside them. Whether a result keeps
+the family's parameters, as `tree a` must in `| a -> ( ... )`, is not
+checked yet. A family split into one clause per index, as D04 allows in
+`| a 0 -> ( | nil ) | a (succ n) -> ( | cons (a, ilist a n) )`, is no
+function, yet the filter does not read its constructors or their
+positivity: a clause list any of whose clauses yields a sum is
+unsupported `type`, so neither a function's checks nor a false
+acceptance apply. That clause may follow one that yields another type,
+as `| 0 -> u32 | (succ n) -> ( | mk (bad n -> u32) )` does.
+
+A group of functions is total when the filter certifies it, and
+otherwise it retains `diverge`: such a definition may run, yet it never
+reduces during conversion. A member whose written signature names no
+`diverge` on the arrow its clause saturates asks to be total, and a
+group that cannot be certified rejects it for `termination` at the call
+that starts a failing loop or at the escaping use.
+
+- **Sizes.** An input has its own size. Decomposing it with a
+  constructor of an inductive sum gives payloads that are strictly
+  smaller, in a match arm and in a clause's input pattern alike, as `n`
+  in `| (succ n) -> drain n`. A name that binds the whole subject or
+  input, or a local `let` of a sized name, keeps the size. A rebuilt
+  value, a call's result and anything else relate to no input. A payload
+  of a coinductive sum is no smaller, since its value may go on forever.
+  Arms, inputs and local bindings bind their names with one rule, in
+  which a name with a written type, as `(cons : t)`, is bound even when
+  a constructor is spelled the same. A product built as a match
+  subject relates to no input as a whole, yet each part of a product
+  pattern takes the size of the subject's part in its position: in
+  `match (m, n) with | (succ p, q) -> f p q`, `p` is smaller than `m`.
+- **Graphs.** Each call of a member records how the callee's first four
+  inputs relate to the caller's: smaller, equal or unknown. The graphs
+  are closed under composition, and every idempotent graph of a member
+  back to itself must shrink one input on its diagonal. A call that
+  swaps two inputs, as `f n m` in `| (succ m) (n : nat) -> f n m`,
+  shrinks neither on its own, yet two such calls in a row shrink both.
+  A loop may still shrink a later input of a wider member, which no
+  graph shows, so a group with such a member that fails is unsupported
+  `recursion`, not rejected.
+- **Escapes.** A member used other than in a full call, as an argument
+  or by partial application, may be called from anywhere, so its group
+  is not certified.
+- **Gaps.** A call in parentheses, as `(f m) n`, reads as a partial
+  application of `f` that escapes, so a group that terminates is still
+  rejected for `termination`.
+- **Values.** A value in a group runs before the program and cannot
+  retain `diverge`, so its group must be certified, values alone such as
+  `let count : u32 := count` included.
+
+A group whose functions all have a written result that is a sum of a
+coinductive group, as `stream` or `stream a`, and whose values all have
+such a written type, need not end: each observation must yield a
+constructor, which chapter 08 calls productive and which the filter
+checks instead of termination, as D56 asks. A function that asks to be
+total, or any value, is rejected for `productivity`.
+
+- **The place returned.** A clause body is the place its function
+  returns, and a value's initializer is its place. The place runs
+  through a group, the end of a sequence and every arm of a match. A
+  constructor of a coinductive sum there delays each argument in a
+  field typed `lazy t` until the next observation, and such an argument
+  is in the place again, so `cons (1, cons (2, f ()))` delays both.
+- **Guards.** A call of a member, or a name of a value member, that
+  stands in a delayed place is guarded and records no graph, so `let
+  ones : stream := cons (1, ones)` is productive. One that stands
+  anywhere else in the place returned, as in `first () := second ()`, is
+  an unguarded edge.
+- **Consumers.** Any other use consumes what the member yields: one in a
+  strict field, in a `let`, a match subject or the argument of any other
+  function, even one with a `lazy` input or a local that shares a
+  constructor's name. The code around it may force the lazy fields that
+  guard the member's own calls before the next observation, as
+  `tail_of (ones ())` does, and every member of the group is reachable
+  from that member, so no guard of the group would hold. Such a use
+  fails the group like an escape. The stream of another group, which is
+  productive on its own, may be consumed.
+- **No loop.** The unguarded edges may form no loop at all, even one
+  that shrinks an input, since chapter 08 admits a group only when
+  deleting its guarded edges leaves no cycle. An escaping member fails
+  the group as before.
+
+As for termination, only the group's own calls are decided. A call of a
+function that may diverge before the constructor, as `cons (spin 1,
+ones ())`, is an effect, which the checker requires the signature to
+name.
+
+Its limits are the checker's, 8,192 references between declarations,
+recorded once per declaration, and per group of functions 512 graphs and
+65,536 steps of their closure, each meeting of two graphs, entry and
+comparison taking one. Its own arena takes 86,108 bytes beside the
+syntax arena and the checker's. The search visits each declaration and
+follows each reference once. On Apple silicon, 200 functions naming 40
+others each, 8,000 references, took 0.29 s of user time to read, parse
+and check, and 210 of them end with `limit references`. A chain of 24
+member aliases unfolded one inside another ends with `limit depth`,
+while 23 are accepted. A summary that needs another's takes a level of
+depth of its own, so 15 types whose summaries each need the next one's
+are accepted and a 16th ends with `limit depth`. Before it did, a chain
+of 22 overflowed the native frames and stopped without a verdict. A ring
+of 10 functions, each calling the next on the same input, retains
+`diverge` after 0.18 s, and a ring of 14 ends with `limit calls` after
+0.19 s. No one call is to blame for a group that spends its steps or
+fills its graphs, so the limit points at the group's root.
