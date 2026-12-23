@@ -19,7 +19,8 @@ eight-byte header, and returns whether the literal has contents there.
   surrogates, written as UTF-8.
 - A multiline string loses its opening line break, the line break before
   its closing line and the closing line's indentation from each nonblank
-  line. A blank line becomes empty, and the other line endings, CRLF
+  line. A blank line, which holds only spaces, tabs and carriage returns
+  as the lexer reads it, becomes empty, and the other line endings, CRLF
   included, stay. So R215 reads `a`, LF, two spaces and `b`.
 - A raw string keeps every byte between its quotes, so R214 reads
   `\n${x}`.
