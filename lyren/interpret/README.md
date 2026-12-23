@@ -28,8 +28,8 @@ between files. For the run filter, then join these files in this order.
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names.
 4. [records.lr](records.lr) constructs nominal values, through their
-   constructor clauses or, for a record, field by field, writes cells
-   and drops values.
+   constructor clauses or, for a record, field by field, reads fields,
+   writes cells and drops values.
 5. [run.lr](run.lr) calls `main` and checks that nothing leaked.
 6. [main.lr](main.lr) is the run filter.
 
@@ -495,6 +495,48 @@ itself `some` or a nominal value takes parentheses, as in
 `value some (some 255)`. Any other value, such as a function or a cell,
 prints as `value other`.
 
+A field holds the number its initializer or argument gave with the width
+its declaration writes, as the checker typed it there, so
+`size (width := 512,)` holds a `u32` 512 for `width : u32`. `p.name`
+reads the field `name` of the record that `p` holds, as
+[field projection](../.x/spec/26-destruction.md#field-projection-functions)
+does. A receiver that is a place, a name in parentheses too, or a path of
+projections from one, as `f.inner` in `f.inner.width`, stays where it is,
+lent for the read, and each field of the path is read in place. Any other
+receiver is a temporary, which the running frame drops once its field is
+read, so `(size (width := 7,)).width + 1` gives 8 and drops the record in
+`main`. The field itself must copy: a field that holds a resource, read by
+value, by a `ref` input or in a hole, needs a place inside the record, so
+such a run is unsupported 1, as `peek s.h` for `h : handle`.
+
+```lr
+let size := (
+  width : u32,
+  height : u32 := 3,
+)
+
+let frame := (
+  inner : size,
+  depth : u32 := 1,
+)
+
+let width_of : frame -> u32 :=
+  | (f : frame) -> f.inner.width
+
+let main :=
+  | () -> width_of (frame (inner := size (width := 512,),))
+```
+
+```text
+$ printf D | cat - field_path.image | interpret | observe
+entries 0 body - drops width_of,width_of destroys frame,size value 512
+```
+
+`width_of` read `f.inner.width` in place and gave 512, and its frame
+dropped `f`, the frame first and then its `size`, as an owner precedes
+its fields. A rule renders its fields through the holes of a text the
+same way: RUN.UNIT.014 gives `"title: Reading\nlimit: 3"`.
+
 ## Failure
 
 `fail x` raises `x` as the declared failure of the call, as
@@ -585,8 +627,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 74,342 of C0's
-81,919 bytes and 20,126 of its 21,999 tokens, and the observer, with
+Trimmed as the replays build them, the run filter takes 76,302 of C0's
+81,919 bytes and 20,649 of its 21,999 tokens, and the observer, with
 the lexer's text decoder, 34,028 bytes and 9,824 tokens. The single
 filter took 76,656 bytes and 20,801 tokens before it was split. A byte
 that a filter writes takes a system call, and the run filter writes the
@@ -601,7 +643,8 @@ Captures of an owner's resource or future that the walk cannot place,
 partial applications of a callee that owns
 its captures, captures of a view of a future, suspension itself, loans
 kept inside other values, the exclusivity of a `mut` loan taken as a
-value, products other than records, field projection, sums beyond
+value, products other than records, moving or lending a field that does
+not copy, the leading-dot projection function `.name`, sums beyond
 `option`, local `let`, effects other than `log` and `fail`, handlers of
 a failure, destructors with effects, constructor clauses and top-level
 values that hold resources are missing, and so is the checker's choice

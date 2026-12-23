@@ -128,6 +128,18 @@ let field_label :=
       | false -> place
   )
 
+// The type a field element writes, as u32 in width : u32 or in
+// height : u32 := 3, or zero for one that its initializer types.
+let field_type :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let place := match (node_kind b element) == tree_assignment with
+      | true  -> first_child b element
+      | false -> element;
+    match (node_kind b place) == tree_ascription with
+      | true  -> next_sibling b (first_child b place)
+      | false -> 0
+  )
+
 let field_initializer :=
   | (b : bytes) (element : u32) : u32 -> (
     let assigned := (node_kind b element) == tree_assignment;
@@ -184,6 +196,9 @@ let omitted_values :=
     )
 
 // The fields as a chain in declaration order, each read from its binding.
+// A number takes the width of the scalar its field writes, see
+// written_as, as the checker typed the value at the field, so a
+// projection of width : u32 adds as a u32.
 let field_chain :=
   | (b v : bytes) (element : u32) : u32 -> match element with
     | 0 -> 0
@@ -193,7 +208,7 @@ let field_chain :=
       let found := lookup_binding b v label (run_binding_count v);
       let value := match found with
         | 0 -> lacking v lacking_expression (node_start b element)
-        | _ -> run_binding_value v (found - 1);
+        | _ -> written_as b v (field_type b element) (run_binding_value v (found - 1));
       new_value v value_field value rest label (node_start b element)
     )
 
@@ -251,18 +266,90 @@ let fill_record :=
     new_value v value_record chain (count_chain v chain 0) 0 at
   )
 
-// The prelude's cell.set, unless a local or a declaration takes the name
-// cell.
-let cell_member :=
-  | (b v : bytes) (atom at : u32) : u32 -> (
-    let shadowed := local_place b v atom;
-    let prelude := match true with
-      | _ when opposite ((word_code b atom) == word_cell) -> false
-      | _ when shadowed -> false
-      | _ -> (lookup_declaration b v atom) == 0;
-    match prelude with
-      | true  -> shared_prelude word_set
-      | false -> lacking v lacking_expression at
+// Whether atom.label is the prelude's cell.set, which it is unless a local
+// or a declaration takes the name cell.
+let cell_setter :=
+  | (b v : bytes) (atom label : u32) : bool -> match true with
+    | _ when opposite ((word_code b label) == word_set) -> false
+    | _ when opposite ((word_code b atom) == word_cell) -> false
+    | _ when local_place b v atom -> false
+    | _ -> (lookup_declaration b v atom) == 0
+
+// The field of a record's chain that label names, or zero.
+let named_field :=
+  | (b v : bytes) (field label : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> match same_name b label (value_third v field) with
+      | true  -> field
+      | false -> named_field b v (value_second v field) label
+
+// The value of the field named label in the record of a nominal value,
+// read in place, or zero when it holds no record or no such field.
+let field_of :=
+  | (b v : bytes) (held label : u32) : u32 -> (
+    let record := match true with
+      | _ when held == 0 -> 0
+      | _ when (value_kind v held) == value_nominal -> value_second v held
+      | _ -> 0;
+    let field := match true with
+      | _ when record == 0 -> 0
+      | _ when (value_kind v record) == value_record ->
+        named_field b v (value_first v record) label
+      | _ -> 0;
+    match field with
+      | 0 -> 0
+      | _ -> value_first v field
+  )
+
+// Whether a receiver stays in place: a name, in parentheses too, or a path
+// of projections from one, as f.inner in f.inner.width.
+let in_place :=
+  | (b : bytes) (atom : u32) : bool -> (
+    let inner := inside_parentheses b atom;
+    let receiver := first_child b inner;
+    let awaited := (word_code b (next_sibling b receiver)) == word_await;
+    match true with
+      | _ when (node_kind b inner) == tree_name -> true
+      | _ when opposite ((node_kind b inner) == tree_select) -> false
+      | _ when awaited -> false
+      | _ -> in_place b receiver
+  )
+
+// What a receiver that stays in place holds: a name lends its value, and
+// each projection of a path reads its field in place, so only the last
+// field of the path must copy.
+let place_value :=
+  | (b v : bytes) (atom : u32) : u32 -> (
+    let inner := inside_parentheses b atom;
+    let receiver := first_child b inner;
+    match (node_kind b inner) == tree_name with
+      | true  -> lent_value v (evaluate b v inner take_loan)
+      | false -> field_of b v (place_value b v receiver) (next_sibling b receiver)
+  )
+
+// p.label reads the field that p's record declares by value, as chapter 26
+// reads a copyable field, so a place stays where it is, lent for the read,
+// and a temporary record is dropped once its field is read. A field that
+// holds a resource does not copy: the checker leaves it unsupported, and
+// so does this run.
+let project_field :=
+  | (b v : bytes) (atom label at : u32) : u32 -> (
+    let place := in_place b atom;
+    let receiver := match place with
+      | true  -> place_value b v atom
+      | false -> evaluate b v atom take_consume;
+    let value := field_of b v (lent_value v receiver) label;
+    let copies := match value with
+      | 0 -> false
+      | _ -> opposite (bears_resource v value);
+    let _ := match true with
+      | _ when place -> 0
+      | _ when run_halted v -> 0
+      | _ -> drop_value v receiver at;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when opposite copies -> lacking v lacking_expression at
+      | _ -> value
   )
 
 // cell.set lends the cell and replaces its contents in place, which drops
