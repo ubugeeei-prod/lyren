@@ -199,6 +199,10 @@ gap passes as one of these rejections.
 | mul_tree | add_tree | Multiplication takes words: rejected type at the tree. |
 | divide | add_tree | Division, whose zero divisor chapter 16 traps or excludes by a nonzero witness, is not read yet. |
 | count_down | recursion | A function that calls itself with `n - 1` builds each leaf before its parent: `r+2 r+1 r+0 r+N r+N`. |
+| match_value | match_leaf | A match owns a call's result and drops it after the arm built its value: `heap+9`, then `heap-N heap-2 heap-1`. |
+| match_option | match_value | A function returns `some 6`, whose word the arm reads: `r+6 r+7 r-6`. |
+| match_none | match_option | `none` is an immediate tag, so the held value takes no slot and drops silently: `r+0`. |
+| match_value_failure | arm_failure | A failed arm leaves the match to drop the held value with the rest: `r!9 r-N r-2 r-1`. |
 
 ## Controls
 
@@ -251,6 +255,9 @@ Each of these changes made the replay fail when it was tried.
   calls: case tail_deep traps in B0's 255 native frames, and its program
   exits with status 1 before it prints anything.
 - Every word operation is emitted as `+`: case sub_wraps prints `r+1`.
+- A match never drops a sum that no local holds: case match_value prints
+  `heap+9`, then the runtime stops it with `fault: a live slot has no
+  owner`.
 
 ## Run on Apple silicon
 
@@ -275,6 +282,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 86 programs
-for 137 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 90 programs
+for 141 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.

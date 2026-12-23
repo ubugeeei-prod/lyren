@@ -172,7 +172,9 @@ in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
 declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
-final `_`, and only a word field binds a name.
+final `_`, and only a word field binds a name. A sum that no local holds,
+such as `find 3` in `match find 3 with | some x -> leaf x | none -> leaf 0`,
+is matched the same way.
 
 ## Lowering
 
@@ -283,14 +285,18 @@ value. Status 1 means it failed and already dropped what it held.
   match without a final `_` or name is rejected for coverage, and C0
   would refuse a repeated or an unreachable arm, so those are
   unsupported.
-- **Matches on a sum.** The subject must be a local that still holds
-  its value. The match reads it where it is: `slot_tag` selects the arm
-  by the constructor's tag, and an arm copies its word fields with
-  `slot_word` before its body. Nothing is moved, so the local keeps the
-  value and its scope drops it, as `r+5 s+5 r-5` shows for a leaf read
-  under `s`. Binding a handle field would be a loan into the value, so a
-  handle field stays `_`. Without a final `_` every constructor needs its
-  arm, and a constructor of another sum is a type error.
+- **Matches on a sum.** A local subject must still hold its value. The
+  match reads it where it is: `slot_tag` selects the arm by the
+  constructor's tag, and an arm copies its word fields with `slot_word`
+  before its body. Nothing is moved, so the local keeps the value and its
+  scope drops it, as `r+5 s+5 r-5` shows for a leaf read under `s`. A
+  sum that no local holds belongs to the match, which drops it once the
+  selected arm has its value, or with the rest when the match fails:
+  `match sample () with | leaf x -> leaf x | _ -> leaf 9` prints
+  `heap+9` before `heap-N heap-2 heap-1`. Binding a handle field would be
+  a loan into the value, so a handle field stays `_`. Without a final `_`
+  every constructor needs its arm, and a constructor of another sum is a
+  type error.
 
 ## Runtime
 
@@ -368,7 +374,7 @@ restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 81,112 of C0's 81,919 input bytes and 19,684 of its 21,999 tokens.
+has 81,642 of C0's 81,919 input bytes and 19,819 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -377,13 +383,12 @@ recursively for drops and the final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`,
 inputs of handler type, results kept or returned, partial application
-and several clauses, other instantiations of a type parameter, matches
-on a value that no local holds, binding a handle field, guarded arms,
-an arm that moves an owned value from outside the match, division,
-comparisons and the other operators, explicit region annotations, a
-direct initializer that names its destination, pinning, cancellation
-and direct arrays are missing. Functions that call
-each other and a function that calls itself without a written result
-type are unsupported, termination is not checked, and no generated
-program bounds its own call depth. See the
+and several clauses, other instantiations of a type parameter, binding
+a handle field, guarded arms, an arm that moves an owned value from
+outside the match, division, comparisons and the other operators,
+explicit region annotations, a direct initializer that names its
+destination, pinning, cancellation and direct arrays are missing.
+Functions that call each other and a function that calls itself
+without a written result type are unsupported, termination is not
+checked, and no generated program bounds its own call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).
