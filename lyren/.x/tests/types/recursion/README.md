@@ -20,7 +20,7 @@ cases that share a rule.
 | [records.lr](records.lr) | Record fields, initializers and nominal representations are checked like payloads. |
 | [results.lr](results.lr) | A stated result is the declaring family, whose indices hide no occurrence. |
 | [descent.lr](descent.lr) | A total group shrinks a decomposed input on every loop. |
-| [products.lr](products.lr) | A product pattern's parts keep the sizes of the subject's parts in their positions. |
+| [products.lr](products.lr) | A let binds as an arm does, and a product pattern's parts keep the sizes of the parts in their positions. |
 | [conditions.lr](conditions.lr) | A guard after `when` and an operand are code, and their calls count. |
 | [graphs.lr](graphs.lr) | Size-change graphs compose, and every idempotent loop shrinks its diagonal. |
 | [requests.lr](requests.lr) | Only a total request or a value forbids diverge, and an escape is never certified. |
@@ -66,7 +66,7 @@ names what the checker still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.REC.215 at this revision. Put the case
+Take the next unused serial, TYP.REC.219 at this revision. Put the case
 after the scenario that it stands next to, in the shard of its rule, and
 raise `recursion_count` in the
 [replay](../../../../../tests/compiler/recursion/replay.lr). A new shard

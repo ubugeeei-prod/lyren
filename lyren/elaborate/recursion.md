@@ -15,8 +15,8 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 79,243 bytes and
-21,927 of C0's 21,999 tokens.
+so this unit does not carry them. Trimmed, it takes 79,210 bytes and
+21,919 of C0's 21,999 tokens.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -146,17 +146,19 @@ that starts a failing loop or at the escaping use.
 
 - **Sizes.** An input has its own size. Decomposing it with a
   constructor of an inductive sum gives payloads that are strictly
-  smaller, in a match arm and in a clause's input pattern alike, as `n`
-  in `| (succ n) -> drain n`. A name that binds the whole subject or
-  input, or a local `let` of a sized name, keeps the size. A rebuilt
-  value, a call's result and anything else relate to no input. A payload
-  of a coinductive sum is no smaller, since its value may go on forever.
-  Arms, inputs and local bindings bind their names with one rule, in
-  which a name with a written type, as `(cons : t)`, is bound even when
-  a constructor is spelled the same. A product built as a match
-  subject relates to no input as a whole, yet each part of a product
-  pattern takes the size of the subject's part in its position: in
-  `match (m, n) with | (succ p, q) -> f p q`, `p` is smaller than `m`.
+  smaller, in a match arm, a clause's input pattern and a local `let`
+  alike, as `n` in `| (succ n) -> drain n` and `m` in `let succ m := n`.
+  A name that binds the whole subject, input or value, as a `let` of a
+  sized name does, keeps the size. A rebuilt value, a call's result and
+  anything else relate to no input. A payload of a coinductive sum is no
+  smaller, since its value may go on forever. Arms, inputs and local
+  bindings bind their names with one rule, in which a name with a
+  written type, as `(cons : t)`, is bound even when a constructor is
+  spelled the same. A product built in place, as a match subject or the
+  value of a `let`, relates to no input as a whole, yet each part of a
+  product pattern takes the size of the product's part in its position:
+  in `match (m, n) with | (succ p, q) -> f p q`, `p` is smaller than
+  `m`, and `let (p, q) := (m, n)` gives `p` the size of `m`.
 - **Graphs.** Each call of a member records how the callee's first four
   inputs relate to the caller's: smaller, equal or unknown. The graphs
   are closed under composition, and every idempotent graph of a member
