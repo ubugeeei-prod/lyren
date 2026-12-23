@@ -17,11 +17,12 @@ source bytes and the observation that
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
 | MEM.OWN | [moves](../../tests/ownership/owners/moves.lr), [closures](../../tests/ownership/owners/closures.lr), [cleanup](../../tests/ownership/owners/cleanup.lr) | R001, R002, R004–R012 |
 | MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lr) | R069–R075 |
+| TYP.PROOF | [proofs](../../tests/types/proofs/proofs.lr) | R034–R036, R061, R063, R064 |
 | TYP.SPEC | [specialization](../../tests/types/specialization/specialization.lr), [dictionaries](../../tests/types/specialization/dictionaries.lr) | R003, R027–R031, R122 |
-| MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lr), [representation](../../tests/ownership/raw/representation.lr) | R076–R083 |
+| MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lr), [representation](../../tests/ownership/raw/representation.lr) | R062, R076–R083 |
 | MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
-| RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
+| RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R065–R068, R142–R154, R156 |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
 
@@ -433,8 +434,8 @@ reads follow its places, bits and raw memory, so they form MEM.RAW, in
 pointers.lr and representation.lr. Each source had one ID, and every
 observation agrees with the current rules. All but R081 are scenarios
 whose setup is prose, so neither compiler pipeline reads them, and the
-literal adapter answers `unsupported` for all fifteen. R061–R068 stay
-in tests/cases for a slice on proofs and patterns.
+literal adapter answers `unsupported` for all fifteen. R061–R068
+followed in [Proofs and patterns](#proofs-and-patterns).
 
 ## Ownership
 
@@ -483,4 +484,22 @@ descriptor name the CPU and its features, so R030's first arm and
 R031's absent runtime probe are the laws' alone. Each source had one
 ID. The literal adapter answers `unsupported` for all five, which are
 scenarios whose setup is prose. R034–R036, refinement, search and
-tactics, stay for a slice on proofs with R061–R068.
+tactics, followed with R061–R068.
+
+## Proofs and patterns
+
+Refinement, search and tactics (R034–R036) and linear transport,
+reflection and NaN equality (R061, R063, R064) state what evidence and
+conversion accept, so they form TYP.PROOF in proofs.lr: chapter 9's
+propositions and equality, chapter 27's checked transport, by which a
+mathematical equivalence alone preserves no runtime resource, chapter
+40's refusal to analyze arbitrary inhabitants of type, and chapter 14's
+note that IEEE comparison with NaN differs from path reflexivity. R062's
+size of a concrete representation joined MEM.RAW, and the guard and
+pattern laws R065–R068 joined RUN.EVAL's clauses.lr: a positive guard's
+evidence, guards that cover no input by themselves, a failed extractor
+and a prism round trip, as chapters 2 and 6 state them. Each source had
+one ID, and every observation agrees with the current rules. The literal
+adapter answers `unsupported` for all eleven. This finishes the rule
+index's groups of concurrency and derivation and of proofs and
+patterns.
