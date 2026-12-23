@@ -198,12 +198,13 @@ the caller's scope, then runs the clause in a frame of its own. As
   argument's static type has, which the image does not carry. So the
   argument runs first, as any argument does, and its value selects the
   group whose input may take it, by a class that every type of one head
-  shares: unit, a Boolean, a number of either width, text, an option, a
-  function, a cell, or a nominal value of one declaration, read through
-  aliases and through `ref` and `mut`. A number that `u8 n` or `u32 n`
-  made, or an addition, carries its width, see [Addition](#addition), and
-  takes only an input of that scalar. So does a top-level number whose
-  signature writes its scalar, as `let big : u32 := 256`, so `widen big`
+  shares: unit, a Boolean, a number of any integer type, text, an option,
+  a function, a cell, or a nominal value of one declaration, read through
+  aliases and through `ref` and `mut`. A number that a constructor such
+  as `u8 n` or `i8 n` made, or an addition, carries its scalar, see
+  [Addition](#addition), and takes only an input of that scalar. So does
+  a top-level number whose signature writes its scalar, as
+  `let big : u32 := 256`, so `widen big`
   runs the `u32` clause of `widen`, the value of a call whose clause
   writes its result scalar, as `| () : u32 -> 256` for
   `widen (size ())`, and a numeral bound to an input that writes its
@@ -232,19 +233,30 @@ the caller's scope, then runs the clause in a frame of its own. As
 ## Addition
 
 An addition of two integers of one type runs its left operand, then its
-right one, and reduces the sum modulo two to the width, as
-[unsigned operations](../.x/spec/14-data.md) do: `u8 255 + 1` is 0 and
-`u32 4294967295 + 1` is 0. A `u64` keeps its high word in the record's
-third word, so `u64 4000000000 + u64 1000000000` carries into it and is
-5000000000, printed from both words. The checker types the addition by
-its left operand, while the evaluator keeps one kind for `u8`, `u32`
-and `u64` values, so it reads the width first from what the source
-writes for the left operand: an application of the prelude's `u8`,
-`u32` or `u64`, another
+right one, and wraps the sum at the width of that type, as
+[fixed-width addition](../.x/spec/14-data.md#arithmetic) does:
+`u8 255 + 1` is 0, `u32 4294967295 + 1` is 0 and `i8 127 + 1` is -128.
+A number keeps its low word first, the prelude word of its scalar second
+and its high word third. The two words hold its two's complement, which
+a signed scalar extends past its width with copies of its sign bit and
+an unsigned one with zeros, as
+[numeric profile 1](../.x/spec/15-numeric.md) reads signed values. So
+`u64 4000000000 + u64 1000000000` carries into the high word and is
+5000000000, and `i64 (-5) + 3` is -2, which the observer prints with
+its minus. A minus right before a number belongs to the numeral, as the
+checker reads it, so `i8 (-128)` holds -128. The evaluator keeps 64
+bits, so a `u128` or an `i128`, as a constructor, an addition or a
+written type, is unsupported 1, never truncated. The
+[RUN.NUM cases](../.x/tests/evaluation/numbers/fixed.lr) pin each width's
+wrap. The checker types the addition by
+its left operand, while the evaluator keeps one kind for every integer
+value, so it reads the width first from what the source
+writes for the left operand: an application of a scalar's constructor,
+as `u8` or `i64`, another
 addition, or a local or capture
-whose binder is written `u8` or `u32`, as the input of `| (x : u8) ->
-x + 1`, or a transparent alias of either, such as `let meters := u32`,
-which it unfolds as the checker does. A declared value gives its
+whose binder is written with an integer type, as the input of
+`| (x : u8) -> x + 1`, or a transparent alias of one, such as
+`let meters := u32`, which it unfolds as the checker does. A declared value gives its
 signature's type, and a call that supplies every input of a declared
 function gives the width that the result annotation of every clause
 writes, past any effects. The candidate of a set, or the clause of a
@@ -259,9 +271,10 @@ give once the call's arguments are applied, past any effects, so
 `u32` one for `(f : u8 -> u32)`.
 
 Where nothing written shows the width, the left operand's value may
-carry it. `u8 n` and `u32 n` give a number that carries its width, since
-the checker typed `n` with the constructor's scalar and a value is used
-at one type only, and an addition's sum carries the width it reduced by.
+carry it. A constructor, as `u8 n` or `i16 n`, gives a number that
+carries its width, since the checker typed `n` with the constructor's
+scalar and a value is used at one type only, and an addition's sum
+carries the width it wrapped at.
 So `describe (hours 3) + 1` is a `u32` addition when the hours candidate
 gives `u32 255`, `g (u8 255) + 1` is an octet one when `g` is an arm's
 binder, and so is a match or a sequence whose value is `u8 255`, as in
