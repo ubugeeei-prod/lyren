@@ -238,15 +238,15 @@ its backslash, where it once stopped at the first hole.
 Two more cases read record fields in holes:
 
 ```text
-a copyable field in a hole is read by value
-a field that does not copy in a hole is unsupported
+a hole reads the fields of a record in place
+a handle field in a hole has no rendering
 ```
 
 In case field_hole, `"${r.id}: ${r.limit} columns"` reads a `string`
-and a `u8` through a `ref` loan of the record. A hole only reads its
-value, so it takes the copy that a projection gives, and the record
-stays in place. In case owner_hole the field is a handle, which does not
-copy, and reading it in place would need a place inside the record.
+and a `u8` through a `ref` loan of the record. A hole reads its places
+through shared loans, fields included, so the record stays where it is.
+In case owner_hole the field is a handle, which the hole reads in place
+too, and a handle has no rendering in this fragment.
 
 The last two cases end a clause body under `: u8 / log` with a sequence:
 
