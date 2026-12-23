@@ -231,8 +231,7 @@ use `slice.at`. Neither library operation adds that failure effect.
 | slice.get | index, ref slice[A] | option (ref A) |
 | slice.at | fin N, ref slice[A,N] | ref A |
 | slice.split_at | fin (N+1), mut slice[A,N] | disjoint mutable prefix and suffix |
-| vector.try_push | A, mut vector[A] | result unit A, fixed capacity, no growth |
-| vector.pop | mut vector[A] | option A |
+| [vector operations](#collection-storage) | fixed or growable owner | see storage contracts |
 | deque.pop_front | mut deque[A] | option A |
 | map.get | ref K, ref map[K,V] | option (ref V) |
 | map.insert | K, V, mut map[K,V] | result (option V) (K,V,capacity_error) |
@@ -264,6 +263,177 @@ even for providers of the same type. A fallible asynchronous close stays
 in the explicit resource protocol. Math sum starts at the given identity
 and folds left. Reordering needs a checked law and effect independence.
 Decision evidence must produce one of the two checked alternatives.
+
+## Collection storage
+
+A vector owns a prefix of live values and the right to use the remaining
+slots. Capacity measures slots. Length counts live, published values.
+An exclusive writer can temporarily own a second, unpublished prefix.
+Storage policy changes where slots come from. It leaves element ownership,
+iteration order and the meaning of insertion alone.
+
+```lr
+let env.std.vector.(fixed, try_push, push, reserve, spare, put, finish)
+
+let bounded :=
+  | () -> (
+    let xs := mut (fixed u8 4 ());
+    xs |> try_push 7
+  )
+
+let append_pair :=
+  | (xs : mut (vector u8)) (a b : u8) -> (
+    let _ := (reserve 2 xs)?;
+    let tail := mut (spare xs);
+    put a tail;
+    put b tail;
+    finish tail
+  )
+```
+
+The first example returns the insertion result. The second changes the
+caller's vector. There is one fallible reserve before either write.
+The two successful writes follow from the same lower bound on free space.
+No unchecked operation, length assignment or user proof is needed.
+
+### One interface, explicit storage
+
+Use ordinary imports. The following operations live under `env.std.vector`.
+The non-growing subset is available under `env.core.vector` and the
+provider extension under `env.alloc.vector` even without standard services.
+These paths share operation identities. C ranges over owners with checked
+vector evidence for element A. G additionally supports growth. A fixed
+owner cannot acquire growth from an ambient allocation handler.
+
+| Operation | Inputs | Output |
+| --- | --- | --- |
+| fixed | A, static extent N, unit | empty inline owner of N slots |
+| empty_in | provider R, unit | empty growable vector in R |
+| len, capacity | ref C | index |
+| view | ref C | shared slice of the published prefix |
+| try_push | A, mut C | result unit A |
+| pop | mut C | option A |
+| reserve | additional index, mut G | result unit alloc_error |
+| push | A, mut G | result unit (A, alloc_error) |
+| spare | mut C | exclusive tail guard |
+| write | A, mut guard | result unit A |
+| put | A, mut guard with a free slot | unit |
+| finish | owned guard | unit |
+
+Fixed construction checks inline layout and initializes no A. Empty
+dynamic construction fixes the provider and starts at capacity zero
+without requesting storage. Infer A from uses. An unresolved A needs
+context. Moving an owner transfers its provider obligation. Changing
+the surrounding [handler](25-placement.md) never redirects growth or
+release. A provider borrow must cover the last release, including after
+moves across tasks. Sharing and transfer require the corresponding
+element **and** provider evidence.
+
+`try_push x xs` checks room, writes once and increments length, or
+returns x intact. It never requests storage. `push x xs` reserves one
+additional slot then inserts, returning x with the cause on failure.
+Both evaluate arguments once in ordinary call order. The pipeline
+evaluates its input first. Propagation with `?` transfers the entire
+error payload. Neither form clones x. Pop moves the last item out or
+returns absence, retaining capacity. Removal never triggers shrinking.
+
+### Reserve and relocation
+
+For a growable contiguous vector let n be length, c capacity, k additional
+slots and s the aligned array stride. Validate alignment, element layout
+and target object limits first. Let M be the largest representable index
+whose array layout is permitted, including byte and pointer-offset limits.
+For zero stride M is the index limit. Maintain 0 <= n <= c <= M.
+
+1. Reject k greater than M minus n with capacity overflow before calling
+   a provider. If k fits in c minus n, succeed without touching storage.
+2. For zero stride set capacity to M on growth. Keep distinct logical
+   slots, moves, loans and destructor counts. Empty and zero-byte views
+   require a live aligned origin under [provenance](23-provenance.md).
+3. Otherwise the default vector requests exactly s times
+   `max(n + k, min(M, 2 * c))` bytes at the element alignment. Compute
+   doubling with saturation at M. The requested slot count becomes the
+   visible capacity even if the provider rounds up. No implicit retry,
+   provider change or hidden fallback to a smaller request.
+4. Perform one logical growth transaction. A provider may renew the block
+   or supply a replacement. On refusal retain the old origin, capacity,
+   length, values and release duty. Provider effects already performed
+   remain observable. A provider that destroys the old block on refusal
+   cannot implement renewal directly.
+5. Preflight relocation and release before committing. Transfer each live
+   value once, in order, with no user callback, cancellation point, read
+   of unused slots or destructor on a moved source. Publish the new block
+   and retire the old duty once. Renewal consumes the old token itself.
+   Replacement releases through the original instance and layout. A bulk
+   arena can defer physical reclamation under its own contract.
+
+Successful growth of a backing block renews authority even at the same
+address. A no-op reserve preserves it. Require exclusive access even for
+a no-op. A live slice, iterator loan or tail excludes structural mutation.
+Reject potential relocation of pinned values before attempting growth.
+Proven in-place append may preserve pinned elements with independent
+access to unused slots. Pinning the handle alone supplies no such proof.
+Apply [storage obligations](26-destruction.md#storage-obligations) to
+inline moves, spills, arena reset, removal and rehash as well.
+
+### Initialization and rollback
+
+`spare xs` freezes n and c and borrows the owner exclusively. Its counter
+w starts at zero. Only slots in [n, n + w) belong to the guard. Never
+form a safe slice of the uninitialized remainder. On success write the
+next slot, register it and advance w as one non-suspending step. At
+w = c minus n, `write` returns the input unchanged and keeps the guard
+usable. `put` requires static evidence of room at that step.
+A successful reserve establishes at least k free slots. Each successful
+insertion or private write spends one. Finish retains the residual bound,
+rollback restores the bound at guard creation, and joins take the minimum
+across incoming paths. Discarding a result proves no success. Lose the
+fact on an unknown mutation and reject an unproved put. Use write when
+room depends on runtime data.
+
+Finish consumes the guard, publishes n + w and transfers cleanup to the
+owner. An unfinished guard destroys exactly w values in reverse order
+before releasing the loan on ordinary exit, propagation or cancellation.
+The original length and any earlier successful reservation survive.
+Require valid cleanup on every exit. Linear duties need a checked
+consuming action. Reject suspension unless the loan, storage stability
+and cancellation cleanup all survive it. No safe operation can publish
+a hole. A raw producer needs separately checked initialization evidence.
+
+### Sinks and costs
+
+- `collect` selects the default provider at construction under the active
+  allocation handler. `collect_in r` selects r explicitly. For a checked
+  exact extent reserve that count once before the first pull. Zero still
+  runs the source protocol. For unknown extent grow on each emission
+  that needs space. Hints authorize no speculative request. Preserve
+  this order under fusion, including observable failure before a pull.
+- On a failed insertion discharge the uninserted value first, then
+  close the residual source and clean up the private builder. A failed
+  initial reservation closes the untouched source. Default collect
+  reports capacity overflow or refusal through its declared oom channel.
+  Use explicit reserve for the precise cause. A retaining sink requires
+  independently owned or sufficiently long-lived items.
+- `fill_into` remains bounded and leaves the residual source available.
+  A full destination causes no pull. `collect_as` uses the selected
+  sink's contract. A ring preserves logical order across wrap and
+  relocation. A spill requires an explicit growable policy. Hashed
+  insertion checks for an existing key before capacity failure, even
+  when full. Finish fallible hashing, equality and placement planning
+  before moving entries. Preserve resident entries on refusal.
+- Charge actual mutation, provider and cleanup effects. A proved fit
+  removes the request path before checking allocation restrictions.
+  A dynamic request in a fixed arena still counts as allocation.
+  Specializing a known provider needs no vtable, per-element tag,
+  allocation for evidence or runtime loan flag. Retain stateful provider
+  data when needed. A statically known write count can erase w. Dynamic
+  rollback may require a live counter. Cost reports distinguish bounds
+  checks, requests, bytes, transferred elements and cleanup. No rewrite
+  may erase observable provider calls or change failure order.
+
+[Storage cases](../tests/operations/storage/) cover the bounded models
+and source contracts. The [model protocol](../tests/README.md#storage-models)
+defines the observations independently of diagnostic wording.
 
 ## Publishing an operation
 

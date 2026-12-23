@@ -31,6 +31,8 @@ own reader.
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
+| RUN.VEC | [Storage models](#storage-models) | [Growth](operations/storage/growth.lr), [Limits](operations/storage/limits.lr), [Publication](operations/storage/publish.lr), [Rollback](operations/storage/rollback.lr) |
+| INF.VEC | [Collection storage](../spec/43-operations.md#collection-storage) | [Access](operations/storage/access.lr), [Guards](operations/storage/guards.lr), [Room](operations/storage/room.lr) |
 | RUN.ITER | [Traversal models](#traversal-models) | [Loans](operations/traversal/loans.lr), [Polls](operations/traversal/polls.lr), [Tiles](operations/traversal/tiles.lr) |
 | INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lr), [Policies](operations/traversal/policies.lr) |
 | EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/) |
@@ -304,6 +306,31 @@ patterns, and its numerals are `u32`. A case whose rules leave a type
 open, as for the numeral in TYP.USAGE.003, claims acceptance alone, or
 only its zero list as TYP.ERASE.012 does.
 
+## Storage models
+
+The [storage interpreter](../runner/storage.lr) replays bounded observations
+of [collection storage](../spec/43-operations.md#collection-storage). Each
+source gives one target product. Decimal fields have at most four digits.
+Invalid initial states and trailing events fail the harness.
+
+- `growth` takes length, capacity, additional, stride, limit and provider.
+  Limit bounds both the index and block bytes in this small target.
+  Providers move, same and deny model replacement, same-address renewal
+  and refusal. A request reports its byte count followed by first, renew,
+  transfer or refused. Overflow, keep and logical omit the byte count
+  because no request occurred. The final pair is length/capacity.
+- `tail` takes length, capacity and up to 32 events. Each successful
+  write extends the private prefix. Finish reports the published length
+  and zero private slots. Fail and cancel report the unchanged length
+  and number of values requiring cleanup. A write past room ends the
+  observation with the input returned and the private prefix still live.
+  Read observes attempted exposure of the tail. Grow observes a conflicting
+  loan. End each trace at its first observable outcome.
+
+These counts cannot establish destructor order, pointer validity or real
+allocator behavior. INF.VEC records separate pending source judgments.
+Keep the earlier fixed-capacity word operation as its own execution test.
+
 ## Traversal models
 
 The [traversal contract](../spec/43-operations.md#one-traversal-protocol)
@@ -402,8 +429,8 @@ helpers=(tests/compiler/syntax/{checks,trees}.lr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
   lyren/.x/runner/{ir,claims,cases,lists,pairs}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
-cat "${common[@]}" "${helpers[@]}" lyren/syntax/text.lr \
-  lyren/.x/runner/{ir,resources,replay}.lr |
+cat "${common[@]}" "${helpers[@]}" \
+  lyren/.x/runner/{ir,storage,resources,replay}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
@@ -450,7 +477,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 34 pass and 425 pending, ...`, and the
+`phases: syntax 76 pass, check 34 pass and 461 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
