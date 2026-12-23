@@ -639,6 +639,6 @@ driver. Each entry contains two little-endian u32 values for payload
 length and instruction count, two 32-byte SHA-256 digests for the source
 key and expanded image, then the payload. Only the driver has an 84-byte
 LRP4 prefix. The replay verifies the expanded bytes and cached handles,
-rejects malformed input and enforces a 384 KiB limit on the catalog.
+rejects malformed input and enforces a 416 KiB limit on the catalog.
 
 See the [native workspace regression suite](tests/).
