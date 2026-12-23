@@ -190,8 +190,9 @@ right one, and reduces the sum modulo two to the width, as
 [unsigned operations](../.x/spec/14-data.md) do: `u8 255 + 1` is 0 and
 `u32 4294967295 + 1` is 0. The checker types the addition by its left
 operand, while the evaluator keeps one kind for `u8` and `u32` values,
-so it adds only when the left operand shows the width: an application
-of the prelude's `u8` or `u32`, another addition, or a local or capture
+so it reads the width first from what the source writes for the left
+operand: an application of the prelude's `u8` or `u32`, another
+addition, or a local or capture
 whose binder is written `u8` or `u32`, as the input of `| (x : u8) ->
 x + 1`, or a transparent alias of either, such as `let meters := u32`,
 which it unfolds as the checker does. A declared value gives its
@@ -213,11 +214,13 @@ carry it. `u8 n` and `u32 n` give a number that carries its width, since
 the checker typed `n` with the constructor's scalar and a value is used
 at one type only, and an addition's sum carries the width it reduced by.
 So `describe (hours 3) + 1` is a `u32` addition when the hours candidate
-gives `u32 255`, and `g (u8 255) + 1` is an octet one when `g` is an
-arm's binder. A numeral carries none, as the checker types it by its
-context, so an addition whose left value is a numeral that nothing
-written types, as `g 255` for that binder, stays unsupported 1 rather
-than guess the width. The left operand runs before that is known.
+gives `u32 255`, `g (u8 255) + 1` is an octet one when `g` is an arm's
+binder, and so is a match or a sequence whose value is `u8 255`, as in
+`(log "first"; u8 255) + 1`. A numeral carries none, as the checker
+types it by its context, so an addition whose left value is a numeral
+that nothing written types, as `g 255` for that binder, stays
+unsupported 1 rather than guess the width. The left operand runs before
+that is known.
 
 ```lr
 let bump :=

@@ -214,6 +214,8 @@ Each case changes one thing next to a row or another case.
 | [add_local_effects](cases/add_local_effects.lr) | add_local_call | For `f : u8 -> u8 / log`, past the effect: the callback logs `called`, and the sum is 0. |
 | [add_local_untyped](cases/add_local_untyped.lr) | add_local_call | A match binder bound to a function has no type written after it, but its result `u8 200` and each sum carry the width: `(200 + 100) + 250` is 38 in octets. |
 | [add_relayed](cases/add_relayed.lr) | add_local_untyped | That binder's result for a bare numeral, which its context types, carries no width, so the addition stays `unsupported 1`. |
+| [add_match](cases/add_match.lr) | add_local_untyped | No width is written for a match, but the arm that runs gives `u8 255`, which carries it: 0. |
+| [add_sequence](cases/add_sequence.lr) | add_match | A sequence's last element `u8 255` carries its width: the addition logs `first`, then gives 0. |
 
 ## Controls
 
@@ -369,8 +371,8 @@ Each of these changes made the replay fail when its cases were added.
 - Reading an arrow's result without passing its effects. Case
   add_local_effects then stops as `unsupported 1`.
 - Before numbers carried their width, cases set_widths and group_widths
-  stopped as `unsupported 2`, and add_set_mixed and add_local_untyped as
-  `unsupported 1`.
+  stopped as `unsupported 2`, and add_set_mixed, add_local_untyped,
+  add_match and add_sequence as `unsupported 1`.
 - Not recording the width that `u8 n` or `u32 n` gives, or reading only
   the widths written in the source. Case add_set_mixed then stops as
   `unsupported 1`.
@@ -400,5 +402,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 12.0 s,
-including five compilations and 114 programs.
+Mach-O objects with the system linker, ran the whole suite in 11.7 s,
+including five compilations and 116 programs.
