@@ -121,7 +121,7 @@ Run this from the repository root in Bash after building `$work/c0` as
 seed=lyren/bootstrap/b0/mlir/linux0.static
 "$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
 chmod 700 "$work/trim"
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses,integers}.lr lyren/elaborate/parse.lr |
+cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr lyren/elaborate/parse.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,arena,words,types,scope,ownership,effects,expressions,guards,declarations,print,report,records,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/elaborate"

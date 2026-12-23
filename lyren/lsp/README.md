@@ -295,7 +295,7 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
   checker with the specializer and has its own request protocol.
 
 Next-dialect sources need four more filters. `lsp_parse` is the
-[parse filter](../elaborate/parse.lr) after the five parser sources and
+[parse filter](../elaborate/parse.lr) after the six parser sources and
 `integers.lr` of the [syntax library](../syntax/). `lsp_syntax` joins
 `../syntax/arena.lr`, `../elaborate/tree.lr`, [query.lr](query.lr),
 [syntax.lr](syntax.lr), [verdicts.lr](verdicts.lr),

@@ -598,7 +598,9 @@ In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
 which took 1,626 bytes and 525 tokens of each, stay out of the syntax
-arena that both join. The second filter reads the image again: on
+arena that both join, and so do the registers and the token table of a
+parse in progress, 1,917 bytes and 565 tokens, which live in
+lyren/syntax/tokens.lr. The second filter reads the image again: on
 darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
 collect and 0.15 s to generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between

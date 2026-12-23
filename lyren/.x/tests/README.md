@@ -572,7 +572,7 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
 chmod 700 "$work/trim"
-lexer=(lyren/syntax/{arena,lexer}.lr)
+lexer=(lyren/syntax/{arena,tokens,lexer}.lr)
 common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lr)
 helpers=(tests/compiler/syntax/{checks,trees}.lr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
@@ -584,7 +584,7 @@ cat "${common[@]}" "${helpers[@]}" \
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
 e=lyren/elaborate
-cat "${common[@]::5}" lyren/syntax/integers.lr "$e/parse.lr" | "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
+cat "${common[@]::6}" lyren/syntax/integers.lr "$e/parse.lr" | "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
 cat lyren/syntax/arena.lr "$e"/{tree,words,print,arena,scope,report,groups}.lr \
   "$e"/{references,components,positivity,termination,recursion}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/groups"
