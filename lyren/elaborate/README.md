@@ -40,12 +40,13 @@ files.
     guard replay share it.
 11. [report.lr](report.lr) prints a verdict.
 12. [records.lr](records.lr) checks record declarations with field
-    initializers and the construction of records by label.
+    initializers, the construction of records by label and the
+    projection of their fields.
 
 Append [main.lr](main.lr) for the filter. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,526 of C0's 81,919
-input bytes and 21,240 of its 21,999 tokens, and the parse filter 48,452
+workspace builder does. Trimmed, the filter takes 79,414 of C0's 81,919
+input bytes and 21,463 of its 21,999 tokens, and the parse filter 49,330
 bytes.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -118,8 +119,9 @@ result `: b / e`. The variable takes no argument.
 An expression is a name, a number, a string, an application, an
 addition `a + b`, `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
-future `future e`, its postfix await `f.await`, a match or a handler
-scope `with attempt (e)` whose value a sequence discards. An arm's
+future `future e`, its postfix await `f.await`, a field projection
+`p.name`, a match or a handler scope `with attempt (e)` whose value a
+sequence discards. An arm's
 pattern is `some x`, `none`, `true`, `false`, `_` or a name for the
 whole subject. Any arm may have a guard.
 
@@ -279,6 +281,18 @@ whole subject. Any arm may have a guard.
   label given twice, a value of another type and a required field left
   out are type errors. A field left out runs its initializer, whose
   effects join the call, and a given field suppresses it.
+- **Projections.** `p.name` gives the field `name` of the record that `p`
+  holds, also through a `ref` or `mut` loan of it, as
+  [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
+  reads a copyable field: `p` is read through a shared loan, stays where
+  it is, and the projection is a copy, so `s.width + s.height` reads `s`
+  twice. A label that the record does not declare, and any field of a
+  scalar, are type errors at the label. A receiver whose type is still
+  unknown is unsupported, since full Lyren waits until it is known. So is
+  a field that does not copy, which would move out alone, and a field
+  that a `ref` input, a callee, a text hole or the next projection of a
+  path such as `f.inner.width` reads in place: both need places inside a
+  record, as [INF.PROJ](../.x/tests/inference/patterns/records.lr) shows.
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit
   operation: a unit entry, or for a record the empty input when every
@@ -482,8 +496,9 @@ written future types, results and the scopes that keep them, handler
 values outside a scope, `alloc` and its providers, the sequence form
 `let _ := with h;`, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products other than
-records, positional and spread record arguments, field projection, sums,
-selections other than `.await` and `cell.set`, local `let`, other
+records, positional and spread record arguments, projections that move
+a field or read it in place, the leading-dot projection function `.name`,
+sums, module paths, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor set used as a value, candidates
 that split after their first input, literal clauses, joining effects
