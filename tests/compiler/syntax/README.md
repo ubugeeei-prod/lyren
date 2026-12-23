@@ -7,7 +7,8 @@ Linux bootstrap job. Each program starts with the eight library sources
 in their documented order, then [checks.lr](checks.lr).
 
 [units.md](units.md) lists the sources and standard input of every
-program and how its unit stays within C0's input limit.
+program, how its unit stays within C0's input limit and how to build and
+run it on Apple silicon.
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
 the library. Through it, it checks a tree, a layout, a recovered source
@@ -158,8 +159,8 @@ single clause, a header broken by a comment and a header one byte past
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
 block that a `with` binding scopes over. Seven more lay out the
-[brackets](#brackets) forms. The runner checks the summary line,
-`aligned: 16 layouts at a fixed point`.
+[brackets](#brackets) forms, and two the [rows of effects](#effects).
+The runner checks the summary line, `aligned: 18 layouts at a fixed point`.
 
 [fixtures.lr](fixtures.lr) reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/) in a third process. Each must parse
@@ -524,6 +525,19 @@ missing name fails the first unnamed case. [Limits](#limits) checks the
 repair limit of unnamed constructors. The runner checks
 `constructors: 18 cases, 3 layouts at a fixed point`.
 
+## Effects
+
+[effects.lr](effects.lr) pins 13 located trees from rule 18 of the
+[syntax library](../../../lyren/syntax/README.md): the row of
+[21-resources](../../../lyren/.x/spec/21-resources.md), one effect, rows in
+a clause, a local binding, a callback and a constructor, a row ended by
+an arrow, and the console record and a pair, whose commas separate
+components. A value, a guard, a trailing comma and a bar recover. Every
+complete case lays out at a fixed point, and 8,188 effects stay one node
+at the token limit. The parser before this rule fails `spec`, a copy that
+reads rows in every mode fails `console` and one without rows in results
+fails `result`. The runner checks `effects: 13 cases, 8188 effects in one row`.
+
 ## Corpora
 
 [corpora.lr](corpora.lr) reads every next-dialect row of the binder,
@@ -621,33 +635,3 @@ recover instead of reading two arguments. The runner checks
 The program prints no tree, so its unit leaves out observe.lr and takes
 the parser, the output buffer and the layout: 74,651 of C0's 81,919
 bytes at 6ec12647, where it took 81,789 with the observation.
-
-## Run on Apple silicon
-
-Build each program like any C0 unit. Every program is over C0's 81,919
-source bytes, so trim it with
-[bind_input.lr](../../../lyren/build/native/bind_input.lr) first, as the
-runner's `trim` step does:
-
-```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses,output,observe}.lr \
-  tests/compiler/syntax/{checks,rewrite,breaks,rename,rows,bars}.lr > bars.lr
-trim < bars.lr > trimmed.lr
-c0 < trimmed.lr > bars.b0
-lower < bars.b0 > bars.o
-ld -arch arm64 -platform_version macos 13.0 13.0 \
-  -syslibroot "$sdk" -lSystem -o bars bars.o
-./bars < lyren/.x/tests/bars.jsonl
-```
-
-It prints `bars: 21 rows, 5 rewrites each`. The other programs take the
-sources the table at the top lists, in that order. C0 rejects a trimmed
-unit over its limit with `E1@81919`, so measure the trimmed size of each
-program before adding to the library or the shared helpers. A native
-build of the line or width lint reads one file on standard input, as in
-`lint < tests/compiler/syntax/drawn.lr`. It ignores a path argument, so a
-silent run with a path but empty input proves nothing.
-On Apple silicon the replay took 0.15 s, the equality replay 0.23 s and
-the handlers replay 0.07 s.
-The limit modes took 0.02 s, 0.07 s and 0.58 s, the last about half of
-the native instruction budget.

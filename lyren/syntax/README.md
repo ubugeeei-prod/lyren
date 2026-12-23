@@ -18,7 +18,8 @@ C0's 81,919 source bytes goes through
 2. [lexer.lr](lexer.lr) splits the source into tokens.
 3. [expressions.lr](expressions.lr) reads operands, operators and
    selections.
-4. [groups.lr](groups.lr) reads groups and their elements.
+4. [groups.lr](groups.lr) reads groups, their elements and rows of
+   effects.
 5. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
 6. [output.lr](output.lr) holds the output buffer that the next two write.
 7. [observe.lr](observe.lr) prints a tree as an S-expression.
@@ -56,17 +57,19 @@ indexes the operand it touches (rule 14).
 
 ```text
 unit        = declaration+
-declaration = "let" [scope] (name [":" expression] ":=" expression | selection)
+declaration = "let" [scope] (name [":" signature] ":=" expression | selection)
 scope       = "{" name {"." name} "}"
 selection   = name ("." (name | number | group))+
+signature   = expression             -- rows after a slash, rule 18
 expression  = clauses | arrow
 clauses     = clause+
 clause      = "|" atom* [":" result] ["when" slot] "->" body
 slot        = infix                  -- a bar is infix, -> ends the slot
-result      = infix                  -- a bare bar or -> ends the result
+result      = infix                  -- a bare bar or -> ends it, rows too
 body        = arrow                  -- a bare bar ends the body
 arrow       = infix ["->" arrow]
 infix       = callback (operator callback)*
+row         = infix ("," infix)+     -- after a slash, each tighter than it
 callback    = operand ["with" clauses]         -- with ends a slot instead
 operand     = "match" slot "with" clauses | ("-" | "!") operand
             | (scope | binder+) "?"*
@@ -84,7 +87,7 @@ elements    = element ("," element)* [","] | element (";" element)* [";"]
 element     = binding | sum | spread
             | expression [":" expression] [":=" expression]
 spread      = ".." expression                -- a product component only
-binding     = "let" atom+ [":" expression] ":=" value      -- then ";"
+binding     = "let" atom+ [":" signature] ":=" value       -- then ";"
 value       = scope | ["with"] expression    -- rule 13 picks the reading
 sum         = ("|" atom* [":" result])+      -- the first ends at | or )
 ```
@@ -294,6 +297,21 @@ any other scalar outside these sets is one error token.
     string has no holes, and `\${` stays text. The parser lexes each hole
     after the token table and drops its tokens again, so the table still
     holds the string as one token, and the layout keeps every byte of it.
+18. A slash on a function's result
+    [names the operations](../.x/spec/21-resources.md#effects-and-handlers)
+    a call can request, and in a signature or a result type a comma after
+    an effect adds the next one to the row:
+    `path -> result string io_error / fs.read, alloc, fail oom` puts
+    `(effects (. fs read) alloc (app fail oom))` after its slash, while one
+    effect keeps its tree, `(/ u8 log)`. The signature of a declaration or
+    a local binding and the result of a clause or a constructor read rows.
+    Elsewhere the comma keeps its meaning: in a group it separates
+    components, so the console record `(poll : unit -> event / device,
+    idle : unit -> unit / device,)` has two fields and `(a -> b / x, y)` is
+    a pair, a value divides, so `let v := a / b, c` keeps `, c` as an
+    error, and a guard ends at the comma. Each effect binds tighter than the
+    slash, so in `a -> b / x, y -> c` the arrow ends the row, and a comma
+    with no effect after it keeps `(missing operand)`.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, the shifts `<<` and `>>`, `+` and
@@ -344,6 +362,7 @@ before it.
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
 | `"x=${1 + }"`, `"${}"` | the hole keeps `(missing operand)` |
 | `"a${)}b"`, `"${let}"` | the hole keeps a missing operand and the token as an error |
+| `let f : a / x, := g` | the row keeps `(missing operand)` after its comma |
 
 A local binding that reaches the end of input or another `let` without
 its semicolon was never local. The parser returns to that `let`, ends the
@@ -380,6 +399,7 @@ spelling. Every other node is a parenthesized list.
 | Postfix `?` | `(? (app request (group)))` |
 | Comparison chain | `(chain a (< b) (<= c))`, one link per comparison |
 | String with holes | `(string "${a}/${b}" (hole a) (hole b))`, a string without holes as spelled |
+| Effect row | `(/ t (effects a b))`, one node for two or more effects |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list, or `(with (x) value)` |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
@@ -466,9 +486,11 @@ at 61 indices. A handler that starts with a binding, as in
 `(let x := with (let x := with (x); x); x)`, nests one level per handler,
 so the height stops the 21st and the nesting limit stops deeper input
 while it descends. The height limit bounds every consumer that walks the
-tree. Every parser loop takes
-a step before it reads a token and advances by at least one token or
-ends, so the step budget only turns a defect into a failure.
+tree. A row of effects is one node, so `let f : a / e, ..., e := g` with
+8,188 effects, as many as the token limit admits, is as tall as a row of
+two, and the 8,189th fails the token limit. Every parser loop takes a
+step before it reads a token and advances by at least one token or ends,
+so the step budget only turns a defect into a failure.
 
 The arena takes 753,728 bytes. On Apple silicon a 49,801-byte unit of
 600 declarations, about 15,000 tokens, took 0.29 s to read and parse,
@@ -610,7 +632,11 @@ literal contents or hole trees yet: the next-dialect checker reports a
 raw literal and a hole unsupported, and the reference evaluator logs a
 string's source bytes. No consumer reads a constructor's result either:
 the next-dialect checker reports a sum declaration unsupported, and the
-recursion groups of lyren/elaborate read the payloads only. Names use
+recursion groups of lyren/elaborate read the payloads only. The checker
+reports a row of effects as `unsupported effects` at its first effect.
+A group element, such as a callback parameter, holds one effect after
+its slash, since its comma separates components, and the specification
+spells no row of several there yet. Names use
 the ranges above, not the full Unicode identifier properties, and are
 not normalized to NFC. The layout knows no grapheme rule beyond the
 combining marks, gives an emoji one column and does not wrap long

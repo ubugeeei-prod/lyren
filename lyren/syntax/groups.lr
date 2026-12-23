@@ -244,6 +244,42 @@ let parse_group :=
       | _ -> adopt b node first
   )
 
+// The third flag of a mode, after stops_at_bar and reads_arrows.
+let reads_rows :=
+  | (mode : u32) : bool -> ((mode / 4) % 2) == 1
+
+// A signature or a result type reads a comma after the effect of a slash
+// as the next effect, so
+// path -> result string io_error / fs.read, alloc, fail oom
+// puts (effects (. fs read) alloc (app fail oom)) after its slash. One
+// effect keeps its tree, (/ u8 log). Between the elements of a group the
+// comma still separates components, so (poll : unit -> event / device,
+// idle : unit) has two. The slash is token 47 and the comma 44.
+let parse_row :=
+  | (b : bytes) (mode kind floor first : u32) : u32 -> match true with
+    | _ when opposite (reads_rows mode) -> first
+    | _ when opposite (kind == 47)      -> first
+    | _ when (cursor_kind b) == 44      -> (
+      let _ := parse_effects b mode floor first;
+      adopt b (new_node b tree_effects 0 (node_start b first) (cursor_after b)) first
+    )
+    | _ -> first
+
+// Each comma takes a step and is consumed, so the loop advances or ends.
+// A comma without an effect after it keeps a missing operand.
+let parse_effects :=
+  | (b : bytes) (mode floor last : u32) : u32 -> match (cursor_kind b) == 44 with
+    | false -> last
+    | true  -> match step b (cursor_start b) with
+      | false -> last
+      | true  -> (
+        let _ := cursor_skip b;
+        let effect := match operand_start (cursor_kind b) with
+          | true  -> parse_infix b mode floor
+          | false -> parse_missing b missing_operand;
+        parse_effects b mode floor (link_after b last effect)
+      )
+
 // A string keeps its token, and each hole becomes a child that holds the
 // expression between ${ and its brace. A raw string has no holes.
 let parse_string :=
