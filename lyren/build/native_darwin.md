@@ -299,7 +299,19 @@ and workspace driver. Each filter is also a buffered LRP1 process, as on
 Linux, after the [input filter](native/bind_input.lr) keeps it within
 C0's source limit. Plain lowering would read and write one byte per
 system call. Only the editor's `lsp_check` lowers that way, since the
-checker leaves no room for the process imports. The private `lr` symlink appears last. Keep it with
+checker leaves no room for the process imports.
+
+Once the input filter is ready, four workers build independent tools.
+Each has its own record file and writes distinct outputs. The parent
+waits for all four before building `lr-tools`, which embeds the digest
+of `check`. A failed worker prevents publication.
+
+On a terminal, `./x boot` shows the current stage, elapsed time and
+active tools. Several tools can be in flight at once.
+Set `NO_COLOR=1` to disable color or redirect stderr to get a plain log.
+Redirect stdout to capture the absolute path instead of the interactive summary.
+
+The private `lr` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.
 The adjacent `.id` files supply cache keys for trusted executables.
 

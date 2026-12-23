@@ -39,6 +39,7 @@ let link_object :=
     let flags := cat (ld, literal "13.0\t13.0\t-syslibroot\t", sdk);
     let output := cat (flags, literal "\t-lSystem\t-o\t", path);
     let _ := must_run (cat (output, literal "\t", input), 0, 0);
+    let _ := log (cat (literal "Linked ", literal name, lf 0));
     let _ := system_call ("/bin/rm\t", input);
     path
   )
@@ -88,25 +89,29 @@ let apple_filter :=
     identify (apple_process (work, dir, name, sdk, unit))
   )
 
+// Stride across independent outputs. Only the parent installs lr-tools,
+// which reads check.id, after every worker has exited.
+let worker_count := 4
+
 let apple_filters :=
-  | (work : u32, dir : u32, sdk : u32, i : u32) : u32 -> match i == filter_count with
-    | true  -> 0
-    | false -> (
+  | (work : u32, dir : u32, sdk : u32, i : u32) : u32 -> match i < filter_count with
+    | false -> 0
+    | true  -> (
       let (name, paths) := filter_spec i;
       let _ := apple_filter (work, dir, name, sdk, paths);
-      apple_filters (work, dir, sdk, i + 1)
+      apple_filters (work, dir, sdk, i + worker_count)
     )
 
 let apple_next_editor :=
   | (work : u32, dir : u32, sdk : u32, i : u32) : u32 ->
-    match i == next_editor_count with
-      | true  -> 0
-      | false -> (
+    match i < next_editor_count with
+      | false -> 0
+      | true  -> (
         let (name, paths) := next_editor_spec i;
         let _ := match i == next_check_editor with
           | true  -> apple_plain (dir, name, sdk, paths)
           | false -> apple_filter (work, dir, name, sdk, paths);
-        apple_next_editor (work, dir, sdk, i + 1)
+        apple_next_editor (work, dir, sdk, i + worker_count)
       )
 
 let apple_unit :=
@@ -157,6 +162,49 @@ let apple_tools :=
     apple_process (work, dir, "lr-tools", sdk, helper)
   )
 
+// A fork inherits the record file and its seek position. Give each
+// worker its own file before constructing any handles in that worker.
+let build_partition :=
+  | (index : u32) -> (
+    let _ := initialize_driver 0;
+    let work := absolute_directory (arg 1);
+    let dir := under (work, "workspace-tools");
+    let sdk := apple_sdk 0;
+    let _ := apple_filters (work, dir, sdk, index);
+    let _ := apple_next_editor (work, dir, sdk, index);
+    match index with
+      | 0 -> apple_process (work, dir, "editor", sdk, apple_unit (editor_sources 0))
+      | 1 -> apple_process (work, dir, "lsp", sdk, apple_unit (lsp_sources 0))
+      | 2 -> apple_filter (work, dir, "fmt_next", sdk, next_formatter 0)
+      | _ -> (
+        let elf := literal "lyren/compiler/backends/native/linux_x64.lr\t";
+        let entry := literal "lyren/compiler/backends/native/lower_entry.lr";
+        apple_filter (work, dir, "lower", sdk, append (elf, entry))
+      )
+  )
+
+// Unwind through every wait even if a sibling failed. The launcher can
+// remove the private directory as soon as the parent returns.
+let build_partitions :=
+  | (index : u32) : bool -> match index == worker_count with
+    | true  -> true
+    | false -> (
+      let pid := host_fork 0;
+      match pid with
+        | 0 -> (
+          let _ := build_partition index;
+          let _ := process_exit 0;
+          false
+        )
+        | _ when 2147483647 < pid -> false
+        | _ -> (
+          let siblings := build_partitions (index + 1);
+          match host_wait pid with
+            | 0 -> siblings
+            | _ -> false
+        )
+    )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -167,17 +215,10 @@ let main :=
     let _ := system_call ("/bin/mkdir\t-m\t700\t", dir);
     let _ := bootstrap_pair (work, dir, sdk);
     let _ := input_filter (work, dir, sdk);
-    let _ := apple_filters (work, dir, sdk, 0);
-    // Custom Linux linkers accept B0 on either host.
-    let elf := literal "lyren/compiler/backends/native/linux_x64.lr\t";
-    let entry := literal "lyren/compiler/backends/native/lower_entry.lr";
-    let _ := apple_filter (work, dir, "lower", sdk, append (elf, entry));
+    let _ := log (literal "Parallel build x4\n");
+    let _ := ensure (build_partitions 0, "Workspace build failed.\n");
     let _ := install_texts dir;
     let _ := apple_tools (work, dir, sdk);
-    let _ := apple_process (work, dir, "lsp", sdk, apple_unit (lsp_sources 0));
-    let _ := apple_next_editor (work, dir, sdk, 0);
-    let _ := apple_filter (work, dir, "fmt_next", sdk, next_formatter 0);
-    let _ := apple_process (work, dir, "editor", sdk, apple_unit (editor_sources 0));
     let driver := apple_driver (work, dir, sdk);
     system_call ("/bin/ln\t-s\t", cat (driver, literal "\t", under (work, "lr")))
   )
