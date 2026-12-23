@@ -99,7 +99,7 @@ The next three fail before and after the
 stream is published, next to destruction_partial. The next two write a
 cell, as chapter 26 writes a field: the write destroys the old contents
 once, where it runs, and new contents that fail store and drop nothing.
-The last nine check the owners of the other uses: a match owns its
+The last ten check the owners of the other uses: a match owns its
 subject, whose arm's binder may move it on once no loan of it is
 pending, a declared value is shared by every use, and a future or a
 clause value owns what its body takes from the moment it is made. The
@@ -107,7 +107,10 @@ evaluator cannot run a declared value that holds a resource, so those
 witnesses read `unsupported 1`. A future or a clause value takes the
 handle its body consumes, as the checker moves it, so the witnesses of
 future_move and closure_move read `invalid 1` at the use the checker
-rejects. The last three surround destruction_cancel: a cancelled future
+rejects. In captured_move that move, inside the argument of
+`reserve h`, meets `reserve`'s pending loan: invalid 6 at the clause
+value's bar, on the line of the `h` that the checker rejects. The last
+three surround destruction_cancel: a cancelled future
 destroys what it took where it is dropped, an awaited one leaves that to
 its body, and one that only reads takes nothing.
 
@@ -162,6 +165,7 @@ its body, and one that only reads takes nothing.
 | [declared_exclusive](cases/declared_exclusive.lr) | overlap | Nor can it be lent to a `mut` input. |
 | [future_move](cases/future_move.lr) | cancel | `future (close h)` takes `h` when it is made, though never awaited, so `size h` after it is rejected. |
 | [closure_move](cases/closure_move.lr) | cancel | A clause value whose body closes `h` takes it when it is made, though never called. |
+| [captured_move](cases/captured_move.lr) | closure_move | Made inside the argument of `reserve h`, such a clause value takes `h` while `reserve`'s loan is pending. Run anyway: invalid 6 where it is made. Before the capture asked for pending loans, the run completed with `value 8`. |
 | [cancelled_part](cases/cancelled_part.lr) | cancel | The cancelled future destroys the file it took at `;`, before the frame destroys the buffer acquired later: `file_handle,byte_buffer`. |
 | [awaited_owner](cases/awaited_owner.lr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
 | [cancelled_view](cases/cancelled_view.lr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
@@ -285,6 +289,8 @@ cell_while_lent and option_while_lent run to completion here.
   nested_writer ran to `value 8` the same way.
 - Not asking for a pending loan when a place moves: case moved_while_lent
   ends with invalid 5 again, and idle_reserve and added_move complete.
+- Not asking for one when an owner moves into a clause value: case
+  captured_move completes, `witness: differs from the run`.
 - Counting every other binding that holds the value, not only pending
   loans: case moved_subject stops with invalid 6, `run: did not
   complete`, since the match's own binding still names the handle.
@@ -359,12 +365,12 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 57 programs and the 344 of the loan matrix included, in
-4.7 s of user time and 17.8 s of wall time while other builds shared
+compilations, 58 programs and the 344 of the loan matrix included, in
+4.8 s of user time and 16.8 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
 
 The comparator reads at most 65,536 bytes, the limit of the shared
 [row reading](../guards/rows.lr), and the filters' lines, the rows and
-the whole programs take 52,391 of them. Keep a new case's program
+the whole programs take 53,054 of them. Keep a new case's program
 short, as idle_reserve's handle in place of nested_move's stream.

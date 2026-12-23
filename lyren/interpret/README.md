@@ -38,8 +38,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 80,638 of C0's 81,919
-bytes and 19,496 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 80,865 of C0's 81,919
+bytes and 19,549 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -83,7 +83,8 @@ frame ends, in reverse order of acquisition, and a view never does.
 - Nor may a place move while a loan of it is pending, as `close stream`
   in `measure stream (close stream)`: the move itself is invalid 6, the
   first event that breaks the rule, even when no call reads the stream
-  later, so such a run no longer completes.
+  later, so such a run no longer completes. A clause value or a future
+  made there that consumes the place moves it too, where it is made.
 - A consuming use of a view, as a result or a match subject, gives a
   loan: a value that lends the view's value and drops nothing. An
   argument or a subject binds a loan as a view, so a function can return
@@ -229,6 +230,9 @@ native frames at the depth limit.
   The body's consuming use takes the handle out, once: a second call
   finds it moved, invalid 1. One owned capture at most, since several
   would need the reverse of their first use as the order of release.
+  Like any move, it conflicts with a loan of the owner that is pending
+  for a call around it, as in `reserve h (apply (| () -> close h))`:
+  invalid 6 where the value is made.
 - An owner of a future is an owner like any other: a clause that awaits
   a captured future owns it, so calling it twice ends invalid 1 rather
   than awaiting the future twice.
