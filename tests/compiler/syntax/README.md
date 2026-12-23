@@ -87,10 +87,9 @@ with the same tree, and a recovered one must never be laid out:
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
 glues a name to the token after it fails `migrated_identity` with `tree
-changed`. kept.lr then reads levels from the text alone: a broken group's
-elements one level in and its close at its opening line's level, a match's
-bars one level past its line. A layout closing a level deeper fails
-`shared_cell`, and one with bars beside their match fails usage `branches`.
+changed`. kept.lr reads levels from the text alone, as layout rules give
+them: one closing a group a level deeper fails `shared_cell`, and one with
+bars beside their `with` fails usage `branches`.
 
 ## Handlers
 
@@ -435,10 +434,11 @@ in, in a sequence, a sum and brackets, and keep a bar's line or the margin
 at the end. Three break a group holding a comment, a call, a pair and the
 groups around a nested one, while `(y)` stays. Two give each projection
 element of a broken sequence or brackets its own line, and `map .name (.a)`
-stays. Five count the levels of a group or match from a line that a
-comment or a string after `raw` continued, and an element after a comment
-keeps its level. Last, e and U+0301 make 3 bytes, 2 scalars and 1
-grapheme. The runner checks `lexical: 39 layouts at a fixed point, a grapheme of 2 scalars`.
+stays. Seven count the levels of a group, a match or a callback's bars from
+a line that a comment or a string after `raw` continued, and an element
+after a comment or a callback on its own line keeps its level. Last, e and
+U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
+`lexical: 42 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
