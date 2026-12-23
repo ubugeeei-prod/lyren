@@ -178,14 +178,15 @@ u64 values are two words each in Lyren code, `negate` and `swap`, whose
 floating values travel in SSE registers, `digest`, which passes a span,
 `note`, `ready` and `bell`, whose C signatures return void or take no
 parameters, `each`, which calls a callback from C, `ingest`, which
-takes an owned span and records it with abi_transfers.lr, and `hook`,
-which keeps a callback from C in the registry of abi_callbacks.lr. Each
-of the last two is joined after abi.lr and its module. A test
+takes an owned span and records it with abi_transfers.lr, `hook`, which
+keeps a callback from C in the registry of abi_callbacks.lr, and `again`,
+whose callback calls it again from inside the call. ingest and hook are
+each joined after abi.lr and their module. A test
 binder, the C0 core sources followed by
 [export_entry.lr](export_entry.lr), compiles a program and writes the
 relocated B0 index of its subject, the first of `change`, `add`, `seven`,
 `measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`,
-`digest`, `note`, `ready`, `bell`, `each`, `ingest` and `hook` that it defines,
+`digest`, `note`, `ready`, `bell`, `each`, `ingest`, `hook` and `again` that it defines,
 the widths of its input and result and the index of
 `inner`, or 0, before the image. The backend under test, `lower3`, turns
 the image into an ordinary static ELF. [peers.lr](peers.lr) writes each
@@ -234,6 +235,7 @@ does, since with them it would pass C0's input limit of 81,919 bytes.
 | Both | [each.lr](each.lr) | The each caller with a null code pointer and n 0. | Never invoked: 0 comes back, exit 0 |
 | Both | [ingest.lr](ingest.lr) | A 201-byte caller of `int32_t ly_ingest (uint8_t *address, size_t length, void *context, void (*release) (void *, void *, size_t))` passing the frame 05 "Lyren" on its stack, a context of a release count, an address and a length, and its own 11-byte release function, which counts its calls and records its arguments, with the sentinels. `ingest` records the frame with abi_transfers.lr and takes a frame whose first byte counts the bytes after it, returning 0, or gives it back with 22. Then it closes the frame twice: the record admits one release of a taken frame, through `inner`, whose first block jumps to the adapter that `x64_invoke` emits for the release function, and refuses the rest. The caller exits 3 unless the sentinels survive and eax is the expected status; after a failure it requires that nothing released the frame and releases it itself. It exits 0 when exactly one release ran with the frame's address and length 6. | Expecting 0 exits 0, expecting 22 exits 3 |
 | Both | [ingest.lr](ingest.lr) | The ingest caller with 06 as the frame's count. | 22 comes back, the record refuses both closes, and the caller's release is the only one: exit 0 |
+| Both | [again.lr](again.lr) | A 141-byte caller of `uint32_t ly_again (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 28-byte callback in rdi, a count of 0 on its stack as the context in rsi and 4 in edx, with the sentinels. `again` adds n to what `inner` gives for n - 1, and inner's first block jumps to the adapter that `x64_invoke` emits. The callback counts its calls and calls the export adapter again with itself, the context and its argument, so the exports for 3, 2, 1 and 0 each run inside the import of the one before. The caller exits 0 when the sentinels survive, eax holds the expected sum and the callback ran 4 times, and 3 otherwise. | Expecting 10 exits 0, expecting 11 exits 3 |
 | Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -274,7 +276,11 @@ admitted more than one release, or one after giving the frame back, would
 make the caller count two. `hook` is the processor's side of
 `abi_callback`: after the revocation no call reaches C, so a registry
 that kept admitting calls would make the callback run three times. The
-listing checks the row at the registry itself.
+listing checks the row at the registry itself. `again` calls back into
+Lyren code from C: each level keeps n on the operand stack and its
+return address on the return stack while the callback runs, so an export
+adapter that started the two stacks afresh inside an import would write
+over the levels that wait, and the sum would not be 10.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
