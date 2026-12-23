@@ -80,8 +80,8 @@ at a fixed point with the same tree:
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
 glues a name to the token after it fails `migrated_identity` with `tree
-changed`. kept.lr reads levels and arrow columns from the text alone, as
-layout rules give them: one closing a group a level deeper fails
+changed`. kept.lr reads levels and arrow columns from the text alone, outside
+holes, as layout rules give them: one closing a group a level deeper fails
 `shared_cell`, one with bars beside their `with` fails usage `branches`,
 and one that pads no arrow fails `relation_guard`. Those two rows are now
 TYP.TERM.008 and PRF.REL.001, laid out by the corpora below.
@@ -162,12 +162,12 @@ block that a `with` binding scopes over. Seven more lay out the
 [brackets](#brackets) forms, ten the [rows of effects](#effects), nine
 the complete handler neighbors of scopes.lr, `new u8 with` among the
 first nine, and three the [constructor results](#constructors). The
-book's console record, a product, stays on its line, and its `read_text`
-joins its signature on the line of its `let`. It prints no tree:
-each layout must also keep its source's tree, as [laid.lr](laid.lr)
-checks, and a copy of the layout that glues a name to the next token
-fails `table` with `tree changed`. The runner checks the summary line,
-`aligned: 38 layouts at a fixed point`.
+book's console record, a product, stays on its line, its `read_text` joins its
+signature on the line of its `let`, and a callback in a hole keeps its bytes,
+which kept.lr's levels skip. It prints no tree: each layout must also keep its
+source's tree, as [laid.lr](laid.lr) checks, and a copy of the layout that
+glues a name to the next token fails `table` with `tree changed`. The runner
+checks `aligned: 39 layouts at a fixed point`.
 
 [fixtures.lr](fixtures.lr) reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/) in a third process. Each must parse
@@ -663,4 +663,4 @@ native heap, and 1,000 rounds leave room in the native fuel: 1,500 finish.
 A digit joined to a name, as `0x` or `9xs`, is one error token. The runner checks
 `drawn: 1000 sources, 379 complete and laid out, 591 recovered, 30 at the depth limit`.
 It prints no tree, so its unit leaves out observe.lr and takes the
-parser, the output buffer and the layout: 77,674 of C0's 81,919 bytes.
+parser, the output buffer and the layout: 77,883 of C0's 81,919 bytes.
