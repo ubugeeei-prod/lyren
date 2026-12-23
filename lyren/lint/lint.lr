@@ -36,14 +36,25 @@ let end_name :=
 let pair :=
   | (b : bytes, i : u32) -> ((get (b, i)) * 256) + (get (b, i + 1))
 
-// Check the prefixes "le" and "ma" + "tc". The last byte selects let or match.
-let token :=
-  | (b : bytes, i : u32, end : u32) -> match end - i with
-    | 3 when (pair (b, i)) == 27749 -> get (b, i + 2)
+// The two keywords that the rules follow. Every other name, such as leh
+// or matct, is no keyword.
+let keyword := (
+  | let_keyword
+  | match_keyword
+  | no_keyword
+)
+
+// Compare the name in [i, end) as packed pairs: "le" and "t", or "ma",
+// "tc" and "h".
+let keyword_at :=
+  | (b : bytes, i : u32, end : u32) : keyword -> match end - i with
+    | 3 when (pair (b, i)) == 27749 -> match get (b, i + 2) with
+      | 116 -> let_keyword
+      | _ -> no_keyword
     | 5 when (pair (b, i)) == 28001 -> match pair (b, i + 2) with
-      | 29795 -> get (b, i + 4)
-      | _ -> 0
-    | _ -> 0
+      | 29795 when (get (b, i + 4)) == 104 -> match_keyword
+      | _ -> no_keyword
+    | _ -> no_keyword
 
 let space :=
   | (b : bytes, i : u32) : u32 -> match get (b, i) with
@@ -81,7 +92,10 @@ let next_code :=
 let block :=
   | (b : bytes, p : u32) -> (
     let i := next_code (b, p);
-    token (b, i, end_name (b, i)) == 116
+    match keyword_at (b, i, end_name (b, i)) with
+      | let_keyword   -> true
+      | match_keyword -> false
+      | no_keyword    -> false
   )
 
 // Only an exact first-line directive opts in. No new host protocol.
@@ -258,18 +272,21 @@ let scan :=
           | 39 -> quoted (b, i + 1, x, false)
           | _ when name_part x -> end_name (b, i + 1)
           | _ -> i + 1;
-        let k := match x with
-          | 108 -> token (b, i, end)
-          | 109 -> token (b, i, end)
-          | _ -> 0;
-        let spacing := match k with
-          | 116 when (raw + indent) == 0 -> match gap with
+        let word := match x with
+          | 108 -> keyword_at (b, i, end)
+          | 109 -> keyword_at (b, i, end)
+          | _ -> no_keyword;
+        let spacing := match word with
+          | let_keyword   -> match gap with
             | 0 -> 0
-            | _ -> warn (4, line, col)
-          | _ -> 0;
-        let nested := match k with
-          | 104 -> enter_match (b, parents, indent, location (line, col))
-          | _ -> parents;
+            | _ when (raw + indent) == 0 -> warn (4, line, col)
+            | _ -> 0
+          | match_keyword -> 0
+          | no_keyword    -> 0;
+        let nested := match word with
+          | match_keyword -> enter_match (b, parents, indent, location (line, col))
+          | let_keyword   -> parents
+          | no_keyword    -> parents;
         let bar := match x with
           | 124 -> check_bar (b, i, first, prev, location (line, col))
           | _ -> 0;
