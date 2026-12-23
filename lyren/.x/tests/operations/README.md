@@ -151,7 +151,12 @@ then 2 for the rest of [2, 7). A skip of a span reverses and has ends,
 while a skip of a filter, take_while and skip_while do neither.
 Controls: a skip that never spends its budget collects nothing, a
 take_while that emits the failing item collects 5 and 8 too, and a
-skip_while that never records the failure drops 2.
+skip_while that never records the failure drops 2. The `fused` lines
+pull fifteen traversals, one of each stage and `fuse` of a span, to
+their end and three times more, and every later pull finds the end
+again, as Rust's fuse promises, so `fuse` returns its traversal. A
+take_while that polls its input again after its end emits 2 of 1, 5,
+2, 9 after the end and is not fused.
 
 The peek program joins [peek.lr](../../../std/traversal/peek.lr) after
 the library and counts pulls with a stage under the peekable. The runs of 1, 1, 2, 2, 2, 3 are 1x2 2x3 3x1 after

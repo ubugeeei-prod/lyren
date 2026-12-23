@@ -1,5 +1,5 @@
-// rule: iter.skip, take_while and skip_while (20-std-crosswalk.md, Iterator)
-// No row covers these adapters. skip 2 of the span [2, 7) collects
+// rule: iter.skip, take_while, skip_while and fuse (20-std-crosswalk.md,
+// Iterator). No row covers these adapters. skip 2 of the span [2, 7) collects
 // 4, 5, 6 after 6 pulls of a counted stage under it, take_while below 5
 // of [2, 9) collects 2, 3, 4 and drops 5, the item that ended it, and
 // skip_while below 5 collects 5 to 8. Adjacent cases: skip 0, a skip past
@@ -7,7 +7,8 @@
 // later items pass again, a stage pulled after its end, exact lengths
 // before and after the decisive pull, a skip of a span that reverses and
 // has ends, refused reversals and ends of a skip of a filter, take_while
-// and skip_while, and an overflow inside the dropped prefix.
+// and skip_while, an overflow inside the dropped prefix, and fifteen
+// traversals, one of each stage, that stay done after their end.
 
 let counted_line :=
   | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
@@ -131,9 +132,98 @@ let drops :=
     reversal_line (bytes "skip_while") (skip_while (below 1) (span 0 3))
   )
 
+// The step_by of n, or nothing for a step of 0.
+let every_nth :=
+  | (n : u32) (source : traversal) : traversal -> match step_by n source with
+    | striding stepped -> stepped
+    | zero_stride      -> span 0 0
+
+// The cycle of source, or nothing where it is refused.
+let cycled_or_empty :=
+  | (source : traversal) : traversal -> match cycle source with
+    | cycling_over endless -> endless
+    | not_cyclable         -> span 0 0
+
+// The traversals the fused law pulls past their end, one of each stage.
+let fusable :=
+  | (which : u32) : traversal -> match which with
+    | 0  -> fuse (span 2 5)
+    | 1  -> filter (multiple_of 2) (span 0 5)
+    | 2  -> take 2 (span 0 5)
+    | 3  -> take 9 (span 0 3)
+    | 4  -> skip 2 (span 0 4)
+    | 5  -> chain (span 5 7) (span 0 2)
+    | 6  -> take_while (below 4) (each_word (listing 0))
+    | 7  -> skip_while (below 2) (span 0 4)
+    | 8  -> map_while (scaled 2147483648) (span 0 4)
+    | 9  -> scan append_digit 0 (span 1 4)
+    | 10 -> every_nth 2 (span 0 5)
+    | 11 -> flat_map up_to (span 1 3)
+    | 12 -> cycled_or_empty (span 4 4)
+    | 13 -> filter_map (scaled 2147483648) (span 0 4)
+    | _  -> map squared (span 0 3)
+
+// Whether the next count pulls all find the end again.
+let done_again :=
+  | (count : u32) (source : traversal) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let step (kind, _, rest) := next source;
+      match kind with
+        | done       -> done_again (count - 1) rest
+        | skipped    -> false
+        | emitted    -> false
+        | overflowed -> false
+    )
+
+// Pull to the end, then three more times, as Rust's fuse promises.
+let fused_from :=
+  | (pulls_made : u32) (source : traversal) : u32 -> (
+    let step (kind, _, rest) := next source;
+    match kind with
+      | done       -> match done_again 3 rest with
+        | true  -> (
+          let _ := print (bytes "stays done, pulls: ");
+          print_decimal pulls_made
+        )
+        | false -> print (bytes "not fused")
+      | skipped    -> fused_from (pulls_made + 1) rest
+      | emitted    -> fused_from (pulls_made + 1) rest
+      | overflowed -> print (bytes "overflow")
+  )
+
+let fused_line :=
+  | (label : bytes) (which : u32) : u32 -> (
+    let _ := print (bytes "fused ");
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := fused_from 1 (fusable which);
+    write 10
+  )
+
+let fusings :=
+  | (_ : u32) : u32 -> (
+    let _ := fused_line (bytes "fuse of [2,5)") 0;
+    let _ := fused_line (bytes "evens of [0,5)") 1;
+    let _ := fused_line (bytes "take 2 of [0,5)") 2;
+    let _ := fused_line (bytes "take 9 of [0,3)") 3;
+    let _ := fused_line (bytes "skip 2 of [0,4)") 4;
+    let _ := fused_line (bytes "chain of [0,2) and [5,7)") 5;
+    let _ := fused_line (bytes "take_while below 4 of 1,5,2,9") 6;
+    let _ := fused_line (bytes "skip_while below 2") 7;
+    let _ := fused_line (bytes "map_while of [0,4)") 8;
+    let _ := fused_line (bytes "scan of [1,4)") 9;
+    let _ := fused_line (bytes "step_by 2 of [0,5)") 10;
+    let _ := fused_line (bytes "flat_map up_to of [1,3)") 11;
+    let _ := fused_line (bytes "cycle of [4,4)") 12;
+    let _ := fused_line (bytes "filter_map of [0,4)") 13;
+    fused_line (bytes "squares of [0,3)") 14
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := skips 0;
     let _ := takes 0;
-    drops 0
+    let _ := drops 0;
+    fusings 0
   )

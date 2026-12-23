@@ -46,6 +46,7 @@ skip, so each pull does a bounded amount of work.
 | `scan step initial t` | iter.scan: the running result of a fold step after each item, ending when it leaves u32 | lazy |
 | `step_by n t` | iter.step_by: the first item and every nth after it | `striding` with a traversal, or `zero_stride` for n = 0 |
 | `cycle t` | iter.cycle: the items of t over and over from the cursor it has; an empty t stays empty | `cycling_over` with a traversal, or `not_cyclable` for a stage that keeps state |
+| `fuse t` | iter.fuse in [stateful.lr](stateful.lr): t itself, since every traversal stays done once a pull found its end | the same traversal |
 | `flat_map expansion t` | iter.flat_map: the words of each item's expansion in order, `up_to` for the words 0 up to the item, the book's `\| n -> iter.range 0 n`, or `repeated k` for the item k times | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
