@@ -33,6 +33,7 @@ skip, so each pull does a bounded amount of work.
 | `text_chars text` | text.chars in [chars.lr](chars.lr): the Unicode scalars of a `text_view`, first to last | one pull per scalar, the cursor a byte offset |
 | `filter test t` | iter.filter, dropping items that fail test | lazy |
 | `map change t` | iter.map; a result past u32 stops the traversal | lazy |
+| `filter_map change t` | iter.filter_map: the transformed items, each one whose result passes u32 dropped as a skip | lazy |
 | `counting tally t` | adds one to the word in tally on every pull | lazy |
 | `take n t` | iter.take: at most n items; a spent budget ends without polling t | lazy |
 | `chain other t` | iter.chain: every item of t, then every item of other | lazy |
@@ -142,8 +143,8 @@ from the pipeline, without pulling it: how many items `t` emits before
 its end on normal exhaustion. A span or listing knows what lies between
 its cursor and its bound; a transform and a counter keep the count, since
 a skip or an overflow does not change what normal exhaustion would
-emit; a filter loses it, and so does the scalar source, whose scalars
-are not counted in advance. take gives the smaller of its budget and an
+emit; a filter or filter_map loses it, and so does the scalar source,
+whose scalars are not counted in advance. take gives the smaller of its budget and an
 exact input, and a spent budget is exactly 0 whatever its input; chain
 adds its input's rest to all of other, or after the switch gives other's
 rest. skip takes the items it must still drop from an exact input, down
@@ -193,9 +194,9 @@ traversal.lr.
 
 `reverse t` returns `reversed` with the items of `t` not yet pulled,
 last first, or `not_double_ended`. A span or listing counts down from
-its end to the cursor it had reached, and filters, transforms and
-counters wrap the turned source again, so `reverse` of a reversal gives
-the original order. The scalars of checked text count down too: a pull
+its end to the cursor it had reached, and filters, transforms,
+filter_maps and counters wrap the turned source again, so `reverse` of a
+reversal gives the original order. The scalars of checked text count down too: a pull
 steps back over at most three continuation bytes to the leading byte
 before the cursor and decodes forward from it. The stages that keep
 state count from the front, so a
@@ -211,7 +212,8 @@ either end moves only that end and stops when the ends meet, so pulls can
 alternate, as next_back of DoubleEndedIterator asks, and no item comes
 out twice. A reversed source keeps its order: its front pulls count down.
 Stages apply at both ends as they do for `next`, so a filter's rejection
-is a skip at the end that pulled it. The stages that keep state are
+or a filter_map's drop is a skip at the end that pulled it. The stages
+that keep state are
 refused, as for
 `reverse`. A pull stores nothing. `rfind_item`, `nth_back` and `rfold`
 are the provided members of DoubleEndedIterator that pull from the back
@@ -227,8 +229,8 @@ take, count, fold and zip against their rows, find and any against the
 rule that both stop at the first success, chain against the rule
 that it exhausts the pipeline input first, enumerate against its
 numbering, text_chars against scalars of every width, reverse against
-the order of what remains, and flat_map against the order of each
-expansion.
+the order of what remains, flat_map against the order of each expansion,
+and filter_map against map and map_while over the same transforms.
 
 ## Limits
 

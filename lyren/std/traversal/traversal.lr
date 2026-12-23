@@ -69,6 +69,7 @@ let pipeline := (
   | scalars_down (bytes, u32)
   | filtered (word_test, pipeline)
   | mapped (word_map, pipeline)
+  | filter_mapped (word_map, pipeline)
   | counted (bytes, pipeline)
   | taking (bytes, pipeline)
   | chained (bytes, pipeline, pipeline)
@@ -110,6 +111,14 @@ let filter :=
 let map :=
   | (change : word_map) (traversal (stages, cursor) : traversal) : traversal ->
     traversal (mapped (change, stages), cursor)
+
+// iter.filter_map: the transformed items of the traversal, dropping as a
+// skip each item whose transform leaves u32. A word_map stands for a
+// function `u32 -> option u32` here: an exact result is some, an overflow
+// none, where map would fail and map_while would end.
+let filter_map :=
+  | (change : word_map) (traversal (stages, cursor) : traversal) : traversal ->
+    traversal (filter_mapped (change, stages), cursor)
 
 // Count the pulls of the traversal in the first four bytes of tally,
 // starting from the word already there.
@@ -355,6 +364,8 @@ let pull_from :=
       | false -> step (done, 0, traversal (stages, cursor))
     | filtered (test, inner)  -> keep test stages (pull_from inner cursor)
     | mapped (change, inner)  -> change_item change stages (pull_from inner cursor)
+    | filter_mapped (change, inner) ->
+      keep_changed change stages (pull_from inner cursor)
     | counted (tally, inner)  -> (
       let _ := bump tally;
       rewrap stages (pull_from inner cursor)
@@ -445,6 +456,22 @@ let change_item :=
       | emitted    -> match transformed change word with
         | exact value -> step (emitted, value, successor)
         | overflow    -> step (overflowed, word, successor)
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+// filter_map: an item whose transform leaves u32 becomes a skip, so one
+// pull still does a bounded amount of work. An overflow of a stage below
+// is that stage's failure and passes.
+let keep_changed :=
+  | (change : word_map) (stages : pipeline)
+    (step (kind, word, traversal (_, cursor)) : step) : step -> (
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match transformed change word with
+        | exact value -> step (emitted, value, successor)
+        | overflow    -> step (skipped, 0, successor)
       | done       -> step (done, 0, successor)
       | skipped    -> step (skipped, 0, successor)
       | overflowed -> step (overflowed, word, successor)
