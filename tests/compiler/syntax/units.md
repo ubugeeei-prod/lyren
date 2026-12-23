@@ -115,7 +115,9 @@ nine complete cases to aligned.lr as well and runs without the layout:
 on 42d7f92c effects takes 70,595 instead of 81,033 and aligned 79,261.
 The postfix with cases and the callback bindings then left sources.lr
 for scopes.lr, and aligned.lr writes their layouts: on 59518187 sources
-takes 80,275 instead of 80,971, scopes 70,855 and aligned 79,545.
+takes 80,275 instead of 80,971, scopes 70,855 and aligned 79,545. The
+book's read_text with a body then added a declaration across lines to
+effects and its layout to aligned: effects takes 71,378, aligned 80,007.
 Measure the trimmed unit of each program before the library grows.
 
 ## Run on Apple silicon
