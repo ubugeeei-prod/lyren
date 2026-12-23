@@ -112,19 +112,13 @@ execution, which type checking alone cannot establish.
 
 ## Decidable guards and relation laws
 
-The `relation_` cases in [cases.jsonl](cases.jsonl) use the
+The `relation_` rows are now PRF.REL.001 to 010 in the
+[relation shard](../../lyren/.x/tests/evidence/relations/laws.lr), with
+their former IDs as `legacy`. They use the
 [law schemas](../../lyren/.x/spec/10-elaboration.md#partial-and-full-equality)
-as prelude assumptions. Expand each schema at its stated carrier before
-checking. No comparison dictionary for arbitrary types is in scope.
-The closed floating examples require strict, checked primitive reduction.
-Until it exists, report unsupported instead of counting a failed reduction
-as evidence against reflexivity. Use one fixed quiet NaN encoding.
-
-In addition to the type-check result, check guard evaluation at 0 and 1
-and compare each closed Boolean with its runtime result. In the negative
-law cases a syntax error or missing library definition cannot satisfy the
-oracle. The required failures are mismatched relation indices and attempted
-substitution without a path.
+as prelude assumptions, and the shard's comments keep the conditions of
+their pending checks: strict primitive reduction for the floating cases,
+guard runs at 0 and 1, and failures that only the named rule satisfies.
 
 ## Erasure
 
