@@ -1,0 +1,274 @@
+// Probe lyren/compiler/backends/native/abi_resolve.lr after abi.lr,
+// abi_calls.lr and words.lr. With lyren/.x/tests/abi.jsonl on stdin, list
+// every row as probes.lr does, checking the rows about binding selection,
+// then adjacent sets of bindings and the number of rows checked.
+
+let fault_words :=
+  | (fault : c_binding_fault) : bytes -> match fault with
+    | c_not_its_convention  -> "not its convention"
+    | c_not_lowered         -> "not lowered"
+    | c_not_an_identifier   -> "not an identifier"
+    | c_bound_twice         -> "bound twice"
+    | c_fingerprints_differ -> "fingerprints differ"
+    | c_too_many_bindings   -> "too many bindings"
+
+let binding_words :=
+  | (c_binding (_, direction, symbol, _, _, _, _) : c_binding) : bytes ->
+    match direction with
+      | c_export -> joined ("export ", symbol)
+      | c_import -> joined ("import ", symbol)
+
+let selection_words :=
+  | (bindings : c_bindings, tail : bytes) : bytes -> match bindings with
+    | c_bindings_end                  -> tail
+    | c_binding_then (binding, later) ->
+      listed (binding_words binding, selection_words (later, tail))
+
+let resolution_words :=
+  | (resolution : c_resolution) : bytes -> match resolution with
+    | c_resolved (selected, excluded) ->
+      selection_words (selected, joined ("excluded ", decimal excluded))
+    | c_unresolved (position, why)    -> (
+      let at := joined ("refused, binding ", decimal position);
+      listed (at, fault_words why)
+    )
+
+let resolved_words :=
+  | (target : c_target, bindings : c_bindings) : bytes ->
+    resolution_words (c_resolve (target, bindings))
+
+let word :=
+  | (_ : u32) : c_value -> c_scalar (c_unsigned 32)
+
+let header :=
+  | (_ : u32) : c_value -> (
+    let count := c_member ("count", c_unsigned 32, c_members_end);
+    c_struct (c_member ("tag", c_unsigned 8, count))
+  )
+
+let alone :=
+  | (binding : c_binding) : c_bindings -> c_binding_then (binding, c_bindings_end)
+
+let two :=
+  | (first : c_binding, second : c_binding) : c_bindings ->
+    c_binding_then (first, alone second)
+
+// A binding on a target with that target's convention.
+let on :=
+  | (target : c_target, direction : c_direction, symbol : bytes, result : c_result,
+     params : c_params) : c_binding -> (
+    let convention := match target with
+      | linux_sysv64  -> c_sysv64
+      | board_aapcs32 -> c_aapcs32_base;
+    c_binding ("subject", direction, symbol, target, convention, result, params)
+  )
+
+// One that takes and returns a u32.
+let on_words :=
+  | (target : c_target, direction : c_direction, symbol : bytes) : c_binding ->
+    on (target, direction, symbol, c_returning (word 0), c_param (word 0, c_params_end))
+
+let linux_u32 :=
+  | (direction : c_direction, symbol : bytes) : c_binding ->
+    on_words (linux_sysv64, direction, symbol)
+
+// ly_change, from header to header, on Linux.
+let change :=
+  | (direction : c_direction) : c_binding -> (
+    let headed := c_param (header 0, c_params_end);
+    on (linux_sysv64, direction, "ly_change", c_returning (header 0), headed)
+  )
+
+// A board specialization importing ly_board_read, well formed on the board.
+let board_import :=
+  | (_ : u32) : c_binding -> on_words (board_aapcs32, c_import, "ly_board_read")
+
+// abi_excluded: resolved for Linux, only the export is selected, and the
+// board's import is neither instantiated nor imported.
+let excluded_row :=
+  | (_ : u32) : bytes -> (
+    let seen := resolved_words (linux_sysv64, two (change c_export, board_import 0));
+    match same_text (seen, "export ly_change, excluded 1") with
+      | true  -> "no target instantiation or import"
+      | false -> seen
+  )
+
+// An owned span, which moves to the receiver with its release function,
+// for an i32 status.
+let owned_take :=
+  | (direction : c_direction) : c_binding -> (
+    let status := c_returning (c_scalar (c_signed 32));
+    on (linux_sysv64, direction, "ly_take", status, c_owned_param c_params_end)
+  )
+
+// The same homes read as a borrowed span and a callback shaped like the
+// release function, so its caller would release the span itself.
+let borrowed_take :=
+  | (direction : c_direction) : c_binding -> (
+    let status := c_returning (c_scalar (c_signed 32));
+    let own := c_release_params linux_sysv64;
+    let release := c_callback_param (c_void, own, c_params_end);
+    on (linux_sysv64, direction, "ly_take", status, c_bytes_param release)
+  )
+
+let home_text :=
+  | (home : c_home) : bytes -> match home with
+    | c_core n           -> joined ("core ", decimal n)
+    | c_float_register n -> joined ("xmm", decimal n)
+    | c_stack_at n       -> joined ("stack ", decimal n)
+
+// Each piece's byte count and home, whatever argument it belongs to.
+let pieces_text :=
+  | (pieces : c_pieces, tail : bytes) : bytes -> match pieces with
+    | c_pieces_end                    -> tail
+    | c_piece (_, count, home, later) -> (
+      let here := spaced (decimal count, joined ("in ", home_text home));
+      listed (here, pieces_text (later, tail))
+    )
+
+let passed_text :=
+  | (passed : c_passed) : bytes -> match passed with
+    | c_passed_end                -> "end"
+    | c_passed_as (pieces, later) -> pieces_text (pieces, passed_text later)
+
+// Where a binding's arguments live on Linux, piece by piece.
+let homes_text :=
+  | (c_binding (_, _, _, _, _, result, params) : c_binding) : bytes ->
+    match c_lower (linux_sysv64, result, params) with
+      | c_lowered (_, passed) -> passed_text passed
+      | c_too_many_params     -> "too many"
+      | c_unlowered _         -> "unlowered"
+
+// Whether two bindings put the same bytes in the same homes: an owned span
+// is one argument of four pieces, a span and a callback two of two.
+let same_layout :=
+  | (first : c_binding, second : c_binding) : bool ->
+    same_text (homes_text first, homes_text second)
+
+// abi_mismatch: one manifest exports ly_take with an owned span, another
+// imports it as a borrowed span and a callback. The homes agree, so the
+// row's words stand for the refusal of the import's fingerprint alone.
+let mismatch_row :=
+  | (_ : u32) : bytes -> (
+    let exported := owned_take c_export;
+    let imported := borrowed_take c_import;
+    let seen := resolved_words (linux_sysv64, two (exported, imported));
+    let wanted := "refused, binding 2, fingerprints differ";
+    match same_layout (exported, imported) with
+      | false -> "the homes differ"
+      | true  -> match same_text (seen, wanted) with
+        | true  -> "reject before linking"
+        | false -> seen
+  )
+
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text (id, "abi_excluded") -> excluded_row 0
+    | _ when same_text (id, "abi_mismatch") -> mismatch_row 0
+    | _                                     -> ""
+
+// n copies of a binding before tail.
+let copies :=
+  | (binding : c_binding, n : u32, tail : c_bindings) : c_bindings -> match n with
+    | 0 -> tail
+    | _ -> copies (binding, n - 1, c_binding_then (binding, tail))
+
+let for_linux :=
+  | (label : bytes, bindings : c_bindings) : (bytes, c_target, c_bindings) ->
+    (label, linux_sysv64, bindings)
+
+// A Linux export that names the board's convention.
+let crossed :=
+  | (_ : u32) : c_binding -> (
+    let nothing := c_params_end;
+    c_binding ("f", c_export, "ly_f", linux_sysv64, c_aapcs32_base, c_void, nothing)
+  )
+
+// The selection of the pair and the rules each binding keeps on its own:
+// k picks which.
+let selection_case :=
+  | (k : u32) : (bytes, c_target, c_bindings) -> (
+    let pair := two (change c_export, board_import 0);
+    match k with
+      | 0 -> ("the same pair resolved for the board", board_aapcs32, pair)
+      | 1 -> (
+        let wide := c_param (c_scalar (c_unsigned 64), c_params_end);
+        let unlowered := on (board_aapcs32, c_import, "ly_board_read", c_void, wide);
+        let set := two (change c_export, unlowered);
+        for_linux ("an excluded u64 import on the board", set)
+      )
+      | 2 -> for_linux ("Linux with the board's convention", alone (crossed 0))
+      | 3 -> (
+        let numbered := alone (linux_u32 (c_export, "1st"));
+        for_linux ("a symbol starting with a digit", numbered)
+      )
+      | 4 -> for_linux ("an empty symbol", alone (linux_u32 (c_export, "")))
+      | _ -> (
+        let set := two (change c_export, change c_export);
+        for_linux ("two exports of ly_change", set)
+      )
+  )
+
+// An import of a u32 function whose parameter is value instead.
+let shaped_import :=
+  | (symbol : bytes, value : c_value) : c_binding -> (
+    let taken := c_param (value, c_params_end);
+    on (linux_sysv64, c_import, symbol, c_returning (word 0), taken)
+  )
+
+// Exports and imports of one symbol: k picks which.
+let fingerprint_case :=
+  | (k : u32) : (bytes, c_target, c_bindings) -> match k with
+    | 0 -> (
+      let set := two (change c_export, change c_import);
+      for_linux ("ly_change exported and imported alike", set)
+    )
+    | 1 -> (
+      let board := on_words (board_aapcs32, c_import, "ly_x");
+      let split := two (linux_u32 (c_export, "ly_x"), board);
+      for_linux ("ly_x exported for Linux and imported on the board", split)
+    )
+    | 2 -> (
+      let lonely := alone (linux_u32 (c_import, "ly_y"));
+      for_linux ("an import with no export", lonely)
+    )
+    | 3 -> (
+      let one_member := c_struct (c_member ("x", c_unsigned 32, c_members_end));
+      let recorded := shaped_import ("ly_z", one_member);
+      let set := two (linux_u32 (c_export, "ly_z"), recorded);
+      for_linux ("a u32 against a record of one u32", set)
+    )
+    | 4 -> (
+      let signed := shaped_import ("ly_s", c_scalar (c_signed 32));
+      let set := two (linux_u32 (c_export, "ly_s"), signed);
+      for_linux ("a u32 against an i32", set)
+    )
+    | 5 -> (
+      let set := two (owned_take c_export, owned_take c_import);
+      for_linux ("owned spans on both sides", set)
+    )
+    | 6 -> (
+      let set := two (borrowed_take c_import, owned_take c_export);
+      for_linux ("the import before its export", set)
+    )
+    | _ -> (
+      let many := copies (linux_u32 (c_export, "ly_f"), 256, c_bindings_end);
+      for_linux ("256 bindings", many)
+    )
+
+// Six selections, then eight fingerprints.
+let resolution_cases := 14
+
+let adjacent_rows :=
+  | (_ : u32, k : u32, extra : bytes) : u32 -> match k < resolution_cases with
+    | false -> 0
+    | true  -> (
+      let (label, target, bindings) := match k < 6 with
+        | true  -> selection_case k
+        | false -> fingerprint_case (k - 6);
+      let _ := adjacent_line (label, resolved_words (target, bindings));
+      adjacent_rows (0, k + 1, extra)
+    )
+
+let main :=
+  | (_ : u32) -> replay_listing 0
