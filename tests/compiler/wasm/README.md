@@ -8,15 +8,16 @@ writable directory on a filesystem that permits execution. Keep the
 standard descriptors open. Use a fresh directory for each run.
 
 The runner builds C0, both Wasm emitters, the reference engine, the
-config checker and the planner once. It forks one worker at a time to
-isolate the arena and stdin. All child tools execute natively. Only the
-runner needs LRP2 imports. A successful run exits 0 and prints
-`native Wasm replay passed`. Wrong argument count exits 2. Failures
-exit 1. Case 0 is tool preparation. Inspect the reported case,
-`DIR/tool.err`, and the last relevant files in `DIR` such as `data.b0`,
-`core.wasm`, `command.wasm`, `native.out`, `repeat.wasm`, `run.wasm`,
-`engine.in`, `engine.out`, `request` and `response`. Paths are reused
-between cases.
+probe with the static reader, the config checker and the planner once.
+It forks one worker at a time to isolate the arena and stdin. All child
+tools execute natively. Only the runner needs LRP2 imports. A successful
+run exits 0 and prints `native Wasm replay passed`. Wrong argument count
+exits 2. Failures exit 1. Case 0 is tool preparation. Inspect the
+reported case, `DIR/tool.err`, and the last relevant files in `DIR` such
+as `data.b0`, `core.wasm`, `command.wasm`, `native.out`, `repeat.wasm`,
+`run.wasm`, `engine.in`, `engine.out`, `reader.in`, `reader.out`,
+`request` and `response`. The reader writes a byte mismatch to
+`reader.out`. Paths are reused between cases.
 
 ## Build and run on Linux
 
@@ -44,7 +45,7 @@ cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 chmod 700 "$D/bind" "$D/link"
 
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
-    "$T/cases.lr" "$T/module.lr" "$T/profiles.lr" "$T/replay.lr" > "$D/replay.lr"
+    "$T/cases.lr" "$T/sequences.lr" "$T/profiles.lr" "$T/replay.lr" > "$D/replay.lr"
 "$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 chmod 700 "$D/replay"
@@ -90,20 +91,23 @@ Malformed B0 must cause exit 1 with empty stdout and stderr on both
 targets. Signals and launch errors fail the test. Malformed fixtures never
 reach the seed.
 
-[The streaming reader](module.lr) checks the module header, section
-order and lengths, canonical unsigned LEBs, types, imports, function
-signatures, table, memory, globals, exports, every element index, every
-body length and instruction sequence, WASI iovec data and exact EOF. It
-decodes each signed immediate against the B0 operand and rejects any
-encoding with a redundant last byte, and each direct call's index as a
-canonical unsigned LEB. The guard check belongs to the address helper
-itself. It
-builds C0's word load and store from the pieces that the calling
-convention names, spells both frame steps, and expects the slot helper
-or frame step body exactly where one starts and a direct call of the
-helper's function from every Call of its first record. These assertions
-deliberately pin this emitter's encoding. A change to another valid
-encoding may require updating expectations.
+[The streaming reader](module.lr) runs in the probe, as on Darwin
+below: the replay sends `w` or `i`, the image's length, LF, the image
+and the module, and requires exit 0 with no output. The reader checks
+the module header, section order and lengths, canonical unsigned LEBs,
+types, imports, function signatures, table, memory, globals, exports,
+every element index, every body length and instruction sequence, WASI
+iovec data and exact EOF. It decodes each signed immediate against the
+B0 operand and rejects any encoding with a redundant last byte, and each
+direct call's index as a canonical unsigned LEB. The guard check belongs
+to the address helper itself. [sequences.lr](sequences.lr) spells C0's
+word load and store from the pieces that the calling convention names
+and both frame steps. The fixtures place them, and the reader expects
+the slot helper or frame step body exactly where one starts and a direct
+call of the helper's function from every Call of its first record. These
+assertions deliberately pin this emitter's encoding. A change to another
+valid encoding may require updating expectations. Only the probe links
+the reader, so the replay's unit stays well within what C0 reads.
 
 [Profile tests](profiles.lr) cover all four selectors. Preview 2 and 3
 use the same Preview 1 core before external adaptation. This suite checks
@@ -178,8 +182,8 @@ mkdir -p .work/wasm
 D=$(mktemp -d .work/wasm/mac.XXXXXX)
 W=lyren/compiler/backends/wasm
 SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
-    "$T/cases.lr" "$T/module.lr" "$T/profiles.lr" "$T/probe.lr" > "$D/probe.lr"
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" "$T/cases.lr" \
+    "$T/sequences.lr" "$T/module.lr" "$T/profiles.lr" "$T/probe.lr" > "$D/probe.lr"
 { cat "$W/lower.lr"; echo; cat "$W/wasm1.lr"; } > "$D/wasm1.lr"
 { cat "$W/lower.lr"; echo; cat "$W/wasi1.lr"; } > "$D/wasi1.lr"
 cat lyren/build/manifest.lr lyren/build/config.lr lyren/build/config_entry.lr > "$D/config.lr"
