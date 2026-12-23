@@ -1,0 +1,66 @@
+// The codes an instrumented image writes, shared by the profiling pass
+// and its report. The trace takes the upper half of the output bytes.
+//
+// A byte b below 128 is one of the program's own. Codes 128 to 254 enter
+// one of the first 127 functions, function b - 128. Code 255 starts a
+// longer code: 255 and y below 128 is the program's own byte 128 + y, and
+// 255, y from 128 up and z below 128 enter function
+// 127 + (y - 128) * 128 + z. Every byte of a run belongs to exactly one
+// code, so a run splits into the program's own bytes and its entries.
+
+let short_entries := 127
+
+let escape_code := 255
+
+// The escape routine follows the runtime. Every Write of the program
+// becomes a Call of it. It writes a byte below 128 unchanged and a byte
+// from 128 to 255 as 255 and b - 128. A value of 256 or more reaches the
+// plain Write at record 4 and traps there, as the program's own Write
+// did, before any byte of it is written.
+let escape_records := 16
+
+let escape_record :=
+  | (base i : u32) : (u32, u32) -> match i with
+    | 0  -> (3, 0)
+    | 1  -> (1, 128)
+    | 2  -> (11, 0)
+    | 3  -> (13, base + 6)
+    | 4  -> (19, 0)
+    | 5  -> (15, 0)
+    | 6  -> (3, 0)
+    | 7  -> (1, 256)
+    | 8  -> (11, 0)
+    | 9  -> (13, base + 4)
+    | 10 -> (1, escape_code)
+    | 11 -> (19, 0)
+    | 12 -> (1, 128)
+    | 13 -> (6, 0)
+    | 14 -> (19, 0)
+    | _  -> (15, 0)
+
+// Function k's entry code writes one byte, or three past the short ones.
+// Each byte takes a Const and a Write.
+let entry_records :=
+  | (k : u32) : u32 -> match k < short_entries with
+    | true  -> 2
+    | false -> 6
+
+// The records of the entry codes of functions 0 up to k.
+let entries_before :=
+  | (k : u32) : u32 -> match k < short_entries with
+    | true  -> 2 * k
+    | false -> (2 * short_entries) + (6 * (k - short_entries))
+
+// Byte i of function k's entry code.
+let entry_byte :=
+  | (k i : u32) : u32 -> match true with
+    | _ when k < short_entries -> 128 + k
+    | _ when i == 0            -> escape_code
+    | _ when i == 1            -> 128 + ((k - short_entries) / 128)
+    | _                        -> (k - short_entries) % 128
+
+// Record i of function k's entry code.
+let entry_record :=
+  | (k i : u32) : (u32, u32) -> match i % 2 with
+    | 0 -> (1, entry_byte k (i / 2))
+    | _ -> (19, 0)
