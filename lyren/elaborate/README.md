@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 79,127 of C0's 81,919
-input bytes and 21,350 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,262 of C0's 81,919
+input bytes and 21,381 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -302,16 +302,20 @@ them. Any arm may have a guard.
 - **Projections.** `p.name` gives the field `name` of the record that `p`
   holds, also through a `ref` or `mut` loan of it, as
   [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
-  reads a copyable field: `p` is read through a shared loan, stays where
-  it is, and the projection is a copy, so `s.width + s.height` reads `s`
-  twice. A label that the record does not declare, and any field of a
-  scalar, are type errors at the label. A receiver whose type is still
+  reads it: `p` is read through a shared loan and stays where it is. A
+  copyable field read by value is a copy, so `s.width + s.height` reads
+  `s` twice, and a text hole takes the copy. A shared use reads the field
+  in place, so it need not copy: a callee, the next projection of a path
+  such as `f.inner.width`, and a `ref` input, which borrows a part of `p`
+  for the call. So `poke s s.width`, whose first input is `mut`, is an
+  ownership error at `s.width`, while a copy of `s.width` ends before the
+  call starts. A label that the record does not declare, and any field of
+  a scalar, are type errors at the label. A receiver whose type is still
   unknown is unsupported, since full Lyren waits until it is known. So is
-  a field that does not copy, which would move out alone, and a field
-  that a `ref` input, a callee or the next projection of a path such as
-  `f.inner.width` reads in place: both need places inside a record, as
-  [INF.PROJ](../.x/tests/inference/patterns/records.lr) shows. A text
-  hole only reads its value, so it takes the copy instead.
+  a field that does not copy read by value, which would move out alone,
+  and a field for a `mut` input, which would lend its own place: both
+  need places inside a record, as
+  [INF.PROJ](../.x/tests/inference/patterns/records.lr) shows.
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit
   operation: a unit entry, or for a record the empty input when every
@@ -527,7 +531,7 @@ values outside a scope, `alloc` and its providers, the sequence form
 `let _ := with h;`, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, projections that move
-a field or read it in place, the leading-dot projection function `.name`,
+a field or lend it exclusively, the leading-dot projection function `.name`,
 sums, module paths, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor set used as a value, candidates
