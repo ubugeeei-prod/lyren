@@ -87,7 +87,10 @@ its comments. Each constructor starts its own line, a payload that
 passes the limit breaks one component per line with its result after
 the closing parenthesis, and a typed clause in a group stays a clause.
 A parser that took the result for a clause recovered the whole file,
-which then came back unchanged.
+which then came back unchanged. Constructors with labeled payloads stay
+on their lines, one that passes 88 columns breaks a field per line like
+any group, the arms that match labeled fields align, and a sum inside a
+clause body puts each constructor on its own line too.
 
 The inputs fixture holds the clause heads of
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md#canonical-input-spelling),
