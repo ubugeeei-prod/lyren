@@ -83,12 +83,18 @@ operands, stores the new frame byte through the octet check and moves
 the program counter past the other five. Entering past frame 255 or
 leaving frame 0 traps, as the Store would.
 
-Such a function sets global 3 to the number of its further records, 30,
-60 or 5. The run loop charges them in one step, and too little fuel traps
-as the first unpaid record would. Halt sets global 3 to 1. A local read
-costs three dispatches (Const, Call and the load) instead of 33, and a
-frame costs two instead of 12. Stack slots above the top and memory
-after a trap are not part of the result.
+A Call whose target starts either helper pushes its return address and
+calls that helper's function directly, so the helper's first record
+needs no dispatch of its own. A Call of any other record stays an
+ordinary Call.
+
+Such a function sets global 3 to the number of its further records: 30,
+60 or 5, or 31 or 61 after a direct call. The run loop charges them in
+one step, and too little fuel traps as the first unpaid record would.
+Halt sets global 3 to 1. A local read or write costs two dispatches
+(Const and the Call) instead of 33 or 63, and a frame costs two instead
+of 12. Stack slots above the top and memory after a trap are not part
+of the result.
 
 The templates of the shared functions, both helpers and both frame steps
 are packed four bytes to a word in [lower.lr](lower.lr). C0 compiles
