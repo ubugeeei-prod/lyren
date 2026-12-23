@@ -3,12 +3,16 @@
 // void *, size_t)). Its export adapter copies the frame into the arena and
 // passes the original address and length, the context and the release
 // function after the copy, two words each. A frame's first byte counts the
-// bytes after it. ingest accepts a frame, so it owns it, releases it once
-// with the original address and length and returns 0. It refuses anything
-// else with status 22 and leaves it to its caller. inner stands for the
-// release function: suite 44 redirects inner's first block to an adapter
-// that calls it with the context first, so this body never runs. main
-// never runs either, since the caller is the entry point.
+// bytes after it. ingest records the frame in
+// lyren/compiler/backends/native/abi_transfers.lr, which suite 44 joins
+// before this file. It takes a frame it accepts and returns 0, and gives
+// anything else back to its caller with status 22. Either way it then
+// closes the frame twice, as a cleanup that runs on every path would: the
+// record admits one release of a taken frame and refuses the others, so C
+// sees exactly one release, the receiver's or the caller's own. inner
+// stands for the release function: suite 44 redirects inner's first block
+// to an adapter that calls it with the context first, so this body never
+// runs. main never runs either, since the caller is the entry point.
 let inner :=
   | (code : (u32, u32), context : (u32, u32), address : (u32, u32),
      length : (u32, u32)) : u32 -> 0
@@ -18,14 +22,34 @@ let framed :=
     | 0 -> false
     | _ -> (get (data, 0)) == ((size data) - 1)
 
-let ingest :=
-  | (data : bytes, address : (u32, u32), length : (u32, u32), context : (u32, u32),
-     release : (u32, u32)) : u32 -> match framed data with
-    | false -> 22
+// Release the frame when the record admits it.
+let closed :=
+  | (owned : c_owned_span) : u32 -> match c_release owned with
+    | c_release_refused _ -> 0
+    | c_release_with (code, context, address, length) ->
+      inner (code, context, address, length)
+
+// Take an accepted frame, or give it back with status 22.
+let decided :=
+  | (data : bytes, owned : c_owned_span) : u32 -> match framed data with
     | true  -> (
-      let _ := inner (release, context, address, length);
+      let _ := c_take owned;
       0
     )
+    | false -> (
+      let _ := c_give_back owned;
+      22
+    )
+
+let ingest :=
+  | (data : bytes, address : (u32, u32), length : (u32, u32), context : (u32, u32),
+     release : (u32, u32)) : u32 -> (
+    let owned := c_owned (address, length, context, release);
+    let status := decided (data, owned);
+    let _ := closed owned;
+    let _ := closed owned;
+    status
+  )
 
 let main :=
   | (_ : u32) -> write 77

@@ -190,6 +190,26 @@ bytes would pass 2^32 - 1 gets an empty table, which refuses every
 registration, rather than a smaller one that wrapped. Each request takes
 constant work except registration, which scans the slots once.
 
+## Owned spans
+
+An owned span from C moves to the receiver only when the receiver
+succeeds. [abi_transfers.lr](abi_transfers.lr) follows abi.lr and records
+one: `c_owned (address, length, context, release)`, the words that the
+export adapter passes after the copy, gives a `c_owned_span`, a 36-byte
+record in the arena, offered until the receiver decides.
+
+| Request | Offered | Taken | Given back or released |
+| --- | --- | --- | --- |
+| `c_take` when the receiver succeeds | `c_transferred` | `c_decision_refused c_decided` | `c_decision_refused c_decided` |
+| `c_give_back` when it fails | `c_kept_by_caller` | `c_decision_refused c_decided` | `c_decision_refused c_decided` |
+| `c_release` | `c_release_refused c_not_taken` | `c_release_with (release, context, address, length)`, then released | `c_release_refused c_given_back` or `c_released` |
+
+The receiver decides once. Only a taken span admits a release, and only
+once, with the release function that came with it and the original
+context, address and length, so a cleanup that runs on every path may
+ask again and no second release reaches C. A span given back stays the
+caller's to release. Each request takes constant work.
+
 ## Adapters on x86-64
 
 [abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr.
@@ -257,9 +277,10 @@ it.
 An owned span from C becomes ten words: its bytes are copied as a span's
 are, then its original address and length, its context and its release
 function follow, two words each, as the members of a record of those
-four would. The copy leaves their homes as they were. Lyren code releases
-the original by invoking the release function with the context, the
-address and the length, and the copy stays in the arena.
+four would. The copy leaves their homes as they were. Lyren code records
+the last eight words with `c_owned` and releases the original by
+invoking the release function that `c_release` admits with the context,
+the address and the length. The copy stays in the arena.
 
 A callback from C becomes four words in step 2, its code pointer and its
 context, each low then high, as the members of a record of two addresses
@@ -365,7 +386,9 @@ and `spans.lr`, and compare its listing with `spans.txt`. Build the object progr
 `abi.jsonl`, one NUL byte and `lyren/bootstrap/b0/mlir/linux0.static`.
 Compare its listing with `objects.txt`. Build the callback program from
 `abi.lr`, `abi_callbacks.lr`, `words.lr` and `callbacks.lr`, and compare
-its listing with `callbacks.txt`.
+its listing with `callbacks.txt`, then the transfer program from
+`abi.lr`, `abi_transfers.lr`, `words.lr` and `transfers.lr` against
+`transfers.txt`.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
@@ -389,15 +412,18 @@ od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported
 
 The last command prints the export adapter after the 129-byte caller. A
 change that must not alter an adapter can compare the linked files with
-`cmp` before and after. `hook` uses the registry, so give the binder
-`abi.lr`, `abi_callbacks.lr` and `$t/hook.lr` joined in that order.
+`cmp` before and after. `hook` uses the registry and `ingest` records its
+span, so give the binder `abi.lr`, then `abi_callbacks.lr` or
+`abi_transfers.lr`, then `$t/hook.lr` or `$t/ingest.lr`, joined in that
+order.
 
 ## Limits
 
 Records are flat. Nested records, arrays, unions, bitfields and packing
-are not modeled. An owned span crosses from C only, and nothing but the
-Lyren code that receives it decides that it releases the span once and
-only after it succeeds: no checker or adapter enforces that rule yet. A
+are not modeled. An owned span crosses from C only. Its record admits one
+release, and only after the receiver takes it, but Lyren code must ask
+it: nothing stops code from invoking the release function directly, and
+nothing ties taking the span to the status the receiver returns. A
 callback crosses from C into Lyren code, which
 holds it as four words and can invoke it. The registry decides whether a
 call may begin, but Lyren code must ask it and report each return:
