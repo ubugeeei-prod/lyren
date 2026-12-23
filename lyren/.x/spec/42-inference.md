@@ -40,6 +40,61 @@ implementation coverage. This chapter specifies separate compilation.
    Run proof search only for already determined goals. Recheck the final
    explicit term. An invalid proof cannot trigger a different choice.
 
+## Producer-owned public inference
+
+For each package instance and supported configuration, the defining
+package elaborates its exports once per semantic input revision. Public
+bindings may omit annotations under the ordinary inference rules.
+Importers see the resulting checked type scheme, including its effect
+row, quantified tails, implicit obligations and usage constraints.
+Preserve polymorphism. Two clients may instantiate the same scheme
+differently without changing it.
+
+Record the producer's edition, inference and [search profile](12-kernel.md#search-profile-1),
+enabled theories and rule versions, ordered scoped lemma dependencies,
+logical charging rules and effective budgets including overrides.
+Use the defining package's settings for its bodies even in a source
+build inside a larger workspace. Pin those inputs with the checked
+interface. A re-export preserves the original binding and contract.
+A wrapper with a new body is checked in its own package.
+
+For example, suppose a producer exports a read with the inferred type
+
+```lr
+ref (array u8 4) -> u32 -> u8 / fail bounds
+```
+
+A consumer calling it at index 2 may prove the check redundant during
+specialization. Preserve the imported row in type checking, hover,
+overload selection and compatibility checks. Remove only the redundant
+guard in that specialization. Index 4 still takes the declared failure
+path of the already elaborated body. Inlining cannot retroactively reject
+the client. An explicit bound required by a generic interface is a
+different case. The caller supplies or searches for that evidence under
+its own profile at the application site.
+
+### Publication and reuse
+
+1. Resolve proof obligations and [checked operations](30-execution.md#operation-preconditions)
+   under the pinned inputs. A logical search limit can leave a guarded
+   operation with an inferred failure. An unhandled effect in a closed
+   pure row or a missing mandatory proof blocks publication.
+2. Publish the checked scheme, profile references and required evidence
+   atomically. Recheck evidence independently of discovery budgets.
+   Reject invalid evidence. If a rebuild needs an unavailable profile,
+   report the unsupported input. Never silently use the importer's
+   defaults. An interrupted build cannot publish a partial replacement.
+3. Follow [query identity](34-artifacts.md#query-identity). A change in
+   producer inputs requires reevaluating affected queries. Propagate
+   changes through the observations consumers actually read. Distinguish
+   provenance of a rebuild from the observable public type. A new proof
+   with an unchanged opaque interface need not invalidate type-only clients.
+4. A new release may infer a different scheme. Apply the [compatibility
+   gate](44-packages.md#preservation-obligations) before classifying the
+   release. A producer can explicitly retain an older effect allowance
+   while checking a purer implementation against it. Never silently
+   replace a new inferred row with an earlier release's row.
+
 ## Interface and editing
 
 Publish the owner identity, split position, complete candidate domains,

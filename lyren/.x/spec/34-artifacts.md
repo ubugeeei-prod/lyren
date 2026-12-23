@@ -46,6 +46,11 @@ native cache trust by default. Keep the container out of executables.
 
 ## Query identity
 
+Keep [producer inference inputs](42-inference.md#producer-owned-public-inference)
+with the exported scheme. Import queries observe the checked interface.
+A consumer's search override applies to its own goals. It cannot re-key
+the producer's proof search or change the imported scheme.
+
 Use tagged length-delimited encodings with ordered fields. A key includes
 query kind and schema, relevant compiler semantics, pinned edition,
 logical origin, target inputs read, options and ordered input observations.

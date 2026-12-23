@@ -68,8 +68,9 @@ Apply this rule uniformly at every use, including generic bodies.
    cannot silently widen. An unhandled failure at comptime yields no value.
 4. A deterministic logical search limit may leave a goal undecided.
    Cancellation, infrastructure failure or wall-clock timeout cannot
-   select a different interface. Commit effects at elaboration. Later
-   optimization may remove redundant checks or fold a failing branch
+   select a different interface. Commit effects under the
+   [producer's profile](42-inference.md#producer-owned-public-inference).
+   Later optimization may remove redundant checks or fold a failing branch
    while preserving prior effects and cleanup. It cannot introduce a
    source error, alter the published row or retry overload selection.
 

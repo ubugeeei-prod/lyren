@@ -342,6 +342,9 @@ maintenance release exclude later versions. An incomplete history yields
 before comparing. Invalid inputs fail publication even with a major bump.
 
 Hold the client language edition and supported checker profile fixed.
+Compare each release under its own [recorded producer settings](42-inference.md#producer-owned-public-inference).
+Re-elaborating both releases using the latest search rules could mask a
+change in inferred effects. Missing baseline evidence yields `unknown`.
 Quantify over previously supported targets, feature combinations, supplied
 bindings and client-visible paths. Removing support is a break. Compare
 typed exported interfaces after re-export resolution. Preserve the

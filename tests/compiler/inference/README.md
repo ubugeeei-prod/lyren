@@ -1,5 +1,10 @@
 # Inference scenario replay
 
+The `inference_producer_` rows describe [separate compilation](../../../lyren/.x/spec/42-inference.md#producer-owned-public-inference).
+They remain pending until a runner can build and import distinct packages
+with independently pinned settings. Compare clean, cached and specialized
+runs. A single-body checker verdict cannot establish interface stability.
+
 Suite 49 checks the [inference scenarios](../../../lyren/.x/tests/inference.jsonl)
 of [deterministic inference and exported overloads](../../../lyren/.x/spec/42-inference.md)
 as a user would. [replay.lr](replay.lr) builds the parse filter, the

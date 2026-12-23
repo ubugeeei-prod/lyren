@@ -477,8 +477,10 @@ explicit semantics. Do not execute them during conversion.
 Use the [independent in-house solver](13-solver.md) for omitted proofs.
 All automation must supply independently checkable evidence.
 Fix candidate order and account in deterministic steps. Exhaustion is
-inconclusive. It cannot establish falsity, select a fallback or accept a
-proof. Preserve explicit proof checking when automatic search is disabled.
+inconclusive. It cannot establish falsity, prove a goal or select a
+different overload or dictionary. An undecided [operation precondition](30-execution.md#operation-preconditions)
+may use its already declared checked path. Ordinary required proofs
+remain mandatory. Preserve explicit proof checking when search is disabled.
 A failed kernel check invalidates the entire declaration, including an
 unused arm. Recheck generated declarations and typed macro expansions too.
 
