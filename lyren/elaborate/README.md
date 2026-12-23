@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,748 of C0's 81,919
-input bytes and 21,252 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 78,879 of C0's 81,919
+input bytes and 21,282 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -486,7 +486,10 @@ synthesized, each level took more native frames, and the same image
 trapped before the limit. Each hole of a string must end past the text
 and holes before it, so holes linked into a ring end as `unsupported
 tree` where the walk meets one again. A ring of holes that all checked
-used to run out of native fuel. A parenthesized expression whose child
+used to run out of native fuel. So did a ring of a match's arms, which
+reach no verdict of their own either: each arm must start past the one
+before it, so the ring ends as `unsupported tree` at the first arm met
+again. A parenthesized expression whose child
 links back to it is unwrapped without a budget and still runs out of
 native fuel.
 

@@ -192,7 +192,11 @@ After the rows, the suite writes the image of a case, links one node of
 it back into itself and checks it. A tree image is input like any other,
 so the checker must end each with a verdict instead of trapping. In case
 chosen the first arm links back to the match, so that the arm's body is
-the match itself, which ends at the depth limit. In case left the
+the match itself, which ends at the depth limit. In a second image of
+chosen the last arm links back to the first, and arms reach no verdict
+of their own, so each arm must start past the one before it and the
+ring ends as an unsupported tree at the first arm met again. Before,
+that ring ran out of native fuel without a verdict. In case left the
 argument of the first call, `"left"` of `log "left"`, becomes its own
 next argument, which ends at the type error of the first argument too
 many, and the elements of the first sequence form a ring, which ends at
@@ -205,6 +209,7 @@ ends as an unsupported tree when it meets the first hole again.
 
 ```text
 an arm linked back to its match ends with limit depth
+a ring of a match's arms ends as an unsupported tree
 a ring of a call's arguments ends with a type error
 a ring of a sequence's elements ends with a limit
 a ring of a string's holes ends with a type error
