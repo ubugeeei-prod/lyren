@@ -103,10 +103,12 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
-function may name the effects of the call that saturates it after its
-result: `a -> b / log`. The effect names are `log`, `state`, `async`,
-`fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
+`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A `ref` or
+`mut` type may bind a region with `{r}`, as in `ref {r} t`, and the same
+region is in scope in the effect row. A function may name the effects of
+the call that saturates it after its result: `a -> b / log`. The effect
+names are `log`, `state` or `state r`, `async`, `fail`, `diverge` and
+`random`. The prelude supplies `true`, `false`,
 `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
@@ -380,7 +382,10 @@ not a type error.
   its result names them, as in `: bool / log`, which bounds the body. A
   function type in a signature or an input has exactly the effects it
   names. A pure function fits where wider effects are allowed. Top-level
-  initialization runs none.
+  initialization runs none. A write through a borrowed cell keeps the
+  region of its `ref {r}` or `mut {r}` loan as `state r`; a loan without
+  a region keeps the coarse `state`. A write through an owned cell is
+  local and does not appear at the function boundary.
 - **Effect variables.** A variable is rigid in the clause that binds it.
   A call never copies the callee's type: it keeps its own solutions on a
   stack, and an argument's function type solves the callee's variable,
@@ -590,7 +595,10 @@ each case.
 
 Effect rows of several variables, recursion without a signature,
 the group filter's certificates in the checker, reading a cell, `sync`,
-isolated local state,
+two distinct state regions in one effect row, a state handler that
+removes one region while another remains, and a local state that
+escapes through an owned cell or a captured cell (a write through an
+owned cell is treated as local),
 written future types, results and the scopes that keep them, handler
 values outside a scope, `alloc` and its providers, the sequence form
 `let _ := with h;`, randomness, usage annotations,

@@ -69,23 +69,52 @@ let type_name :=
       | _ -> unknown_name b e node at
   )
 
-// option t, ref t, mut t and cell t: the head word names the kind of the
-// record, which holds the type of its one argument.
+// A region binder takes the next region variable of the unit. A region
+// already bound under this name is reused, as in a signature and its
+// clause. Region variables start above effect variables and are rigid.
+// A binding's type word is a type address below 131072 or a region
+// variable at or above it, so the comparison tells the two apart.
+let bindr :=
+  | (b e : bytes) (n : u32) : u32 -> (
+    let v := match find_local b e n with
+      | 0 -> 0
+      | _ -> type_first e (binding_type e (find_local b e n - 1));
+    match 131071 < v with
+      | true -> v
+      | false -> (
+        let r := load_word e 84 + 131072;
+        let _ := store_word e 84 (r - 131071);
+        let _ := push_binding b e n
+          (new_type e type_effect_variable r 0 0 (node_start b n));
+        r
+      )
+  )
+
+// option t, ref {r} t, mut {r} t and cell t: the head word names the
+// kind of the record, which holds the type of its one argument. The
+// second word of a ref or mut type is its region variable.
 let type_application :=
   | (b e : bytes) (node : u32) : u32 -> (
     let head := first_child b node;
-    let argument := next_sibling b head;
+    let first := next_sibling b head;
     let at := node_start b node;
     let kind := match word_code b head with
       | 8  -> type_option
       | 9  -> type_ref
       | 10 -> type_mut
       | 22 -> type_cell
-      | _  -> 0;
+      | _  -> unsupported e missing_type_form at;
+    let region := match (kind - type_ref) < 2 with
+      | true -> match node_with b first tree_group 123 with
+        | false -> 0
+        | true -> bindr b e (first_child b first)
+      | false -> 0;
+    let argument := match region with
+      | 0 -> first
+      | _ -> next_sibling b first;
     match true with
-      | _ when kind == 0 -> unsupported e missing_type_form at
       | _ when 0 < (next_sibling b argument) -> unsupported e missing_type_form at
-      | _ -> new_type e kind (type_of_tree b e argument) 0 0 at
+      | _ -> new_type e kind (type_of_tree b e argument) region 0 at
   )
 
 // The effects of a function type follow its last result: a -> b / log.
@@ -104,14 +133,31 @@ let effect_of_tree :=
   )
 
 let named_effect :=
-  | (b e : bytes) (node : u32) : u32 -> match word_code b node with
-    | 12 -> effect_log
-    | 13 -> effect_state
-    | 14 -> effect_async
-    | 15 -> effect_fail
-    | 16 -> effect_diverge
-    | 17 -> effect_random
-    | _  -> unsupported e missing_effect_set (node_start b node)
+  | (b e : bytes) (node : u32) : u32 -> match node_kind b node with
+    // state r carries the region variable that {r} bound. A second
+    // argument is unsupported.
+    | 7 when (word_code b (first_child b node)) == 13 -> (
+      let n := next_sibling b (first_child b node);
+      let f := find_local b e n;
+      match true with
+        | _ when 0 < next_sibling b n ->
+          unsupported e missing_effect_set (node_start b node)
+        | _ when f == 0 -> reject_rule e rule_scope (node_start b n)
+        | _ -> (
+          let v := type_first e (binding_type e (f - 1));
+          match 131071 < v with
+            | true -> effect_state + (v * 256)
+            | false -> reject_rule e rule_type (node_start b n)
+        )
+    )
+    | _ -> match word_code b node with
+      | 12 -> effect_log
+      | 13 -> effect_state
+      | 14 -> effect_async
+      | 15 -> effect_fail
+      | 16 -> effect_diverge
+      | 17 -> effect_random
+      | _  -> unsupported e missing_effect_set (node_start b node)
 
 let effects_slot :=
   | (b : bytes) (node : u32) : bool -> node_with b node tree_infix 47

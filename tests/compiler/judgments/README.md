@@ -117,6 +117,29 @@ changes once the evaluator can run it.
 | [untaken](cases/untaken.lr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
 | [taken](cases/taken.lr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
 
+## Region-indexed state
+
+These cases follow [effects and handlers](../../../lyren/.x/spec/21-resources.md#effects-and-handlers)
+and [computation effects](../../../lyren/.x/spec/28-computation.md#effects):
+a write through `ref {r}` or `mut {r}` keeps `state r`, borrowed storage
+is observable, a cell written in place is local, and distinct regions
+stay distinct. The [local mutation fixture](../../../lyren/.x/tests/effects/handlers/operations.lr)
+is the earlier draft's R057.
+
+| Case | Verdict or run |
+| --- | --- |
+| state_region | Accepted; a write through `ref {r}` fits `/ state r`, and the run gives 7. |
+| state_region_pure | Rejected effect: a caller's borrowed cell keeps `state r`. |
+| state_region_second | Accepted; a write through `s` fits `/ state s`, and the run gives 9. |
+| state_region_wrong | Rejected effect: a write through `s` does not fit `/ state r`. |
+| state_region_local | Accepted; an owned cell written in place hides its state, and the run gives 5. |
+| state_region_wide | Accepted; a pure body fits the wider `/ state r` bound, and the run gives 1. |
+| state_region_call | Rejected effect: a pure caller cannot hide a callee's `state r`. |
+| state_region_unbound | Rejected scope: `state r` needs a region bound by `{r}`. |
+| state_region_both | Rejected effect: two distinct state regions in one row are unresolved. |
+| state_region_extra | Unsupported effects: `state` takes one region. |
+| state_region_coarse | Rejected effect: a borrowed cell without a region keeps coarse `state`. |
+
 ## Numeral matrix
 
 Before the rows, the suite checks 36 spellings of numerals at `u8`, at
