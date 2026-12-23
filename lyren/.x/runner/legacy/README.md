@@ -11,7 +11,8 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
+| EFF.TASK | [tasks](../../tests/effects/tasks/tasks.lr) | R021–R026 |
 | EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
 | MEM.OWN | [moves](../../tests/ownership/owners/moves.lr), [closures](../../tests/ownership/owners/closures.lr), [cleanup](../../tests/ownership/owners/cleanup.lr) | R001, R002, R004–R012 |
@@ -50,7 +51,9 @@ let byte_wraps := (
 - `dialect := draft` records that the source keeps the grammar of the
   [earlier draft](../../spec/02-language.md#declarations-and-scope),
   where `let x = e` binds. It is no next-dialect input, and no checker
-  may accept that spelling to pass a case.
+  may accept that spelling to pass a case. `dialect := next` marks a
+  source that the next parser reads as written, such as R026's
+  `let state := (value : rc int,)`.
 - `form` is `expr`, `module` or `scenario`. Only a scenario has a
   `context`, its setup in prose.
 - `sha256` is the digest of the source bytes, which the runner checks.
@@ -449,3 +452,21 @@ thirteen. R001 and R002 observe inferred requirements, which neither
 compiler pipeline reads, the rest are scenarios, and the next checker
 leaves a product result such as `(u32, u32)` unsupported, so no stage
 checks these rules yet.
+
+## Tasks
+
+The concurrency laws R021–R026 follow chapter 21's sharing and
+asynchronous work and chapter 29's commitment, so they form EFF.TASK:
+pending captures, race cleanup, ordered attempts, scoped children, a
+migrating executor and rc inside a product. R032 and R033 multiply
+matrices, which chapter 14's library constructions state, so they
+joined RUN.NUM beside R111 and R138; they name the same bytes, `matmul
+a b`, under a static and a dynamic setup, so they stay two cases with
+one digest. The other sources had one ID each, and every observation
+agrees with the current rules.
+
+R026's source, `let state := (value : rc int,)`, binds with `:=`, so
+the reader now also takes `dialect := next` and refuses any other
+dialect by line. The next parser and group filter accept that source,
+and the next checker stops at `rc int` (`unsupported type@22`). The
+literal adapter answers `unsupported` for all eight.
