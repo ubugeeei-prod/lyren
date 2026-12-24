@@ -175,11 +175,11 @@ let write_facts :=
 // An operator in parentheses, as (_ + _), names the operation with both
 // inputs still open, by chapter 02, so its group becomes the clause that a
 // unit may write itself, | x y -> x + y, and keeps the operator as its
-// detail. A call with both inputs is the infix expression itself. The names
-// of the inputs are the source from the first hole up to the second one and
-// from the first hole's end on, as "_ + " and " + _". Both hold the
-// operator, so no unit spells either and they hide nothing. This precedes
-// every pass that reads names.
+// detail. A call with both inputs is the infix expression itself. The name
+// of an input is the source from its hole to the end of the group, as
+// "_ + _)" and "_)". No unit spells either, so they hide nothing, and a
+// message at an input stands at its hole. This precedes every pass that
+// reads names.
 let name_operators :=
   | (b : bytes) (node last : u32) : u32 -> match node < last with
     | false -> 0
@@ -187,18 +187,20 @@ let name_operators :=
       let inner := first_child b node;
       let _     := match node_kind b node with
         | 7 -> supply_operands b node inner
-        | 8 when names_operation b inner -> open_operator b node inner
-        | _                              -> 0;
+        | 8 when names_operation b node -> open_operator b node inner
+        | _                             -> 0;
       name_operators b (node + 20) last
     )
 
-// Whether a node is an infix operator between two holes. Equality, arrows
-// and pipelines keep a grammar of their own, and == and != name nothing, so
-// their holes stay names that nothing binds.
+// Whether a group is an infix operator between two holes, in parentheses.
+// Equality, arrows and pipelines keep a grammar of their own, and == and !=
+// name nothing, so their holes stay names that nothing binds.
 let names_operation :=
-  | (b : bytes) (node : u32) : bool -> (
+  | (b : bytes) (group : u32) : bool -> (
+    let node  := first_child b group;
     let left  := first_child b node;
     let names := match node_detail b node with
+      | _ when in_braces b group -> false
       | 10 -> false
       | 12 -> false
       | 13 -> false
@@ -222,18 +224,18 @@ let open_operator :=
   | (b : bytes) (group body : u32) : u32 -> (
     let left     := first_child b body;
     let right    := next_sibling b left;
-    let start    := node_start b left;
-    let end      := node_end   b right;
-    let middle   := node_end   b left;
-    let first    := new_node b tree_name 1 start (node_start b right);
-    let second   := new_node b tree_name     1 middle end;
-    let patterns := new_node b tree_patterns 0 start  end;
-    let clause   := new_node b tree_clause   0 start  end;
+    let start    := node_start b body;
+    let end      := node_end   b body;
+    let last     := node_end   b group;
+    let first    := new_node b tree_name 1 start last;
+    let second   := new_node b tree_name 1 (node_start b right) last;
+    let patterns := new_node b tree_patterns 0 start end;
+    let clause   := new_node b tree_clause   0 start end;
     match clause with
       | 0 -> 0
       | _ -> (
-        let _ := store_word b (left + 8) (node_start b right);
-        let _ := store_word b (right    + 4)  middle;
+        let _ := store_word b (left     + 8)  last;
+        let _ := store_word b (right    + 8)  last;
         let _ := store_word b (first    + 16) second;
         let _ := store_word b (patterns + 12) first;
         let _ := store_word b (patterns + 16) body;
@@ -251,12 +253,20 @@ let supply_operands :=
     let two   := match right with
       | 0 -> false
       | _ -> next_sibling b right = 0;
-    match node_kind b head with
-      | 12 when two -> supply_operator b call (node_detail b head) left
-      | _           -> 0
+    match two with
+      | true  -> supply_operator b call (called_operator b head) left
+      | false -> 0
   )
 
-// The parser gives clauses that the source writes the detail zero.
+// The operator that a head names, or zero. More parentheses around the name
+// change nothing. The parser gives clauses that the source writes the detail
+// zero.
+let called_operator :=
+  | (b : bytes) (head : u32) : u32 -> match node_kind b head with
+    | 12 -> node_detail b head
+    | 8 when opposite (in_braces b head) -> called_operator b (first_child b head)
+    | _                                  -> 0
+
 let supply_operator :=
   | (b : bytes) (call operator left : u32) : u32 -> match operator with
     | 0 -> 0
