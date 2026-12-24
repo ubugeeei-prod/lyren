@@ -37,7 +37,8 @@ let start_job :=
 - A worker gets EPERM for spawn, join, fork, exec, command, wait, dup, pipe,
   memfd and `select_output` and for reads, writes and closes on descriptors 0
   to 2. Its argv is empty. Descriptors are shared by the process, so a worker
-  should close only those it opened.
+  should close only those it opened. `host_lock` locks an open file, so threads
+  that use one descriptor share its lock.
 - Halt, a trap, `process_exit` and an I/O error in the caller first join every
   unjoined worker and release its result. No worker outlives the image, and none
   is cancelled. Only `host_exec` and `host_command` in the caller and a signal
