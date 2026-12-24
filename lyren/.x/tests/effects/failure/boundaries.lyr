@@ -184,8 +184,7 @@ let matched_number := (
   ),
 )
 
-// The number that size gives is a temporary of leak. The checker does
-// not track loans of temporaries yet, so it accepts the payload.
+// The number that size gives is a temporary of leak.
 let temporary_loan := (
   id := "EFF.FAIL.111",
   source := raw """
@@ -204,10 +203,192 @@ let temporary_loan := (
       | (r : ref handle) : u32 -> fail (same_count (size r))
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := reject,
     rule := escaping_loan,
     at := (line := 13, text := "(same_count ("),
     message := "The payload borrows a temporary, which leak drops.",
+  ),
+)
+
+// A local holds the loan of the temporary, which does not outlive leak.
+let held_temporary := (
+  id := "EFF.FAIL.112",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | (r : ref handle) : u32 -> (
+        let v := same_count (size r);
+        fail v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 15, text := "v"),
+    message := "The payload borrows a temporary, which leak drops.",
+  ),
+)
+
+// The scope handles the failure where v is still in place.
+let temporary_outside := (
+  id := "EFF.FAIL.113",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let caught :=
+      | (r : ref handle) : u32 -> (
+        let v := same_count (size r);
+        with attempt (fail v);
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The failure drops the temporary before the scope sees the payload.
+let temporary_inside := (
+  id := "EFF.FAIL.114",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | (r : ref handle) : u32 -> (with attempt (fail (same_count (size r))); 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 13, text := "(same_count ("),
+    message := "The payload borrows a temporary of the attempt scope.",
+  ),
+)
+
+// The loan is in a record in a record in an option.
+let nested_loan := (
+  id := "EFF.FAIL.115",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let view := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let outer := (
+      inner : view,
+      last : u32,
+    )
+
+    let leak :=
+      | (h : handle) : u32 -> (
+        let v := view (whole := same h, count := 1,);
+        fail (some (outer (inner := v, last := 1,)))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 19, text := "(some ("),
+    message := "The payload borrows h in a field of a field, and leak drops h.",
+  ),
+)
+
+// A record of numbers holds no loan of what they were computed from.
+let number_record := (
+  id := "EFF.FAIL.116",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let extent := (
+      width : u32,
+      count : u32,
+    )
+
+    let measured :=
+      | (h : handle) : u32 -> (
+        let v := extent (width := size (same h), count := 1,);
+        fail v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The payload is a clause value whose body lends h.
+let clause_payload := (
+  id := "EFF.FAIL.117",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let leak :=
+      | (h : handle) : u32 -> (
+        let k := | () : u32 -> size h;
+        fail k
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "k"),
+    message := "The payload keeps a loan of h in its captures, and leak drops h.",
   ),
 )

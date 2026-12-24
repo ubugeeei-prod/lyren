@@ -33,6 +33,8 @@ what is bound there: `keep : t -> ref t` with the body `view h` is an
 ownership error at `view h`. Two parts are left open and unsupported:
 whether a function or a sum that a call gives keeps a loan that its type
 does not show, once the owner has changed, and how long a temporary lent
-to a call lives, once the call's result is used.
+to a call lives, once the call's result is used. A temporary that may be
+copied, as a number, is lent without that check, and only a failure whose
+payload keeps the loan rejects it, see [rules.md](rules.md).
 [MEM.BORROW](../.x/tests/ownership/borrows/locals.lyr) and its
 [values](../.x/tests/ownership/borrows/values.lyr) show each case.
