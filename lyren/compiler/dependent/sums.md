@@ -35,9 +35,9 @@ and its second one takes it from `x` to `succ x`.
   name is a top-level name, so no other declaration can have it (E33). A sum
   at any other place is a syntax error (E31).
 - **Payload.** It lives in the universe of the sum or a smaller one (E38).
-  The sum can be the whole payload or a component of a pair. Any other use,
-  as in `tree -> nat`, `nat -> tree` or `list tree`, is rejected (E58). A
-  function that returns the sum is sound but has no induction here yet.
+  The sum can be the whole payload, a component of a pair or the result of a
+  [function](#functions-into-a-sum). Any other use, as in `tree -> nat` or
+  `list tree`, is rejected (E58).
 - **Induction.** The motive decides what `elim` is. One that gives a type for
   an element of a declared sum starts an induction over that sum. One that
   takes a path as well is [path induction](paths.md). Then follow one method
@@ -96,6 +96,41 @@ let two : vec u32 (succ (succ zero)) := append u32 (succ zero) one one
 - **Hypotheses.** The declaration of a constructor decides which components
   are of the sum. The payload of `some` at `option (option nat)` is an option,
   but its declaration says `a`, so the method takes no hypothesis for it.
+
+## Functions into a sum
+
+A payload can hold a function whose result is the sum. The elements of `ord`
+below are ordinal numbers, and `limit` takes the limit of a sequence:
+
+```lyren
+let ord : type 0 := (
+  | base
+  | next ord
+  | limit (num -> ord)
+)
+
+let same :=
+  | (x : ord) -> ord
+
+let add_next :=
+  | (x r : ord) -> next r
+
+let add_limit :=
+  | (f r : num -> ord) -> limit r
+
+let add :=
+  | (x : ord) -> elim same x add_next add_limit
+```
+
+- **Hypothesis.** For a component `f : e -> t` of the payload the method takes
+  `∀ (x : e) -> p (f x)`, a proof for every result. Here the motive gives
+  `ord`, so `add_limit` takes `r : num -> ord`.
+- **Computation.** `add x (limit f)` is `limit (| (n : num) -> add x (f n))`,
+  see [PRF.SUM.044](../../.x/tests/evidence/sums/functions.lyr).
+- **Places.** Functions and pairs nest, and a function can have several and
+  dependent inputs, as in `∀ (y : a) -> r y x -> acc a r y`. PRF.SUM.045 is
+  the recursion over a well-founded relation that this gives. The sum cannot
+  occur in an input at any depth, so `(ord -> nat) -> ord` is rejected (E58).
 
 ## Groups
 
@@ -158,7 +193,8 @@ Both hold a closed type, whose first inputs are the parameters. `elim p`
 elaborates to a function over the methods, the indices and the element, so
 partial application works as for any other function. [The
 mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
-122 to 180 break each premise of the kernel's rules. The cases of
+122 to 188 break each premise of the kernel's rules. The cases of
 [sums](../../.x/tests/evidence/sums/declared.lyr),
-[families](../../.x/tests/evidence/sums/families.lyr) and
+[families](../../.x/tests/evidence/sums/families.lyr),
+[functions](../../.x/tests/evidence/sums/functions.lyr) and
 [groups](../../.x/tests/evidence/sums/groups.lyr) pin what the checker accepts.

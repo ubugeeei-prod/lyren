@@ -179,9 +179,12 @@ p      : t -> type v
 - Two declarations are two types, and two constructors are two values, even
   with the same alternatives.
 - The sum must be [strictly positive](08-recursion.md#inductive-declarations)
-  in each payload. This stage takes it as the whole payload or as a
-  component of a pair, and nowhere else. Chapter 8 also admits the codomain
-  of a function, which this stage rejects until its induction exists.
+  in each payload. This stage takes it as the whole payload, as a component
+  of a pair or as the codomain of a function, and nowhere else. Pairs and
+  functions nest.
+- A component `f : ∀ (z : e) -> t` gives d the hypothesis
+  `∀ (z : e) -> p (f z)`. At a constructor `elim p c d` supplies
+  `| (z : e) -> elim p c d (f z)` for it.
 - A payload lives in the universe of its sum or a smaller one. The motive
   can lead to any universe, so an induction can compute a type.
 - The kernel derives the universe, each constructor's type and each

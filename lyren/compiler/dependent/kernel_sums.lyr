@@ -84,6 +84,24 @@ let goal_at :=
     apply b (with_last b motive ty (indices b ty)) element
   )
 
+// A fresh key with the spelling, usage and braces of another one.
+let renewed :=
+  | (b : bytes) (old : u32) -> (
+    let key := node b 1 0 0 (second b old) (third b old);
+    let _   := mark_braces b key (get (b, old + 2));
+    key
+  )
+
+// A term under a binder of one kind (11 or 12) for each cell (30) of a scope,
+// which holds the last input first.
+let bound_by :=
+  | (b : bytes) (kind scope term : u32) : u32 -> match scope with
+    | 0 -> term
+    | _ -> (
+      let outer := node b kind 0 (first b scope) (second b scope) term;
+      bound_by b kind (third b scope) outer
+    )
+
 // The declared type of a constructor after n arguments, whose keys stand for
 // them. It alone tells which components of an input are of the sum. For
 // some : a -> option a at a = option nat, the input is of an option as
@@ -106,34 +124,46 @@ let method_at :=
 // From the type of c a, forall (y : d) -> ... -> t a i, the method gets
 // forall (y : d) -> q j r -> ... -> p i (c a y ...), where each r is a
 // component of y of a type s a j and p and q are the motives of t and s. A
+// component r of type e -> s a j gives forall (z : e) -> q j (r z). A
 // component whose sum has no motive adds nothing. The inputs keep their
 // braces.
 let method_type :=
   | (b : bytes) (motives value declared ty : u32) : u32 -> match tag_of b ty with
     | 11 -> (
-      let old    := first b ty;
       let domain := second b ty;
-      let key    := node b 1 0 0 (second b old) (third b old);
-      let _      := mark_braces b key (get (b, old + 2));
+      let key    := renewed b (first b ty);
       let inner  := instance b ty key;
       let rest   := method_type b motives (apply b value key) (third b declared) inner;
       let given  := second b declared;
-      node b 11 0 key domain (with_hypotheses b motives given domain key rest)
+      node b 11 0 key domain (with_hypotheses b motives 0 given domain key rest)
     )
     | _  -> goal_at b motives ty value
 
+// The scope holds the inputs of the functions whose result the value is.
 let with_hypotheses :=
-  | (b : bytes) (motives declared ty value goal : u32) : u32 ->
-    match motive_for b motives (head_of b declared) with
-      | 0 when tag_of b declared = 46 -> (
+  | (b : bytes) (motives scope declared ty value goal : u32) : u32 -> (
+    let head := motive_for b motives (head_of b declared);
+    match tag_of b declared with
+      | _ when 0 < head -> (
+        let claim := bound_by b 11 scope (goal_at b motives ty value);
+        node b 11 0 (fresh b) claim goal
+      )
+      | 46 -> (
         let start := project b value 0;
         let end   := project b value 1;
         let fiber := instance b ty start;
-        let rest  := with_hypotheses b motives (third b declared) fiber end goal;
-        with_hypotheses b motives (second b declared) (second b ty) start rest
+        let rest  := with_hypotheses b motives scope (third b declared) fiber end goal;
+        with_hypotheses b motives scope (second b declared) (second b ty) start rest
       )
-      | 0 -> goal
-      | _ -> node b 11 0 (fresh b) (goal_at b motives ty value) goal
+      | 11 -> (
+        let key    := renewed b (first b ty);
+        let inner  := node b 30 0 key (second b ty) scope;
+        let result := instance b ty key;
+        let given  := third b declared;
+        with_hypotheses b motives inner given result (apply b value key) goal
+      )
+      | _  -> goal
+  )
 
 // Induction over a sum computes on a constructor alone: its method takes
 // the inputs of the constructor, each with the result at every component
@@ -149,7 +179,7 @@ let induct :=
         let method := method_for b motives (second b former) item methods;
         let rule   := node b 51 0 motives methods 0;
         let inputs := arguments b target - parameters b former;
-        let (fn, _) := run_method b rule method target inputs;
+        let (fn, _, _) := run_method b rule method target inputs;
         fn
       )
       | _  -> node b 51 0 motives methods target;
@@ -166,32 +196,49 @@ let method_for :=
       | 0 -> method_for b motives (third b item) wanted methods
       | _ -> method_for b motives (third b item) wanted (second b methods)
 
-// The method at the last n arguments of a constructor's application, and
-// the declared type after all of its arguments.
+// The method at the last n arguments of a constructor's application, with
+// the declared and the actual type after all of its arguments.
 let run_method :=
-  | (b : bytes) (rule method target n : u32) : (u32, u32) -> match n with
+  | (b : bytes) (rule method target n : u32) : (u32, u32, u32) -> match n with
     | 0 -> (
-      let declared := second b (head_of b target);
-      (method, declared_after b declared (arguments b target))
+      let claim := second b (head_of b target);
+      let after := declared_after b claim (arguments b target);
+      (method, after, type_at b claim target)
     )
     | _ -> (
-      let (fn, declared) := run_method b rule method (first b target) (n - 1);
+      let (fn, declared, ty) := run_method b rule method (first b target) (n - 1);
       let value  := second b target;
-      let filled := apply b fn value;
-      (with_results b rule (second b declared) value filled, third b declared)
+      let given  := second b declared;
+      let filled := with_results b rule 0 given (second b ty) value (apply b fn value);
+      (filled, third b declared, instance b ty value)
     )
 
-// A method applied to the results at the components of one input.
+// A method applied to the results at the components of one input, in the order
+// of its hypotheses. A component r of type forall (z : e) -> s a j has the
+// result | (z : e) -> elim (r z), since each r z is a part of the element.
 let with_results :=
-  | (b : bytes) (rule declared value fn : u32) : u32 ->
-    match motive_for b (first b rule) (head_of b declared) with
-      | 0 when tag_of b declared = 46 -> (
-        let start := project b value 0;
-        let left  := with_results b rule (second b declared) start fn;
-        with_results b rule (third b declared) (project b value 1) left
+  | (b : bytes) (rule scope declared ty value fn : u32) : u32 -> (
+    let head := motive_for b (first b rule) (head_of b declared);
+    match tag_of b declared with
+      | _ when 0 < head -> (
+        let result := induct b (first b rule) (second b rule) value;
+        apply b fn (bound_by b 12 scope result)
       )
-      | 0 -> fn
-      | _ -> apply b fn (induct b (first b rule) (second b rule) value)
+      | 46 -> (
+        let start := project b value 0;
+        let end   := project b value 1;
+        let left  :=
+          with_results b rule scope (second b declared) (second b ty) start fn;
+        with_results b rule scope (third b declared) (instance b ty start) end left
+      )
+      | 11 -> (
+        let key   := renewed b (first b ty);
+        let inner := node b 30 0 key (second b ty) scope;
+        let part  := apply b value key;
+        with_results b rule inner (third b declared) (instance b ty key) part fn
+      )
+      | _  -> fn
+  )
 
 // The codomain of a function type after all of its inputs.
 let last_codomain :=
@@ -302,14 +349,17 @@ let occurs_thrice :=
       | _ -> term
 
 // Strict positivity (spec 8) for the payloads of this stage. A sum of the
-// group at the parameters of the declaration can be a whole payload or a
-// component of a pair. Give the first occurrence at any other place, as in
-// a function or an argument, or zero.
+// group at the parameters of the declaration can be a whole payload, a
+// component of a pair or the result of a function. Give the first occurrence
+// at any other place, as in the input of a function or an argument, or zero.
 let misplaced :=
   | (b : bytes) (own ty : u32) : u32 -> match tag_of b ty with
     | _ when same_group b (head_of b own) (head_of b ty) ->
       beyond_indices b (relative b own (head_of b ty)) ty
     | 46 -> match misplaced b own (second b ty) with
+      | 0 -> misplaced b own (third b ty)
+      | _ -> ty
+    | 11 -> match occurrence b (head_of b own) (second b ty) with
       | 0 -> misplaced b own (third b ty)
       | _ -> ty
     | _  -> occurrence b (head_of b own) ty

@@ -507,7 +507,7 @@ for the limits of this check.
 | 44 | Different numbers of declared inputs |
 | 48 | Usage annotation names no earlier usage parameter, or annotates a level |
 | 49 | Body does not use an input as its written usage requires |
-| 58 | An alternative mentions its sum outside a strictly positive place or at another parameter |
+| 58 | An alternative mentions its sum outside a strictly positive place, as in the input of a function, or at another parameter |
 
 The [native CLI tests](../../build/tests/diagnostics.lyr) check the four
 [examples](../../../tests/dependent/) and reject 17 invalid terms in
