@@ -17,8 +17,10 @@ trap 'rm -rf "$w"' EXIT
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 m=lyren/bootstrap/b0/mlir
-cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$c"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
     "$n/process_entry.lr" > "$w/bind.lr"
+cat "$c"/{layout_wide,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+    "$n/process_entry.lr" > "$w/bind_wide.lr"
 cat "$n"/{process,host_process,report_process}.lr lyren/build/native/records.lr \
     .x/native_host.lr > "$w/api.lr"
 
@@ -73,7 +75,7 @@ darwin_tools() {
     # C0 reads at most 81,919 source bytes. Comment lines do not count.
     cat "$w/arm64.lr" "$n"/{darwin_threads,darwin_process}.lr |
         sed '/^[[:space:]]*\/\//d' > "$w/link.lr"
-    for tool in bind link; do
+    for tool in bind bind_wide link; do
         printf 'Building %s\n' "$tool" >&2
         "$w/c0" < "$w/$tool.lr" | "$w/lower" > "$w/$tool.o"
         mach "$tool"
@@ -93,7 +95,7 @@ case $(uname -s)-$(uname -m) in
         darwin_cache
         if [[ -n $previous ]]; then
             echo 'Reusing native toolchain' >&2
-            cp "$previous"/{bind,link,pack,arm64.lr} "$w/"
+            cp "$previous"/{bind,bind_wide,link,pack,arm64.lr} "$w/"
         else
             darwin_tools
         fi
@@ -120,7 +122,7 @@ fi
 echo 'Checking lr tasks' >&2
 "$w/lr" tasks >/dev/null
 if [[ -f $w/toolchain ]]; then
-    (cd "$w" && /usr/bin/shasum -a 256 bind link pack arm64.lr lr \
+    (cd "$w" && /usr/bin/shasum -a 256 bind bind_wide link pack arm64.lr lr \
         units/* workspace-tools/* > outputs)
 fi
 printf '%s\n' "$w/lr" > "$w/current"

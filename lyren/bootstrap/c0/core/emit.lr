@@ -15,11 +15,11 @@ let byte_address : (bytes, u32, bool) -> u32 =
 
 let payload_runtime : bytes -> u32 =
   | b -> (
-    let writer = save (b, 81980, pc b);
+    let writer = save (b, at_store_field, pc b);
     let to = store_slot (b, 63);
     let store = store_bytes (b, 0, true);
     let ret = ins (b, 15);
-    let reader = save (b, 81984, pc b);
+    let reader = save (b, at_load_field, pc b);
     load_bytes b
   )
 
@@ -35,7 +35,7 @@ let pack_words : (bytes, u32) -> u32 =
     | true -> load_slot (b, 62)
     | false -> (
       let ptr = field_addr (b, n - 1);
-      let store = emit (b, 14, word (b, 81980));
+      let store = emit (b, 14, word (b, at_store_field));
       pack_words (b, n - 1)
     )
 
@@ -44,7 +44,7 @@ let unpack_words : (bytes, u32, u32) -> u32 =
     | true -> 0
     | false -> (
       let ptr = field_addr (b, i);
-      let load = emit (b, 14, word (b, 81984));
+      let load = emit (b, 14, word (b, at_load_field));
       unpack_words (b, i + 1, n)
     )
 
@@ -55,7 +55,7 @@ let box_field : (bytes, u32) -> u32 =
     | true -> 0
     | false -> (
       let bytes_needed = lit (b, n * 4);
-      let region = emit (b, 14, word (b, 81964));
+      let region = emit (b, 14, word (b, at_allocate));
       let discard_len = ins (b, 2);
       let base = store_slot (b, 62);
       pack_words (b, n)
@@ -71,7 +71,7 @@ let unbox_field : (bytes, u32) -> u32 =
 
 let entry_point : bytes -> u32 =
   | b -> (
-    let entry = word (b, 81944);
+    let entry = word (b, at_main);
     let present = match entry == 0 with
       | true -> fail (b, 22)
       | false -> entry;
@@ -84,28 +84,29 @@ let {public} compile_unit : bytes -> u32 =
   | b -> (
     let count = analyze (b, true);
     let roots = alloc 4;
-    let entry = word (b, 81944);
+    let entry = word (b, at_main);
     let root = save (roots, 0, word (b, entry + 16));
     shake (b, count, roots, 1)
   )
 
-// Reuse source and symbols for relocation, live bytes and 8192 roots.
+// Reuse source and symbols for relocation, live bytes and roots, at the
+// places layout.lr names.
 // Each function ends in its sole Return.
 let shake_clear : (bytes, u32) -> u32 =
   | (b, n) -> match n with
     | 0 -> 0
     | _ -> (
-      let cleared = put (b, 262143 + n, 0);
+      let cleared = put (b, before_live + n, 0);
       shake_clear (b, n - 1)
     )
 
 let shake_add : (bytes, u32, u32, u32) -> u32 =
   | (b, start, base, n) -> match true with
     | _ when start < base -> n
-    | _ when 0 < (get (b, 262144 + start)) -> n
+    | _ when 0 < (get (b, live_rows + start)) -> n
     | _ -> (
-      let queued = put (b, 262144 + start, 1);
-      let entry = save (b, 327680 + (n * 4), start);
+      let queued = put (b, live_rows + start, 1);
+      let entry = save (b, root_rows + (n * 4), start);
       n + 1
     )
 
@@ -120,8 +121,8 @@ let shake_roots : (bytes, bytes, u32, u32, u32) -> u32 =
 
 let shake_body : (bytes, u32, u32, u32) -> u32 =
   | (b, i, base, n) -> (
-    let p = 550384 + (i * 5);
-    let live = put (b, 262144 + i, 1);
+    let p = instruction_rows + (i * 5);
+    let live = put (b, live_rows + i, 1);
     match get (b, p) with
       | 15 -> n
       | 14 -> (
@@ -135,7 +136,7 @@ let shake_visit : (bytes, u32, u32) -> u32 =
   | (b, base, n) -> match n with
     | 0 -> 0
     | _ -> (
-      let first = word (b, 327680 + ((n - 1) * 4));
+      let first = word (b, root_rows + ((n - 1) * 4));
       let next = shake_body (b, first, base, n - 1);
       shake_visit (b, base, next)
     )
@@ -145,7 +146,7 @@ let shake_index : (bytes, u32, u32, u32) -> u32 =
     | true -> dst
     | false -> (
       let mapped = save (b, i * 4, dst);
-      let next = dst + (get (b, 262144 + i));
+      let next = dst + (get (b, live_rows + i));
       shake_index (b, i + 1, count, next)
     )
 
@@ -155,11 +156,11 @@ let shake_copy : (bytes, u32, u32, u32) -> u32 =
     | false -> (
       let live = match i < base with
         | true -> 1
-        | false -> get (b, 262144 + i);
+        | false -> get (b, live_rows + i);
       let moved = match live with
         | 0 -> 0
         | _ -> (
-          let p = 550384 + (i * 5);
+          let p = instruction_rows + (i * 5);
           let op = get (b, p);
           let arg = word (b, p + 1);
           let control = (op - 12) < 3;
@@ -170,7 +171,7 @@ let shake_copy : (bytes, u32, u32, u32) -> u32 =
           let dst = match i < base with
             | true -> i
             | false -> word (b, i * 4);
-          let tag = put (b, 550384 + (dst * 5), op);
+          let tag = put (b, instruction_rows + (dst * 5), op);
           patch (b, dst, value)
         );
       shake_copy (b, i + 1, count, base)
@@ -178,7 +179,7 @@ let shake_copy : (bytes, u32, u32, u32) -> u32 =
 
 let {public} shake : (bytes, u32, bytes, u32) -> u32 =
   | (b, count, roots, n) -> (
-    let base = word (b, 81988);
+    let base = word (b, at_runtime_end);
     let cleared = shake_clear (b, count);
     let queued = shake_roots (b, roots, n, base, 0);
     let marked = shake_visit (b, base, queued);

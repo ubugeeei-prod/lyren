@@ -65,7 +65,7 @@ with an `IDL selection` diagnostic before any binding is written.
 
 ## Inspect the live wrappers
 
-Append [idl_reach.lr](idl_reach.lr) to the seven C0 core sources in
+Append [idl_reach.lr](idl_reach.lr) to the eight C0 core sources in
 [compiler order](../../../tests/compiler/core.lr). Compile this filter
 with C0. Feed it an assembled executable source including bindings, host
 and client. Reserve the `dom_` function prefix for generated wrappers.

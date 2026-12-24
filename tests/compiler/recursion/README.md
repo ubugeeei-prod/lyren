@@ -172,10 +172,10 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator | ./observer
 ```
 
-The trimmed group filter takes 74,537 of C0's 81,919 input bytes and
-20,516 of its 21,999 tokens, so its tokens bind first. A change to any of
-its files, the shared ones included, must stay within them, or the suite
-stops at `recursion tools exit 1`.
+The trimmed group filter takes 74,537 of the wide compiler's 122,879 input
+bytes and 20,516 of its 35,998 tokens. A change to any of its files, the
+shared ones included, must stay within them, or the suite stops at
+`recursion tools exit 1`.
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about 12 s,

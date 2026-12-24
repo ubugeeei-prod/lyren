@@ -474,7 +474,7 @@ lower it as an ordinary program.
 
 | Tool | Files |
 | --- | --- |
-| `origins` | the [seven C0 core files](../../bootstrap/c0/core/), `identity.lr`, `origins.lr` |
+| `origins` | the [eight C0 core files](../../bootstrap/c0/core/), `identity.lr`, `origins.lr` |
 | a traced program | `trace.lr`, then the program |
 | `inline` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `inline.lr`, `inline_main.lr` |
 | `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |

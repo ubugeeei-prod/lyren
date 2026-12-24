@@ -56,7 +56,7 @@ Recompile both sources and lower both fresh images. Compare the relocatable
 objects before linking because linker metadata can vary.
 
 ```
-cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
   "$core/b0_entry.lr" > "$work/compiler.lr"
 PATH= "$work/compiler" < "$work/compiler.lr" > "$work/rebuilt.b0"
 PATH= "$work/compiler" < "$work/lower.lr" > "$work/rebuilt-lower.b0"
@@ -182,7 +182,7 @@ cat "$native/linux_x64.lr" "$native/lower_entry.lr" > "$work/linux.lr"
 cmp ../../../../tests/bootstrap/lower.b0 "$work/linux.b0"
 ./linux0.static < "$work/linux.b0" > "$work/lower"
 chmod 700 "$work/lower"
-cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
   "$core/b0_entry.lr" > "$work/compiler.lr"
 "$work/c0" < "$work/compiler.lr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"

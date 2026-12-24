@@ -37,17 +37,17 @@ let clause_list : (bytes, u32) -> bool =
       | _ -> true
     | _   -> false
 
-// Extra arena beyond C0's 935000 bytes. A group is an ordinary function
+// Extra arena from clause_rows on. A group is an ordinary function
 // symbol with links to the next group, first row and last row at 0,4,24.
 // A row holds pattern token, body cursor, end cursor and next row.
 let reserve : (bytes, u32) -> u32 =
   | (b, n) -> (
-    let p = word (b, 81992);
-    match ((935000 + p) + n) < ((size b) + 1) with
+    let p = word (b, at_reserved);
+    match ((clause_rows + p) + n) < ((size b) + 1) with
       | false -> fail (b, 56)
       | true -> (
-        let _ = save (b, 81992, p + n);
-        935000 + p
+        let _ = save (b, at_reserved, p + n);
+        clause_rows + p
       )
   )
 
@@ -73,7 +73,7 @@ let head_type : (bytes, u32, u32) -> u32 =
     let k = word (b, pat);
     match true with
       | _ when 3 < t                 -> at_token (b, pat, 50)
-      | _ when 349919 < k            -> t
+      | _ when last_mark < k            -> t
       | _ when k == 136              -> t
       | _ when (literal_head k) == t -> t
       | _                            -> at_token (b, pat, 11)
@@ -104,7 +104,7 @@ let clause_head : (bytes, u32) -> (u32, u32, bool) =
         | 134 -> (pat, 3, true)
         | 135 -> (pat, 3, true)
         | 136 -> (pat, default_type (b, pat, first), false)
-        | _ when 349919 < k -> (pat, default_type (b, pat, first), false)
+        | _ when last_mark < k -> (pat, default_type (b, pat, first), false)
         | _ -> (at_token (b, pat, 50), 0, false)
     )
 
@@ -176,7 +176,7 @@ let collect : (bytes, u32, bool) -> u32 =
     let _ = expect (b, 137);
     let end = clause_end (b, position b, 0);
     let _ = append_row (b, g, pat, end);
-    let _ = save (b, 81924, end);
+    let _ = save (b, at_cursor, end);
     match peek b with
       | 124 -> collect (b, id, split)
       | 129 -> fail (b, 52)
@@ -192,14 +192,14 @@ let header : bytes -> u32 =
         let _ = expect (b, 128);
         let id = take b;
         let _ = match true with
-          | _ when id < 349920 -> fail (b, 14)
+          | _ when id < symbol_rows -> fail (b, 14)
           | _ when (word (b, id + 8)) == 0 -> save (b, id + 8, 4294967292)
           | _ -> fail (b, 15);
         let _ = expect (b, 139);
         let _ = collect (b, id, true);
-        let _ = match (word (b, 81944)) == id with
+        let _ = match (word (b, at_main)) == id with
           | false -> 0
-          | true  -> save (b, 81944, domain (b, id + 12, 1, false));
+          | true  -> save (b, at_main, domain (b, id + 12, 1, false));
         0
       )
   )
@@ -215,7 +215,7 @@ let argument_start : bytes -> u32 =
     | 135 -> position b
     | 146 -> position b
     | _ when ((peek b) - 140) < 6 -> position b
-    | _ when 349919 < (peek b) -> position b
+    | _ when last_mark < (peek b) -> position b
     | _ -> at_token (b, (position b) - 12, 57)
 
 // One checked atom, one chosen symbol. C0 emits arguments left to right
@@ -238,11 +238,11 @@ let call_clause : (bytes, u32, u32, bool) -> u32 =
 // C0 bind writes a type fact into the token. Preserve literal payloads
 // for numeric_test's duplicate chain and reserve their slots directly.
 let row_scope : (bytes, u32, u32) -> u32 =
-  | (b, pat, t) -> match (word (b, pat)) < 349920 with
-    | true -> restore (b, 82920, width (b, t))
+  | (b, pat, t) -> match (word (b, pat)) < symbol_rows with
+    | true -> restore (b, binding_rows, width (b, t))
     | false -> (
-      let _ = restore (b, 82920, 0);
-      let _ = save (b, 81924, pat + 12);
+      let _ = restore (b, binding_rows, 0);
+      let _ = save (b, at_cursor, pat + 12);
       bind (b, word (b, pat), t)
     )
 
@@ -250,7 +250,7 @@ let row_scope : (bytes, u32, u32) -> u32 =
 let check_row : (bytes, u32, u32, u32) -> u32 =
   | (b, g, row, depth) -> (
     let _ = row_scope (b, word (b, row), word (b, g + 8));
-    let start = save (b, 81924, word (b, row + 4));
+    let start = save (b, at_cursor, word (b, row + 4));
     let t = body_expr (b, depth, true);
     match (position b) == (word (b, row + 8)) with
       | true  -> group_result (b, g, start, t)
@@ -263,7 +263,7 @@ let test_row : (bytes, u32, u32) -> u32 =
   | (b, row, prev) -> match row_kind (b, row) with
     | 1 -> (
       let pat = word (b, row);
-      let _ = save (b, 81924, pat);
+      let _ = save (b, at_cursor, pat);
       numeric_test (b, prev, pat - 12)
     )
     | 135 -> (
@@ -295,11 +295,11 @@ let emit_rows : (bytes, u32, u32, u32, u32) -> u32 =
 let emit_group : (bytes, u32) -> u32 =
   | (b, g) -> (
     let first = word (b, g + 4);
-    let _ = save (b, 81936, g);
+    let _ = save (b, at_function, g);
     let start = save (b, g + 16, pc b);
     let _ = link (b, word (b, g + 20), start);
     let _ = frame (b, 5);
-    let _ = save (b, 81940, pc b);
+    let _ = save (b, at_reentry, pc b);
     let _ = store_range (b, 0, width (b, word (b, g + 8)));
     let _ = match word (b, first + 12) with
       | 0 -> check_row (b, g, first, 0)
@@ -325,7 +325,7 @@ let clause_cursor : (bytes, u32, u32) -> u32 =
     | 4294967292 -> (
       let resume = position b;
       let _ = emit_groups (b, word (b, id + 12));
-      let _ = save (b, 81924, resume);
+      let _ = save (b, at_cursor, resume);
       0
     )
     | _ -> word (b, p + 4)

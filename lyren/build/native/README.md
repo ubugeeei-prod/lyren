@@ -58,9 +58,9 @@ dir=$(mktemp -d)
 n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/build/native
-cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" > "$dir/bind.lr"
+cat "$c"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" > "$dir/bind.lr"
 cat "$n/linux_x64.lr" "$n/linux_process.lr" > "$dir/link.lr"
-cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$c"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
   "$n"/{linux_x64,process}.lr lyren/build/native.lr > "$dir/driver.lr"
 cp "$h/bind_input.lr" "$dir/trim.lr"
 cat "$n/process.lr" "$n/host_process.lr" "$h/host.lr" "$h/replay.lr" > "$dir/replay.lr"

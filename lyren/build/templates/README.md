@@ -52,7 +52,7 @@ Stage these native executables in the same trusted directory.
 * Build `macro-filter` and `macro-origin` as described in
   [Typed templates for literals and labels](../../compiler/macros/).
 * For `lyren-check`, append `lyren/compiler/check_entry.lr` to the same
-  seven C0 source files and compile and lower that unit.
+  eight C0 source files and compile and lower that unit.
 * For `--check`, signatures and editor diagnostics, build `macro-stage`
   like `macro-filter`, replacing its last file with
   [stage.lr](../../compiler/macros/stage.lr). Build `dependent-cli` from
@@ -125,7 +125,7 @@ up to 81,919 bytes of facts. Discard stdout on failure.
 Use `--emit-b0` for a complete unit with a `u32 -> u32` entry point.
 In addition to the check tools above, install the native C0 compiler
 as `c0` and the [constant folder](../../compiler/opt/fold.lr) as `fold`.
-For the compiler, use the seven C0 sources followed by
+For the compiler, use the eight C0 sources followed by
 [b0_entry.lr](../../bootstrap/c0/core/b0_entry.lr).
 
 ~~~text

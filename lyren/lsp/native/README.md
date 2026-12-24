@@ -17,8 +17,8 @@ only, insert `compiler/dependent/dialect.lr` between those files. The
 next-dialect filters stay out of the tool archive, as the host does, and
 `fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lr).
 `lsp_check` is the [next-dialect checker](../../elaborate/) in the order
-of its README. That unit leaves no room for the process imports, so the
-[Darwin builder](../../../.x/darwin_pack.lr) lowers it as a plain filter.
+of its README. The builders compile these filters with the
+[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-source).
 
 | Executable | Concatenation order |
 | --- | --- |
