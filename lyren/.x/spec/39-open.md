@@ -38,7 +38,7 @@ Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 
 ## [#68](https://github.com/ubugeeei-prod/lyren/issues/68) Define the cubical kernel and transport of resource-bearing types
 
-[transport](27-transport.md) · [kernel](12-kernel.md). Track mechanization and kernel replay.
+[transport](27-transport.md) · [kernel](12-kernel.md) · [model of faces and systems](../../../tests/compiler/faces/README.md). Track mechanization and the [pending rows](../../../tests/compiler/faces/rows.txt).
 
 Scope — Book pp. 117–125, 289, R061–R064
 

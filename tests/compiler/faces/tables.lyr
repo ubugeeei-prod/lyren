@@ -1,7 +1,7 @@
-// Compare every operation of faces.lyr with truth tables over four dimensions.
-// Stdin is one byte that picks a part of the cases, since the budget of a
-// native program does not suffice for all of them. The output is K if every
-// case of the part agrees.
+// Compare every operation of faces.lyr with truth tables over four dimensions,
+// and those of systems.lyr over two. Stdin is one byte that picks a part of the
+// cases, since the budget of a native program does not suffice for all of
+// them. The output is K if every case of the part agrees.
 //
 // A point puts each of i, j, k and l at 0, at 1 or inside the interval (2).
 // Its number has these digits in base 3, that of i first, so there are 81.
@@ -175,6 +175,9 @@ let atoms_of :=
         | 2 -> rest
         | _ -> node b 54 0 (key_of keys weight) digit rest
     )
+
+let cell_of :=
+  | (b keys : bytes) (x : u32) -> node b 55 0 (atoms_of b keys x 27) 0 0
 
 // The normal form of a row from a point on, built without the library.
 let face_of :=
@@ -383,8 +386,135 @@ let check_terms :=
       check_terms b keys t (index + 1) end base
     )
 
-// Parts 0 to 2 pair all assignments, 3 to 11 pair faces of two dimensions
-// and 12 to 18 substitute terms.
+// The sides of a system are assignments of k and l. So its rows matter only
+// from the point on that has i and j inside the interval.
+let flat := 72
+
+let check_flat :=
+  | (b t : bytes) (f : u32) -> check_cells b t f (next_cell t wanted flat)
+
+// Whether a row stays the same if a dimension moves to 0.
+let steady :=
+  | (t : bytes) (row weight point : u32) : bool -> match point with
+    | 81 -> true
+    | _  -> (
+      let x := truth (0 < get (t, row + point));
+      let y := truth (0 < get (t, row + with_digit point weight 0));
+      match x - y with
+        | 0 -> steady t row weight (point + 1)
+        | _ -> false
+    )
+
+let check_extent :=
+  | (b keys t : bytes) (s x y z : u32) -> (
+    let _ := mark_join t wanted (row_at x) (row_at y) flat;
+    let _ := mark_join t wanted wanted (row_at z) flat;
+    let f := extent_of b s;
+    let _ := check_flat b t f;
+    let k := truth (independent b (key_of keys 3) f);
+    let l := truth (independent b (key_of keys 1) f);
+    let _ := ensure (k = truth (steady t wanted 3 flat));
+    ensure (l = truth (steady t wanted 1 flat))
+  )
+
+// A side has the number of its assignment as its value. This is the first
+// side from s on that holds at two points.
+let first_side :=
+  | (b t : bytes) (s x y : u32) : u32 -> (
+    let row := row_at (second b s);
+    match get (t, row + x) + get (t, row + y) with
+      | _ when s = 0 -> 0
+      | 2            -> s
+      | _            -> first_side b t (third b s) x y
+  )
+
+// The next pair of sides, from x with y on, whose rows meet in another one.
+// The wanted row keeps where they do.
+let next_meeting :=
+  | (b t : bytes) (row x y : u32) : (u32, u32) -> match true with
+    | _ when x = 0 -> (0, 0)
+    | _ when y = 0 -> next_meeting b t row (third b x) (third b (third b x))
+    | _ -> (
+      let _ := mark_meet t (row_at (second b x)) (row_at (second b y)) flat;
+      let _ := mark_meet t wanted row flat;
+      match next_cell t wanted flat with
+        | 81 -> next_meeting b t row x (third b y)
+        | _  -> (x, y)
+    )
+
+let check_overlaps :=
+  | (b t : bytes) (ambient row x y : u32) : u32 -> (
+    let (u, v, f) := next_overlap b ambient x y;
+    let (p, q)    := next_meeting b t row x y;
+    let _ := ensure (u = p);
+    let _ := ensure (v = q);
+    match p with
+      | 0 -> ensure (f = 0)
+      | _ -> (
+        let _ := check_flat b t f;
+        check_overlaps b t ambient row p (third b q)
+      )
+  )
+
+// The first side from s on that holds at some point of an assignment.
+let first_touching :=
+  | (b t : bytes) (s w : u32) : u32 -> match s with
+    | 0 -> 0
+    | _ -> (
+      let _ := mark_meet t (row_at (second b s)) (row_at w) flat;
+      match next_cell t wanted flat with
+        | 81 -> first_touching b t (third b s) w
+        | _  -> s
+    )
+
+let check_composed :=
+  | (b t : bytes) (s cell w : u32) -> (
+    let whole := first_side b t s w w;
+    let some  := first_touching b t s w;
+    match composed b s cell with
+      | tube_end found -> (
+        let _ := ensure (0 < whole);
+        ensure (found = whole)
+      )
+      | by_family   -> (
+        let _ := ensure (0 < some);
+        ensure (whole = 0)
+      )
+      | transported -> ensure (some = 0)
+  )
+
+// Take each assignment of k and l from w on as the ambient face.
+let check_ambients :=
+  | (b keys t : bytes) (s z w : u32) : u32 -> match w with
+    | 81 -> 0
+    | _  -> (
+      let cell := cell_of b keys w;
+      let both := either_face b cell (cell_of b keys z);
+      let _    := ensure (side_on b s cell = first_side b t s w w);
+      let _    := ensure (side_on b s both = first_side b t s w z);
+      let _    := check_composed b t s cell w;
+      let _    := check_overlaps b t cell (row_at w) s (third b s);
+      check_ambients b keys t s z (w + 1)
+    )
+
+let check_systems :=
+  | (b keys t : bytes) (index end base : u32) : u32 -> match end - index with
+    | 0 -> 0
+    | _ -> (
+      let _ := store32 b 20 base;
+      let x := flat + index / 81;
+      let y := flat + index / 9 % 9;
+      let z := flat + index % 9;
+      let s := side b (cell_of b keys z) z 0
+        |> side b (cell_of b keys y) y
+        |> side b (cell_of b keys x) x;
+      let _ := check_extent b keys t s x y z;
+      let _ := check_ambients b keys t s z flat;
+      check_systems b keys t (index + 1) end base
+    )
+
+// Parts 0 to 2 pair all assignments, 3 to 11 pair faces of two dimensions,
+// 12 to 18 substitute terms and 19 to 21 have all systems of three sides.
 let check_part :=
   | (b keys t : bytes) (part base : u32) : u32 -> match true with
     | _ when part < 3  -> (
@@ -398,6 +528,10 @@ let check_part :=
     | _ when part < 19 -> (
       let from := (part - 12) * 60;
       check_terms b keys t from (from + 60) base
+    )
+    | _ when part < 22 -> (
+      let from := (part - 19) * 243;
+      check_systems b keys t from (from + 243) base
     )
     | _                -> write 256
 
