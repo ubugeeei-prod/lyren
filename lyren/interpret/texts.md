@@ -54,3 +54,14 @@ accepts neither a content line short of the closing indentation nor a
 truth value in a hole. The evaluator shares a text like a number, so the
 new text that holes make takes no allocation and no drop that a run
 reports.
+
+The observer has the native fuel of one run for its line, so it counts
+its work, in thousands of B0 instructions: 16 for each byte of a literal
+and 24 in a multiline one, 78 for each part of a text, 50 for each value
+and more for a long number. The first text or value that would pass
+4,735,000 prints `other`, and so does each later one without room, so a
+line that starts always ends. That is about 295,000 bytes of text or
+60,000 small numbers in all logs, as
+[text_budget](../../tests/compiler/execution/cases/text_budget.lyr)
+shows. What `main` gives has 15,000 more, so a small value prints after
+any logs.

@@ -1,54 +1,132 @@
-// Print integers in decimal, of any width.
+// Print integers in decimal, and count the work of the observer, so that it
+// ends each line that it starts.
 
-// Whether a number prints. The divisions grow with the square of its words,
-// so the observer charges them to its own count of steps, a step for each
-// 12 words, and a number that would pass the limit prints as other.
-let number_prints :=
-  | (v : bytes) (value : u32) : bool -> (
-    let words := number_count v value;
-    let taken := load_word v 24 + words * words / 12;
-    match run_step_limit < taken with
-      | true  -> false
+// The observer is a native run of its own, which stops in the middle of a
+// line once it has run five billion B0 instructions. It counts what it prints
+// in thousands of them, as measured, and a text, a name or a value that would
+// pass this limit prints as other. The rest loads the tree and the trace and
+// prints those others.
+let print_limit := 4750000
+
+// The part of it that only the last value of a run takes.
+let print_reserve := 15000
+
+// Whether some work still fits below the limit. It is charged if it does.
+let room := (
+  | room_left
+  | room_spent
+)
+
+let room_for :=
+  | (v : bytes) (work : u32) : room -> (
+    let spent := load_word v 24 + work;
+    match print_limit < spent with
+      | true  -> room_spent
       | false -> (
-        let _ := store_word v 24 taken;
-        true
+        let _ := store_word v 24 spent;
+        room_left
       )
   )
 
-// A number in decimal, of any width. A negative one prints a minus and then
-// its magnitude, its two's complement, which takes one word more for the
-// least number of its words. The magnitude lies at the start of out, and
-// each division by 10,000 leaves the next four digits in a word past it.
-let print_groups := 32768
+// The work of a number beyond that of any value. A small one has a high word
+// that only repeats its sign, which adds up to zero with the mark of a
+// negative number. The divisions of a long one grow with the square of its
+// words.
+let number_room :=
+  | (v : bytes) (value : u32) : room -> (
+    let words := number_apart v value + 1;
+    match words with
+      | 1 -> match value_third v value + get (v, value + 1) with
+        | 0 -> room_left
+        | _ -> room_for v 20
+      | _ -> room_for v (40 + 20 * words + 6 * words * words)
+  )
 
+// A number in decimal, of any width. A negative one prints a minus and then
+// its magnitude, which is its two's complement.
 let print_number :=
   | (v out : bytes) (value : u32) : u32 -> (
+    let low      := value_first v value;
+    let high     := value_third v value;
+    let apart    := number_apart    v value;
     let negative := number_negative v value;
-    let words    := number_count v value + 1;
     let _        := match negative with
       | true  -> write 45
       | false -> 0;
-    let _     := print_magnitude v out value negative 0 words 1;
+    match apart with
+      | 0 -> match negative with
+        | false -> print_wide high low
+        | true  -> match low with
+          | 0 when high = 0 -> print_beyond 0
+          | 0               -> print_wide (0 - high) 0
+          | _               -> print_wide (4294967295 - high) (0 - low)
+      | _ -> (
+        let words := apart + 1;
+        let _     := copy_words v out value 0 words;
+        let _     := match negative with
+          | true  -> negate_words out 0 words 1
+          | false -> 0;
+        print_long out words
+      )
+  )
+
+// A number of the words high and low in decimal: the quotient by ten, then
+// the last digit. The division takes the high word, then each 16-bit half
+// of the low one with the remainder before it, so no step leaves a word.
+let print_wide :=
+  | (high low : u32) : u32 -> match high with
+    | 0 -> print_decimal low
+    | _ -> (
+      let upper    := high / 10;
+      let middle   := (high - upper * 10) * 65536 + low / 65536;
+      let rest     := middle - middle / 10 * 10;
+      let lower    := rest * 65536 + low_half low;
+      let quotient := middle / 10 * 65536 + lower / 10;
+      let digit    := lower - lower / 10 * 10;
+      let _        := print_wide upper quotient;
+      write (48 + digit)
+    )
+
+// 2^64, the one magnitude that needs a third word: its tenth and a last 6.
+let print_beyond :=
+  | (_ : u32) : u32 -> (
+    let _ := print_wide 429496729 2576980377;
+    write 54
+  )
+
+// The first of so many words of a number, in two's complement.
+let copy_words :=
+  | (v out : bytes) (value i words : u32) : u32 -> match words - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word out (i * 4) (number_word v value i);
+      copy_words v out value (i + 1) words
+    )
+
+// The two's complement of the words that copy_words left: each flipped, and
+// one more.
+let negate_words :=
+  | (out : bytes) (i words carry : u32) : u32 -> match words - i with
+    | 0 -> 0
+    | _ -> (
+      let word := 4294967295 - load_word out (i * 4) + carry;
+      let next := match word with
+        | 0 -> carry
+        | _ -> 0;
+      let _ := store_word out (i * 4) word;
+      negate_words out (i + 1) words next
+    )
+
+// A magnitude of so many words at the start of out. Each division by 10,000
+// leaves the next four digits in a word past them.
+let print_groups := 32768
+
+let print_long :=
+  | (out : bytes) (words : u32) : u32 -> (
     let count := print_divided out words 0;
     let _     := print_decimal (load_word out (print_groups + count * 4 - 4));
     print_quads out (count - 1)
   )
-
-let print_magnitude :=
-  | (v out : bytes) (value : u32) (negative : bool) (i words carry : u32) : u32 ->
-    match i < words with
-      | false -> 0
-      | true  -> (
-        let word := number_word v value i;
-        let kept := match negative with
-          | true  -> 4294967295 - word + carry
-          | false -> word;
-        let next := match kept with
-          | 0 -> carry
-          | _ -> 0;
-        let _ := store_word out (i * 4) kept;
-        print_magnitude v out value negative (i + 1) words next
-      )
 
 // Divide the number of so many words until nothing is left, and give how
 // many groups of four digits it has, at least one.
@@ -93,21 +171,4 @@ let print_quads :=
       let _    := write (48 + quad / 10  % 10);
       let _    := write (48 + quad % 10);
       print_quads out (count - 1)
-    )
-
-// A number of the words high and low in decimal: the quotient by ten, then
-// the last digit. The division takes the high word, then each 16-bit half
-// of the low one with the remainder before it, so no step leaves a word.
-let print_wide :=
-  | (high low : u32) : u32 -> match high with
-    | 0 -> print_decimal low
-    | _ -> (
-      let upper    := high / 10;
-      let middle   := (high - upper * 10) * 65536 + low / 65536;
-      let rest     := middle - middle / 10 * 10;
-      let lower    := rest * 65536 + low_half low;
-      let quotient := middle / 10 * 65536 + lower / 10;
-      let digit    := lower - lower / 10 * 10;
-      let _        := print_wide upper quotient;
-      write (48 + digit)
     )
