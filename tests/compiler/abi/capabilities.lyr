@@ -96,10 +96,14 @@ let command_case :=
     | 3 -> ("fd_read and fd_write granted", [fd_write, fd_read])
     | 4 -> ("env.read and env.write granted", [read_byte, write_byte])
     | 5 -> (
+      let shorter := with_errno "wasi_snapshot_preview1" "fd_rea" four_words;
+      ("fd_rea and fd_write granted", [shorter, fd_write])
+    )
+    | 6 -> (
       let elsewhere := with_errno "wasi_unstable" "fd_read" four_words;
       ("fd_read of another module granted", [elsewhere, fd_write])
     )
-    | 6 -> (
+    | 7 -> (
       let short := with_errno "wasi_snapshot_preview1" "fd_read" [imports.i32];
       ("fd_read with one input granted", [short, fd_write])
     )
@@ -125,54 +129,82 @@ let core_case :=
       ("env.write with a result granted", [read_byte, echo])
     )
 
-// Modules that no emitter writes, each after its header, with the byte I/O
-// of the core module granted.
-let other_case :=
-  | (command : bytes) (k : u32) : (bytes, bytes) -> (
-    let core := "\x00asm\x01\x00\x00\x00";
-    match k with
-      | 0 -> ("no import section", core)
-      | 1 -> (
-        let memory := "\x02\x0f\x01\x03env\x06memory\x02\x00\x01";
-        ("an import of a memory", joined core memory)
-      )
-      | 2 -> (
-        let untyped := "\x02\x0c\x01\x03env\x04read\x00\x00";
-        ("an import of a type that is not there", joined core untyped)
-      )
-      | 3 -> (
-        let none := "\x02\x01\x00";
-        ("two import sections", joined core (joined none none))
-      )
-      | 4 -> ("four billion imports in five bytes",
-              joined core "\x02\x05\xff\xff\xff\xff\x0f")
-      | 5 -> ("the WASI command cut in its imports", copy_out command 0 64)
-      | _ -> ("a component", "\x00asm\x0d\x00\x01\x00")
-  )
+// Every kind of lane, in an import that no emitter writes.
+let mix := imports.capability (
+  module  := "env",
+  name    := "mix",
+  inputs  := [imports.i32, imports.i64, imports.f32, imports.f64],
+  outputs := [],
+)
+
+let chained :=
+  | (parts : [bytes]) : bytes -> match parts with
+    | []              -> ""
+    | [first, ..rest] -> joined first (chained rest)
+
+// Modules that no emitter writes, each as what follows its header.
+let section_case :=
+  | (k : u32) : (bytes, bytes) -> match k with
+    | 0 -> ("no import section", "")
+    | 1 -> ("an import of a memory", "\x02\x0f\x01\x03env\x06memory\x02\x00\x01")
+    | 2 -> (
+      let types  := "\x01\x05\x00\x60\x00\x01\x7f";
+      let import := "\x02\x0c\x01\x03env\x04read\x00\x00";
+      ("an import of a type beyond the count", joined types import)
+    )
+    | 3 -> ("two import sections", "\x02\x01\x00\x02\x01\x00")
+    | 4 -> ("an import beyond the count", "\x02\x0c\x00\x03env\x04read\x00\x00")
+    | 5 -> ("four billion imports in five bytes", "\x02\x05\xff\xff\xff\xff\x0f")
+    | 6 -> ("2^32 imports in five bytes", "\x02\x05\x80\x80\x80\x80\x10")
+    | 7 -> ("an unknown section", "\x0e\x01\x00")
+    | _ -> (
+      let custom := "\x00\x02\x01x";
+      let types  := "\x01\x08\x01\x60\x04\x7f\x7e\x7d\x7c\x00";
+      let import := "\x02\x0b\x01\x03env\x03mix\x00\x00";
+      let tags   := "\x0d\x01\x00\x06\x01\x00";
+      let counts := "\x0c\x01\x00\x0a\x01\x00";
+      ("every lane, between other sections",
+       chained [custom, types, import, tags, counts])
+    )
+
+// Files that are no core module.
+let file_case :=
+  | (command : bytes) (k : u32) : (bytes, bytes) -> match k with
+    | 0 -> ("the WASI command without its last byte",
+            copy_out command 0 (size command - 1))
+    | 1 -> ("seven bytes of a header", copy_out command 0 7)
+    | 2 -> ("a component", "\x00asm\x0d\x00\x01\x00")
+    | _ -> ("another magic word", "\x00ASM\x01\x00\x00\x00")
 
 let after_length :=
   | (extra : bytes) (at : u32) : bytes ->
     copy_out extra (at + 4) (at + 4 + abi.word extra at)
 
-// The native import, eight grants to the WASI command, four to the core
-// module, then seven other modules.
+let line_of :=
+  | (label : bytes) (granted : [imports.capability]) (binary : bytes) : (bytes, bytes)
+    -> (label, resolution_words (imports.resolve granted binary))
+
+// The native import, nine grants to the WASI command, four to the core
+// module, then nine modules with sections of their own and four files.
 let adjacent_case :=
   | (command core : bytes) (k : u32) : (bytes, bytes) -> match true with
     | _ when k = 0  -> ("a native import, nothing granted", native_words 0)
-    | _ when k < 9  -> (
+    | _ when k < 10 -> (
       let (label, granted) := command_case (k - 1);
-      let seen := resolution_words (imports.resolve granted command);
-      (joined "the WASI command, " label, seen)
+      line_of (joined "the WASI command, " label) granted command
     )
-    | _ when k < 13 -> (
-      let (label, granted) := core_case (k - 9);
-      let seen := resolution_words (imports.resolve granted core);
-      (joined "the core module, " label, seen)
+    | _ when k < 14 -> (
+      let (label, granted) := core_case (k - 10);
+      line_of (joined "the core module, " label) granted core
+    )
+    | _ when k < 23 -> (
+      let (label, sections) := section_case (k - 14);
+      let binary := joined "\x00asm\x01\x00\x00\x00" sections;
+      line_of label [read_byte, write_byte, mix] binary
     )
     | _ -> (
-      let (label, binary) := other_case command (k - 13);
-      let granted := [read_byte, write_byte];
-      (label, resolution_words (imports.resolve granted binary))
+      let (label, file) := file_case command (k - 23);
+      line_of label [read_byte, write_byte, mix] file
     )
 
 let adjacent_rows :=
@@ -184,7 +216,7 @@ let adjacent_rows :=
 
 let case_rows :=
   | (command core : bytes) (k : u32) : u32 -> match k with
-    | 20 -> 0
+    | 27 -> 0
     | _  -> (
       let (label, seen) := adjacent_case command core k;
       let _ := adjacent_line label seen;
