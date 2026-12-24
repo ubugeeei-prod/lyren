@@ -49,8 +49,8 @@ A `{public}` function of a library's own source is visible to other packages
 without an entry. `exports` lists functions that the library forwards from a
 direct dependency, and `aliases` gives a function another public name. The
 build refuses a name that the library cannot see. The
-[shared module](../../../tests/compiler/build/modules/shared.lyr) of the
-configuration suite uses both.
+[shared package](../../build/tests/packages/shared/.config.lyr) of the
+package fixture uses both.
 
 ```lyren
 let env.std.build.(alias, lib, package)

@@ -12,7 +12,8 @@ Vectors, slices, deques, maps and sets of words. This package is
 
 Name each library whose functions or results a target uses, as in
 `external (package := "std/collections", name := "deque")`. Run
-`lyren test //std/collections:spec` to check them.
+`lyren test //std/collections:spec` to check them. The module for
+[words in order](#words-in-order) has no target yet.
 
 ## Fixed storage
 
@@ -92,3 +93,21 @@ inputs after one pass, while a resident key's value is still replaced.
 Nothing is removed, so a probe stops at the first unused slot. A
 multiplier of 0 puts every key in slot 0; lookups stay correct and cost
 up to one probe per entry.
+
+## Words in order
+
+[words.lyr](words.lyr) is the module `env.std.collections.words`. A region
+holds words side by side, an index counts words, and a range goes from
+`start` up to `stop`.
+
+| Function | Answer |
+| --- | --- |
+| `load region index`, `store region word index` | The word, or the index after it |
+| `swap region a b` | Changes the places of two words |
+| `sort region start stop` | The region with the range in order, the smallest word first |
+| `bound region start stop word` | The first index whose word is not below a word, or `stop` |
+| `search region start stop word` | `found index` for the first equal word, or `missing index` with the place where it can go in |
+
+`sort` is heapsort. It needs no second region and takes about the same time
+for every order. Equal words cannot be told apart, so it is no loss that
+heapsort can change their order. `bound` and `search` need a range in order.
