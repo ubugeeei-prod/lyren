@@ -54,13 +54,41 @@ let linux_call_unmap :=
 let linux_call_copy :=
   | (_ : u32) : u32 -> linux_call (elf_block 4)
 
-// Block 7, behind the entry. Select the standard output and write down the
-// edges of the return stack.
+// Block 7, behind the entry. The first routine for workers has more room.
 let linux_first :=
-  | (b : bytes) : u32 -> match get (b, code_threads) with
+  | (b : bytes) (first_at : u32) : u32 -> match get (b, code_threads) with
     | 0 -> elf_repeat 64 144
+    | _ -> elf_pad (elf_jump first_at) 64
+
+// Select the standard output, write down the edges of the return stack and
+// hold the streams before the program starts.
+let linux_prepare :=
+  | (at : u32) : u32 -> (
     // mov r13d, 1
-    | _ -> elf_pad (elf_two 65 189 + elf_word 1 + linux_edges 0) 64
+    let start := elf_two 65 189 + elf_word 1 + linux_edges 0;
+    start + linux_hold_streams (at + start)
+  )
+
+// A file takes the lowest free number, and a worker can do nothing with 0, 1
+// and 2. So /dev/null takes each of the three that is closed. It is open in the
+// wrong direction, so that Read and Write fail as before, and close-on-exec.
+let linux_hold_streams :=
+  | (at : u32) : u32 -> (
+    // xor edx, edx / next: mov edi, edx / fcntl(edi, F_GETFD)
+    let first := elf_two 49 210;
+    let state := elf_two 137 215 + elf_immediate 190 1 + linux_kernel 72;
+    // test eax, eax / jns open / mov esi, O_CLOEXEC / test edx, edx
+    let test := code_text "\x85\xc0\x79\x1e\xbe" + elf_word 524288;
+    // jne input / inc esi / input: mov edi, path / open(path, esi)
+    let flags := code_text "\x85\xd2\x75\x02\xff\xc6";
+    let open  := elf_immediate 191 (at + 64) + linux_kernel 2;
+    // cmp eax, edx / without the descriptor trap
+    let held := elf_two 57 208 + elf_guard 116;
+    // open: inc edx / cmp edx, 3 / jne next
+    let next := code_text "\xff\xc2\x83\xfa\x03\x75\xc9";
+    let call := first + state + test + flags + open + held + next;
+    call + elf_jump (elf_block 8) + code_text "/dev/null\x00"
+  )
 
 let linux_edges :=
   | (more : u32) : u32 -> match more with

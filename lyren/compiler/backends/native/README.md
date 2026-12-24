@@ -233,6 +233,10 @@ longer, so only LRP5 programs have it.
 
 ### From spawn to join
 
+Before the program starts, a routine opens `/dev/null` for each of the
+descriptors 0 to 2 that is closed, for the opposite direction of its stream. So
+no file of a worker gets a number that only the caller may use.
+
 A spawn maps the block, closes the guard page, copies the memory and both stacks
 and calls `clone` with these flags:
 

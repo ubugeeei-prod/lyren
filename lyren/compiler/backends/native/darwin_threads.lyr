@@ -22,8 +22,10 @@ let zero_w0    := 872415232
 
 let nonzero_w0 := 889192448
 
-// tbz x22,#63: the caller or worker has fuel left.
+// tbz on the sign: x22 is fuel that is left, and w0 is no error.
 let has_fuel := 3069706262
+
+let no_error := 922222592
 
 // adr xd, target. Every target precedes the instruction in __text, so
 // the 21-bit distance wraps. Its low two bits sit above the opcode.
@@ -33,6 +35,38 @@ let address_of :=
     let low      := 536870912 * (distance % 4);
     let high     := 32 * (distance / 4);
     instruction b (268435456 + low + (high + register))
+  )
+
+// A file takes the lowest free number, and a worker can do nothing with 0, 1
+// and 2. So before the program starts, /dev/null takes each of the three that
+// is closed. It is open in the wrong direction, so that Read and Write fail as
+// before, and close-on-exec.
+let hold_streams :=
+  | (b : bytes) -> (
+    let over := pending b always;
+    let path := host_position b;
+    let _    := arm b "/dev/null\x00\x00\x00";
+    let _    := resolve b over;
+    // mov w20,#0 / next: fcntl (w20, F_GETFD) / tbz w0,#31,open
+    let _    := arm b "\x14\x00\x80\x52";
+    let next := host_position b;
+    let _    := arm b "\xe0\x03\x14\x2a\x21\x00\x80\x52";
+    let _    := library_call b 10;
+    let open := pending b no_error;
+    // cmp w20,#0 / cset w1,eq / movk w1,#256,lsl #16 / open (path, w1)
+    let _ := arm b "\x9f\x02\x00\x71\xe1\x17\x9f\x1a\x01\x20\xa0\x72";
+    let _ := address_of b 0 path;
+    let _ := library_call b 6;
+    // cmp w0,w20 / without the descriptor end with status 1, x19 = NULL
+    let _    := arm b "\x1f\x00\x14\x6b";
+    let held := pending b equal;
+    let _    := arm b "\x13\x00\x80\xd2";
+    let _    := jump_to b 776;
+    let _    := resolve b open;
+    let _    := resolve b held;
+    // add w20,w20,#1 / cmp w20,#3
+    let _ := arm b "\x94\x06\x00\x11\x9f\x0e\x00\x71";
+    condition b below next
   )
 
 // A worker frame stores argv as NULL. Refuse there before any shared

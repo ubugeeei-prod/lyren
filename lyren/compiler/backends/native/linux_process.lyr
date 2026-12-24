@@ -436,11 +436,12 @@ let linux_slot :=
     | 0 -> 128
     | _ -> 256
 
-// mov r9,rsp / mov rsp,[saved] and the guard. The first half of a spawn goes on
-// in slot 28, which is past that.
+// mov r9,rsp / mov rsp,[saved] and the guard. No import enters the last two
+// slots. The first half of a spawn goes on in slot 28, which is past that.
 let linux_enter :=
   | (b : bytes) (slot : u32) : u32 -> match slot with
     | 28 -> 0
+    | 29 -> 0
     | _  -> (
       let stack := elf_three 73 137 225 + code_process_stack b;
       stack + linux_import_guard b slot
@@ -457,8 +458,8 @@ let linux_import_guard :=
 // The slots follow the code of the image at base, one for each routine. Slots
 // 0..4 implement process.lyr, 5 and 6 replace stream operations, slot 7 is the
 // I/O error path, 8..17 implement host_process.lyr, 18..23 report_process.lyr
-// and 24..28 thread_process.lyr. The report of exhausted fuel takes the slot
-// after the last routine.
+// and 24..28 thread_process.lyr. Slot 29 prepares a program with workers. The
+// report of exhausted fuel takes the slot after the last routine.
 let linux_routines :=
   | (b : bytes) (slot base end : u32) : u32 -> match slot with
     | _ when slot = end -> (
@@ -503,7 +504,8 @@ let linux_routines :=
         | 25             -> linux_join     b
         | 26             -> linux_finish   b
         | 27             -> linux_identity b
-        | _              -> linux_start b;
+        | 28             -> linux_start    b
+        | _              -> linux_prepare (base + slot * room);
       // Restore rsp. The routine at the first block finds the frame of the
       // caller and returns to it.
       let leave   := elf_three 76 137 204;
@@ -581,7 +583,7 @@ let linux_program :=
     let _ := code_frame_routines b;
     let _ := linux_runtime b;
     let _ := code_begin b;
-    let _ := linux_first b;
+    let _ := linux_first b (base + 29 * linux_slot b);
     let _ := code_program b count end;
     linux_routines b 0 base routines
   )
@@ -593,9 +595,9 @@ let main : u32 -> u32 :=
     let table := read_table (alloc (slots * 4)) 0;
     let image := alloc code_room;
     let len   := elf_read_image image 0;
-    // Only LRP5 has workers. A spawn takes two slots.
+    // Only LRP5 has workers. A spawn takes two slots, and the start one.
     let (threads, routines) := match slots with
-      | 25 -> (1, 29)
+      | 25 -> (1, 30)
       | _  -> (0, 3 + slots);
     let _ := put (image, code_threads, threads);
     match elf_valid image len with
