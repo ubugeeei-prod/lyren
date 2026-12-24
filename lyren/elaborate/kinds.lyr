@@ -366,7 +366,7 @@ let recover_from :=
       | false -> 0;
     match function with
       | 0 -> false
-      | _ -> 0 < solve_constructor e (resolve e (type_second e applied)) function
+      | _ -> solve_constructor e (resolve e (type_second e applied)) function
   )
 
 // A type as a constructor of its last argument, as option for option u8 or
@@ -378,7 +378,7 @@ let constructor_of :=
     let kind   := type_kind   e ty;
     let first  := type_first  e ty;
     let second := type_second e ty;
-    let word   := load_word e ty;
+    let word   := noted_word e ty;
     let body   := match kind with
       | 33                -> renoted e ty word first own at
       | 43 when first = 0 -> 0
@@ -407,13 +407,84 @@ let wraps_one :=
     | 43 -> true
     | _  -> false
 
-// Give an unknown constructor its solution, and with it their types to the
-// applications that wait for it. The solution is never zero.
-let solve_constructor :=
-  | (e : bytes) (unknown function : u32) : u32 -> (
-    let _ := wake e function (load_word e (unknown + 12));
-    store_word e (unknown + 4) function
+// Whether a type holds an unknown, itself or in a part, the type of a
+// failure included, or in what an unknown applies. Types share parts, so
+// the walk has a number and looks into each record once.
+let holds :=
+  | (e : bytes) (ty unknown : u32) : bool -> (
+    let walk := load_word e elaborate_walks % 255 + 1;
+    let _    := store_word e elaborate_walks walk;
+    let _    := match walk with
+      | 1 -> clear_marks e elaborate_type_base
+      | _ -> 0;
+    holds_unseen e ty unknown walk
   )
+
+let holds_unseen :=
+  | (e : bytes) (ty unknown walk : u32) : bool -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let part := match true with
+      | _ when waits e t       -> type_second e t
+      | _ when holds_part kind -> type_first  e t
+      | _                      -> 0;
+    match true with
+      | _ when t = unknown   -> true
+      | _ when part = 0      -> false
+      | _ when seen e t walk -> false
+      | _ when opposite (elaborate_step e 0)    -> false
+      | _ when fails_with e t unknown walk      -> true
+      | _ when opposite (holds_second kind)     -> holds_unseen e part unknown walk
+      | _ when holds_beside e part unknown walk -> true
+      | _ -> holds_unseen e (type_second e t) unknown walk
+  )
+
+// Mark a type for this walk and tell whether the walk has seen it. The mark is
+// the last byte of the first word, which holds no part of an arena's word. Before
+// the numbers come round every mark goes.
+let seen :=
+  | (e : bytes) (t walk : u32) : bool -> (
+    let mark := get (e, t + 3);
+    let _    := put (e, t + 3, walk);
+    mark = walk
+  )
+
+let clear_marks :=
+  | (e : bytes) (t : u32) : u32 -> match t < load_word e 12 with
+    | false -> 0
+    | true  -> (
+      let _ := put (e, t + 3, 0);
+      clear_marks e (t + 16)
+    )
+
+let fails_with :=
+  | (e : bytes) (t unknown walk : u32) : bool -> (
+    let payload := payload_of (type_effects e t);
+    match payload with
+      | 0 -> false
+      | _ -> holds_beside e payload unknown walk
+  )
+
+let holds_beside :=
+  | (e : bytes) (ty unknown walk : u32) : bool -> match branch e 0 with
+    | false -> false
+    | true  -> (
+      let held := holds_unseen e ty unknown walk;
+      let _    := ascend e 0;
+      held
+    )
+
+// Give an unknown constructor its solution, and with it their types to the
+// applications that wait for it.
+let solve_constructor :=
+  | (e : bytes) (unknown function : u32) : bool ->
+    match holds e (type_second e function) unknown with
+      | true  -> false
+      | false -> (
+        let _ := store_word e (unknown + 4) function;
+        let _ := wake e function (load_word e (unknown + 12));
+        true
+      )
 
 let wake :=
   | (e : bytes) (function unknown : u32) : u32 -> match unknown with
@@ -451,7 +522,7 @@ let reapply :=
     match true with
       | _ when noted_arena e t = 0 -> made
       | _ when type_kind e made = type_applied ->
-        renoted e made (load_word e t) argument (type_second e made) at
+        renoted e made (noted_word e t) argument (type_second e made) at
       | _                                      -> unsupported e missing_region at
   )
 
