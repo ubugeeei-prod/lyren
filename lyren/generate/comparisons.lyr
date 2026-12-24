@@ -78,7 +78,8 @@ let compared :=
 
 // The decision of the equality at node, of two integers of one type or two
 // bools, whose operands run left to right. An equality of another type is not
-// read yet.
+// read yet, and neither is one of two numerals, which are integers of any
+// size in full Lyren and have no type in the checker.
 let lower_equality :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let left  := first_child b node;
@@ -89,8 +90,9 @@ let lower_equality :=
       | true  -> true
       | false -> integer_type left_type;
     match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when opposite known      -> not_lowered g at
+      | _ when generation_failed g     -> (0, 0)
+      | _ when untyped_operands b left -> not_lowered g (node_start b left)
+      | _ when opposite known          -> not_lowered g at
       | _ when right_type = left_type ->
         (type_statement, equated g b left_type first second at)
       | _ -> failed_pair (mismatched g b right right_type left_type)
@@ -125,6 +127,16 @@ let emit_same :=
 // bools, or a bool of any other form. A statement is a word like the bool
 // of its decision, of the type type_statement, which no other place reads.
 let lower_statement :=
+  | (g b : bytes) (node : u32) : (u32, u32) ->
+    match generation_descend g (node_start b node) with
+      | false -> (0, 0)
+      | true  -> (
+        let (ty, operand) := lower_stated g b node;
+        let _ := generation_ascend g 0;
+        (ty, operand)
+      )
+
+let lower_stated :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let inner    := unwrapped b node;
     let operator := node_detail b inner;
@@ -141,12 +153,12 @@ let lower_statement :=
 // unsupported.
 let lower_condition :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let outer  := live_entries g (unwind_count g) 0;
+    let outer  := held_entries g;
     let before := get (g, 126);
     let _      := put (g, 126, 0);
     let (ty, operand) := lower_statement g b node;
     let pure := get (g, 126) = 0;
-    let kept := outer = live_entries g (unwind_count g) 0;
+    let kept := outer = held_entries g;
     let _    := match pure with
       | true  -> put (g, 126, before)
       | false -> 0;
@@ -366,7 +378,7 @@ let lower_open :=
   | (g b : bytes) (node wanted : u32) : u32 -> (
     let floor  := unwind_floor g;
     let groups := load_word g 40;
-    let outer  := live_entries g (unwind_count g) 0;
+    let outer  := held_entries g;
     let _      := emit_on_line g 2 "| _ -> (";
     let _      := store_word g 32 (unwind_count g);
     let _      := store_word g 40 (groups + 1);
@@ -376,7 +388,7 @@ let lower_open :=
     let _    := store_word g 32 floor;
     let _    := emit_line g 2;
     let _    := emit_byte g 41;
-    let kept := outer = live_entries g (unwind_count g) 0;
+    let kept := outer = held_entries g;
     match true with
       | _ when generation_failed g    -> 0
       | _ when opposite (ty = wanted) -> refuse g violated_type (node_start b node)

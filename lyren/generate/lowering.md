@@ -134,16 +134,20 @@ value. Status 1 means it failed and already dropped what it held.
   needs the check of
   [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
   failure this generator does not raise yet.
-- **Equality and guards.** `decide_bool (a = b)` of two words or two
-  bools compares them as an order does, and `&&`, `||` and `!` join such
-  equalities. A guard is such a proposition or a bool. Guards run before
-  the match, in the order of their arms, each into a word `g` named after
-  its offset, and the arm becomes `| x when g53 = 1`. Running a guard
-  whose arm is not reached changes nothing, since a guard, like an operand
-  of `decide_bool`, may not log, request memory, build a text or call a
-  function that does or that calls itself: those are unsupported
-  `expression`, as is a guard that moves an owned value. A guarded arm
-  covers nothing.
+- **Equality and guards.** `decide_bool (a = b)` of two integers of one
+  type or two bools compares them as an order does, both halves of a 64-bit
+  integer, and `&&`, `||` and `!` join such equalities. A guard is such a
+  proposition or a bool. Guards run before the match, in the order of their
+  arms, each into a word `g` named after its offset. Beside a numeral that
+  word also says whether the subject is the numeral. Then the arms are tried
+  in order in a match of their own, as `| _ when g53 = 1 -> 0`, which gives
+  the number of the one that holds, and the match selects by that number. So
+  no guard stands beside a name that S0 would read as a declaration. Running
+  a guard whose arm is not reached changes nothing, since a guard, like an
+  operand of `decide_bool`, may not log, request memory, build a text or
+  call a function that does or that calls itself: those are unsupported
+  `expression`, as is a guard that moves an owned value, inside `attempt`
+  too. A guarded arm covers nothing.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

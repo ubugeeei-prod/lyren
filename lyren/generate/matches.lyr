@@ -33,11 +33,13 @@ let sum_kind :=
     | false -> ty < type_result_base
 
 // The subject is evaluated once: an integer, a bool, an option or a sum that
-// no local holds.
+// no local holds. A match inside it, or inside a guard, names a node of its
+// own in register 100, so the register gets back what it had.
 let match_value :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let subject := first_child b node;
     let first   := child_of b (sibling_of b subject);
+    let whole   := load_word g 100;
     let (ty, operand) := lower g b subject;
     let at     := node_start b node;
     let shaped := match true with
@@ -51,6 +53,7 @@ let match_value :=
       | _ when integer_type ty     -> check_numerals g b ty first
       | _                          -> unread_match g (node_start b subject);
     let _ := lower_guards g b ty operand first;
+    let _ := store_word g 100 whole;
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when sum_kind ty         -> match_held g b ty operand first at decided
@@ -108,9 +111,21 @@ let select_decided :=
     let _      := match true with
       | _ when generation_quiet g -> 0
       | _ when integer_type ty    -> number_arms g b ty operand first
-      | _                         -> decide g b first 0;
+      | _ -> (
+        let _ := decide_on g ty operand at;
+        decide g b first 0
+      );
     let _ := emit_byte g 59;
     select_arm g b ty number operand first at 1
+  )
+
+// The subject that a decision reads. A match inside a guard decides on one of
+// its own, so the match around it names its subject again after its guards.
+let decide_on :=
+  | (g : bytes) (ty operand at : u32) : u32 -> (
+    let _ := set_decision g 4 ty;
+    let _ := set_decision g 8 operand;
+    set_decision g 12 at
   )
 
 // A local subject must still hold its value. Read where it is, it stays
@@ -343,7 +358,7 @@ let lower_arm :=
     let groups    := load_word g 40;
     let variables := load_word g 36;
     let mark      := local_count g;
-    let outer     := live_entries g (unwind_count g) 0;
+    let outer     := held_entries g;
     let consuming := match sum_kind subject with
       | false -> false
       | true  -> load_word g 108 = operand;
@@ -368,7 +383,7 @@ let lower_arm :=
     let _ := emit_byte g 41;
     let _ := set_region g value (union_of (region_of g value) (region_of g result));
     let _ := store_word g 36 variables;
-    match outer = live_entries g (unwind_count g) 0 with
+    match outer = held_entries g with
       | true  -> ty
       | false -> lacking g lacking_expression (node_start b body)
   )

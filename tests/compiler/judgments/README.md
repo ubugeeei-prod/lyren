@@ -129,11 +129,12 @@ changes once the evaluator can run it.
 | [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` has no operand with a type: unsupported, as `4294967295 + 1` is. |
 | [decided_moves](cases/decided_moves.lyr) | decided | An operand that consumes `h` is unsupported: a proposition that names an owner does not consume it. |
 | [decided_effect](cases/decided_effect.lyr) | decided | An operand that logs is unsupported outside a guard. In a guard it is an effect error, see PRF.REL.030. |
+| [decided_cell](cases/decided_cell.lyr) | decided | So is one that writes a cell from outside, since the decision is a computation of its own. |
 | [decided_order](cases/decided_order.lyr) | decided | A comparison as the proposition is unsupported. |
 | [decided_text](cases/decided_text.lyr) | decided | So is an equality of texts. |
 | [decided_witness](cases/decided_witness.lyr) | decided | `decide`, whose value holds a witness, is unsupported, never an unknown name. |
 | [path_value](cases/path_value.lyr) | decided | An equality bound as a value is a type: unsupported. |
-| [path_mixed](cases/path_mixed.lyr) | path_value | After a truth value an equality on the right of `&&` is a type error. |
+| [path_mixed](cases/path_mixed.lyr) | path_value | After a truth value an equality on the right of `∧` is a type error. |
 | [decided_joined](cases/decided_joined.lyr) | decided | `decide_bool` of a disjunction and a negation of equalities runs to `true`. |
 | [decided_truths](cases/decided_truths.lyr) | decided | A conjunction of truth values is unsupported, since orders are truth values and chapter 10 states propositions with them. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
