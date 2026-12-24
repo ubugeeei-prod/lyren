@@ -1,0 +1,153 @@
+// Suite 57 compares what two generations of the toolchain do with the same
+// sources. The seed translated the first compiler, and it translates what
+// that compiler makes. The second generation is the last one of suite 0,
+// which the backend of this checkout translated. Suite 0 shows that every
+// generation from the backend has the same bytes, so only this pair can
+// differ. It does once the backend emits other code than the seed.
+
+// A compiler, the lowerer of its images and a mark for what they make.
+let maker := new (compiler : bytes, lowerer : bytes, mark : bytes)
+
+let first_maker :=
+  | (dir : bytes) : maker -> maker (
+    compiler := append_bytes dir "c0",
+    lowerer  := path_arg 1,
+    mark     := "-first",
+  )
+
+let last_maker :=
+  | (dir : bytes) : maker -> maker (
+    compiler := append_bytes dir "c3",
+    lowerer  := append_bytes dir "lower3",
+    mark     := "-last",
+  )
+
+let make :=
+  | (dir unit name : bytes)
+    (maker (compiler := compiler, lowerer := lowerer, mark := mark) : maker)
+    : bytes -> (
+    let program := append_bytes dir (append_bytes name mark);
+    let image   := append_bytes program ".b0";
+    let _       := run dir compiler unit  image   false 0;
+    let _       := run dir lowerer  image program true  0;
+    program
+  )
+
+// One program as each generation makes it.
+let twins := new (first : bytes, last : bytes)
+
+// The compilers have to write the same image. The lowerers need not write
+// the same machine code.
+let make_twins :=
+  | (dir unit name : bytes) : twins -> (
+    let first := make dir unit name (first_maker dir);
+    let last  := make dir unit name (last_maker  dir);
+    let _     := identical (append_bytes first ".b0") (append_bytes last ".b0");
+    twins (first := first, last := last)
+  )
+
+// Both programs answer an input with this status and the same bytes. The
+// result is the file of the answer.
+let agree :=
+  | (dir : bytes) (twins (first := first, last := last) : twins)
+    (input : bytes) (status : u32) : bytes -> (
+    let expected := append_bytes first ".out";
+    let actual   := append_bytes last  ".out";
+    let _        := run dir first input expected false status;
+    let _        := run dir last  input actual   false status;
+    let _        := identical expected actual;
+    actual
+  )
+
+// Sources with the status of the program that prints their public types.
+// The compiler is one of them, and C0 rejects the last one.
+let typed_sources :=
+  | (dir : bytes) : [(bytes, u32)] -> [
+    ("lyren/.x/spec/s0/examples.lyr", 0),
+    ("lyren/compiler/examples/tree.lyr", 0),
+    ("lyren/std/text/utf8.lyr", 0),
+    (append_bytes dir "c0.lyr", 0),
+    ("tests/compiler/clauses/reject/argument.lyr", 1),
+  ]
+
+let same_types :=
+  | (dir : bytes) (printers : twins) (rows : [(bytes, u32)]) : u32 -> match rows with
+    | [] -> 0
+    | [(source, status), ..rest] -> (
+      let _ := agree dir printers source status;
+      same_types dir printers rest
+    )
+
+// facts.txt shows that the printers do print types. The result is the pair
+// of printers.
+let public_types :=
+  | (dir : bytes) : twins -> (
+    let unit     := append_bytes dir "types.lyr";
+    let core     := core_path dir;
+    let _        := join (alloc 32768) unit core "" "lyren/compiler/types.lyr";
+    let printers := make_twins dir unit "types";
+    let facts    := agree dir printers "tests/compiler/clauses/dispatch.lyr" 0;
+    let _        := identical "tests/compiler/clauses/facts.txt" facts;
+    let _        := same_types dir printers (typed_sources dir);
+    printers
+  )
+
+// Suites with the status of their reports. The second one has an
+// expectation that does not hold.
+let test_suites := [
+  ("tests/lanes/sum.lyr", 0),
+  ("tests/lanes/wrong.lyr", 1),
+  ("tests/example-suite.lyr", 0),
+]
+
+// The runtime, closed as a module, and the suite as its reader writes it.
+let suite_unit :=
+  | (dir lowered : bytes) : bytes -> (
+    let unit   := append_bytes dir "suite-unit.lyr";
+    let buffer := alloc 16384;
+    let fd     := checked (open_file unit 577 384) unit;
+    let _      := source_part fd buffer "lyren/test/test_runtime.lyr";
+    let _      := close_module fd "deps.test.test_runtime";
+    let _      := source_part fd buffer lowered;
+    let _      := checked (host_close fd) unit;
+    unit
+  )
+
+let same_reports :=
+  | (dir : bytes) (readers : twins) (empty : bytes) (rows : [(bytes, u32)]) : u32 ->
+    match rows with
+      | [] -> 0
+      | [(source, status), ..rest] -> (
+        let unit     := agree dir readers source 0 |> suite_unit dir;
+        let programs := make_twins dir unit "program";
+        let _        := agree dir programs empty status;
+        same_reports dir readers empty rest
+      )
+
+// The readers reject broken.lyr. A suite reads the filter of its cases from
+// stdin, so an empty file runs them all.
+let suite_outcomes :=
+  | (dir : bytes) : u32 -> (
+    let readers := make_twins dir "lyren/test/suite.lyr" "reader";
+    let _       := agree dir readers "tests/lanes/broken.lyr" 1;
+    let empty   := append_bytes dir "empty";
+    let _       := save empty "";
+    same_reports dir readers empty test_suites
+  )
+
+// Whether this run compared programs with different machine code.
+let code_of :=
+  | (twins (first := first, last := last) : twins) : bytes ->
+    match checked (compare_files first last) last with
+      | 0 -> "same machine code\n"
+      | _ -> "different machine code\n"
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _        := select_output 2;
+    let dir      := append_bytes (path_arg 2) "/";
+    let printers := public_types dir;
+    let _        := suite_outcomes dir;
+    let _        := show "two generations agree on public types and suites, ";
+    show (code_of printers)
+  )
