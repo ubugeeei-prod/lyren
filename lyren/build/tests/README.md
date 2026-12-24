@@ -82,6 +82,12 @@ module, and one that has both must stop with `E59`. Then each edit that leaves a
 import or a scope without its module or name must stop the build with `E26` at
 that place. Both programs share [copies.lyr](copies.lyr).
 
+[darwin_units.lyr](darwin_units.lyr) compiles on Linux what a boot on Apple
+silicon binds, because no Mac runs in CI. It reads the
+[list of the boot](../../../.x/darwin_units.lyr), so each unit has the text that
+the boot gives it. C0 refuses a name that a unit misses or declares twice, and
+a line that asks for memory behind another one.
+
 [stale.lyr](stale.lyr) runs as its own program on the workspace in
 [stale](stale/.config.lyr). It gives every target an old product of 16
 megabytes with a wrong key, which is more to hash than one process has fuel

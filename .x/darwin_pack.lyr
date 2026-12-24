@@ -64,13 +64,6 @@ let link_object :=
 let building :=
   | (name : bytes) -> log (cat (literal "Building ") (literal name) (lf 0))
 
-// lyren names some tools in the keys of its caches. Such a tool has its digest
-// beside it.
-let digest := (
-  | digested
-  | undigested
-)
-
 // Keep the actual bound input, including generated declarations and
 // imports. The launcher checks the previous toolchain and output hashes. A
 // link keeps the file that macOS has scanned before.
@@ -124,57 +117,26 @@ let identify :=
     path
   )
 
-// The binder looks for main in the last module, so the process imports stand
-// first. The join keeps a line that asks for memory on top of them.
-let filter_source :=
-  | (paths : u32) : u32 -> (
-    let imports := literal "lyren/compiler/backends/native/process.lyr\t";
-    unit_text (append imports paths)
-  )
-
-// Bind each filter as a buffered LRP1 process, as the Linux filter emitter
-// buffers its streams. Plain lowering spends one system call per byte of
-// input and output. The five process imports stay unused.
-let apple_filter :=
-  | (at : place) (name : bytes) (paths : u32) : u32 -> (
+// Trim a unit to keep it within C0's source limit, then bind it and link it.
+// The input filter itself is bound as it stands. It comes first, and lyren build
+// uses it beside c0.
+let build_unit :=
+  | (at : place) (i : u32) : u32 -> (
     let place (dir := dir, ..) := at;
-    let unit := run_filter (under dir "trim") (filter_source paths);
-    apple_process at digested name unit
+    let (name, kind, text) := darwin_unit i;
+    let unit := match i with
+      | 0 -> text
+      | _ -> run_filter (under dir "trim") text;
+    apple_process at kind name unit
   )
-
-// The input filter keeps bound units within C0's source limit. Build it
-// once, before the first unit that needs it. lyren build uses it beside c0.
-let input_filter :=
-  | (at : place) -> apple_process at digested "trim" (filter_source (trim_source 0))
-
-// The name and the paths of each filter that a worker trims, binds and links.
-let unit_count := filter_count + next_editor_count + inspector_count + 2
-
-let filter_unit :=
-  | (i : u32) : (bytes, u32) -> match i with
-    | 0 -> ("fmt_next", next_formatter 0)
-    | 1 -> ("lower", lowerer_unit "program_entry.lyr")
-    | _ -> listed_unit (i - 2)
-
-let listed_unit :=
-  | (i : u32) : (bytes, u32) -> match i < filter_count with
-    | true  -> filter_spec i
-    | false -> next_unit (i - filter_count)
-
-let next_unit :=
-  | (i : u32) : (bytes, u32) -> match i < next_editor_count with
-    | true  -> next_editor_spec i
-    | false -> inspector (i - next_editor_count)
 
 let bootstrap_pair :=
   | (at : place) : u32 -> (
-    let core     := cat (core_inputs 0) (literal "\t") (core_file "b0_entry.lyr");
-    let c0       := apple_process at digested "c0" (filter_source core);
-    let actual   := run_filter c0 (unit_text core);
+    let c0       := build_unit at 1;
+    let actual   := run_filter c0 (unit_text (compiler_paths 0));
     let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let _        := ensure (same actual expected) "Compiler fixed point failed.\n";
-    let lowerer  := filter_source (darwin_sources 0);
-    apple_loaders at c0 (apple_process at digested "darwin_arm64" lowerer)
+    apple_loaders at c0 (build_unit at 2)
   )
 
 // Reuse the same emitter prefix that built the process linker. One
@@ -196,30 +158,14 @@ let apple_loaders :=
     link_object at dir "lyren-sys" (run_filter generator 0)
   )
 
-let apple_driver :=
-  | (at : place) : u32 -> (
-    let place (dir := dir, ..) := at;
-    let source := unit_text (driver_inputs false "native/darwin.lyr\t");
-    apple_process at undigested "lyren" (run_filter (under dir "trim") source)
-  )
-
-let apple_tool :=
-  | (at : place) (name : bytes) (sources : u32) : u32 ->
-    apple_process at undigested name (unit_text (append (process_sources 0) sources))
-
-// The jobs of the queue. None of them reads what another one writes.
-let job_count := unit_count + 4
+// The jobs of the queue. None of them reads what another one writes. A worker
+// joins the text of its unit itself, because it has its own record file.
+let job_count := darwin_unit_count - 2
 
 let build_job :=
   | (at : place) (i : u32) : u32 -> match i with
     | 0 -> bootstrap_pair at
-    | 1 -> apple_driver at
-    | 2 -> apple_tool at "lsp"    (lsp_sources    0)
-    | 3 -> apple_tool at "editor" (editor_sources 0)
-    | _ -> (
-      let (name, paths) := filter_unit (i - 4);
-      apple_filter at name paths
-    )
+    | _ -> build_unit at (i + 2)
 
 // The queue is a pipe with one byte for each job. It is full and closed
 // before the first worker starts, so a worker takes the next job as soon as
@@ -297,7 +243,7 @@ let main :=
     let _       := ensure (0 < jobs) "Expected the number of jobs.\n";
     let units   := append (under work "units\t") (under work "objects\t");
     let _       := system_call "/bin/mkdir\t-m\t700\t" (append units dir);
-    let _       := input_filter at;
+    let _       := build_unit at 0;
     let _       := log (cat (literal "Parallel build x") (digits jobs) (lf 0));
     let queue   := job_queue 0;
     let started := start_workers queue jobs;
