@@ -378,9 +378,8 @@ status.
   as the evaluator decodes, renders and spells it, with holes of an
   integer or a text, as in
   `native heap 0 success value "hello Lyren", native pass` for
-  RUN.UNIT.002. Integers of at most 32 bits run, as the `u8` hole of
-  RUN.UNIT.020, and wider ones stay `pending`, as the `u64` of
-  RUN.NUM.648.
+  RUN.UNIT.002. Integers of at most 64 bits run, as the `u8` hole of
+  RUN.UNIT.020 and the `u64` of RUN.NUM.648.
 
 ## The dependent checker
 
@@ -465,7 +464,8 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report}.lyr \
   lyren/syntax/{text,fragments}.lyr "$g/collect.lyr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
 cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.lyr \
-  "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,comparisons,bits,division,integers,main}.lyr |
+  "$g"/{expressions,applications,handlers,functions,recursion,regions,boxes}.lyr \
+  "$g"/{matches,patterns,comparisons,bits,division,integers,wide,main}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
