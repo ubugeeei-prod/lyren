@@ -300,12 +300,53 @@ let optional :=
       | _          -> read_fd (io_result fd)
   )
 
-let save_mode :=
+let write_over :=
   | (path h mode : u32) : u32 -> (
     let fd := io_result (host_open (577, mode, buffer path));
     let _  := emit_data fd h;
     io_result (host_close fd)
   )
+
+// Reading a directory fails, so no caller takes one for a file.
+let file_exists :=
+  | (path : u32) : bool -> (
+    let fd := host_open (0, 0, buffer path);
+    match fd with
+      | 4294967294 -> false
+      | _ -> (
+        let _ := io_result (host_read (io_result fd, 0, 1, alloc 1));
+        let _ := io_result (host_close fd);
+        true
+      )
+  )
+
+let move_file :=
+  | (from to : u32) : u32 -> (
+    let paths := cat from (literal "\x00") to;
+    let args  := buffer (append (literal "/bin/mv\x00-f\x00--\x00") paths);
+    let pid   := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := host_exec args;
+        process_exit 127
+      )
+      | _ ->
+        io_ensure (io_result (host_wait pid) = 0) "Cannot replace a program.\n"
+  )
+
+// A program takes the place of an earlier one as a new file. Linux refuses
+// to write into a program that runs. macOS keeps the signature of a file
+// that has run, and it often kills whatever starts from that file after
+// another program was written into it.
+let save_mode :=
+  | (path h mode : u32) : u32 -> match mode with
+    | 448 when file_exists path -> (
+      let (_, ns) := host_monotonic 0;
+      let beside := cat path (literal ".") (digits ns);
+      let _      := write_over beside h mode;
+      move_file beside path
+    )
+    | _                         -> write_over path h mode
 
 let write_file :=
   | (path h : u32) : u32 -> save_mode path h 384
