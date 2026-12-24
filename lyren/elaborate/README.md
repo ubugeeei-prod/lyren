@@ -230,7 +230,7 @@ used that way.
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
 [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
-`slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum with its
+`slice t`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared sum with its
 argument, `provider`, `fin n`, `layout packed t` for a record `t` or a function
 `a -> b`. `ref {r} t` and `mut {r} t` name the region of a loan, which the
 effect `state r` may name after it.
@@ -604,7 +604,7 @@ application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
-runs a program. No unit can construct a slice or a vec yet, and the
+runs a program. No unit can construct a slice or a vector yet, and the
 evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
 operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the
