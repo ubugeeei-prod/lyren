@@ -265,7 +265,6 @@ Each of these changes made the replay fail when it was tried.
   type at `"Lyren"`.
 - The runtime holds 63 texts: text_table logs 63 of them and stops with
   `fault: text table full`.
-
 - A local's written type goes unchecked: typed_mismatch prints
   `value 4`.
 - A sum's argument goes unread: typed_instance prints `value 3`.
@@ -428,8 +427,8 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 The replay builds the parse filter, the collect filter and the
-generator, then 108 programs for 163 rows and 42 for the value
-programs. On darwin-01 runs took 1 min 22 s to 3 min 34 s, 21 to 25 s of
-it user time. The rest, system time in the system linker, the first run
-of each new executable and the processes that each row starts, varies
-from run to run.
+generator, then one program for each row and value program that the generator
+does not refuse. With 150 of them runs on darwin-01 took 1 min 22 s to
+3 min 34 s, 21 to 25 s of it user time. The rest, system time in the system
+linker, the first run of each new executable and the processes that each row
+starts, varies from run to run.

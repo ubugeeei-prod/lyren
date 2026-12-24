@@ -454,7 +454,15 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
-chmod 700 "$work/trim"
+# The generator has more bytes than this C0 reads. The wide one asks for 4 MiB
+# of memory, which the seed refuses, so the lowerer of the tree comes first.
+n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core
+cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
+chmod 700 "$work/trim" "$work/lower"
+cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
+  "$c"/{variants,emit,clauses,b0_entry}.lyr |
+  "$work/c0" | "$work/lower" > "$work/c0_wide"
+chmod 700 "$work/c0_wide"
 lexer=(lyren/syntax/{arena,tokens,lexer,names}.lyr)
 common=("${lexer[@]}" lyren/syntax/{blocks,kinds,expressions,groups,clauses}.lyr
   lyren/syntax/{output,observe}.lyr)
@@ -477,10 +485,10 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.l
   "$g"/{expressions,applications,handlers,functions,recursion}.lyr \
   "$g"/{regions,boxes,matches,patterns,decisions,comparisons,bits}.lyr \
   "$g"/{integers,wide,overflow,cells,main}.lyr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
+  "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
-  "$d"/{paths,pairs,sums,check,declarations,facts,display}.lyr \
+  "$d"/{paths,pairs,sums,groups,check,declarations,facts,display}.lyr \
   "$d"/{specialize,executable}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}

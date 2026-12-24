@@ -101,11 +101,10 @@ value. Status 1 means it failed and already dropped what it held.
   low words of both mixed products to the high half. `wide_below` compares
   the high halves and then the low ones, and `signed_below` moves the high
   ones by 2147483648 first. S0 matches one word, so a wide subject first
-  becomes the word that names its arm, 0 for the last one:
-  `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 262388 | _ -> 0;`,
-  where 262388 is the address of the arm's numeral. Places of one word hold
-  no wide value: the payload of an option, a field and a box stay
-  unsupported.
+  becomes the number of its arm, as a subject beside guards does:
+  `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 0 | _ -> 1;`.
+  Places of one word hold no wide value: the payload of an option, a field
+  and a box stay unsupported.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,
