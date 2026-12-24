@@ -153,40 +153,45 @@ let ended :=
   | (stages : pipeline) (cursor : u32) : step ->
     step (done, 0, traversal (stages, cursor))
 
-// Whether the source under stages counts up, as spans and listings do,
-// or down, as their reversals do.
-let rises :=
-  | (stages : pipeline) : bool -> match stages with
-    | span_until _             -> true
-    | listed _                 -> true
-    | scalars_until _          -> true
-    | span_down _              -> false
-    | listed_down _            -> false
-    | scalars_down _           -> false
-    | filtered (_, inner)      -> rises inner
-    | mapped (_, inner)        -> rises inner
-    | filter_mapped (_, inner) -> rises inner
-    | counted (_, inner)       -> rises inner
-    | cycling _                -> true
-    | taking _                 -> true
-    | chained _                -> true
-    | dropping _               -> true
-    | taking_while _           -> true
-    | skipping_while _         -> true
-    | mapping_while _          -> true
-    | scanning _               -> true
-    | stepping _               -> true
-    | flattening _             -> true
+// The way that the cursor of the source under stages goes: up over spans
+// and listings, down over their reversals.
+let course := (
+  | rising
+  | falling
+)
+
+let course_of :=
+  | (stages : pipeline) : course -> match stages with
+    | span_until _             -> rising
+    | listed _                 -> rising
+    | scalars_until _          -> rising
+    | span_down _              -> falling
+    | listed_down _            -> falling
+    | scalars_down _           -> falling
+    | filtered (_, inner)      -> course_of inner
+    | mapped (_, inner)        -> course_of inner
+    | filter_mapped (_, inner) -> course_of inner
+    | counted (_, inner)       -> course_of inner
+    | cycling _                -> rising
+    | taking _                 -> rising
+    | chained _                -> rising
+    | dropping _               -> rising
+    | taking_while _           -> rising
+    | skipping_while _         -> rising
+    | mapping_while _          -> rising
+    | scanning _               -> rising
+    | stepping _               -> rising
+    | flattening _             -> rising
 
 // The source steps between the two ends.
 let items_between :=
-  | (up : bool) (front back : u32) : u32 -> match up with
-    | true  -> match front < back with
-      | true  -> back - front
-      | false -> 0
-    | false -> match back < front with
-      | true  -> front - back
-      | false -> 0
+  | (way : course) (front back : u32) : u32 -> match way with
+    | rising  -> match front with
+      | _ when front < back -> back - front
+      | _                   -> 0
+    | falling -> match front with
+      | _ when back < front -> front - back
+      | _                   -> 0
 
 // A back pull of a step_by. Counted from the front, its items are the
 // one after to_drop and every stride after it, so the last of them is
@@ -194,20 +199,20 @@ let items_between :=
 // StepBy pulls nth_back. The state, which front pulls spend, stays.
 let aligned_back :=
   | (state : bytes) (stages inner : pipeline) (front back : u32) : step -> (
-    let up      := rises inner;
-    let count   := items_between up front back;
+    let way     := course_of inner;
+    let count   := items_between way front back;
     let stride  := read_word state 0;
     let to_drop := read_word state 1;
-    match to_drop < count with
-      | false -> ended stages back
-      | true  -> (
+    match to_drop with
+      | _ when to_drop < count -> (
         let after_first := count - 1 - to_drop;
         let last        := to_drop + stride * (after_first / stride);
-        let new_back    := match up with
-          | true  -> front + (last + 1)
-          | false -> front - (last + 1);
+        let new_back    := match way with
+          | rising  -> front + (last + 1)
+          | falling -> front - (last + 1);
         rewrap stages (pull_back inner front new_back)
       )
+      | _                      -> ended stages back
   )
 
 let bound_of :=
@@ -272,24 +277,25 @@ let chained_back :=
 // only end.
 let pull_front :=
   | (stages : pipeline) (front back : u32) : step -> match stages with
-    | span_until _ -> match front < back with
-      | true  -> moved_to stages front (front + 1)
-      | false -> ended stages front
-    | listed (region, _) -> match front < back with
-      | true  -> moved_to stages (read_word region front) (front + 1)
-      | false -> ended stages front
-    | scalars_until (region, _) -> match front < back with
-      | true  -> scalar_step stages region front back
-      | false -> ended stages front
-    | span_down _ -> match back < front with
-      | true  -> moved_to stages (front - 1) (front - 1)
-      | false -> ended stages front
-    | listed_down (region, _)  -> match back < front with
-      | true  -> moved_to stages (read_word region (front - 1)) (front - 1)
-      | false -> ended stages front
-    | scalars_down (region, _) -> match back < front with
-      | true  -> scalar_back stages region back front
-      | false -> ended stages front
+    | span_until _ -> match front with
+      | _ when front < back -> moved_to stages front (front + 1)
+      | _                   -> ended stages front
+    | listed (region, _) -> match front with
+      | _ when front < back -> moved_to stages (read_word region front) (front + 1)
+      | _                   -> ended stages front
+    | scalars_until (region, _) -> match front with
+      | _ when front < back -> scalar_step stages region front back
+      | _                   -> ended stages front
+    | span_down _ -> match front with
+      | _ when back < front -> moved_to stages (front - 1) (front - 1)
+      | _                   -> ended stages front
+    | listed_down (region, _)  -> match front with
+      | _ when back < front ->
+        moved_to stages (read_word region (front - 1)) (front - 1)
+      | _                   -> ended stages front
+    | scalars_down (region, _) -> match front with
+      | _ when back < front -> scalar_back stages region back front
+      | _                   -> ended stages front
     | filtered (test, inner)   -> keep test stages (pull_front inner front back)
     | mapped (change, inner)   ->
       change_item change stages (pull_front inner front back)
@@ -315,24 +321,25 @@ let pull_front :=
 // A back pull, the mirror of pull_front. The step's cursor is the new back.
 let pull_back :=
   | (stages : pipeline) (front back : u32) : step -> match stages with
-    | span_until _ -> match front < back with
-      | true  -> moved_to stages (back - 1) (back - 1)
-      | false -> ended stages back
-    | listed (region, _) -> match front < back with
-      | true  -> moved_to stages (read_word region (back - 1)) (back - 1)
-      | false -> ended stages back
-    | scalars_until (region, _) -> match front < back with
-      | true  -> scalar_back stages region front back
-      | false -> ended stages back
-    | span_down _ -> match back < front with
-      | true  -> moved_to stages back (back + 1)
-      | false -> ended stages back
-    | listed_down (region, _)  -> match back < front with
-      | true  -> moved_to stages (read_word region back) (back + 1)
-      | false -> ended stages back
-    | scalars_down (region, _) -> match back < front with
-      | true  -> scalar_step stages region back front
-      | false -> ended stages back
+    | span_until _ -> match back with
+      | _ when front < back -> moved_to stages (back - 1) (back - 1)
+      | _                   -> ended stages back
+    | listed (region, _) -> match back with
+      | _ when front < back ->
+        moved_to stages (read_word region (back - 1)) (back - 1)
+      | _                   -> ended stages back
+    | scalars_until (region, _) -> match back with
+      | _ when front < back -> scalar_back stages region front back
+      | _                   -> ended stages back
+    | span_down _ -> match back with
+      | _ when back < front -> moved_to stages back (back + 1)
+      | _                   -> ended stages back
+    | listed_down (region, _)  -> match back with
+      | _ when back < front -> moved_to stages (read_word region back) (back + 1)
+      | _                   -> ended stages back
+    | scalars_down (region, _) -> match back with
+      | _ when back < front -> scalar_step stages region back front
+      | _                   -> ended stages back
     | filtered (test, inner)   -> keep test stages (pull_back inner front back)
     | mapped (change, inner)   ->
       change_item change stages (pull_back inner front back)
@@ -434,9 +441,9 @@ let {public} rfind_item :=
     match kind with
       | done    -> none_back
       | skipped -> rfind_item test rest
-      | emitted -> match passes test word with
-        | true  -> found_back (word, rest)
-        | false -> rfind_item test rest
+      | emitted -> match word with
+        | _ when passes test word -> found_back (word, rest)
+        | _                       -> rfind_item test rest
       | overflowed -> back_failed (item_overflow word)
   )
 

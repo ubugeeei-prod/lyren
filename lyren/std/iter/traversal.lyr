@@ -35,31 +35,6 @@ let {public} counting :=
   | (tally : bytes) (traversal (stages, cursor) : traversal) : traversal ->
     traversal (counted (tally, stages), cursor)
 
-// Whether a stage keeps state in the arena, which starting its input
-// again would not reset.
-let keeps_state :=
-  | (stages : pipeline) : bool -> match stages with
-    | span_until _             -> false
-    | listed _                 -> false
-    | scalars_until _          -> false
-    | span_down _              -> false
-    | listed_down _            -> false
-    | scalars_down _           -> false
-    | filtered (_, inner)      -> keeps_state inner
-    | mapped (_, inner)        -> keeps_state inner
-    | filter_mapped (_, inner) -> keeps_state inner
-    | counted (_, inner)       -> keeps_state inner
-    | cycling (_, inner)       -> keeps_state inner
-    | taking _                 -> true
-    | chained _                -> true
-    | dropping _               -> true
-    | taking_while _           -> true
-    | skipping_while _         -> true
-    | mapping_while _          -> true
-    | scanning _               -> true
-    | stepping _               -> true
-    | flattening _             -> true
-
 let {public} cycled := (
   | cycling_over traversal
   | not_cyclable
@@ -72,9 +47,39 @@ let {public} cycled := (
 // A stage that keeps state could not start again, so a traversal with one
 // is refused, as reverse refuses it.
 let {public} cycle :=
-  | (traversal (stages, cursor) : traversal) : cycled -> match keeps_state stages with
-    | true  -> not_cyclable
-    | false -> cycling_over (traversal (cycling (cursor, stages), cursor))
+  | (traversal (stages, cursor) : traversal) : cycled -> match memory_of stages with
+    | stateful  -> not_cyclable
+    | stateless -> cycling_over (traversal (cycling (cursor, stages), cursor))
+
+// Whether a stage of the pipeline keeps state in the arena, which starting
+// its input again would not reset.
+let stage_memory := (
+  | stateless
+  | stateful
+)
+
+let memory_of :=
+  | (stages : pipeline) : stage_memory -> match stages with
+    | span_until _             -> stateless
+    | listed _                 -> stateless
+    | scalars_until _          -> stateless
+    | span_down _              -> stateless
+    | listed_down _            -> stateless
+    | scalars_down _           -> stateless
+    | filtered (_, inner)      -> memory_of inner
+    | mapped (_, inner)        -> memory_of inner
+    | filter_mapped (_, inner) -> memory_of inner
+    | counted (_, inner)       -> memory_of inner
+    | cycling (_, inner)       -> memory_of inner
+    | taking _                 -> stateful
+    | chained _                -> stateful
+    | dropping _               -> stateful
+    | taking_while _           -> stateful
+    | skipping_while _         -> stateful
+    | mapping_while _          -> stateful
+    | scanning _               -> stateful
+    | stepping _               -> stateful
+    | flattening _             -> stateful
 
 // A tally wraps at 2^32 pulls, past any traversal C0 can run.
 let {package} bump :=
@@ -125,9 +130,9 @@ let {package} scalar_step :=
   | (stages : pipeline) (region : bytes) (cursor stop : u32) : step -> (
     let lead  := get (region, cursor);
     let width := scalar_width lead;
-    match stop < cursor + width with
-      | true  -> step (done, 0, traversal (stages, cursor))
-      | false -> (
+    match width with
+      | _ when stop < cursor + width -> step (done, 0, traversal (stages, cursor))
+      | _ -> (
         let first      := lead_bits lead width;
         let code_point := scalar_from region (cursor + 1) (width - 1) first;
         step (emitted, code_point, traversal (stages, cursor + width))
@@ -145,27 +150,29 @@ let {package} scalar_back :=
 
 let pull_from :=
   | (stages : pipeline) (cursor : u32) : step -> match stages with
-    | span_until high -> match cursor < high with
-      | true  -> step (emitted, cursor, traversal (stages, cursor + 1))
-      | false -> step (done, 0, traversal (stages, cursor))
-    | listed (region, count) -> match cursor < count with
-      | true  -> step (emitted, read_word region cursor, traversal (stages, cursor + 1))
-      | false -> step (done, 0, traversal (stages, cursor))
-    | scalars_until (region, stop) -> match cursor < stop with
-      | true  -> scalar_step stages region cursor stop
-      | false -> step (done, 0, traversal (stages, cursor))
-    | span_down low -> match low < cursor with
-      | true  -> step (emitted, cursor - 1, traversal (stages, cursor - 1))
-      | false -> step (done, 0, traversal (stages, cursor))
-    | listed_down (region, low)  -> match low < cursor with
-      | true  -> (
+    | span_until high -> match cursor with
+      | _ when cursor < high -> step (emitted, cursor, traversal (stages, cursor + 1))
+      | _                    -> step (done, 0, traversal (stages, cursor))
+    | listed (region, count) -> match cursor with
+      | _ when cursor < count ->
+        step (emitted, read_word region cursor, traversal (stages, cursor + 1))
+      | _                     -> step (done, 0, traversal (stages, cursor))
+    | scalars_until (region, stop) -> match cursor with
+      | _ when cursor < stop -> scalar_step stages region cursor stop
+      | _                    -> step (done, 0, traversal (stages, cursor))
+    | span_down low -> match cursor with
+      | _ when low < cursor ->
+        step (emitted, cursor - 1, traversal (stages, cursor - 1))
+      | _                   -> step (done, 0, traversal (stages, cursor))
+    | listed_down (region, low)  -> match cursor with
+      | _ when low < cursor -> (
         let before := cursor - 1;
         step (emitted, read_word region before, traversal (stages, before))
       )
-      | false -> step (done, 0, traversal (stages, cursor))
-    | scalars_down (region, low) -> match low < cursor with
-      | true  -> scalar_back stages region low cursor
-      | false -> step (done, 0, traversal (stages, cursor))
+      | _                   -> step (done, 0, traversal (stages, cursor))
+    | scalars_down (region, low) -> match cursor with
+      | _ when low < cursor -> scalar_back stages region low cursor
+      | _                   -> step (done, 0, traversal (stages, cursor))
     | filtered (test, inner)     -> keep test stages (pull_from inner cursor)
     | mapped (change, inner)     -> change_item change stages (pull_from inner cursor)
     | filter_mapped (change, inner) ->
@@ -212,9 +219,9 @@ let {package} keep :=
     (step (kind, word, traversal (_, cursor)) : step) : step -> (
     let successor := traversal (stages, cursor);
     match kind with
-      | emitted -> match passes test word with
-        | true  -> step (emitted, word, successor)
-        | false -> step (skipped, 0,    successor)
+      | emitted -> match word with
+        | _ when passes test word -> step (emitted, word, successor)
+        | _                       -> step (skipped, 0,    successor)
       | done    -> step (done,       0,    successor)
       | skipped -> step (skipped,    0,    successor)
       | overflowed -> step (overflowed, word, successor)
@@ -239,9 +246,9 @@ let {package} change_item :=
 let restart_at_end :=
   | (start : u32) (stages inner : pipeline)
     (step (kind, word, traversal (_, cursor)) : step) : step -> match kind with
-    | done    -> match cursor = start with
-      | true  -> step (done, 0, traversal (stages, cursor))
-      | false -> rewrap stages (pull_from inner start)
+    | done    -> match cursor with
+      | _ when cursor = start -> step (done, 0, traversal (stages, cursor))
+      | _                     -> rewrap stages (pull_from inner start)
     | emitted -> step (emitted,    word, traversal (stages, cursor))
     | skipped -> step (skipped,    0,    traversal (stages, cursor))
     | overflowed -> step (overflowed, word, traversal (stages, cursor))

@@ -55,19 +55,19 @@ let {package} stretch := (
 
 // From start, count steps toward bound, stopping there.
 let moved_up :=
-  | (start bound count : u32) : u32 -> match start < bound with
-    | false -> start
-    | true  -> match count < bound - start with
-      | true  -> start + count
-      | false -> bound
+  | (start bound count : u32) : u32 -> match start with
+    | _ when start < bound -> match count with
+      | _ when count < bound - start -> start + count
+      | _                            -> bound
+    | _                    -> start
 
 // From start, count steps down toward low, stopping there.
 let moved_down :=
-  | (start low count : u32) : u32 -> match low < start with
-    | false -> start
-    | true  -> match count < start - low with
-      | true  -> start - count
-      | false -> low
+  | (start low count : u32) : u32 -> match start with
+    | _ when low < start -> match count with
+      | _ when count < start - low -> start - count
+      | _                          -> low
+    | _                  -> start
 
 let wrap_stretched :=
   | (stage : outer_stage) (inner : stretch) : stretch -> match inner with
@@ -145,21 +145,19 @@ let fresh_chain :=
     chained (state, input, other)
   )
 
-// The chain of the settled parts, from the input's cursor, or unchanged
-// when neither part had a take or a skip.
+// A chain of an input from its cursor and of the settled other part, which
+// starts at other_start when nothing in it changed.
 let rechained :=
-  | (input_changed : bool) (input : pipeline) (cursor : u32)
-    (other_part : stretch) (other : pipeline) (other_start : u32) : stretch ->
-    match other_part with
-      | not_stretchable -> not_stretchable
-      | unchanged -> match input_changed with
-        | false -> unchanged
-        | true  -> stretched_to (fresh_chain input other other_start, cursor)
-      | stretched_to (plain, from) ->
-        stretched_to (fresh_chain input plain from, cursor)
+  | (input : pipeline) (cursor : u32) (other_part : stretch) (other : pipeline)
+    (other_start : u32) : stretch -> match other_part with
+    | not_stretchable -> not_stretchable
+    | unchanged       -> stretched_to (fresh_chain input other other_start, cursor)
+    | stretched_to (plain, from) ->
+      stretched_to (fresh_chain input plain from, cursor)
 
 // A chain settles its input from the cursor and other from where it
-// starts, or other alone at the cursor once the chain has switched.
+// starts, or other alone at the cursor once the chain has switched. It is
+// unchanged when neither part had a take or a skip.
 let settled_chain :=
   | (state : bytes) (input other : pipeline) (cursor : u32) : stretch ->
     match read_word state 0 with
@@ -168,10 +166,13 @@ let settled_chain :=
         let other_part  := settled other other_start;
         match settled input cursor with
           | not_stretchable -> not_stretchable
-          | unchanged ->
-            rechained false input cursor other_part other other_start
+          | unchanged -> match other_part with
+            | not_stretchable -> not_stretchable
+            | unchanged       -> unchanged
+            | stretched_to _ ->
+              rechained input cursor other_part other other_start
           | stretched_to (plain, from) ->
-            rechained true plain from other_part other other_start
+            rechained plain from other_part other other_start
       )
       | _ -> match settled other cursor with
         | unchanged -> unchanged
@@ -275,9 +276,9 @@ let {package} steps_left :=
 // after it, so from the other end it first drops the items after the
 // last of them.
 let drop_before_last :=
-  | (stride to_drop count : u32) : u32 -> match to_drop < count with
-    | false -> count
-    | true  -> (count - 1 - to_drop) % stride
+  | (stride to_drop count : u32) : u32 -> match to_drop with
+    | _ when to_drop < count -> (count - 1 - to_drop) % stride
+    | _                      -> count
 
 let reversed_stride :=
   | (state : bytes) (count : u32) : bytes -> (
