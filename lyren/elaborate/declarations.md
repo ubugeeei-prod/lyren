@@ -175,7 +175,8 @@ hold inside them.
   known domain that no candidate takes, and a known type that is no
   function, leave no candidate: a type error. An unknown domain, or an
   unknown in place of the function, as the argument of `some` is, blocks
-  the choice: unsupported.
+  the choice: unsupported. So is a clause that binds `{e : effect}` alone,
+  here or after `with`, since it has no input to split at.
 - **Groups.** A clause may have a guard, checked as in a match arm before
   its body. A guard covers nothing, so chapter 42 checks the group of
   each head apart: a later clause of a head that only guarded clauses
