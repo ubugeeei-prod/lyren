@@ -1,16 +1,6 @@
 let config_path :=
   | (dir : u32) : u32 -> join dir (literal ".config.lyr")
 
-// A manifest for the first-boot reader begins by projecting
-// env.workspace.schema. Any other .config.lyr is an ordinary module of
-// env.std.build for the configuration service. The choice reads only these
-// bytes, so a failed check never falls back to the other reader. The
-// source b holds n bytes.
-let first_boot_manifest :=
-  | (b : bytes) (n : u32) : bool -> match n < 25 with
-    | true  -> false
-    | false -> equal_chunk b 0 "let env.workspace.schema." 0 25
-
 // The pinned request names the package, the evaluating host and the
 // product target. Until requests carry a target, both are this host.
 let module_request :=
@@ -19,10 +9,10 @@ let module_request :=
     cat package_name (append arch arch) (lf 0)
   )
 
-// The tool helper checks an ordinary module and compiles it. Its root then
-// runs on the request and prints the package rows. A rejection is located
-// in the module, and nothing runs after one. A trap or exhausted fuel
-// prints nothing, which is no rejection, so it carries no code.
+// The tool helper checks a module and compiles it. Its root then runs on
+// the request and prints the package rows. A rejection is located in the
+// module, and nothing runs after one. A trap or exhausted fuel prints
+// nothing, which is no rejection, so it carries no code.
 let evaluated :=
   | (path source request : u32) : u32 -> (
     let program := located (module_program source) path source;
@@ -33,54 +23,36 @@ let evaluated :=
   )
 
 // Evaluated rows also depend on the front end, C0, the prelude, the host in
-// the request and on what lowers and starts the program. Fold them into the
-// key of the module source.
+// the request and on what lowers and starts the program. The key of a
+// module starts with them.
 let module_prefix :=
-  | (prefix : (u32, u32)) : (u32, u32) -> (
-    let evaluator := cache_key (tool "configure") (tool "c0") (request_arch 0);
-    let prelude   := file (sibling_path (literal "configure.lyr"));
-    hash_field (runner_key 0) (hash_field prelude (hash_field evaluator prefix))
+  | (_ : u32) : (u32, u32) -> (
+    let compiler := cache_key (tool "configure") (tool "c0") (request_arch 0);
+    let prelude  := file (sibling_path (literal "configure.lyr"));
+    hash_field (runner_key 0) (hash_field prelude (hash_start compiler))
   )
 
-// The root uses the config tool and every member the batch reader. Keep
-// each handle with its key prefix so a cache miss always runs the reader
-// that was stamped. Image 0 stands for the configuration service, which
-// evaluates an ordinary root module.
-let manifest_reader := new (u32, (u32, u32))
+// Every row is a nonempty line, so the graph rows of a root end at its first
+// empty line. The buffer ends with NUL, which no row contains.
+let rows_end :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 0  -> i
+    | 10 -> i
+    | _  -> (
+      let end := line_end text i;
+      match get (text, end) with
+        | 0 -> end
+        | _ -> rows_end text (end + 1)
+    )
 
-let tool_reader :=
-  | (unit : bytes) -> (
-    let image := tool unit;
-    manifest_reader (image, hash_start image)
-  )
-
-let root_reader :=
-  | (first_boot : bool) -> match first_boot with
-    | true  -> tool_reader "config"
-    | false -> manifest_reader (0, module_prefix (1, 1))
-
-let manifest :=
-  | (reader : manifest_reader) (slot path source : u32) (window : bytes) -> (
-    let manifest_reader (image, prefix) := reader;
+// The rows that a slot keeps for this exact input under the prefix, or zero.
+let kept_rows :=
+  | (prefix : (u32, u32)) (slot path source : u32) (window : bytes) : u32 -> (
     let key := key_bytes prefix path source;
     let old := match slot with
       | 0 -> 0
       | _ -> read_slot (path_bytes slot window) (16 + 65535);
-    let rows := cached_rows old key (size key) (length old);
-    match rows with
-      | 0 -> read_manifest reader path source
-      | _ -> (rows, 0)
-  )
-
-// Run the reader and stamp its rows with the key of this exact input. A
-// root module is evaluated like the standalone member package.
-let read_manifest :=
-  | (manifest_reader (image, prefix) : manifest_reader) (path source : u32)
-    : (u32, u32) -> (
-    let data := match image with
-      | 0 -> evaluated path source (module_request (literal "package"))
-      | _ -> invoke_image image source path source;
-    (data, stamped prefix path source data)
+    cached_rows old key (size key) (length old)
   )
 
 let stamped :=
@@ -146,14 +118,11 @@ let publish_slots :=
       publish_slots dir pending (i - 8) window
     )
 
+// Member slots are named by identifiers, so this one cannot collide.
 let root_slot :=
   | (_ : u32) -> literal ".work/.config/root.key"
 
-// Member slots are named by identifiers, so neither key can collide.
-let pins_slot :=
-  | (_ : u32) -> literal ".work/.config/pins.key"
-
-// Product discovery never reads a manifest inside a development scope, so
+// Product discovery never reads a module inside a development scope, so
 // a broken test configuration cannot stop a product request issued from
 // there. Start above the outermost .x component of the directory.
 let find_root :=
@@ -183,46 +152,64 @@ let nearest_root :=
       | _ -> (
         let path   := config_path dir;
         let source := optional path;
-        let reader := match source with
-          | 0 -> false
-          | _ -> first_boot_manifest (buffer source) (length source);
 
-        // An ordinary module is the root only when it returns a workspace.
-        // Otherwise the walk passes it like a package manifest.
-        let (config, entry) := match source with
-          | 0 -> (0, 0)
-          | _ -> (
-            let slot := relative_path dir (root_slot 0);
-            manifest (root_reader reader) slot path source (alloc 0)
-          );
-        let ordinary := match reader with
-          | true  -> false
-          | false -> 0 < source;
+        // A module is the root only when it returns a workspace, which it
+        // cannot without that word. Otherwise the walk passes it like a
+        // package.
+        let (rows, entry) := match mentions (buffer source) "workspace" 0 with
+          | false -> (0, 0)
+          | true  -> root_rows dir path source;
         let nearest := match candidate with
-          | 0 when ordinary -> dir
-          | _               -> candidate;
-        match column_is (buffer config) 0 "workspace" with
-          | true  -> (dir, root_source reader source config, config, entry)
+          | 0 when 0 < source -> dir
+          | _                 -> candidate;
+        let text := buffer rows;
+        match column_is text 0 "workspace" with
           | false -> nearest_root (parent_dir dir) nearest allow_missing
+          | true  -> (
+            // The tool pins and the tasks follow the empty line that ends
+            // the graph rows. The task reader reads that section.
+            let section := slice rows (rows_end text 0) (length rows);
+            (dir, section, rows, entry)
+          )
       )
 
-// An evaluated root lists its tasks after the empty line that ends its
-// graph rows. The task reader reads that section in place of a manifest.
-let root_source :=
-  | (first_boot : bool) (source config : u32) : u32 -> match first_boot with
-    | true  -> source
-    | false -> slice config (reply_end (buffer config) 0) (length config)
+// The rows of a root and the entry to stage after a miss.
+let root_rows :=
+  | (dir path source : u32) : (u32, u32) -> (
+    let prefix := module_prefix 0;
+    let slot   := relative_path dir (root_slot 0);
+    let kept   := kept_rows prefix slot path source (alloc 0);
+    match kept with
+      | 0 -> (
+        let rows := evaluated path source (module_request (literal "package"));
+        (rows, stamped prefix path source rows)
+      )
+      | _ -> (kept, 0)
+  )
 
-// The reader, directory and cache folder records stay constant for the
-// walk. The slot prefix length is zero when the cache folder is rejected,
-// so every member lookup misses and nothing is published. The last field
-// is the stream that collects the members nested in those of this round.
-let member_inputs := new (manifest_reader, u32, u32, u32, u32)
+// Whether the text that ends at the first NUL holds the word from i on.
+let mentions :=
+  | (text word : bytes) (i : u32) : bool -> match get (text, i) with
+    | 0 -> false
+    | _ when starts_at text i word 0 -> true
+    | _                              -> mentions text word (i + 1)
 
-// One walk reuses these buffers: the manifest leaf, the manifest path,
-// its source, the slot path after the cache folder, the entry, a key and
-// the queue of cache misses that wait for the batch reader.
-let member_buffers := new (bytes, bytes, bytes, bytes, bytes, bytes, bytes)
+let starts_at :=
+  | (text : bytes) (i : u32) (word : bytes) (n : u32) : bool -> match true with
+    | _ when n = size word -> true
+    | _ when get (text, i + n) = get (word, n) -> starts_at text i word (n + 1)
+    | _                                        -> false
+
+// The key prefix of a module, the directory and the cache folder stay
+// constant for the walk. The slot prefix length is zero when the cache
+// folder is rejected, so every member lookup misses and nothing is
+// published. The last field is the stream that collects the members nested
+// in those of this round.
+let member_inputs := new ((u32, u32), u32, u32, u32, u32)
+
+// One walk reuses these buffers: the leaf of a configuration, its path, its
+// source, the slot path after the cache folder, the entry and a key.
+let member_buffers := new (bytes, bytes, bytes, bytes, bytes, bytes)
 
 // Copy src[i, end) to dst at `at`, then terminate it for the host ABI.
 let put_bytes :=
@@ -288,7 +275,7 @@ let slot_entry :=
 // entry holds a 16-byte stamp followed by at least one byte of rows. A
 // full buffer means an oversized or unreadable file, which never matches.
 let entry_matches :=
-  | (member_buffers (_, file_name, source, _, entry, key, _) : member_buffers)
+  | (member_buffers (_, file_name, source, _, entry, key) : member_buffers)
     (prefix : (u32, u32)) (n sn en : u32) : bool -> match true with
     | _ when sn = size source -> false
     | _ when en < 17          -> false
@@ -301,143 +288,33 @@ let entry_matches :=
       equal_chunk key 0 entry 0 16
     )
 
-// A manifest starts with its package row. Its name must match the binding.
-let package_row :=
-  | (rows : bytes) (i : u32) (b : bytes) (first : u32) : u32 -> (
-    let _ := match column_is rows i "package" with
-      | true  -> 0
-      | false -> fail "Expected a package manifest.\n";
-    let id        := stop rows i + 1;
-    let n         := stop rows id - id;
-    let same_name := match n = stop b first - first with
-      | true  -> equal_chunk rows id b first n
-      | false -> false;
-    match same_name with
-      | true  -> 0
-      | false -> fail "Package name differs from its workspace binding.\n"
-  )
-
-// Consecutive misses share one reader process. The queue holds their
-// count, then three words per miss: the binding offset in the root rows,
-// the manifest path and its source.
-let queue_miss :=
-  | (queue : bytes) (first input data : u32) : u32 -> (
-    let i  := load_word queue 0;
-    let at := 4 + i * 12;
-    let _  := store_word queue at first;
-    let _  := store_word queue (at + 4) input;
-    let _  := store_word queue (at + 8) data;
-    store_word queue 0 (i + 1)
-  )
-
-// Frame each queued source from i on.
-let queue_frames :=
-  | (queue : bytes) (fd i : u32) : u32 -> match i = load_word queue 0 with
-    | true  -> 0
-    | false -> (
-      let data := load_word queue (12 + i * 12);
-      let _    := emit_data fd (cat (digits (length data)) (lf 0) data);
-      queue_frames queue fd (i + 1)
-    )
-
-// Every row is a nonempty line, so a reply ends at its first empty line.
-// The buffer ends with NUL, which no reply contains.
-let reply_end :=
-  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 0  -> i
-    | 10 -> i
-    | _  -> (
-      let end := line_end text i;
-      match get (text, end) with
-        | 0 -> end
-        | _ -> reply_end text (end + 1)
-    )
-
-// Check, stage and append reply i, then the rest in queue order. Return
-// the index of the first incomplete reply, or the queue count.
-let take_reply :=
-  | (prefix : (u32, u32)) (queue b text : bytes)
-    (folder output start i graph : u32) (pending : bytes) : u32 ->
-    match i = load_word queue 0 with
-      | true  -> i
-      | false -> (
-        let at    := 4 + i * 12;
-        let first := load_word queue at;
-        let end   := reply_end text start;
-        match get (text, end) with
-          | 0 -> i
-          | _ -> (
-            let rows   := slice output start end;
-            let data   := load_word queue (at + 8);
-            let staged := stamped prefix (load_word queue (at + 4)) data rows;
-            let _      := package_row text start b first;
-            let _      := stage pending (append folder (flat (column b first))) staged;
-            let _      := emit_data graph rows;
-            take_reply prefix queue b text folder output (end + 1) (i + 1) graph pending
-          )
-      )
-
-// Read the queued manifests from s on in one process. The high bit of the
-// result marks a failed run. C0 never frees its arena, so a long batch can
-// stop at a manifest that reads fine alone. Start a new reader there. A
-// manifest that fails as the first frame is rejected with exactly what a
-// single read prints. Publication resolves each staged slot again.
-let flush_misses :=
-  | (inputs : member_inputs) (queue : bytes) (b : bytes) (graph s : u32)
-    (pending : bytes) : u32 -> (
-    let count := load_word queue 0;
-    match s = count with
-      | true  -> store_word queue 0 0
-      | false -> (
-        let member_inputs (reader, _, folder, _, _) := inputs;
-        let manifest_reader (image, prefix) := reader;
-        let fd     := io_result (host_memfd "manifests\x00");
-        let _      := queue_frames queue fd s;
-        let _      := position_fd fd 0;
-        let result := filter_fd (buffer (image_path image image_table)) fd;
-        let output := result % 2147483648;
-        let text   := buffer output;
-        let next   := take_reply prefix queue b text folder output 0 s graph pending;
-        match true with
-          | _ when next = s     -> (
-            let at := 4 + s * 12;
-            fatal (load_word queue (at + 4)) (load_word queue (at + 8)) output
-          )
-          | _ when next < count -> flush_misses inputs queue b graph next pending
-          | _ -> (
-            let _ := store_word queue 0 0;
-            filter_output result
-          )
-      )
-  )
-
-// Report a member path the walk could not open. ENOENT names the
-// manifest. Any other failure, including an unusable or overlong path or
-// one entering a development scope, is a path error.
+// Report a member path the walk could not open. ENOENT names the missing
+// module. Any other failure, including an unusable or overlong path or one
+// entering a development scope, is a path error.
 let rejected_member :=
   | (member fd : u32) (leaf : bytes) : u32 -> match fd with
     | 4294967294 -> (
       let input := append member (literal leaf);
-      fatal 0 0 (append (literal "Missing package manifest: ") input)
+      fatal 0 0 (append (literal "Missing package configuration: ") input)
     )
     | _ -> fail "Expected a relative workspace path outside .x, without symlinks.\n"
 
-// The manifest of a member is open, with its path length, or the host gave
-// a code instead.
-let manifest_file := (
+// The module of a member is open, with its path length, or the host gave a
+// code instead.
+let member_module := (
   | opened (u32, u32)
   | refused u32
 )
 
 let opened_file :=
-  | (fd n : u32) : manifest_file -> match fd / 2147483648 with
+  | (fd n : u32) : member_module -> match fd / 2147483648 with
     | 0 -> opened (fd, n)
     | _ -> refused fd
 
 // The path stays in the file name buffer. An unusable or overlong one
 // opens nothing.
-let open_manifest :=
-  | (member : u32) (leaf file_name : bytes) : manifest_file -> (
+let open_module :=
+  | (member : u32) (leaf file_name : bytes) : member_module -> (
     let n := length member + size leaf;
     match member with
       | 0 -> refused 4294967295
@@ -449,82 +326,58 @@ let open_manifest :=
       | _                         -> refused 4294967295
   )
 
-// The member path is checked component by component. Opening the manifest
+// The member path is checked component by component. Opening the module
 // with O_NOFOLLOW checks the final component, so it is not probed first.
 // The file name buffer holds any path the host accepts. A longer one is
-// rejected like any other unusable workspace path. Queued misses are read
-// before a hit or a rejected path, so rows and diagnostics keep member
-// order. A hit writes the stamped rows straight to the graph.
+// rejected like any other unusable workspace path.
 let package :=
   | (inputs : member_inputs) (buffers : member_buffers) (b : bytes)
     (first graph : u32) (pending : bytes) : u32 -> (
     let member_inputs (_, dir, _, _, _) := inputs;
-    let member_buffers (leaf, file_name, _, _, _, _, queue) := buffers;
+    let member_buffers (leaf, file_name, _, _, _, _) := buffers;
     let path   := column b (stop b first + 1);
     let member := resolve_path dir path file_name;
-    match open_manifest member leaf file_name with
-      | refused code   -> (
-        let _ := flush_misses inputs queue b graph 0 pending;
-        rejected_member member code leaf
-      )
+    match open_module member leaf file_name with
+      | refused code   -> rejected_member member code leaf
       | opened (fd, n) -> read_member inputs buffers b first graph pending member fd n
   )
 
-// Only a manifest in first-boot form goes to the queue of the batch reader.
+// A hit writes the stamped rows straight to the graph. A miss reads the
+// module again as a record, even one too large for its buffer, so the front
+// end and its diagnostics see the whole file.
 let read_member :=
   | (inputs : member_inputs) (buffers : member_buffers) (b : bytes)
     (first graph : u32) (pending : bytes) (member fd n : u32) : u32 -> (
-    let member_inputs (reader, _, _, cached, nested) := inputs;
-    let member_buffers (leaf, file_name, source, slot, entry, _, queue) := buffers;
-    let manifest_reader (_, prefix) := reader;
-    let sn         := read_open fd source;
-    let en         := slot_entry b first cached slot entry;
-    let first_boot := first_boot_manifest source sn;
-    let key_prefix := match first_boot with
-      | true  -> prefix
-      | false -> module_prefix prefix;
-    // A miss reads the manifest again as a record, even one too large
-    // for its buffer, so the reader and its diagnostics see the whole file.
-    match entry_matches buffers key_prefix n sn en with
+    let member_inputs (prefix, _, _, cached, nested) := inputs;
+    let member_buffers (leaf, file_name, source, slot, entry, _) := buffers;
+    let sn := read_open fd source;
+    let en := slot_entry b first cached slot entry;
+    match entry_matches buffers prefix n sn en with
       | true  -> (
-        let _ := flush_misses inputs queue b graph 0 pending;
         let _ := put (entry, en, 0);
-        let _ := package_row entry 16 b first;
         add_rows graph nested entry 16 b first
       )
       | false -> (
-        let input := append member (literal leaf);
-        let data  := read_fd (io_result (host_open (133120, 0, file_name)));
-        match first_boot with
-          | true  -> queue_miss queue first input data
-          | false -> (
-            let _ := flush_misses inputs queue b graph 0 pending;
-            evaluated_member inputs b first graph pending input data key_prefix
-          )
+        let path := append member (literal leaf);
+        let data := read_fd (io_result (host_open (133120, 0, file_name)));
+        evaluated_member inputs b first graph pending path data
       )
   )
 
-// A member's module may export a workspace as well, whose rows would add
-// members to the graph.
-let package_rows :=
-  | (path rows : u32) : u32 -> match column_is (buffer rows) 0 "package" with
-    | true  -> rows
-    | false -> (
-      let message := literal " returns a workspace. Expected a package.";
-      fatal 0 0 (append path message)
-    )
-
-// An ordinary member module evaluates after the queued misses, so the
-// rows keep member order. The request names the member. Its stamped rows
-// wait for publication like a reader's.
+// The request names the member. Its module may export a workspace as well,
+// whose rows would add members. The stamped rows wait for publication.
 let evaluated_member :=
-  | (member_inputs (_, _, folder, _, nested) : member_inputs) (b : bytes)
-    (first graph : u32) (pending : bytes) (path data : u32) (key_prefix : (u32, u32))
-    : u32 -> (
-    let rows := evaluated path data (module_request (column b first))
-      |> package_rows path;
-    let staged := stamped key_prefix path data rows;
-    let _      := stage pending (append folder (flat (column b first))) staged;
+  | (member_inputs (prefix, _, folder, _, nested) : member_inputs) (b : bytes)
+    (first graph : u32) (pending : bytes) (path data : u32) : u32 -> (
+    let id   := column b first;
+    let rows := evaluated path data (module_request id);
+    let _    := match column_is (buffer rows) 0 "package" with
+      | true  -> 0
+      | false -> (
+        let message := literal " returns a workspace. Expected a package.";
+        fatal 0 0 (append path message)
+      );
+    let _ := stage pending (append folder (flat id)) (stamped prefix path data rows);
     add_rows graph nested (buffer rows) 0 b first
   )
 
@@ -575,36 +428,25 @@ let members :=
       members inputs buffers b (line_end b i + 1) graph pending
     )
 
-// Each round of packages has its own queue and its own stream of members.
-let with_queue :=
-  | (queue : bytes) (buffers : member_buffers) : member_buffers -> (
-    let member_buffers (leaf, file_name, source, slot, entry, key, _) := buffers;
-    member_buffers (leaf, file_name, source, slot, entry, key, queue)
-  )
-
+// Each round of packages has its own stream of members.
 let with_nested :=
   | (nested : u32) (inputs : member_inputs) : member_inputs -> (
-    let member_inputs (reader, dir, folder, cached, _) := inputs;
-    member_inputs (reader, dir, folder, cached, nested)
+    let member_inputs (prefix, dir, folder, cached, _) := inputs;
+    member_inputs (prefix, dir, folder, cached, nested)
   )
 
 // Read the packages of the member rows in data, then the ones nested in
 // them, round by round, so the graph lists packages in the order of its
-// member rows. Every member row and the workspace row are longer than
-// eight bytes, so twice the rows hold the queue header and three words per
-// member. Each round reads its trailing misses before the next one starts.
+// member rows.
 let package_rounds :=
   | (inputs : member_inputs) (buffers : member_buffers) (graph data : u32)
     (pending : bytes) : u32 -> match length data with
     | 0 -> 0
     | _ -> (
-      let rows   := buffer data;
-      let queue  := alloc (size rows * 2);
       let nested := io_result (host_memfd "nested\x00");
-      let round  := inputs |> with_nested nested;
       let _      := emit_data graph data;
-      let _      := members round (buffers |> with_queue queue) rows 0 graph pending;
-      let _      := flush_misses round queue rows graph 0 pending;
+      let round  := inputs |> with_nested nested;
+      let _      := members round buffers (buffer data) 0 graph pending;
       package_rounds inputs buffers graph (read_fd nested) pending
     )
 
@@ -616,14 +458,14 @@ let workspace_graph :=
     let slot      := alloc 4096;
     let folder    := literal ".work/.config/";
     let cached    := slot_prefix dir slot;
-    let inputs    := member_inputs (tool_reader "manifests", dir, folder, cached, 0);
+    let inputs    := member_inputs (module_prefix 0, dir, folder, cached, 0);
     let file_name := alloc 32768;
     let source    := alloc 32769;
     let entry     := alloc 65552;
     let key       := alloc 16;
     let leaf      := "/.config.lyr";
-    let buffers   := member_buffers (leaf, file_name, source, slot, entry, key, leaf);
-    let root      := slice data 0 (reply_end (buffer data) 0);
+    let buffers   := member_buffers (leaf, file_name, source, slot, entry, key);
+    let root      := slice data 0 (rows_end (buffer data) 0);
     let _         := package_rounds inputs buffers graph root pending;
     read_fd graph
   )

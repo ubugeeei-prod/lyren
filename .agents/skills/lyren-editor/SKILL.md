@@ -30,7 +30,7 @@ cmp "$work/once.lyr" "$work/twice.lyr"
   reopening the final bytes. Close and check diagnostics are cleared.
 - Test unsaved buffers, shadowing, scoped declarations and incomplete
   source. Pin diagnostics and hover to a single revision. Keep completion,
-  formatting and manifest inspection free of project execution.
+  formatting and configuration inspection free of project execution.
 - Pair [formatter checks](../../../tests/compiler/fmt/) with [document cases](../../../tests/compiler/document/),
   [syntax cases](../../../tests/compiler/syntax/) and [LSP tests](../../../tests/compiler/lsp/).
   Use the bootstrap job when the packed protocol changes.

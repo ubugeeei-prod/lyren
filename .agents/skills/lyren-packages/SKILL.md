@@ -1,6 +1,6 @@
 ---
 name: lyren-packages
-description: Use for Lyren workspace manifests, package resolution, module visibility, catalogs, provider bindings, lockfiles, distribution or build cache invalidation.
+description: Use for Lyren workspace configurations, package resolution, module visibility, catalogs, provider bindings, lockfiles, distribution or build cache invalidation.
 ---
 
 # Trace configuration, resolution and reuse

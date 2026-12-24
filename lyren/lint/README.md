@@ -4,17 +4,14 @@ A lint task can name a rule: a Lyren program in the root's development
 scope that runs in place of the built-in linter.
 
 ~~~lyren
-let tabs : task = (
-  action = action.lint,
-  rule = ".x/lint/tabs.lyr",
-)
+let tabs := task (name := "tabs", action := lint_rule ".x/lint/tabs.lyr")
 ~~~
 
-Only the workspace root declares tasks. The rule path starts with `.x/`
-and continues inside that directory. The manifest reader rejects any
-other path (C5) and a rule on any other action (C4). Before it builds
-the rule, the task refuses a symlinked `.x`, a symlink or parent segment
-below it and a missing source.
+A workspace or a package lists its [tasks](../std/build/README.md#workspaces). The
+rule path starts with `.x/` and continues inside that directory of the root.
+Any other path is an error (C5) when the configuration is evaluated. Before
+it builds the rule, the task refuses a symlinked `.x`, a symlink or parent
+segment below it and a missing source.
 
 ## Write a rule
 

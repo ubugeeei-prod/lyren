@@ -73,7 +73,7 @@ check_workspace() (
         "$lyren" run check
         exit $?
     fi
-    # Populate shared manifest slots before starting independent workers.
+    # Cache the evaluated configurations before starting independent workers.
     "$lyren" run lint || exit $?
     for task in "${tasks[@]}"; do
         run_worker "$task" >"$tmp/$task" 2>"$tmp/$task.err" &

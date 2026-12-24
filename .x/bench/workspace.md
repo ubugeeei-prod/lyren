@@ -5,12 +5,15 @@ archive on stdout. It accepts one decimal member count from 10 through
 1000 with LF and EOF. Intermediate sizes support bisection. Leading zeros,
 extra bytes and out-of-range counts trap before any archive bytes are sent.
 
-Each package has its own manifest and one source. The application depends
-on left and right, which both import the same exported function from
-shared. The remaining N − 4 libraries (a00 through j95 at 1000) are
-unrelated. The CLI reads their manifests, but only four source files are
-in the build plan. This exercises workspace discovery, planning and reuse
-of one output. The [synthetic DAG](scale.md) measures a different workload.
+Each package has its own configuration and one source. The application
+depends on left and right, which both import the same exported function
+from shared. The remaining N − 4 libraries (a00 through j95 at 1000) are
+unrelated. A hundred of them form a group: the package `a` lists a00 to a99
+and holds them in its directory, and the root lists only the groups and the
+first four packages. The CLI evaluates every configuration, but only four
+source files are in the build plan. This exercises workspace discovery,
+planning and reuse of one output. The [synthetic DAG](scale.md) measures a
+different workload.
 
 ## Reproduce on macOS
 
@@ -28,18 +31,19 @@ printf '%s\n' "$n" | lyren exec .x/bench/workspace.lyr > "$d/input.cpio"
 printf '%s\n' "$n" | lyren exec .x/bench/workspace.lyr | cmp - "$d/input.cpio"
 /usr/bin/tar -xf "$d/input.cpio" -C "$d/tree"
 cd "$d/tree"
-grep -c ':member=' .config.lyr
+find . -name .config.lyr | wc -l
 find . -type f | wc -l
 du -sk .
 TIMEFMT='%*E real %M peak'
 time lyren build //app:main
 ```
 
-Expect N bindings and 2N + 1 files. Repeat with 100, 821, 822, 924, 925
-and 1000. If a cold build fails, record its exit status and diagnostic
-before continuing with the next size. For a
-successful cold build, expect `Built`, then `Reused` on the next build
-and the single byte `A` on stdout from the untimed test.
+With G groups expect N + G + 1 configurations and 2N + G + 1 files, which
+is 1,011 and 2,011 for N = 1000. Repeat with 100 and 1000. If a cold build
+fails, record its exit status and diagnostic before continuing with the
+next size. For a successful cold build, expect `Built`, then `Reused` on the
+next build and the single byte `A` on stdout from the untimed test. A cold
+build evaluates one program for each configuration.
 
 ```
 du -sk .work
@@ -52,7 +56,7 @@ shasum -a 256 .work/dev/app/* > ../cold
 Change only a00. Expect `Reused` and both checksums unchanged.
 
 ```
-printf 'let leaf : u32 -> u32 :=\n  | n -> n + 1\n' > a00/lib.lyr
+printf 'let leaf :=\n  | (n : u32) : u32 -> n + 1\n' > a/a00/lib.lyr
 time lyren build //app:main
 shasum -a 256 -c ../cold
 ```
@@ -61,7 +65,7 @@ Change only shared. Expect `Built` and `C` because both calls now return
 one more. Save the new artifact and key digests.
 
 ```
-printf 'let base : u32 -> u32 :=\n  | _ -> 33\n' > shared/lib.lyr
+printf 'let base :=\n  | (_ : u32) : u32 -> 33\n' > shared/lib.lyr
 time lyren build //app:main
 lyren test //app:main
 shasum -a 256 .work/dev/app/* > ../edited
@@ -71,17 +75,22 @@ Introduce a type error in shared. Require exit 1 and E11. Both previous
 files should survive unchanged. Restore the good input and expect `Reused`.
 
 ```
-printf 'let base : u32 -> u32 :=\n  | _ -> true\n' > shared/lib.lyr
+printf 'let base :=\n  | (_ : u32) : u32 -> true\n' > shared/lib.lyr
 time lyren build //app:main
 echo $?
 shasum -a 256 -c ../edited
-printf 'let base : u32 -> u32 :=\n  | _ -> 33\n' > shared/lib.lyr
+printf 'let base :=\n  | (_ : u32) : u32 -> 33\n' > shared/lib.lyr
 time lyren build //app:main
 ```
 
-The results below were measured while the command was called `lr` and sources
-ended in `.lr`. This page writes the new names. Archives and root manifests
-are now slightly larger than in the tables.
+Try 9, 10, 1000 and 1001 as generator inputs. Only the two middle values
+should produce archives. Also try `010`, a missing LF and a second line. Each
+must exit nonzero with empty stdout.
+
+The results below are history. The command was called `lr` and sources ended
+in `.lr` then, and this page writes the new names. The root listed all
+members itself, and a small reader parsed each manifest. A configuration is
+an evaluated module now, so new cold times cannot be compared with them.
 
 ## Native workspace results for #248
 
@@ -207,20 +216,4 @@ artifact. Replaying the 51,269-byte input through
 [plan.lyr](../../lyren/build/plan.lyr) alone reproduced Fuel. That historical driver
 allowed 5 billion instructions per invocation. The request fits the
 planner's 65,534-byte input limit.
-For that replay, prefix the root records and each package's records in
-member order with `!//app:main\tdev\n` (literal tab and LF). Use the
-[manifest reader](../../lyren/build/README.md#inspect-a-manifest) for each
-file and feed the result to `lyren exec lyren/build/plan.lyr` at the repo root.
 At 10 members the records also matched `lyren pkg list` byte for byte.
-
-Two independent boundary checks help distinguish bad inputs from fuel
-exhaustion.
-
-* Try 9, 10, 1000 and 1001 as generator inputs. Only the two middle
-  values should produce archives. Also try `010`, a missing LF and a
-  second line. Each must exit nonzero with empty stdout.
-* In a fresh 10-member tree, append spaces with
-  `printf '%32263s' '' >> .config.lyr`. Verify 32767 bytes with
-  `wc -c .config.lyr` and run `lyren build //app:main`. This succeeded.
-  Append one LF with `printf '\n' >> .config.lyr` and repeat. At 32768
-  bytes the build exited 1 with C1.

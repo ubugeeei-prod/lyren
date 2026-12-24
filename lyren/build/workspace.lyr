@@ -1,10 +1,10 @@
 // Every request of one command plans against the same workspace directory,
 // graph and staging buffer. Stored plans are reusable only when the graph
-// came entirely from cached manifests, so no tracked input changed.
+// came entirely from cached rows, so no tracked input changed.
 let planning := new (u32, u32, bytes, bool)
 
-// Cache plans exactly like manifests, with the planner as the reader and
-// one slot per request row. A new plan is staged beside the manifests and
+// Cache plans like the rows of a module, under the planner and with one
+// slot per request row. A new plan is staged beside those rows and
 // published only when the command succeeds.
 let profile_plan :=
   | (planning (dir, graph, pending, reusable) : planning) (target profile : u32)
@@ -16,9 +16,16 @@ let profile_plan :=
       | true  -> relative_path dir plan_slot
       | false -> 0;
     let request := cat row (lf 0) graph;
-    let (plan, entry) := manifest (tool_reader "plan") cached row request (alloc 0);
-    let _ := stage pending plan_slot entry;
-    plan
+    let planner := tool "plan";
+    let prefix  := hash_start planner;
+    let kept    := kept_rows prefix cached row request (alloc 0);
+    match kept with
+      | 0 -> (
+        let plan := invoke_image planner request row request;
+        let _    := stage pending plan_slot (stamped prefix row request plan);
+        plan
+      )
+      | _ -> kept
   )
 
 // The first byte of a plan selects the backend:
@@ -347,21 +354,17 @@ let suite :=
   )
 
 // An explicit test request names a development scope by its .x directory.
-// Only this request reads the scope's configuration, and it reports a
-// broken one like any manifest. As for a member, a first-boot manifest
-// goes to its reader and any other file to the configuration service, for
-// a package named development, and a rejection never tries the other.
-// Running the scope's targets against the product is not supported yet,
-// so declaring one fails instead of passing.
+// Only this request reads the scope's configuration, for a package named
+// development, and it reports a broken one like any other. Running the
+// scope's targets against the product is not supported yet, so declaring
+// one fails instead of passing.
 let development :=
   | (scope : u32) : u32 -> (
     let path   := append scope (literal "/.config.lyr");
     let source := optional path;
     let _      := ensure (0 < source) "Missing development configuration.\n";
-    let rows   := match first_boot_manifest (buffer source) (length source) with
-      | true  -> analyze "config" path source
-      | false -> evaluated path source (module_request (literal "development"));
-    let first := line_end (buffer rows) 0 + 1;
+    let rows   := evaluated path source (module_request (literal "development"));
+    let first  := line_end (buffer rows) 0 + 1;
     ensure (first = length rows) "Development targets cannot run yet.\n"
   )
 
