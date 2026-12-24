@@ -92,10 +92,16 @@ let medium_branches :=
     codec_case pack expand image (append tags (literal (alloc 271)))
   )
 
-// A failed encoder may have streamed a prefix. Its caller discards that
-// stream. Expansion checks the entire payload before publishing any bytes.
+// When a program writes. The encoder may have streamed a prefix before it
+// fails, and its caller discards that stream. The others withhold every
+// byte until their entire input is valid.
+let output_order := (
+  | streamed
+  | withheld
+)
+
 let reject :=
-  | (exe input : u32) (silent : bool) -> (
+  | (exe input : u32) (order : output_order) -> (
     let fd     := io_result (host_memfd "case\x00");
     let _      := emit_data fd input;
     let _      := position_fd fd 0;
@@ -103,9 +109,9 @@ let reject :=
     let _      := ensure (code = 1) "Expected invalid input to be rejected.\n";
     let _      := ensure (length (stream 2) = 0) "Unexpected stderr on rejection.\n";
     let output := stream 1;
-    match silent with
-      | false -> 0
-      | true  -> ensure (length output = 0) "Partial image escaped.\n"
+    match order with
+      | streamed -> 0
+      | withheld -> ensure (length output = 0) "Partial image escaped.\n"
   )
 
 let address_limit :=
@@ -115,24 +121,24 @@ let address_limit :=
     let packed  := append (literal "\x0c\xff\xff") (literal (alloc 65535));
     let _       := codec_case pack expand records packed;
     let extra   := cat (literal "LB0\x01") records (literal (alloc 5));
-    reject pack extra false
+    reject pack extra streamed
   )
 
 let invalid_record :=
   | (pack : u32) (data : bytes) -> (
     let halt := literal "LB0\x01\x00\x00\x00\x00\x00";
-    reject pack (append halt (literal data)) false
+    reject pack (append halt (literal data)) streamed
   )
 
 let invalid_images :=
   | (pack : u32) -> (
-    let _ := reject pack (literal "LB0\x02")         false;
-    let _ := reject pack (literal "LB0\x01")         false;
-    let _ := reject pack (literal "LB0\x01\x01")     false;
-    let _ := reject pack (literal "LB0\x01\x01\x00") false;
-    let _ := reject pack (literal "LB0\x01\x01\x00\x00\x00")     false;
-    let _ := reject pack (literal "LB0\x00\x00\x00\x00\x00\x00") false;
-    let _ := reject pack (literal "LB0\x10\x00\x00\x00\x00\x00") false;
+    let _ := reject pack (literal "LB0\x02")         streamed;
+    let _ := reject pack (literal "LB0\x01")         streamed;
+    let _ := reject pack (literal "LB0\x01\x01")     streamed;
+    let _ := reject pack (literal "LB0\x01\x01\x00") streamed;
+    let _ := reject pack (literal "LB0\x01\x01\x00\x00\x00")     streamed;
+    let _ := reject pack (literal "LB0\x00\x00\x00\x00\x00\x00") streamed;
+    let _ := reject pack (literal "LB0\x10\x00\x00\x00\x00\x00") streamed;
     let _ := invalid_record pack "\x00";
     let _ := invalid_record pack "\x14\x00\x00\x00\x00";
     let _ := invalid_record pack "\x00\x01\x00\x00\x00";
@@ -144,16 +150,16 @@ let invalid_images :=
 
 let invalid_payload :=
   | (expand : u32) (code : bytes) ->
-    reject expand (counted (1, append (literal "\x01") (literal code))) true
+    reject expand (counted (1, append (literal "\x01") (literal code))) withheld
 
 let invalid_archives :=
   | (expand : u32) -> (
-    let _ := reject expand (literal "\x01\x00\x00") true;
-    let _ := reject expand (counted (0,     literal "\x01")) true;
-    let _ := reject expand (counted (65537, literal "\x01")) true;
-    let _ := reject expand (counted (1, 0)) true;
-    let _ := reject expand (counted (1, literal "\x00\x00")) true;
-    let _ := reject expand (counted (1, literal "\x10\x00")) true;
+    let _ := reject expand (literal "\x01\x00\x00") withheld;
+    let _ := reject expand (counted (0,     literal "\x01")) withheld;
+    let _ := reject expand (counted (65537, literal "\x01")) withheld;
+    let _ := reject expand (counted (1, 0)) withheld;
+    let _ := reject expand (counted (1, literal "\x00\x00")) withheld;
+    let _ := reject expand (counted (1, literal "\x10\x00")) withheld;
     let _ := invalid_payload expand "";
     let _ := invalid_payload expand "\x00\x00";
     let _ := invalid_payload expand "\x01\x00\x00\x00";
@@ -209,13 +215,13 @@ let frame_pairs :=
 let invalid_pairs :=
   | (pack expand : u32) -> (
     let prefix  := append (literal "LB0\x01") (instruction 1 0);
-    let _       := reject pack (append prefix (instruction 14 4))  false;
-    let _       := reject pack (append prefix (instruction 14 65)) false;
-    let _       := reject expand (counted (4, literal "\x01\xa0\x00\x00")) true;
+    let _       := reject pack (append prefix (instruction 14 4))  streamed;
+    let _       := reject pack (append prefix (instruction 14 65)) streamed;
+    let _       := reject expand (counted (4, literal "\x01\xa0\x00\x00")) withheld;
     let missing := append (literal "\x01\xc0") (literal (alloc 63));
-    let _       := reject expand (counted (65, missing)) true;
+    let _       := reject expand (counted (65, missing)) withheld;
     let extra   := literal "\x01\x00\x00\x00\x00\xa0";
-    reject expand (counted (5, extra)) true
+    reject expand (counted (5, extra)) withheld
   )
 
 // Build LRP1 directly. Jump over five Const 0 imports at PCs 1..5.
@@ -248,21 +254,22 @@ let stepped :=
 // The offset of the jump that follows the last record. It leads to the trap
 // at 256 and ends a block that no-operations fill.
 let final_jump :=
-  | (elf : bytes) (i : u32) : u32 -> match size elf < i + 69 with
-    | true  -> fail "Missing final jump.\n"
-    | false -> (
-      let next  := i + 5;
-      let found := match get (elf, i) with
-        | 233 when load_word elf (i + 1) = 256 - next -> filled elf next
-        | _                                           -> false;
-      match found with
-        | true  -> i
-        | false -> final_jump elf (i + 1)
-    )
+  | (elf : bytes) (i : u32) : u32 -> match i with
+    | _ when size elf < i + 69 -> fail "Missing final jump.\n"
+    | _ when ends_code elf i   -> i
+    | _                        -> final_jump elf (i + 1)
+
+let ends_code :=
+  | (elf : bytes) (i : u32) : bool -> (
+    let next := i + 5;
+    match get (elf, i) with
+      | 233 when load_word elf (i + 1) = 256 - next -> filled elf next
+      | _                                           -> false
+  )
 
 let filled :=
-  | (elf : bytes) (i : u32) : bool -> match true with
-    | _ when i % 64 = 0         -> true
+  | (elf : bytes) (i : u32) : bool -> match i % 64 with
+    | 0 -> true
     | _ when get (elf, i) = 144 -> filled elf (i + 1)
     | _                         -> false
 
@@ -334,7 +341,7 @@ let compact_process :=
     let _    := ensure (capture_in exe 0 0 = 1) "Expected fallthrough trap.\n";
     let _    := ensure (length (stream 1) = 0) "Trap printed output.\n";
     // An invalid original jump may never reach the linker-generated suffix.
-    reject link (append prefix (instruction 12 7)) true
+    reject link (append prefix (instruction 12 7)) withheld
   )
 
 // Only comments at the start of a line are discarded. The private
@@ -361,8 +368,8 @@ let binder_input :=
     let _        := ensure (same (run_filter trim quote) held) "Changed a string.\n";
     let tail     := run_filter trim (literal "// no newline");
     let _        := ensure (length tail = 0) "Kept the final comment.\n";
-    let _        := reject trim (literal "//\x00") true;
-    reject trim (literal "//\x80") true
+    let _        := reject trim (literal "//\x00") withheld;
+    reject trim (literal "//\x80") withheld
   )
 
 let main :=
