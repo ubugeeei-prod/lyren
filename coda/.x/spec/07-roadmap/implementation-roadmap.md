@@ -1126,9 +1126,12 @@ remains the bootstrap path throughout.
 
 ### 7.3 Deliverables
 
-- A v1 session library with start, reset, replace, rebuild, emit, size,
-  current, snapshot, save, and matches. One session per process, caller-owned
-  buffers, and the documented status values.
+- A v1 session library with `session_v1_open`, `session_v1_update`,
+  `session_v1_query`, `session_v1_snapshot`, `session_v1_lease`,
+  `session_v1_release`, `session_v1_publish`, `session_v1_evict`, and
+  `session_v1_close`, with the v1 status values. It reuses content fragments
+  and publishes complete generations atomically without requiring a v0
+  in-place patch path.
 - A v1 cache key and invalidation record. A callee edit can reuse its
   callers while a reindexed target invalidates them. Layout, target, feature,
   memory profile, and pass pipeline changes invalidate the relevant entries.
