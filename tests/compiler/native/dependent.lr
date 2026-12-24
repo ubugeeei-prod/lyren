@@ -20,35 +20,41 @@ let trimmed_unit :=
     unit
   )
 
-// The renderer and the CLI unit display types, so the core includes
-// display.lr. Units that never call it compile the same functions.
+// The sources of //compiler:dependent_core, then display.lr, which the
+// renderer and the CLI unit need. Units that never call it compile the same
+// functions.
+let checker_leaf :=
+  | 0  -> "arena.lr"
+  | 1  -> "syntax.lr"
+  | 2  -> "terms.lr"
+  | 3  -> "substitution.lr"
+  | 4  -> "kernel.lr"
+  | 5  -> "kernel_sums.lr"
+  | 6  -> "paths.lr"
+  | 7  -> "pairs.lr"
+  | 8  -> "sums.lr"
+  | 9  -> "check.lr"
+  | 10 -> "facts.lr"
+  | 11 -> "display.lr"
+  | _  -> ""
+
+// Write each source and one LF through the caller's 64 KiB buffer, which
+// must hold any one of them whole.
+let stream_checker :=
+  | (fd : u32) (buffer : bytes) (i : u32) : u32 ->
+    match size (checker_leaf i) with
+      | 0 -> checked (host_close fd) "dependent core"
+      | _ -> (
+        let _ := source_part fd buffer (dependent_file (checker_leaf i));
+        let _ := write_part fd "\n" 0 1;
+        stream_checker fd buffer (i + 1)
+      )
+
 let dependent_core :=
   | (dir buffer : bytes) -> (
-    let parser := append_bytes dir "dependent-parser.lr";
-    let syntax := dependent_file "syntax.lr";
-    let terms  := dependent_file "terms.lr";
-    let subst  := dependent_file "substitution.lr";
-    let _      := join buffer parser syntax terms subst;
-
-    // join reads each part whole into the caller's 64 KiB buffer, so no
-    // joined part may contain the parser and the checker together. The
-    // full core has the same bytes as one join of all ten files.
-    let rules   := append_bytes dir "dependent-rules.lr";
-    let kernel  := dependent_file "kernel.lr";
-    let trusted := dependent_file "kernel_sums.lr";
-    let _       := join buffer rules kernel trusted (dependent_file "paths.lr");
-
-    let checks := append_bytes dir "dependent-checks.lr";
-    let pairs  := dependent_file "pairs.lr";
-    let sums   := dependent_file "sums.lr";
-    let _      := join buffer checks pairs sums (dependent_file "check.lr");
-
-    let tail  := append_bytes dir "dependent-tail.lr";
-    let facts := dependent_file "facts.lr";
-    let _     := join buffer tail checks facts (dependent_file "display.lr");
-
     let full := append_bytes dir "dependent-full.lr";
-    let _    := join buffer full parser rules tail;
+    let fd   := checked (open_file full 577 384) full;
+    let _    := stream_checker fd buffer 0;
     trimmed_unit dir full "dependent-core.lr"
   )
 

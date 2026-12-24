@@ -30,7 +30,8 @@ The [suite registry](../suites.lr) runs [replay.lr](replay.lr) under `--all`
 with the third-generation compiler and lowerer. The editor tests share the
 [same assembly](../native/dependent.lr) of the dependent checker and renderer.
 Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
-consists of `syntax.lr`, `terms.lr`, `substitution.lr`, `kernel.lr`, `check.lr`,
+consists of `arena.lr`, `syntax.lr`, `terms.lr`, `substitution.lr`,
+`kernel.lr`, `kernel_sums.lr`, `paths.lr`, `pairs.lr`, `sums.lr`, `check.lr`,
 `facts.lr` and `display.lr` in that order. The CLI filter exceeds C0's
 former 81,919 source bytes, so the joined core drops indentation and
 whole-line comments through [bind_input.lr](../../../lyren/build/native/bind_input.lr).

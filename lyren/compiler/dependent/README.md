@@ -21,23 +21,24 @@ share its parser and checker. Start with the [examples](polymorphism.md).
 The [compiler manifest](../.config.lr) assembles `//compiler:dependent_core`
 in this order. Each file shares the same arena.
 
-1. [syntax.lr](syntax.lr) contains the lexer, parser, arena and natural numbers.
-2. [terms.lr](terms.lr) resolves names, records types, compares levels
+1. [arena.lr](arena.lr) holds the registers, the first error and the records.
+2. [syntax.lr](syntax.lr) contains the lexer, parser and natural numbers.
+3. [terms.lr](terms.lr) resolves names, records types, compares levels
    and reads implicit inputs off an argument's type.
-3. [substitution.lr](substitution.lr) instantiates binders, reduces applications
+4. [substitution.lr](substitution.lr) instantiates binders, reduces applications
    and checks conversion. Substitution keys are neutral identities. Opening a
    binder creates a fresh identity even for repeated partial applications.
-4. [kernel.lr](kernel.lr) derives types from closed normal values and
+5. [kernel.lr](kernel.lr) derives types from closed normal values and
    rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker. Its rules for
    declared sums are in [kernel_sums.lr](kernel_sums.lr), the next file.
-5. [paths.lr](paths.lr) reads `x = y` and types [path and elim](paths.md).
-6. [pairs.lr](pairs.lr) types [dependent pairs](pairs.md) and projections,
+6. [paths.lr](paths.lr) reads `x = y` and types [path and elim](paths.md).
+7. [pairs.lr](pairs.lr) types [dependent pairs](pairs.md) and projections,
    then [sums.lr](sums.lr) declares [sums](sums.md) and types induction.
-7. [check.lr](check.lr) selects clauses, checks arguments, usage and
+8. [check.lr](check.lr) selects clauses, checks arguments, usage and
    declarations, then submits every definition to the kernel, including
    both overload arms.
-8. [facts.lr](facts.lr) iterates checked occurrences and holds what the
+9. [facts.lr](facts.lr) iterates checked occurrences and holds what the
    entries add: reading a request into the arena and the standalone
    error trap. The solver's kernel adapter stops before this file.
 
@@ -76,7 +77,7 @@ targets. The standalone checker and the specializer still fit as plain
 sources.
 
 C0 also stops at 33,097 tokens per unit, and trimming removes none. The
-tightest units are the solver's kernel adapter, which joins `syntax.lr`
+tightest units are the solver's kernel adapter, which joins `arena.lr`
 through `check.lr` with the `solver*.lr` files, and the goal reporter.
 The [resource report](../../../.x/resources.lr) also fails a packaged
 tool above 32,585 tokens, which bounds the editor's `lsp_render` and the
@@ -638,11 +639,10 @@ The [level replay](../../../tests/compiler/levels/README.md) checks each
 [level case](../../.x/tests/types/levels/README.md) that this fragment
 can state: the scenarios of chapter 11 and the cases next to them.
 
-The maximum source size is 65,535 bytes. The 964,096-byte arena holds
-up to 44,719 records after the header, the source buffer, the word of a
-signature's inserted levels and the 16-byte
-[goal probe](#goals-at-a-cursor), followed by 1,024 buckets for global
-names. Hash collisions compare the full spelling.
+The maximum source size is 65,535 bytes. The 964,096-byte arena holds up to
+44,719 records after the header, the source buffer, the word of a signature's
+inserted levels and the 16-byte [goal probe](#goals-at-a-cursor), followed by
+1,024 buckets for global names. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. Parsing, checking and conversion share
 a depth guard of 40 nested operations. A `u32` literal must fit 32 bits.

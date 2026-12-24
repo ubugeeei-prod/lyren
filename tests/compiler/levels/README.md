@@ -97,7 +97,7 @@ Build the CLI filter like any C0 unit after trimming it, then send a
 source after its request byte.
 
 ```text
-cat lyren/compiler/dependent/{dialect,syntax,terms,substitution}.lr \
+cat lyren/compiler/dependent/{dialect,arena,syntax,terms,substitution}.lr \
   lyren/compiler/dependent/{kernel,kernel_sums,paths,pairs}.lr \
   lyren/compiler/dependent/{sums,check,facts,display}.lr \
   lyren/compiler/dependent/{specialize,executable}.lr | trim > cli.lr
