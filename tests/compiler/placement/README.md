@@ -220,6 +220,14 @@ gap passes as one of these rejections.
 | consumed_subject | moved_subject | A local that a consuming match took is moved: rejected ownership at its next use. |
 | take_nested | mirror | A consuming match on a taken field takes that field's fields in turn: `r-2 r-1` from the inner arm, then `r-3` from the outer one. |
 | take_failure | mirror_failure | A request that fails after an arm took both fields drops them, newest first, and the freed node prints nothing: `r!9 r-2 r-1`. |
+| logical_skip | local_failure | A skipped right operand requests nothing from the full `r`: only the last leaf fails, `r!3`. |
+| logical_failure | arm_held | A failure in the right operand drops what it acquired, then the held `x` once: `r!N r-2 r-1 s-7`. |
+| logical_attempt | logical_failure | Under `attempt` that failure leaves `x` alone, which main gives: `s+7 r!1`. |
+| logical_held | held | A local of the right operand is dropped at its end, before the match: `heap+5 heap-5 heap+6`. |
+| logical_moves | arm_moves | A right operand that moves an owned value from outside is not read yet. |
+| logical_left | logical_moves | The left operand always runs, so it may move one: `heap+1 heap-1 heap+2`. |
+| logical_wide | nine_scopes | Twelve operands joined by `&&` fit one generated function beside a match and two leaves. |
+| logical_wider | logical_wide | A thirteenth reaches limit 6. |
 
 ## Value programs
 
@@ -248,7 +256,7 @@ generator refuses is listed with its verdict, as a case is.
 | option_nested | `some (some 3)`. | unsupported instance at `some` |
 | option_word | A word is no option: `payload 3`. | rejected type at `3` |
 | prelude_log | `(log "hi"; u32 5)`: a log entry is an event. | `log hi`, then `value 5` |
-| prelude_bool | The prelude's `bool`, not read here yet. | unsupported name at `bool` |
+| prelude_bool | A bool input and result. | `value true` |
 | unknown_call | `missing 3`, a name nothing gives a meaning. | rejected scope at `missing` |
 | log_call | Logs keep their order across a call. | `log start`, `log note`, then `value 5` |
 | log_hole | A hole in a log's text renders its word. | `log n=4`, then `value 5` |
@@ -281,12 +289,32 @@ generator refuses is listed with its verdict, as a case is.
 | signed_input | A signature whose input type is not the clause's. | unsupported declaration |
 | signed_effects | A signature with effects. | unsupported declaration |
 | signed_result | A body of another type than its signature's result. | rejected type at `x` |
+| bool_order | `<`, `>`, `<=` and `>=` of lower, equal and higher words on both sides of 2^31. | `value true` |
+| bool_less | `u32 7 < 3`. | `value false` |
+| bool_demand | `&&` and `\|\|` run the right operand only when the left leaves the result open. | logs `a c d e g h i k`, then `value true` |
+| bool_flow | A bool as an input, a result, a local, a subject and a final name. | `value false` |
+| bool_word | A match on a bool gives a word. | `value 5` |
+| bool_tail | 100,001 tail calls that pass a bool. | `value false` |
+| bool_cover | No arm for `false`. | rejected coverage at `match` |
+| bool_foreign | `none` in a match on a bool. | rejected type at `none` |
+| bool_pattern | `true` in a match on a word. | rejected type at `true` |
+| bool_left | `3 && true`. | rejected type at `3` |
+| bool_right | `true \|\| 3`: the skipped operand is still checked. | rejected type at `3` |
+| bool_not | `!3`. | rejected type at `3` |
+| bool_mixed | `1 < true`. | rejected type at `true` |
+| bool_order_bool | `true < false`, an order that no chapter gives. | unsupported expression at `true` |
+| bool_equal | `==`, which chapter 10 does not give this dialect. | unsupported expression at `u32` |
+| bool_unequal | `!=`, likewise. | unsupported expression at `u32` |
+| bool_chain | `1 < 2 < 3`, a chain. | unsupported expression at `u32` |
+| bool_option | `some true`. | unsupported instance at `true` |
+| bool_field | A constructor's field of type `bool`. | unsupported field at `bool` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
 offsets, and so are text_log_str and text_input rejected for type. It
 accepts prelude_log and log_call, whose runs log `hi` and `start,note` as
-the programs do, prelude_bool, whose run gives `value true`,
+the programs do, prelude_bool and bool_word, whose runs give `value true`
+and `value 5` as the programs do,
 option_nested, whose run gives `value some (some 3)`, and word_entry,
 which the evaluator does not run either: its `main` takes no unit. It
 rejects option_twice for coverage at its `match`, since no arm takes
@@ -303,7 +331,11 @@ does not read yet. It accepts signed_texts and signed_word, whose runs
 give the same values, and signed_effects, whose effects the generator
 does not read, and rejects signed_input and signed_result for type at
 the signature, where the generator leaves the first unsupported and
-rejects the second at its body.
+rejects the second at its body. It rejects bool_cover, bool_foreign and
+bool_pattern at the same offsets, and accepts bool_option, whose run gives
+`value some true`. It does not read comparisons, `&&`, `||`, `!` and
+constructors yet, so the `.out` files of the other bool programs come from
+the rules, worked out by hand.
 
 ## Controls
 
@@ -380,6 +412,13 @@ Each of these changes made the replay fail when it was tried.
   owner`.
 - An arm that took the fields never frees the node: case mirror prints
   its eight events, then the runtime stops it with the same fault.
+- The right operand of `&&` keeps the enclosing floor of the unwind stack:
+  case logical_failure drops `x` inside the operand and again after it,
+  and the runtime stops it with `fault: drop of a slot that is not live`.
+- `<=` and `>=` are not negated: value program bool_order prints
+  `value false`.
+- `&&` is decided by true and `||`'s word stays: value program bool_demand
+  logs `a`, `b`, `c` and never `d`.
 
 ## Run on Apple silicon
 
@@ -405,7 +444,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 The replay builds the parse filter, the collect filter and the
-generator, then 102 programs for 155 rows and 28 for the value
+generator, then 108 programs for 163 rows and 35 for the value
 programs. On darwin-01 runs took 1 min 22 s to 3 min 34 s, 21 to 25 s of
 it user time. The rest, system time in the system linker, the first run
 of each new executable and the processes that each row starts, varies
