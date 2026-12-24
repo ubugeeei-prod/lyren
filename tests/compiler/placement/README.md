@@ -380,6 +380,17 @@ Each of these changes made the replay fail when it was tried.
 - `∧` is decided by true and `∨`'s word stays: value program bool_demand
   logs `a`, `b`, `c` and never `d`.
 
+- A write keeps the old contents of a cell alive: value program cell_owned
+  prints no `r-1` before `log set` and stops with `fault: a live slot has no
+  owner`.
+- A dropped cell keeps its record: cell_reuse stops with `fault: cell space
+  full`.
+- A caller forgets the cells that it made for a call: cell_temporary stops
+  with `fault: a live slot has no owner`.
+- A write takes any contents: cell_region_escape prints `r+1 a+2 r-1`, then
+  the runtime stops it with `fault: a closed provider still holds a live
+  slot`.
+
 ## Run on Apple silicon
 
 Build `bind` and `link` as in [native_darwin.md](../../../lyren/build/native_darwin.md)

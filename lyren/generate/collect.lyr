@@ -180,6 +180,7 @@ let field_type :=
     let held := match true with
       | _ when ty = type_parameter -> true
       | _ when ty = type_word      -> true
+      | _ when is_cell ty          -> false
       | _                          -> owned ty;
     match held with
       | true  -> ty
@@ -310,10 +311,10 @@ let classify :=
     )
 
 // A signature writes the type of the function's one clause: an arrow from
-// each input's written type, () for a unit input, to the result, without
-// effects. A clause that writes its result must write the signature's, and
-// the generator checks the body against the signature's otherwise. Any
-// other signature is unsupported, as is one of several clauses.
+// each input's written type, () for a unit input, to the result, with no
+// effect but log and state. A clause that writes its result must write the
+// signature's, and the generator checks the body against the signature's
+// otherwise. Any other signature is unsupported, as is one of several clauses.
 let function_signed :=
   | (g b : bytes) (index value signature : u32) : u32 -> (
     let clause   := first_child b value;
@@ -334,7 +335,10 @@ let function_signed :=
 let signature_fits :=
   | (g b : bytes) (ty pattern result : u32) : bool -> (
     let left  := child_of b ty;
-    let right := sibling_of b left;
+    let next  := sibling_of b pattern;
+    let right := match next with
+      | 0 -> without_effect b (sibling_of b left)
+      | _ -> sibling_of b left;
     let arrow := match node_kind b ty = tree_infix with
       | true  -> node_detail b ty = 10
       | false -> false;
@@ -343,13 +347,14 @@ let signature_fits :=
       | false -> false;
     match true with
       | _ when pattern = 0    -> match node_kind b result = tree_result with
-        | true  -> signed_type g b ty = signed_type g b (child_of b result)
+        | true  ->
+          signed_type g b ty = signed_type g b (without_effect b (child_of b result))
         | false -> true
       | _ when opposite arrow -> false
       | _ when effects             -> false
       | _ when generation_failed g -> false
       | _ when opposite (signed_type g b left = input_written g b pattern) -> false
-      | _ -> signature_fits g b right (next_sibling b pattern) result
+      | _ -> signature_fits g b right next result
   )
 
 // A type that a signature or a clause writes.

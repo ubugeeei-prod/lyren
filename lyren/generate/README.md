@@ -54,6 +54,7 @@ files follow in this order, one LF between files.
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
+| | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -241,12 +242,12 @@ Any of these may have a [module](../elaborate/README.md#modules) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,
-`bool`, `str`, `string`, `option u32`, `provider` or a declared sum,
-applied or not, or the input is `()`, which matches unit. The prelude's
-types other than `option` take no argument, so `str u32` is unsupported, as
-the checker reads it. An option, a `u64` and an `i64` take two words, unit
-none and any other input one, and each input starts within the first 14
-words of a function.
+`bool`, `str`, `string`, `option u32`, `provider`, a cell `cell t`, a loan
+of one, `ref (cell t)` or `ref {r} (cell t)`, or a declared sum, applied or
+not, or the input is `()`, which matches unit. The prelude's other types
+take no argument, so `str u32` is unsupported, as the checker reads it. An
+option, a `u64` and an `i64` take two words, unit none and any other input
+one, and each input starts within the first 14 words of a function.
 
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
@@ -255,9 +256,11 @@ the signature, which the parse filter put into the image. The collect
 filter compares the signature with what the clause writes, and the
 generator checks the body against the result, so
 `let f : u32 -> string := | x -> x` is rejected for type at the body, where
-the checker rejects it too. A signature that differs from its clause, one
-with effects, one of several clauses and one of anything but a function
-are unsupported.
+the checker rejects it too. The result may name the effect `log`, `state`
+or `state r`, as in `ref {r} (cell u32) -> u32 / state r`. The generator
+only reads it: the checker decides whether the body stays within it. A
+signature that differs from its clause, one with another effect, one of
+several clauses and one of anything but a function are unsupported.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -280,7 +283,8 @@ chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `u32`s and the same forms of `sub` and `mul`, `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
 `a >> 3` by a numeral below 32,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
-`false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
+`false`, `a && b`, `a || b` and `!a` of bools, `cell e`, `cell.set c e`,
+`box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
@@ -368,7 +372,9 @@ the program builds lives in a second table, of 256 texts and 16,384
 bytes. Built texts copy, as every text does, so nothing frees them yet,
 and the 257th built text or the 16,385th byte is a fault: `log "${n}"`
 builds two texts a turn, so 128 turns fit and a 129th stops with
-`fault: text space full`.
+`fault: text space full`. A cell keeps its contents in a third table, of
+1,024 records, and its drop gives the record back. One cell more at the same
+time is a fault: `fault: cell space full`.
 Dropping a node reports it, then drops its fields right to left. A
 constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
@@ -498,9 +504,9 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 128,900 of the 655,359 input bytes and
-about 34,700 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,600 bytes and about 11,900 tokens with the
+The generator's trimmed unit has 138,300 of the 655,359 input bytes and
+about 36,800 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 46,500 bytes and about 12,700 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -513,7 +519,8 @@ collect and 0.15 s to generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots, 64 literal texts and 256 built ones in
-89,472 bytes and walks trees recursively for drops and the final check.
+97,664 bytes, 8,192 of them the records of cells, and walks trees
+recursively for drops and the final check.
 
 ## Not yet
 
@@ -528,7 +535,11 @@ handle field through a loan without consuming the value, division,
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators, `checked.add` and its
 siblings on another integer than a `u32`,
-explicit region annotations, a direct initializer that names its
+reading a cell, for which no chapter names an operation yet, a function
+that gives a loan of a cell back, a cell in a cell or in a field, new
+contents of a cell that reach a provider which its first ones do not, a
+loan of anything but a cell, explicit region annotations, a direct
+initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
 `some (u8 3)`, which the checker accepts, a report of a value other than an
@@ -539,7 +550,8 @@ integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a
 bool, and freeing a built text.
 Recursion through a function without a written result type is
-unsupported, as is an effect that a signature writes, `u32 -> u32 / diverge`,
+unsupported, as is an effect other than `log` and `state` that a signature
+writes, `u32 -> u32 / diverge`,
 which the checker asks of recursion that nothing certifies. Termination is
 not checked, and no generated program bounds its own call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

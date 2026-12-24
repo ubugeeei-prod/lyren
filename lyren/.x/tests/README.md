@@ -472,7 +472,7 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report}.lyr \
 cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.lyr \
   "$g"/{expressions,applications,handlers,functions,recursion}.lyr \
   "$g"/{regions,boxes,matches,patterns,decisions,comparisons,bits}.lyr \
-  "$g"/{integers,wide,overflow,main}.lyr |
+  "$g"/{integers,wide,overflow,cells,main}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
