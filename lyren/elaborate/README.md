@@ -97,8 +97,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-134,500 bytes and 34,900 tokens, the settling filter 51,500 bytes
-and 14,100 tokens, and the parse filter 80,900 bytes and 22,600 tokens.
+136,800 bytes and 35,500 tokens, the settling filter 51,700 bytes
+and 14,200 tokens, and the parse filter 81,400 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -239,8 +239,8 @@ An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a bit operation
 `a & b`, `(a | b)`, `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a
 numeral, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
-a disjunction `a ∨ b`, a negation `¬a`, `()`, a parenthesized expression,
-a sequence
+a disjunction `a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`,
+`()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a

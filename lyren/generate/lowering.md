@@ -110,6 +110,16 @@ value. Status 1 means it failed and already dropped what it held.
   needs the check of
   [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
   failure this generator does not raise yet.
+- **Equality and guards.** `decide_bool (a = b)` of two words or two
+  bools compares them as an order does, and `&&`, `||` and `!` join such
+  equalities. A guard is such a proposition or a bool. Guards run before
+  the match, in the order of their arms, each into a word `g` named after
+  its offset, and the arm becomes `| x when g53 = 1`. Running a guard
+  whose arm is not reached changes nothing, since a guard, like an operand
+  of `decide_bool`, may not log, request memory, build a text or call a
+  function that does or that calls itself: those are unsupported
+  `expression`, as is a guard that moves an owned value. A guarded arm
+  covers nothing.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

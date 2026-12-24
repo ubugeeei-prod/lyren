@@ -46,7 +46,7 @@ files follow in this order, one LF between files.
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option or a sum, read in place or consumed, one group per arm. |
-| | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`. |
+| | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [main.lyr](main.lyr) is the filter. |
@@ -282,7 +282,7 @@ written result, so `let b : bool := 3;` is rejected for type at `3` and
 `let _ := with h;` protects the rest of the sequence with the handler
 `h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
 `let a := arena 3;` opens a local provider for the rest. A match takes an
-integer subject and unguarded arms: numerals of its type that no earlier
+integer subject and arms, guarded or not: numerals of its type that no earlier
 arm names, then a final `_` or name, which binds the value for its arm, as
 in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
 declared sum reads it through a shared loan, as in
@@ -301,8 +301,8 @@ let mirror :=
 A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
 same way. A match on an option of a word takes `some` with a name or `_`
-for the payload, `none` and a final `_` or name, unguarded, and without
-the final arm needs both constructors. A match on a bool takes `true`,
+for the payload, `none` and a final `_` or name, and without the final
+arm needs both constructors. A match on a bool takes `true`,
 `false` and a final `_` or name the same way. A constructor of another
 type is a type error in either and in a match on a word. The prelude gives `option`,
 `some` and `none`, unless the unit declares its own, as the cases of the
@@ -429,7 +429,9 @@ one function and a fourteenth reaches limit 6 at the first one, whose
 close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
 so a function that only joins names with `&&` fits thirteen of them, or
-nine comparisons.
+nine comparisons. A guard takes its own word beside its comparison's: a
+match on a word fits twelve arms such as `m when m = 3`, and a thirteenth
+reaches limit 6.
 A shift by a numeral, `~` and a low mask take two B0 instructions beside
 the read of their operand. A call of `word_and` takes 1,516 and one of
 `word_or` or `word_xor` about 1,790, where an addition takes 34, because
@@ -452,9 +454,9 @@ them generate and 120 run out of the native fuel of B0 code, without a
 verdict.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 98,800 of the 655,359 input bytes and
-about 26,300 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,400 bytes and about 11,900 tokens with the
+The generator's trimmed unit has 104,012 of the 655,359 input bytes and
+about 27,800 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 44,309 bytes and about 12,200 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -475,7 +477,8 @@ Other handlers, naming a handler's input as in `let x := with h;`,
 a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
-arms, an arm that moves an owned value from outside the match, reading a
+arms of a sum, `decide`, an equality of anything but words and bools or as
+a value, an arm that moves an owned value from outside the match, reading a
 handle field through a loan without consuming the value, division,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
@@ -483,7 +486,7 @@ on anything but integers and the other operators,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
-`some (u8 3)`, which the checker accepts, guarded option arms, a report of
+`some (u8 3)`, which the checker accepts, a report of
 a value other than an integer, a bool, unit, text or an option of a word,
 the other prelude words that the checker reads, as `u64`, a numeral in hex
 or with a point or an exponent, a field of `bool`, `str`, `string` or an

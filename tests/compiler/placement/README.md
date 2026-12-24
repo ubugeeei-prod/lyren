@@ -350,6 +350,22 @@ generator refuses is listed with its verdict, as a case is.
 | int_width | `u24 3`. | unsupported name at `u24` |
 | int_parameter | An input of a sum at `u24`, whose field wraps to 0. | unsupported instance at `held` |
 | int_piped | Numerals as the inputs of pipelines, typed by the last input of the stage. | one log, then `value -1500` |
+| equal_words | `decide_bool` of words and of bools, true and false, with a wrapped sum, a call and a comparison as operands. | `value true` |
+| equal_guards | Guards on a `u32` match: an equality, a guarded numeral before the same unguarded one, and a call. Then arms of `u8` under guards. | `value 1345` |
+| equal_options | A guard on the payload of `some`, and guards on a bool. | `value 1432` |
+| equal_loop | 100,000 tail calls out of a match with a guard. | `value 100000` |
+| equal_mixed | `true = u32 1`. | rejected type at `u32` |
+| equal_number | A word as a guard. | rejected type at `n` |
+| equal_cover | A guarded name alone covers nothing. | rejected coverage at `n` |
+| equal_cover_bool | So does a guarded `false`. | rejected coverage at `match` |
+| equal_plain | `u32 1 = 1` as a value: a proposition, which no conversion makes a bool. | unsupported expression at `u32` |
+| equal_joined | `&&`, `\|\|` and `!` of equalities, in guards and in `decide_bool`. | `value 1231` |
+| equal_ready | `&&` of an equality and a bool in a guard. | rejected type at `ready` |
+| equal_truth | `decide_bool` of a bool. | unsupported expression at `true` |
+| equal_effect | A guard that logs through a call, which the checker rejects for effect. | unsupported expression at `noisy` |
+| equal_repeats | An operand calls a function that calls itself, whose termination the generator does not check. | unsupported expression at `spin` |
+| equal_moves | An operand that moves an owned local. | unsupported expression at `empty` |
+| equal_sum | A guarded arm of a sum. | unsupported expression at `leaf` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -390,6 +406,12 @@ bool_pattern at the same offsets, and accepts bool_option, whose run gives
 `value some true`. It does not read comparisons, `&&`, `||`, `!` and
 constructors yet, so the `.out` files of the other bool programs come from
 the rules, worked out by hand.
+The checker accepts equal_words, equal_guards, equal_options and
+equal_joined, whose runs give the same values, and equal_sum. It rejects
+equal_mixed, equal_number, equal_ready and equal_cover_bool at the same
+offsets, equal_cover for coverage at its `match`, equal_effect for effect
+at `noisy` and equal_truth for type at `true`. equal_plain and equal_moves
+are unsupported at the same offsets there.
 
 ## Controls
 
@@ -466,6 +488,10 @@ Each of these changes made the replay fail when it was tried.
   calls: case tail_deep traps in B0's 255 native frames, and its program
   exits with status 1 before it prints anything.
 - Every word operation is emitted as `+`: case sub_wraps prints `r+1`.
+- An arm drops its guard: C0 refuses the programs of equal_guards and
+  equal_options, whose arms repeat or follow a name.
+- A guard may have an effect: equal_effect logs `a` and gives 1, and
+  equal_repeats yields a program instead of its verdict.
 - A match never drops a sum that no local holds: case match_value prints
   `heap+9`, then the runtime stops it with `fault: a live slot has no
   owner`.
@@ -509,7 +535,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 The replay builds the parse filter, the collect filter and the
-generator, then 108 programs for 163 rows and 35 for the value
+generator, then 108 programs for 163 rows and 42 for the value
 programs. On darwin-01 runs took 1 min 22 s to 3 min 34 s, 21 to 25 s of
 it user time. The rest, system time in the system linker, the first run
 of each new executable and the processes that each row starts, varies
