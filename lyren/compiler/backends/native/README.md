@@ -21,9 +21,10 @@ or host linker is needed by the output.
 
 The ordinary lowerer reserves 64 bytes per instruction. It maps each
 index to 0x400140 + 64 * index, including forward calls. The entry sets up the
-stack cursors, trap destination and a fixed budget of five billion source
-instructions. Exit 0 means Halt. Invalid execution exits 1. The budget
-limits instructions and does not bound blocking system calls.
+stack cursors, trap destination and a budget of five billion source
+instructions for each MiB of memory. Exit 0 means Halt. Invalid execution
+exits 1. The budget limits instructions and does not bound blocking system
+calls.
 
 ### Exhausted fuel
 
