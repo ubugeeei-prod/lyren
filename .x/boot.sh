@@ -83,6 +83,21 @@ darwin_tools() {
     mach pack
 }
 
+# The display plays a lyre that these tools have just built. A trial run at
+# the end of its input shows that it works.
+darwin_lyre() {
+    source .x/lyre.sh
+    lyre_unit > "$w/lyre.lr"
+    if cmp -s "$w/lyre.lr" .work/lyre.lr; then return; fi
+    "$w/bind" < "$w/lyre.lr" | "$w/link" > "$w/lyre.o"
+    mach lyre
+    "$w/lyre" 3</dev/null 4>/dev/null 5>/dev/null
+    rm -f .work/lyre.lr
+    mv -f "$w/lyre" .work/lyre
+    mv "$w/lyre.lr" .work/lyre.lr
+    echo 'Linked lyre' >&2
+}
+
 case $(uname -s)-$(uname -m) in
     Darwin-arm64)
         echo 'Locating macOS SDK' >&2
@@ -98,6 +113,7 @@ case $(uname -s)-$(uname -m) in
         else
             darwin_tools
         fi
+        if [[ -n ${LYREN_LYRE:-} ]]; then darwin_lyre & fi
         ;;
     Linux-x86_64)
         seed="$m/linux0.static"

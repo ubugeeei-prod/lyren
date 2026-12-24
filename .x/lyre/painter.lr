@@ -1,0 +1,323 @@
+// Paint the steps of ./x boot as the strings of a lyre. The boot compiles
+// this program with the tools that it has just built. lyre.sh starts it and
+// sends one command per line on descriptor 3:
+//
+//   c FLAT CELLS LEFT COUNT COLORS   the layout
+//   s STRING STATE                   w waits, r runs, d is done, b is broken
+//   p STRING PLACE FORCE             pluck at 1 to 47, in eighths of a dot
+//   t ROW COLUMN INK TEXT            text beside the picture
+//   m COLUMN ROW                     the mouse moved, and strums
+//   f                                paint the next frame
+//   q                                paint every string at rest
+//   r                                forget what the terminal shows
+//
+// The picture goes to descriptor 4. A line on descriptor 5 follows each f
+// and q, so the shell never runs ahead of the terminal.
+
+// The functions below append to the output and return its new end.
+let emit :=
+  | (m : bytes) (byte at : u32) : u32 -> (
+    let _ := put (m, at, byte);
+    at + 1
+  )
+
+let send :=
+  | (m : bytes) (from end : u32) : u32 -> match end - from with
+    | 0 -> sink
+    | _ -> (
+      let n := host_write (4, from, end - from, m);
+      match n - 1 < 65536 with
+        | true  -> send m (from + n) end
+        | false -> process_exit 1
+    )
+
+let digits :=
+  | (m : bytes) (n at : u32) : u32 -> match n < 10 with
+    | true  -> emit m (48 + n) at
+    | false -> digits m (n / 10) at |> emit m (48 + n % 10)
+
+// A control sequence is ESC [ and numbers before a final letter.
+let escape :=
+  | (m : bytes) (n final at : u32) : u32 ->
+    emit m 27 at |> emit m 91 |> digits m n |> emit m final
+
+let mode :=
+  | (m : bytes) (n final at : u32) : u32 ->
+    emit m 27 at |> emit m 91 |> emit m 63 |> digits m n |> emit m final
+
+let mix :=
+  | (m : bytes) (red green blue at : u32) : u32 ->
+    escape m 38 59 at
+      |> digits m 2
+      |> emit m 59
+      |> digits m red
+      |> emit m 59
+      |> digits m green
+      |> emit m 59
+      |> digits m blue
+      |> emit m 109
+
+let index :=
+  | (m : bytes) (n at : u32) : u32 ->
+    escape m 38 59 at |> digits m 5 |> emit m 59 |> digits m n |> emit m 109
+
+// The palette for 2^24 colors and the one for 256.
+let rich :=
+  | (m : bytes) (hue at : u32) : u32 -> (
+    let n := hue % 16;
+    match hue / 16 with
+      | 1 -> mix m (100 + n * 10) (72 + n * 7) (46 + n * 3) at
+      | 2 -> mix m (140 + n * 7) (100 + n * 4) (45 - n * 2) at
+      | _ -> mix m 205 60 45 at
+  )
+
+let plain :=
+  | (m : bytes) (hue at : u32) : u32 -> match true with
+    | _ when hue < 32 -> index m 94  at
+    | _ when hue < 37 -> index m 136 at
+    | _ when hue < 42 -> index m 172 at
+    | _ when hue < 48 -> index m 208 at
+    | _               -> index m 160 at
+
+let ink :=
+  | (m : bytes) (hue at : u32) : u32 -> match hue == get (m, pen) with
+    | true  -> at
+    | false -> (
+      let next := match least hue (get (m, pen)) / 16 * get (m, layout + 4) with
+        | 0 -> escape m 0 109 at
+        | _ -> at;
+      let _ := put (m, pen, hue);
+      match hue with
+        | 0 -> next
+        | 1 -> escape m 2  109 next
+        | 2 -> escape m 1  109 next
+        | 3 -> escape m 31 109 next
+        | _ -> match get (m, layout + 4) with
+          | 0 -> next
+          | 1 -> plain m hue next
+          | _ -> rich m hue next
+    )
+
+// Move the cursor from one cell to a later one.
+let reach :=
+  | (m : bytes) (from to at : u32) : u32 -> match to - from with
+    | 0 -> at
+    | _ -> (
+      let down := to / wide - from / wide;
+      let next := match down with
+        | 0 -> at
+        | _ -> escape m down 66 at;
+      escape m (to % wide + 1) 71 next
+    )
+
+let cast :=
+  | (m : bytes) (braille letter at : u32) : u32 -> match braille with
+    | 0 -> emit m letter at
+    | _ -> (
+      let next := emit m 226 at |> emit m (160 + braille / 64);
+      emit m (128 + braille % 64) next
+    )
+
+// Write the cells that changed since the last frame. The cursor stands
+// before cell from. The result is the end of the output.
+let paint :=
+  | (m : bytes) (i from at : u32) : u32 -> match i with
+    | 1120 -> (
+      let next := emit m 13 at;
+      match from / wide with
+        | 0 -> next
+        | _ -> escape m (from / wide) 65 next
+    )
+    | _    -> (
+      let braille := get (m, dots   + i);
+      let letter  := get (m, glyphs + i);
+      let code    := match braille with
+        | 0 -> letter + get (m, inks + i) * 256
+        | _ -> braille + get (m, tints + i) * 256;
+      match code == get (m, shown + i) + get (m, hues + i) * 256 with
+        | true  -> paint m (i + 1) from at
+        | false -> (
+          let _    := put (m, shown + i, code % 256);
+          let _    := put (m, hues + i, code / 256);
+          let next := reach m from i at |> ink m (code / 256);
+          let last := cast m braille letter next;
+          // A cell in the last column leaves the cursor in that column.
+          match i % wide with
+            | 79 -> paint m (i + 1) (i - 79) (emit m 13 last)
+            | _  -> paint m (i + 1) (i + 1) last
+        )
+    )
+
+let answer :=
+  | (m : bytes) : u32 -> (
+    let _ := put (m, sink, 10);
+    host_write (5, sink, 1, m)
+  )
+
+// Work out the next frame and append it to the output.
+let compose :=
+  | (m : bytes) : u32 -> (
+    let _ := grow m;
+    let _ := clear m 0;
+    let _ := match get (m, clock) with
+      | 24 -> resound m 13 47 (heat m (count m) 0)
+      | _  -> 0;
+    let _ := rings m 0;
+    let _ := draw m 0;
+    // Terminals that know mode 2026 show the frame at once.
+    mode m 2026 104 sink |> paint m 0 0 |> mode m 2026 108
+  )
+
+let frame :=
+  | (m : bytes) : u32 -> (
+    let _ := send m sink (compose m);
+    let _ := put (m, sink, 10);
+    host_write (5, sink, 1, m)
+  )
+
+let fill :=
+  | (m : bytes) (at n byte : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (m, at, byte);
+      fill m (at + 1) (n - 1) byte
+    )
+
+let still :=
+  | (m : bytes) : u32 -> (
+    let _ := fill m louds   24 0;
+    let _ := fill m ripples 24 0;
+    rest m 0
+  )
+
+let rest :=
+  | (m : bytes) (at : u32) : u32 -> match at with
+    | 2304 -> 0
+    | _    -> (
+      let _ := store m at middle;
+      rest m (at + 2)
+    )
+
+// The next byte of the commands. At the end it is a line feed, and the
+// painter stops after the command.
+let next_byte :=
+  | (m : bytes) : u32 -> (
+    let at := load m heard;
+    match at == load m known with
+      | false -> (
+        let _ := store m heard (at + 1);
+        get (m, source + at)
+      )
+      | true  -> (
+        let n := host_read (3, source, 4096, m);
+        match n - 1 < 4096 with
+          | false -> (
+            let _ := put (m, over, 1);
+            10
+          )
+          | true  -> (
+            let _ := store m known n;
+            let _ := store m heard 0;
+            next_byte m
+          )
+      )
+  )
+
+// A number and the byte after it.
+let number :=
+  | (m : bytes) (n : u32) : u32 -> (
+    let c := next_byte m - 48;
+    match c < 10 with
+      | true  -> number m (n * 10 + c)
+      | false -> n
+  )
+
+let field :=
+  | (m : bytes) : u32 -> number m 0
+
+// The rest of a line, one letter for each cell.
+let letters :=
+  | (m : bytes) (hue i : u32) : u32 -> (
+    let c := next_byte m;
+    match c with
+      | 10 -> 0
+      | _  -> (
+        let _ := put (m, glyphs + i % area, c);
+        let _ := put (m, inks   + i % area, hue);
+        letters m hue (i + 1)
+      )
+  )
+
+let arrange :=
+  | (m : bytes) (i : u32) : u32 -> match i with
+    | 5 -> 0
+    | _ -> (
+      let _ := put (m, layout + i, field m);
+      arrange m (i + 1)
+    )
+
+// Pluck the strings between two places of the mouse. A fast one is louder.
+let strum :=
+  | (m : bytes) (from to row string : u32) : u32 -> match string < count m with
+    | false -> put (m, hand, to)
+    | true  -> (
+      let past := post m string / 2 - least from to;
+      let _    := match past < far from to with
+        | true  -> pluck m string (row * 5 - 8) (16 + far from to * 6 |> least 40)
+        | false -> 0;
+      strum m from to row (string + 1)
+    )
+
+let mouse :=
+  | (m : bytes) : u32 -> (
+    let column := field m;
+    let row    := field m;
+    match row - 2 < 9 with
+      | true  -> strum m (get (m, hand)) column row 0
+      | false -> put (m, hand, column)
+  )
+
+// Read a command and obey it. The result is its letter.
+let obey :=
+  | (m : bytes) : u32 -> (
+    let command := next_byte m;
+    let _       := match command with
+      | 10  -> 0
+      | 102 -> frame m
+      | 113 -> (
+        let _ := still m;
+        frame m
+      )
+      | 114 -> fill m shown area 0
+      | _   -> (
+        let _ := next_byte m;
+        match command with
+          | 99  -> arrange m 0
+          | 109 -> mouse m
+          | 112 -> (
+            let string := field m;
+            let peg    := field m;
+            pluck m string peg (field m)
+          )
+          | 115 -> (
+            let string := field m;
+            put (m, states + string, next_byte m)
+          )
+          | 116 -> (
+            let row := field m;
+            let i   := row * wide + field m;
+            letters m (field m) i
+          )
+          | _   -> 0
+      );
+    command
+  )
+
+let fresh :=
+  | (_ : u32) : bytes -> (
+    let m := alloc extent;
+    let _ := still m;
+    let _ := fill m glyphs area 32;
+    let _ := fill m shown  area 32;
+    m
+  )

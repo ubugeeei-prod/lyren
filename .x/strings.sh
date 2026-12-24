@@ -126,6 +126,7 @@ line() {
 # low for all strings shows those that run.
 draw() {
     local i block= rows=1 fit=$((height - 3)) low=
+    if [[ -n $lyre ]]; then lyre_paint; return; fi
     if ((${#names[@]} > fit && resting == 0)); then low=yes; fi
     level=$((swing * turns[beat % 10] / 10000)) beat=$((beat + 1))
     swing=$((swing * 96 / 100))
@@ -142,6 +143,12 @@ draw() {
 
 # Let all strings ring together for a quarter of a second.
 chord() {
+    local i
+    if [[ -n $lyre ]]; then
+        told=()
+        for i in 1 2 3 4 5 6 7 8; do draw; idle; done
+        return
+    fi
     ringing=1
     for swing in 2200 1700 1300 700; do
         beat=$((swing == 1700 || swing == 700 ? 5 : 0))
@@ -151,9 +158,15 @@ chord() {
     ringing=0
 }
 
-# Draw the strings at rest and leave the cursor below them.
+# Draw the strings at rest and leave the cursor below them. The picture of a
+# lyre stays if the first word says so.
 settle() {
     swing=0 below= resting=1
+    if [[ -n $1 && -n $lyre ]]; then
+        lyre_end
+        return
+    fi
+    lyre_stop
     draw
     printf '\033[%dB\033[J' "${#names[@]}" >&2
 }
