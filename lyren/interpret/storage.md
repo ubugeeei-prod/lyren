@@ -59,7 +59,7 @@ Boxes nest at most 16 deep, counted with the sums around them, since a
 drop takes native frames for each level.
 
 Not yet: reading what a box holds, for which no chapter names an
-operation and the checker has none, `vec`, `with unsafe (e)`, and the end
+operation and the checker has none, `vector`, `with unsafe (e)`, and the end
 of an arena that a field, an option or a partial application holds, or
 that a call returned, which this evaluator takes to last until the run
 ends.
