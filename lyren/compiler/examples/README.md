@@ -30,6 +30,9 @@ lyren check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
 | [levels](dependent/levels.lyr) | One function that takes values and types | [`type 0` in `type 0`](dependent/reject/levels.lyr) |
 | [constructors](dependent/constructors.lyr) | One function that joins the maps of two type constructors | [A map over `u32`](dependent/reject/constructors.lyr) |
 | [ranks](dependent/ranks.lyr) | A polymorphic input that is used at two types | [An input for words only](dependent/reject/ranks.lyr) |
+| [pairs](dependent/pairs.lyr) | A packet whose header gives the type of its body | [A body that is too short](dependent/reject/pairs.lyr) |
+| [sums](dependent/sums.lyr) | A law for every number, by induction | [A law that is false for zero](dependent/reject/sums.lyr) |
+| [paths](dependent/paths.lyr) | Symmetry, transitivity, congruence and transport as functions | [A value that does not go along its path](dependent/reject/paths.lyr) |
 
 A line such as `let same : twice swap grid = grid := refl` is a test. The
 checker computes both sides and accepts `refl` only when they agree.
@@ -37,5 +40,6 @@ checker computes both sides and accepts `refl` only when they agree.
 The [transcript](dependent/transcript.txt) holds each command with its exact
 output, and the [tests of the command line](../../build/tests/README.md) replay
 it. The guide to the [dependent checker](../dependent/README.md) explains the
-rules, and [another page](../dependent/polymorphism.md) shows what is left of
-such functions in a compiled program.
+rules, with pages for [pairs](../dependent/pairs.md), [sums](../dependent/sums.md)
+and [paths](../dependent/paths.md). [Another page](../dependent/polymorphism.md)
+shows what a compiled program keeps of functions like the first three.
