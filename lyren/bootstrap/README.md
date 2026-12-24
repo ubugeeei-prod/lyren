@@ -5,8 +5,8 @@ native compiler, which reads Lyren from stdin and writes B0 records on
 stdout. On Linux x86-64 the lowerer is a
 [static executable](b0/mlir/#first-boot-with-the-fixed-linux-seed). On
 Apple silicon it is an [object](b0/native/) for the system linker. The
-[MLIR recipe](b0/mlir/) builds both again from their sources. `./x boot`
-does not need it.
+[MLIR recipe](b0/mlir/) builds both again, each from the sources of one
+older revision. `./x boot` does not need it.
 
 1. [Rebuild C0](c0/core/) twice and compare each image with the original.
 2. Compile the Linux backend and use it to reproduce both executables.

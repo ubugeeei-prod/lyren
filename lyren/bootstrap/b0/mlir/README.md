@@ -145,6 +145,12 @@ required. For the checked-in [linux0.static](linux0.static), Apple clang
 Debian 17.0.6 packages mlir-17-tools and lld-17 translated and linked
 them. It is a 70,696 byte x86-64 Linux ELF. Another clang build gives
 different bytes but the same output.
+
+The seed is an image of the backend at `1cb67b3e6`, which still used the
+extension `.lr`. The backend has changed since then and the seed has not.
+Run the recipe at that revision to rebuild it. A later one ends with
+another file at the last `cmp`.
+
 The [digest manifest](native.sha256) pins both the executable and
 compiler input. The intermediate Linux backend image must also match
 [the fixture](../../../../tests/bootstrap/lower.b0).
