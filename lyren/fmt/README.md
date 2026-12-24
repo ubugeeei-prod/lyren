@@ -43,7 +43,7 @@ filters and builds `fmt_next` beside the editor's next-dialect filters.
 ## S0
 
 [fmt.lyr](fmt.lyr) is a standalone Lyren program. It imports
-[steps.lyr](steps.lyr) and the modules of the [alignment
+[steps.lyr](../compiler/steps.lyr) and the modules of the [alignment
 pass](#one-pass-for-both-dialects), and all of them import modules of the
 [standard library](../std/README.md#modules), which `.x/join.sh` puts in front of
 them. Follow the
@@ -55,7 +55,10 @@ It changes spacing between top-level declarations and around sum constructors.
 A declaration has one blank line before it. An import after another, with
 or without a scope, stays on the line below it unless a line parts them, so
 related imports form a group, as in
-[7.out](../../tests/compiler/tooling/layout/7.out).
+[7.out](../../tests/compiler/tooling/layout/7.out). A list of imported names
+keeps its lines while they fit in 88 columns. Otherwise its names
+[fill lines](#names-of-an-import) again, as in
+[11.out](../../tests/compiler/tooling/layout/11.out).
 A typed clause starts on its own line with a two-space indent. When the
 first clause leaves the line of its `let`, the later lines of the
 declaration move two spaces in with it, up to a line that starts a
@@ -330,6 +333,37 @@ let origin := 0
 An import has no value. The header `let env.module := env.demo.plane` has
 one, so it always stands alone, and so does an import that did not parse.
 
+### Names of an import
+
+The names of an import stay on the line of its path while that line keeps
+within 88 columns. Otherwise they fill lines one level in, whatever line breaks
+the source has, and the closing parenthesis starts a line. So in
+[imports.in](../../tests/compiler/fmt/imports.in)
+
+```text
+let env.demo.tools.(action, b0, backend, build, darwin_arm64, forbid, group, lint, lint_rule, linux_x64, llvm_ir, member,)
+```
+
+becomes
+
+```text
+let env.demo.tools.(
+  action, b0, backend, build, darwin_arm64, forbid, group, lint, lint_rule, linux_x64,
+  llvm_ir, member,
+)
+```
+
+- A name goes on a line if it still fits there with its comma.
+- A renamed name such as `left := right` counts as one name, and so does a list
+  in the list such as `num.(u32, u64)`. A list that is too long for a line of
+  its own breaks in the same way and shares its lines with no other name.
+- A comment keeps its place and ends its line. A list that holds one breaks at
+  any width.
+
+Every other selection of names, such as `player.(position, health)`, takes the
+same form. `lyren fmt` without `--next` fills a list only if one of its lines
+passes 88 columns, and S0 has no list in a list.
+
 ### Clause inputs
 
 [04-typed-clauses.md](../.x/spec/04-typed-clauses.md#canonical-input-spelling)
@@ -479,7 +513,8 @@ follows the name `raw`, which the layout keeps on a line of its own.
   Its content, or each component of a product, starts a line one level
   past the line that opened it, and the closing delimiter starts a line
   at that line's level. Inner groups break in turn while their lines
-  still pass the limit.
+  still pass the limit. Only the [names of an import](#names-of-an-import)
+  share lines.
 - The value behind a `:=` breaks before a group in front of it. A pattern
   such as `(first, second)` and a type such as `(list route, list name)` stay
   whole unless the line passes the limit without them. The scope of a

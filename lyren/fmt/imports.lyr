@@ -1,0 +1,122 @@
+// Where an import ends, and the lines of its names. A list with a line past 88
+// columns fills lines, see lyren/fmt/README.md#names-of-an-import.
+let env.package.gaps.(
+  clause_line, gap_code, line_end, margin_line, newline_between, no_space, one_space,
+)
+let env.std.cmp.(larger)
+let env.std.text.ascii.(layout, snake)
+let env.std.text.scan
+
+// The end of the import whose path starts at i, with its list of names. A
+// binding of a path has its colon there.
+let {package} past :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := path_end b i;
+    match get (b, end) with
+      | 40 -> group_end b end
+      | _  -> end
+  )
+
+// Where the path at i ends, as env.std.build does at the parenthesis in
+// let env.std.build.(package, tool).
+let path_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match x with
+      | 46             -> path_end b (i + 1)
+      | _ when snake x -> path_end b (i + 1)
+      | _              -> i
+  )
+
+let group_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 41 -> i + 1
+    | 47 -> group_end b (line_end b i)
+    | _  -> group_end b (i + 1)
+
+let line_limit := 88
+
+// The names of an import fill lines two spaces in once a line of the import
+// passes the limit. Any other list keeps its lines. The let stands at start.
+let {package} fill :=
+  | (b edits : bytes) (start path : u32) : u32 -> (
+    let open   := path_end b path;
+    let column := open + 1 - start;
+    match get (b, open) = 40 with
+      | false -> 0
+      | true  -> match line_limit < widest_line b (open + 1) column column with
+        | false -> 0
+        | true  -> fill_names b edits (open + 1) line_limit
+  )
+
+// The columns of the widest line of a list from i on, where column counts the
+// line so far. Neither a comment nor the spaces that end a line count, and a :=
+// counts the space that alignment writes before it. Zero stands for a list that
+// holds more than names.
+let widest_line :=
+  | (b : bytes) (i column widest : u32) : u32 -> (
+    let x     := get (b, i);
+    let end   := listed_end b i;
+    let after := match x with
+      | 58 when snake (get (b, i - 1)) -> column + 3
+      | _                              -> column + (end - i);
+    match x with
+      | 10              -> widest_line b (i + 1) 0 widest
+      | 41              -> larger widest (column + 1)
+      | 47              -> widest_line b (line_end b i) column widest
+      | _ when layout x -> widest_line b (i + 1) (column + 1) widest
+      | _ when i < end  -> widest_line b end after (larger widest after)
+      | _               -> 0
+  )
+
+// The end of the name, the comma or the := of a renamed name at i. Anything
+// else ends where it starts.
+let listed_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 44 -> i + 1
+    | 58 when get (b, i + 1) = 61 -> i + 2
+    | _                           -> scan.past_snake b i
+
+// No line reaches this column. It stands for the end of a comment, behind which
+// every token starts a line.
+let comment_end := 65536
+
+// Fill lines with the names of a list from the end of the last token on, whose
+// line ends at column. A name goes on that line if it fits there with its
+// comma, and starts the next one otherwise. A renamed name is one with its :=.
+let fill_names :=
+  | (b edits : bytes) (end column : u32) : u32 -> (
+    let i := scan.past_layout b end;
+    let x := get (b, i);
+    match x with
+      | 41 -> put (edits, i, gap_code margin_line)
+      | 47 -> (
+        let _ := match newline_between b end i with
+          | true  -> put (edits, i, gap_code clause_line)
+          | false -> 0;
+        fill_names b edits (line_end b i) comment_end
+      )
+      | _  -> (
+        let (spacing, start) := match x with
+          | _ when column = comment_end -> (clause_line, 2)
+          | 44 -> (no_space, column)
+          | 58 -> (one_space, column + 1)
+          | _ when get (b, end - 1) = 61            -> (one_space, column + 1)
+          | _ when line_limit < item_end b i column -> (clause_line, 2)
+          | _                                       -> (one_space, column + 1);
+        let _    := put (edits, i, gap_code spacing);
+        let stop := listed_end b i;
+        fill_names b edits stop (start + (stop - i))
+      )
+  )
+
+// The column behind the name at i and its comma on a line that ends at column.
+let item_end :=
+  | (b : bytes) (i column : u32) : u32 -> (
+    let end := listed_end b i;
+    match get (b, i) with
+      | 44             -> column + 1
+      | _ when i < end -> item_end b (scan.past_layout b end) (column + 1 + (end - i))
+      | _              -> column
+  )

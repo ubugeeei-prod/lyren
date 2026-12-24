@@ -5,7 +5,13 @@
 // for a line that moves two spaces in, then four registers.
 let env.deps.compiler.steps
 let env.package.align
+let env.package.gaps.(
+  arm_code, arm_line, blank_line, clause_line, gap, gap_code, gap_of, line_end,
+  margin_line, newline_between, next_code, no_space, one_space, source_gap,
+)
+let env.package.imports
 let env.package.lines
+let env.std.cmp.(larger)
 let env.std.encoding.little
 let env.std.io.print
 let env.std.text.ascii.(layout, snake)
@@ -23,51 +29,11 @@ let line_state  := 196622
 
 let block_state := 196623
 
-// The whitespace that the layout writes before a token. Each gap but the
-// source's starts a line: a blank line before a declaration, a clause or
-// a constructor two spaces in, a closing parenthesis or an import below
-// another at the margin, or an arm at its indentation.
-let gap := (
-  | source_gap
-  | blank_line
-  | clause_line
-  | margin_line
-  | arm_line u32
-)
-
-// The edit buffer keeps a gap in one byte, an arm as its indentation plus
-// four. Zero, the byte of a fresh buffer, keeps the source's whitespace.
-let gap_code :=
-  | (spacing : gap) : u32 -> match spacing with
-    | source_gap      -> 0
-    | blank_line      -> 1
-    | clause_line     -> 2
-    | margin_line     -> 3
-    | arm_line indent -> indent + 4
-
-let gap_of :=
-  | (0    : u32) : gap -> source_gap
-  | (1    : u32) : gap -> blank_line
-  | (2    : u32) : gap -> clause_line
-  | (3    : u32) : gap -> margin_line
-  | (code : u32) : gap -> arm_line (code - 4)
-
 // The letters of env. and of with, as little.load packs them. A literal to
 // compare with would take space in the arena at every token.
 let env_word  := 779513445
 
 let with_word := 1752459639
-
-// The end of a line, or of the text at its zero sentinel.
-let line_end := scan.until_either 0 10
-
-let next_code :=
-  | (b : bytes) (pos : u32) : u32 -> (
-    let i := scan.past_layout b pos;
-    match get (b, i) with
-      | 47 when get (b, i + 1) = 47 -> next_code b (line_end b i)
-      | _                           -> i
-  )
 
 // Only `:= (|` opens a sum. The parentheses in `:= | (x : u32)` bind a pattern.
 let starts_sum :=
@@ -77,13 +43,6 @@ let starts_sum :=
       | 40 -> get (b, next_code b (i + 1)) = 124
       | _  -> false
   )
-
-let newline_between :=
-  | (b : bytes) (i end : u32) : bool -> match i = end with
-    | true  -> false
-    | false -> match get (b, i) = 10 with
-      | true  -> true
-      | false -> newline_between b (i + 1) end
 
 // Whether a bar at i starts a clause, an arm or a variant. The bar of the
 // pipe |> does not.
@@ -116,25 +75,6 @@ let declared_at :=
       | 123 -> scope_end b (first + 1)
       | _   -> first
   )
-
-// The end of the import whose path starts at i, as env.std.build does in
-// let env.std.build.(package, tool). A binding of a path has its colon
-// there.
-let import_end :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x := get (b, i);
-    match x with
-      | 46             -> import_end b (i + 1)
-      | 40             -> group_end b i
-      | _ when snake x -> import_end b (i + 1)
-      | _              -> i
-  )
-
-let group_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 41 -> i + 1
-    | _  -> group_end b (i + 1)
 
 let starts_import :=
   | (b : bytes) (i : u32) : bool -> match starts_let b i with
@@ -183,9 +123,9 @@ let end_match :=
   | (b edits : bytes) (end i : u32) : u32 -> match true with
     | _ when little.load edits block_state = 0 -> 0
     | _ when opens_arm b i -> 0
-    | _ when get (edits, 65540) < margin_of b i + 5 -> 0
-    | _ when newline_between b end i                -> put (edits, 65540, 0)
-    | _                                             -> 0
+    | _ when get (edits, 65540) < margin_of b i + arm_code + 1 -> 0
+    | _ when newline_between b end i -> put (edits, 65540, 0)
+    | _                              -> 0
 
 // Whether a blank line, or one that holds only a comment, comes between end
 // and next.
@@ -200,7 +140,7 @@ let parted :=
 // blank line before it.
 let join_import :=
   | (b edits : bytes) (path : u32) : u32 -> (
-    let end  := import_end b path;
+    let end  := imports.past b path;
     let next := scan.past_layout b end;
     match starts_import b next with
       | true  -> match parted b end next with
@@ -238,17 +178,11 @@ let starts_with :=
 // Whether the gap at i starts a clause line, as the first clause of a
 // declaration and each constructor of a sum do.
 let starts_clause :=
-  | (edits : bytes) (i : u32) : bool -> match gap_of (get (edits, i)) with
-    | clause_line -> true
-    | source_gap  -> false
-    | blank_line  -> false
-    | margin_line -> false
-    | arm_line _  -> false
+  | (edits : bytes) (i : u32) : bool -> get (edits, i) = gap_code clause_line
 
 // Each parenthesis level tracks its most recent match. The high region
-// of edits holds the gap code of an arm at each level, its indentation
-// plus four as gap_code writes it, or zero while no match is open there.
-// A bar inside a line takes the code of its level as it is.
+// of edits holds the gap code of an arm at each level, or zero while no
+// match is open there. A bar inside a line takes the code of its level.
 let mark_arm :=
   | (b edits : bytes) (i depth : u32) : u32 -> (
     let slot := 65540 + depth;
@@ -260,11 +194,8 @@ let mark_arm :=
         let margin := match starts_clause edits first with
           | true  -> 2
           | false -> first - start;
-        let prior := get (edits, slot);
-        let width := match margin + 4 < prior with
-          | true  -> prior + 2
-          | false -> margin + 6;
-        let safe := match width < 256 with
+        let width := larger (margin + arm_code) (get (edits, slot)) + 2;
+        let safe  := match width < 256 with
           | true  -> width
           | false -> 0;
         put (edits, slot, safe)
@@ -278,8 +209,9 @@ let mark_arm :=
             | _ when starts_clause edits i -> 0
             | _ when first < i             -> put (edits, i, current)
             | _ when current = 0           -> 0
-            | _ when i - start < 252       -> put (edits, slot, i - start + 4)
-            | _                            -> 0
+            | _ when i - start + arm_code < 256 ->
+              put (edits, slot, i - start + arm_code)
+            | _                                 -> 0
         )
         | false -> match x = 59 with
           | true  -> put (edits, slot, 0)
@@ -404,6 +336,7 @@ let mark :=
           | 58 -> mark (b, edits, after, 0, false, after_code)
           | 61 -> mark (b, edits, after, 0, false, after_code)
           | 46 -> (
+            let _ := imports.fill b edits i name;
             let _ := join_import b edits name;
             mark (b, edits, after, 0, false, after_code)
           )
@@ -419,7 +352,7 @@ let mark :=
                 // same source line must see the new margin in this pass,
                 // and when the clause leaves the let line, the lines
                 // after it move with the clause.
-                let margin := put (edits, 65540, 6);
+                let margin := put (edits, 65540, arm_code + 2);
                 let _      := put (edits, bar, gap_code clause_line);
                 let _      := put (edits, shift_state, leaves_line b (i + 2) bar);
                 let _      := put (edits, match_state, 0);
@@ -520,6 +453,8 @@ let gap_text :=
       | blank_line  -> (let _ := new_line text 0 crlf; new_line text 0 crlf)
       | clause_line -> new_line text 2 crlf
       | margin_line -> new_line text 0 crlf
+      | one_space   -> align.push text 32
+      | no_space    -> 0
       | arm_line indent -> new_line text (indent + shift) crlf
   )
 
@@ -550,6 +485,8 @@ let laid_column :=
       | blank_line  -> 1
       | clause_line -> 3
       | margin_line -> 1
+      | one_space   -> 0
+      | no_space    -> 0
       | arm_line indent -> indent + shift + 1
   )
 
