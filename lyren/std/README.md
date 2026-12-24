@@ -8,6 +8,10 @@ the workspace root or in a member. The suite links those libraries
 before evaluating its named cases. It is also a dependency of the
 workspace check task.
 
+The [plan of the standard library](surface.md) lists every module that the
+library will provide, what exists today and the order of work. The
+libraries on this page are the S0 stage of some of them.
+
 | Function | Contract |
 | --- | --- |
 | utf8_valid_prefix | Returns the byte length of the longest well-formed UTF-8 prefix. Compare with the input length to check a whole buffer. |
