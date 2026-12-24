@@ -154,7 +154,9 @@ value. Status 1 means it failed and already dropped what it held.
   `match 4294967295 - v1 < v2 with | true -> (0, 0) | false -> (2, v1 + v2)`.
   `overflowing.add a b` takes the arms `1` and `0`, a bool, and
   `saturating.add a b` the arms `4294967295` and `v1 + v2`. None of them can
-  fail or request a slot.
+  fail or request a slot. The operands run and take their types as those of
+  `+` do, but `b |> checked.add a` runs `b` before `a`, as
+  [chapter 02](../.x/spec/02-language.md#projections-and-pipelines) asks.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

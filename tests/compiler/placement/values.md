@@ -89,8 +89,10 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bit_right | `u32 1 & true`. | rejected type at `true` |
 | sum_model | `checked.add`, `overflowing.add` and `saturating.add` on eight pairs of edge words and eight random ones, of which half overflow. | the lines that Python's integers give |
 | sum_order | Both operands of `checked.add` log once, the left one first. | `log left`, `log right`, then `value none` |
+| sum_piped | The input of a pipeline logs before the stage that adds to it. | six logs in the order of the text, then `value 608` |
 | sum_partial | `checked.add (u32 1)`, a call with one operand. | unsupported input at `checked.add` |
 | sum_right | `checked.add (u32 1) true`. | rejected type at `true` |
+| sum_width | `checked.add (u8 255) 1`: sums are bounded at `u32` alone. | unsupported expression at `checked.add` |
 | sum_hidden | `checked.add` where a parameter is named `checked`. | unsupported expression at `checked.add` |
 | int_wrap | `+`, `-` and `*` at each width, through inputs and results. | eight logs from `log 44` to `log 2147483647`, then `value -128` |
 | int_order | Signed and unsigned orders of the same bits, with a numeral on either side. | `value true` |
@@ -232,9 +234,10 @@ its `match`. int_two and int_twice are unsupported there too, and so are
 int_guessed, int_outside, int_below, int_masked and int_count, already at
 their `let`. It accepts int_bits, int_not, int_shift, int_width and
 int_parameter, whose runs give 1, -6, 10, 3 and `true`.
-It accepts sum_model and sum_order, whose runs give the same values and
-logs. It rejects sum_right at the same offset and sum_hidden for type at
-`add`, since a `u32` has no such field, and leaves sum_partial unsupported.
+It accepts sum_model, sum_order and sum_piped, whose runs give the same
+values and logs, and sum_width, whose run gives `none`. It rejects sum_right
+at the same offset and sum_hidden for type at `add`, since a `u32` has no
+such field, and leaves sum_partial unsupported.
 It accepts wide_wrap, wide_order and
 wide_match, whose runs give the same values, and wide_option, wide_box,
 wide_more, wide_field, wide_bits, wide_inputs and wide_beyond, does not read
