@@ -76,8 +76,9 @@ fails with another type is unsupported `effects` even in a scope whose result
 is discarded.
 
 A failure of another type than the one that a signature writes is
-unsupported too: `fail 5` is `fail u32`, and no chapter says whether a row
-of `fail u8` makes the numeral an octet. The same holds for such a numeral
-or text under an expected `result t u8` or `result t str`, while any other
-type of error than the expected one is a type error.
+unsupported too. A numeral has no type of its own, so `fail 5` under a row
+of `fail u8` or an expected `result t u8` raises an octet, see
+[open numerals](rules.md). A text takes `string` at once and is unsupported
+under an expected `result t str`, while any other type of error than the
+expected one is a type error.
 [EFF.FAIL](../.x/tests/effects/failure/kept.lyr) shows each rule.

@@ -12,16 +12,11 @@ let synth :=
         | true  -> ascend_by e frames (synth_node b e node how)
   )
 
-// Without an expected type a numeral is a u32 in this fragment, where full
-// Lyren keeps the exact integer or fraction until a type is chosen. One
-// that no u32 holds, as 4294967296 or 1.5, has no type here, so it is
-// unsupported and never runs truncated or rounded.
+// Without an expected type a numeral has an open one, see numerals.lyr.
 let synth_node :=
   | (b e : bytes) (node how : u32) : u32 -> match node_kind b node with
     | 1  -> synth_name b e node how
-    | 2  -> match numeral_fits b e node (prim type_u32) with
-      | true  -> prim type_u32
-      | false -> unsupported e missing_expression (node_start b node)
+    | 2  -> open_numeral b e node
     | 3  -> text_literal b e node (prim type_string)
     | 6  -> synth_infix b e node
     | 7  -> synth_apply b e node 0
@@ -32,6 +27,7 @@ let synth_node :=
     | 26 -> synth_select b e node how
     | 27 when node_detail b node = 33  -> truth_operand b e (first_child b node)
     | 27 when node_detail b node = 126 -> synth_complement b e node
+    | 27 when numeral_node b node      -> open_numeral b e node
     | 28 -> synth_scope b e node how 0
     | 31 -> propagate b e node
     | _  -> unsupported e missing_expression (node_start b node)
@@ -135,8 +131,8 @@ let runs_later :=
   )
 
 // let x := e; binds x after e, which cannot see it, let x : t := e; checks e
-// against t first, and let _ := e; consumes it. A numeral needs its written
-// type. Several names, mut e (word 10) and with (detail 7) are unsupported.
+// against t first, and let _ := e; consumes it. Several names, mut e (word 10)
+// and with (detail 7) are unsupported.
 let bind_local :=
   | (b e : bytes) (binding : u32) : u32 -> (
     let floor     := load_word e 108;
@@ -153,8 +149,8 @@ let bind_local :=
       | _ when opposite (node_kind b name = tree_name) -> false
       | _ when node_kind b value = tree_apply ->
         opposite (word_code b (first_child b value) = 10)
-      | _ when 0 < signature -> true
-      | _                    -> opposite (numeral_among b e value);
+      | _                                     -> true;
+    let made     := load_word e 12;
     let deferred := runs_later b e value;
     let _        := match deferred with
       | true  -> (
@@ -167,6 +163,7 @@ let bind_local :=
       | _ when signature = 0  -> synth b e value use_consume
       | _ -> checked_as b e value (type_of_tree b e (first_child b signature));
     let _      := settle_rows e ty rows (node_start b value);
+    let _      := share_numerals b e made;
     let _      := settle_loans e 0 ty;
     let newest := swap_loans e kept;
     let later  := match deferred with
@@ -272,8 +269,8 @@ let prelude_value :=
 // kind 28. A clause value, 12, takes its input and result from an arrow. A
 // default call checked against a known nominal type resolves at once. An
 // equality, kind 6, is a proposition and no bool, once its operands check.
-// Any other expression unifies with the expected type, and a numeral then
-// gives u32 and a text literal string.
+// Any other expression unifies with the expected type, and a text literal then
+// gives string.
 let check_against :=
   | (b e : bytes) (node expected how : u32) : bool -> (
     let target  := resolve e expected;
@@ -284,10 +281,7 @@ let check_against :=
       | false -> false;
     match node_kind b inner with
       | _ when opposite (has_room e (node_start b node)) -> false
-      | _ when bounded -> match true with
-        | _ when kind = type_fin     -> fin_fits b e inner (type_first e target)
-        | _ when float_type e target -> true
-        | _                          -> numeral_fits b e inner target
+      | _ when bounded         -> numeral_holds b e inner target
       | 3 when kind = type_str -> 0 < text_literal b e inner target
       | 17 when descend e (node_start b inner) ->
         0 < ascend e (check_match b e inner expected)

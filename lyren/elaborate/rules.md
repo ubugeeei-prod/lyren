@@ -76,13 +76,27 @@ inputs, type parameters, sums, records and overload sets.
   `0x1.8p+1`, which is 3, is an integer when no one bit falls below its
   point, and fits when its bits fit the type's width. So is a decimal
   numeral whose digits below the point, once its exponent moves it, are
-  zeros, as `2.0`, `1e2` and `1.5e1`. Elsewhere it is a `u32`, and a
-  numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is
-  unsupported: full Lyren keeps its exact value until a type is chosen,
-  and this fragment has no such type. A minus before anything else, as
-  `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
-  `str` borrows it. Elsewhere it is a `string`. Parentheses change
-  neither literal, so `(255)` checks as an octet.
+  zeros, as `2.0`, `1e2` and `1.5e1`. Elsewhere what uses the numeral
+  gives it a type, see open numerals. A minus before anything else, as
+  `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text
+  literal checked against `str` borrows it. Elsewhere it is a `string`.
+  Parentheses change neither literal, so `(255)` checks as an octet.
+- **Open numerals.** A numeral that no type is expected of takes the type
+  that it meets later, since [chapter 10](../.x/spec/10-elaboration.md#from-source-to-an-explicit-term)
+  gives a literal its default last. So the 7 of `or_value 7 (some (u8 3))`
+  is an octet, a later arm gives an earlier `0` its type, and the uses of
+  `let n := 7;` give `n` one. A numeral outside the type that it meets is a
+  type error at the numeral, as 300 would be in place of the 7. An operator
+  on two open numerals leaves the type open, so in `let x : u8 := 255 + 1`
+  the sum is an octet. A type that is still open where its declaration ends
+  is `u32`. Full Lyren keeps an exact number there, which this fragment
+  lacks, so a numeral that no `u32` holds, such as `4294967296`, `-1` or
+  `1.5`, is unsupported, and so is an operation such as `1 - 2`, which must
+  not wrap.
+  All uses of a local, or of a declaration that is a numeral, share one
+  type, where full Lyren generalizes it, so a use at a second number type is
+  unsupported. [INF.NUM](../.x/tests/inference/numerals/open.lyr) shows each
+  rule.
 - **Floating types.** A numeral checked against a floating type, as in
   `f32 1.5` or the body of `| () : float 64 -> 1e2`, is accepted whatever
   its spelling, since rounding never rejects a numeral. The four formats
@@ -98,10 +112,8 @@ inputs, type parameters, sums, records and overload sets.
   `e` cannot see the new binding, so `let x := x;` names an unknown `x`
   unless an outer one exists. `let n : u8 := 3;` checks the value against
   the written type first, so `256` there is a type error at the numeral.
-  Otherwise the local takes the value's own type, except that a numeral
-  without a written type, as in `let n := 3;`, is unsupported: full Lyren
-  solves its type from the uses of `n`, and this fragment would fix a
-  `u32` at once and reject an octet use. A later binding of the same name
+  Otherwise the local takes the value's own type, and its uses give a
+  numeral one, as in `let n := 3;`. A later binding of the same name
   shadows an earlier one. A local is dropped at the end of its sequence,
   so the sequence's value must hold no loan of it: a sequence that binds
   a local gives a truth value, a number, a text, unit or a product of
@@ -118,10 +130,8 @@ inputs, type parameters, sums, records and overload sets.
   right operand: no conversion joins two integer types, not even two of
   one size. A numeral on the left takes the type of the right operand
   instead, so `10 - u32 3` is a `u32` and `256 - u8 1` a type error at
-  the numeral. Two numerals, as in `4294967295 + 1`, whose type and exact
-  value full Lyren solves from what surrounds them, are unsupported. No
-  arithmetic takes a truth value, so `true + 2` is a type error at
-  `true`, as row judgments_bad_add of
+  the numeral. No arithmetic takes a truth value, so `true + 2` is a type
+  error at `true`, as row judgments_bad_add of
   [judgments.jsonl](../.x/tests/judgments.jsonl) says. Two operands of one
   floating type follow the same rule and give that type, as in
   `f64 0.1 + 0.2`, by [chapter 15](../.x/spec/15-numeric.md#floating-semantics),
@@ -200,9 +210,10 @@ inputs, type parameters, sums, records and overload sets.
   `when n ≤ 255`. So may a mask or a shift: `u8 (x & 255)`. Any other
   conversion needs a check that requests `fail out_of_range`, a name that
   this fragment lacks, so it is unsupported, as is one of a `fin` or a
-  floating number. A numeral that comes first in a match, a sequence or a
-  call takes the type that the conversion names, and later values must
-  agree with it. By law R126 no conversion is implicit. `widen x` of the
+  floating number. An operand whose type is open, as a match of numerals or
+  a name for one, takes the type that the conversion names, or `u32` where a
+  guard or a mask proves that the value fits. By law R126 no conversion is
+  implicit. `widen x` of the
   [design example](../.x/spec/00-design.md) is no prelude name yet.
 - **Evidence after a loan.** A proof about one read authorizes no other
   read, and [a possible write ends it](../.x/spec/26-destruction.md#evidence-across-mutation).
@@ -530,13 +541,13 @@ inputs, type parameters, sums, records and overload sets.
   have names that no unit can spell, so a signature types it like any other
   clause. With both inputs `(_ - _) x y` is `x - y`, for every operator. With
   one, `(_ - _) (u8 7)` is the function `u8 -> u8` that subtracts its input
-  from 7: the operand gives the type of both. `y |> (_ - _) x` is `x - y`
-  too, but `y` runs first. One operand is enough for the operators that
-  compute a number from two of one type or order them. For `∧`, `∨`, `<<` and
-  `>>` it is unsupported, since the first two delay their second input and a
-  shift needs its count, and so are a numeral alone, as in `(_ - _) 7`, which has no type
-  yet, more than two inputs, and `(_ - _)` where no signature types it, as an
-  argument or a value. A product as the first input is a type error at the
+  from 7: the operand gives the type of both, and a numeral leaves it open.
+  `y |> (_ - _) x` is `x - y` too, but `y` runs first. One operand is enough
+  for the operators that compute a number from two of one type or order them.
+  For `∧`, `∨`, `<<` and `>>` it is unsupported, since the first two delay
+  their second input and a shift needs its count, and so are more than two
+  inputs, and `(_ - _)` where no signature types it, as an argument or a
+  value. A product as the first input is a type error at the
   operator. `(_ = _)`, `(_ → _)` and `(_ |> _)` name nothing, since these
   keep their own judgments, and neither does `(_ - 1)`: a lone `_` is an
   unknown name there. [INF.OP](../.x/tests/inference/operators/names.lyr)
@@ -615,7 +626,8 @@ inputs, type parameters, sums, records and overload sets.
   an earlier unguarded arm already matches, by its value or a name, is
   unsupported: chapter 04 makes such a clause of a function an error, but
   no chapter speaks of an arm. So is a numeral at a floating type, a `fin`,
-  a loan or a type still unknown.
+  a loan or a type still unknown. At an open numeral a pattern asks for an
+  integer type and has to fit the one that the numeral takes.
   [TYP.MATCH](../.x/tests/types/matches/integers.lyr) and the
   [judgment replay](../../tests/compiler/judgments/README.md#adjacent-cases)
   show each case.

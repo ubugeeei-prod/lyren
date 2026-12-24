@@ -1,0 +1,144 @@
+// The type of a numeral that no type is expected of stays open until it meets
+// a number type. So or_value 7 (some (u8 3)) takes an octet, and the arms of a
+// match agree on a width in any order. As chapter 10 asks, a literal takes its
+// default last: a type that is still open where its declaration ends is u32 in
+// this fragment, where full Lyren keeps an exact integer or fraction.
+//
+// An open type is a record of kind type_numeral whose last word is the node of
+// its numeral. Its first word is the type that it met, or zero. close_numerals
+// asks whether that type holds the numeral.
+let open_numeral :=
+  | (b e : bytes) (node : u32) : u32 ->
+    new_type e type_numeral 0 0 node (node_start b node)
+
+// Whether a type, as resolve gives it, is that of a numeral that has met none.
+let is_open :=
+  | (e : bytes) (ty : u32) : bool -> type_kind e ty = type_numeral
+
+// What the uses of an open type ask of it, each in a byte of its record: that it
+// is an integer type, as a pattern does, that numbers are computed at its
+// width, as a sum does, and that several uses share it, as those of a local do.
+let asks_integer := 8
+
+let asks_width   := 9
+
+let asks_sharing := 10
+
+let ask_open :=
+  | (e : bytes) (open asked : u32) : u32 -> put (e, open + asked, 1)
+
+let open_asks :=
+  | (e : bytes) (open asked : u32) : bool -> get (e, open + asked) = 1
+
+// Let an open type stand for a type that it meets, if a numeral may have that
+// one. A use that this fragment does not read at the type is unsupported and
+// no type error.
+let meet_type :=
+  | (e : bytes) (open other : u32) : bool -> match true with
+    | _ when is_open e other -> (
+      let _ := pass_asked e open other asks_integer;
+      let _ := pass_asked e open other asks_width;
+      0 < stand_for e open other
+    )
+    | _ when opposite (numeral_type e other) -> false
+    | _ when serves e open other             -> 0 < stand_for e open other
+    | _ -> 0 < unsupported e missing_expression nowhere
+
+let pass_asked :=
+  | (e : bytes) (open other asked : u32) : u32 -> match open_asks e open asked with
+    | true  -> ask_open e other asked
+    | false -> 0
+
+let stand_for :=
+  | (e : bytes) (open ty : u32) : u32 -> store_word e (open + 4) ty
+
+// Whether a number type has what the uses of an open type ask. A fin takes no
+// sum, and no numeral is a pattern of one or of a floating type.
+let serves :=
+  | (e : bytes) (open ty : u32) : bool -> match true with
+    | _ when integer_type e ty             -> true
+    | _ when open_asks e open asks_integer -> false
+    | _ when float_type e ty               -> true
+    | _                                    -> opposite (open_asks e open asks_width)
+
+// Where two number types differ: the uses of a local share its type here, while
+// full Lyren generalizes it, as chapter 10 asks, and each use has its own. So
+// that is no type error.
+let differ :=
+  | (e : bytes) (first second : u32) : bool -> match true with
+    | _ when opposite (numeral_type e (resolve e first))  -> false
+    | _ when opposite (numeral_type e (resolve e second)) -> false
+    | _ when shares_numeral e first  -> 0 < unsupported e missing_generic nowhere
+    | _ when shares_numeral e second -> 0 < unsupported e missing_generic nowhere
+    | _                              -> false
+
+let shares_numeral :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
+    | _ when ty = 0 -> false
+    | 50 when open_asks e ty asks_sharing -> true
+    | _ when stands e ty -> shares_numeral e (type_first e ty)
+    | _                  -> false
+
+// The types that a local's value left open, from the record t on, are those of
+// all its uses.
+let share_numerals :=
+  | (b e : bytes) (t : u32) : u32 -> each_numeral b e t share_types
+
+// Where a declaration ends, no use in it is left that could fix a type made from
+// the record t on. Each numeral has to fit its type. The uses of the declaration
+// share a type that is still open, as those of a local do.
+let close_numerals :=
+  | (b e : bytes) (t : u32) : u32 -> (
+    let _ := each_numeral b e t check_values;
+    each_numeral b e t take_default
+  )
+
+// What a walk over the types of numerals does with each.
+let numeral_walk := (
+  | share_types
+  | check_values
+  | take_default
+)
+
+let each_numeral :=
+  | (b e : bytes) (t : u32) (walk : numeral_walk) : u32 -> match true with
+    | _ when t = load_word e 12            -> 0
+    | _ when opposite (elaborate_step e 0) -> 0
+    | _ -> (
+      let _ := match type_kind e t with
+        | 50 -> match type_first e t with
+          | 0 -> still_open b e t walk
+          | _ -> solved_numeral b e t walk
+        | _  -> 0;
+      each_numeral b e (t + 16) walk
+    )
+
+let solved_numeral :=
+  | (b e : bytes) (t : u32) (walk : numeral_walk) : u32 -> match walk with
+    | share_types  -> 0
+    | check_values -> check_closed b e (type_effects e t) (resolve e t)
+    | take_default -> 0
+
+let still_open :=
+  | (b e : bytes) (t : u32) (walk : numeral_walk) : u32 -> match walk with
+    | share_types  -> ask_open e t asks_sharing
+    | check_values -> (
+      let _ := ask_open e t asks_sharing;
+      check_closed b e (type_effects e t) t
+    )
+    | take_default -> stand_for e t (prim type_u32)
+
+// Full Lyren computes with exact numbers where nothing says a width, so a sum
+// that no type fixed is unsupported, and so is a numeral that no u32 holds, as
+// 4294967296 or 1.5: neither ever runs wrapped, truncated or rounded.
+let check_closed :=
+  | (b e : bytes) (numeral ty : u32) : u32 -> (
+    let at := node_start b numeral;
+    match true with
+      | _ when is_open e ty -> match true with
+        | _ when open_asks e ty asks_width -> unsupported e missing_expression at
+        | _ when numeral_holds b e numeral (prim type_u32) -> 0
+        | _ -> unsupported e missing_expression at
+      | _ when numeral_holds b e numeral ty -> 0
+      | _                                   -> reject_rule e rule_type at
+  )
