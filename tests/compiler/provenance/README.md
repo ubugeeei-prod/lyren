@@ -2,13 +2,12 @@
 
 Suite 40 runs the [provenance scenarios](../../../lyren/.x/tests/provenance.jsonl)
 through the [pointer library](../../../lyren/std/ptr/).
-[replay.lyr](replay.lyr) joins `origin.lyr`, `loan.lyr`, `foreign.lyr` and
-`device.lyr` into one library file. For each row with a
-[program](../../../lyren/.x/tests/provenance/), it joins that library,
-`io.lyr` and the program, compiles the unit with the suite's C0 and runs
-it with empty stdin. The program must exit 0 with an empty stderr. The
-first word it prints must be `allowed` when the row allows the access
-and `refused` when it does not.
+[replay.lyr](replay.lyr) joins the six sources of the library into one file.
+For each row with a [program](../../../lyren/.x/tests/provenance/), it joins
+that library, `io.lyr` and the program, compiles the unit with the suite's C0
+and runs it with empty stdin. The program must exit 0 with an empty stderr.
+The first word it prints must be `allowed` when the row allows the access and
+`refused` when it does not.
 
 C0 may also reject the unit. That counts only for a denied row, only as
 the type mismatch E11 and only at a byte inside the program, never inside

@@ -1,11 +1,17 @@
 # Addresses and origins
 
-[origin.lyr](origin.lyr) separates numeric addresses from access authority
-as [23-provenance.md](../../.x/spec/23-provenance.md) requires. It is
-plain S0, so C0 compiles it into any program that prepends it together
-with [loan.lyr](loan.lyr), which holds views and shared loans. Each calls
-the other. [foreign.lyr](foreign.lyr) adds foreign calls and callbacks and
-[device.lyr](device.lyr) device registers after them.
+This package is `//std/ptr`. It separates numeric addresses from access
+authority as [23-provenance.md](../../.x/spec/23-provenance.md) requires. Run
+`lyren test //std/ptr:spec` to check it. Each library uses those above it.
+
+| Library | What it holds |
+| --- | --- |
+| [slots](slots.lyr) | Records that a table reuses under a new generation |
+| [origin](origin.lyr) | Addresses, origins and pointers, and how to derive one from another |
+| [loan](loan.lyr) | The table of the views and shared loans of a pool |
+| [pool](pool.lyr) | Reservations, loans and checked access to their bytes |
+| [foreign](foreign.lyr) | Foreign calls and callbacks |
+| [device](device.lyr) | Device registers |
 
 In this S0 model, `offset p count width` receives the byte stride explicitly.
 The [next dialect](../../.x/spec/23-provenance.md#one-derivation-rule)
@@ -104,12 +110,11 @@ even an unchecked load inside the pool's storage.
 
 ## Foreign calls and callbacks
 
-[foreign.lyr](foreign.lyr) follows origin.lyr. Foreign code sees only
-numbers. The caller keeps a loan for the call and passes `foreign_view`
-the number that comes back. It derives the number from that loan and
-forms a view of the expected elements there, so the answer must lie in
-the loan, be aligned and arrive while the loan is live. The number alone
-never chooses an origin.
+In [foreign.lyr](foreign.lyr), foreign code sees only numbers. The caller
+keeps a loan for the call and passes `foreign_view` the number that comes
+back. It derives the number from that loan and forms a view of the expected
+elements there, so the answer must lie in the loan, be aligned and arrive
+while the loan is live. The number alone never chooses an origin.
 
 A callback names a `registration`, never a pointer. `register` lends
 the registry its own loan of a live pointer's range, never the owner,

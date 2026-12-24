@@ -1,6 +1,6 @@
 // Device mappings and volatile register access of
-// lyren/.x/spec/23-provenance.md, after origin.lyr. Platform code maps a
-// device from its contract: the registers it declares, each at an offset
+// lyren/.x/spec/23-provenance.md. Platform code maps a device from its
+// contract: the registers it declares, each at an offset
 // with a width and the directions it allows. A register pointer lives in
 // the device's address space. It is a distinct type from a RAM pointer,
 // so C0 rejects either where the other is expected, even when both hold
@@ -8,7 +8,7 @@
 // register pointer derived from a live mapping, and it must match the
 // register's width and direction.
 
-let direction :=
+let {public} direction :=
   (
   | read_register
   | write_register
@@ -17,24 +17,24 @@ let direction :=
 
 // One record per register: its offset in the mapping, its width in bytes
 // and its direction as 1 for reads, 2 for writes or 3 for both.
-let contract := new bytes
+let {public} contract := new bytes
 
 // The contract, the register file the device answers from, a state of
 // three words (generation, mapped or not, device accesses), the mapping
 // identity, its base address and its size. The creator chooses the
 // identity, as it does a pool's.
-let mapping := new (bytes, bytes, bytes, u32, u32, u32)
+let {public} mapping := new (bytes, bytes, bytes, u32, u32, u32)
 
 // Mapping identity, generation and the register's address.
-let register_pointer := new (u32, u32, u32)
+let {public} register_pointer := new (u32, u32, u32)
 
-let mapping_result :=
+let {public} mapping_result :=
   (
   | mapped mapping
   | contract_refused
 )
 
-let register_derivation :=
+let {public} register_derivation :=
   (
   | register_derived register_pointer
   | register_refused refusal
@@ -47,7 +47,7 @@ let direction_code :=
     | read_write_register -> 3
 
 // Room for count registers, 1 to 64. Any other count traps.
-let create_contract :=
+let {public} create_contract :=
   | (count : u32) : contract -> (
     let length := match count - 1 < 64 with
       | true  -> count * 12
@@ -56,7 +56,7 @@ let create_contract :=
   )
 
 // Declare the register at index. Returns the same contract.
-let declare_register :=
+let {public} declare_register :=
   | (device : contract) (index pos width : u32) (allowed : direction) : contract -> (
     let contract records := device;
     let record := index * 12;
@@ -131,7 +131,7 @@ let contract_extent :=
 // Map a device at base from a verified contract. The mapping covers every
 // declared register, starts at an eight-byte boundary and ends before the
 // last 32-bit address. The register file starts at zero.
-let map_device :=
+let {public} map_device :=
   | (identity base : u32) (contract records : contract) : mapping_result -> (
     let extent := contract_extent records 0 0;
     match true with
@@ -155,15 +155,15 @@ let register_index :=
 
 // Derive the pointer to the register declared at offset of a live mapping.
 // Any other offset names no register, even inside the mapping.
-let register_at :=
+let {public} register_at :=
   | (mapping (records, _, state, identity, base, _) : mapping) (pos : u32)
     : register_derivation -> (
     let declared := register_index records pos 0 < register_total records;
     let located  := register_pointer (identity, pool_word state 0, base + pos);
     match true with
-      | _ when differs (pool_word state 4) slot_live -> register_refused dead_origin
-      | _ when opposite declared -> register_refused no_register
-      | _                        -> register_derived located
+      | _ when opposite (record_live state 0) -> register_refused dead_origin
+      | _ when opposite declared              -> register_refused no_register
+      | _                                     -> register_derived located
   )
 
 // Whether a register's direction code allows a read (1) or a write (2).
@@ -195,7 +195,7 @@ let volatile_check :=
     let index := register_index records (location - base) 0;
     match true with
       | _ when differs owner identity                 -> denied other_device
-      | _ when differs (pool_word state 4) slot_live  -> denied dead_origin
+      | _ when opposite (record_live state 0)         -> denied dead_origin
       | _ when differs (pool_word state 0) generation -> denied dead_origin
       | _ when index = register_total records         -> denied no_register
       | _ -> register_fits records index width requested
@@ -216,11 +216,11 @@ let volatile_load :=
       )
   )
 
-let volatile_load_u8 :=
+let {public} volatile_load_u8 :=
   | (device : mapping) (target : register_pointer) : load ->
     volatile_load device target 1
 
-let volatile_load_u32 :=
+let {public} volatile_load_u32 :=
   | (device : mapping) (target : register_pointer) : load ->
     volatile_load device target 4
 
@@ -232,7 +232,7 @@ let register_write :=
       register_write registers (pos + 1) (width - 1) (word / 256)
     )
 
-let volatile_store_u32 :=
+let {public} volatile_store_u32 :=
   | (device : mapping) (target : register_pointer) (word : u32) : store -> (
     let mapping (_, registers, state, _, base, _) := device;
     let register_pointer (_, _, location) := target;
@@ -248,35 +248,27 @@ let volatile_store_u32 :=
 // The device's own side of a register, outside any pointer: what the
 // hardware puts there, such as a status word. Programs use it to stand in
 // for the device.
-let device_answer :=
+let {public} device_answer :=
   | (mapping (_, registers, _, _, _, _) : mapping) (pos word : u32) : u32 ->
     register_write registers pos 4 word
 
 // Volatile accesses the device has received. A refused one adds nothing.
-let device_accesses :=
+let {public} device_accesses :=
   | (mapping (_, _, state, _, _, _) : mapping) : u32 -> pool_word state 8
 
 // End the mapping. Every register pointer derived from it is dead, and
 // stays dead if the platform maps the device again. At the largest
 // generation the mapping retires and never maps again.
-let unmap :=
-  | (mapping (_, _, state, _, _, _) : mapping) : u32 -> (
-    let generation := pool_word state 0;
-    match generation = largest_word with
-      | true  -> pool_store_word state 4 slot_retired
-      | false -> (
-        let _ := pool_store_word state 0 (generation + 1);
-        pool_store_word state 4 slot_free
-      )
-  )
+let {public} unmap :=
+  | (mapping (_, _, state, _, _, _) : mapping) : u32 -> end_record state 0
 
 // Map an unmapped device again at the same address under its new
 // generation. Returns whether the device is mapped now.
-let remap :=
+let {public} remap :=
   | (mapping (_, _, state, _, _, _) : mapping) : bool ->
     match pool_word state 4 = slot_free with
       | true  -> (
         let _ := pool_store_word state 4 slot_live;
         true
       )
-      | false -> pool_word state 4 = slot_live
+      | false -> record_live state 0
