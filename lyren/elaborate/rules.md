@@ -327,7 +327,7 @@ have the rules for [guards and patterns](guards.md) and for
   than its value, so a nonzero hex or exponent spelling that fits a word
   is unsupported. The bound may stand under `comptime` or be the name of a
   declaration without a written type that holds a numeral, see
-  [values at build time](README.md#values-at-build-time).
+  [values at build time](stages.md).
   A `fin` agrees only with its own bound, all bounds
   share one head for overloads, and neither an operator nor a text hole
   takes one.

@@ -64,7 +64,7 @@ to `lyren`, in `workspace-tools`:
 
 | File | What it is |
 | --- | --- |
-| `next_run` | the evaluator, whose request `K` writes the [values at build time](../interpret/README.md#values-at-build-time) into the image. A unit without `comptime` needs no such step |
+| `next_run` | the evaluator, whose request `K` writes the [values at build time](../interpret/stages.md) into the image. A unit without `comptime` needs no such step |
 | `next_collect`, `next_generate` | the collect filter and the generator |
 | `next_runtime` | the files that such a program joins, in front of what the generator wrote |
 | `bind`, `link` | the [binder](../compiler/backends/native/process_entry.lyr) with the [wide limits](../bootstrap/c0/core/README.md#units-with-more-tokens) and the process linker |
