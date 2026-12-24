@@ -95,7 +95,8 @@ missing node gives. Last, the page opens without scripts and has to be readable
 as well.
 
 `static.html` opens without scripts only. It has 394 pages, 269 rules and no
-control that can be used, and a link leads to its target.
+control that can be used, and a link leads to its target. After all pages the
+browser holds no file, database, cache or local entry of them.
 
 ## Report
 
@@ -107,3 +108,5 @@ resource report.
   answer.
 - Event: from the key to the answer.
 - JS heap: `JSHeapUsedSize` after the event. The memory of a module is not in it.
+  Each run of one takes 1,088 KiB more, the only size that the
+  [packager](../../../lyren/book/README.md#browser-module-checks) accepts.
