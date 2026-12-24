@@ -11,12 +11,12 @@
 let case_number :=
   | (n : u32) : u32 -> (
     let c := read 0;
-    match c = 10 with
-      | true  -> n
-      | false -> (
-        let _ := case_require "request" (both (47 < c) (c < 58)) "expected a number";
+    match c with
+      | 10 -> n
+      | _  -> (
+        let _ := case_require "request" (c - 48 < 10) "expected a number";
         let _ := case_require "request" (n < 65536) "number too large";
-        case_number ((10 * n) + (c - 48))
+        case_number (10 * n + (c - 48))
       )
   )
 
@@ -69,70 +69,58 @@ let source_of :=
 // each string literal that runs allocates.
 let observation_limit := 16384
 
+let begins_line :=
+  | (b : bytes) (i : u32) : bool -> match i with
+    | 0 -> true
+    | _ -> get (b, i - 1) = 10
+
 let read_observations :=
-  | (b : bytes) (i : u32) (fresh : bool) : u32 -> (
+  | (b : bytes) (i : u32) : u32 -> (
     let c := read 0;
-    let _ := match c < 256 with
-      | true  -> 0
-      | false -> case_fail "observations" "cut short";
-    let _ := match i < (size b) with
-      | true  -> 0
-      | false -> case_fail "observations" "too large";
-    match c = 10 with
-      | true  -> match fresh with
-        | true  -> i
-        | false -> (
-          let _ := put (b, i, c);
-          read_observations b (i + 1) true
-        )
-      | false -> (
+    match c with
+      | 4294967295              -> case_fail "observations" "cut short"
+      | _ when i = size b       -> case_fail "observations" "too large"
+      | 10 when begins_line b i -> i
+      | _ -> (
         let _ := put (b, i, c);
-        read_observations b (i + 1) false
+        read_observations b (i + 1)
       )
   )
 
 // The last @ from s to e, or e.
 let last_at :=
-  | (b : bytes) (s i e : u32) : u32 -> match i = s with
-    | true  -> e
-    | false -> match get (b, i - 1) with
-      | 64 -> i - 1
-      | _  -> last_at b s (i - 1) e
+  | (b : bytes) (s i e : u32) : u32 -> match i with
+    | _ when i = s               -> e
+    | _ when get (b, i - 1) = 64 -> i - 1
+    | _                          -> last_at b s (i - 1) e
 
 let digits_from :=
-  | (b : bytes) (i e : u32) : bool -> match i = e with
-    | true  -> true
-    | false -> (
-      let c := get (b, i);
-      match both (47 < c) (c < 58) with
-        | true  -> digits_from b (i + 1) e
-        | false -> false
-    )
+  | (b : bytes) (i e : u32) : bool -> match i with
+    | _ when i = e                -> true
+    | _ when get (b, i) - 48 < 10 -> digits_from b (i + 1) e
+    | _                           -> false
 
 // Whether the bytes from i to e are one to five decimal digits.
 let offset_digits :=
-  | (b : bytes) (i e : u32) : bool -> match both (i < e) ((e - i) < 6) with
-    | true  -> digits_from b i e
-    | false -> false
+  | (b : bytes) (i e : u32) : bool -> match i with
+    | _ when both (i < e) (e - i < 6) -> digits_from b i e
+    | _                               -> false
 
 let decimal_from :=
-  | (b : bytes) (i e n : u32) : u32 -> match i = e with
-    | true  -> n
-    | false -> (
-      let digit := (get (b, i)) - 48;
-      decimal_from b (i + 1) e ((10 * n) + digit)
-    )
+  | (b : bytes) (i e n : u32) : u32 -> match i with
+    | _ when i = e -> n
+    | _            -> decimal_from b (i + 1) e (10 * n + (get (b, i) - 48))
 
 let put_position :=
-  | (source : bytes) (i offset line begin : u32) : u32 -> match i < offset with
-    | true  -> match get (source, i) with
-      | 10 -> put_position source (i + 1) offset (line + 1) (i + 1)
-      | _  -> put_position source (i + 1) offset line begin
-    | false -> (
+  | (source : bytes) (i offset line begin : u32) : u32 -> match i with
+    | _ when i = offset -> (
       let _ := put_decimal line;
       let _ := write 58;
-      put_decimal ((offset - begin) + 1)
+      put_decimal (offset - begin + 1)
     )
+    | _ -> match get (source, i) with
+      | 10 -> put_position source (i + 1) offset (line + 1) (i + 1)
+      | _  -> put_position source (i + 1) offset line begin
 
 // The observed line, with a trailing @offset of the source read as a
 // position. Anything else is shown as the adapter wrote it.
@@ -152,18 +140,17 @@ let put_observation :=
   )
 
 let line_end :=
-  | (b : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> i
-    | true  -> match get (b, i) with
-      | 10 -> i
-      | _  -> line_end b (i + 1) n
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n           -> i
+    | _ when get (b, i) = 10 -> i
+    | _                      -> line_end b (i + 1) n
 
 // Where the code and offset of a rejection end: at the space before its
 // message, or at the end of its line.
 let reply_head :=
-  | (b : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> i
-    | true  -> match get (b, i) with
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n -> i
+    | _ -> match get (b, i) with
       | 32 -> i
       | 10 -> i
       | _  -> reply_head b (i + 1) n
@@ -283,21 +270,21 @@ let reply_kind :=
 // type. Drop its three bytes and the space after it where a type or a
 // domain begins, so the type reads as the next dialect writes it.
 let forall_at :=
-  | (text : bytes) (i : u32) : bool -> match occurs_at text "\xe2\x88\x80 " i 0 with
-    | false -> false
-    | true  -> match i with
-      | 0 -> true
-      | _ -> either (byte_is text (i - 1) 32 32) (byte_is text (i - 1) 40 40)
+  | (text : bytes) (i : u32) : bool -> match i with
+    | 0 -> occurs_at text "\xe2\x88\x80 " 0 0
+    | _ -> match get (text, i - 1) with
+      | 32 -> occurs_at text "\xe2\x88\x80 " i 0
+      | 40 -> occurs_at text "\xe2\x88\x80 " i 0
+      | _  -> false
 
 let without_forall :=
-  | (text out : bytes) (i n : u32) : u32 -> match i < (size text) with
-    | false -> n
-    | true  -> match forall_at text i with
-      | true  -> without_forall text out (i + 4) n
-      | false -> (
-        let _ := put (out, n, get (text, i));
-        without_forall text out (i + 1) (n + 1)
-      )
+  | (text out : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = size text    -> n
+    | _ when forall_at text i -> without_forall text out (i + 4) n
+    | _ -> (
+      let _ := put (out, n, get (text, i));
+      without_forall text out (i + 1) (n + 1)
+    )
 
 // The printed type of the first fact named target in an accepted reply, or
 // empty text when there is no such fact.
@@ -305,9 +292,9 @@ let target_printed :=
   | (b : bytes) (n : u32) : bytes -> (
     let reply := slice_text b 0 n;
     let name  := find_text reply "\ttarget\t" 0;
-    match name < n with
-      | false -> ""
-      | true  -> slice_text reply (name + 8) (line_end reply (name + 8) n)
+    match name with
+      | _ when name = n -> ""
+      | _               -> slice_text reply (name + 8) (line_end reply (name + 8) n)
   )
 
 // A printed type as the next dialect writes it.
@@ -319,53 +306,47 @@ let next_notation :=
 
 // The end of the name at i, at the space after it.
 let name_from :=
-  | (ty : bytes) (i : u32) : u32 -> match byte_is ty i 33 255 with
-    | true  -> name_from ty (i + 1)
-    | false -> i
+  | (ty : bytes) (i : u32) : u32 -> match i with
+    | _ when byte_is ty i 33 255 -> name_from ty (i + 1)
+    | _                          -> i
 
 // The bracket that closes, at depth 0, the binder whose name starts at i.
 let binder_close :=
-  | (ty : bytes) (i depth : u32) : u32 -> match i < (size ty) with
-    | false -> i
-    | true  -> match get (ty, i) with
-      | 40  -> binder_close ty (i + 1) (depth + 1)
-      | 123 -> binder_close ty (i + 1) (depth + 1)
-      | 41  -> match depth with
-        | 0 -> i
-        | _ -> binder_close ty (i + 1) (depth - 1)
-      | 125 -> match depth with
-        | 0 -> i
-        | _ -> binder_close ty (i + 1) (depth - 1)
-      | _   -> binder_close ty (i + 1) depth
+  | (ty : bytes) (i depth : u32) : u32 -> match i with
+    | _ when i < size ty -> match get (ty, i) with
+      | 40                 -> binder_close ty (i + 1) (depth + 1)
+      | 123                -> binder_close ty (i + 1) (depth + 1)
+      | 41 when depth = 0  -> i
+      | 125 when depth = 0 -> i
+      | 41                 -> binder_close ty (i + 1) (depth - 1)
+      | 125                -> binder_close ty (i + 1) (depth - 1)
+      | _                  -> binder_close ty (i + 1) depth
+    | _                  -> i
 
 // The erased inputs of the outer telescope of a printed type such as
 // forall (n @ 0 : nat) -> forall {h @ 0 : i < n} -> u8, as (n, h). A
 // quantity inside a domain belongs to a nested function, not to target.
 let zero_list :=
-  | (ty : bytes) (i : u32) (names : bytes) : bytes ->
-    match occurs_at ty "\xe2\x88\x80 " i 0 with
-      | false -> check_join names ")"
-      | true  -> (
-        let start  := i + 5;
-        let stop   := name_from ty start;
-        let name   := slice_text ty start stop;
-        let listed := match occurs_at ty " @ 0 :" stop 0 with
-          | false -> names
-          | true  -> match size names with
-            | 1 -> check_join names name
-            | _ -> check_join (check_join names ", ") name;
-        zero_list ty ((binder_close ty start 0) + 5) listed
-      )
+  | (ty : bytes) (i : u32) (names : bytes) : bytes -> match i with
+    | _ when occurs_at ty "\xe2\x88\x80 " i 0 -> (
+      let start  := i + 5;
+      let stop   := name_from ty start;
+      let name   := slice_text ty start stop;
+      let listed := match stop with
+        | _ when occurs_at ty " @ 0 :" stop 0 -> add_name names ", " name
+        | _                                   -> names;
+      zero_list ty (binder_close ty start 0 + 5) listed
+    )
+    | _                                       -> check_join names ")"
 
 // Whether only spaces and tabs of the source lie from i up to offset.
 let blank_until :=
-  | (source : bytes) (i offset : u32) : bool -> match i < offset with
-    | false -> i = offset
-    | true  -> match byte_is source i 32 32 with
-      | true  -> blank_until source (i + 1) offset
-      | false -> match byte_is source i 9 9 with
-        | true  -> blank_until source (i + 1) offset
-        | false -> false
+  | (source : bytes) (i offset : u32) : bool -> match i with
+    | _ when i = offset             -> true
+    | _ when offset < i             -> false
+    | _ when byte_is source i 32 32 -> blank_until source (i + 1) offset
+    | _ when byte_is source i 9 9   -> blank_until source (i + 1) offset
+    | _                             -> false
 
 // A syntax error lies at its finding when its offset is in the finding's
 // text or past it after spaces and tabs, where a missing node would be.
@@ -514,14 +495,14 @@ let main :=
     )
     | 79 -> (
       let b := alloc observation_limit;
-      let n := read_observations b 0 true;
+      let n := read_observations b 0;
       observe_all (shard_reader 86) b 0 n
     )
     | 68 -> (
       let wanted := case_number 0;
       let status := case_number 0;
       let b      := alloc observation_limit;
-      let n      := read_observations b 0 true;
+      let n      := read_observations b 0;
       dependent_all (shard_reader 86) wanted status b n
     )
     | _  -> case_fail "request" "expected T, R, U, S, O, W or D"
