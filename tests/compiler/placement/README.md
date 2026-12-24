@@ -372,6 +372,21 @@ generator refuses is listed with its verdict, as a case is.
 | divide_zero | `rem (u32 7) (u32 0)`. | rejected type at `u32` |
 | divide_value | `div` alone, which no call completes. | unsupported name at `div` |
 | divide_truth | `div (u32 7) true`. | rejected type at `true` |
+| wide_wrap | `+`, `-` and `*` of a `u64` and an `i64` with a carry, a borrow, every part of a product and a wrap. | seven logs, then `value 9223372036854775807` |
+| wide_order | Orders that either half decides, signed and unsigned. | `value true` |
+| wide_match | Patterns that share one half, and a final name. | four logs, then `value 8589934599` |
+| wide_flow | Both halves through inputs, a tail call, locals, a match, a dropped slot and a handled failure. | the events, `value 8589934594` |
+| wide_guards | Guards on a `u64` match, and equalities of `i64`. | `value 1324` |
+| wide_over | `i64 9223372036854775808`. | rejected type at the numeral |
+| wide_under | `i64 (-9223372036854775809)`. | rejected type at the numeral |
+| wide_negative | `u64 (-1)`. | rejected type at the numeral |
+| wide_joined | `i64 1 + u64 2`. | rejected type at `u64` |
+| wide_twice | The pattern `4294967299` twice. | unsupported expression at the second |
+| wide_option | `some (u64 3)`. | unsupported instance at `u64` |
+| wide_box | `box (i64 3)`. | unsupported expression at `box` |
+| wide_more | `u128 3`. | unsupported name at `u128` |
+| wide_field | A constructor's field of type `u64`. | unsupported field at `u64` |
+| wide_bits | `u64 5 & 1`. | unsupported expression at `u64` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -402,6 +417,12 @@ its `match`. int_two and int_twice are unsupported there too, and so are
 int_guessed, int_outside, int_below, int_masked and int_count, already at
 their `let`. It accepts int_bits, int_not, int_shift, int_width and
 int_parameter, whose runs give 1, -6, 10, 3 and `true`.
+It accepts wide_wrap, wide_order and
+wide_match, whose runs give the same values, and wide_option, wide_box,
+wide_more and wide_field, does not read the recursion of wide_flow, rejects
+wide_over, wide_under, wide_negative and wide_joined as the generator does
+and leaves wide_twice and wide_bits unsupported. The `.out` files of the
+wide programs hold numbers worked out with integers of any size.
 text_built matches its numerals, which the checker
 does not read yet. It accepts signed_texts and signed_word, whose runs
 give the same values, and signed_effects, whose effects the generator
@@ -447,6 +468,11 @@ Each of these changes made the replay fail when it was tried.
   int_below are rejected for type.
 - A sum's argument of another width counts as a word: int_parameter prints
   `value false`.
+- `wide_sum` drops its carry: wide_wrap logs `0` first.
+- The high halves of an `i64` compare as they are: wide_order prints
+  `value false`.
+- `wide_same` compares the low halves alone: wide_match logs `10 20 10`.
+- `wide_keep` keeps no high half: wide_flow logs `5` first.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
@@ -541,7 +567,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 The replay builds the parse filter, the collect filter and the
-generator, then 108 programs for 163 rows and 42 for the value
+generator, then 108 programs for 163 rows and 57 for the value
 programs. On darwin-01 runs took 1 min 22 s to 3 min 34 s, 21 to 25 s of
 it user time. The rest, system time in the system linker, the first run
 of each new executable and the processes that each row starts, varies
