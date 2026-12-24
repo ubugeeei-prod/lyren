@@ -5,8 +5,10 @@ accepts LSP Content-Length framing with CRLF headers and UTF-8 JSON.
 Positions use zero-based lines and UTF-16 character offsets.
 
 The server keeps unsaved buffers by URI. Full replacements and incremental
-ranges are accepted. Ranges within a notification apply in sequence. A stale
-document version or malformed range discards the entire notification.
+ranges are accepted. Ranges within a notification apply in sequence. A
+character past the end of a line means the end of that line. A stale document
+version or malformed range discards the entire notification, and so does a
+line that the document does not have.
 Closing a document releases the buffer and clears published diagnostics.
 An invalid Lyren program remains editable.
 
