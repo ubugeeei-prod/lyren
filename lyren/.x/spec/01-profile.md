@@ -39,10 +39,11 @@ It carries no public stability promise.
 A scenario gives a precondition or action and an expected observation.
 Compare semantic outcomes independently of diagnostic text. A file runs only
 through an adapter. [Native suites](../../../tests/compiler/suites.lyr) replay
-rows of kernel, numeric, memory, layout, execution, syntax, judgments,
-inference, abi, inspection and the Coda cases. The
-[CLI suite](../../build/tests/executable.lyr) builds S0 programs for rows of
-computation, cost, services, operations and crypto.
+rows of kernel, memory, layout, execution, judgments, inference, abi,
+inspection and the Coda cases, and the
+[syntax tests](../../../tests/compiler/syntax/README.md) rows of numeric and
+syntax. The [CLI suite](../../build/tests/executable.lyr) builds S0 programs
+for rows of computation, cost, services, operations and crypto.
 [Reference models](../../../tests/compiler/models/README.md) play the rows of
 concurrency and artifacts, which no compiled program replays yet. An adapter
 may cover only some rows of a file. The other files of the table have no
