@@ -46,4 +46,3 @@ in the second column.
 | cancel | Cancellation of a computation. Its cleanup path, fields right to left and no whole destructor, is the one rows parent and subtree observe after a failure |
 | pin | Pinned payloads and an observable payload address |
 | loan | A direct initializer that names its unfinished destination |
-| deep_drop | A drop that walks in a loop, or a check of the frames that it needs before it starts. The drop in the program of a test [traps](../../../../tests/compiler/placement/README.md#depth-of-a-drop) after 250 cells |

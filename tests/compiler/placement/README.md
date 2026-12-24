@@ -267,35 +267,24 @@ the other side. The final check belongs to the rows with an expression, since
 | --- | --- | --- |
 | Checker | No bound, since a type holds no depth. It accepts 4,097 cells. | |
 | Reference evaluator | 15 cells or nodes, as suite 47's [sum_deepest](../execution/cases/sum_deepest.lyr) | `limit 7` |
-| Drop in the program of a test, next cell in the first field | 4,096 cells or 2,047 nodes, as many as its slots hold | `fail oom` |
-| Drop in the program of a test, next cell in the last field | 250 cells or 249 nodes | trap |
-| Final check of a result, next cell in the first field | 250 cells or 249 nodes | trap |
-| Final check of a result, next cell in the last field | 4,096 cells or 2,047 nodes | trap, since the failed request drops the value |
+| Drop and final check in the program of a test | 4,096 cells or 2,047 nodes, all slots | `fail oom` |
 
 A value written out in one expression ends sooner, and at a limit: the
 generator stops at 13 cells or 6 nodes with `limit 6`, the parser at 14 of
 either with L4.
 
-The trap is a silent stop with exit status 1. The program has run a part of
-its drops then and prints no outcome. That is no stated limit, so the scenario
-`deep_drop` is pending. drop_list with a fourth `many` shows it.
-
-The reason is `slot_drop` in
-[runtime_events.lyr](../../../lyren/generate/runtime_events.lyr). It calls
-itself for the last field and goes on with the first one in a loop. `claim`,
-the final check, does it the other way round. A program has
-[255 frames](../../../lyren/.x/spec/s0/README.md#nested-calls). `main` takes
-two of them and an event three, which leaves 250 for the cells. A function that
-drops its input takes one more.
-
-A walk in a loop would need one frame for any depth. The slots whose first field
-waits can form a list through their last word, which the program of a test does
-not use.
-
-Only the program of a test ends like this. The
-[program of a user](../../../lyren/generate/program.md) puts a dropped slot on
-a list, and the request that takes it from there drops what it owned.
+`slot_drop` and `claim`, the final check, in
+[runtime_events.lyr](../../../lyren/generate/runtime_events.lyr) walk a value
+in a loop, since a program has only
+[255 native frames](../../../lyren/.x/spec/s0/README.md#nested-calls). A slot
+whose other field waits goes into a list of its own, linked by the last word of
+each slot, which nothing else uses. The
+[program of a user](../../../lyren/generate/program.md) puts a dropped slot on a
+list, and the request that takes it from there drops what it owned.
 [deep](../program/deep.lyr) drops 196,608 cells that way.
+
+A walk that calls itself for one of the two fields runs up to 8% fewer B0
+instructions, but ends after 250 cells on that side.
 
 ## Controls
 
@@ -437,7 +426,8 @@ Each of these changes made the replay fail when it was tried.
 - A function's body that is a call checks the callee's status: value program
   cycle_forward traps in the native frames.
 - A drop goes on with a first field by a call: value program drop_chain traps
-  after 250 of its 256 drops and prints no outcome.
+  after 250 of its 256 drops and prints no outcome. With a call for the last
+  field, drop_list does.
 - A drop takes the first field before the last: value program drop_tree prints
   `heap-128` after its first `heap-N`.
 - `≤` and `≥` are not negated: value program bool_order prints

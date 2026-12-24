@@ -10,7 +10,7 @@
 // Providers start at 64 with 32 bytes each: the capacity, the label length,
 // up to 23 label bytes and the closed flag.
 // Slots start at 576 with 16 bytes each: the provider, the layout, the
-// tag and the state, then two payload words.
+// tag and the state, then two payload words and one that slot_drop uses.
 // Generations start at 66112, literal texts at 66176 and their bytes at
 // 66944, built texts at 71040 and their bytes at 73088.
 let machine_provider_limit  := 16
@@ -259,23 +259,46 @@ let granted_handle :=
 // Clean up the payload of a live slot, then its owned fields in reverse
 // declaration order. A bump provider does not take the slot back.
 let slot_drop :=
-  | (m : bytes) (handle : u32) : u32 -> (
-    let slot := slot_record handle;
-    match true with
-      | _ when immediate handle -> 0
-      | _ when opposite_live m handle -> machine_fault m "drop of a slot that is not live"
-      | _ -> (
-        let layout := get (m, slot + 1);
-        let _      := put (m, slot + 3, slot_dropped);
-        let _      := print_event m (get (m, slot)) 45 layout (word_at m (slot + 4));
-        let _      := match layout / 8 % 2 with
-          | 1 -> slot_drop m (word_at m (slot + 8))
-          | _ -> 0;
-        match layout / 2 % 2 with
-          | 1 -> slot_drop m (word_at m (slot + 4))
-          | _ -> 0
-      )
-  )
+  | (m : bytes) (handle : u32) : u32 -> drop_from m handle 0
+
+// The drop and the final check walk a value in a loop, so one of any depth
+// takes one native frame. A slot with two owned fields waits while the walk is
+// below one of them. Its last word, which nothing else uses, then holds the
+// handle of the slot that waited before it. No handle is zero, which ends the
+// list.
+let drop_from :=
+  | (m : bytes) (handle waiting : u32) : u32 -> match waiting with
+    | 0 when immediate handle -> 0
+    | _ when immediate handle -> (
+      let first := word_at m (slot_record waiting + 4);
+      drop_from m first (word_at m (waiting_at waiting))
+    )
+    | _ when opposite_live m handle -> machine_fault m "drop of a slot that is not live"
+    | _ -> (
+      let slot   := slot_record handle;
+      let layout := get (m, slot + 1);
+      let first  := owned_field m slot layout 2 4;
+      let last   := owned_field m slot layout 8 8;
+      let _      := put (m, slot + 3, slot_dropped);
+      let _      := print_event m (get (m, slot)) 45 layout (word_at m (slot + 4));
+      match waiting with
+        | _ when immediate first -> drop_from m last  waiting
+        | _ when immediate last  -> drop_from m first waiting
+        | _ -> (
+          let _ := set_word m (waiting_at handle) waiting;
+          drop_from m last handle
+        )
+    )
+
+let waiting_at :=
+  | (handle : u32) : u32 -> slot_record handle + 12
+
+// The handle in a field, given its bit of the layout and its place in the
+// slot, or an immediate tag, which owns no slot.
+let owned_field :=
+  | (m : bytes) (slot layout bit at : u32) : u32 -> match layout / bit % 2 with
+    | 1 -> word_at m (slot + at)
+    | _ -> immediate_base
 
 let opposite_live :=
   | (m : bytes) (handle : u32) : bool -> match granted_handle m handle with
@@ -296,22 +319,30 @@ let slot_tag :=
 // Claim the slots the result owns. Reaching a slot twice, or one that is
 // no longer live, breaks unique ownership.
 let claim :=
-  | (m : bytes) (handle : u32) : u32 -> (
-    let slot := slot_record handle;
-    match true with
-      | _ when immediate handle       -> 0
-      | _ when opposite_live m handle -> machine_fault m "result reaches a slot twice"
-      | _ -> (
-        let layout := get (m, slot + 1);
-        let _      := put (m, slot + 3, slot_claimed);
-        let _      := match layout / 2 % 2 with
-          | 1 -> claim m (word_at m (slot + 4))
-          | _ -> 0;
-        match layout / 8 % 2 with
-          | 1 -> claim m (word_at m (slot + 8))
-          | _ -> 0
-      )
-  )
+  | (m : bytes) (handle : u32) : u32 -> claim_from m handle 0
+
+let claim_from :=
+  | (m : bytes) (handle waiting : u32) : u32 -> match waiting with
+    | 0 when immediate handle -> 0
+    | _ when immediate handle -> (
+      let last := word_at m (slot_record waiting + 8);
+      claim_from m last (word_at m (waiting_at waiting))
+    )
+    | _ when opposite_live m handle -> machine_fault m "result reaches a slot twice"
+    | _ -> (
+      let slot   := slot_record handle;
+      let layout := get (m, slot + 1);
+      let first  := owned_field m slot layout 2 4;
+      let last   := owned_field m slot layout 8 8;
+      let _      := put (m, slot + 3, slot_claimed);
+      match waiting with
+        | _ when immediate last  -> claim_from m first waiting
+        | _ when immediate first -> claim_from m last  waiting
+        | _ -> (
+          let _ := set_word m (waiting_at handle) waiting;
+          claim_from m first handle
+        )
+    )
 
 let no_live_slot :=
   | (m : bytes) (index : u32) : u32 -> match index < word_at m 4 with
