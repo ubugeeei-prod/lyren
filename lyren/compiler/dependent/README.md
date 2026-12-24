@@ -31,13 +31,13 @@ in this order. Each file shares the same arena.
    rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker.
 5. [paths.lr](paths.lr) types the prelude's [path and elim](paths.md).
-6. [check.lr](check.lr) selects clauses, checks arguments, usage and
+6. [pairs.lr](pairs.lr) types [dependent pairs](pairs.md) and projections.
+7. [check.lr](check.lr) selects clauses, checks arguments, usage and
    declarations, then submits every definition to the kernel, including
    both overload arms.
-7. [facts.lr](facts.lr) iterates checked occurrences and holds what the
+8. [facts.lr](facts.lr) iterates checked occurrences and holds what the
    entries add: reading a request into the arena and the standalone
-   error trap. The solver's kernel adapter joins the first six files
-   only.
+   error trap. The solver's kernel adapter joins only the first seven.
 
 [display.lr](display.lr) renders normal forms and diagnostic details as the
 separate `//compiler:display` library. Only units that print types link it.
@@ -153,8 +153,7 @@ a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lr). A separate
 [negative example](../../../tests/dependent/reject/result.lr) checks the
 outer signature even when the body satisfies its local annotation.
-These are ordinary terms. Path types, `refl` and `elim` are the only proof
-primitives, see [paths](paths.md). There is no tactic engine.
+Path types, `refl` and `elim` are the only proof [primitives](paths.md).
 
 ## Grammar
 
@@ -173,7 +172,8 @@ equality    = application ["=" application]
 application = atom argument*
 argument    = atom | "{" name ":=" expr "}"
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
-            | "type" rank | "(" expr ")" | rank
+            | "type" rank | "(" expr ")" | rank | pair | atom "." ("0" | "1")
+pair        = "(" [name ":"] expr "," expr ")"
 rank        = decimal | name | "max" rank rank | "(" rank ["+" decimal] ")"
 name        = [a-z_][a-z0-9_]*
 decimal     = [0-9]+
@@ -181,8 +181,8 @@ decimal     = [0-9]+
 
 Use non-NUL ASCII and `//` comments. `∀` and `→` read as `forall` and `->`.
 Keywords and a lone `_` are reserved. Newlines have no grammatical role.
-Application associates left, arrows right. Parenthesize an arrow in a clause result,
-as in `: (a -> a) -> f`. Parentheses also group one argument, so
+Application associates left, arrows right. Parenthesize an arrow in a
+clause result, as in `: (a -> a) -> f`. Parentheses also group one argument, so
 `id 1 (type 0) bool` supplies three arguments. Use `(u + 1)` for a
 successor and `max u v` for a maximum, as in `type (max u (v + 1))`. The
 right side of a `: level` alias also accepts `u + 1` without parentheses.
@@ -612,8 +612,8 @@ for the limits of this check.
 | 33 | Duplicate declaration or parameter |
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |
-| 36 | Argument supplied to a non-function, an implicit input or path level that the argument leaves open, `path` without an endpoint or `elim` without a motive |
-| 37 | Argument type mismatch |
+| 36 | Argument supplied to a non-function, an implicit input or path level that the argument leaves open, `path` without an endpoint, `elim` without a motive or a pair component whose type has no known universe |
+| 37 | Argument or pair component type mismatch, or a projection of no pair |
 | 38 | Declared type or result mismatch, or `refl` where no path type is expected |
 | 39 | Source, arena or recursion depth limit |
 | 40 | Overlapping variable clauses |
@@ -662,5 +662,5 @@ unbound. It fills implicit inputs
 from named arguments or from the next explicit argument's type, as
 described under [implicit inputs](#implicit-inputs). It omits bare `type` inference,
 usage inference beyond zero, eta conversion, local lets, patterns,
-recursion, arithmetic on values, data declarations and code generation.
+tactics, recursion, arithmetic on values, data declarations and code generation.
 The checking rules run entirely in Lyren.

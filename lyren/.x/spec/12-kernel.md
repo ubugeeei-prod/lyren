@@ -119,6 +119,33 @@ composition reduces on refl only up to a path. The identity types of its
 section 9.1 give the conversion above, so `elim` maps to those. Transport
 along `ua` stays outside this fragment.
 
+## Dependent pairs
+
+The checker reads [a pair type](09-types.md) with two components. Its stage
+contract gives the projections the numbers 0 and 1:
+
+```text
+(x : a, b x) : type (max u v)    a : type u, b : a -> type v
+(l, r)       : (x : a, b x)      l : a, r : b l
+p.0          : a                 p : (x : a, b x)
+p.1          : b p.0
+```
+
+- A pair takes its type from outside. Without one, `(l, r)` is the type of
+  pairs without a label if both components are types. Otherwise it is a
+  pair of such a type. No pair guesses a dependent fiber.
+- `(l, r).0` is l and `(l, r).1` is r by conversion. A projection of a
+  neutral pair is neutral. This stage has no eta rule, so `(p.0, p.1)`
+  does not convert to an assumed p.
+- The label x belongs to the [identity of the type](02-language.md#labels-spread-and-assignment),
+  so `(x : a, b)`, `(y : a, b)` and `(a, b)` do not convert to each other.
+- The kernel keeps the type with each pair, since the components do not
+  determine it. It checks that this type is well formed and that l and r
+  inhabit a and `b l`. A projection rechecks the pair that it reduces.
+- A longer product, selection by label, `(x := l, y := r)`, spread and
+  patterns need the full rules of chapter 2 and are rejected here. Nest
+  the second component instead, as in `(x : a, (y : b, x = y))`.
+
 ## Soundness obligations
 
 The trusted mathematical judgment is a small, independently specified

@@ -113,11 +113,12 @@ let relevant :=
     | 25 when term < first b env -> relevant b (third b env) term
     | _                          -> env
 
-// A path type or refl substitutes its carrier and endpoints. The zero
-// right endpoint of refl is the null record, which stays zero.
-let subst_path :=
+// A path type or refl substitutes its carrier and endpoints, and a pair
+// its components and type. The zero right endpoint of refl is the null
+// record, which stays zero.
+let subst_fields :=
   | (b : bytes) (env term : u32) ->
-    node b 36 0
+    node b (tag_of b term) 0
       (subst b env (first b term))
       (subst b env (second b term))
       (subst b env (third b term))
@@ -135,7 +136,15 @@ let subst_elimination :=
       (subst b env (second b term))
       (subst b env (third b term))
 
-// Copy an application, binder or path only under a binding that can
+// A projection computes on a pair alone, where it is that component.
+let project :=
+  | (b : bytes) (pair index : u32) : u32 -> match tag_of b pair with
+    | 47 -> match index with
+      | 0 -> first b pair
+      | _ -> second b pair
+    | _  -> node b 48 0 pair index 0
+
+// Copy an application, binder, path or pair only under a binding that can
 // occur in it. In a shared arrow w -> w, w is older than the arrow's
 // key, so opening the arrow, as conversion does with a fresh key,
 // keeps w.
@@ -143,8 +152,10 @@ let subst_composite :=
   | (b : bytes) (env term : u32) -> match tag_of b term with
     | _ when env == 0 -> term
     | 10              -> subst_application b env term
-    | 36              -> subst_path        b env term
+    | 36              -> subst_fields      b env term
     | 39              -> subst_elimination b env term
+    | 47              -> subst_fields      b env term
+    | 48              -> project b (subst b env (first b term)) (second b term)
     | _               -> rebind b env term
 
 let subst :=
@@ -177,6 +188,9 @@ let subst :=
       | 17 -> subst_composite b (relevant b env term) term
       | 36 -> subst_composite b (relevant b env term) term
       | 39 -> subst_composite b (relevant b env term) term
+      | 46 -> subst_composite b (relevant b env term) term
+      | 47 -> subst_composite b (relevant b env term) term
+      | 48 -> subst_composite b (relevant b env term) term
       | _  -> term;
     leave b result
   )
@@ -266,13 +280,19 @@ let equal_children :=
       | false -> false
       | true  -> convertible b (second b x) (second b y)
 
-// Paths and their inductions compare field by field. The zero right
+// Paths, their inductions and pairs compare field by field. The zero right
 // endpoint of refl converts to no term, so refl never converts to a path
-// type, and no two proofs are identified by their type alone.
+// type, and no two proofs are identified by their type alone. A pair
+// converts to a pair only, never to a neutral term by its projections.
 let same_fields :=
   | (b : bytes) (x y : u32) : bool -> match x with
     | _ when convertible b (third b x) (third b y) -> equal_children b x y
     | _                                            -> false
+
+// A label belongs to the identity of a pair type (spec 2), unlike the name
+// of a function's input. No label is the null record, which has no name.
+let same_label :=
+  | (b : bytes) (x y : u32) -> same_name b (third b (first b x)) (third b (first b y))
 
 let convertible :=
   | (b : bytes) (x y : u32) : bool -> (
@@ -300,7 +320,10 @@ let convertible :=
         | 35 -> true
         | 36 -> same_fields b x y
         | 39 -> same_fields b x y
-        | _  -> tag_of b x < 9
+        | 47 -> same_fields b x y
+        | 46 when same_label b x y         -> same_binder b 0 x 0 y
+        | 48 when second b x == second b y -> convertible b (first b x) (first b y)
+        | _                                -> tag_of b x < 9
       | _                               -> false;
 
     let done := leave b 0;

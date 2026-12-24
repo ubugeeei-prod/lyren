@@ -321,6 +321,8 @@ let scan :=
     | 40  -> c
     | 41  -> c
     | 43  -> c
+    | 44  -> c
+    | 46  -> c
     | 58  -> match source b (i + 1) with
       | 61 -> (let end := store32 b 12 (i + 2); 22)
       | _  -> c
@@ -384,7 +386,7 @@ let same_name :=
 // true and false. Token 9 is max, which reads two levels, left first,
 // into a maximum (16). A successor (9) comes only from +. Application
 // (10) associates left. Parentheses delimit a full expression even
-// inside a result annotation.
+// inside a result annotation. A projection .0 or .1 binds most tightly.
 let atom :=
   | (b : bytes) : u32 -> (
     let start  := here b;
@@ -408,17 +410,48 @@ let atom :=
       )
       | 40 -> (
         let next  := advance b;
-        let value := expression b true;
+        let inner := grouped b start (expression b true);
         let close := expect b 41;
-        value
+        inner
       )
       | _ when kind - 4 < 5 -> (
         let next := advance b;
         node b kind start 0 0 0
       )
       | _                   -> reject b 31 start;
-    leave b result
+    projections b (leave b result)
   )
+
+// What follows the first expression of a group: nothing, the second
+// component of a pair (45), or the type of that name and the fiber of a
+// pair type (46), which reads like a binder of a quantifier (11).
+let grouped :=
+  | (b : bytes) (start head : u32) : u32 -> match token b with
+    | 44 -> (
+      let comma := advance b;
+      node b 45 start head (expression b true) 0
+    )
+    | 58 when tag_of b head == 1 -> (
+      let colon  := advance b;
+      let domain := expression b true;
+      let comma  := expect b 44;
+      node b 46 start head domain (expression b true)
+    )
+    | _                          -> head
+
+// The components of a pair p are p.0 and p.1 (48). There is no third.
+let projections :=
+  | (b : bytes) (pair : u32) : u32 -> match token b with
+    | 46 -> (
+      let dot   := advance b;
+      let index := load32 b 16;
+      let term  := match index < 2 with
+        | true  -> node b 48 (at_pos b pair) pair index 0
+        | false -> reject b 31 (here b);
+      let end := expect b 2;
+      projections b term
+    )
+    | _  -> pair
 
 let starts_atom :=
   | 40   -> true

@@ -88,6 +88,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lr), [projections](inference/views/projections.lr), [certificates](inference/views/certificates.lr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr), [deductions](evidence/relations/deductions.lr), [guards](evidence/relations/guards.lr) |
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lr) |
+| PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -411,8 +412,7 @@ the exit status, the reply and an empty line, as in
 - A pending check shows the reply and claims nothing, and so does a check
   that names the next-dialect checker.
 
-The fragment has no shorthand type binders, products or literal
-patterns, and its numerals are `u32`. A case whose rules leave a type
+The fragment has no shorthand type binders or literal patterns, and its numerals are `u32`. A case whose rules leave a type
 open, as for the numeral in TYP.USAGE.003, claims acceptance alone, or
 only its zero list as TYP.ERASE.012 does.
 
@@ -467,7 +467,8 @@ cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report,emit}.lr 
   "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
-cat "$d"/{dialect,syntax,terms,substitution,kernel,paths,check,facts,display}.lr \
+cat "$d"/{dialect,syntax,terms,substitution,kernel,paths,pairs,check}.lr \
+  "$d"/{facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}

@@ -354,6 +354,17 @@ occurrences and every run must restore the original arena cursor.
 | 102 | Carry `type 1` in its place | 1, E38@4 and LF |
 | 103 | An induction along `refl` reduces to `true` | 0, K |
 | 104–106 | Change its discarded path, method or motive | 1, E38@32 and LF |
+| 107 | Pair x with a witness of `f x` | 0, K |
+| 108–110 | Pair it with y, with the witness or the witness with x | 1, E38@4 and LF |
+| 111 | Give the pair the type `(z : nat, f x)` instead of `(z : nat, f z)` | 1, E38@4 and LF |
+| 112 | Return `p.1` at `f p.0` | 0, K |
+| 113–114 | Return `p.0` there or claim `f 0` | 1, E38@4 and LF |
+| 115 | Project from the number `p.0` | 1, E38@4 and LF |
+| 116 | Drop the label from the declared result of `p` | 1, E38@4 and LF |
+| 117 | Hide a well-typed projection in a discarded function | 0, K |
+| 118 | Give its pair a fiber that is a type only at the first component | 1, E38@4 and LF |
+| 119 | Project the number from `(3, true)` | 0, K |
+| 120–121 | Change the component that a projection drops | 1, E38@37 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -362,6 +373,11 @@ Cases 94 to 102 build a new induction for the same reason. Without the
 check of the motive case 94 gives K, and without that of the method cases
 97 and 102. In cases 104 to 106 the result `true` hides the change, which
 the retained call still holds.
+
+[pairs.lr](pairs.lr) holds the changes 107 to 121. Without the check that the
+pair's type is well formed case 118 gives K, without that of the first
+component case 121 and without that of the second 108, 110 and 120.
+Without labels in conversion case 116 does.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

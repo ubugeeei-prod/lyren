@@ -68,6 +68,7 @@ let derive_shared :=
       | 1                 -> derive_neutral b scope term
       | 10                -> derive_neutral b scope term
       | 39                -> derive_neutral b scope term
+      | 48                -> derive_neutral b scope term
       | _                 -> invalid_evidence b
 
 let derive_neutral :=
@@ -103,7 +104,9 @@ let binder_scope :=
     extend_scope b scope (first b term) domain
   )
 
-let derive_pi :=
+// A function type or a pair type lives in the maximum of the universes of
+// its domain and of its codomain at a variable of that domain (spec 11).
+let derive_binder :=
   | (b : bytes) (scope term : u32) -> (
     let domain := second b term;
     let body   := third b term;
@@ -170,6 +173,34 @@ let derive_elimination :=
       | _                                                      -> invalid_evidence b
   )
 
+// Pairing (spec 12). The components do not determine the fiber, so a pair
+// carries its type (x : a, b x), which must be well formed. The first
+// component must inhabit a, and the second b at the first.
+let derive_pair :=
+  | (b : bytes) (scope term : u32) -> (
+    let start := first b term;
+    let claim := third b term;
+    match tag_of b claim with
+      | 46 -> (
+        let _ := verify_formation b scope claim;
+        let _ := verify_value b scope start (second b claim);
+        let _ := verify_value b scope (second b term) (instance b claim start);
+        claim
+      )
+      | _  -> invalid_evidence b
+  )
+
+// Projection (spec 12). From p : (x : a, b x) the first component has type
+// a and the second b p.0, where p.0 is the first of the same pair.
+let derive_projection :=
+  | (b : bytes) (scope term : u32) -> (
+    let pair := first b term;
+    let ty   := derive b scope pair;
+    match tag_of b ty with
+      | 46 -> component_type b ty pair (second b term)
+      | _  -> invalid_evidence b
+  )
+
 let derive :=
   | (b : bytes) (scope term : u32) : u32 -> (
     let _ := enter b;
@@ -198,14 +229,17 @@ let derive_step :=
       | 7  -> node b 6 0 0 0 0
       | 8  -> node b 6 0 0 0 0
       | 10 -> derive_shared b scope term
-      | 11 -> derive_pi     b scope term
+      | 11 -> derive_binder b scope term
+      | 46 -> derive_binder b scope term
       | 12 -> (
         let inner := binder_scope b scope term;
         let body  := derive b inner (third b term);
         node b 11 0 (first b term) (second b term) body
       )
-      | 36 -> derive_path b scope term
+      | 36 -> derive_path        b scope term
       | 39 -> derive_elimination b scope term
+      | 47 -> derive_pair        b scope term
+      | 48 -> derive_projection  b scope term
       | _  -> invalid_evidence b
 
 // Check the signature in its own scope first. A free level in the
