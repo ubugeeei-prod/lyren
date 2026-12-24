@@ -58,17 +58,19 @@ files. The second starts with the first six of them.
     and truth values and `¬`.
 15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-17. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-18. [declarations.lyr](declarations.lyr) checks clauses and declarations
+16. [conversions.lyr](conversions.lyr) converts between integer types and
+    finds in the guards around a conversion that the value fits.
+17. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+18. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+19. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-19. [records.lyr](records.lyr) checks record declarations with field
+20. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-20. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+21. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-21. [variants.lyr](variants.lyr) checks the patterns on a sum.
-22. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+22. [variants.lyr](variants.lyr) checks the patterns on a sum.
+23. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -95,7 +97,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-128,600 bytes and 33,300 tokens, the settling filter 51,500 bytes
+134,500 bytes and 34,900 tokens, the settling filter 51,500 bytes
 and 14,100 tokens, and the parse filter 80,900 bytes and 22,600 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -337,7 +339,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 102,528 bytes beside the syntax arena, and that of the
+The arena takes 102,920 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one

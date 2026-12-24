@@ -1,0 +1,246 @@
+// Explicit conversions of integers: the name of an integer type applied to
+// a number of another one, as u32 x or u8 n. Chapter 30 lets a conversion
+// run without a check when evidence shows that the destination holds the
+// value. The two types are such evidence, and so is the guard of an arm or
+// a clause around the conversion, as law R133 asks. Without it the check
+// requests fail out_of_range, an effect that this fragment has no name for,
+// so the conversion is unsupported. No conversion is ever implicit.
+
+// Whether a call names an integer type and gives it one argument other than
+// a numeral, whose range literals.lyr decides.
+let converts :=
+  | (b e : bytes) (head argument : u32) : bool -> match true with
+    | _ when argument = 0                -> false
+    | _ when 0 < next_sibling b argument -> false
+    | _ when opposite (node_kind b head = tree_name) -> false
+    | _ when opposite (integer_scalar b head)        -> false
+    | _ when numeral_node b (unwrapped b argument)   -> false
+    | _ when 0 < find_local b e head                 -> false
+    | _                                              -> find_declaration b e head = 0
+
+// The type that a call such as u8 x gives. An argument with a type of its
+// own is checked alone. Any other one takes the type that the call names, as
+// its numerals need, though a function that it calls may still give another.
+let convert :=
+  | (b e : bytes) (head argument : u32) : u32 -> (
+    let target := scalar_named b e head;
+    let whole  := unwrapped b argument;
+    let at     := node_start b argument;
+    let found  := match node_kind b whole with
+      | _ when elaborate_failed e    -> 0
+      | _ when typed_value b e whole -> synth b e argument use_consume
+      | 7 when descend e at          -> ascend e (synth_apply b e whole target)
+      | _                            -> checked_as b e argument target;
+    let ty := resolve e found;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when integer_type e ty  -> match converts_all e ty target with
+        | true  -> target
+        | false -> match evidence_fits b e whole ty target with
+          | true  -> target
+          | false -> unsupported e missing_expression at
+      | _ when numeral_type e ty  -> unsupported e missing_expression at
+      | _ when unify e target ty  -> target
+      | _                         -> reject_rule e rule_type at
+  )
+
+// Whether an expression has a type of its own, where a numeral, or a match
+// or a sequence that gives one, takes the type that is expected of it. A
+// call may take the type of its first argument. Each turn takes a step, so
+// nodes linked into a ring end with a limit.
+let typed_value :=
+  | (b e : bytes) (written : u32) : bool -> (
+    let node  := unwrapped b written;
+    let first := first_child b node;
+    match node_kind b node with
+      | _ when opposite (elaborate_step e (node_start b node)) -> true
+      | _ when numeral_node b node -> false
+      | 1 -> match word_code b node with
+        | 0 -> true
+        | _ -> 0 < find_local b e node + find_declaration b e node
+      | 6 -> true
+      | 7 when integer_scalar b first -> true
+      | 7  -> typed_value b e (next_sibling b first)
+      | 10 -> typed_value b e (last_element b e first)
+      | 17 -> match first_child b (next_sibling b first) with
+        | 0 -> false
+        | _ -> typed_value b e
+          (clause_body b (first_child b (next_sibling b first)))
+      | 26 -> true
+      | 27 -> true
+      | _  -> false
+  )
+
+let last_element :=
+  | (b e : bytes) (element : u32) : u32 -> match next_sibling b element with
+    | 0 -> element
+    | _ -> match elaborate_step e (node_start b element) with
+      | false -> 0
+      | true  -> last_element b e (next_sibling b element)
+
+// Whether the destination holds every value of the source on one side: no
+// value lies below its least one, or none above its greatest one.
+let holds_least :=
+  | (e : bytes) (source target : u32) : bool -> (
+    let from := integer_form e source;
+    let into := integer_form e target;
+    match from < integer_signed with
+      | true  -> true
+      | false -> from < into + 1
+  )
+
+let holds_greatest :=
+  | (e : bytes) (source target : u32) : bool ->
+    value_bits e source < value_bits e target + 1
+
+// The bits that the greatest value of an integer type takes.
+let value_bits :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let form := integer_form e ty;
+    match form < integer_signed with
+      | true  -> form
+      | false -> form - integer_signed - 1
+  )
+
+let converts_all :=
+  | (e : bytes) (source target : u32) : bool -> match holds_least e source target with
+    | true  -> holds_greatest e source target
+    | false -> false
+
+// The guards that hold where the checker is, as a stack of rows of two
+// words: the condition and how many bindings it could name. A body runs only
+// after its guard gave true, and no binding of a number ever changes, so
+// what a guard compared stays true to the end of the body.
+let evidence_count :=
+  | (e : bytes) : u32 -> load_word e elaborate_evidence
+
+let evidence_row :=
+  | (index : u32) : u32 -> elaborate_evidence + 4 + index * 8
+
+// A guard past the last row is left out, which proves less and never more.
+let add_evidence :=
+  | (e : bytes) (tested : u32) : u32 -> (
+    let index := evidence_count e;
+    match index < elaborate_depth_limit with
+      | false -> 0
+      | true  -> (
+        let _ := store_word e (evidence_row index) tested;
+        let _ := store_word e (evidence_row index + 4) (binding_count e);
+        store_word e elaborate_evidence (index + 1)
+      )
+  )
+
+// Whether the guards around a use of a local prove that the destination
+// holds its value. Each side needs its own proof unless the types give it.
+let evidence_fits :=
+  | (b e : bytes) (whole source target : u32) : bool -> (
+    let found := match node_kind b whole = tree_name with
+      | true  -> find_local b e whole
+      | false -> 0;
+    let least := match holds_least e source target with
+      | true  -> true
+      | false -> proved b e whole found target false (evidence_count e);
+    let greatest := match holds_greatest e source target with
+      | true  -> true
+      | false -> proved b e whole found target true (evidence_count e);
+    match true with
+      | _ when opposite least -> masked b e whole source target
+      | _ when greatest       -> true
+      | _                     -> masked b e whole source target
+  )
+
+// Whether the operator that gives a number leaves too few bits to pass the
+// destination: x & 255 lies from 0 to 255 for any x, and x >> 24 of an
+// unsigned 32-bit x has at most eight bits.
+let masked :=
+  | (b e : bytes) (whole source target : u32) : bool -> (
+    let left  := unwrapped b (first_child b whole);
+    let right := unwrapped b (next_sibling b (first_child b whole));
+    let mask  := match numeral_node b left with
+      | true  -> left
+      | false -> right;
+    match node_detail b whole with
+      | _ when opposite (node_kind b whole = tree_infix) -> false
+      | 38 when node_kind b mask = tree_number           -> numeral_fits b e mask target
+      | 21 when plain_word b right ->
+        value_bits e source < value_bits e target + digits_of b right + 1
+      | _                          -> false
+  )
+
+// Whether one of the first count guards bounds the local, found counted
+// from one, on a side. A binding made after a guard is another one, even if
+// it has the name that the guard compares.
+let proved :=
+  | (b e : bytes) (name found target : u32) (greatest : bool) (count : u32) : bool -> (
+    let row   := evidence_row (count - 1);
+    let named := match count with
+      | 0 -> false
+      | _ -> found - 1 < load_word e (row + 4);
+    match true with
+      | _ when count = 0 -> false
+      | _ when found = 0 -> false
+      | _ when opposite named ->
+        proved b e name found target greatest (count - 1)
+      | _ when bounds_side b e (load_word e row) name target greatest -> true
+      | _ -> proved b e name found target greatest (count - 1)
+  )
+
+// Whether a condition that holds bounds the name on a side: a comparison
+// with a numeral, or an && with such an operand.
+let bounds_side :=
+  | (b e : bytes) (tested name target : u32) (greatest : bool) : bool -> (
+    let node     := unwrapped b tested;
+    let left     := unwrapped b (first_child b node);
+    let right    := unwrapped b (next_sibling b (first_child b node));
+    let operator := node_detail b node;
+    match true with
+      | _ when opposite (node_kind b node = tree_infix) -> false
+      | _ when operator = operator_and    ->
+        match bounds_side b e left name target greatest with
+          | true  -> true
+          | false -> bounds_side b e right name target greatest
+      | _ when compares b left name right ->
+        side_within b e operator right target greatest
+      | _ when compares b right name left ->
+        side_within b e (turned operator) left target greatest
+      | _                                 -> false
+  )
+
+let compares :=
+  | (b : bytes) (side name other : u32) : bool -> match true with
+    | _ when opposite (node_kind b side = tree_name) -> false
+    | _ when opposite (numeral_node b other)         -> false
+    | _                                              -> same_name b side name
+
+// The comparison that a > b is for b < a. The lexer's codes: <= is 15 and
+// >= is 16, and the others are their bytes.
+let turned :=
+  | (operator : u32) : u32 -> match operator with
+    | 60 -> 62
+    | 62 -> 60
+    | 15 -> 16
+    | 16 -> 15
+    | _  -> operator
+
+// Whether a number that compares so with a numeral lies within the
+// destination on a side. That holds when the numeral does, and for n < 256
+// also when the numeral is one past the greatest value. The image keeps no
+// value of a numeral, so the last case reads decimal digits alone.
+let side_within :=
+  | (b e : bytes) (operator numeral target : u32) (greatest : bool) : bool -> (
+    let sided := match operator with
+      | 61 -> true
+      | 60 -> greatest
+      | 15 -> greatest
+      | 62 -> opposite greatest
+      | 16 -> opposite greatest
+      | _  -> false;
+    match true with
+      | _ when opposite sided -> false
+      | _ when numeral_fits b e numeral target   -> true
+      | _ when opposite (operator = 60)          -> false
+      | _ when node_kind b numeral = tree_prefix -> false
+      | _ when opposite (plain_word b numeral)   -> false
+      | _ ->
+        bits_of (digits_of b numeral - 1) 0 < value_bits e target + 1
+  )
