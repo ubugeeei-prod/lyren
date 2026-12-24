@@ -30,8 +30,10 @@ has an older one. Each object can be rebuilt from the sources of one revision.
 
 A new object in this directory changes the first row and `darwin.sha256`.
 The release stays as it is, and so do its row and
-[its checksums](bootstrap-v1.sha256). The [replay](../../../../.x/replay.lyr)
-of each pull request compares both rows with the two manifests.
+[its checksums](bootstrap-v1.sha256). A new Linux seed leaves them alone
+too. The [replay](../../../../.x/replay.lyr) of each pull request compares
+both rows with the two manifests. It also checks that the second manifest is
+still the file `SHA256SUMS` of the release.
 
 For an independent build path, use the source at `4a46f545` and follow the
 [MLIR 17 recipe](../mlir/#apple-silicon) through creation of `lower.o`.
