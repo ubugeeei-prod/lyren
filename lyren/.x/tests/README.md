@@ -60,7 +60,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | MEM.OWN | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | [Uses](ownership/owners/uses.lr), legacy [moves](ownership/owners/moves.lr), [closures](ownership/owners/closures.lr), [cleanup](ownership/owners/cleanup.lr) |
 | MEM.BORROW | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | Legacy [borrows](ownership/borrows/borrows.lr) |
 | MEM.RAW | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory) | [Unsafe](ownership/raw/unsafe.lr), legacy [pointers](ownership/raw/pointers.lr), [representation](ownership/raw/representation.lr) |
-| ABI.LINK | [External boundaries](../spec/35-abi.md#binding-and-target-selection) | [Symbols](abi/link/symbols.lr), [gaps](abi/link/gaps.lr) |
+| ABI.LINK | [External boundaries](../spec/35-abi.md#binding-and-target-selection) | [Symbols](abi/link/symbols.lr), [fields](abi/link/fields.lr), [gaps](abi/link/gaps.lr) |
 | SYN.GRAMMAR | [Operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes), [editing and conformance](../spec/32-toolchain.md#editing-and-conformance) | Legacy [scope](syntax/grammars/scope.lr), [expansion](syntax/grammars/expansion.lr), [parsing](syntax/grammars/parsing.lr), [runtime](syntax/grammars/runtime.lr) |
 | SYN.OP | [Tokens and source spans](../spec/03-syntax.md#tokens-and-source-spans), [operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes) | Legacy [names](syntax/operators/names.lr), [precedence](syntax/operators/precedence.lr), [resolution](syntax/operators/resolution.lr) |
 | SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration), [text representations](../spec/14-data.md#text-representations), [quotation and interpolation](../spec/14-data.md#quotation-and-interpolation) | [Holes](syntax/literals/holes.lr), [fin](syntax/literals/fin.lr), [multiline strings](syntax/literals/blocks.lr), legacy [numerals](syntax/literals/numerals.lr), [values](syntax/literals/values.lr), [ranges](syntax/literals/ranges.lr), [bytes](syntax/literals/bytes.lr), [characters](syntax/literals/characters.lr), [text](syntax/literals/text.lr), [escapes](syntax/literals/escapes.lr), [interpolation](syntax/literals/interpolation.lr), [quotes](syntax/literals/quotes.lr), [scalars](syntax/literals/scalars.lr), [signed](syntax/literals/signed.lr), [unsigned](syntax/literals/unsigned.lr), byte escapes [00–1f](syntax/literals/byte_escapes_00_1f.lr), [20–3f](syntax/literals/byte_escapes_20_3f.lr), [40–5f](syntax/literals/byte_escapes_40_5f.lr), [60–7f](syntax/literals/byte_escapes_60_7f.lr), [80–9f](syntax/literals/byte_escapes_80_9f.lr), [a0–bf](syntax/literals/byte_escapes_a0_bf.lr), [c0–df](syntax/literals/byte_escapes_c0_df.lr), [e0–fe](syntax/literals/byte_escapes_e0_fe.lr) |
@@ -289,7 +289,11 @@ fails shows its exit status, never a verdict.
   call, so `overlapping_loans` is ownership, as INF.PROJ.025 observes. A
   failure payload that keeps a loan of the frame it leaves is
   `ownership` at the payload, so `escaping_loan` is ownership, as
-  EFF.FAIL.073 observes. A use that leaves more than one candidate of an
+  EFF.FAIL.073 observes. A field of an external binding that chapter 35
+  does not admit is `type` at its value, so `abi_symbol`, `abi_direction`,
+  `abi_target`, `abi_convention`, `abi_failure`, `abi_subject` and
+  `abi_signature` are type, and `abi_duplicate` is type at the second
+  symbol, as ABI.LINK.006 and 015 to 021 observe. A use that leaves more than one candidate of an
   overload set is `ambiguous`, so `ambiguous_input` is ambiguous, as
   TYP.TERM.007 observes. A match whose arms leave a value of its subject
   uncovered is `coverage` at the match, so `missing_case` is coverage,

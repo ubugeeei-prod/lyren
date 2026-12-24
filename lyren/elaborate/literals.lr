@@ -308,3 +308,66 @@ let text_literal :=
       | _ when unrendered == 0 -> ty
       | _ -> unsupported e missing_expression (unrendered - 1)
   )
+
+// Whether the source from start on spells text.
+let spells :=
+  | (b text : bytes) (start i : u32) : bool -> match i == size text with
+    | true  -> true
+    | false -> match source_byte b (start + i) == get (text, i) with
+      | true  -> spells b text start (i + 1)
+      | false -> false
+
+// Whether the source from i up to end holds letters, digits and
+// underscores only. No byte below 128 is part of a longer scalar.
+let identifier_bytes :=
+  | (b : bytes) (i end : u32) : bool -> match i == end with
+    | true  -> true
+    | false -> (
+      let c := source_byte b i;
+      let word := match true with
+        | _ when c == 95 -> true
+        | _ when c - 48 < 10 -> true
+        | _ when c - 65 < 26 -> true
+        | _ -> c - 97 < 26;
+      match word with
+        | true  -> identifier_bytes b (i + 1) end
+        | false -> false
+    )
+
+// The first byte of a backslash from i up to end, or end.
+let backslash_from :=
+  | (b : bytes) (i end : u32) : u32 -> match true with
+    | _ when i == end -> end
+    | _ when source_byte b i == 92 -> i
+    | _ -> backslash_from b (i + 1) end
+
+// Whether a field's value is a quoted literal, whose bytes are its text.
+// The raw and multiline forms, an escape, a hole and a name of a text may
+// spell a known word too, so they are unsupported instead of wrong. A
+// value of any other type is rejected.
+let quoted :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let start := node_start b node;
+    let first := start + 1;
+    let last := node_end b node - 1;
+    let plain := match true with
+      | _ when 0 < first_child b node -> false
+      | _ when opposite (source_byte b start == 34) -> false
+      | _ when first == last -> true
+      | _ when source_byte b first == 34 -> false
+      | _ -> backslash_from b first last == last;
+    let kind := node_kind b node;
+    match true with
+      | _ when kind == tree_name -> 0 < unsupported e missing_expression start
+      | _ when opposite (kind == tree_text) -> 0 < reject_rule e rule_type start
+      | _ when plain -> true
+      | _ -> 0 < unsupported e missing_expression start
+  )
+
+let denotes :=
+  | (b : bytes) (node : u32) (text : bytes) : bool -> (
+    let start := node_start b node;
+    match node_end b node - start == size text + 2 with
+      | true  -> spells b text (start + 1) 0
+      | false -> false
+  )

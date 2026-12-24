@@ -156,7 +156,7 @@ let record_type :=
     let first := record_fields b e (record_elements b value) mark;
     let _ := fields_kept b e mark;
     let _ := pop_bindings e mark;
-    let _ := check_external b e value;
+    let _ := check_external b e index value first;
     let at := node_start b value;
     let record := new_type e type_record first 0 0 at;
     new_type e type_nominal index record 0 at
@@ -387,81 +387,276 @@ let resolve_defaults :=
 
 // External bindings. A record declaration whose first three fields are
 // subject, direction and symbol is the metadata record of chapter 35. The
-// symbol names a C function, so it is a plain text literal that spells an
-// ASCII C identifier. The other fields are not checked yet.
-let spells :=
-  | (b text : bytes) (start i : u32) : bool -> match i == size text with
-    | true  -> true
-    | false -> match source_byte b (start + i) == get (text, i) with
-      | true  -> spells b text start (i + 1)
-      | false -> false
-
-// Whether an element initializes the field that text spells.
+// checks below read its six documented fields in their order. A binding
+// that lacks one, or has another, is unsupported.
+// Whether an element initializes the field that text spells. A field that
+// only states its type gives no value to bind.
 let labels :=
   | (b : bytes) (element : u32) (text : bytes) : bool -> (
     let name := field_name b element;
     let start := node_start b name;
     match true with
       | _ when name == 0 -> false
+      | _ when field_initializer b element == 0 -> false
       | _ when node_end b name - start == size text -> spells b text start 0
       | _ -> false
   )
 
-// Whether the source from i up to end holds letters, digits and
-// underscores only. No byte below 128 is part of a longer scalar.
-let identifier_bytes :=
-  | (b : bytes) (i end : u32) : bool -> match i == end with
-    | true  -> true
-    | false -> (
-      let c := source_byte b i;
-      let word := match true with
-        | _ when c == 95 -> true
-        | _ when c - 48 < 10 -> true
-        | _ when c - 65 < 26 -> true
-        | _ -> c - 97 < 26;
-      match word with
-        | true  -> identifier_bytes b (i + 1) end
-        | false -> false
-    )
+// The value of an element of a binding, without the groups around it.
+let bound_value :=
+  | (b : bytes) (element : u32) : u32 -> unwrapped b (field_initializer b element)
 
-// The first byte of a backslash from i up to end, or end.
-let backslash_from :=
-  | (b : bytes) (i end : u32) : u32 -> match true with
-    | _ when i == end -> end
-    | _ when source_byte b i == 92 -> i
-    | _ -> backslash_from b (i + 1) end
+// Check that a field's value is one of two known words.
+let one_of :=
+  | (b e : bytes) (node : u32) (word other : bytes) : u32 -> match true with
+    | _ when opposite (quoted b e node) -> 0
+    | _ when denotes b node word -> 0
+    | _ when denotes b node other -> 0
+    | _ -> reject_rule e rule_type (node_start b node)
 
-// Check the value of a symbol field. Only a quoted literal is read: the
-// raw and multiline forms, an escape and a hole may still spell an
-// identifier, so they are unsupported instead of wrong.
+// The symbol names a C function, so it spells an ASCII C identifier.
 let check_symbol :=
   | (b e : bytes) (node : u32) : u32 -> (
     let start := node_start b node;
     let first := start + 1;
     let last := node_end b node - 1;
     match true with
-      | _ when opposite (node_kind b node == tree_text) ->
-        reject_rule e rule_type start
-      | _ when 0 < first_child b node -> unsupported e missing_expression start
-      | _ when opposite (source_byte b start == 34) ->
-        unsupported e missing_expression start
-      | _ when source_byte b first == 34 -> reject_rule e rule_type start
-      | _ when backslash_from b first last < last ->
-        unsupported e missing_expression start
+      | _ when opposite (quoted b e node) -> 0
+      | _ when first == last -> reject_rule e rule_type start
       | _ when source_byte b first - 48 < 10 -> reject_rule e rule_type start
       | _ when identifier_bytes b first last -> 0
       | _ -> reject_rule e rule_type start
   )
 
-let check_external :=
-  | (b e : bytes) (value : u32) : u32 -> (
+// What a C signature says of a type: it has a place there, it has none, or
+// this checker cannot tell. Chapter 35 permits integers of 8 to 64 bits,
+// f32, f64, thin pointers and records of those. It takes a u8 for a
+// Boolean and no generic, so a type parameter, here the unknown that
+// instantiates it, has no place. A loan, a slice, a text, a box and a
+// function cross through an adapter, which is unsupported, as is a
+// wrapper. Chapter 36 gives the board integers up to 32 bits and pointers
+// alone, and leaves the wider scalars open.
+let c_placed := 0
+
+let c_refused := 1
+
+let c_unknown := 2
+
+let c_scalar :=
+  | (e : bytes) (t : u32) (board : bool) : u32 -> (
+    let kind := type_kind e t;
+    let width := integer_form e t % integer_signed;
+    match true with
+      | _ when 0 < width -> match width with
+        | 8  -> c_placed
+        | 16 -> c_placed
+        | 32 -> c_placed
+        | 64 when board -> c_unknown
+        | 64 -> c_placed
+        | _  -> c_refused
+      | _ -> match kind with
+        | 1  -> c_refused
+        | 7  -> c_refused
+        | 11 -> c_refused
+        | 34 -> c_placed
+        | 35 -> c_placed
+        | 36 -> c_refused
+        | 37 -> c_refused
+        | 38 when opposite board -> c_placed
+        | 39 when opposite board -> c_placed
+        | 40 -> c_refused
+        | _  -> c_unknown
+  )
+
+// A record has a place when each field has one. The record's second word
+// keeps the answer for the native profile and its third the one for the
+// board, plus one, so records that share fields are walked once.
+let c_type :=
+  | (e : bytes) (ty : u32) (board : bool) : u32 -> (
+    let t := resolve e ty;
+    let first := fields_of e t;
+    let word := match board with
+      | true  -> 12
+      | false -> 8;
+    let kept := type_second e t + word;
+    match first with
+      | 0 -> c_scalar e t board
+      | _ -> match load_word e kept with
+        | 0 -> store_word e kept (c_fields e first board + 1) - 1
+        | _ -> load_word e kept - 1
+  )
+
+let c_fields :=
+  | (e : bytes) (field : u32) (board : bool) : u32 -> match field with
+    | 0 -> c_placed
+    | _ -> match elaborate_step e 0 with
+      | false -> c_unknown
+      | true  -> (
+        let found := match descend e 0 with
+          | true  -> ascend e (c_type e (field_type e field) board)
+          | false -> c_unknown;
+        match found with
+          | 0 -> c_fields e (next_field e field) board
+          | _ -> found
+      )
+
+// Whether a call of this arrow may fail or suspend. Neither crosses the
+// boundary, so an infallible binding admits no such subject.
+let crosses :=
+  | (word : u32) : bool -> match mask_has word effect_fail with
+    | true  -> true
+    | false -> mask_has word effect_async
+
+// Raise what a type's place in a signature amounts to.
+let place_type :=
+  | (e : bytes) (ty at : u32) (board : bool) : u32 ->
+    match c_type e ty board with
+      | 0 -> 0
+      | 1 -> reject_rule e rule_type at
+      | _ -> unsupported e missing_type_form at
+
+// Check a signature from its input number i on. A unit is no C value, but
+// a unit result states no value and a lone unit input no parameters.
+let check_c_signature :=
+  | (e : bytes) (arrow i at : u32) (board : bool) : u32 -> (
+    let input := resolve e (type_first e arrow);
+    let result := resolve e (type_second e arrow);
+    let word := type_effects e arrow;
+    let more := type_kind e result == type_arrow;
+    let alone := match i with
+      | 0 when opposite more -> input == prim type_unit
+      | _ -> false;
+    let _ := match alone with
+      | true  -> 0
+      | false -> place_type e input at board;
+    match true with
+      | _ when crosses word -> reject_rule e rule_effect at
+      | _ when 0 < effect_variable word -> unsupported e missing_effect_set at
+      | _ when more -> check_c_signature e result (i + 1) at board
+      | _ when result == prim type_unit -> 0
+      | _ -> place_type e result at board
+  )
+
+// The subject names a function that the unit declares. A constructor, a
+// clause and any other function value have no declared signature to bind,
+// which is unsupported, and a value that is no function is rejected.
+let check_subject :=
+  | (b e : bytes) (node ty : u32) (board : bool) : u32 -> (
+    let t := resolve e ty;
+    let at := node_start b node;
+    let named := match node_kind b node == tree_name with
+      | true  -> find_declaration b e node
+      | false -> 0;
+    let declared := match named with
+      | 0 -> false
+      | _ -> opposite (declaration_kind e (named - 1) == 1);
+    match true with
+      | _ when type_kind e t == type_meta -> unsupported e missing_type_form at
+      | _ when opposite (type_kind e t == type_arrow) -> reject_rule e rule_type at
+      | _ when declared -> check_c_signature e t 0 at board
+      | _ -> unsupported e missing_expression at
+  )
+
+// The element after direction, symbol and target in a metadata record, or
+// zero for any other value.
+let binding_direction :=
+  | (b : bytes) (value : u32) : u32 -> (
     let subject := record_elements b value;
     let direction := next_sibling b subject;
-    let symbol := next_sibling b direction;
     match true with
-      | _ when symbol == 0 -> 0
+      | _ when subject == 0 -> 0
+      | _ when direction == 0 -> 0
       | _ when opposite (labels b subject "subject") -> 0
       | _ when opposite (labels b direction "direction") -> 0
-      | _ when opposite (labels b symbol "symbol") -> 0
-      | _ -> check_symbol b e (unwrapped b (field_initializer b symbol))
+      | _ when next_sibling b direction == 0 -> 0
+      | _ when labels b (next_sibling b direction) "symbol" -> direction
+      | _ -> 0
+  )
+
+// Whether an earlier declaration is a binding of the same symbol, target
+// and direction. The symbols come first, since most differ and a label is
+// spelled each time it is compared.
+let same_binding :=
+  | (b : bytes) (value direction : u32) : bool -> (
+    let first := next_sibling b (record_elements b value);
+    let symbol := next_sibling b first;
+    let own := next_sibling b direction;
+    let target := next_sibling b own;
+    match true with
+      | _ when record_elements b value == 0 -> false
+      | _ when first == 0 -> false
+      | _ when symbol == 0 -> false
+      | _ when opposite (same_value b symbol own) -> false
+      | _ when binding_direction b value == 0 -> false
+      | _ when opposite (same_value b first direction) -> false
+      | _ -> same_value b (next_sibling b symbol) target
+  )
+
+let same_value :=
+  | (b : bytes) (left right : u32) : bool ->
+    same_name b (bound_value b left) (bound_value b right)
+
+// Chapter 35 resolves one binding per target, direction and symbol, so a
+// second one is rejected at its symbol, whatever its subject.
+let check_unique :=
+  | (b e : bytes) (index direction i : u32) : u32 -> match i < index with
+    | false -> 0
+    | true  -> match same_binding b (declaration_value e i) direction with
+      | true  -> (
+        let symbol := bound_value b (next_sibling b direction);
+        reject_rule e rule_type (node_start b symbol)
+      )
+      | false -> match elaborate_step e 0 with
+        | true  -> check_unique b e index direction (i + 1)
+        | false -> 0
+
+// Whether target, convention and failure follow the symbol and nothing
+// follows them.
+let documented_rest :=
+  | (b : bytes) (symbol : u32) : bool -> (
+    let target := next_sibling b symbol;
+    let convention := next_sibling b target;
+    let failure := next_sibling b convention;
+    match true with
+      | _ when target == 0 -> false
+      | _ when convention == 0 -> false
+      | _ when failure == 0 -> false
+      | _ when opposite (labels b target "target") -> false
+      | _ when opposite (labels b convention "convention") -> false
+      | _ when labels b failure "failure" -> next_sibling b failure == 0
+      | _ -> false
+  )
+
+// Check the fields in source order. The named targets are the native
+// profile and the board, and each has its one convention.
+let check_binding :=
+  | (b e : bytes) (index field direction : u32) : u32 -> (
+    let symbol := next_sibling b direction;
+    let target := next_sibling b symbol;
+    let convention := next_sibling b target;
+    let kept := bound_value b (next_sibling b convention);
+    let selected := bound_value b target;
+    let board := denotes b selected "thumbv7m-none-eabi";
+    let subject := bound_value b (field_element e field);
+    let _ := check_subject b e subject (field_type e field) board;
+    let _ := one_of b e (bound_value b direction) "export" "import";
+    let _ := check_symbol b e (bound_value b symbol);
+    let _ := one_of b e selected "x86_64-linux-none" "thumbv7m-none-eabi";
+    let called := match board with
+      | true  -> "aapcs32-base"
+      | false -> "sysv64";
+    let _ := one_of b e (bound_value b convention) called called;
+    let _ := one_of b e kept "infallible" "infallible";
+    check_unique b e index direction 0
+  )
+
+let check_external :=
+  | (b e : bytes) (index value field : u32) : u32 -> (
+    let direction := binding_direction b value;
+    match true with
+      | _ when direction == 0 -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when documented_rest b (next_sibling b direction) ->
+        check_binding b e index field direction
+      | _ -> unsupported e missing_type_form (node_start b value)
   )
