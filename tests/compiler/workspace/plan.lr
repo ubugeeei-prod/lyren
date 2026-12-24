@@ -23,9 +23,25 @@ let child_rows :=
     | 5 -> ""
     | _ -> concat "child\t" (nested i) (append_bytes "\n" (child_rows (i + 1)))
 
-// Mirror the driver selection. Never retry an invalid module as a manifest.
+// The arena of a process never frees. A child reads each package and leaves
+// only its rows, so a group can visit every member of the workspace.
 let member_rows :=
-  | (dir config name unit : bytes) : bytes -> (
+  | (dir config name path : bytes) : bytes -> (
+    let output := append_bytes dir "member.rows";
+    let pid    := checked (host_fork 0) "member fork";
+    let _      := match pid with
+      | 0 -> (
+        let _ := save output (selected_rows dir config name path);
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 name;
+    fixture output
+  )
+
+// Mirror the driver selection. Never retry an invalid module as a manifest.
+let selected_rows :=
+  | (dir config name path : bytes) : bytes -> (
+    let unit     := fixture path;
     let prefix   := "let env.workspace.schema.";
     let manifest := match size unit < size prefix with
       | true  -> false
@@ -51,8 +67,7 @@ let packages :=
         let key     := concat "member\t" name "\t";
         let line    := concat key path "\n";
         let _       := require (has_at graph line at 0) path;
-        let unit    := fixture (append_bytes path "/.config.lr");
-        let records := member_rows dir config name unit;
+        let records := member_rows dir config name (append_bytes path "/.config.lr");
         let header  := concat "package\t" name edition;
         let _       := require (has_at records header 0 0) path;
         let next    := append_bytes graph (declared records i);
@@ -85,8 +100,7 @@ let nested_packages :=
     | 5 -> graph
     | _ -> (
       let name    := append_bytes "std/" (nested i);
-      let unit    := fixture (concat "lyren/" name "/.config.lr");
-      let records := member_rows dir config name unit;
+      let records := member_rows dir config name (concat "lyren/" name "/.config.lr");
       let header  := concat "package\t" name "\ts0_7\n";
       let _       := require (has_at records header 0 0) name;
       nested_packages dir config (append_bytes graph records) (i + 1)
