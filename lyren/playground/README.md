@@ -6,8 +6,7 @@ WebAssembly and runs them in a worker.
 
 | Module | Source | Role |
 | --- | --- | --- |
-| compiler | [compiler.b0](../bootstrap/c0/core/compiler.b0) itself | Run: S0 to B0 |
-| checker | C0 core and [check_entry.lr](../compiler/check_entry.lr) | Check: analysis, fragments allowed |
+| compiler | [compiler.b0](../bootstrap/c0/core/compiler.b0) itself | Check, and Run: S0 to B0 |
 | backend | [lower.lr and wasm1.lr](../compiler/backends/wasm/) | Run: B0 to a wasm1 module |
 | locate | [locate.lr](locate.lr) | Place a rejection in the editor |
 | inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
@@ -26,8 +25,10 @@ The page accepts what C0 accepts: [S0 revision 7](../.x/spec/s0/)
 with ASCII source, u32, bool and bytes, products, nominal sums and
 wrappers, typed clauses, matches with guards and local bindings. Run
 needs `main` of type `u32 -> u32`. Check also accepts declarations
-without `main`. This is not the full Lyren language. Modules, the
-standard library, dependent types and proofs are unavailable.
+without `main`: C0 looks for it after it checked everything else, so a
+program whose only error is E22 is a valid fragment. This is not the full
+Lyren language. Modules, the standard library, dependent types and proofs
+are unavailable.
 
 ## Build the page
 
@@ -48,14 +49,10 @@ chmod 700 "$work/c0"
 "$work/c0" < "$work/backend.lr" > "$work/backend.b0"
 "$seed" < "$work/backend.b0" > "$work/wasm1"
 chmod 700 "$work/wasm1"
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  lyren/compiler/check_entry.lr > "$work/checker.lr"
-"$work/c0" < "$work/checker.lr" > "$work/checker.b0"
 { cat lyren/std/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/locate.lr"; } \
   > "$work/locate.lr"
 "$work/c0" < "$work/locate.lr" > "$work/locate.b0"
 "$work/wasm1" < "$core/compiler.b0" > "$work/compiler.wasm"
-"$work/wasm1" < "$work/checker.b0" > "$work/checker.wasm"
 "$work/wasm1" < "$work/backend.b0" > "$work/backend.wasm"
 "$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
 "$work/c0" < "$page/inspect.lr" > "$work/inspect.b0"
@@ -93,7 +90,7 @@ do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$work"/{compiler,checker,backend,locate,inspect,share,lint,format}.wasm \
+for f in "$work"/{compiler,backend,locate,inspect,share,lint,format}.wasm \
   "$work"/{codes.txt,worker.html,script.html} \
   "$page"/examples/{uppercase,count,frames,clauses,identifiers,postfix}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
@@ -106,7 +103,7 @@ On Apple silicon use the native C0 and lowerer from the
 each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
-The generator reads the compiler, checker, backend, locate, inspect,
+The generator reads the compiler, backend, locate, inspect,
 share, lint and format modules, the code table that
 [codes.lr](codes.lr) prints, the worker script that
 [worker_main.lr](worker_main.lr) writes, the page script that
@@ -158,7 +155,7 @@ and a division by zero are refused for their line instead of trapping.
 ## Use the page
 
 Open `playground.html` in a browser from disk. Check, Lint, Format, Run,
-Share and Stop start disabled and become available when all eight
+Share and Stop start disabled and become available when all seven
 modules compile. Check, Lint, Format and Run each start a fresh worker.
 Stop and the 10-second limit terminate it. The result shows standard
 output as UTF-8 text, the number of bytes written and how the run ended:
@@ -225,7 +222,7 @@ never markup, so neither output nor diagnostics can inject HTML.
 ## Checks
 
 The native suite in [tests/compiler/playground](../../tests/compiler/playground/)
-builds all eight modules and the generator from this checkout. It runs on
+builds all seven modules and the generator from this checkout. It runs on
 Linux in the native job.
 
 * Five real C0 rejections, including CR LF lines and characters needing one
