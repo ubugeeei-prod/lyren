@@ -18,57 +18,59 @@ let unsupported_run := 4
 
 let limit_run       := 5
 
-// A row that expects the checker to reject its program, which then never
-// runs.
-let rejected_row := 6
-
 // The first line that starts with a brace, or n.
 let first_row :=
-  | (input : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> n
-    | true  -> match get (input, i) with
+  | (input : bytes) (i n : u32) : u32 -> match i with
+    | _ when i < n -> match get (input, i) with
       | 123 -> i
       | _   -> first_row input (line_end input i n + 1) n
+    | _            -> n
 
 // What the filters said after the id in its line, or an empty span.
 let said_of :=
-  | (input : bytes) (i stop id id_stop : u32) : (u32, u32) -> match i < stop with
-    | false -> (stop, stop)
-    | true  -> (
+  | (input : bytes) (i stop id id_stop : u32) : (u32, u32) -> match i with
+    | _ when i < stop -> (
       let finish  := line_end input i stop;
       let spelled := name_end input i finish;
-      match same_spans input i spelled id id_stop with
-        | true  -> (spelled + 1, finish)
-        | false -> said_of input (finish + 1) stop id id_stop
+      match finish with
+        | _ when same_spans input i spelled id id_stop -> (spelled + 1, finish)
+        | _ -> said_of input (finish + 1) stop id id_stop
     )
+    | _               -> (stop, stop)
 
 // The first offset of text in [i, stop), or stop.
 let find_text :=
-  | (input text : bytes) (i stop : u32) : u32 ->
-    match i + size text < stop + 1 with
-      | false -> stop
-      | true  -> match spells input text i 0 with
-        | true  -> i
-        | false -> find_text input text (i + 1) stop
+  | (input text : bytes) (i stop : u32) : u32 -> match i with
+    | _ when stop < i + size text  -> stop
+    | _ when spells input text i 0 -> i
+    | _                            -> find_text input text (i + 1) stop
+
+// The offset behind the first text in [i, stop), or stop.
+let after_text :=
+  | (input text : bytes) (i stop : u32) : u32 -> (
+    let found := find_text input text i stop;
+    match found with
+      | _ when found = stop -> stop
+      | _                   -> found + size text
+  )
 
 let space_or_end :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match get (input, i) with
+  | (input : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i < stop -> match get (input, i) with
       | 32 -> i
       | _  -> space_or_end input (i + 1) stop
+    | _               -> stop
 
 // The offset of the last @ in [floor, i), or floor.
 let last_at :=
-  | (input : bytes) (i floor : u32) : u32 -> match i = floor with
-    | true  -> floor
-    | false -> match get (input, i - 1) with
-      | 64 -> i - 1
-      | _  -> last_at input (i - 1) floor
+  | (input : bytes) (i floor : u32) : u32 -> match i with
+    | _ when i = floor               -> floor
+    | _ when get (input, i - 1) = 64 -> i - 1
+    | _                              -> last_at input (i - 1) floor
 
-// The run a case names.
+// The run a case names, or zero.
 let named_run :=
-  | (input : bytes) (start stop : u32) : u32 -> match true with
+  | (input : bytes) (start stop : u32) : u32 -> match start with
     | _ when same_text input start stop "completed"   -> completed_run
     | _ when same_text input start stop "failed"      -> failed_run
     | _ when same_text input start stop "invalid"     -> invalid_run
@@ -76,27 +78,38 @@ let named_run :=
     | _ when same_text input start stop "limit"       -> limit_run
     | _                                               -> 0
 
-// The run that a scenario row's expect string names, by the categories
-// of lyren/.x/spec/30-execution.md, or a verdict alone: an accepted
-// program must also complete its run, and a rejected one never runs. Any
-// other expectation names no run.
+// What the expect string of a scenario row names: how the run of an
+// accepted program ends, or a rejection, after which nothing runs.
+let expectation := (
+  | unnamed
+  | rejection
+  | run_ends u32
+)
+
+// The strings are the categories of lyren/.x/spec/30-execution.md, or a
+// verdict alone: an accepted program must also complete its run.
 let expected_run :=
-  | (input : bytes) (start stop : u32) : u32 -> match true with
-    | _ when same_text input start stop "deliver declared failure" -> failed_run
-    | _ when same_text input start stop "invalid execution"        -> invalid_run
-    | _ when same_text input start stop "unsupported model"        -> unsupported_run
-    | _ when same_text input start stop "inconclusive"             -> limit_run
-    | _ when same_text input start stop "completed trace only"     -> completed_run
-    | _ when same_text input start stop "accept" -> completed_run
-    | _ when same_text input start stop "reject" -> rejected_row
-    | _                                          -> 0
+  | (input : bytes) (start stop : u32) : expectation -> match start with
+    | _ when same_text input start stop "deliver declared failure" ->
+      run_ends failed_run
+    | _ when same_text input start stop "invalid execution" -> run_ends invalid_run
+    | _ when same_text input start stop "unsupported model" ->
+      run_ends unsupported_run
+    | _ when same_text input start stop "inconclusive" -> run_ends limit_run
+    | _ when same_text input start stop "completed trace only" ->
+      run_ends completed_run
+    | _ when same_text input start stop "accept" -> run_ends completed_run
+    | _ when same_text input start stop "reject" -> rejection
+    | _                                          -> unnamed
 
 // A run that ended with failed delivered a failure to main's caller.
 let observed_end :=
-  | (input : bytes) (i stop : u32) : u32 ->
-    match find_text input " failed " i stop < stop with
-      | true  -> failed_run
-      | false -> completed_run
+  | (input : bytes) (i stop : u32) : u32 -> (
+    let found := find_text input " failed " i stop;
+    match found with
+      | _ when found = stop -> completed_run
+      | _                   -> failed_run
+  )
 
 // The run the evaluator reported after accepted: its observation starts
 // with entries, or with the outcome of a run that did not complete.
@@ -104,7 +117,7 @@ let reported_run :=
   | (input : bytes) (said said_end : u32) : u32 -> (
     let observation := space_or_end input said said_end;
     let word        := space_or_end input (observation + 1) said_end;
-    match true with
+    match observation with
       | _ when observation = said_end -> 0
       | _ when same_text input (observation + 1) word "entries" ->
         observed_end input observation said_end
@@ -116,54 +129,51 @@ let reported_run :=
 // an empty span.
 let observed_field :=
   | (input word : bytes) (i stop : u32) : (u32, u32) -> (
-    let found := find_text input word i stop;
-    let start := match found = stop with
-      | true  -> stop
-      | false -> found + size word;
-    let whole := same_text word 0 (size word) " value ";
-    match whole with
-      | true  -> (start, stop)
-      | false -> (start, space_or_end input start stop)
+    let start := after_text input word i stop;
+    match start with
+      | _ when same_text word 0 (size word) " value " -> (start, stop)
+      | _ -> (start, space_or_end input start stop)
   )
 
 // The failure a run delivered, before the offset of its fail, without
 // the quotes of a text.
 let observed_failure :=
   | (input : bytes) (i stop : u32) : (u32, u32) -> (
-    let found := find_text input " failed " i stop;
-    let start := match found = stop with
-      | true  -> stop
-      | false -> found + 8;
+    let start  := after_text input " failed " i stop;
     let finish := last_at input stop start;
-    let quoted := match start + 1 < finish with
-      | true  -> get (input, start) = 34
-      | false -> false;
-    match quoted with
-      | true  -> (start + 1, finish - 1)
-      | false -> (start, finish)
+    match start with
+      | _ when starts_quoted input start finish -> (start + 1, finish - 1)
+      | _                                       -> (start, finish)
   )
+
+// Quotes take two bytes.
+let starts_quoted :=
+  | (input : bytes) (start finish : u32) : bool -> match finish - start with
+    | 0 -> false
+    | 1 -> false
+    | _ -> get (input, start) = 34
 
 // A field the case leaves out matches any run.
 let differs :=
   | (input word key : bytes) (row stop said finish : u32) : bool -> (
     let (wanted, wanted_end) := text_field input key row stop;
     let (seen, seen_end) := observed_field input word said finish;
-    match wanted = stop with
-      | true  -> false
-      | false -> opposite (same_spans input wanted wanted_end seen seen_end)
+    match wanted with
+      | _ when wanted = stop -> false
+      | _ -> opposite (same_spans input wanted wanted_end seen seen_end)
   )
 
 let failure_differs :=
   | (input : bytes) (row stop said finish : u32) : bool -> (
     let (wanted, wanted_end) := text_field input "\"failure\"" row stop;
     let (seen, seen_end) := observed_failure input said finish;
-    match wanted = stop with
-      | true  -> false
-      | false -> opposite (same_spans input wanted wanted_end seen seen_end)
+    match wanted with
+      | _ when wanted = stop -> false
+      | _ -> opposite (same_spans input wanted wanted_end seen seen_end)
   )
 
 let case_differs :=
-  | (input : bytes) (row stop said finish : u32) : bool -> match true with
+  | (input : bytes) (row stop said finish : u32) : bool -> match row with
     | _ when differs input " entries " "\"entries\"" row stop said finish -> true
     | _ when differs input " body " "\"body\"" row stop said finish       -> true
     | _ when differs input " drops " "\"drops\"" row stop said finish     -> true
@@ -175,42 +185,47 @@ let case_differs :=
 // or a rejection, which an unsupported or limited verdict never passes
 // for.
 let compare_scenario :=
-  | (wanted reported : u32) (accepted rejected : bool) : u32 -> match true with
-    | _ when wanted = 0 -> fail_replay "row" "names no run"
-    | _ when wanted = rejected_row -> match rejected with
-      | true  -> 0
-      | false -> fail_replay "verdict" "is not rejected"
-    | _ when opposite accepted     -> fail_replay "verdict" "is not accepted"
-    | _ when wanted = reported     -> 0
-    | _ -> fail_replay "run" "differs from the category of the row"
+  | (input : bytes) (row stop said finish : u32) : u32 -> (
+    let (expected, expected_end) := text_field input "\"expect\"" row stop;
+    let verb := space_or_end input said finish;
+    match expected_run input expected expected_end with
+      | unnamed   -> fail_replay "row" "names no run"
+      | rejection -> match verb with
+        | _ when same_text input said verb "rejected" -> 0
+        | _ -> fail_replay "verdict" "is not rejected"
+      | run_ends wanted -> match verb with
+        | _ when opposite (same_text input said verb "accepted") ->
+          fail_replay "verdict" "is not accepted"
+        | _ when wanted = reported_run input said finish -> 0
+        | _ -> fail_replay "run" "differs from the category of the row"
+  )
 
 // A case states its status and, once accepted, its run.
-let compare_row :=
+let compare_case :=
   | (input : bytes) (row stop said finish : u32) : u32 -> (
     let (status, status_end) := text_field input "\"status\"" row stop;
     let (named, named_end) := text_field input "\"run\"" row stop;
-    let scenario := status = stop;
-    let wanted   := match scenario with
-      | true  -> (
-        let (expected, expected_end) := text_field input "\"expect\"" row stop;
-        expected_run input expected expected_end
-      )
-      | false -> named_run input named named_end;
-    let reported := reported_run input said finish;
-    let verb     := space_or_end input said finish;
-    let accepted := same_text input said verb "accepted";
-    let rejected := same_text input said verb "rejected";
-    match true with
-      | _ when scenario -> compare_scenario wanted reported accepted rejected
+    let verb   := space_or_end input said finish;
+    let wanted := named_run input named named_end;
+    match wanted with
       | _ when opposite (same_spans input said verb status status_end) ->
         fail_replay "verdict" "differs from the status"
-      | _ when opposite accepted -> 0
-      | _ when wanted = 0        -> fail_replay "case" "names no run"
-      | _ when opposite (wanted = reported) ->
+      | _ when opposite (same_text input said verb "accepted") -> 0
+      | 0 -> fail_replay "case" "names no run"
+      | _ when opposite (wanted = reported_run input said finish) ->
         fail_replay "run" "differs from the expected run"
       | _ when case_differs input row stop said finish ->
         fail_replay "run" "differs from a field of the case"
       | _                                              -> 0
+  )
+
+// Only a case has a status.
+let compare_row :=
+  | (input : bytes) (row stop said finish : u32) : u32 -> (
+    let (status, _) := text_field input "\"status\"" row stop;
+    match status with
+      | _ when status = stop -> compare_scenario input row stop said finish
+      | _                    -> compare_case     input row stop said finish
   )
 
 let check_row :=
@@ -220,7 +235,7 @@ let check_row :=
     let (said, finish) := said_of input 0 rows id id_stop;
     let _ := print_span input id id_stop;
     let _ := write 32;
-    match true with
+    match found with
       | _ when found = n     -> (
         let _ := print_text "pending\n" 0;
         0
@@ -235,15 +250,15 @@ let check_row :=
   )
 
 let check_rows :=
-  | (input : bytes) (i rows fixtures n matched : u32) : u32 -> match i < fixtures with
-    | false -> matched
-    | true  -> (
+  | (input : bytes) (i rows fixtures n matched : u32) : u32 -> match i with
+    | _ when i < fixtures -> (
       let stop := line_end input i fixtures;
-      let used := match stop = i with
-        | true  -> 0
-        | false -> check_row input i stop rows fixtures n;
+      let used := match stop with
+        | _ when stop = i -> 0
+        | _               -> check_row input i stop rows fixtures n;
       check_rows input (stop + 1) rows fixtures n (matched + used)
     )
+    | _                   -> matched
 
 let main :=
   | (_ : u32) -> (
@@ -252,7 +267,7 @@ let main :=
     let rows     := first_row     input 0    n;
     let fixtures := first_fixture input rows n;
     let matched  := check_rows input rows rows fixtures n 0;
-    match matched = count_fixtures input fixtures n 0 with
-      | true  -> print_text "execution: every fixture checked against its row\n" 0
-      | false -> fail_replay "fixtures" "a fixture has no row or two rows"
+    match matched - count_fixtures input fixtures n 0 with
+      | 0 -> print_text "execution: every fixture checked against its row\n" 0
+      | _ -> fail_replay "fixtures" "a fixture has no row or two rows"
   )
