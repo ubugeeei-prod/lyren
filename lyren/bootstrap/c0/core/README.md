@@ -81,10 +81,10 @@ The runtime reserves 64 KiB for its frames and the rest of the seed's
 
 Every limit above comes from the places in layout.lr. The arena leaves no
 room to raise one of them alone, and the seed fixes its size. The file
-[layout_wide.lr](layout_wide.lr) divides it differently: 35,998 tokens
-against 44,600 instructions, with the same source bytes and names.
-The next dialect's filters check much and emit little, so they run out of
-tokens with most of their instructions left. Build that compiler from the
+[layout_wide.lr](layout_wide.lr) divides it differently: 135,167
+source bytes and 35,998 tokens against 2,048 names and 52,000 instructions.
+The next dialect's filters check much, spell fewer than 1,000 names and
+emit little, so they run out of tokens and bytes first. Build that compiler from the
 same core and entry:
 
 ```bash

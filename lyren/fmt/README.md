@@ -407,7 +407,7 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 77,361 of the 122,879 bytes that the
+Its trimmed unit is 77,361 of the 135,167 bytes that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since the trim drops
 the spaces that separate no two tokens. Measured as each landed, the
 width pass took 7,204 bytes, the record rule 2,250, the local groups
