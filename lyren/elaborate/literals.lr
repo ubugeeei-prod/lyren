@@ -196,6 +196,147 @@ let fin_fits :=
       | _                    -> false
   )
 
+// The number of a numeral, past its minus if it has one.
+let unsigned_number :=
+  | (b : bytes) (numeral : u32) : u32 -> match node_kind b numeral == tree_prefix with
+    | true  -> first_child b numeral
+    | false -> numeral
+
+// Whether two integer numerals may have one value, however each is spelled:
+// 16, 0x10 and 1.6e1 do, and -0 is 0. Their signs and bits decide most
+// pairs. Two integers of at most 256 bits are equal exactly when they agree
+// modulo ten pairwise coprime moduli whose product passes 2^279. Two larger
+// ones of one size count as equal here, which the caller never accepts.
+let same_integer :=
+  | (b e : bytes) (left right : u32) : bool -> (
+    let first  := unsigned_number b left;
+    let second := unsigned_number b right;
+    let bits   := number_size b first;
+    match true with
+      | _ when opposite (bits == number_size b second) -> false
+      | _ when bits == 0 -> true
+      | _ when opposite (node_kind b left == node_kind b right) -> false
+      | _ when 256 < bits -> true
+      | _                 -> same_residues b e first second 0
+  )
+
+// The moduli, each at most 2^28, so that a residue times a radix of at most
+// 16 leaves room for a digit in a word. The power of two comes last, since
+// wide numerals often end in zero bits.
+let modulus_at :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 268435455
+    | 1 -> 268435453
+    | 2 -> 268435451
+    | 3 -> 268435447
+    | 4 -> 268435441
+    | 5 -> 268435439
+    | 6 -> 268435429
+    | 7 -> 268435423
+    | 8 -> 268435421
+    | _ -> 268435456
+
+// The residue that a list of numerals keeps of each, zero for a number of
+// more than 256 bits, whose exponent may ask for as many doublings.
+let listed_residue :=
+  | (b : bytes) (number : u32) : u32 -> match number_size b number < 257 with
+    | true  -> number_residue b number (modulus_at 0)
+    | false -> 0
+
+// Reading the digits of two numbers takes eight steps for each byte, since a
+// crafted match may hold many large numerals that share residues.
+let same_residues :=
+  | (b e : bytes) (left right k : u32) : bool -> (
+    let start := node_start b left;
+    let width := node_end b left - start + node_end b right - node_start b right;
+    let _     := store_word e 32 (load_word e 32 + width * 8);
+    let m     := modulus_at k;
+    match true with
+      | _ when opposite (elaborate_step e start) -> false
+      | _ when opposite (number_residue b left m == number_residue b right m) -> false
+      | _ when k == 9 -> true
+      | _             -> same_residues b e left right (k + 1)
+  )
+
+// The first offset from i up to end of a mark, a point or the letter of an
+// exponent in either case, or end.
+let mark_from :=
+  | (b : bytes) (i end mark : u32) : u32 -> match true with
+    | _ when i == end                -> end
+    | _ when source_byte b i == mark -> i
+    | _ when source_byte b i + 32 == mark -> i
+    | _                                   -> mark_from b (i + 1) end mark
+
+// The residue of the digits from i up to stop after those of value.
+let digits_residue :=
+  | (b : bytes) (i stop radix modulus value : u32) : u32 -> match i < stop with
+    | false -> value
+    | true  -> match source_byte b i with
+      | 46 -> digits_residue b (i + 1) stop radix modulus value
+      | _  -> (
+        let next := (value * radix + hex_value (source_byte b i)) % modulus;
+        digits_residue b (i + 1) stop radix modulus next
+      )
+
+let raised_residue :=
+  | (value factor count modulus : u32) : u32 -> match count with
+    | 0 -> value
+    | _ -> raised_residue (value * factor % modulus) factor (count - 1) modulus
+
+// The offset of the digit that stands before stop and count more digits.
+let digit_before :=
+  | (b : bytes) (stop count : u32) : u32 -> match source_byte b (stop - 1) with
+    | 46                -> digit_before b (stop - 1) count
+    | _ when count == 0 -> stop - 1
+    | _                 -> digit_before b (stop - 1) (count - 1)
+
+// The value modulo m of a number that is an integer, zero for a zero. Its
+// digits are an integer times a power of ten, or of two in hex. A negative
+// power only drops zeros: whole digits, then the low bits of the last hex
+// digit kept, as 0x1.8p+1 is 0x18 without its three low bits, 3.
+let number_residue :=
+  | (b : bytes) (number m : u32) : u32 -> (
+    let start := node_start b number;
+    let end   := node_end   b number;
+    let hex   := match 2 < end - start with
+      | true  -> source_byte b (start + 1) == 120
+      | false -> false;
+    let (radix, each, first) := match hex with
+      | true  -> (16, 4, start + 2)
+      | false -> (10, 1, start);
+    let (mark, factor) := match hex with
+      | true  -> (112, 2)
+      | false -> (101, 10);
+    let stop   := mark_from b first end  mark;
+    let point  := mark_from b first stop 46;
+    let places := match point == stop with
+      | true  -> 0
+      | false -> (stop - point - 1) * each;
+    let sign := match stop == end with
+      | true  -> 0
+      | false -> source_byte b (stop + 1);
+    let power := match true with
+      | _ when stop == end -> 0
+      | _ when sign < 48   -> digits_value b (stop + 2) end 0
+      | _                  -> digits_value b (stop + 1) end 0;
+    let (up, down) := match sign with
+      | 45 -> (0, places + power)
+      | _  -> (power, places);
+    match true with
+      | _ when number_size b number == 0 -> 0
+      | _ when up < down -> (
+        let last   := digit_before b stop ((down - up) / each);
+        let halved := raised_residue 1 2 ((down - up) % each) m;
+        let value  := digits_residue b first last radix m 0;
+        let digit  := hex_value (source_byte b last);
+        (value * (radix / halved) + digit / halved) % m
+      )
+      | _ -> (
+        let value := digits_residue b first stop radix m 0;
+        raised_residue value factor (up - down) m
+      )
+  )
+
 // A hex digit's value, or 16 for any other byte.
 let hex_value :=
   | (c : u32) : u32 -> match true with

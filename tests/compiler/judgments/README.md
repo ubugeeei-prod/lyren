@@ -122,6 +122,27 @@ changes once the evaluator can run it.
 | [later_range](cases/later_range.lr) | judgments_sort | After a branch of `u8 1`, 256 fits no branch: rejected at the numeral. |
 | [later_effects](cases/later_effects.lr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
 | [later_joined](cases/later_joined.lr) | judgments_sort | A first branch that logs fixes a function that may log, and a pure one fits there: the run logs `noisy` once and returns 3. |
+| [pattern_first](cases/pattern_first.lr) | judgments_guard | `0` matches the arm of 0 and the run returns 7, as the generated code does. |
+| [pattern_rest](cases/pattern_rest.lr) | judgments_guard | 5 matches no numeral, so the final `_` runs: 9. |
+| [pattern_hex](cases/pattern_hex.lr) | judgments_guard | `0xff` names 255, however the subject spells it: 1. |
+| [pattern_signed](cases/pattern_signed.lr) | judgments_guard | The minus belongs to the numeral, so `5` and `(-5)` are two patterns: 2. |
+| [pattern_wide](cases/pattern_wide.lr) | judgments_guard | 4294967296 and 0 agree in their low 32 bits and still differ at `u64`: 2. |
+| [pattern_payload](cases/pattern_payload.lr) | judgments_guard | A numeral under `some` matches the payload: 2. |
+| [pattern_guard](cases/pattern_guard.lr) | judgments_guard | The guard of the first `0` fails, so the second `0` runs: 2. |
+| [pattern_all](cases/pattern_all.lr) | judgments_guard | 0 and 1 are every value of a `u1`, so the match is exhaustive without a name: 3. |
+| [pattern_i128](cases/pattern_i128.lr) | judgments_guard | -1 and 18446744073709551615 share their low 64 bits, all that the evaluator keeps, and still differ: 2. |
+| [pattern_exponent](cases/pattern_exponent.lr) | judgments_guard | `1e2` is 100, a pattern of a `u8`. The run is unsupported, since the evaluator reads no exponent, and never skips the arm. |
+| [pattern_range](cases/pattern_range.lr) | judgments_guard | No octet is 256: a type error at the pattern, never truncated to 0. |
+| [pattern_negative](cases/pattern_negative.lr) | judgments_guard | No `u32` is `-1`: a type error at the pattern. |
+| [pattern_truth](cases/pattern_truth.lr) | judgments_guard | A truth value is no number: a type error at `0`. |
+| [pattern_uncovered](cases/pattern_uncovered.lr) | judgments_guard | 0 and 1 leave out every other `u32`: a coverage error at the match. |
+| [pattern_guarded](cases/pattern_guarded.lr) | judgments_guard | A guarded `some 0` covers nothing, so `some 1` and `none` leave 0 out. |
+| [pattern_payload_rest](cases/pattern_payload_rest.lr) | judgments_guard | `some 3` leaves out every other payload. |
+| [pattern_repeated](cases/pattern_repeated.lr) | judgments_guard | 16 and `1.6e1` are one value, so the second arm never runs. No chapter says whether that is an error. |
+| [pattern_after](cases/pattern_after.lr) | judgments_guard | The name takes every value, so the arm of 0 after it never runs: open in the same way. |
+| [pattern_loan](cases/pattern_loan.lr) | judgments_guard | No chapter says how a numeral matches through a `ref` loan. |
+| [pattern_floating](cases/pattern_floating.lr) | judgments_guard | No chapter says what a numeral matches at a floating type, to which it rounds. |
+| [pattern_fin](cases/pattern_fin.lr) | judgments_guard | No chapter speaks of patterns of a `fin`. |
 | [left](cases/left.lr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
 | [untaken](cases/untaken.lr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
 | [taken](cases/taken.lr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
@@ -389,7 +410,7 @@ cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.l
 cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
-cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
+cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
   lyren/interpret/{handlers,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr

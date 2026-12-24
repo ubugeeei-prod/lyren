@@ -27,12 +27,13 @@ between files. For the run filter, then join these files in this order.
 3. [guards.lr](guards.lr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names.
-4. [records.lr](records.lr) constructs nominal values, through their
+4. [numerals.lr](numerals.lr) tests a numeral pattern against a number.
+5. [records.lr](records.lr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
-5. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
-6. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-7. [main.lr](main.lr) is the run filter.
+6. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
+7. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+8. [main.lr](main.lr) is the run filter.
 
 For the observer, join [text.lr](../syntax/text.lr) and
 [fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
@@ -140,7 +141,12 @@ frame ends, in reverse order of acquisition, and a view never does.
   its pattern matches, the payload under `some`, also nested, or the
   whole subject for a lone name. A record pattern, as `(width := w)`,
   binds views of its fields and `_` none, and the hidden owner keeps the
-  record. Once the arm is taken, a binder of a field that holds a
+  record. A numeral pattern matches the number it names and binds nothing:
+  both words of the two are compared, and their signs where a number has
+  no scalar, since an `i128` -1 and 18446744073709551615 share their words.
+  A numeral that the evaluator does not read as a value either, as `1e2` or
+  one past 64 bits, is unsupported 1 once an arm with it is tried. Once the
+  arm is taken, a binder of a field that holds a
   resource takes it out of the record, as chapter 26 moves `h` alone out
   of `s`: the arm drops it, or what it was given to does, and the hidden
   owner drops the rest after the arm, so `(h := x, n := m) -> close x + m`
@@ -576,8 +582,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 77,121 of the
-122,879 bytes and 20,874 of the 35,998 tokens that the
+Trimmed as the replays build them, the run filter takes 78,950 of the
+122,879 bytes and about 21,100 of the 35,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 31,482 bytes and 9,177 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
