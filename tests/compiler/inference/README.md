@@ -180,6 +180,7 @@ a rejection.
 | [value_letter](cases/value_letter.lyr) | inference_result | An unbound `a` as a value is a scope error: only a signature introduces a parameter. |
 | [declared_letter](cases/declared_letter.lyr) | inference_result | A declared `a` resolves first and introduces no parameter: accepted. |
 | [nat_input](cases/nat_input.lyr) | inference_result | `nat`, a type of full Lyren that INF.APP.014 writes, is outside this prelude: unsupported `type`, never a scope error. |
+| [level_input](cases/level_input.lyr) | inference_result | `level`, which a universe parameter has as its type, is outside it as well. So is `usage`. |
 | [declared_nat](cases/declared_nat.lyr) | inference_result | A unit that declares `nat` itself gives it that meaning: accepted. |
 | [most_candidates](cases/most_candidates.lyr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lyr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
