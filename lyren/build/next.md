@@ -1,7 +1,7 @@
 # Check and run the next dialect
 
-`lyren check --next FILE` checks a source of the
-[next dialect](../syntax/), and `lyren exec --next FILE` runs one that the
+`lyren check --next FILE...` checks a unit of the
+[next dialect](../syntax/), and `lyren exec --next FILE...` runs one that the
 checks accept. S0 stays the default, and nothing infers the dialect.
 
 ```text
@@ -17,11 +17,30 @@ type.lyr:4:7  error[N30] Rejected by the type check
 
 The [parse filter](../elaborate/), the
 [group filter](../elaborate/recursion.md) and the checker read the
-source in turn, and the first finding ends the command. A broken source
+unit in turn, and the first finding ends the command. A broken source
 shows each of its syntax errors. `lyren exec --next` then runs `main` in the
 [reference evaluator](../interpret/) without compiling it. Each entry of
 `log` takes a line, spelled as in a literal, and the last line is main's
 value. The program reads no input.
+
+Several files make one unit, joined in the order of the command. Each but
+the last ends with the header of its [module](../elaborate/README.md#modules),
+and a later file imports from it by that path. A finding names the file that
+holds it. No command looks for a file that an import may mean.
+
+```text
+$ lyren exec --next scale.lyr uses.lyr
+twice
+value 42
+$ lyren check --next scale.lyr misuse.lyr
+misuse.lyr:4:18  error[N30] Rejected by the type check
+  |   | () -> double true
+  |                  ^
+```
+
+[scale.lyr](../../tests/next/scale.lyr) ends with
+`let env.module := env.demo.scale`, and [uses.lyr](../../tests/next/uses.lyr)
+starts with `let env.demo.scale.(double)`.
 
 | Exit status | Meaning | Codes |
 | --- | --- | --- |

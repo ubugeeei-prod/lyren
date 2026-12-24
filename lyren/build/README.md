@@ -496,8 +496,8 @@ adapters and per-profile feature switches.
 
 ## Check and run the next dialect
 
-`lyren check --next FILE` and `lyren exec --next FILE` take a source of the
-next dialect. See [their results and exit statuses](next.md).
+`lyren check --next FILE...` and `lyren exec --next FILE...` take the files of
+one next-dialect unit. See [their results and exit statuses](next.md).
 
 ## Local packages and frozen builds
 
