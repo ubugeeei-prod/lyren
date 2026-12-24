@@ -224,13 +224,18 @@ ly_add resolves with nothing granted, since `selection.resolve` has no such
 input, and the runs of [add_call.lyr](add_call.lyr) below link it into a
 static executable. The WASI command imports two functions of Preview 1, so
 it is refused with nothing granted, with either function alone, with the
-byte I/O of the core module, and with fd_read under another module name,
-with one input or with an i64. Only both functions as the command declares
-them resolve. The core module needs `env.read` and `env.write` in the same
-way, and the functions of Preview 1 do not serve it. Among other modules,
-one without imports resolves with nothing granted, an imported memory is no
-function, and a type that is not there, a second import section, a count
-beyond the section, a cut module and a component are malformed.
+byte I/O of the core module, and with fd_read under a shorter name or
+another module name, with one input or with an i64. Only both functions as
+the command declares them resolve. The core module needs `env.read` and
+`env.write` in the same way, and the functions of Preview 1 do not serve it.
+
+Then come modules that no emitter writes. One without imports resolves, and
+so does one that imports a function of every lane between sections that do
+not matter here. An imported memory is no function. The others are
+malformed: a type or an import beyond the count of its section, a second
+import section, an unknown section, a count that the section cannot hold or
+that has more than 32 bits, a cut module, a cut header, a component and
+another magic word.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
