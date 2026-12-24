@@ -121,8 +121,8 @@ the other type.
 ## Goals at a cursor
 
 Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/goals.md)
-from the same core as the acceptance rows and trims the whole unit,
-including the grammar scan and the reporter, to fit C0's former 81,919 bytes.
+from the same core as the acceptance rows with the
+[wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
 Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
@@ -166,7 +166,7 @@ and without the arena rule the arena part. Without any recovery,
 
 Then [companion.lyr](companion.lyr) builds the
 [companion](../../../lyren/goals/) from this checkout. The suite's
-C0 compiles the reporter, and the shared wasm1 emitter lowers it twice
+wide C0 compiles the reporter, and the shared wasm1 emitter lowers it twice
 to the same `goals.wasm`. The module must start with the wasm1 header and
 import exactly `env.read` and `env.write`, and it must fit 1 MiB. Every
 generator runs twice per file with identical output: `package.json` and

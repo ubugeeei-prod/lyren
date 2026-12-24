@@ -64,39 +64,23 @@ expanded preview of those occurrences. An LF requests executable specialization.
 For workspace builds the first file separator supplies that LF, so the first
 source byte is at offset zero. Only this entry prints a rejection as a line of
 its own and the expanded preview, so it defines both printers itself. The
-renderer and the goal reporter link `display.lyr` without them, which spares each
-67 tokens and leaves their images unchanged.
+renderer and the goal reporter link `display.lyr` without them.
 
-These units sit at the limits of C0. The overload test compiles the
-dialect scan, the checker and its own cases as one unit, so the checker
-leaves rendering to `display.lyr`. The CLI and editor filters and the
-overload test exceed C0's former 81,919 source bytes, so the Linux and Darwin
-builders drop indentation and whole-line comments first, which leaves
-the image unchanged. `lyren build` filters any larger unit the same way, so
-`//editor:render` and `//editor:overloads` build from their workspace
-targets. The standalone checker and the specializer still fit as plain
-sources.
+The units that join the checker hold up to 35,834 tokens, and the plain C0
+reads 33,097. So the [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens)
+builds each of them: the editor's `lsp_render`, the CLI's `specialize`, the
+goal reporter, the solver's kernel adapter and the programs of the native
+suites. The adapter joins `arena.lyr` through `declarations.lyr` with the
+`solver*.lyr` files. `lyren build` uses that compiler for every target. Its
+image equals that of the plain C0 for a unit that both read.
 
-C0 also stops at 33,097 tokens per unit, and trimming removes none. The
-tightest units are the goal reporter and the filters below. The solver's kernel
-adapter, which joins `arena.lyr` through `declarations.lyr` with the
-`solver*.lyr` files, needs the wide compiler.
-The [resource report](../../../.x/resources.lyr) also fails a packaged
-tool above 32,585 tokens, which bounds the editor's `lsp_render` and the
-CLI's `specialize` filter. Count all of them before growing the core. A
-curried call such as `level b 0 0` costs fewer tokens than the product
-call `level (b, 0, 0)` and compiles to the same image, so the term,
-substitution and display helpers take curried inputs. For the same
-reason the core writes `: u32` as a result type only where C0 needs
-one, on a function that an earlier definition or the function itself
-calls (E28). A `: bool` or product result stays written. A record's
-tag is read with `tag_of b term`, which costs half the tokens of
-`get (b, term)`, about 280 in each unit that joins the core, and one
-call: the boundary case of thirteen wraps took 0.23 to 0.24 s instead
-of 0.22 s on darwin-01. A byte inside a record, such as the binder marks
-at `record + 2`, is still read with `get`. The solver
-adapter's prelude tables match bare numerals, since a typed arm such as
-`(0 : u32)` costs four more tokens and builds the same image. `next_fact`,
+The term, substitution and display helpers take curried inputs, as in
+`level b 0 0`. The core writes `: u32` as a result type where C0 needs one, on
+a function that an earlier definition or the function itself calls (E28). A
+`: bool` or product result stays written. A record's tag is read with
+`tag_of b term`, which costs one call: the boundary case of thirteen wraps took
+0.23 to 0.24 s instead of 0.22 s on darwin-01. A byte inside a record, such as
+the binder marks at `record + 2`, is still read with `get`. `next_fact`,
 `origin_of`, `print_slice`, `report_error`, `display_type` and
 `type_fields` keep one product input, since the editor's renderer and
 overload test call them too. The overload test finds a declaration's

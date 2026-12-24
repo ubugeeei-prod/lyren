@@ -89,17 +89,19 @@ checks workflow binds, once trimmed. A row gives the source bytes, the
 instructions C0 emits before removing unreachable code and the tokens it
 reads, as counted by [c0_count.lyr](c0_count.lyr) built from the nine core
 sources. The report fails a packaged tool above 120,831 bytes, 50,111
-instructions or 32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits. The next dialect's filters go through the
-[wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens)
-and keep the same margins from its limits. Harness units are reported against the
-51,136-instruction and 33,097-token limits themselves.
+instructions or 32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits. Every
+filter but `trim`, `lower` and those of `lyren profile` goes through the
+[wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens),
+which C0 compiles first, and keeps the same margins from the limits of that
+one. Harness units are reported against the 51,136-instruction and
+33,097-token limits themselves.
 The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the offline CLI checks and
 the manifest, linker, native test and WASI suites with this same package.
 
 The bootstrap job runs the [native archive tests](../tests/compiler/archive/).
 They check malformed images and truncated records, then pack and restore
-all 21 shared filters, the Darwin lowerer and the Linux driver. The tests
+all 20 shared filters, the Darwin lowerer and the Linux driver. The tests
 reject stale source keys and modified images, check reuse and relink the
 driver. The catalog must fit in 448 KiB and the driver in 3 MiB. The
 catalog exists only during the test. The installed filters are separate

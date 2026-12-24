@@ -5,9 +5,9 @@ of [universe schemas and conversion](../../../lyren/.x/spec/11-levels.md)
 with the [dependent checker](../../../lyren/compiler/dependent/).
 [replay.lyr](replay.lyr) builds the same CLI filter as the
 [acceptance rows](../evidence/README.md#usage-annotations): the grammar
-scan, the checker core trimmed by `bind_input.lyr`, the specializer and
-the CLI entry. [binders.lyr](../evidence/binders.lyr) supplies the helpers
-that run it.
+scan, the checker core, the specializer and the CLI entry, compiled by the
+[wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
+[binders.lyr](../evidence/binders.lyr) supplies the helpers that run it.
 
 [reader.lyr](reader.lyr) reads each shard as data and runs nothing. It
 takes line comments and products of the family's shape, token by token.
