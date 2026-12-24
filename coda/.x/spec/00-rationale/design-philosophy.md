@@ -104,8 +104,9 @@ bootstrap seed path until Coda independently demonstrates equivalent
 observables. (ADR-050.)
 
 The implementation language of Coda's tools does not merge the two layers.
-Coda's tools may be written in Lyren or in any other language that can read
-and write bytes. What matters for the IR is that the module format, the
+Coda's tools in this repository are written in Lyren and built by the Lyren
+compiler. Another implementation of the format may use any language that can
+read and write bytes. What matters for the IR is that the module format, the
 verifier contract, and the target descriptors are independent of the
 implementation language.
 
@@ -427,7 +428,7 @@ import/export signature. Lyren keeps its evidence and Coda does not unfold
 it. Coda does not depend on Lyren proof terms; Lyren erases evidence before
 lowering. (ADR-001, ADR-051, ADR-035.)
 
-Implementation language is a separate question. Coda's tools may be written
+Implementation language is a separate question. Coda's tools are written
 in Lyren because Lyren is a suitable implementation language, but the IR and
 its verifier remain usable from any language that can read and write Wire
 bytes.

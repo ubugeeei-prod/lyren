@@ -1,6 +1,7 @@
 # Coda Wire v1 Architecture Decision Records
 
-Status: accepted design record for the Coda Wire v1 specification. This file
+Status: design record of the Coda Wire v1 proposal, not yet approved by the
+project. The [README](../README.md) states the approval rule. This file
 expands the ADR index in [MASTER-LEDGER.md](../MASTER-LEDGER.md) into complete
 decision records. It does not redefine the normative names, types, opcodes,
 attributes, error codes, trap codes, target triples, limits, effects, or
@@ -37,7 +38,8 @@ Each record has the same fields:
 
 Status vocabulary:
 
-- **Accepted** means the decision is part of the Wire v1 design and is
+- **Accepted** means the decision is part of the proposed Wire v1 design and
+  binds the other files of the proposal. Once the proposal is approved, it is
   normative for new v1 readers, verifiers, passes, and backends.
 - **Accepted, implemented for Wire v0** means the decision describes behavior
   that already exists and is frozen. The v1 side of the same record is a new
@@ -3532,7 +3534,8 @@ and ELF output. The first C0 image came from a temporary Rust transcription
 whose host tool is not in the checkout; the independent audit of that first
 translation is issue #8. The B0 native lowerer in this checkout is the
 separate B0 native path, not the design 17.1 C0 ELF path. C1 through C3 are
-planned language stages. Coda is a standalone IR and an optional backend that
+planned language stages. Lyren's self-host is contained in `lyren/` and does
+not pass through Coda. Coda is a standalone IR and an optional backend that
 becomes the main backend after bootstrap. Issue #16 lowers checked runtime
 terms to Coda, and issue #17 extends Coda beyond single-block i32. A fixed
 point is reproducibility evidence, not correctness evidence.
@@ -3542,8 +3545,9 @@ contract. C0 owns syntax, type checking, and ELF output for its S0 subset. The
 B0 native lowerer is a separate B0 native path for bootstrap and comparison;
 it is not the C0 ELF path and not the Coda backend. Coda is an optional backend
 for C0 through C3 that becomes the target main backend for ordinary programs
-after bootstrap. The Coda tools are written in Lyren and built by the
-bootstrap, but the Coda verifier, pass pipeline, and target contracts are
+after bootstrap. Wire v1 implementation and that routing wait until the Lyren
+compiler handles enough syntax. The Coda tools are written in Lyren and built
+by the Lyren compiler, but the Coda verifier, pass pipeline, and target contracts are
 independent of the implementation language and of B0. Coda is not a required
 dependency of the bootstrap chain. A migration from B0 to Coda must preserve
 the B0 observables, including exit status, output, traps, and divergence, and
@@ -3576,10 +3580,11 @@ first generation, the expected representation changes, and the audit result.
    needs a small, reproducible seed and an independently audited first image.
    Replacing it before Coda has equivalent evidence would make the bootstrap
    depend on the new compiler.
-2. **Use Coda to bootstrap itself from the start.** Rejected because the
-   first Coda image would need a Coda compiler, creating a circular
-   dependency. The repository requires a fixed point to check reproducibility,
-   not correctness.
+2. **Require the Coda backend to build Coda from the start.** Rejected
+   because Coda is a set of Lyren programs. Its first build needs a Lyren
+   compiler that works without Coda; requiring the Coda backend there would
+   create a circular dependency. The repository requires a fixed point to
+   check reproducibility, not correctness.
 3. **Make B0 the Coda IR or reuse the B0 verifier for Coda.** Rejected because
    B0 is a bounded stack image with different operations, limits, and
    semantics. Sharing a verifier would conflate two contracts and would not

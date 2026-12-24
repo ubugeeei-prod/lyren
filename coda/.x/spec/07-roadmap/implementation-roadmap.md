@@ -1,6 +1,6 @@
 # Coda Implementation Roadmap
 
-Status: normative sequencing and evidence plan for implementing Wire v1 as
+Status: proposed sequencing and evidence plan for implementing Wire v1 as
 the complete Lyren 0.15 lowering target. This file fixes the phase order,
 entry and exit gates, required evidence, issue mapping, acceptance-corpus
 policy, risk register, and rollback rules. It does not change the semantics
@@ -81,6 +81,26 @@ and the Coda main backend remain as specified. The feature coverage matrix in
 normative for feature flags, v1 design status, implementation phase, and
 acceptance tests. The Coda effect set is an over-approximation of runtime
 operations and does not replace source effect-row checking.
+
+### 1.1 Entry condition for Wire v1
+
+Coda is implemented in Lyren, and Lyren's self-host in `lyren/` does not pass
+through Coda. Language work in `lyren/` therefore comes first. Phase 0 covers
+existing behavior and can run at any time. Phase 1 starts only when both of
+these hold:
+
+1. The Wire v1 design is approved. This specification set is a proposal; the
+   [README](../README.md) states the approval rule.
+2. The Lyren compiler handles enough syntax to implement Wire v1 in Lyren.
+
+**Open decision.** "Enough syntax" has no agreed list yet. Before Phase 1
+starts, the project records the language forms the implementation uses and the
+compiler entry point that must accept them, with a passing example of each.
+This file does not choose that list.
+
+The Lyren compiler is routed through Coda later, by the issue #16 adapter in
+Phase 5. [Integration section 5.2](lyren-and-b0-integration.md#52-building-with-the-coda-backend)
+gives the build stages.
 
 ## 2. Phase 0: Wire v0 freeze and baseline
 
@@ -290,7 +310,8 @@ uses the explicit v1 runtime model or records that inconclusive outcome.
 
 ### 3.2 Dependencies
 
-Phase 1 depends on Phase 0. Its normative inputs are
+Phase 1 depends on Phase 0 and on the entry condition of
+[section 1.1](#11-entry-condition-for-wire-v1). Its normative inputs are
 [wire-format.md](../02-ir-v1/wire-format.md),
 [type-system.md](../02-ir-v1/type-system.md),
 [cfg-and-ssa.md](../02-ir-v1/cfg-and-ssa.md),
@@ -1058,7 +1079,7 @@ emitter and the B0 native backend remain available. A failed target
 validation blocks publication. No output falls back silently to another
 target, another profile, or the B0 path.
 
-## 7. Phase 5: Sessions, artifacts, versioning, Lyren lowering, self-host
+## 7. Phase 5: Sessions, artifacts, versioning, Lyren lowering, Coda backend
 
 ### 7.1 Scope
 
@@ -1068,8 +1089,9 @@ eviction, atomic publication, and the relationship between the Wire reader
 and the LYRA 1.0 container. It resolves issue #76. It implements the single
 Lyren-to-Coda lowering adapter of issue #16, including erasure, layout, state
 tokens, calls, traps, effects, ownership, borrowing, linearity, and resource
-contracts. It implements the self-host path for Coda and the B0 downgrade
-described in [lyren-and-b0-integration.md](lyren-and-b0-integration.md).
+contracts. It lets the Lyren compiler select Coda as its backend and
+implements the B0 downgrade, as described in
+[lyren-and-b0-integration.md](lyren-and-b0-integration.md).
 
 Phase 5 also implements the Lyren 0.15 feature coverage matrix and the v1
 lowering contracts of
@@ -1097,10 +1119,10 @@ The Wire v1 reader remains its own reader; the container does not replace it.
 
 Phase 5 depends on Phase 4, issue #75, issue #17, and issue #76. The lowering
 adapter depends on issue #16 and on the runtime terms from C1, C2, and C3
-(issues #10, #11, #12, and #13). The self-host and B0 downgrade depend on the
-bootstrap provenance work of issues #8, #29, and #14, and on the artifact and
-package work of issues #19, #20, and #21. The B0 path remains the bootstrap
-path throughout.
+(issues #10, #11, #12, and #13). The Coda-backend builds and B0
+downgrade depend on the bootstrap provenance work of issues #8, #29, and #14,
+and on the artifact and package work of issues #19, #20, and #21. The B0 path
+remains the bootstrap path throughout.
 
 ### 7.3 Deliverables
 
@@ -1154,7 +1176,9 @@ path throughout.
   reproducibility evidence, not correctness evidence.
 - A differential replay that compares the C0 B0 path, the C0 Coda path, and
   the reference evaluator on the same source and inputs.
-- A Coda self-host build and a recorded B0 downgrade procedure.
+- A build of the Coda tools, and a self-build of the Lyren compiler, by the
+  Lyren compiler with the Coda backend, plus a recorded B0 downgrade
+  procedure.
 
 ### 7.4 Completion criteria
 
@@ -1205,7 +1229,8 @@ path throughout.
   language lower their runtime control, memory, calls, and the v1 feature
   constructs of section 3.10; formal definitions, executable judgments, and
   theorems remain in Lyren.
-- Coda self-host builds with pinned inputs and produces a reproducible fixed
+- The Lyren compiler, using the Coda backend and pinned inputs, builds the
+  Coda tools and itself, and its self-build reaches a reproducible fixed
   point. The fixed point is reported as reproducibility, not as correctness.
   The independent audit of the first image and the seed provenance work are
   recorded.
@@ -1824,8 +1849,10 @@ only when its acceptance examples, contracts, and negative controls are met.
 
 The dependency order is:
 
-1. Phase 0 baseline, then Phase 1 core, which provides the typed CFG, calls,
-   traps, and versioning needed by every later phase.
+1. Phase 0 baseline, then the entry condition of
+   [section 1.1](#11-entry-condition-for-wire-v1), then Phase 1 core, which
+   provides the typed CFG, calls, traps, and versioning needed by every later
+   phase.
 2. Phase 2 memory, state, effects, and atomics, which completes the #17
    memory extension and the memory-related part of #75.
 3. Phase 3 passes and translation validation, which makes optimization and
@@ -1833,7 +1860,7 @@ The dependency order is:
 4. Phase 4 ELF64 and Wasm targets, which completes the initial target part
    of #75.
 5. Phase 5 sessions, artifacts, versioning, #16 lowering, #76 artifacts, and
-   self-host.
+   Lyren compiler builds through the Coda backend.
 6. Phase 6 v1 feature semantics and runtime: SIMD, arbitrary-width integers,
    `f128`, `fin`, threads and TLS, channels and blocking, async and futures,
    effect handlers and effect rows, recoverable `fail`, state regions, arena
@@ -1846,8 +1873,9 @@ The dependency order is:
 The bootstrap provenance issues #8, #29, and #14 run in parallel with Coda
 work but are not Coda blockers. They become prerequisites for the B0
 downgrade and the self-host trust statement. The C1, C2, and C3 issues #10,
-#11, #12, and #13 run in parallel with Phases 1 through 4 and are
-prerequisites for the full closure of #16. The artifact, package, and
+#11, #12, and #13 supply the syntax that the entry condition names before
+Phase 1. Their remaining work runs in parallel with Phases 1 through 4 and is
+a prerequisite for the full closure of #16. The artifact, package, and
 performance issues #19, #20, and #21 are prerequisites for the full closure
 of #76.
 
@@ -1937,11 +1965,12 @@ denominator and is not reported as a pass, a rejection, or a trap.
 | Gate | Exit condition | Evidence |
 | --- | --- | --- |
 | G0 | Wire v0 is frozen and the baseline reproduces. | 94 v0, 47 native, sessions, WASI polynomial, 14 semantics rows, two paths. |
+| Entry | Wire v1 implementation may start. | The approved design, the recorded language-form list, and a passing example of each form at the named Lyren compiler entry point. |
 | G1 | The v1 core reader, writer, verifier, and interpreter are accepted. | V1xx-V5xx and V8xx negative cases, round-trip properties, fuel cases, v0 compatibility. |
 | G2 | Memory, state, effects, and atomics are accepted. | V6xx and V7xx cases, trap-before-mutation, resource contracts, memory-profile cases. |
 | G3 | Passes and translation validation are accepted. | Pass contracts, proof records, independent validation, negative transformations. |
 | G4 | The initial ELF64 and Wasm targets are accepted. | Target validation, interpreter comparison, ABI fixtures, freestanding audit, determinism. |
-| G5 | Sessions, artifacts, versioning, lowering, and self-host are accepted. | Session differential, container negative cases, C0-C3 lowering, feature coverage matrix and lowering contracts, adapter validation records, build profiles and LTO, self-host generations, B0 downgrade gate. |
+| G5 | Sessions, artifacts, versioning, lowering, and Lyren compiler builds through the Coda backend are accepted. | Session differential, container negative cases, C0-C3 lowering, feature coverage matrix and lowering contracts, adapter validation records, build profiles and LTO, self-host generations, B0 downgrade gate. |
 | G6 | The v1 feature semantics and runtime are accepted. | Every Phase 6 feature flag implemented by the reader, verifier, interpreter, and adapter; SIMD, wide-integer, `f128`, `fin`, thread and TLS model, channel and blocking, async and future, handler and effect row, `fail`, state region, arena and stack, mutable view, feature dispatch, GC, exception and unwinding, niche, fast-math, core debug, and collection cases. |
 | G7 | The v1 target profiles, linking, and completion are accepted. | Mach-O, PE/COFF, board, Thumb, AAPCS32, Wasm Component and WIT, dynamic linking, target and ABI validation, the complete feature coverage matrix, and the C3 coverage record. |
 

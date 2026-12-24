@@ -1,6 +1,6 @@
 # Lyren and B0 Integration
 
-Status: normative integration plan for making Coda the Lyren intermediate
+Status: proposed integration plan for making Coda the Lyren intermediate
 representation and target backend while keeping the B0 native path as the
 bootstrap path. This file states how checked Lyren runtime terms lower to
 Wire v1, how the B0, C0, C1, C2, and C3 stages relate to Coda, how the B0
@@ -34,13 +34,15 @@ The integration preserves these invariants:
    paths, closures, layouts, and the runtime contract that remains.
 3. Coda independently verifies the module it receives. A Lyren "checked" flag
    is not a Coda verification.
-4. B0 is the bootstrap seed and the handoff path. Coda is not a required
-   dependency of the bootstrap chain.
+4. B0 is the bootstrap seed and the handoff path. Lyren's self-host is
+   contained in `lyren/` and does not pass through Coda today. Coda is never
+   a required dependency of the bootstrap chain.
 5. B0 and Coda keep separate verifiers, separate pass pipelines, and
    separate acceptance evidence. They are compared on shared observables, not
    merged into one contract.
 6. The implementation language of Coda's tools does not merge the layers.
-   Coda's tools are written in Lyren and are built by the bootstrap, but the
+   Coda's tools are written in Lyren and are built by the Lyren compiler.
+   Coda does not read Lyren source and does not compile itself. The
    Wire v1 format, the verifier, and the target descriptors are independent
    of that implementation language.
 7. A fixed point is reproducibility evidence, not correctness evidence.
@@ -84,7 +86,7 @@ The phrase "the native B0 path is separate" means all of the following:
 | --- | --- | --- |
 | B0 | Small readable seed instruction image, executed by the small seed executor. Magic `4c 42 30 01`, 1 through 65,536 instructions, 5 bytes per record, 4,096-entry operand and return stacks, fuel of one per instruction including halt. The separate B0 native path lowers a validated B0 image to a static Linux x86-64 ELF with 1 MiB memory, 5,000,000,000 fuel, and 64 bytes per instruction. The B0 Wasm path emits a core module with `env.read` and `env.write` imports and a `run` export. The B0 WASI path emits `_start` and `memory` with `fd_read` and `fd_write` imports. | B0 is the bootstrap seed and remains separate. It is not the Coda IR and not the lowering target. Design 17.1 keeps the Rust seed to the B0 executor; syntax, type checking, and ELF output belong to C0. The B0 native path is separate from Coda and from the C0 ELF responsibility. After the downgrade B0 is bootstrap-only. |
 | S0 | The first-order compiler-writing dialect. Revision 7 is the input contract of C0. The toolchain chapter still says revision 6 in one line; the S0 chapter and the compiler README say revision 7. | S0 is the source dialect that C0 accepts. Coda receives its erased runtime terms through the C0 optional backend and, later, through C1, C2, and C3 lowering. |
-| C0 | Lyren compiler for the S0 subset. Design 17.1 assigns syntax, type checking, and ELF output to C0. The repository's current bootstrap path factors ELF emission into the separate B0 native lowerer; that route is the separate B0 native path and is not the design 17.1 C0 ELF path. The first 29,284-byte C0 image came from a temporary Rust transcription whose host tool is not in the checkout. Two rebuilds agree with the checked-in image. The fixed point is reproducible, and the independent audit of the first translation is issue #8. | C0 is the first optional Coda backend target. It is also the implementation language of the current Coda tools. C0 must remain buildable without Coda. The fixed point is reproducibility evidence, not correctness evidence. |
+| C0 | Lyren compiler for the S0 subset. Design 17.1 assigns syntax, type checking, and ELF output to C0. The repository's current bootstrap path factors ELF emission into the separate B0 native lowerer; that route is the separate B0 native path and is not the design 17.1 C0 ELF path. The first 29,284-byte C0 image came from a temporary Rust transcription whose host tool is not in the checkout. Two rebuilds agree with the checked-in image. The fixed point is reproducible, and the independent audit of the first translation is issue #8. | C0 is the first optional Coda backend target. It also compiles the current Coda tools, which are written in S0. C0 must remain buildable without Coda. The fixed point is reproducibility evidence, not correctness evidence. |
 | C1 | Planned. Adds modules, polymorphism, and borrowing (issue #10). | Modules become Coda modules and symbols. Polymorphism is specialized and dictionaries are specialized before lowering. Borrowing and regions are checked and erased; Coda receives runtime values, layout, and cleanup, not loans or regions. |
 | C2 | Planned. Adds effects, dependent elaboration, and a small independent evidence checker (issues #11 and #12). | Effect rows lower to the closed Coda effect set and an explicit state token. Dependent evidence is erased. Runtime effects, traps, and cleanup remain. The independent evidence checker is not the Coda verifier. |
 | C3 | Planned. Adds paths, universes, and the remaining language (issue #13). Formal definitions, executable judgments, and theorems stay in Lyren. | Paths and universes are erased. Coda receives runtime control, memory, and calls. Transport and resource contracts lower to explicit checks, certificates, or declared assumptions. |
@@ -93,9 +95,10 @@ The phrase "the native B0 path is separate" means all of the following:
 The stages build on their predecessors. C0 builds with the seed. C1 builds
 with C0. C2 builds with C1. C3 builds with C2. Each stage compares its
 binaries, public types, and test results with the previous generation under
-pinned inputs. Coda lowering is added as an optional backend for each stage;
-it does not replace the stage's ability to build itself through the
-predecessor.
+pinned inputs. None of this passes through Coda today. After the
+[entry condition](implementation-roadmap.md#11-entry-condition-for-wire-v1)
+holds, Coda lowering is added as an optional backend for each stage; it does
+not replace the stage's ability to build itself through the predecessor.
 
 ### 2.1 C0, C1, C2, C3 and Coda v1 coverage
 
@@ -948,7 +951,8 @@ The current default path for ordinary programs is the B0 native path: C0
 compiles S0 to B0, and the native lowerer emits a static Linux x86-64 ELF.
 The B0 path is a prototype with fixed 64-byte instruction slots, 1 MiB
 memory, and 5,000,000,000 fuel. Coda currently emits Wasm v1 and has
-sessions. Coda is not the default native backend.
+sessions. No part of the Lyren compiler's own build passes through Coda, and
+Coda is not the default native backend.
 
 Design 17.1 assigns syntax, type checking, and ELF output to C0 and keeps the
 Rust seed to the B0 executor. The B0 native lowerer in this checkout is the
@@ -1063,33 +1067,41 @@ recorded as a deviation from a hand translation of the B0 seed, and issue #8
 is the independent audit. The fixed point is reproducibility evidence, not
 correctness evidence.
 
-### 5.2 Coda self-host
+### 5.2 Building with the Coda backend
 
 The Coda tools are written in Lyren. Issue #26 moved standalone Coda and its
 tools to Lyren. That is an implementation-language fact, not a statement
 that B0 is the Coda IR.
 
-Coda self-host proceeds in stages:
+Coda has no self-host of its own. It does not read Lyren source, so it cannot
+compile the Lyren programs that implement it. In every stage below the Lyren
+compiler does the compiling; only the backend it uses changes:
 
-1. Stage A: the Coda tools are built by the C0/B0 bootstrap. This is the
-   current state.
-2. Stage B: the Coda backend, through the issue #16 adapter, compiles the C0
-   subset. The Coda tools are rebuilt by the Coda backend. The outputs are
-   compared with the bootstrap build.
-3. Stage C: C1, C2, and C3 runtime terms lower to Coda. The Lyren compiler is
-   lowered to Coda. The Coda backend compiles the Lyren compiler.
-4. Stage D: the Coda tools are built by the Coda backend and reproduce
-   themselves.
+1. Stage A: the Lyren compiler builds itself inside `lyren/`, and builds the
+   Coda tools, through C0 and B0. Neither build passes through Coda. This is
+   the current state.
+2. Stage B: the Lyren compiler handles enough syntax, as the
+   [entry condition](implementation-roadmap.md#11-entry-condition-for-wire-v1)
+   requires. Wire v1 is implemented in Lyren and still built through the
+   existing path.
+3. Stage C: the Lyren compiler gains the issue #16 adapter and can select Coda
+   as its backend, starting with the C0 subset. It rebuilds the Coda tools
+   with that backend. The observable behavior of the result is compared with
+   the Stage B build.
+4. Stage D: C1, C2, and C3 runtime terms lower to Coda. The Lyren compiler
+   builds itself with the Coda backend, and successive generations are
+   compared. The path without Coda stays buildable.
 
 Each stage records the erased evidence, the remaining Coda obligations, the
 target descriptor, the memory profile, the feature set, the layout revision,
 the resource contracts, and the checker revision. Each stage compares its
 output with the previous stage and with the reference evaluator. The first
-Coda-in-Coda image is audited independently.
+Lyren compiler image and the first Coda tool images produced through the Coda
+backend are audited independently.
 
-Stage C follows the complete v1 feature coverage matrix of section 2.1. Every
-C3 feature is a v1 feature and follows section 3.11. The C3 self-host closes
-after the Phase 6 feature semantics and the Phase 7 target profiles are
+Stage D follows the complete v1 feature coverage matrix of section 2.1. Every
+C3 feature is a v1 feature and follows section 3.11. The C3 self-build
+closes after the Phase 6 feature semantics and the Phase 7 target profiles are
 complete. The B0 native path remains separate throughout.
 
 ### 5.3 Fixed point is not correctness
@@ -1097,8 +1109,8 @@ complete. The B0 native path remains separate throughout.
 [33-build.md](../../../../lyren/.x/spec/33-build.md) states: "A fixed point
 checks reproducibility, not correctness." A byte-identical rebuild can
 reproduce a shared error. A fixed point cannot verify the translating
-program. Coda's self-host fixed point is therefore reported as
-reproducibility evidence only. Correctness evidence is the independent
+program. A fixed point reached through the Coda backend is therefore reported
+as reproducibility evidence only. Correctness evidence is the independent
 verifier, the reference interpreter, the differential tests, the negative
 cases, the target validators, the ABI peer runs, and the independent audit of
 the first image. A successful self-build does not close issue #8, issue #29,
@@ -1107,7 +1119,8 @@ or issue #14.
 The bootstrap chain remains independent of Coda. Coda does not become the
 seed. The bootstrap does not require the full evaluator. The dedicated
 configuration reader is retired only after both self-builds agree and the
-acceptance suite passes. Coda's self-host does not change that rule.
+acceptance suite passes. Building with the Coda backend does not change that
+rule.
 
 ## 6. Resolving issues #16, #17, #75, and #76
 
@@ -1309,9 +1322,11 @@ remaining gaps.
 
 Procedure:
 
-1. Lower the C0 subset first: u32, bool, bytes, products, nominal sums, local
-   bindings, unsigned operations, exhaustive bool and nominal matches, and
-   tail self calls.
+1. Start after the
+   [entry condition](implementation-roadmap.md#11-entry-condition-for-wire-v1)
+   and the #17 and #75 dependencies hold. Lower the C0 subset first: u32,
+   bool, bytes, products, nominal sums, local bindings, unsigned operations,
+   exhaustive bool and nominal matches, and tail self calls.
 2. Erase only proven irrelevant evidence. Keep transparent computation where
    conversion reads it. Specialize known dictionaries.
 3. Compute layouts for the target and reject an unrepresentable layout with
@@ -1511,7 +1526,7 @@ The integration risks are:
 6. The Coda verifier and the Lyren evidence checker are conflated.
 7. B0 and Coda are merged into one verifier or one IR.
 8. The bootstrap depends on Coda, or the default switches before equivalence.
-9. A self-host fixed point is reported as correctness.
+9. A Lyren self-host fixed point is reported as correctness.
 10. The legacy name or a stale path is treated as the current contract.
 11. A v1 feature is lowered to a different construct that changes its
     semantics, or is used without its `coda.v1.*` feature flag.

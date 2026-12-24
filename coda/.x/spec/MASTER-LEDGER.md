@@ -1,6 +1,7 @@
 # Coda Wire v1 Master Ledger
 
-Status: working master ledger for the local Coda specification effort.
+Status: master ledger of the Coda Wire v1 design proposal. The
+[README](README.md) states what "normative" means before approval.
 This file fixes the names, types, instructions, error codes, trap codes,
 targets, limits, effects, and ADR identifiers used by every file under
 `coda/.x/spec/`. It is normative for the new v1 documents in this
@@ -1987,7 +1988,7 @@ and rejected alternatives.
 | ADR-047 | ELF64 is the first native object format; x86_64 and aarch64; static linking in v1. |
 | ADR-048 | Wasm Core, WASI Preview 1, and Component are target profiles; Wasm is not the IR. |
 | ADR-049 | Mach-O and PE/COFF are future target profiles. |
-| ADR-050 | B0 is the seed image and executor; C0 owns syntax, typing, and ELF; Coda is the optional main backend. |
+| ADR-050 | B0 is the seed image and executor; C0 owns syntax, typing, and ELF; Coda is an optional backend that later becomes the main backend. |
 | ADR-051 | Coda does not depend on Lyren proof terms; Lyren erases evidence before lowering. |
 | ADR-052 | Debug information and source maps live in artifact sections, not core Wire v1. |
 | ADR-053 | Untrusted input is verified before execution; no remote cache trust; explicit sandbox boundaries. |

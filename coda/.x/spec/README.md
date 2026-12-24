@@ -1,14 +1,30 @@
 # Coda Wire v1 Specification
 
-**Status.** Local design work. The new files under `coda/.x/spec/`
-(everything except the existing tracked `semantics.md`) are untracked in the
-working tree; this specification set has not been committed and has not been
-pushed. This work does not change Wire v0, the v0 reader,
+**Status.** Design proposal. The project has no agreed Coda design beyond Wire
+v0, and nothing in Wire v1 is implemented. This set proposes that design. It
+becomes the project's design only after the review required by
+[roles and review](../../../.github/CONTRIBUTING.md#roles-and-review).
+Until then "normative" in a chapter status line, and "Accepted" in an ADR,
+mean that the text binds the other files of this proposal. They do not mean
+that the project has approved it. The exceptions are
+[`semantics.md`](semantics.md) and the frozen Wire v0 contract, which describe
+existing behavior.
+
+This proposal does not change Wire v0, the v0 reader,
 the existing verifier, the existing Wasm emitter, the existing incremental
 sessions, the existing RPN front end, or the requirements in
 [`semantics.md`](semantics.md). Wire v0 remains the only executable Coda
 format in this checkout. Wire v1 is specified here as the complete lowering
 target.
+
+**Relationship to the Lyren compiler.** Coda is an IR and backend implemented
+in Lyren. It does not read Lyren source and does not compile itself; the Lyren
+compiler builds it. Lyren's self-host is contained in `lyren/` and does not
+pass through Coda today. Coda beyond Wire v0 is implemented, and the Lyren
+compiler is then routed through it, once that compiler handles enough syntax.
+The [roadmap entry condition](07-roadmap/implementation-roadmap.md#11-entry-condition-for-wire-v1)
+and [integration section 5.2](07-roadmap/lyren-and-b0-integration.md#52-building-with-the-coda-backend)
+state the order.
 
 **Authority.** [`MASTER-LEDGER.md`](MASTER-LEDGER.md) fixes every name, type,
 instruction, error code, trap code, target, limit, effect, and ADR
@@ -144,8 +160,8 @@ not changed by this specification set.
 | [`coda/examples/poly.json`](../../examples/poly.json) | Wire v0 example input | Existing |
 | [`coda/examples/poly.wasm`](../../examples/poly.wasm) | Expected Wasm output for the example | Existing |
 | [`coda/.x/spec/semantics.md`](semantics.md) | Execution semantics and pass obligations | Existing |
-| [`coda/.x/spec/MASTER-LEDGER.md`](MASTER-LEDGER.md) | Wire v1 name, type, code, target, limit, effect, and ADR ledger | Local design work |
-| [`coda/.x/spec/`](.) | Wire v1 chapters, cookbook, roadmap, and this index | Local design work |
+| [`coda/.x/spec/MASTER-LEDGER.md`](MASTER-LEDGER.md) | Wire v1 name, type, code, target, limit, effect, and ADR ledger | Design proposal |
+| [`coda/.x/spec/`](.) | Wire v1 chapters, cookbook, roadmap, and this index | Design proposal |
 
 The v1 verifier, reference interpreter, pass pipeline, translation-validation
 checkers, ELF64 backend, Wasm v1 backend, session v1 implementation, and
@@ -191,16 +207,16 @@ containing file.
 | File | Role | Words |
 | --- | --- | ---: |
 | [`README.md`](README.md) | This index, reading guide, glossary, and file inventory | this file |
-| [`MASTER-LEDGER.md`](MASTER-LEDGER.md) | Authoritative names, types, instructions, error codes, trap codes, targets, limits, effect rows, memory-model summary, ADR index, and file map | 21,356 |
+| [`MASTER-LEDGER.md`](MASTER-LEDGER.md) | Authoritative names, types, instructions, error codes, trap codes, targets, limits, effect rows, memory-model summary, ADR index, and file map | 21,369 |
 | [`semantics.md`](semantics.md) | Existing execution, graph-extension, and pass-obligation contract | 720 |
 
 ### 3.2 `00-rationale`
 
 | File | Role | Words |
 | --- | --- | ---: |
-| [`00-rationale/design-philosophy.md`](00-rationale/design-philosophy.md) | Position of Coda, final goal, design principles, authority grant model, resource-contract boundary, non-goals, success criteria, terminology, normative language, and issue and ADR alignment | 8,611 |
+| [`00-rationale/design-philosophy.md`](00-rationale/design-philosophy.md) | Position of Coda, final goal, design principles, authority grant model, resource-contract boundary, non-goals, success criteria, terminology, normative language, and issue and ADR alignment | 8,622 |
 | [`00-rationale/comparison-with-other-irs.md`](00-rationale/comparison-with-other-irs.md) | Comparison with LLVM IR, Cranelift CLIF, MLIR, QBE, and WebAssembly, with adopted and rejected ideas and reasons | 9,397 |
-| [`00-rationale/adr-ledger.md`](00-rationale/adr-ledger.md) | Full ADR records ADR-001 through ADR-068 with context, decision, consequences, and rejected alternatives | 39,636 |
+| [`00-rationale/adr-ledger.md`](00-rationale/adr-ledger.md) | Full ADR records ADR-001 through ADR-068 with context, decision, consequences, and rejected alternatives | 39,705 |
 
 ### 3.3 `01-wire-v0`
 
@@ -262,8 +278,8 @@ containing file.
 
 | File | Role | Words |
 | --- | --- | ---: |
-| [`07-roadmap/implementation-roadmap.md`](07-roadmap/implementation-roadmap.md) | Phases 0 through 7, build profiles and LTO table, dependencies, deliverables, completion criteria, differential tests, conformance corpus, negative validation, performance validation, risks, rollback, issue mapping, acceptance corpus strategy, gates, and risk register | 17,873 |
-| [`07-roadmap/lyren-and-b0-integration.md`](07-roadmap/lyren-and-b0-integration.md) | Position and invariants, stage map, lowering contract, Lyren 0.15 feature coverage matrix, lowering contracts, effect-row mapping, adapter validation boundary, build profiles and LTO, B0 downgrade, self-hosting and reproducibility, issue resolution for #16, #17, #75, and #76, naming, consistency with the toolchain contract, validation plan, and risks | 16,198 |
+| [`07-roadmap/implementation-roadmap.md`](07-roadmap/implementation-roadmap.md) | Phases 0 through 7, build profiles and LTO table, dependencies, deliverables, completion criteria, differential tests, conformance corpus, negative validation, performance validation, risks, rollback, issue mapping, acceptance corpus strategy, gates, and risk register | 18,130 |
+| [`07-roadmap/lyren-and-b0-integration.md`](07-roadmap/lyren-and-b0-integration.md) | Position and invariants, stage map, lowering contract, Lyren 0.15 feature coverage matrix, lowering contracts, effect-row mapping, adapter validation boundary, build profiles and LTO, B0 downgrade, self-hosting and reproducibility, issue resolution for #16, #17, #75, and #76, naming, consistency with the toolchain contract, validation plan, and risks | 16,358 |
 
 ### 3.10 `08-cookbook`
 
@@ -469,7 +485,7 @@ v1 semantics.
 | Internal ABI version | [ABI section 2.1](05-targets-and-abi/abi-and-calling-convention.md#21-internal-abi-version-and-abi-version-record) | [ABI section 2.1](05-targets-and-abi/abi-and-calling-convention.md#21-internal-abi-version-and-abi-version-record) | [ABI section 19](05-targets-and-abi/abi-and-calling-convention.md#19-examples) |
 | Binding writeability | [ABI section 8](05-targets-and-abi/abi-and-calling-convention.md#8-slices-spans-owned-spans-and-mutable-views) | [ABI section 8.4](05-targets-and-abi/abi-and-calling-convention.md#84-binding-record-and-writeability) | [integration section 3.11](07-roadmap/lyren-and-b0-integration.md#311-lowering-contracts) |
 | LTO profile | [Integration section 3.14](07-roadmap/lyren-and-b0-integration.md#314-build-profiles-and-lto) | [Roadmap section 7.11](07-roadmap/implementation-roadmap.md#711-build-profiles-and-lto) | [Sessions section 8.1](06-sessions-and-ops/sessions-and-caching.md#81-summary-lto-and-specialization-identity) |
-| Feature coverage matrix | [Integration section 3.10](07-roadmap/lyren-and-b0-integration.md#310-lyren-015-feature-coverage-matrix) | [Integration section 3.11](07-roadmap/lyren-and-b0-integration.md#311-lowering-contracts) | [Roadmap Phase 5](07-roadmap/implementation-roadmap.md#7-phase-5-sessions-artifacts-versioning-lyren-lowering-self-host) |
+| Feature coverage matrix | [Integration section 3.10](07-roadmap/lyren-and-b0-integration.md#310-lyren-015-feature-coverage-matrix) | [Integration section 3.11](07-roadmap/lyren-and-b0-integration.md#311-lowering-contracts) | [Roadmap Phase 5](07-roadmap/implementation-roadmap.md#7-phase-5-sessions-artifacts-versioning-lyren-lowering-coda-backend) |
 | Adapter validation boundary | [Integration section 3.13](07-roadmap/lyren-and-b0-integration.md#313-translation-validation-and-the-adapter-trust-boundary) | [Translation validation section 1](04-verification/translation-validation.md#1-simulation-relation) | [ADR-063](00-rationale/adr-ledger.md#adr-063-coda-translation-validation-covers-coda-passes-the-adapter-has-separate-validation-obligations) |
 
 ## 5. Glossary
@@ -1232,10 +1248,9 @@ in the master ledger. A change that affects the frozen v0 behavior is out of
 scope for this set; it requires a separate decision and must not be made by
 editing these chapters.
 
-The word counts in section 3 were re-measured with `wc -w` on 2026-12-23
-after the integration revision; the README row is "this file" because a
+The word counts in section 3 were re-measured with `wc -w` on 2026-12-24
+after the self-host correction; the README row is "this file" because a
 self-referential count would change when the row was added. Re-measure them
 when the set is frozen. The counts are descriptive, and the ledger remains the authority for
-normative content. This specification set is local design work: it has not
-been committed and has not been pushed, and no implementation file has been
-changed by it.
+normative content. This specification set is a design proposal, and no
+implementation file has been changed by it.
