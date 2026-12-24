@@ -196,6 +196,7 @@ changes once the evaluator can run it.
 | [sum_failed](cases/sum_failed.lyr) | judgments_select | The second part of a pair fails, so the run drops the first and ends with the failure. |
 | [sum_numeral_twice](cases/sum_numeral_twice.lyr) | judgments_sort | `leaf 0x10` after `leaf 16` names the same value, so no value reaches it: unsupported. |
 | [sum_unfinished](cases/sum_unfinished.lyr) | judgments_sort | A payload names a function that builds the same sum before it has all its constructors: unsupported. |
+| [parameter_call](cases/parameter_call.lyr) | judgments_bad_add | `x x` for an `x : a` is a type error: a parameter is no function. The checker trapped here before it left loans to the settling filter. |
 
 ## Types of `target`
 
