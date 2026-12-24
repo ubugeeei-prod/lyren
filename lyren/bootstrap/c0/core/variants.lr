@@ -41,10 +41,11 @@ let type_def :=
     0
   )
 
+// Any type but a product.
 let simple_type : u32 -> bool =
-  | t -> match 1073741823 < t with
+  | t -> match 1000000 < t with
     | true  -> true
-    | false -> t < 4
+    | false -> t < 5
 
 let type_name : bytes -> u32 =
   | b -> (
@@ -264,18 +265,89 @@ let scalar_arms :=
       | false -> boolean_arms b depth tail
   )
 
+// The two forms of a list, each with one arm, in any order.
+let list_form := (
+  | no_items
+  | some_items
+)
+
+let form_ahead :=
+  | (b : bytes) : list_form -> match word b (position b + 24) with
+    | 93 -> no_items
+    | _  -> some_items
+
+let other_form :=
+  | (form : list_form) : list_form -> match form with
+    | no_items   -> some_items
+    | some_items -> no_items
+
+// The tag on the stack is zero for no items, and the jump leaves the first
+// arm out on zero.
+let list_arms :=
+  | (b : bytes) (depth : u32) (tail : bool) (subject : u32) : u32 -> (
+    let _    := ins b 4;
+    let form := form_ahead b;
+    let _    := match form with
+      | no_items   -> (let _ := lit b 0; ins b 10)
+      | some_items -> 0;
+    let miss  := ins b 13;
+    let left  := list_arm b depth tail subject form;
+    let jump  := ins b 12;
+    let _     := patch b miss (pc b);
+    let right := list_arm b depth tail subject (other_form form);
+    let _     := patch b jump (pc b);
+    equal_type b left right
+  )
+
+// The address of the record is on the stack. Its words go to the names of
+// the first item and the rest.
+let list_arm :=
+  | (b : bytes) (depth : u32) (tail : bool) (subject : u32)
+    (form : list_form) : u32 -> (
+    let _      := expect b 124;
+    let place  := position b;
+    let before := word b at_binding;
+    let slot   := word b at_slot;
+    let _      := match take b with
+      | 91 -> list_pattern b subject (peek b) form
+      | _  -> at_token b place 18;
+    let _ := expect b 93;
+    let _ := expect b 137;
+    let t := body_expr b depth tail;
+    let _ := restore b before slot;
+    t
+  )
+
+let list_pattern :=
+  | (b : bytes) (subject next : u32) (form : list_form) : u32 -> match form with
+    | no_items   -> match next with
+      | 93 -> ins b 2
+      | _  -> at_token b (position b - 12) 25
+    | some_items -> match next with
+      | 93 -> at_token b (position b - 12) 25
+      | _  -> (
+        let slot := word b at_slot;
+        let _    := pattern (b, list_item b subject);
+        let _    := expect b 44;
+        let _    := expect b 149;
+        let _    := pattern (b, subject);
+        let _    := unbox_field b (list_record b subject);
+        store_range b slot (word b at_slot)
+      )
+
 let branch :=
   | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
     let start      = take b;
     let subject    = expr b depth false;
     let with_token = expect b 130;
-    match nominal subject with
-      | false -> scalar_arms b depth tail subject
-      | true  -> (
+    match true with
+      | _ when is_list subject -> list_arms b depth tail subject
+      | _ when nominal subject -> (
         let count = word b (subject - 2147483648 + 12);
         let swap  = ins b 4;
         arms b depth tail subject count swap 0 0
       )
+      | _                      -> scalar_arms b depth tail subject
   )
 
 // Predeclare sums for mutual recursion.

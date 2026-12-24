@@ -26,9 +26,68 @@ let expect :=
     | false -> fail b 10
 
 let equal_type :=
-  | (b : bytes) (a c : u32) : u32 -> match a == c with
-    | true  -> a
-    | false -> fail b 11
+  | (b : bytes) (a c : u32) : u32 -> (
+    let t := joined b a c;
+    match t with
+      | 0 -> fail b 11
+      | _ -> t
+  )
+
+// The type that serves both, or zero. An empty list has items of type 4,
+// so it joins every list, also inside a product.
+let joined :=
+  | (b : bytes) (a c : u32) : u32 -> match true with
+    | _ when a == c     -> a
+    | _ when is_list a  -> joined_lists    b a c
+    | _ when interned a -> joined_products b a c
+    | _                 -> 0
+
+let joined_lists :=
+  | (b : bytes) (a c : u32) : u32 -> match list_item b c with
+    | 0 -> 0
+    | 4 -> a
+    | _ when list_item b a == 4 -> c
+    | _ -> (
+      let item := joined b (list_item b a) (list_item b c);
+      match item with
+        | 0 -> 0
+        | _ -> list_type b item
+    )
+
+let joined_products :=
+  | (b : bytes) (a c : u32) : u32 -> match true with
+    | _ when interned c -> (
+      let head := joined b (word b a) (word b c);
+      let rest := joined b (word b (a + 4)) (word b (c + 4));
+      match head with
+        | 0 -> 0
+        | _ -> match rest with
+          | 0 -> 0
+          | _ -> pair (b, head, rest)
+    )
+    | _                 -> 0
+
+let interned :=
+  | (t : u32) : bool -> t - product_rows < product_room
+
+// A list is a tag word and the address of a record, zero for the empty
+// list, with the words of the first item and the rest. The record has the
+// words of the product of bytes and the item, so the list type is the
+// offset of that product plus 2000000.
+let {public} is_list :=
+  | (t : u32) : bool -> t - 2000000 < 1000000
+
+let list_type :=
+  | (b : bytes) (item : u32) : u32 -> 2000000 + pair (b, 2, item)
+
+// The type of a list's items, zero for a type that is no list.
+let {public} list_item :=
+  | (b : bytes) (t : u32) : u32 -> match true with
+    | _ when is_list t -> word b (t - 2000000 + 4)
+    | _                -> 0
+
+let list_record :=
+  | (b : bytes) (t : u32) : u32 -> word b (t - 2000000 + 8)
 
 // 1 u32, 2 bytes, 3 bool. Products intern ordered children, not widths.
 // Add 1000000 to a pair offset for successive inputs with that layout.
@@ -48,6 +107,8 @@ let {public} is_label :=
 let width : (bytes, u32) -> u32 =
   | (b, t) -> match true with
     | _ when nominal t  -> 2
+    | _ when is_list t  -> 2
+    | _ when t == 4     -> 0
     | _ when wrapped t  -> word b (t - 1073741824 + 20)
     | _ when t == 2     -> 2
     | _ when t < 4      -> 1
@@ -171,9 +232,15 @@ let ty : bytes -> u32 =
         let close = expect b 41;
         items
       )
-      | false -> match k - 131 < 3 with
-        | true  -> take b - 130
-        | false -> type_name b
+      | false -> match k with
+        | 91 -> (
+          let _    := take b;
+          let item := ty b;
+          let _    := expect b 93;
+          list_type b item
+        )
+        | _ when k - 131 < 3 -> take b - 130
+        | _                  -> type_name b
   )
 
 // The header of a function or a value. Zero means that nothing is left to
@@ -210,8 +277,9 @@ let plain_header :=
     match true with
       | _ when k == 124       -> clause_header b id
       | _ when new_marker b k -> type_def b id true
-      | _ when names_type b (lone_token b) -> type_def b id false
-      | _                                  -> value_header b id 0
+      | _ when names_type b (lone_token b)             -> type_def b id false
+      | _ when names_type b (bracketed b (position b)) -> type_def b id false
+      | _                                              -> value_header b id 0
   )
 
 // Make explicit results available to earlier and recursive calls.
@@ -232,6 +300,14 @@ let lone_token :=
     | 0   -> peek b
     | 128 -> peek b
     | _   -> 0
+
+// The single item of a list, or zero. A list type looks like that.
+let bracketed :=
+  | (b : bytes) (p : u32) : u32 -> match word b p with
+    | 91 -> bracketed b (p + 12)
+    | _  -> match word b (p + 12) with
+      | 93 -> word b p
+      | _  -> 0
 
 // A name that nothing declares yet is taken for a type, which type_name
 // then rejects.

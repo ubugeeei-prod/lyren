@@ -32,6 +32,7 @@ evaluation, including when swapping arguments.
 | bytes | Base byte offset followed by length |
 | (A, B) | All words of A followed by all words of B |
 | Nominal sum | Zero-based variant tag followed by one payload word |
+| List | 0, 0 when it is empty, or 1 and the offset of a record of the first item and the rest |
 
 A nullary variant stores zero. A single-word payload is inline. A wider
 payload stores the offset of an arena record containing its flattened words

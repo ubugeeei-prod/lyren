@@ -23,6 +23,7 @@ decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":" type "->" type "=" "|" pat "->" body
 group   = "(" pat ":" type ("," pat ":" type)* ")" | "(" name name+ ":" type ")"
 type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
+        | "[" type "]"
 pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
 wrapper = name
 body    = expr | "match" expr "with" arm+
@@ -33,8 +34,10 @@ operand = atom | name atom+
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
+        | "[" [expr ("," expr)* [","]] "]"
 arm     = "|" (decimal | "_") ["when" expr] "->" body
         | "|" (name [pat] | "true" | "false") "->" body
+        | "|" ("[" "]" | "[" pat "," ".." pat "]") "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
 
@@ -302,8 +305,9 @@ itself. An expression of another type than the written one is E11. A value can
 hold the prefix of a call, as `inc` does, unless its type is written.
 
 A name alone on the right is an alias when it names a type, and otherwise a
-value, which must be declared above. A name that nothing declares yet is taken
-for a type and gives E13. Nothing at all on the right is E27.
+value, which must be declared above. The same holds for a name alone in
+brackets. A name that nothing declares yet is taken for a type and gives E13.
+Nothing at all on the right is E27.
 
 ### Labeled products
 
@@ -329,6 +333,39 @@ last labeled field of any product. A label shares no scope with other
 names, so `(x := x,)` reads the local `x` and a field can have the name of its
 own type. Constructors take labeled products too. The labels leave no trace
 in the image, which is the one that the positional product gives.
+
+### Lists
+
+~~~lr
+let sum :=
+  | (items : [u32]) : u32 -> match items with
+    | []          -> 0
+    | [x, ..rest] -> x + sum rest
+
+let main :=
+  | (_ : u32) -> write (sum [30, 30, 6])
+~~~
+
+The program writes B. `[t]` is the type of lists with items of type `t`, and
+`[a, b]` is a list with its items in order. A comma may follow the last one.
+All items have the same type. An item of another type is E11 at its first
+token. C0 evaluates the items from left to right. A list is immutable.
+
+A match on a list has one arm for `[]` and one for `[x, ..rest]`, in any order.
+The second one matches the first item and the list of the others. Both places
+take any pattern that always matches, such as `_`, a name or the pattern of a
+product. A second arm of the same form is E25 at its bracket, an arm of
+another kind is E18 and a missing arm is E10 at the token after the first.
+
+The empty list is a value of every list type. Where nothing gives it one, as
+in `let none := []`, it stays without an item type and still joins any list,
+also inside a product. So the arms of a match can give `[]` and `[1]`. The
+rows of a group of clauses compare with the first row, so write their result
+type when that row gives `[]`.
+
+A list takes two words. Each item is an arena record of its own words and two
+more, so a list can hold itself, as in `node [tree]` for a sum `tree`. An item
+has at most 60 words.
 
 ### Modules and imports
 
