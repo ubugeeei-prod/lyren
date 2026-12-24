@@ -167,8 +167,26 @@ let scale_case :=
     body
   )
 
+// A process has a fixed instruction budget and a fork keeps what is left of
+// it. So each heavy part runs in a child of a process that spends little.
+// The children append to the record store that they share.
+let finish_part :=
+  | (pid : u32) (message : bytes) : u32 ->
+    ensure (io_result (host_wait pid) == 0) message
+
 let scale_depth :=
   | (dir build gen pass : u32) (depth : bytes) -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := scale_modes dir build gen pass depth;
+        process_exit 0
+      )
+      | _ -> finish_part pid "Specialization cases failed.\n"
+  )
+
+let scale_modes :=
+  | (dir build gen pass : u32) (depth : bytes) : u32 -> (
     let repeated := scale_case dir build gen pass "r" depth 0;
     let _        := scale_case dir build gen pass "R" depth repeated;
     let distinct := scale_case dir build gen pass "d" depth 0;
@@ -203,7 +221,13 @@ let main :=
   | (_ : u32) -> (
     let _   := initialize_driver 0;
     let tmp := arg 1;
-    let lr  := standalone tmp;
-    let _   := native lr tmp;
-    specialization_scale lr tmp
+    let pid := io_result (host_fork 0);
+    let _   := match pid with
+      | 0 -> (
+        let _ := native (standalone tmp) tmp;
+        process_exit 0
+      )
+      | _ -> finish_part pid "Native probes failed.\n";
+    let path := join tmp (literal "native-lr/lr");
+    specialization_scale (append (literal "env\t-i\tPATH=\t") path) tmp
   )
