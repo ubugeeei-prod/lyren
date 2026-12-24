@@ -229,3 +229,26 @@ It checks what no session can show. An arena below the minimum is refused, and
 the [numbers](../../tono/README.md#numbers) keep the laws of arithmetic: sums and
 products of ten samples, exact quotients, the words of 3^100 and the refusal of
 2^176. A failure prints the name of the check to `DIR/parts-output`.
+
+## Changed certificates
+
+[mutants.lyr](mutants.lyr) follows the whole library of Tono in one unit, so it
+calls the replay itself. It reads the scenarios, a NUL byte and the frames of
+client phase B. For each row with a proof of its own it replays the certificate
+and then changes every node of it in twelve ways, always in the same session. Six
+copies stand behind all earlier nodes of the certificate. They get other premises
+and parameters, or one or two other words. The other six have no node before them
+and no premise. A row with two variables of eight bits has no copies, because each
+replay would try 65,536 cases.
+
+Each copy is replayed twice, once with the table of nodes as the valid replay has
+left it and once with zeros there. Both verdicts must be the same, or the program
+traps. So a rule that reads a node of another certificate does not stay hidden.
+
+[mutants.txt](mutants.txt) has a line for each row: how many copies end with the
+verdicts 0 to 8, and behind the bar the same for the copies without earlier nodes
+after the facts have left their scope. The numbers come from the letters of the
+row's name, so a new row changes no other line. A change of the replay may move a
+copy to another verdict. Look at that copy before you accept the line. A copy
+counts as 0 if the change does not matter, for example another weight that still
+proves the bound. Behind the bar only `closed` may have one, which needs no fact.
