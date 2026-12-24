@@ -69,8 +69,8 @@ offsets in its own input. Discard stdout on failure.
 
 In the same directory install [macro-check](../templates/#emit-a-folded-program)
 with its `--emit-b0` tools. Build the
-[WebAssembly backend](../../compiler/backends/wasm/) from `lower.lyr`
-followed by `wasm1.lyr`. Install it as `wasm/wasm1`.
+[WebAssembly backend](../../compiler/backends/wasm/) from `templates.lyr`,
+`lower.lyr` and `wasm1.lyr`. Install it as `wasm/wasm1`.
 
 For the [rule search handler](../../std/web/search_target.md), pass
 the assembled prefix and client with the reviewed direct bindings.

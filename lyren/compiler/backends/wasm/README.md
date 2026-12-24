@@ -1,11 +1,12 @@
 # B0 to WebAssembly
 
-Compile [lower.lyr](lower.lyr) followed by LF and exactly one entry file
-([wasm1.lyr](wasm1.lyr) or [wasi1.lyr](wasi1.lyr)) with C0. The result consumes one B0 v1 image from
+Compile [templates.lyr](templates.lyr), [lower.lyr](lower.lyr) and exactly one
+entry file ([wasm1.lyr](wasm1.lyr) or [wasi1.lyr](wasi1.lyr)) with C0. The result consumes one B0 v1 image from
 standard input and writes a WebAssembly binary. Check the process status
 before using the output. The reader validates all records before emission,
 including unreachable instructions. The limit is 65,536 instructions.
-lower.lyr holds the validation and the lowering both targets share. Each
+lower.lyr holds the validation and the lowering both targets share, and
+templates.lyr the function bodies that every module has. Each
 entry file holds its target's types, imports, memory and exports, its
 Read and Write bodies and its generator, so neither emitter carries the
 other target's code.
@@ -18,7 +19,7 @@ work=$(mktemp -d)
 seed=../../../bootstrap/b0/mlir/linux0.static
 "$seed" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-{ cat lower.lyr; echo; cat wasm1.lyr; } > "$work/lower.lyr"
+cat templates.lyr lower.lyr wasm1.lyr > "$work/lower.lyr"
 "$work/c0" < "$work/lower.lyr" > "$work/lower.b0"
 "$seed" < "$work/lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
@@ -120,7 +121,7 @@ after a trap are not part of the result.
 
 The templates of the shared functions, both helpers, both frame steps
 and both direct calls are packed four bytes to a word in
-[lower.lyr](lower.lyr). C0 compiles each literal byte to about five
+[templates.lyr](templates.lyr). C0 compiles each literal byte to about five
 instructions, and the tool archive and the playground's backend module
 both pay for them.
 

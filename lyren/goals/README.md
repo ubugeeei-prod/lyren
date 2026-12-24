@@ -125,7 +125,7 @@ wasm=lyren/compiler/backends/wasm
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
 "$seed" < "$work/trim.b0" > "$work/trim"
-{ cat "$wasm/lower.lyr"; echo; cat "$wasm/wasm1.lyr"; } > "$work/wasm1.lyr"
+cat "$wasm"/{templates,lower,wasm1}.lyr > "$work/wasm1.lyr"
 "$work/c0" < "$work/wasm1.lyr" > "$work/wasm1.b0"
 "$seed" < "$work/wasm1.b0" > "$work/wasm1"
 chmod 700 "$work/trim" "$work/wasm1"

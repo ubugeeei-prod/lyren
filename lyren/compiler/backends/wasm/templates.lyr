@@ -1,0 +1,245 @@
+// The function bodies that every module shares: the runtime, the slot
+// helpers, the frame steps and the direct calls into them. lower.lyr
+// installs them in a table, one body per slot, and emits from it.
+
+// One internal function per instruction. Relative stack pointers index
+// the final memory page. Wasm memarg offsets keep both stacks private.
+// The table also stores nine shared functions, two optional WASI
+// adapters, the bodies of the two slot helpers and the two frame steps,
+// the patterns that select them, the two direct calls into the slot
+// helpers and the two Consts that do a whole call of one. The first byte
+// of each slot is its body size. A marker ff stands for the record's
+// immediate.
+let slot :=
+  | (op : u32) : u32 -> op * 256
+
+let install :=
+  | (table : bytes) (start : u32) (code : bytes) (i extra : u32) : u32 ->
+    match i = size code with
+      | true  -> put (table, start, i + extra)
+      | false -> (
+        let x      := get (code, i);
+        let _      := put (table, start + 1 + i, x);
+        let growth := match x with
+          | 255 -> extra + 4
+          | _   -> extra;
+        install table start code (i + 1) growth
+      )
+
+let body :=
+  | (table : bytes) (op : u32) (code : bytes) : u32 -> install table (slot op) code 0 0
+
+// C0 spends about five instructions on each byte of a literal, and both
+// the tool archive and the playground's backend module grow with them,
+// so the templates of the shared functions and slot helpers are packed
+// four bytes to a little-endian word. Only the direct calls hold an ff
+// marker.
+// tests/compiler/wasm/module.lyr spells out and checks every byte.
+let put_word :=
+  | (table : bytes) (at w : u32) : u32 -> (
+    let _ := put (table, at, w % 256);
+    let _ := put (table, at + 1, w / 256   % 256);
+    let _ := put (table, at + 2, w / 65536 % 256);
+    put (table, at + 3, w / 16777216)
+  )
+
+let eight :=
+  | (table : bytes) (at w0 w1 w2 w3 w4 w5 w6 w7 : u32) : u32 -> (
+    let _ := put_word table at w0;
+    let _ := put_word table (at + 4)  w1;
+    let _ := put_word table (at + 8)  w2;
+    let _ := put_word table (at + 12) w3;
+    let _ := put_word table (at + 16) w4;
+    let _ := put_word table (at + 20) w5;
+    let _ := put_word table (at + 24) w6;
+    put_word table (at + 28) w7
+  )
+
+// The size and the first eight words of a template. Longer templates
+// continue with eight at 32-byte steps.
+let template :=
+  | (table : bytes) (op length w0 w1 w2 w3 w4 w5 w6 w7 : u32) : u32 -> (
+    let _ := put (table, slot op, length);
+    eight table (slot op + 1) w0 w1 w2 w3 w4 w5 w6 w7
+  )
+
+let runtime :=
+  | (t : bytes) : u32 -> (
+    // Functions 2..5 push and pop the operand and return stacks.
+    // The cursors advance in bytes, capped at 4096 i32 words.
+    let push := template t 20 29
+      1090593536 1325498496 184565764 2097443
+      2155872822 1090593600 19163652 11;
+    let pop := template t 21 23
+      1157702400 184565764 71368995 587277419
+      2147624961 737408 0 0;
+    let rpush := template t 22 29
+      1090659072 1325498496 184565764 2097699
+      2155872822 1090659137 35940868 11;
+    let rpop := template t 23 23
+      1157767936 184565764 71369251 587342955
+      2147624962 737664 0 0;
+    // Functions 6 and 7 validate user addresses and unsigned bytes.
+    let address := template t 24 16
+      1090527232 12615808 4195407 184557579 0 0 0 0;
+    let octet := template t 25 14
+      1090527232 72286848 537591872 2816 0 0 0 0;
+    run_loop t
+  )
+
+// Function 8 guards against reentry and spends one of five billion fuel
+// units per iteration. It advances PC before calling the current function
+// so a Call saves the return address directly. The inner loop dispatches
+// while global 3 is zero. Halt sets it to one and the function returns. A
+// slot helper body sets it to the number of its further records, which
+// the outer loop charges together: too few units left trap, as the first
+// unpaid record would.
+let run_loop :=
+  | (t : bytes) : u32 -> (
+    let at    := slot 26 + 1;
+    let guard := template t 26 92
+      595460353 4195332 604061963 3833610756
+      554881175 54526720 1342185536 184565764;
+    let dispatch := eight t (at + 32)
+      21102624 587211133 1090528000 2386433
+      587203089 869635 1090724619 1074021889;
+    eight t (at + 64)
+      2099983 1420624675 184565764 52625440
+      2194861 52691009 185270284 0
+  )
+
+// C0 reads and writes frame slots through two helpers that it places
+// after the entry Jump. Each runs straight to its Return, so a record
+// that starts either sequence can do the whole helper in one function:
+// the same checks as its records, its effect, then the Return. The
+// records after the first keep their own functions for other entries.
+// Both bodies trap where a record of the helper would: an empty operand
+// stack, a peak of three operands above it, a byte past the first MiB,
+// a stored offset above 255 or a Return without an address.
+let helper_bodies :=
+  | (t : bytes) : u32 -> (
+    // Pop the offset, check the peak, add frame * 256, check the first
+    // and last byte, push the word, Return and charge 30 records.
+    let load_head := template t 29 55
+      276758785 1090593539 2151770640 72024448
+      1091240000 11520 1812103233 570822762;
+    let load_tail := eight t (slot 29 + 33)
+      1778598144 538576400 10240 84935184
+      507576356 721700 0 0;
+    // Pop the offset and value, check the peak, store the offset at
+    // byte 1 through the octet check, then each byte at frame * 256 +
+    // byte 1 + i after reloading both, Return and charge 60 records.
+    let store_at   := slot 30 + 1;
+    let store_head := template t 30 147
+      276759041 268443907 587276547 1779712257
+      25198657 4195403 536953099 973541376;
+    let low := eight t (store_at + 32)
+      4259840 1090519085 1097597568 11521
+      973152362 4259840 1090519085 1097597568;
+    let high := eight t (store_at + 64)
+      11521 1778467178 2151743776 3829250
+      754991360 2151743488 21064706 1778384941;
+    let last := eight t (store_at + 96)
+      543818305 2155888897 3829252 754991360
+      2151743488 21064706 1778384941 543818561;
+    eight t (store_at + 128)
+      2155888897 980289664 84934656 1010892836
+      721700 0 0 0
+  )
+
+// A pattern has one byte per record: opcode * 8 + an operand code, where
+// 0 to 3 stand for themselves, 4 for 256 and 5 for 65536. The word load
+// is the frame address plus the offset, then the halves at address + 2
+// and address, 31 records. The word store puts the offset in byte 1,
+// then stores four bytes, reloading both frame bytes for each, 61
+// records.
+let helper_patterns :=
+  | (t : bytes) : u32 -> (
+    let load := template t 31 31
+      940343304 671750184 153124888 940343336
+      540544296 153124888 940343336 7874600;
+    let first := template t 32 61
+      411574281 2148040713 539506700 210257932
+      2148079680 940343304 539494696 210257932;
+    eight t (slot 32 + 33)
+      2148079680 940343304 539494952 210257932
+      142608704 674761856 2283808779 120
+  )
+
+// C0 enters a frame with Const 0, Dup, Load, Const 1, Add and Store on
+// byte 0. It leaves with Sub in place of Add, then returns. A record that
+// starts either sequence checks the peak of three operands and stores
+// the new frame byte through the octet check, so entering past 255 or
+// leaving frame 0 traps as the Store would. The enter then skips its
+// five further records and the leave returns through the saved address.
+// Both charge the records they cover, 5 and 6. The enter adds with
+// i32.add and the leave subtracts with i32.sub. Their patterns follow.
+let frame_steps :=
+  | (t : bytes) : u32 -> (
+    let enter := template t 33 42
+      1090593536 2151770636 72024448 1091240000
+      754991360 21037056 973541482 2293760;
+    let skip := eight t (slot 33 + 33)
+      610927937 604324096 2819 0 0 0 0 0;
+    let leave := template t 34 39
+      1090593536 2151770636 72024448 1091240000
+      754991360 21037056 973541483 84934656;
+    let returned := eight t (slot 34 + 33)
+      104923172 721700 0 0 0 0 0 0;
+    let entering := template t 35 6 159389704 34856 0 0 0 0 0 0;
+    template t 36 7 159389704 7899184 0 0 0 0 0 0
+  )
+
+// A Call into a slot helper pushes its return address and calls the
+// helper's function directly, so the helper's first record needs no
+// dispatch. Its marker is that function's index. The Call then charges
+// the helper's records, 31 for the load and 61 for the store.
+let helper_call :=
+  | (t : bytes) (op charge : u32) : u32 -> (
+    let _ := template t op 16 268444416 1107234820 184755231 0 0 0 0 0;
+    put (t, slot op + 9, charge)
+  )
+
+let helper_calls :=
+  | (t : bytes) : u32 -> (
+    let load := helper_call t 37 31;
+    helper_call t 38 61
+  )
+
+// C0 pushes a local's offset with a Const just before each Call of a
+// slot helper. Functions 9 and 10 take that offset as their argument
+// and do the Const, the Call and the helper at once: the helper's checks
+// and one more for the return address that the Call would save, the
+// read or write, then a step past the Call. The read traps when the
+// word's first or last byte lies at or past 1 MiB. They charge the Call
+// and the helper, 32 and 62 further records.
+let local_calls :=
+  | (t : bytes) : u32 -> (
+    let local_read := template t 27 92
+      595525889 1779450113 25198657 1090659147
+      1325498496 4195434 754991371 2151743488;
+    let read_bounds := eight t (slot 27 + 33)
+      2124802 1090593386 12615808 1090592847
+      2151770627 1325449344 4195434 536945419;
+    let read_tail := eight t (slot 27 + 65)
+      10241 2155872822 1090593600 19163652
+      21037091 1090528362 184755232 0;
+    let local_write := template t 28 154
+      276758785 587276547 1779712257 25198657
+      1090659147 1325498496 4195434 536953099;
+    let write_low := eight t (slot 28 + 33)
+      973541376 4259840 1090519085 1097597568
+      11521 973152362 4259840 1090519085;
+    let write_high := eight t (slot 28 + 65)
+      1097597568 11521 1778467178 2151743776
+      3829250 754991360 2151743488 21064706;
+    let write_last := eight t (slot 28 + 97)
+      1778384941 543818305 2155888897 3829252
+      754991360 2151743488 21064706 1778384941;
+    let write_tail := eight t (slot 28 + 129)
+      543818561 2155888897 980289664 2293760
+      610926913 608059648 2819 0;
+    // The Const's own function calls function 9 or 10 with its operand.
+    let read_call := body t 39 "\x00\x41\xff\x10\x09\x0b";
+    body t 40 "\x00\x41\xff\x10\x0a\x0b"
+  )
