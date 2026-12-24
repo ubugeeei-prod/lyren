@@ -196,23 +196,20 @@ is rejected for every request.
 
 ## In the workspace driver
 
-`lyren` evaluates a member's `.config.lyr` this way unless the file begins
-with `let env.workspace.schema.`, which marks a manifest for the
-first-boot reader. The choice reads only those bytes, so a module that
-fails its check is never read as a manifest. Workspace discovery
-evaluates each ordinary module on its way up for the request `package`,
-`HOST`, `HOST`. A module whose rows begin with a workspace row is the
-root, and any other passes like a package manifest. The package installs
+`lyren` evaluates every `.config.lyr` this way. Workspace discovery goes up
+from the working directory and evaluates a module for the request
+`package`, `HOST`, `HOST` if its text holds the word `workspace`, which a
+root has to import. A module whose rows begin with a workspace row is the
+root, and discovery passes any other one as a package. The package installs
 the front end as `configure` and the prelude, `lyren/std/build/build.lyr`
 followed by `host.lyr` and `workspace.lyr`, as `configure.lyr`.
 
 A workspace root publishes these rows. The planner reads the rows before
-the first empty line like the reader's. The tool pins follow, in the
-pins reader's rows for a manifest, up to the next empty line, and the
-driver resolves them before any task or build. The task reader reads
-everything after the first empty line in place of a manifest and skips
-the pins. A task row continues with exactly what `lyren run --dry-run`
-prints for the task.
+the first empty line. The tool pins follow, up to the next empty line, and
+the driver resolves them before any task or build. The [task
+reader](../../build/tasks.lyr) reads everything after the first empty line
+and skips the pins. A task row continues with exactly what `lyren run
+--dry-run` prints for the task.
 
 ```text
 workspace
@@ -232,14 +229,10 @@ task	app#test	test	//app:main
 The root's own tasks come first. Each member's tasks follow in member
 order, named `MEMBER#TASK`, here the `test` that the app member lists.
 The row of a WebAssembly profile that permits or forbids proposals ends
-with a tab and the features exactly as the reader writes them for a
-manifest's profile with the same fields, such as
+with a tab and the features in the spelling of the validator, such as
 `-simd,-relaxed-simd,-threads,-shared-everything-threads,-acquire-release-atomics`
-after forbidding simd and threads. The host repeats the steps of the
-reader's [feature policy](../../build/manifest.lyr) in the same order, so
-both forms plan and validate alike. Change the two together until the
-first-boot reader retires. The row of a `linux_x64` profile with a linker
-ends with that program and its arguments, each after a tab.
+after forbidding simd and threads. The row of a `linux_x64` profile with a
+linker ends with that program and its arguments, each after a tab.
 Before writing anything, the host checks every name, path and argument
 (C5) and refuses a name listed twice in one list (C6). The profile of a
 build must be listed under its name with the same value. A task that
@@ -249,7 +242,7 @@ of the workspace. Its after row then names it in that list's scope, such
 as `after ci app#check`. Anything else stops publication with C8. Task
 values cannot form a cycle, because a task holds the tasks it waits for.
 The rows are cached in `.work/.config/root.key` and published only when
-the command succeeds, like a manifest's.
+the command succeeds.
 
 Operation 48 of the [tool helper](../../build/native/tools/) joins the
 prelude and the module, runs the front end and C0, and returns the
@@ -257,9 +250,8 @@ program. A rejection comes back located in the module: the helper
 subtracts the prelude's length from the offset, and a location inside
 the prelude, such as a host function that writes, becomes offset 0. The
 driver runs the program on the request `MEMBER`, `HOST`, `HOST` and adds
-the rows to the workspace graph. From there the planner and the action
-cache treat them like the reader's rows. A member's module that returns a
-workspace is an error. After a rejection nothing runs and nothing is
+the rows to the workspace graph for the planner. A member's module that
+returns a workspace is an error. After a rejection nothing runs and nothing is
 published. `lyren check .config.lyr` runs only the check.
 
 The rows are cached in `.work/.config/MEMBER` under a key over the module

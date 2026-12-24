@@ -5,7 +5,7 @@
 ## WebAssembly profiles
 
 Run lyren build //app:main --profile wasip1 in a new project. All four
-profiles use the .wasm suffix. Select by the profile binding in .config.lyr.
+profiles use the .wasm suffix. Select one by its name in .config.lyr.
 
 | Name | Output | Required host |
 | --- | --- | --- |
@@ -14,29 +14,19 @@ profiles use the .wasm suffix. Select by the profile binding in .config.lyr.
 | wasip2 | Component exporting wasi:cli/run@0.2.x | Preview 2 adapter and WIT inspector |
 | wasip3 | Component exporting wasi:cli/run@0.3.x | Preview 3 adapter and WIT inspector |
 
-Component profiles require two explicit action.exec tasks without dependencies.
-For example, provide a compatible Preview 1 command adapter file for Preview 2
-and install wasm-tools on the build host, then add these declarations.
+Component profiles require two listed `run` tasks that wait for none. For
+example, provide a compatible Preview 1 command adapter file for Preview 2
+and install wasm-tools on the build host, then list these
+[tasks](../std/build/#workspaces). A build selects them by their names.
 
 ~~~lyren
-let adapt_wasip2 : task = (
-  action = action.exec,
-  argv = [
-    "wasm-tools", "component", "new", "--adapt",
-    "wasi_snapshot_preview1.command.wasm",
-  ],
+let adapter := "wasi_snapshot_preview1.command.wasm"
+
+let adapt_wasip2 := task (
+  name   := "adapt_wasip2",
+  action := run ["wasm-tools", "component", "new", "--adapt", adapter],
 )
 
-let component_wit : task = (
-  action = action.exec,
-  argv = ["wasm-tools", "component", "wit"],
-)
-~~~
-
-A [typed root](../std/build/#workspaces) lists the same two tasks as
-values, and a build selects them by these names too:
-
-~~~lyren
 let component_wit := task (
   name   := "component_wit",
   action := run ["wasm-tools", "component", "wit"],
@@ -58,24 +48,23 @@ and adapters. The generated wasip1 profile starts with scalar, single-threaded
 code. For example, declare a second profile for a host with SIMD support.
 
 ~~~lyren
-let vector_host : profile = (
-  backend = backend.wasip1,
-  features = (
-    simd = true,
-    relaxed_simd = false,
-    threads = false,
-    bulk_memory = true,
-    tail_call = false,
-  ),
+let vector := [
+  permit "simd", forbid "relaxed_simd", forbid "threads",
+  permit "bulk_memory", forbid "tail_call",
+]
+
+let vector_host := profile (
+  name    := "vector_host",
+  backend := wasip1 (features := vector),
 )
 ~~~
 
-True permits a feature. False forbids it. An omitted flag inherits the
-backend or validator default. Current core emitters only generate MVP
-instructions, so permitting SIMD alone cannot vectorize a program.
-Restrictions are part of the build plan and cache identity.
+`permit` allows a feature and `forbid` forbids it. A feature without a
+decision inherits the backend or validator default. Current core emitters
+only generate MVP instructions, so permitting SIMD alone cannot vectorize a
+program. Restrictions are part of the build plan and cache identity.
 
-| Area | Boolean fields |
+| Area | Proposals |
 | --- | --- |
 | Arithmetic | simd, relaxed_simd, floats, saturating_float_to_int, sign_extension |
 | Memory | bulk_memory, multi_memory, memory64, memory_control |
@@ -85,29 +74,18 @@ Restrictions are part of the build plan and cache identity.
 | Initialization | extended_const |
 
 Shared memory and atomics use the same validator switch as threads.
-Conflicting settings fail during configuration. Disabling SIMD disables
-relaxed SIMD. Disabling reference types disables typed function references
-and GC. Unknown keys, non-booleans and duplicate fields are errors.
+Conflicting settings fail during configuration (C5). Forbidding SIMD forbids
+relaxed SIMD. Forbidding reference types forbids typed function references
+and GC. An unknown proposal is C4 and one named twice is C6.
 
-A [typed root](../std/build/#workspaces) states the decisions on the
-backend with `permit` and `forbid`, ending with `backend_defaults`, and
-publishes the same plan as a manifest with the same fields. In the root
-function, these lines state the first three fields of the example above.
-
-~~~lyren
-let single_threaded := forbid ("relaxed_simd", forbid ("threads", backend_defaults));
-
-let vector_host := profile ("vector_host", wasip1 (permit ("simd", single_threaded)));
-~~~
-
-For a component with explicit restrictions, declare the following task.
+For a component with explicit restrictions, list the following task.
 It is optional for MVP and Preview 1. The driver appends a single
 --features argument and sends the final binary to the validator on stdin.
 A failed validation prevents publication.
 
 ~~~lyren
-let validate_wasm : task = (
-  action = action.exec,
-  argv = ["wasm-tools", "validate"],
+let validate_wasm := task (
+  name   := "validate_wasm",
+  action := run ["wasm-tools", "validate"],
 )
 ~~~

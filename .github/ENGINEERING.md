@@ -58,7 +58,7 @@ the rule, a reproducer and an observation that could disprove the change.
 
 ## Limit what a project can do
 
-Opening a file, requesting completion or reading a manifest must not run
+Opening a file, requesting completion or reading a configuration must not run
 project commands, disclose its contents or grant network access. Separate
 planning, acquisition and execution. Give each action only its declared
 inputs, outputs and capabilities. Bound work, memory and output for

@@ -1,6 +1,7 @@
-// Emit a portable ASCII cpio archive. Only accept a canonical size and LF.
-let members : u32 -> u32 :=
-  | n -> (
+// Emit a portable ASCII cpio archive of a workspace. Only accept a
+// canonical size and LF.
+let members :=
+  | (n : u32) : u32 -> (
     let x     := read 0;
     let digit := x - 48;
     match x with
@@ -13,15 +14,15 @@ let members : u32 -> u32 :=
   )
 
 let output :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
-      let x := write (get (b, i));
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (b, i));
       output b (i + 1) end
     )
 
-let text : bytes -> u32 :=
-  | s -> output s 0 (size s)
+let text :=
+  | (s : bytes) : u32 -> output s 0 (size s)
 
 let octal :=
   | (n width : u32) : u32 -> match width with
@@ -29,119 +30,199 @@ let octal :=
       | 0 -> 0
       | _ -> write 256
     | _ -> (
-      let high := octal (n / 8) (width - 1);
+      let _ := octal (n / 8) (width - 1);
       write (48 + n % 8)
     )
 
 // Fixed device, regular file mode 0644, owner, group, link count and mtime.
-// The name includes its terminating NUL. No alignment padding in odc.
-let entry : (u32, bytes, bytes, bytes, u32) -> u32 :=
-  | (id, dir, suffix, data, n) -> (
-    let magic     := text (bytes "070707000000");
-    let inode     := octal id 6;
-    let fields    := text (bytes "10064400000000000000000100000000000000000");
-    let path_size := size dir + size suffix;
-    let name_size := octal (path_size + 1) 6;
-    let file_size := octal n 11;
-    let base      := text dir;
-    let path      := text suffix;
-    let end       := write 0;
+// The name is a directory and a leaf with a terminating NUL. No alignment
+// padding in odc.
+let entry :=
+  | (id : u32) (dir leaf data : bytes) (n : u32) : u32 -> (
+    let _ := text "070707000000";
+    let _ := octal id 6;
+    let _ := text "10064400000000000000000100000000000000000";
+    let _ := octal (size dir + size leaf + 1) 6;
+    let _ := octal n 11;
+    let _ := text dir;
+    let _ := text leaf;
+    let _ := write 0;
     output data 0 n
   )
 
 let copy :=
-  | (b : bytes) (p : u32) (s : bytes) (i : u32) : u32 -> match i = size s with
-    | true  -> p
-    | false -> (
-      let x := put (b, p, get (s, i));
+  | (b : bytes) (p : u32) (s : bytes) (i : u32) : u32 -> match size s - i with
+    | 0 -> p
+    | _ -> (
+      let _ := put (b, p, get (s, i));
       copy b (p + 1) s (i + 1)
     )
 
 let append :=
-  | (b : bytes) (p : u32) (s : bytes) : u32 -> copy b p s 0
+  | (b : bytes) (s : bytes) (p : u32) : u32 -> copy b p s 0
 
-let name : u32 -> bytes :=
-  | i -> match i with
-    | 0 -> bytes "app"
-    | 1 -> bytes "left"
-    | 2 -> bytes "right"
-    | 3 -> bytes "shared"
+// The unrelated libraries are a00 through j95. A group package, named by
+// the letter, holds a hundred of them in its directory.
+let leaf_name :=
+  | (n : u32) : bytes -> (
+    let b := alloc 3;
+    let _ := put (b, 0, 97 + n / 100);
+    let _ := put (b, 1, 48 + n / 10 % 10);
+    let _ := put (b, 2, 48 + n % 10);
+    b
+  )
+
+let group_name :=
+  | (n : u32) : bytes -> (
+    let b := alloc 1;
+    let _ := put (b, 0, 97 + n);
+    b
+  )
+
+let group_count :=
+  | (n : u32) : u32 -> (n - 4 + 99) / 100
+
+let directory :=
+  | 0 -> "app"
+  | 1 -> "left"
+  | 2 -> "right"
+  | 3 -> "shared"
+  | i -> (
+    let b := alloc 5;
+    let _ := append b (group_name ((i - 4) / 100)) 0
+      |> append b "/"
+      |> append b (leaf_name (i - 4));
+    b
+  )
+
+// The names from i up to n, a line each.
+let listed :=
+  | (b before after : bytes) (i n p : u32) : u32 -> match n - i with
+    | 0 -> p
     | _ -> (
-      let b        := alloc 3;
-      let n        := i - 4;
-      let hundreds := put (b, 0, 97 + n / 100);
-      let tens     := put (b, 1, 48 + n / 10 % 10);
-      let units    := put (b, 2, 48 + n % 10);
-      b
+      let next := append b "    " p
+        |> append b before
+        |> append b (leaf_name i)
+        |> append b after;
+      listed b before after (i + 1) n next
     )
 
-// Keep each unrelated member at 30 bytes, including the blank line.
-let bindings :=
-  | (b : bytes) (p i n : u32) : u32 -> match i = n with
-    | true  -> p
-    | false -> (
-      let dir   := name i;
-      let start := append b p (bytes "let ");
-      let id    := append b start dir;
-      let field := append b id (bytes ":member=(path=\"");
-      let path  := append b field dir;
-      let end   := append b path (bytes "\",)\n\n");
-      bindings b end (i + 1) n
+let group_members :=
+  | (b : bytes) (i n p : u32) : u32 -> match n - i with
+    | 0 -> p
+    | _ -> (
+      let next := append b "    at \"" p
+        |> append b (group_name i)
+        |> append b "\",\n";
+      group_members b (i + 1) n next
     )
 
-let target : u32 -> bytes :=
-  | i -> match i with
-    | 0 -> bytes "let main : binary = (\n  source = \"main.lyr\",\n  deps = [\"//left:lib\", \"//right:lib\"],\n)\n"
-    | 1 -> bytes "let lib : library = (\n  source = \"lib.lyr\",\n  deps = [\"//shared:lib\"],\n  exports = [left_value],\n)\n"
-    | 2 -> bytes "let lib : library = (\n  source = \"lib.lyr\",\n  deps = [\"//shared:lib\"],\n  exports = [right_value],\n)\n"
-    | 3 -> bytes "let lib : library = (\n  source = \"lib.lyr\",\n  exports = [base],\n)\n"
-    | _ -> bytes "let lib : library = (\n  source = \"lib.lyr\",\n)\n"
+let smaller :=
+  | (a c : u32) : u32 -> match a < c with
+    | true  -> a
+    | false -> c
 
-let source : u32 -> bytes :=
-  | i -> match i with
-    | 0 -> bytes "let main : u32 -> u32 :=\n  | _ -> write ((left_value 0) + (right_value 0))\n"
-    | 1 -> bytes "let left_value : u32 -> u32 :=\n  | n -> base n\n"
-    | 2 -> bytes "let right_value : u32 -> u32 :=\n  | n -> (base n) + 1\n"
-    | 3 -> bytes "let base : u32 -> u32 :=\n  | _ -> 32\n"
-    | _ -> bytes "let leaf : u32 -> u32 :=\n  | n -> n\n"
+// Each group lists its packages by name.
+let groups :=
+  | (b : bytes) (i n : u32) : u32 -> match group_count n - i with
+    | 0 -> 0
+    | _ -> (
+      let last := smaller (i * 100 + 100) (n - 4);
+      let end  := append b "let env.std.build.(package)\n\n" 0
+        |> append b "let {public} project := package (\n  packages := [\n"
+        |> listed b "\"" "\",\n" (i * 100) last
+        |> append b "  ],\n)\n";
+      let _ := entry (2002 + i) (group_name i) "/.config.lyr" b end;
+      groups b (i + 1) n
+    )
+
+let imports :=
+  | 0 -> "let env.std.build.(binary, external, package)\n\n"
+  | 1 -> "let env.std.build.(external, lib, package)\n\n"
+  | 2 -> "let env.std.build.(external, lib, package)\n\n"
+  | _ -> "let env.std.build.(lib, package)\n\n"
+
+let exporting := "let product := lib (\n  name    := \"lib\",\n  source  := \"lib.lyr\",\n"
+
+let product :=
+  | 0 -> "let product := binary (\n  name   := \"main\",\n  source := \"main.lyr\",\n"
+  | 1 -> exporting
+  | 2 -> exporting
+  | 3 -> exporting
+  | _ -> "let product := lib (\n  name   := \"lib\",\n  source := \"lib.lyr\",\n"
+
+let dependencies :=
+  | 0 -> "  deps   := [\n    external (package := \"left\",  name := \"lib\"),\n"
+  | 1 -> "  deps    := [external (package := \"shared\", name := \"lib\")],\n"
+  | 2 -> "  deps    := [external (package := \"shared\", name := \"lib\")],\n"
+  | _ -> ""
+
+let more_dependencies :=
+  | 0 -> "    external (package := \"right\", name := \"lib\"),\n  ],\n"
+  | _ -> ""
+
+let exports :=
+  | 1 -> "  exports := [\"left_value\"],\n"
+  | 2 -> "  exports := [\"right_value\"],\n"
+  | 3 -> "  exports := [\"base\"],\n"
+  | _ -> ""
+
+let source :=
+  | 0 -> "let main :=\n  | (_ : u32) : u32 -> write (left_value 0 + right_value 0)\n"
+  | 1 -> "let left_value :=\n  | (n : u32) : u32 -> base n\n"
+  | 2 -> "let right_value :=\n  | (n : u32) : u32 -> base n + 1\n"
+  | 3 -> "let base :=\n  | (_ : u32) : u32 -> 32\n"
+  | _ -> "let leaf :=\n  | (n : u32) : u32 -> n\n"
 
 let packages :=
-  | (b : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> entry (0, bytes "TRAILER!!!", bytes "", b, 0)
-    | false -> (
-      let dir    := name i;
-      let schema := append b 0 (bytes
-        "let env.workspace.schema.(package, edition, library, binary)\n\nlet ");
-      let id  := append b schema dir;
-      let pkg := append b id (bytes
-        " : package = (\n  edition = edition.s0_6,\n)\n\n");
-      let end    := append b pkg (target i);
-      let inode  := 2 + i * 2;
-      let config := entry (inode, dir, bytes "/.config.lyr", b, end);
-      let path   := match i with
-        | 0 -> bytes "/main.lyr"
-        | _ -> bytes "/lib.lyr";
+  | (b : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> entry 0 "TRAILER!!!" "" b 0
+    | _ -> (
+      let dir := directory i;
+      let end := append b (imports i) 0
+        |> append b (product i)
+        |> append b (dependencies i)
+        |> append b (more_dependencies i)
+        |> append b (exports i)
+        |> append b ")\n\nlet {public} project := package (targets := [product])\n";
+      let _    := entry (2 + i * 2) dir "/.config.lyr" b end;
+      let leaf := match i with
+        | 0 -> "/main.lyr"
+        | _ -> "/lib.lyr";
       let data := source i;
-      let file := entry (inode + 1, dir, path, data, size data);
+      let _    := entry (3 + i * 2) dir leaf data (size data);
       packages b (i + 1) n
     )
 
-let main : u32 -> u32 :=
-  | _ -> (
+let root_imports := "let env.std.build.(b0, lint, member, profile, task, workspace)\n\n"
+
+let member_at :=
+  "let at :=\n  | (name : bytes) : member -> member (name := name, path := name)\n\n"
+
+// The root lists the four related packages and the groups. Its task runs
+// the built-in linter over all of them.
+let root :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let end := append b root_imports 0
+      |> append b member_at
+      |> append b "let {public} probe := workspace (\n  members := [\n"
+      |> append b "    at \"app\",\n    at \"left\",\n"
+      |> append b "    at \"right\",\n    at \"shared\",\n"
+      |> group_members b 0 (group_count n)
+      |> append b "  ],\n  profiles := [profile (name := \"dev\", backend := b0)],\n"
+      |> append b "  tasks    := [task (name := \"style\", action := lint)],\n)\n";
+    entry 1 "" ".config.lyr" b end
+  )
+
+let main :=
+  | (_ : u32) : u32 -> (
     let first := read 0 - 48;
     let n     := match first with
       | 0                 -> write 256
       | _ when first < 10 -> members first
       | _                 -> write 256;
-    let b      := alloc 32767;
-    let schema := append b 0 (bytes
-      "let env.workspace.schema.(workspace, member, profile, backend)\n\n");
-    let root := append b schema (bytes
-      "let probe : workspace = (\n  extension = \"lyr\",\n  repository = \"local/probe\",\n)\n\n"
-    );
-    let end    := bindings b root 0 n;
-    let length := append b end (bytes
-      "let dev : profile = (\n  backend = backend.b0,\n)\n");
-    let config := entry (1, bytes ".config.lyr", bytes "", b, length);
+    let b := alloc 32767;
+    let _ := root b n;
+    let _ := groups b 0 n;
     packages b 0 n
   )
