@@ -97,7 +97,7 @@ material and interactive labs remain in the full book.
 ## Browser module checks
 
 Use the trusted [wasm1 backend](../compiler/backends/wasm/) for every
-interactive page. The [packager](module.lyr) checks up to 262,144 bytes
+interactive page. The [packager](wasm.lyr) checks up to 262,144 bytes
 before writing any HTML. It expects the backend's section order, type
 signatures, `env.read` and `env.write` imports, fixed 17-page memory,
 globals and sole `run` export. It checks the dispatch table against the
@@ -115,11 +115,12 @@ Run the [template expander](../compiler/macros/) on `reader/control.lyr`
 alone. This keeps the control library within the 32,768-byte expansion
 limit even when the full reader grows.
 
-Build another native reader from the following sources in order.
+Build another native reader. Join the following sources in order with
+`bash .x/join.sh`.
 
 1. The expanded control library
 2. The four document library files and the first three reader files above
-3. `module.lyr`, `connection.lyr` and `reader/search.lyr`
+3. `wasm.lyr`, `connection.lyr` and `reader/search.lyr`
 
 Run the document source filter before compiling the whole unit with C0.
 The template inserts a numeric input limit. The renderer generates
@@ -152,9 +153,9 @@ of the eight labs. It preserves the Japanese section comments and the
 draft code, including type hints. These are language design examples.
 Some use features outside the bootstrap compiler.
 
-Start with the four document library files and
+With `bash .x/join.sh` join the four document library files and
 [`buffer.lyr`](../std/doc/buffer.lyr). Append `reader/input.lyr`,
-`module.lyr`, `labs/text.lyr`, `labs/table.lyr`, `labs/parse.lyr` and
+`wasm.lyr`, `labs/text.lyr`, `labs/table.lyr`, `labs/parse.lyr` and
 `labs/render.lyr` in order. Use the same source filter and native build
 as the static reader. Pass the full draft HTML on stdin. Save stdout
 as `labs.html` only on success. Open the result offline, pick a lab
@@ -186,12 +187,12 @@ Wasm invocation succeeds.
 
 Combine `lab/area.lyr`, [status.lyr](../.x/examples/queue/status.lyr)
 and `queue/control.lyr` in order. Expand the three files as a single
-library. Concatenate these sources in order.
+library. Join these sources in order with `bash .x/join.sh`.
 
 1. The expanded queue controls
 2. The four document library files and `lyren/std/doc/buffer.lyr`
 3. `model.lyr`, `input.lyr` and `trace.lyr` from `lyren/.x/examples/queue/`
-4. `module.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
+4. `wasm.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
 5. `queue/render.lyr`
 
 Apply the document filter, then compile the whole unit with C0
@@ -216,7 +217,7 @@ On a trap the controls are disabled and the last result stays visible.
 
 Build the [Lab A handler](../.x/examples/json/) as Wasm. Expand
 `lab/area.lyr` followed by `parser/control.lyr` as a single library.
-Concatenate these sources in order.
+Join these sources in order with `bash .x/join.sh`.
 
 1. The expanded parser controls
 2. The four document library files
@@ -224,7 +225,7 @@ Concatenate these sources in order.
 4. `lyren/std/doc/buffer.lyr`
 5. `diagnostic.lyr`, `quoted.lyr`, `display.lyr` and `reply.lyr` from
    `lyren/.x/examples/json/`
-6. `module.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
+6. `wasm.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
 7. `parser/render.lyr`
 
 Apply the document filter, compile with C0 and link natively. Feed the
@@ -243,14 +244,14 @@ for several seconds.
 Build the [Lab H handler](../.x/examples/request/) as Wasm.
 The page simulates a request in the browser. It opens no connection.
 Expand `lab/area.lyr` followed by `request/control.lyr` as a single library.
-Concatenate these sources in order.
+Join these sources in order with `bash .x/join.sh`.
 
 1. The expanded request controls
 2. The four document library files
 3. `scalars.lyr` and `collections.lyr` from `lyren/.x/examples/json/`
 4. `lyren/std/doc/buffer.lyr` and `lyren/.x/examples/json/diagnostic.lyr`,
    then `route.lyr` and `reply.lyr` from `lyren/.x/examples/request/`
-5. `module.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
+5. `wasm.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
 6. `request/render.lyr`
 
 Apply the document filter, compile with C0 and link natively. Feed
@@ -417,7 +418,7 @@ traps before any flag.
 Expand `directory/control.lyr` alone with the [template filter](../compiler/macros/).
 The two output regions use fixed labels and keyboard tab stops. Join
 the expanded library with the directory sources up to and including
-`directory/render.lyr`. Append `module.lyr`, `connection.lyr` and
+`directory/render.lyr`. Append `wasm.lyr`, `connection.lyr` and
 `directory/picker.lyr`. Filter the UTF-8 source and compile it natively.
 
 Pass the following bytes on stdin in order.
@@ -481,7 +482,7 @@ Find a heading or a section number across all 394 pages, including the
 cover and the unnumbered headings. Open `contents.html` locally beside
 `language-design.html`. Each row leads to the original section.
 
-Concatenate the four document library files, `reader/input.lyr`,
+With `bash .x/join.sh` join the four document library files, `reader/input.lyr`,
 `lyren/std/doc/buffer.lyr`, `pages/input.lyr`, `pages/links.lyr` and
 `pages/render.lyr`.
 Apply the document filter, compile and link natively. Read the draft on

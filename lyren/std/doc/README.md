@@ -38,7 +38,7 @@ tabs and line feeds. Other ASCII controls are rejected.
 Run `lyren build //std/doc:source` for the source filter. It is
 `lyren/std/text/utf8.lyr` followed by `lyren/std/doc/source.lyr`.
 
-Concatenate the following files in order, keeping their final newlines.
+Join the following files in order with `bash .x/join.sh`.
 
 1. `lyren/std/text/utf8.lyr`
 2. `lyren/std/doc/document.lyr`
