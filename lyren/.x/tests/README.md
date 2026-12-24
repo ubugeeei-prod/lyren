@@ -365,7 +365,8 @@ breaks in its output would become spaces, so each run stays one line.
   `\u{4c}` to L and shows `"hello Lyren"`, RUN.UNIT.003 and 004 show each
   input in the hole, and the raw literal of RUN.UNIT.023 keeps the
   backslash that RUN.UNIT.021 decodes. A text nested more than 16 deep
-  prints `other`, so RUN.UNIT.025 stays `pending`.
+  prints `other`, so the run of RUN.UNIT.025 stays `pending` and only its
+  native run passes.
 - No adapter observes events besides drops and logs, gives the evaluator
   a unit's `default` resolutions or runs a `target`, so those stay `pending`.
 
