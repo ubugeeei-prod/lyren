@@ -314,7 +314,7 @@ let read_decimal :=
       2
     )
 
-// Punctuation uses ASCII except := (22) and -> (23).
+// Punctuation uses ASCII except := (22), -> (23) and |> (25).
 let scan :=
   | (b : bytes) (i c : u32) -> match c with
     | 0   -> 0
@@ -332,7 +332,9 @@ let scan :=
     | 61  -> c
     | 64  -> c
     | 123 -> c
-    | 124 -> c
+    | 124 -> match source b (i + 1) with
+      | 62 -> (let end := store32 b 12 (i + 2); 25)
+      | _  -> c
     | 125 -> c
     | 226 -> (let end := store32 b 12 (i + 3); symbol_at b i)
     | _ when c - 48 < 10   -> read_decimal b i i
@@ -485,13 +487,23 @@ let arrow_allowed :=
     | true  -> token b == 23
     | false -> false
 
+// x |> f a is the application f a x. Each stage is a whole application.
+let pipeline :=
+  | (b : bytes) (input : u32) : u32 -> match token b with
+    | 25 -> (
+      let pipe  := advance b;
+      let stage := application b (atom b);
+      pipeline b (node b 10 (at_pos b stage) stage input 0)
+    )
+    | _  -> input
+
 // An equality x = y (44) binds more tightly than an arrow. It takes one
-// application on each side, so a second = is a syntax error.
+// pipeline on each side, so a second = is a syntax error.
 let equality :=
   | (b : bytes) (left : u32) -> match token b with
     | 61 -> (
       let equals := advance b;
-      node b 44 (at_pos b left) left (application b (atom b)) 0
+      node b 44 (at_pos b left) left (pipeline b (application b (atom b))) 0
     )
     | _  -> left
 
@@ -507,7 +519,7 @@ let expression :=
         restart b (group b 11 (opening b) 0 arrows) start
       )
       | _  -> (
-        let head := equality b (application b (atom b));
+        let head := equality b (pipeline b (application b (atom b)));
         match token b with
           | 43 -> (
             let next   := advance b;
