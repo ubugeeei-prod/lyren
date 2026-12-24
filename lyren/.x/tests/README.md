@@ -68,7 +68,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lyr), [budgets](evaluation/costs/budgets.lyr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Connectives](evaluation/terms/connectives.lyr), legacy [sharing](evaluation/terms/sharing.lyr), [order](evaluation/terms/order.lyr), [clauses](evaluation/terms/clauses.lyr), [application](evaluation/terms/application.lyr) |
 | RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr), [products](evaluation/units/products.lyr), [scopes](evaluation/units/scopes.lyr) |
-| EFF.ROW | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [effects](../spec/28-computation.md#effects) | [Written rows](effects/rows/written.lyr), [solved variables](effects/rows/solved.lyr) |
+| EFF.ROW | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [effects](../spec/28-computation.md#effects), [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Written rows](effects/rows/written.lyr), [solved variables](effects/rows/solved.lyr), [parameters](effects/rows/parameters.lyr), [signatures](effects/rows/signatures.lyr) |
 | EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lyr) |
@@ -282,9 +282,11 @@ fails shows its exit status, never a verdict.
   neither the unit nor the prelude gives a meaning is `scope`, so
   `unbound_name` is scope, as INF.NAME.004 observes, and so are
   `private_name`, `duplicate_name` and `misplaced_import`, as LIB.MOD.004,
-  007 and 006 observe. The checker knows no kind but type, and a value
-  where a type belongs is `type` at that name, so `kind_mismatch` is type,
-  as INF.NAME.006 observes. A value of one type where another belongs is
+  007 and 006 observe. A value where a type or an effect belongs is
+  `type` at that name, so `kind_mismatch` is type, as INF.NAME.006 and
+  EFF.ROW.061 observe. A letter that stands for both in one signature is
+  `type` at the second one, so `conflicting_roles` is type, as EFF.ROW.059
+  and 060 observe. A value of one type where another belongs is
   `type` at that value, so `type_mismatch` is type, as RUN.UNIT.017
   observes, and so are `result_mismatch` and `input_mismatch`, as
   INF.NAME.018 and 019 observe. An input that does not fit the written

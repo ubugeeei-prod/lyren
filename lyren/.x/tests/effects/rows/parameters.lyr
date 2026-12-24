@@ -1,0 +1,354 @@
+// EFF.ROW - chapter 10, Which names can be omitted?, and chapter 28: a
+// letter after a slash that nothing binds is an effect parameter of the
+// signature. It stands for the effects of the function that a use passes
+// there, and each use has effects of its own.
+
+// map passes on what its callback does.
+let passed_on := (
+  id := "EFF.ROW.035",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let shout : string -> u32 / log :=
+      | s -> (
+        log s;
+        7
+      )
+
+    let main : () -> option u32 / log :=
+      | () -> map shout (some "a")
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("a",), native := pending),
+)
+
+// Two uses do not share a row, so one that logs leaves the other pure.
+let apart := (
+  id := "EFF.ROW.036",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let shout : string -> u32 / log :=
+      | s -> (
+        log s;
+        7
+      )
+
+    let next : u32 -> u32 :=
+      | n -> n + 1
+
+    let quiet : option u32 -> option u32 :=
+      | found -> map next found
+
+    let main : () -> option u32 / log :=
+      | () -> quiet (map shout (some "a"))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "some 8", native := pending),
+)
+
+let wider_use := (
+  id := "EFF.ROW.037",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let quiet : option string -> option () :=
+      | found -> map log found
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := ":"),
+    message := "map logs here, and quiet is pure.",
+  ),
+)
+
+// A partial application runs nothing. The function that it gives keeps the
+// effects of the callback until the option comes.
+let held := (
+  id := "EFF.ROW.038",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let main : () -> () / log :=
+      | () -> (
+        let shout := map log;
+        log "b";
+        match shout (some "a") with
+          | none   -> ()
+          | some _ -> ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("b", "a"), native := pending),
+)
+
+let held_wider := (
+  id := "EFF.ROW.039",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let quiet : option string -> () :=
+      | found -> (
+        let shout := map log;
+        match shout found with
+          | none   -> ()
+          | some _ -> ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := ":"),
+    message := "The call of shout logs, and quiet is pure.",
+  ),
+)
+
+// Each stage of a pipeline is a use.
+let stages := (
+  id := "EFF.ROW.040",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let shout : string -> string / log :=
+      | s -> (
+        log s;
+        "b"
+      )
+
+    let main : () -> option string / log :=
+      | () ->
+        some "a"
+          |> map shout
+          |> map shout
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("a", "b"), native := pending),
+)
+
+// A recursive use passes the callback on, and its effects with it.
+let descent := (
+  id := "EFF.ROW.041",
+  source := raw """
+    let list :=
+      | a -> (
+        | empty
+        | link (a, list a)
+      )
+
+    let each : (a -> () / e) -> list a -> () / e :=
+      | f items -> match items with
+        | empty -> ()
+        | link (x, rest) -> (
+          f x;
+          each f rest
+        )
+
+    let main : () -> () / log, alloc, fail :=
+      | () -> each log (link ("a", link ("b", empty)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("a", "b"), native := pending),
+)
+
+// The signature lets a recursive use have effects of its own too. climb
+// logs in the callback that it passes, whatever f does.
+let another_row := (
+  id := "EFF.ROW.042",
+  source := raw """
+    let shout : u32 -> u32 / log :=
+      | n -> (
+        log "a";
+        n + 1
+      )
+
+    let climb : u32 -> (u32 -> u32 / e) -> u32 -> u32 / e, log, diverge :=
+      | n f x -> match n with
+        | 0 -> f x
+        | _ -> f (climb (n - 1) shout x)
+
+    let double : u32 -> u32 :=
+      | n -> n * 2
+
+    let main : () -> u32 / log, diverge :=
+      | () -> climb 2 double 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6", native := pending),
+)
+
+// A callback may fail. attempt handles that where the call stands.
+let failing := (
+  id := "EFF.ROW.043",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let stop : string -> u32 / log, fail :=
+      | s -> (
+        log s;
+        fail "no"
+      )
+
+    let main : () -> () / log :=
+      | () -> (
+        with attempt (map stop (some "a"));
+        log "b"
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("a", "b"), native := pending),
+)
+
+let awaiting := (
+  id := "EFF.ROW.044",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let later : u32 -> u32 / async :=
+      | n -> (future (n + 1)).await
+
+    let main : () -> option u32 / async :=
+      | () -> map later (some 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "some 4", native := pending),
+)
+
+let awaiting_wider := (
+  id := "EFF.ROW.045",
+  source := raw """
+    let map : (a -> b / e) -> option a -> option b / e :=
+      | f found -> match found with
+        | none   -> none
+        | some x -> some (f x)
+
+    let later : u32 -> u32 / async :=
+      | n -> (future (n + 1)).await
+
+    let next : option u32 -> option u32 / log :=
+      | found -> map later found
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 9, text := ":"),
+    message := "map awaits here, and next only logs.",
+  ),
+)
+
+// An overload set as the callback has the effects of the clause that the
+// input chooses.
+let chosen := (
+  id := "EFF.ROW.046",
+  source := raw """
+    let lend : a -> (a -> b / e) -> b / e :=
+      | x f -> f x
+
+    let show :=
+      | (n : u32)    -> n
+      | (s : string) -> (
+        log s;
+        1
+      )
+
+    let quiet : u32 -> u32 :=
+      | n -> lend n show
+
+    let main : () -> u32 / log :=
+      | () -> quiet 2 + lend "a" show
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("a",), native := pending),
+)
+
+let chosen_wider := (
+  id := "EFF.ROW.047",
+  source := raw """
+    let lend : a -> (a -> b / e) -> b / e :=
+      | x f -> f x
+
+    let show :=
+      | (n : u32)    -> n
+      | (s : string) -> (
+        log s;
+        1
+      )
+
+    let quiet : string -> u32 :=
+      | s -> lend s show
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 11, text := ":"),
+    message := "show logs a string, and quiet is pure.",
+  ),
+)
