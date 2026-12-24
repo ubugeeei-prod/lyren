@@ -57,18 +57,20 @@ files. The second starts with the first eight of them.
     and truth values and `¬`.
 15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [conversions.lyr](conversions.lyr) gives the type of a conversion
+16. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/`
+    and `%`.
+17. [conversions.lyr](conversions.lyr) gives the type of a conversion
     between integer types.
-17. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-18. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-19. [declarations.lyr](declarations.lyr) checks clauses and declarations
+18. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+19. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+20. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-20. [records.lyr](records.lyr) checks record declarations with field
+21. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-21. [sums.lyr](sums.lyr) checks declared sums and their constructors.
-22. [variants.lyr](variants.lyr) checks the patterns on a sum.
-23. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+22. [sums.lyr](sums.lyr) checks declared sums and their constructors.
+23. [variants.lyr](variants.lyr) checks the patterns on a sum.
+24. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after scope.lyr with these files.
@@ -122,8 +124,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-120,200 bytes and 31,000 tokens, the settling filter 78,000 bytes
-and 21,300 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
+122,500 bytes and 31,600 tokens, the settling filter 78,500 bytes
+and 21,500 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
