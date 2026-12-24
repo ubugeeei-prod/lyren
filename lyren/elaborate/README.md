@@ -97,8 +97,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-137,000 bytes and 35,400 tokens, the settling filter 53,700 bytes
-and 14,700 tokens, and the parse filter 92,000 bytes and 25,700 tokens.
+137,500 bytes and 35,500 tokens, the settling filter 54,200 bytes
+and 14,900 tokens, and the parse filter 92,000 bytes and 25,800 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -291,7 +291,7 @@ or an exhausted limit is never a rejection.
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes |
 | `steps` | 400,000 in each filter |
-| `depth` | 48 nested checks of expressions, unifications, type expressions and parameter summaries, a stage of a pipeline counted twice |
+| `depth` | 240 native frames that nested walks take, 48 levels of a type or a parameter summary, and 37 to 74 of an expression in the checker, which starts at 16 |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
 | `solutions` | 128 solved effect variables in the calls being checked |
@@ -310,14 +310,20 @@ user time to read and check on darwin-01, against 0.20 s when one clause
 takes them all.
 
 A declaration is checked on its first use, so a use of a later
-declaration nests its check inside the user's. Each level takes about 13
-of the 255 native frames that B0 code has, and a chain of 26 such uses
-trapped before the `nesting` limit existed. Within the parser's own
-nesting limits, the deepest expression inside eight nested checks still
-ends with a verdict. A call walks its arguments in a tail call and ends
-their loans after the last one, so an argument takes no frame of its
-own. Before that, eight nested checks of calls of 21 arguments each
-trapped without a verdict, and so did one call of 236 arguments
+declaration nests its check inside the user's. Each level takes 11 of the
+255 native frames that B0 code has beside those of the expression around the
+use, and a chain of 26 such uses trapped before the `nesting` limit existed.
+The `depth` counts frames for that reason. A check of a call, a sequence or a
+name takes 6, one of an operator 5, of a group 4, of a match, a guard, a
+condition or a prefix 3, and any other walk 5. While it counted 48 levels
+alike, a chain of five functions that each nest five operators around the
+next call trapped without a verdict. Random programs of up to eight functions
+with nine nested forms in each now take at most 246 frames.
+
+A call walks its arguments in a tail call and ends their loans after the last
+one, so an argument takes no frame of its own. Before that, eight nested
+checks of calls of 21 arguments each trapped without a verdict, and so did one
+call of 236 arguments
 ([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lyr)).
 Binding a clause's inputs still takes a frame for each input: a clause
 of 236 inputs ends with a verdict at the top level, and one of 244 traps.

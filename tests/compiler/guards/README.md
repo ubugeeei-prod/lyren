@@ -66,6 +66,8 @@ Each case changes one thing next to a scenario row.
 | [untyped](cases/untyped.lyr) | poly | An untyped input is unsupported, not rejected. |
 | [forward](cases/forward.lyr) | skip | Eight nested checks of later declarations are accepted. |
 | [nesting](cases/nesting.lyr) | skip | A ninth ends with `limit nesting` instead of a native trap. |
+| [nesting_within](cases/nesting_within.lyr) | nesting | Four nested checks whose calls stand three operators deep are accepted. |
+| [nesting_deep](cases/nesting_deep.lyr) | nesting_within | Six whose calls stand four deep end with `limit depth` instead of a native trap. |
 | [pure_closure](cases/pure_closure.lyr) | hidden | A pure clause handed to `apply` keeps the guard pure and runs. |
 | [impure_argument](cases/impure_argument.lyr) | poly | A logging predicate cannot stand where an input expects a pure one. |
 | [bound_variable](cases/bound_variable.lyr) | open | An effect variable does not fit a declared `log` bound. |

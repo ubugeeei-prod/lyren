@@ -321,7 +321,7 @@ Each of these changes made the replay fail.
   `ownership`, `verdict: differs from the status`.
 - Stopping holes short of the parser's nesting, as a depth limit of 15
   does: case hole_deep ends with `limit depth`, `verdict: differs from
-  the status`. Its unknown name is the 16th of the checker's 48 levels.
+  the status`. Its unknown name is the 16th level of the check.
 
 ## Run one program
 
