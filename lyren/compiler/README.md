@@ -65,7 +65,7 @@ not have rows of their own.
 
 The [LSP](../lsp/) queries the same unit for the open snapshot and
 converts byte offsets to UTF-16 positions. C0 currently accepts at most
-65,535 bytes of non-NUL ASCII source and resolves only the supplied fragment.
+122,879 bytes of non-NUL ASCII source and resolves only the supplied fragment.
 
 ## Effects and arena cost
 

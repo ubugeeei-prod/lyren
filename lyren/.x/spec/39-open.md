@@ -36,12 +36,6 @@ Pure let bindings can generalize, a mutable cell cannot acquire unrelated types,
 
 Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 
-## [#67](https://github.com/ubugeeei-prod/lyren/issues/67) Specify universe quantification, conversion and proof-search limits
-
-[levels](11-levels.md) · [kernel](12-kernel.md). Check solver cost replay.
-
-Scope — Book pp. 34, 95–101, 117–119, R035–R036, R059–R064
-
 ## [#68](https://github.com/ubugeeei-prod/lyren/issues/68) Define the cubical kernel and transport of resource-bearing types
 
 [transport](27-transport.md) · [kernel](12-kernel.md). Track mechanization and kernel replay.

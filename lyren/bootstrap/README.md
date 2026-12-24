@@ -16,7 +16,7 @@ The [bootstrap package](.config.lr), a module of
 `//bootstrap:compiler`. core lists the C0 functions that other packages
 call as its exports. The [compiler package](../compiler/) owns the
 other entry points and backends. The [workspace adapter](../build/#run-lr)
-and remaining Rust tests are separate from the native bootstrap.
+is separate from the native bootstrap.
 The [early hand translations](../../tests/bootstrap/c0/) are fixtures.
 
 ## Longer-term goals
@@ -53,9 +53,8 @@ It launches processes through the [native host](../../.x/native_host.lr).
 The [corpus checks](../../.x/corpus.lr) run the build, compatibility and
 finite models as native Lyren programs.
 
-Track the remaining host dependencies in #233. This includes Rust in the
-driver, editor, test harnesses and measurements, and executable code embedded
-in documentation. The only source exceptions are the three small comparison
+Track the remaining host dependencies in #233. The driver, editor and test
+harnesses are Lyren programs. The only source exceptions are the three small comparison
 inputs in [tests/bench](../../tests/bench/). Keep their orchestration and
 result checking in Lyren. MLIR belongs only in the initial seed. Retain
 workflow metadata for the CI provider and keep its logic in Lyren.
