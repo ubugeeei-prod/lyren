@@ -8,30 +8,30 @@
 let selection_limit := 64
 
 let say_text :=
-  | (text : bytes) (i : u32) : u32 -> match i < size text with
-    | false -> 0
-    | true  -> (
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text -> 0
+    | _ -> (
       let _ := write (get (text, i));
       say_text text (i + 1)
     )
 
 let say_decimal :=
   | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> say_decimal (n / 10);
+    let _ := match n with
+      | _ when n < 10 -> 0
+      | _             -> say_decimal (n / 10);
     write (48 + n % 10)
   )
 
 let say_hex :=
   | (n digits : u32) : u32 -> (
-    let _ := match digits < 2 with
-      | true  -> 0
-      | false -> say_hex (n / 16) (digits - 1);
+    let _ := match digits with
+      | 1 -> 0
+      | _ -> say_hex (n / 16) (digits - 1);
     let digit := n % 16;
-    match digit < 10 with
-      | true  -> write (48 + digit)
-      | false -> write (55 + digit)
+    match digit with
+      | _ when digit < 10 -> write (48 + digit)
+      | _                 -> write (55 + digit)
   )
 
 // The ID passes straight through up to the first tab, so its length
@@ -43,8 +43,8 @@ let copy_id :=
     | 0 -> 0
     | _ -> (
       let c := read 0;
-      match true with
-        | _ when c = 9   -> n - 1
+      match c with
+        | 9 -> n - 1
         | _ when c < 256 -> (
           let _ := write c;
           copy_id (n - 1)
@@ -52,57 +52,76 @@ let copy_id :=
         | _              -> write 256
     )
 
+// A decimal while it is read: no digit yet, or the value of its digits.
+let decimal := (
+  | no_digits
+  | digits_so_far u32
+)
+
+let with_digit :=
+  | (number : decimal) (digit : u32) : decimal -> match number with
+    | no_digits           -> digits_so_far digit
+    | digits_so_far value -> digits_so_far (value * 10 + digit)
+
+// Keep an offset if there is one and room for it. Return the new count.
+let keep_offset :=
+  | (offsets : bytes) (count : u32) (number : decimal) : u32 -> match number with
+    | no_digits -> count
+    | digits_so_far value -> match count with
+      | _ when count = selection_limit -> count
+      | _ -> (
+        let _ := store_word offsets (count * 4) value;
+        count + 1
+      )
+
 // Read the decimal offsets after the ID, each ended by a tab or the end of
 // the packet. Return how many were stored.
 let read_offsets :=
-  | (offsets : bytes) (left count value : u32) (digits : bool) : u32 -> (
-    let c := match left with
-      | 0 -> 9
-      | _ -> read 0;
-    let ended := match c = 9 with
-      | true  -> digits
-      | false -> false;
-    let stored := match ended with
-      | true  -> match count < selection_limit with
-        | true  -> (
-          let _ := store_word offsets (count * 4) value;
-          count + 1
+  | (offsets : bytes) (left count : u32) (number : decimal) : u32 -> match left with
+    | 0 -> keep_offset offsets count number
+    | _ -> (
+      let c := read 0;
+      match c with
+        | 9 -> (
+          let stored := keep_offset offsets count number;
+          read_offsets offsets (left - 1) stored no_digits
         )
-        | false -> count
-      | false -> count;
-    match true with
-      | _ when left = 0 -> stored
-      | _ when c = 9    -> read_offsets offsets (left - 1) stored 0 false
-      | _ when c - 48 < 10 ->
-        read_offsets offsets (left - 1) count (value * 10 + (c - 48)) true
-      | _                  -> write 256
-  )
+        | _ when c - 48 < 10 ->
+          read_offsets offsets (left - 1) count (with_digit number (c - 48))
+        | _                  -> write 256
+    )
 
 // Count on from i to stop as the router does: CR, LF and CRLF each end a
 // line, and a scalar takes one UTF-16 unit, or two from U+10000. A stop
 // inside a scalar keeps the position before it.
 let advance :=
-  | (b : bytes) (i stop line column : u32) : (u32, u32, u32) ->
-    match i < stop with
-      | false -> (i, line, column)
-      | true  -> (
-        let c    := source_byte b i;
-        let crlf := match c = 13 with
-          | true  -> source_byte b (i + 1) = 10
-          | false -> false;
-        let width := match true with
-          | _ when c < 128 -> 1
-          | _ when c < 224 -> 2
-          | _ when c < 240 -> 3
-          | _              -> 4;
-        match true with
-          | _ when crlf             -> advance b (i + 2) stop (line + 1) 0
-          | _ when c = 13           -> advance b (i + 1) stop (line + 1) 0
-          | _ when c = 10           -> advance b (i + 1) stop (line + 1) 0
-          | _ when stop < i + width -> (i, line, column)
-          | _ when width = 4        -> advance b (i + 4)     stop line (column + 2)
-          | _                       -> advance b (i + width) stop line (column + 1)
-      )
+  | (b : bytes) (i stop line column : u32) : (u32, u32, u32) -> match i with
+    | _ when i < stop -> (
+      let c := source_byte b i;
+      match c with
+        | 10 -> advance b (i + 1) stop (line + 1) 0
+        | 13 -> match source_byte b (i + 1) with
+          | 10 -> advance b (i + 2) stop (line + 1) 0
+          | _  -> advance b (i + 1) stop (line + 1) 0
+        | _ when c < 128 -> advance b (i + 1) stop line (column + 1)
+        | _ -> (
+          let width := match c with
+            | _ when c < 224 -> 2
+            | _ when c < 240 -> 3
+            | _              -> 4;
+          match width with
+            | _ when stop < i + width -> (i, line, column)
+            | 4 -> advance b (i + 4)     stop line (column + 2)
+            | _ -> advance b (i + width) stop line (column + 1)
+        )
+    )
+    | _               -> (i, line, column)
+
+// No offset counts past the end of the source.
+let within_source :=
+  | (b : bytes) (offset : u32) : u32 -> match offset with
+    | _ when source_length b < offset -> source_length b
+    | _                               -> offset
 
 // The cursor holds a source offset with its line and UTF-16 column. A
 // symbol needs the start of its declaration and of its name, then their
@@ -110,13 +129,11 @@ let advance :=
 // only moves forward.
 let position_of :=
   | (b cursor : bytes) (offset : u32) : (u32, u32) -> (
-    let target := match source_length b < offset with
-      | true  -> source_length b
-      | false -> offset;
-    let from := load_word cursor 0;
-    let (reached, line, column) := match target < from with
-      | true  -> advance b 0 target 0 0
-      | false -> advance b from target (load_word cursor 4) (load_word cursor 8);
+    let target := within_source b offset;
+    let from   := load_word cursor 0;
+    let (reached, line, column) := match target with
+      | _ when target < from -> advance b 0 target 0 0
+      | _ -> advance b from target (load_word cursor 4) (load_word cursor 8);
     let _ := store_word cursor 0 reached;
     let _ := store_word cursor 4 line;
     let _ := store_word cursor 8 column;
@@ -144,11 +161,17 @@ let say_range :=
 // A record lies on the 20-byte grid between the first node and the end
 // that the image recorded.
 let tree_record :=
-  | (b : bytes) (node : u32) : bool -> match node < syntax_node_base with
-    | true  -> false
-    | false -> match load_word b 20 < node + 20 with
-      | true  -> false
-      | false -> (node - syntax_node_base) % 20 = 0
+  | (b : bytes) (node : u32) : bool -> match node with
+    | _ when node < syntax_node_base    -> false
+    | _ when load_word b 20 < node + 20 -> false
+    | _                                 -> (node - syntax_node_base) % 20 = 0
+
+// How a walk along the links of an image ended. A broken one met a link off
+// the record grid, a level too deep or more nodes than an image holds.
+let tree_walk := (
+  | complete_walk
+  | broken_walk
+)
 
 // The first part of a node in the source. The type of a name and a result
 // that the clause does not write come from the signature, where they have
@@ -174,27 +197,32 @@ let holding :=
 // The eye may not see some characters that the lexer rejects. A fix
 // writes a space over one that spaces text, as the no-break space U+00A0,
 // U+1680, U+2000 to U+200A, U+202F, U+205F and the ideographic space
-// U+3000 do: action 1. It deletes a format control, as the bidirectional
-// marks, embeddings, overrides and isolates U+061C, U+200E, U+200F,
-// U+202A to U+202E and U+2066 to U+2069 and the zero-width U+200B to
-// U+200D, U+2060 and U+FEFF are: action 2. Any other character, visible
-// or not, keeps its error without a fix: action 0. Hover spells each one
-// as an escape.
-let invisible_action :=
-  | (c : u32) : u32 -> match true with
-    | _ when c = 160       -> 1
-    | _ when c = 5760      -> 1
-    | _ when c - 8192 < 11 -> 1
-    | _ when c = 8239      -> 1
-    | _ when c = 8287      -> 1
-    | _ when c = 12288     -> 1
-    | _ when c = 1564      -> 2
-    | _ when c - 8203 < 5  -> 2
-    | _ when c - 8234 < 5  -> 2
-    | _ when c = 8288      -> 2
-    | _ when c - 8294 < 4  -> 2
-    | _ when c = 65279     -> 2
-    | _                    -> 0
+// U+3000 do. It deletes a format control, as the bidirectional marks,
+// embeddings, overrides and isolates U+061C, U+200E, U+200F, U+202A to
+// U+202E and U+2066 to U+2069 and the zero-width U+200B to U+200D, U+2060
+// and U+FEFF are. Any other character, visible or not, keeps its error
+// without a fix. Hover spells the first two as escapes.
+let appearance := (
+  | blank_space
+  | format_control
+  | other_character
+)
+
+let appearance_of :=
+  | (c : u32) : appearance -> match c with
+    | 160  -> blank_space
+    | 5760 -> blank_space
+    | _ when c - 8192 < 11 -> blank_space
+    | 8239                 -> blank_space
+    | 8287                 -> blank_space
+    | 12288                -> blank_space
+    | 1564                 -> format_control
+    | _ when c - 8203 < 5  -> format_control
+    | _ when c - 8234 < 5  -> format_control
+    | 8288                 -> format_control
+    | _ when c - 8294 < 4  -> format_control
+    | 65279                -> format_control
+    | _                    -> other_character
 
 // The reply envelope of a query: the ID that the packet starts with, then
 // the result that answer writes, which reads the rest of the packet and

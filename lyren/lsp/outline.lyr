@@ -16,13 +16,12 @@ let first_declaration :=
     | _ -> 0
 
 // Check every top-level link before the reply says anything about it.
-let declarations_valid :=
-  | (b : bytes) (node count : u32) : bool -> match node with
-    | 0 -> true
-    | _ -> match true with
-      | _ when opposite (tree_record b node) -> false
-      | _ when syntax_node_limit < count     -> false
-      | _ -> declarations_valid b (next_sibling b node) (count + 1)
+let walk_declarations :=
+  | (b : bytes) (node count : u32) : tree_walk -> match node with
+    | 0 -> complete_walk
+    | _ when opposite (tree_record b node) -> broken_walk
+    | _ when syntax_node_limit < count     -> broken_walk
+    | _ -> walk_declarations b (next_sibling b node) (count + 1)
 
 // The name of a declaration follows its implicit scope, as in
 // let {public} f. A missing name gives no symbol.
@@ -48,18 +47,17 @@ let declared_value :=
       | _  -> node
 
 let same_spelling :=
-  | (b text : bytes) (at i : u32) : bool -> match i = size text with
-    | true  -> true
-    | false -> match source_byte b (at + i) = get (text, i) with
-      | true  -> same_spelling b text at (i + 1)
-      | false -> false
+  | (b text : bytes) (at i : u32) : bool -> match i with
+    | _ when i = size text -> true
+    | _ when source_byte b (at + i) = get (text, i) -> same_spelling b text at (i + 1)
+    | _                                             -> false
 
 let spelled_as :=
   | (b : bytes) (node : u32) (text : bytes) : bool -> (
     let width := node_end b node - node_start b node;
-    match width = size text with
-      | true  -> same_spelling b text (node_start b node) 0
-      | false -> false
+    match width with
+      | _ when width = size text -> same_spelling b text (node_start b node) 0
+      | _                        -> false
   )
 
 // The kind a client shows reads the syntax only: clauses make a function,
@@ -69,48 +67,39 @@ let symbol_kind :=
   | (b : bytes) (name : u32) : u32 -> (
     let value := declared_value b (next_sibling b name);
     let head  := first_child b value;
-    match true with
-      | _ when node_kind b name = 26  -> 2
-      | _ when value = 0              -> 14
-      | _ when node_kind b value = 12 -> 12
-      | _ when node_kind b value = 7 -> match spelled_as b head "new" with
-        | true  -> 23
-        | false -> 14
-      | _ when node_kind b value = 8 -> match node_kind b head with
-        | 24 -> 10
-        | _  -> 14
-      | _                            -> 14
+    match node_kind b value with
+      | _ when node_kind b name = 26 -> 2
+      | _ when value = 0             -> 14
+      | 12 -> 12
+      | 7 when spelled_as b head "new" -> 23
+      | 8 when node_kind b head = 24   -> 10
+      | _                              -> 14
   )
+
+// Whether a name of this many bytes is full where byte c starts a scalar.
+let name_full :=
+  | (written c : u32) : bool -> match written with
+    | _ when written < 128 -> false
+    | _                    -> 63 < c - 128
 
 // A selection spans more than a name. Quote it as JSON, turn line breaks
 // into spaces and cut it after 128 bytes, never inside a scalar.
 let say_name :=
-  | (b : bytes) (i end written : u32) : u32 -> match i < end with
-    | false -> 0
-    | true  -> (
-      let c   := source_byte b i;
-      let cut := match 127 < written with
-        | true  -> 63 < c - 128
-        | false -> false;
-      match true with
-        | _ when cut    -> say_text "\\u2026" 0
-        | _ when c = 34 -> (
-          let _ := say_text "\\\"" 0;
-          say_name b (i + 1) end (written + 1)
-        )
-        | _ when c = 92 -> (
-          let _ := say_text "\\\\" 0;
-          say_name b (i + 1) end (written + 1)
-        )
-        | _ when c < 32 -> (
-          let _ := write 32;
-          say_name b (i + 1) end (written + 1)
-        )
+  | (b : bytes) (i end written : u32) : u32 -> match i with
+    | _ when i < end -> (
+      let c := source_byte b i;
+      match c with
+        | _ when name_full written c -> say_text "\\u2026" 0
         | _ -> (
-          let _ := write c;
+          let _ := match c with
+            | 34            -> say_text "\\\"" 0
+            | 92            -> say_text "\\\\" 0
+            | _ when c < 32 -> write 32
+            | _             -> write c;
           say_name b (i + 1) end (written + 1)
         )
     )
+    | _              -> 0
 
 // A symbol of a declaration: its whole span and the span of its name.
 let say_symbol :=
@@ -153,9 +142,8 @@ let say_fold :=
   | (b cursor : bytes) (declaration count : u32) : u32 -> (
     let (first, _) := position_of b cursor (node_start b declaration);
     let (last, _) := position_of b cursor (node_end b declaration);
-    match first < last with
-      | false -> count
-      | true  -> (
+    match first with
+      | _ when first < last -> (
         let _ := match count with
           | 0 -> 0
           | _ -> write 44;
@@ -166,6 +154,7 @@ let say_fold :=
         let _ := write 125;
         count + 1
       )
+      | _                   -> count
   )
 
 let say_folds :=
@@ -182,24 +171,21 @@ let say_folds :=
 // Symbols for request S and folding ranges for request R, at most 4,096
 // of either. A failed parse or a malformed image gives null.
 let outline_items :=
-  | (b : bytes) (root request : u32) : u32 -> (
-    let first := match root with
-      | 0 -> 0
-      | _ -> first_declaration b root;
-    let valid := match root with
-      | 0 -> false
-      | _ -> declarations_valid b first 0;
-    let cursor := alloc 12;
-    match valid with
-      | false -> say_text "null" 0
-      | true  -> (
-        let _ := write 91;
-        let _ := match request with
-          | 83 -> say_symbols b cursor first 0
-          | _  -> say_folds b cursor first 0;
-        write 93
-      )
-  )
+  | (b : bytes) (root request : u32) : u32 -> match root with
+    | 0 -> say_text "null" 0
+    | _ -> (
+      let first := first_declaration b root;
+      match walk_declarations b first 0 with
+        | broken_walk   -> say_text "null" 0
+        | complete_walk -> (
+          let cursor := alloc 12;
+          let _      := write 91;
+          let _      := match request with
+            | 83 -> say_symbols b cursor first 0
+            | _  -> say_folds b cursor first 0;
+          write 93
+        )
+    )
 
 // The child of a node that lies around an offset. One that holds the
 // offset wins over one that ends right at it, as when the cursor follows
@@ -237,9 +223,9 @@ let selection_chain :=
 // so two passes keep the cursor moving forward. Each node keeps four
 // words: the line and column of its start, then of its end.
 let chain_starts :=
-  | (b cursor chain points : bytes) (i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
+  | (b cursor chain points : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
       let node := load_word chain (i * 4);
       let (line, column) := position_of b cursor (node_start b node);
       let _ := store_word points (i * 16) line;
@@ -261,9 +247,9 @@ let chain_ends :=
 
 let same_span :=
   | (b : bytes) (outer inner : u32) : bool ->
-    match node_start b outer = node_start b inner with
-      | true  -> node_end b outer = node_end b inner
-      | false -> false
+    match node_start b outer - node_start b inner with
+      | 0 -> node_end b outer = node_end b inner
+      | _ -> false
 
 let say_closing :=
   | (n : u32) : u32 -> match n with
@@ -273,39 +259,39 @@ let say_closing :=
       say_closing (n - 1)
     )
 
+// Whether the node before index i of the chain spans what its child does.
+let repeats_child :=
+  | (b chain : bytes) (i count : u32) : bool -> match i with
+    | _ when i = count -> false
+    | _ -> same_span b (load_word chain ((i - 1) * 4)) (load_word chain (i * 4))
+
 // The innermost range first, then each larger ancestor as its parent. An
 // ancestor over the same span adds no step. Return the objects opened.
 let say_selection :=
   | (b chain points : bytes) (i count opened : u32) : u32 -> match i with
     | 0 -> opened
+    | _ when repeats_child b chain i count ->
+      say_selection b chain points (i - 1) count opened
     | _ -> (
-      let node     := load_word chain ((i - 1) * 4);
-      let repeated := match i = count with
-        | true  -> false
-        | false -> same_span b node (load_word chain (i * 4));
-      match repeated with
-        | true  -> say_selection b chain points (i - 1) count opened
-        | false -> (
-          let _ := match opened with
-            | 0 -> say_text "{\"range\":" 0
-            | _ -> say_text ",\"parent\":{\"range\":" 0;
-          let row          := (i - 1) * 16;
-          let start_line   := load_word points row;
-          let start_column := load_word points (row + 4);
-          let end_line     := load_word points (row + 8);
-          let end_column   := load_word points (row + 12);
-          let _            := say_range start_line start_column end_line end_column;
-          say_selection b chain points (i - 1) count (opened + 1)
-        )
+      let _ := match opened with
+        | 0 -> say_text "{\"range\":" 0
+        | _ -> say_text ",\"parent\":{\"range\":" 0;
+      let row          := (i - 1) * 16;
+      let start_line   := load_word points row;
+      let start_column := load_word points (row + 4);
+      let end_line     := load_word points (row + 8);
+      let end_column   := load_word points (row + 12);
+      let _            := say_range start_line start_column end_line end_column;
+      say_selection b chain points (i - 1) count (opened + 1)
     )
 
 // Each position starts the cursor afresh, since positions come in any
 // order.
 let say_selections :=
   | (b cursor chain points offsets : bytes) (root i count : u32) : u32 ->
-    match i = count with
-      | true  -> 0
-      | false -> (
+    match i with
+      | _ when i = count -> 0
+      | _ -> (
         let _ := match i with
           | 0 -> 0
           | _ -> write 44;
@@ -340,7 +326,7 @@ let query_result :=
     | 65 -> fix_reply b left
     | _  -> (
       let offsets := alloc (selection_limit * 4);
-      let count   := read_offsets offsets left 0 0 false;
+      let count   := read_offsets offsets left 0 no_digits;
       let root    := load_tree b;
       match request with
         | 80 -> selection_reply b offsets root count
