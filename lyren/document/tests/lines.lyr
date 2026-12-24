@@ -1,7 +1,5 @@
-// These independent records use the plain ASCII subset of model.lyr.
-// Compare each token at its actual boundary, including whitespace.
-let env.deps.test.model
-let env.deps.test.model.(require)
+// Records that do not come from the code under test. Compare each token at its
+// actual boundary, including whitespace.
 let env.deps.test.test_runtime.(suite_eq, suite_ok)
 let env.package.recovery.(hole_label)
 let env.package.snapshot
@@ -9,83 +7,90 @@ let env.package.snapshot.(revision)
 let env.package.tests.checks.(check_format, verify)
 let env.package.tokens.(token_end)
 let env.std.cmp
+let env.std.encoding.json
+let env.std.io.input
 let env.std.text.copy
 
 let main :=
-  | (_ : u32) -> (
-    let _ := records (snapshot.slot 256 1) (alloc 196608) 0;
-    suite_ok "16 independent token, binding, recovery and format records"
-  )
-
-let records :=
-  | (doc : revision) (b : bytes) (count : u32) : u32 -> (
-    let obj := model.read_line b 1;
-    match obj with
-      | 0 -> suite_eq "fixture count" 0 count 16
-      | _ -> (
-        let _ := check_line doc b obj;
-        records doc b (count + 1)
+  | (_ : u32) : u32 -> (
+    let region := alloc 65536;
+    let stop   := match input.fill region with
+      | input.all  n -> n
+      | input.more _ -> write 256;
+    match json.parse_lines (copy.take stop region) with
+      | json.wrong  _ -> write 256
+      | json.parsed records -> (
+        let (first, end) := json.inside records json.root;
+        let count := check_records (snapshot.slot 256 1) records end first 0;
+        let _     := suite_eq "fixture count" 0 count 16;
+        suite_ok "16 independent token, binding, recovery and format records"
       )
   )
 
-let check_line :=
-  | (doc : revision) (b : bytes) (obj : u32) : u32 -> (
-    let text := string_at b (model.field b obj "text");
-    let want := string_at b (model.field b obj "format");
-    let _    := check_format doc text want;
-    let _    := suite_eq "line count" obj (snapshot.line_count doc) 1;
+// Check every record from a row on, and count them.
+let check_records :=
+  | (doc : revision) (records : json.document) (end row count : u32) : u32 ->
+    match row with
+      | _ when row = end -> count
+      | _ -> (
+        let _ := check_record doc records row (count + 1);
+        check_records doc records end (json.after records row) (count + 1)
+      )
+
+let check_record :=
+  | (doc : revision) (records : json.document) (row number : u32) : u32 -> (
+    let text := text_of "text" records row;
+    let _    := text_of "format" records row |> check_format doc text;
+    let _    := suite_eq "line count" number (snapshot.line_count doc) 1;
     let (_, n, count) := snapshot.facts doc 0;
-    let key := string_at b (model.field b obj "binding");
-    let _   := suite_eq "key length" obj n (size key);
+    let key := text_of "binding" records row;
+    let _   := suite_eq "key length" number n (size key);
     let _   := verify "key bytes" (cmp.same_run n key 0 (snapshot.bindings doc) 0);
-    let _   := check_tokens doc b (array_start b obj "tokens") 0;
-    check_holes doc b (array_start b obj "holes") 0 count
+    let (token, last) := needed "tokens" records row |> json.inside records;
+    let _ := check_tokens doc records last token 0;
+    let (hole, end) := needed "holes" records row |> json.inside records;
+    check_holes doc records end hole 0 count
   )
 
-let string_at :=
-  | (b : bytes) (p : u32) : bytes -> (
-    let _    := require (get (b, p) = 34);
-    let stop := model.after (b, p) - 1;
-    copy.slice (p + 1) stop b
-  )
+let text_of :=
+  | (name : bytes) (records : json.document) (row : u32) : bytes ->
+    needed name records row |> json.text_of records
+
+let needed :=
+  | (name : bytes) (records : json.document) (row : u32) : u32 ->
+    match json.member name records row with
+      | json.found value -> value
+      | json.missing     -> write 256
 
 let check_tokens :=
-  | (doc : revision) (b : bytes) (p at : u32) : u32 -> (
-    let end := snapshot.byte_count doc;
-    match get (b, p) with
-      | 93 -> suite_eq "token coverage" p at end
-      | _  -> (
-        let next := expect_token doc b p at end;
-        check_tokens doc b (model.following b p) next
-      )
-  )
+  | (doc : revision) (records : json.document) (last row at : u32) : u32 ->
+    match row with
+      | _ when row = last ->
+        suite_eq "token coverage" at at (snapshot.byte_count doc)
+      | _ -> json.text_of records row
+        |> expect_token doc at
+        |> check_tokens doc records last (json.after records row)
 
+// The end of the token that starts here.
 let expect_token :=
-  | (doc : revision) (b : bytes) (p at end : u32) : u32 -> (
-    let _    := require (at < end);
-    let _    := require (0 < get (snapshot.marks doc, at));
+  | (doc : revision) (at : u32) (want : bytes) : u32 -> (
+    let end  := snapshot.byte_count doc;
+    let _    := verify "token inside the text" (at < end);
+    let _    := verify "token start" (0 < get (snapshot.marks doc, at));
     let stop := token_end doc at end;
-    let want := string_at b p;
     let _    := suite_eq "token width" at (stop - at) (size want);
     let own  := snapshot.source doc;
     let _    := verify "token bytes" (cmp.same_run (stop - at) own at want 0);
     stop
   )
 
-let array_start :=
-  | (b : bytes) (obj : u32) (key : bytes) : u32 -> (
-    let p := model.field b obj key;
-    let _ := require (get (b, p) = 91);
-    model.child b p
-  )
-
 let check_holes :=
-  | (doc : revision) (b : bytes) (p i count : u32) : u32 ->
-    match get (b, p) with
-      | 93 -> suite_eq "hole count" p i count
-      | _  -> (
-        let _     := require (i < count);
+  | (doc : revision) (records : json.document) (last row i count : u32) : u32 ->
+    match row with
+      | _ when row = last -> suite_eq "hole count" i i count
+      | _ -> (
+        let _     := verify "a hole that the parser found" (i < count);
         let label := hole_label (get (snapshot.holes doc, i));
-        let _     := verify "expected hole" (model.is_text b p label);
-        check_holes doc b (model.following b p) (i + 1) count
+        let _     := verify "expected hole" (json.is label records row);
+        check_holes doc records last (json.after records row) (i + 1) count
       )

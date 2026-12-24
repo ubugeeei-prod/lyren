@@ -189,17 +189,3 @@ LINE:COLUMN alone.
 A hand-written program can join the runtime and check its own steps
 with suite_ok and suite_eq, as the [document programs](../document/tests/)
 does. suite_eq traps at the first mismatch.
-
-## Model fixtures
-
-Combine model.lyr with a consumer and compile as S0 revision 3. Call
-read_line with a reusable 196608-byte arena and offset 1. Zero means
-EOF. A positive result is the object offset until the next read.
-The first byte at each offset identifies the kind. The side table
-records the exclusive end of each parsed value.
-
-This reader accepts one object per line, nested objects and arrays,
-plain printable ASCII strings without escapes, booleans and unsigned
-decimal u32 integers. It rejects duplicate keys, unsupported JSON,
-more than 16 container levels with scalar leaves, and lines longer
-than 65533 bytes excluding LF. Invalid records trap before delivery.

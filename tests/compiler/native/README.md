@@ -128,12 +128,12 @@ Inspect the reported phase in main.lyr and the retained files in DIR.
 | 25–28 | Inspect slot fuel, interior targets, stack checks, branch displacements, every opcode block, fallback after mutations, and exactly 4,091 live operands. |
 | 29–31 | Compare unary overloads with explicit calls, run the full byte domain and deep tail recursion, check 24 rejections on three paths and verify type facts and diagnostic output. |
 | 32–33 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
-| 34–37 | Read policy JSON, reject 15 invalid objects, compare the compatibility and build models, and trap on a modified finite reference. |
-| 38 | Check declaration visibility. |
-| 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 655,359 and 655,360 source bytes. |
-| 40 | Test the wide compiler at 163,838 and 163,839 tokens. |
-| 41 | Run a program of about 100,300 instructions from the wide compiler, more than the seed takes. |
-| 42 | Compile a unit to 259,300 instructions with the wide compiler, and reject one that passes its limit of 260,000. |
+| 34–36 | Compare the compatibility and build models, and trap on a modified finite reference. |
+| 37 | Check declaration visibility. |
+| 38 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 655,359 and 655,360 source bytes. |
+| 39 | Test the wide compiler at 163,838 and 163,839 tokens. |
+| 40 | Run a program of about 100,300 instructions from the wide compiler, more than the seed takes. |
+| 41 | Compile a unit to 259,300 instructions with the wide compiler, and reject one that passes its limit of 260,000. |
 
 The existing darwin_cases.lyr and darwin_frame_cases.lyr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux

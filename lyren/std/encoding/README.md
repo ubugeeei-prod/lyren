@@ -81,11 +81,14 @@ let line_of :=
 | Function | Answer |
 | --- | --- |
 | `parse text` | `parsed document`, or `wrong at` with the index of the first byte that does not belong there |
-| `parse_into table text start stop` | The same for a part of a text and a table of the caller |
+| `parse_lines text` | The same for a text in JSON Lines, with one value on each line. The root is an array of them. |
+| `parse_into table text start stop` | The same as `parse` for a part of a text and a table of the caller |
 | `kind_of document value` | `object`, `array`, `string`, `number`, `yes`, `no` or `null` |
 | `text_of document value` | What a string means. Any other value has its source as text. |
 | `text_width document value`, `text_into region document value at` | How many bytes that takes, and the same into a region of the caller |
 | `is words document value` | Whether the value is a string that means these words |
+| `is_true document value` | Whether the value is `true` |
+| `is_same document a b` | Whether two values stand in the text with the same bytes |
 | `integer_of document value` | `natural word`, `negative word` or `other` |
 | `source_of document value` | Where the value starts and stops in the text |
 | `member name document value` | `found value` for a name of an object, or `missing` |
@@ -98,27 +101,29 @@ two ways. So is an escape for half of a pair of UTF-16. The nesting has no
 limit. The text has to be UTF-8, and
 [`utf8_valid_prefix`](../text/README.md#borrowed-text) checks that.
 
-A row takes twelve bytes. `parse` makes a table of the right size. A program
-that reads one line after the other, as in JSON Lines, takes one table for all
-of them:
+Files in JSON Lines hold most of the cases of this repository. `inside` gives
+the lines of such a text, and `after` goes from one to the next:
 
 ```lyren
 let env.std.encoding.json
 
-let env.std.text.scan
+let env.std.io.print
 
-// How many lines are a value.
-let count_lines :=
-  | (table text : bytes) (start sum : u32) : u32 -> match start with
-    | _ when start < size text -> (
-      let stop := scan.line_end text start;
-      let here := match json.parse_into table text start stop with
-        | json.parsed _ -> 1
-        | json.wrong _  -> 0;
-      count_lines table text (stop + 1) (sum + here)
+// Print the name of each line.
+let names :=
+  | (doc : json.document) (end line : u32) : u32 -> match line with
+    | _ when line = end -> 0
+    | _ -> (
+      let _ := match json.member "name" doc line with
+        | json.found name -> json.text_of doc name |> print.line
+        | json.missing    -> 0;
+      names doc end (json.after doc line)
     )
-    | _                        -> sum
 ```
+
+A row takes twelve bytes, and `parse` and `parse_lines` make a table that is
+large enough. A program that reads one text after the other, such as a server,
+can use one table for all of them with `parse_into`.
 
 [strings.lyr](json/strings.lyr) is the form of one string.
 

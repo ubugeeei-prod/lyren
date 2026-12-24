@@ -16,7 +16,7 @@ nobody would miss stops the suite. The whole listing is pinned.
 Run a replay alone as the [native replay](../native/README.md) describes, with
 the parts of its row in [suites.lyr](../suites.lyr).
 
-[reader.lyr](reader.lyr) and [extra.jsonl](extra.jsonl) are for another suite,
+[extra.jsonl](extra.jsonl) is for another suite,
 [native/models.lyr](../native/models.lyr).
 
 ## Read a listing
