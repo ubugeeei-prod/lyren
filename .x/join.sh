@@ -4,9 +4,12 @@
 #     bash .x/join.sh FILE... [-- FILE...]
 #
 # Every file is a module, so a header that names the module closes each file.
-# The files behind -- form the last module together, which stays open. A unit
-# without -- in which no file starts with an import has no headers. Run this
+# The files behind -- form the last module together, which stays open. Run this
 # from the root of the repository.
+#
+# An older unit has no -- and its last file imports nothing. It gets no headers
+# and all its names are in one scope. A file of it can already import names, as
+# in let env.path.(name), and that import goes.
 #
 # The path of a module follows from the member of .config.lyr that holds the
 # file, or else from the path of the file below the root. NAME.VARIANT.lyr is
@@ -46,6 +49,14 @@ function exists(path, row) {
     if ((getline row < path) < 0) return 0
     close(path)
     return 1
+}
+
+# Whether the first declaration of a file is an import.
+function starts_import(path, row) {
+    while ((getline row < path) > 0)
+        if (row ~ /^let / && row !~ /^let env[.]memory :=/) break
+    close(path)
+    return row ~ /^let ([{][^}]*[}] )?env[.]/
 }
 
 # Return the file of the module that this row of a file imports, or nothing.
@@ -96,6 +107,7 @@ BEGIN {
         if (row ~ /^ *member / && dir != "") member[dir] = owner == "std" ? owner : "deps." owner
     }
     for (i = 1; i < ARGC; i++) known[locate(ARGV[i])] = 1
+    modular = starts_import(ARGV[ARGC - 1])
     for (i = 1; i < ARGC; i++) {
         if (ARGV[i] == "--") {
             for (j = i + 1; j < ARGC; j++) follow(ARGV[j])
@@ -125,10 +137,21 @@ FNR == 1 {
 
 # Imports stand before the first declaration.
 top && /^let / {
-    if ($0 ~ /^let ([{][^}]*[}] )?env[.]/) {
-        modular = 1
-        sub(/env[.]package/, "env." package)
-    } else top = 0
+    if ($0 !~ /^let ([{][^}]*[}] )?env[.]/) top = 0
+    else if (modular) sub(/env[.]package/, "env." package)
+    else if ($0 ~ /[.][(]/) listed = 1
+    else {
+        print ".x/join.sh: " FILENAME " imports a module in an older unit" \
+            > "/dev/stderr"
+        failed = 1
+        exit 1
+    }
+}
+
+# The list of an import can take more than one line.
+listed {
+    if ($0 ~ /[)]/) listed = 0
+    $0 = ""
 }
 
 { line[NR] = $0 }
@@ -146,6 +169,7 @@ function check_paths(i) {
 }
 
 END {
+    if (failed) exit 1
     if (header != "") print header
     if (!open) open = files + 1
     if (modular) check_paths()
