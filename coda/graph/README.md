@@ -1,10 +1,11 @@
 # Wire v1
 
 Wire v1 is the format of [Coda](../README.md): blocks with inputs, branches
-over several cases, calls with several results, tail calls and words of 32 and
-64 bits. The [execution rules](../.x/spec/semantics.md#execution) say what a
-module does. This page says which modules are valid and how each other one is
-refused. No tool reads another version.
+over several cases, calls with several results, tail calls, words of 32 and 64
+bits, and a memory of bytes. The
+[execution rules](../.x/spec/semantics.md#execution) say what a module does.
+This page says which modules are valid and how each other one is refused. No
+tool reads another version.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -22,10 +23,11 @@ to one. Block 1 is the loop: it has the number that is left and the total.
 
 ## Form
 
-The text is JSON with one closed schema. Fields stand in the order shown
-and none is optional, so a reader needs no more than one byte of
-lookahead. Numbers are integers without fraction or exponent. Strings hold
-no escapes, since no name needs one.
+The text is JSON with one closed schema. Fields stand in the order shown, so a
+reader needs no more than one byte of lookahead. All of them have to be there.
+Only a module without [memory](#actions) leaves out that field. Numbers are
+integers without fraction or exponent. Strings hold no escapes, since no name
+needs one.
 
 - A name matches `^[a-z][a-z_0-9]{0,95}$`. Functions have distinct names.
   Exports are a nonempty list of distinct functions of the module.
@@ -41,7 +43,8 @@ no escapes, since no name needs one.
 Values are numbered from zero through the whole function in the order of
 the text: the inputs of block 0, the results of its instructions one after
 the other, the inputs of block 1, and so on. A call defines as many values
-as its function has results, and every other instruction one.
+as its function has results. Some [actions](#actions) define none. Every other
+instruction defines one.
 
 An operand is the number of an earlier value. The value also has to be
 visible: it belongs to the same block or to one that dominates it, which
@@ -69,6 +72,36 @@ computed whenever it is used.
 An `i64` is written as two halves because a JSON reader that keeps
 numbers in doubles would round it.
 
+### Actions
+
+An action reads or changes something beside the values. All inputs and results
+of actions are `i32`, and an address is read without a sign.
+
+| Action | Inputs | Result and effect |
+| --- | --- | --- |
+| `["load8",a]` | An address | The byte there, from 0 to 255 |
+| `["load32",a]` | An address | The word of four bytes from there on, the lowest one first |
+| `["store8",a,b]` | An address and a word | No result. Writes the low byte of b |
+| `["store32",a,b]` | An address and a word | No result. Writes the four bytes of b, the lowest one first |
+| `["read"]` | | The next byte of the input, or -1 at its end |
+| `["write",a]` | A word | No result. Adds the low byte of a to the output |
+| `["check",a]` | A word | No result. Traps if a is 0 |
+| `["spend",n]` | | No result. Takes n units from the budget of the run, from 0 to 2147483647 |
+| `["enter"]` | | No result. Counts one more frame and traps if 255 are counted |
+| `["leave"]` | | No result. Counts one frame less |
+
+A module that loads or stores says how much memory it needs, in pages of 65,536
+bytes. The field stands behind the version. This module has two pages. It adds
+one to the byte at an address and returns the sum.
+
+```json
+{"version":1,"memory":2,"exports":["raise"],"functions":[
+  {"name":"raise","results":["i32"],"blocks":[
+    {"args":["i32"],"body":[["load8",0],["const","i32",1],["add",1,2],["store8",0,3]],"end":["return",3]}
+  ]}
+]}
+```
+
 ### Endings
 
 | Ending | Effect |
@@ -89,7 +122,9 @@ Every instruction of a valid module has one result or one trap for every
 input. Division traps for a divisor of zero and nowhere else: the smallest
 number divided by -1 is itself with the remainder zero, as
 [integer division](../../lyren/.x/spec/16-division.md) requires. A shift
-takes its count modulo the width, so it has a result for every count.
+takes its count modulo the width, so it has a result for every count. A load or
+a store traps outside of the memory before it changes anything. Inside, every
+byte has a value from the start.
 
 A language can be stricter than the instruction. In Lyren a shift by the
 width or more [fails](../../lyren/.x/spec/30-execution.md#operation-preconditions),
@@ -135,7 +170,7 @@ after `@` counts the bytes before the one at which it stands.
 | --- | --- |
 | P1 | Malformed input |
 | P2 | A string that is not a name |
-| P3 | A number outside the signed 32-bit range |
+| P3 | A number outside the signed 32-bit range, or more units than 2147483647 |
 | P4 | A missing, unknown or misplaced field, or another version |
 | P5 | A second function or export of one name, or at the end a name without a function |
 | P6 | More than 128 types or operands in one list |
@@ -156,13 +191,15 @@ the text play no part, so passes can check their own output.
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
 | G6 | A tail call to a function with other results |
+| G7 | A load or a store in a module without memory |
 | G9 | More than 16,384 values |
 
 Within a function the targets of all edges come first (G4). After that the
 blocks are checked in order and their instructions in order. For each one
 the number of inputs is compared first, then each operand from left to
 right: its value, then its type. The second operand of a pair must have
-the type of the first. The cases of a switch are checked in order, each
+the type of the first. An access without a memory (G7) comes before its
+operands. The cases of a switch are checked in order, each
 against the one before it (G5) and then as an edge.
 
 | Limit | |
@@ -173,6 +210,7 @@ against the one before it (G5) and then as an edge.
 | Values of a function | 16,384 |
 | Cases of a switch | 1,024 |
 | Cells of a module | 120,000 |
+| Pages of memory | 255 |
 
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
 the cells of every form. The function in the example takes 45.
@@ -192,7 +230,8 @@ None of this is a verdict about a module.
 The [reference interpreter](run.lyr) defines what each instruction does. It
 reads a line with the fuel, the name of an export and its inputs, then a
 module, which it verifies first. Inputs are signed decimal numbers, and an
-`i64` is written as its low and its high half.
+`i64` is written as its low and its high half. A module that reads gets what
+stands behind the line break after the module.
 
 ```sh
 { echo '100 sum 5'; cat coda/examples/sum.json; } | "$P/evaluate"
@@ -202,22 +241,28 @@ This prints `return 15`. One unit of fuel pays for one transition of the
 [execution rules](../.x/spec/semantics.md#execution), an instruction or the
 ending of a block. This run takes 29.
 
+The budget of a module that [spends units](#actions) is 4,294,967,295. A smaller
+one stands behind the fuel, as in `100/40 main`. What the module writes comes
+first in the output and ends with a line break. The answer follows, and then a
+line such as `spent 40` if the module has spent any units.
+
 | Answer | Exit | Meaning |
 | --- | --- | --- |
 | `return A...` | 0 | The results as signed numbers, an `i64` as two halves |
 | `trap` | 0 | The run ended in a trap |
-| `inconclusive fuel` | 0 | No unit was left, or the run took more transitions than 150,000 less the [work](#refusals) for the module |
-| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks |
+| `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
+| `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more transitions than 600,000 less the [work](#refusals) for the module |
+| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 48 pages of memory |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
 | `unknown export` | 1 | The module does not export the name |
 | `wrong number of inputs` | 1 | The export takes other inputs |
 
 A frame has 16 bytes and 8 for each value of its function. A tail call
-reuses the frame, so it can repeat without end. The budget of a native tool
-allows about 200,000 cheap transitions, and a division of `i64` words costs
-far more than others. A run of many of them can still end with status 1
-and no answer.
+reuses the frame, so it can repeat without end. This tool asks for four MiB, and
+so it has four times the budget of a tool with one. That allows more than a
+million cheap transitions, but a division of `i64` words costs far more than
+others. A run of many of them can still end with status 1 and no answer.
 
 ## Compile a module
 
@@ -251,6 +296,7 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
+| `unsupported instruction` | The module has an [action](#actions). The compiler does not translate them yet |
 | `unsupported size` | The [work](#refusals) for the module is more than 85,000, or its types, exports and code take more than 238,800 bytes |
 
 A WebAssembly engine has its own limit for the depth of calls. Where the
@@ -295,6 +341,8 @@ that.
   earlier one if that did not trap.
 - A call stays also when nobody reads its results. It may trap or never come
   back, and no pass knows yet which functions do neither.
+- An [action](#actions) stays, and so does the order of the actions. A load that
+  nobody reads may trap. Two equal loads can have a store between them.
 - A switch or a loop that decides nothing stays. It may run forever.
 
 No pass runs another one. `line` and `inputs` show more to `fold` and
@@ -332,6 +380,8 @@ give for the bounds of its inputs, and an edge of a switch tells more:
   of an operation, that says something about the inputs too, as far as five
   operations back. After `x < 10` has given 1, x is at most 9.
 - On the last edge it has read none of the cases.
+
+A `load8` gives a number from 0 to 255.
 
 This holds in the block behind the edge if no other edge leads there, and in
 all blocks below that one. An input of a block can be what any of its edges
@@ -415,6 +465,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [number.lyr](number.lyr) | What each operation computes |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
+| [state.lyr](state.lyr) | The memory, the budget and the frames that a run counts, and what each action does to them |
 | [run.lyr](run.lyr) | The interpreter |
 | [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
 | [binary.lyr](binary.lyr) | Numbers in the binary format |

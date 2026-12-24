@@ -4,7 +4,8 @@
 
 This contract is independent of a source language. The
 [form](../../graph/README.md) of a module says which ones are valid. The rules
-for memory are requirements for a later version. No reader accepts them yet.
+for [owned memory](#memory) are requirements for a later version. No reader
+accepts them yet.
 
 ## Execution
 
@@ -28,11 +29,44 @@ one of the following steps.
 * A jump takes all operands of its edge before it defines any input of the
   target, also on an edge that leads back to its own block. A switch
   compares its word with each case, then takes exactly one edge.
+* An action does what the [next section](#actions) says and advances.
 * A trap ends the run.
 
 A block that runs again defines its values again. Dominance ensures that no
 operand refers to a value of an earlier pass that this pass has not
 defined. Every instruction on the way runs, even when nothing uses its result.
+
+### Actions
+
+A run has a memory, an input, an output, a budget and a count of frames. Only
+actions read or change them. All their operands and results are words of 32
+bits.
+
+A module says how many pages of 65,536 bytes its memory has, 255 at most. When
+an export is invoked, every byte is 0. An address is read without a sign and
+needs no alignment. `load8` gives the byte there, and `load32` the word of the
+four bytes from there on, the lowest one first. `store8` writes the low byte of
+its second operand, and `store32` writes all four in the same order. An access
+traps if one of its bytes lies outside of the memory. The bytes do not go on at
+0 behind the largest address. A store that traps has written nothing.
+
+`read` takes the next byte of the input and gives it. At the end of the input it
+gives -1, as often as it is asked. `write` adds the low byte of its operand to
+the output. What a run has written stays there if it traps later.
+
+`check` traps if its operand is 0, and otherwise does nothing.
+
+Whoever starts a run gives it a budget of units. `spend` takes the units that it
+names. If fewer are left it takes none, and the run ends *exhausted*, which is
+neither a result nor a trap. The budget belongs to the program, while the
+[fuel](#fuel) of an interpreter is a limit from outside.
+
+The count of frames starts at 0. `enter` traps if it is 255 and otherwise adds
+one. `leave` takes one away, modulo 2^32. No call and no return changes the
+count. A producer whose language limits nested calls puts `enter` and `leave`
+where it needs them.
+
+### Fuel
 
 A run may never end. A bounded interpreter charges one unit before each
 transition, so an instruction costs one unit and so does the ending of a
@@ -44,14 +78,17 @@ the verifier refuses has no run at all.
 
 The transitions of a run have one total order, that of the instructions
 along the path taken. A trap comes after everything before it and prevents
-everything after it. An instruction that can neither trap nor call may move
-to any place where its operands exist. A trap keeps its place among the
-calls, because a call may diverge or have an effect, and among the other
-traps. No run records why or where it trapped yet, and [whether a program
+everything after it. An instruction that can neither trap nor call and is no
+action may move to any place where its operands exist. A trap keeps its place
+among the calls, because a call may diverge or have an effect, and among the
+other traps. No run records why or where it trapped yet, and [whether a program
 may ever tell](../../optimizations/order.md#questions) is an open question,
 so no pass relies on the answer. A pass may not add a trap to a path or
-remove one that can happen. The same will hold for each memory access and
-each effect that a later version adds.
+remove one that can happen.
+
+Actions keep their order among each other, among the calls and among the traps.
+A pass may drop one only if no run can tell. So the results stay the same, and
+so do the output, the end of a run and the units that it has spent by then.
 
 No instruction is undefined for some input. A form that would let a pass
 assume something is not part of any version: an operation that promises not
@@ -65,7 +102,8 @@ code, so the program means the same if the guess is always wrong.
 
 ## Memory
 
-This section lists requirements for a later version.
+The memory of a module is one row of bytes that every function can reach. A
+later version knows who owns which bytes. This section lists what it requires.
 
 State consists of frames, live allocation generations with initialized
 byte ranges and access authority, thread events and an external trace.

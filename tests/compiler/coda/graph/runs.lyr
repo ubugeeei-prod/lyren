@@ -1,7 +1,9 @@
 // Suite 51 gives the interpreter of Wire v1 the requests of runs.txt, whose
 // lines are `NAME | MODULE | REQUEST | ANSWER`, and the compiled module to
 // the engine of the Wasm suite. A fifth part says what the way through
-// WebAssembly answers instead.
+// WebAssembly answers instead. The lines of actions.txt have no such part,
+// since the compiler does not translate actions yet. modules.lyr reads what a
+// request says about the input and the output of the program.
 //
 // A compiler with a mistake shows that the engine notices one. At last the
 // suite looks for a line for every scenario of coda/.x/tests/semantics.jsonl.
@@ -13,6 +15,8 @@ let main :=
     let _    := in_child dir "tools" built;
     let runs := every_line dir (graph_file "runs.txt") evaluated;
     let _    := report runs " runs got the same answers from the engine\n";
+    let acts := every_line dir (graph_file "actions.txt") acted;
+    let _    := report acts " runs with actions got their answers\n";
     let _    := in_child dir "wrong_compiler" controlled;
     let _    := show "a wrong compiler was noticed\n";
     let _    := in_child dir "scenarios" searched;
@@ -22,6 +26,7 @@ let main :=
 let task := (
   | built
   | evaluated
+  | acted
   | controlled
   | searched
 )
@@ -30,6 +35,7 @@ let answer_line :=
   | (dir line : bytes) (use : task) : u32 -> match use with
     | built      -> build_tools dir
     | evaluated  -> run_line dir line
+    | acted      -> act_line dir line
     | controlled -> control dir
     | searched   -> scenarios_known 0
 
@@ -42,28 +48,36 @@ let build_tools :=
     build_engine dir
   )
 
-// A refusal of the interpreter exits with 1. An answer exits with 0, also
-// one that says that there was no result. Only a result or a trap tells what
-// the compiled module has to do.
+// Only a result or a trap tells what the compiled module has to do.
 let run_line :=
   | (dir line : bytes) : u32 -> (
-    let input   := part line 1 |> module_path dir;
-    let request := part line 2;
-    let answer  := part line 3;
-    let whole   := append_bytes answer "\n";
-    let text    := with_request dir request input;
-    let exe     := append_bytes dir "run";
+    let _      := act_line dir line;
+    let answer := part line 3;
     match get (answer, 0) |> kind_of with
-      | refused -> observe_file dir exe text 1 whole
-      | stopped -> observe_file dir exe text 0 whole
+      | refused -> 0
+      | stopped -> 0
       | ended   -> (
-        let _ := observe_file dir exe text 0 whole;
-        engine_line dir input request answer line
+        let input := part line 1 |> module_path dir;
+        engine_line dir input (part line 2) answer line
       )
   )
 
-// What an answer says, which starts with `return`, `trap` or `inconclusive`
-// if the request ran.
+// A refusal of the interpreter exits with 1. An answer exits with 0, also
+// one that says that there was no result.
+let act_line :=
+  | (dir line : bytes) : u32 -> (
+    let request := part line 2;
+    let answer  := part line 3;
+    let text    := part line 1 |> module_path dir |> with_request dir request;
+    let code    := match get (answer, 0) |> kind_of with
+      | refused -> 1
+      | stopped -> 0
+      | ended   -> 0;
+    output_of request answer |> observe_file dir (append_bytes dir "run") text code
+  )
+
+// What an answer says, which starts with `return`, `trap`, `exhausted` or
+// `inconclusive` if the request ran.
 let answer_kind := (
   | ended
   | stopped
@@ -71,6 +85,7 @@ let answer_kind := (
 )
 
 let kind_of : u32 -> answer_kind :=
+  | 101 -> stopped
   | 105 -> stopped
   | 114 -> ended
   | 116 -> ended
@@ -107,6 +122,7 @@ let control :=
 let scenarios_known :=
   | (_ : u32) : u32 -> (
     let lines := append_bytes (graph_table "cases.txt") (graph_table "runs.txt")
+      |> append_bytes (graph_table "actions.txt")
       |> append_bytes (graph_table "passes.txt")
       |> append_bytes (graph_table "pending.txt")
       |> append_bytes (load_within 16384 "tests/compiler/coda/machine/refused.txt");

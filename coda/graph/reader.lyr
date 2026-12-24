@@ -10,7 +10,21 @@ let env.package.graph.text
 
 let env.package.graph.names
 
+// Read a module that has the input for itself.
 let {public} module :=
+  | (b : bytes) : u32 -> (
+    let _ := one b;
+    text.finish b
+  )
+
+// Read a module in front of the input of a program.
+let {public} program :=
+  | (b : bytes) : u32 -> (
+    let _ := one b;
+    text.leave b
+  )
+
+let one :=
   | (b : bytes) : u32 -> (
     let _ := words.install b;
     let _ := cells.store4 b places.code_end places.code;
@@ -20,7 +34,12 @@ let {public} module :=
     let _ := match text.index b with
       | 1 -> 0
       | _ -> text.refuse b 4;
-    let _ := next_field b words.exports;
+    let _ := text.take b 44;
+    let _ := text.string b;
+    let _ := match words.find b with
+      | _ when words.find b = words.memory -> memory b
+      | _                                  -> 0;
+    let _ := named b words.exports;
     let _ := text.take b 91;
     let _ := exports b;
     let _ := next_field b words.functions;
@@ -29,16 +48,32 @@ let {public} module :=
     let _ := match names.count b - cells.load b places.declared with
       | 0 -> 0
       | _ -> text.refuse b 5;
-    let _ := text.take b 125;
-    match text.peek b with
-      | 256 -> 0
-      | _   -> text.refuse b 1
+    text.close b
+  )
+
+// The one field that a module can go without. Read the name of the next one
+// too.
+let memory :=
+  | (b : bytes) : u32 -> (
+    let _     := text.take b 58;
+    let pages := text.index b;
+    let _     := match pages with
+      | _ when pages - 1 < 255 -> cells.store b places.memory pages
+      | _                      -> text.refuse b 9;
+    let _ := text.take b 44;
+    text.string b
   )
 
 // The fields of an object have a fixed order.
 let field :=
   | (b : bytes) (word : u32) : u32 -> (
     let _ := text.string b;
+    named b word
+  )
+
+// The string that was read last names a field.
+let named :=
+  | (b : bytes) (word : u32) : u32 -> (
     let _ := match word with
       | _ when words.find b = word -> 0
       | _                          -> text.refuse b 4;
@@ -194,8 +229,27 @@ let instruction :=
         text.take b 93
       )
       | words.calling  -> calling b op
+      | words.acting   -> (
+        let _ := append b op;
+        let _ := words.taken op |> operands b;
+        text.take b 93
+      )
+      | words.spending -> (
+        let _ := append b op;
+        let _ := text.take b 44;
+        let _ := text.amount b |> append_word b;
+        text.take b 93
+      )
       | words.formless -> text.refuse b 8
   )
+
+let operands :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := operand b;
+      operands b (n - 1)
+    )
 
 let operand :=
   | (b : bytes) : u32 -> (

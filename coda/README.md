@@ -1,7 +1,7 @@
 # Coda
 
 Coda is an intermediate representation: functions made of blocks with inputs,
-over words of 32 and 64 bits. It has a verifier, a reference interpreter, a
+over words of 32 and 64 bits and a memory of bytes. It has a verifier, a reference interpreter, a
 WebAssembly compiler, optimizing passes and a way to machine code. No tool of
 Lyren uses it yet, and it needs neither Lyren nor a compiler to be useful.
 

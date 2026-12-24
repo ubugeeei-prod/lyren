@@ -10,7 +10,9 @@ the tables ([S, C, K](values.md), [M](memory.md), [L, V](loops.md),
 
 Today Coda has a verifier, a reference interpreter and a Wasm compiler for
 [Wire v1](../graph/README.md), which has the blocks of step 3, 64-bit words and
-tail calls. The [passes](../graph/README.md#optimize-a-module) have the driver
+tail calls. Of step 8 it has [loads and stores](../graph/README.md#actions) in
+one memory without owners, which only the verifier, the interpreter and the
+passes know. The [passes](../graph/README.md#optimize-a-module) have the driver
 of step 1. Of step 2 they do S1, S2, S4, S5 and I1 for small leaves, of step 3
 C1 to C3, and C4 and K1 for conditions with literals, of step 4 the self calls
 of C9, and of step 7 the intervals inside one function (S7, S12). The suite runs
@@ -111,8 +113,8 @@ column says what Coda does until then, always the cautious side.
 | Q2 | May the compiler cache results of pure calls? | [Only explicit memoization](../../lyren/.x/spec/21-resources.md#effects-and-handlers) reuses a keyed result. | F7 | Sharing inside one function only |
 | Q3 | Is a profile a build input? In which format, and pinned how? | Layout [may not depend](../../lyren/.x/spec/24-layout.md#using-proofs-in-coda) on it. The [query key](../../lyren/.x/spec/34-artifacts.md#query-identity) does not name it. | I2, I12–I14, J3–J5 | No profile |
 | Q4 | Can a user tell two traps apart, by reason, place or time? | The [semantics](../.x/spec/semantics.md#traps-and-order) keeps traps, returns and divergence apart. It leaves this question open. | K3, K5, merging of traps | Traps keep their order. The lowerer of B0 merges them, since B0 traps are silent |
-| Q5 | Is fuel part of a compiled program? | Fuel is a limit of [interpreters](../.x/spec/semantics.md#execution). The B0 lowerers charge it in native code. | K5, every pass that changes step counts | Coda programs carry no fuel |
-| Q6 | What happens when a call finds no room for its frame? Are tail calls guaranteed? | A bound or a [capacity check](../../lyren/.x/spec/31-cost.md#stack-capacity) is required, and tail position alone gives no credit. The rule [R044](../../lyren/.x/spec/38-rules.md) wants a constant stack for mutual tail calls. | C9, C10, I1 | Inlining may only lower the bound. Self tail calls only |
+| Q5 | Is fuel part of a compiled program? | Fuel is a limit of [interpreters](../.x/spec/semantics.md#execution). The B0 lowerers charge it in native code. | K5, every pass that changes step counts | A program pays only where it says so, with [`spend`](../.x/spec/semantics.md#actions) |
+| Q6 | What happens when a call finds no room for its frame? Are tail calls guaranteed? | A bound or a [capacity check](../../lyren/.x/spec/31-cost.md#stack-capacity) is required, and tail position alone gives no credit. The rule [R044](../../lyren/.x/spec/38-rules.md) wants a constant stack for mutual tail calls. | C9, C10, I1 | Inlining may only lower the bound. Self tail calls only. A producer can count frames with [`enter` and `leave`](../.x/spec/semantics.md#actions) |
 | Q7 | May a call with an empty row disappear if it would run out of stack or memory? | `diverge` covers calls that do not end. Exhaustion in a function that ends is [not listed](../../lyren/.x/spec/08-recursion.md#inductive-computation). | S5, L8, F13 | Removed only when its stack is bounded |
 | Q8 | Who defines certificates for Coda, and who checks them? | Coda must work [without Lyren proof terms](../../lyren/.x/spec/32-toolchain.md#lowering-and-coda). The kernel checks only those. | F4, F10, F11, K7 | Facts that the verifier can recompute |
 | Q9 | Is an allocation request observable? | [`alloc` is an effect](../../lyren/.x/spec/21-resources.md#effects-and-handlers), and a program can see `fail oom`. The [placement cases](../../lyren/.x/spec/25-placement.md#regions-and-checking) count requests with observable providers and compare the traces at every optimization level. | F1, F12, M3–M5, S4 | A request may go only where the text promises [direct construction](../../lyren/.x/spec/25-placement.md#destination-passing) |

@@ -31,6 +31,8 @@ hold.
 | [basics](modules/basics.json) | One operation in each function, and a call |
 | [names](modules/names.json) | Two names with the same place in the table of names |
 | [literals](modules/literals.json) | The numbers on both sides of each length that WebAssembly has for a literal |
+| [memory](modules/memory.json) | Loads and stores on both sides of the end of the memory |
+| [effects](modules/effects.json) | Input, output, units and frames |
 | [unknown](modules/unknown.json) | An instruction that does not exist |
 
 A refusal tells little unless the same module without the fault is valid,
@@ -58,6 +60,16 @@ unsupported.
 the whole answer. The answers were worked out from the rules by hand,
 including the fuel: `sum 5` takes two transitions before its loop, five in
 each round and two after it.
+
+The lines of [actions.txt](actions.txt) have the same form. Their modules have
+[actions](../../../../coda/graph/README.md#actions), which only the interpreter
+runs. A request there can end with `< TEXT` for what the module reads, and then
+with `> TEXT` for what it writes. An answer has a second line behind `; ` if
+the module spent units:
+
+```text
+pay_exact | effects | 100/40 pay 3 > ABC | return 3; spent 40
+```
 
 [numbers.json](numbers.json) has 469 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the
@@ -107,6 +119,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | --- | --- |
 | [rules](modules/rules.json), [rules_folded](modules/rules_folded.json) | Each rule of `fold`, and beside them operations that have to stay |
 | [known](modules/known.json), [known_used](modules/known_used.json) | What `ranges` finds after a comparison, a mask, a test of a test, a case and a default. Beside each decision stands a test that looks like it and has to stay |
+| [actions](modules/actions.json), [actions_kept](modules/actions_kept.json) | A load that nobody reads stays, and so do two equal loads with a store between. A function with actions is written in the place of its call. A byte is below 256 |
 | [repeated](modules/repeated.json), [repeated_shared](modules/repeated_shared.json) | Equal values below each other are shared. Those of two sides, of another type and of calls are not |
 | [carried](modules/carried.json), [carried_dropped](modules/carried_dropped.json) | Inputs of a loop that never change go. Two that swap stay |
 | [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
@@ -118,8 +131,9 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
 
-- Each run of runs.txt that ends has to give the same answer again. So `fold`
-  has to agree with all 469 results of numbers.json.
+- Each run of runs.txt and actions.txt that ends has to give the same output
+  again, and to spend the same units. So `fold` has to agree with all 469
+  results of numbers.json.
 - [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
   operation on a literal, which a rule can change, with the operation on an
   input of the same value. It goes through all 8-bit numbers x, with eight

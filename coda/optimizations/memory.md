@@ -2,8 +2,9 @@
 
 [Plan](../optimizations.md) · [Columns and codes](../optimizations.md#how-to-read-a-row) · [Facts](facts.md) · [Rule](rule.md)
 
-Coda has no memory yet. Every row here waits for loads, stores and the state
-tokens of the [graph rules](../.x/spec/semantics.md#memory).
+[Wire v1](../graph/README.md#actions) has one memory of bytes with loads and
+stores, and no pass changes them yet. Most rows here wait for the state tokens
+of the [graph rules](../.x/spec/semantics.md#memory).
 
 | # | Optimization | Found in | Needs | Promise in the original, and what replaces it | Today | Size |
 | --- | --- | --- | --- | --- | --- | --- |
