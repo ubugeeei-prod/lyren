@@ -4,18 +4,18 @@
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
 network, libc or global allocator. Every word of state lives in regions
-the caller owns: an arena of at least 28,288 bytes, the command stream
+the caller owns: an arena of at least 32,704 bytes, the command stream
 and the output region. Exhaustion is reported as a failure code. The
 library itself never allocates.
 
 | File | Responsibility |
 | --- | --- |
 | [words.lr](words.lr) | Little-endian words, exact signed arithmetic, arena layout |
-| [terms.lr](terms.lr) | Signature, typed term graph, path forms, facts, scopes, prefix forms |
+| [terms.lr](terms.lr) | Signature, sorts, typed term graph, facts, scopes, prefix forms |
 | [linear.lr](linear.lr) | Natural rows, evaluation and variable masks |
 | [replay.lr](replay.lr) | Independent certificate replay |
 | [search.lr](search.lr) | Stable search, budgets and countermodels |
-| [paths.lr](paths.lr) | Elements, proofs of paths and path search |
+| [paths.lr](paths.lr) | Elements, proofs of paths and congruence closure |
 | [logic.lr](logic.lr) | Constructive propositions and Kripke countermodels |
 | [solve.lr](solve.lr) | Goal dispatch and the result cache |
 | [session.lr](session.lr) | Session wire format |
@@ -98,12 +98,15 @@ acyclic.
 | 12 | replay | goal, length, certificate words |
 | 13 | connective | kind, left term, right term |
 | 14 | element | path term the proof inhabits |
+| 15 | apply | function term, input term |
+| 16 | sort | domain and codomain, or two zeros |
 
 Output word 0 holds the number of output words. A solve appends 11,
 status, detail, cost and a payload. Status 1 is a proof whose detail is
 the certificate length. Status 2 is a candidate countermodel: the number
 of slots, then slot and value pairs. Status 4 is a Kripke countermodel:
-the frame, the number of slots, then slot and world-set pairs. Status 3
+the frame, the number of slots, then slot and world-set pairs. Status 5
+is a [model of paths](#paths). Status 3
 is unknown with reason 1 budget, 2 unsupported, 3 no derivation within
 the bounded search, 4 capacity, 5 a certificate that failed its own
 replay, 6 no countermodel in a theory that proves nothing yet or
@@ -137,19 +140,51 @@ Version 3 adds abstract elements, which are variables of sort 4, and
 proofs of sort 5 declared by command 14 with the path they inhabit.
 Command 13 kind 14 states `path a b` and kind 15 the conversion
 judgement; both take two elements of one sort, and two proofs must
-inhabit structurally equal paths. Rules 4, 5 and 6 are reflexivity,
-symmetry and transitivity of paths.
+inhabit structurally equal paths. Rules 4 to 7 are reflexivity, symmetry,
+transitivity and congruence of paths. A path proof needs rule 1 and all
+four, mask 242. With another mask search still closes the facts but
+answers 3 with reason 3 instead of a proof.
+
+## Sorts and functions
+
+Version 4 adds declared sorts and application. Command 16 declares sort
+16, 17 and so on: a carrier from two zeros, or an arrow from an element
+sort to an element sort. Sort 4 and every declared sort are element sorts,
+and command 2 declares a variable of any of them. An arrow whose codomain
+is an arrow takes several inputs. Command 15 applies a function to one
+input of its domain and gives a term of the codomain. Two sorts are equal
+only when they are the same declaration. A host declares an arrow once
+and reuses its number.
+
+`path f g` between two functions is a proposition like any other path.
+Popping a scope also removes the sorts declared since the push.
 
 ## Paths
 
-A path goal goes to [paths.lr](paths.lr). Search links element slots
-outward from the left side over the path facts in scope order, one step
-per examined fact, until the right side is reached or a full pass adds
-nothing. The certificate cites the facts and combines them with
-symmetry and transitivity. Nothing else holds: no rule identifies two
-proofs of the same path, so `path p q` for two proofs of `path x y`
-stays underivable, and no path becomes a conversion. A conversion goal
-is refused with reason 7 without any search.
+A path goal goes to [paths.lr](paths.lr), which closes the path facts
+under congruence. Its points are the distinct subterms of the goal and
+the facts, at most 126 of them, numbered in reading order. Search first
+joins the sides of each fact in scope order. Then it visits the points in
+order and joins each application with the earliest one before it that has
+an equal function and an equal input, until a whole pass joins nothing.
+Each fact and each visited application costs one step, and search stops
+once the sides of the goal are joined.
+
+Every join is a link in a tree with its fact or with congruence as its
+reason. The certificate walks the tree from one side of the goal to the
+other and proves the links of a congruence the same way. A path is proved
+once per certificate. Nothing else holds: no rule identifies two proofs
+of the same path, so `path p q` for two proofs of `path x y` stays
+underivable, and no path becomes a conversion. A conversion goal is
+refused with reason 7 without any search.
+
+A closed search without a proof returns status 5, its classes as a model.
+The payload is the number of points, then four words per point: 1, the
+slot, 0 and the class of a variable, or 5, the number of the function's
+point, the number of the input's point and the class of an application.
+A client reads the value of an application off any point whose parts have
+the same classes. If a fact in scope is not a path, search claims no model
+and answers 3 with reason 3.
 
 ## Constructive propositions
 
@@ -210,6 +245,7 @@ earlier nodes. The last node must conclude the goal.
 | 4 path reflexivity | none | Both sides of the concluded path are the same element |
 | 5 path symmetry | none | The conclusion swaps the sides of its one premise |
 | 6 path transitivity | none | The right side of the first premise is the left of the second |
+| 7 path congruence | none | Both sides are applications, the first premise joins their functions and the second their inputs |
 
 Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
 rule, 4 foreign assumption, 5 failed rule check, 6 other goal and
@@ -226,11 +262,12 @@ the goal its meaning. Naturals are Church numerals, defined up to the
 largest declared constant, and `le` is the least relation closed under
 reflexivity and successor; `le_refl`, `le_step`, `le_down` and
 `le_trans` are ordinary definitions the kernel checks with every
-obligation. A path is Leibniz equality at a level-polymorphic carrier:
-elements sit at level 0 in an abstract `carrier : type 0`, and a proof
-sits at level 1 in the path between elements it inhabits. `path_refl`,
-`path_sym` and `path_trans` are ordinary terms too, and nothing
-identifies two proofs of one path.
+obligation. A path is the checker's own `x = y`. Every carrier is a
+`type 0` binder and a function a variable of its arrow type. A path
+between elements of such a carrier lives in `type 0` too, so proofs of
+proofs at any depth need nothing more. `same`, `symm`, `trans` and `ap`
+are ordinary terms built from path induction, and nothing identifies two
+proofs of one path.
 
 It prints `K` only after kernel acceptance, the checker diagnostic on a
 rejection, or `U` and a reason before the kernel runs: 1 malformed,
@@ -245,11 +282,12 @@ bound and a goal bound g at most eight successors below p, it is
 premises `le p m` and `le q u`, where q is at most eight successors
 above m, it is `le_trans p m u` over the first premise and the lowered
 second one, lowered again to the goal's bound. Other combinations, such
-as `bounds_sum`, are refused with reason 4. Rules 4, 5 and 6 become
-`path_refl`, `path_sym` and `path_trans`. The kernel's depth guard of
-40 limits numerals to 24. Each run checks one selected frame because the
-natural prelude and one proof use most of a process's B0 fuel; the
-heaviest frame, `closed`, takes 0.94 s of about 1.1 s on Apple silicon.
+as `bounds_sum`, are refused with reason 4. Rules 4 to 7 become `same`,
+`symm`, `trans` and `ap`, applied to the terms of their premises. A
+premise that several nodes share is written once per use. The kernel's
+depth guard of 40 limits numerals to 24 and nested path rules to about as
+many. Each run checks one selected frame, so one obligation never uses
+the fuel of another. A frame takes at most 0.07 s on Apple silicon.
 Propositions have no reconstruction:
 their connectives become terms every printer refuses, so a replay that
 states one is refused with reason 6.
@@ -262,17 +300,18 @@ fits in 1,536 words. Combinations use at most two premises, and the
 first multiplier of a pair stays below 9. Products need a constant
 factor. The eight-bit enumeration stops at two variables.
 Propositions have countermodels of at most three worlds and no proofs.
-Paths have no function symbols, so congruence never applies. Rational,
-polynomial and inductive theories are not implemented. The kernel
-adapter cannot rebuild weights above one, pairs that do not chain,
-large numerals, eight-bit cases or paths between proofs of proofs, so
+Functions take and return elements, not naturals, words or proofs, so a
+path and a comparison share no term. A term has at most 64 levels, and a
+certificate form with more is malformed. Rational, polynomial and
+inductive theories are not implemented. The kernel adapter cannot rebuild weights
+above one, pairs that do not chain, large numerals or eight-bit cases, so
 `double` and `bounds_sum` are replayed but not kernel checked. Church
 numerals have no induction, so a sum of bounds would need another
-encoding. The trimmed adapter unit is about 72 KB and 21,946 C0 tokens
-of the 27,097 allowed.
+encoding. The trimmed adapter unit is about 77 KB and 23,100 C0 tokens of
+the 27,097 allowed.
 
-The library with the wire checks is about 83 KB of source. Like the
+The library with the wire checks is about 100 KB of source. Like the
 adapter it passes through the workspace's input filter, which leaves
-about 62 KB and 16,200 C0 tokens. A further theory still fits beside it,
+about 64 KB and 18,400 C0 tokens. A further theory still fits beside it,
 but the C0 token limit will call for a unit of its own behind the same
 wire format.

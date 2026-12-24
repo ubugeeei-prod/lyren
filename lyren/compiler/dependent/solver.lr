@@ -5,10 +5,10 @@
 // B0 leaves about 18 KB beside the checker arena, so the plan and the
 // input frames live in the unread tail of its source region. Plan word i
 // is arena word 6144 + i: 0 slots, 1 terms, 2 facts, 3 scopes, 4 text
-// cursor, 5 refusal, 6 theory. Slot words start at 8, terms at 16, facts
-// at 1040, scopes at 1168, forms at 1232, rows at 2256, nodes at 2544 and
-// the certificate copy at 2608. A slot word is the sort, plus 256 times
-// the path term a proof inhabits. The goal picks the theory whose prelude
+// cursor, 5 refusal, 6 theory, 7 sorts. Slot words start at 8, terms at 16,
+// facts at 1040, scopes at 1168, forms at 1232, rows at 2256, nodes at 2544,
+// the certificate copy at 2608 and sorts at 4656. A slot word is the sort,
+// plus 256 times the path term a proof inhabits. The goal picks the theory whose prelude
 // gives the obligation its meaning: 1 for naturals, 4 for paths.
 let bridge_word :=
   | (b : bytes) (i : u32) : u32 -> load32 b ((6144 + i) * 4)
@@ -98,25 +98,20 @@ let prelude_line :=
   | 29 -> " q r (p r base step) step\n"
   | _  -> ""
 
-// A path is Leibniz equality at a carrier of any level u: whatever holds
-// of the left side holds of the right. Elements use level 0 and proofs
-// of a path between elements level 1. Reflexivity, symmetry and
-// transitivity are ordinary terms the kernel checks with every
+// Paths are the checker's own. Each rule of a path certificate is one term
+// built from path induction, which the kernel checks with every
 // obligation. No definition identifies two proofs of one path.
 let path_line :=
-  | 0  -> "let path :=\n"
-  | 1  -> " | (u : level) (a : type u) (x y : a) : type (u + 1) ->\n"
-  | 2  -> " forall (q : a -> type u) -> q x -> q y\n"
-  | 3  -> "let path_refl := | (u : level) (a : type u) (x : a)\n"
-  | 4  -> " (q : a -> type u) (held : q x) : q x -> held\n"
-  | 5  -> "let path_sym := | (u : level) (a : type u) (x y : a)\n"
-  | 6  -> " (h : path u a x y) (q : a -> type u) ->\n"
-  | 7  -> " h (| (z : a) : type u -> q z -> q x)\n"
-  | 8  -> " (| (held : q x) : q x -> held)\n"
-  | 9  -> "let path_trans := | (u : level) (a : type u) (x y z : a)\n"
-  | 10 -> " (f : path u a x y) (g : path u a y z) (q : a -> type u)\n"
-  | 11 -> " (held : q x) -> g q (f q held)\n"
-  | _  -> ""
+  | 0 -> "let same := | {a : type 0} (x : a) : x = x -> refl\n"
+  | 1 -> "let symm := | {a : type 0} {x y : a} (h : x = y) : y = x ->\n"
+  | 2 -> " elim (| (z : a) (q : x = z) -> z = x) refl h\n"
+  | 3 -> "let trans := | {a : type 0} {x y : a} (h : x = y)\n"
+  | 4 -> " {z : a} (k : y = z) : x = z -> elim (| (w : a) (q : y = w) -> x = w) h k\n"
+  | 5 -> "let ap := | {a b : type 0} {f g : a -> b} (h : f = g)\n"
+  | 6 -> " {x y : a} (k : x = y) : f x = g y ->\n"
+  | 7 -> " elim (| (w : a -> b) (q : f = w) -> f x = w y)\n"
+  | 8 -> " (elim (| (z : a) (q : x = z) -> f x = f z) refl k) h\n"
+  | _ -> ""
 
 // Theory 1 writes the natural prelude, theory 4 the path prelude.
 let bridge_prelude :=
@@ -150,7 +145,9 @@ let bridge_numerals :=
 // Theory 1 holds naturals, theory 4 elements and proofs of paths.
 let bridge_within :=
   | (b : bytes) (sort_id : u32) : bool -> match bridge_word b 6 with
-    | 4 -> sort_id - 4 < 2
+    | 4 -> match sort_id with
+      | 5 -> true
+      | _ -> bridge_known_sort b sort_id
     | _ -> sort_id == 1
 
 // Print a prefix form from words of the given buffer in the theory of
@@ -174,6 +171,7 @@ let bridge_form :=
           at + 3
         )
         | false -> bridge_refuse b 1
+      | _ when kind == 5 -> bridge_pair b "(" (at + 2) limit
       | _ when bridge_word b 6 == 4 -> bridge_refuse b 4
       | _ when kind == 2            -> bridge_constant b operand at
       | _ when kind == 3            -> bridge_pair b "(add " (at + 2) limit

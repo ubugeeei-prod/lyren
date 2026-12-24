@@ -1,11 +1,13 @@
 // Rows of sort abstract: `path a b`, a typed proof `p : path a b`, and the
-// conversion judgement `a and b are definitionally equal`. Names in a path
-// are abstract elements unless a typed fact declared them as proofs.
+// conversion judgement `a and b are definitionally equal`. A side of a path
+// is a name or an application in parentheses such as `(f x y)`. The member
+// symbols gives names a sort, as in `f g : key -> element`. Every other name
+// is an element unless a typed fact declared it as a proof.
 //
-// Declaration emits each element and, for a typed fact, the path it
-// inhabits followed by an element command for the proof. Emission returns
-// the proposition. Evaluation joins the components of the two sides of
-// every fact, so the client can decide connectivity on its own.
+// Declaration emits each name and, for a typed fact, the path it inhabits
+// followed by an element command for the proof. Emission returns the
+// proposition. Evaluation reads the classes that the solver returned, which
+// the client accepts only when they form a model.
 let next_word :=
   | (text : bytes) (p stop : u32) : (u32, u32, u32) -> (
     let start := skip_spaces text p stop;
@@ -19,60 +21,210 @@ let word_is :=
     (keyword text start after literal, after)
   )
 
-let name_term :=
-  | (text ctx commands : bytes) (start after : u32) : u32 -> (
-    let i := find_name text ctx start (after - start) 0;
-    match i < (load_word ctx 3) with
-      | true  -> name_word ctx i 2
-      | false -> unsupported ctx
+// Sorts of the row, three words each from word 64: 0 with the span of a
+// carrier's name, or 1 with the domain and codomain of an arrow. Word 10
+// counts them. The solver numbers them from 16 in this order.
+let sort_field :=
+  | (ctx : bytes) (i field : u32) -> load_word ctx (64 + i * 3 + field)
+
+let same_sort :=
+  | (text ctx : bytes) (i kind a b : u32) : bool -> match true with
+    | _ when differs (sort_field ctx i 0) kind -> false
+    | _ when differs (sort_field ctx i 2) b    -> false
+    | _ when kind == 0 -> same_span text (sort_field ctx i 1) a b
+    | _                -> sort_field ctx i 1 == a
+
+let sort_number :=
+  | (text ctx commands : bytes) (i kind a b : u32) : u32 -> match true with
+    | _ when i == 16 -> unsupported ctx
+    | _ when i == load_word ctx 10 ->
+      declare_sort ctx commands i kind a b
+    | _ when same_sort text ctx i kind a b -> 16 + i
+    | _ -> sort_number text ctx commands (i + 1) kind a b
+
+// A carrier is declared with two zeros.
+let declare_sort :=
+  | (ctx commands : bytes) (i kind a b : u32) : u32 -> (
+    let at := 64 + i * 3;
+    let _  := store_word ctx at kind;
+    let _  := store_word ctx (at + 1) a;
+    let _  := store_word ctx (at + 2) b;
+    let _  := store_word ctx 10 (i + 1);
+    let _  := emit ctx commands 16;
+    let _  := emit ctx commands (kind * a);
+    let _  := emit ctx commands (kind * b);
+    16 + i
   )
 
-// Components live in the value word of each name.
-let component :=
-  | (text ctx : bytes) (start after : u32) : u32 -> (
-    let i := find_name text ctx start (after - start) 0;
-    match i < (load_word ctx 3) with
-      | true  -> name_word ctx i 3
-      | false -> store_word ctx 6 1
+// A sort is a name or a sort in parentheses, then an optional arrow.
+let parse_sort :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    let (left_end, left) := match kind with
+      | 5 -> (
+        let (inner, grouped) := parse_sort text ctx commands after stop;
+        let (_, closed, _) := next_word text inner stop;
+        (closed, grouped)
+      )
+      | 1 -> match keyword text start after "element" with
+        | true  -> (after, 4)
+        | false -> (after, sort_number text ctx commands 0 0 start (after - start))
+      | _ -> (after, unsupported ctx);
+    let (arrow, body) := token_kind text (skip_spaces text left_end stop) stop;
+    match arrow with
+      | 10 -> (
+        let (next, right) := parse_sort text ctx commands body stop;
+        (next, sort_number text ctx commands 0 1 left right)
+      )
+      | _  -> (left_end, left)
   )
 
-let relabel :=
-  | (ctx : bytes) (i from into : u32) : u32 -> match i == (load_word ctx 3) with
-    | true  -> 0
-    | false -> (
-      let at := (16 + (i * 4)) + 3;
-      let _  := match (load_word ctx at) == from with
-        | true  -> store_word ctx at into
-        | false -> 0;
-      relabel ctx (i + 1) from into
+// `f g : sort` declares each name before the colon.
+let declare_symbols :=
+  | (text ctx commands : bytes) (p stop colon : u32) : u32 -> (
+    let (kind, after) := token_kind text (skip_spaces text p stop) stop;
+    match kind with
+      | 1 -> declare_symbols text ctx commands after stop colon
+      | _ -> (
+        let (next, sort_id) := parse_sort text ctx commands after stop;
+        let row := row_sort ctx;
+        let _   := store_word ctx 5 sort_id;
+        let _   := declare_names text ctx commands colon after;
+        let _   := store_word ctx 5 row;
+        match unequal_end text next stop with
+          | true  -> unsupported ctx
+          | false -> 0
+      )
+  )
+
+let declare_names :=
+  | (text ctx commands : bytes) (p colon : u32) : u32 -> (
+    let start := skip_spaces text p colon;
+    let (kind, after) := token_kind text start colon;
+    match kind with
+      | 1 -> (
+        let _ := name_value text ctx commands start after;
+        declare_names text ctx commands after colon
+      )
+      | _ -> 0
+  )
+
+let declare_symbol_items :=
+  | (text ctx commands : bytes) (symbols end i : u32) : u32 -> match symbols with
+    | 0 -> 0
+    | _ -> match array_item text symbols end i with
+      | 0 -> i
+      | _ -> (
+        let (start, stop) := string_span text (array_item text symbols end i) end;
+        let _ := declare_symbols text ctx commands start stop start;
+        declare_symbol_items text ctx commands symbols end (i + 1)
+      )
+
+// The solver's classes as an algebra, kept in the unused command buffer:
+// the number of points, then kind, left, right and class of each. The value
+// of a name is the class of its slot. The value of an application is the
+// class of any application whose parts have the same values.
+let model_word :=
+  | (model : bytes) (n field : u32) -> load_word model (1 + n * 4 + field)
+
+let part_class :=
+  | (model : bytes) (n field : u32) -> model_word model (model_word model n field) 3
+
+let slot_class :=
+  | (ctx model : bytes) (slot n : u32) : u32 -> match true with
+    | _ when n == load_word model 0           -> store_word ctx 6 1
+    | _ when differs (model_word model n 0) 1 -> slot_class ctx model slot (n + 1)
+    | _ when model_word model n 1 == slot     -> model_word model n 3
+    | _                                       -> slot_class ctx model slot (n + 1)
+
+let applied_class :=
+  | (ctx model : bytes) (f x n : u32) : u32 -> match true with
+    | _ when n == load_word model 0           -> store_word ctx 6 1
+    | _ when differs (model_word model n 0) 5 -> applied_class ctx model f x (n + 1)
+    | _ when differs (part_class model n 1) f -> applied_class ctx model f x (n + 1)
+    | _ when part_class model n 2 == x        -> model_word model n 3
+    | _                                       -> applied_class ctx model f x (n + 1)
+
+// The classes form a model when every application has the value that the
+// first application of equal parts has.
+let functional :=
+  | (ctx model : bytes) (n : u32) : bool -> match true with
+    | _ when n == load_word model 0           -> true
+    | _ when differs (model_word model n 0) 5 -> functional ctx model (n + 1)
+    | _ -> (
+      let first := applied_class
+        ctx model (part_class model n 1) (part_class model n 2) 0;
+      match first == model_word model n 3 with
+        | true  -> functional ctx model (n + 1)
+        | false -> false
     )
 
+let load_classes :=
+  | (results model : bytes) (at i count : u32) : u32 -> match i == count with
+    | true  -> count
+    | false -> (
+      let _ := store_word model i (load_word results (at + i));
+      load_classes results model at (i + 1) count
+    )
+
+// A side of a path: declare its names, emit its term or find its value.
+let parse_side :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    match kind with
+      | 1 -> (after, side_name text ctx commands start after)
+      | 5 -> (
+        let (next, head) := parse_side text ctx commands after stop;
+        side_inputs text ctx commands next stop head
+      )
+      | _ -> (after, unsupported ctx)
+  )
+
+let side_name :=
+  | (text ctx commands : bytes) (start after : u32) : u32 -> match mode ctx with
+    | 2 -> (
+      let i := find_name text ctx start (after - start) 0;
+      slot_class ctx commands i 0
+    )
+    | _ -> name_value text ctx commands start after
+
+let side_inputs :=
+  | (text ctx commands : bytes) (p stop head : u32) : (u32, u32) -> (
+    let (kind, after) := token_kind text (skip_spaces text p stop) stop;
+    match kind with
+      | 6 -> (after, head)
+      | _ -> (
+        let (next, input) := parse_side text ctx commands p stop;
+        let value := match mode ctx with
+          | 0 -> 0
+          | 1 -> emit_term ctx commands 15 head input 0 2
+          | _ -> applied_class ctx commands head input 0;
+        match supported ctx with
+          | true  -> side_inputs text ctx commands next stop value
+          | false -> (next, 0)
+      )
+  )
+
 let path_relation :=
-  | (text ctx commands : bytes) (kind : u32) (a a_end b b_end : u32) : u32 ->
-    match mode ctx with
-      | 0 -> (
-        let _ := name_value text ctx commands a a_end;
-        name_value text ctx commands b b_end
-      )
-      | 1 -> (
-        let x := name_term text ctx commands a a_end;
-        let y := name_term text ctx commands b b_end;
-        let _ := emit ctx commands 13;
-        emit_term ctx commands kind x y 0 2
-      )
-      | _ -> match kind with
-        | 14 -> relabel ctx 0 (component text ctx b b_end) (component text ctx a a_end)
-        | _  -> 0
+  | (ctx commands : bytes) (kind x y : u32) : u32 -> match mode ctx with
+    | 0 -> 0
+    | 1 -> (
+      let _ := emit ctx commands 13;
+      emit_term ctx commands kind x y 0 2
+    )
+    | _ -> truth (x == y)
 
 // `path a b` starting at p. Return the position after b and the value.
 let parse_path :=
   | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
     let (is_path, after) := word_is text p stop "path";
-    let (a, a_end, _) := next_word text after stop;
-    let (b, b_end, _) := next_word text a_end stop;
+    let (x_end, x) := parse_side text ctx commands after stop;
+    let (y_end, y) := parse_side text ctx commands x_end stop;
     match is_path with
-      | true  -> (b_end, path_relation text ctx commands 14 a a_end b b_end)
-      | false -> (b_end, unsupported ctx)
+      | true  -> (y_end, path_relation ctx commands 14 x y)
+      | false -> (y_end, unsupported ctx)
   )
 
 // A typed fact declares its proof in the declaration pass and states the
@@ -113,8 +265,9 @@ let declare_proof :=
 // a and b are definitionally equal
 let conversion :=
   | (text ctx commands : bytes) (a a_end p stop : u32) : u32 -> (
-    let (b, b_end, _) := next_word text p stop;
-    let (are, after_are) := word_is text b_end stop "are";
+    let x := side_name text ctx commands a a_end;
+    let (y_end, y) := parse_side text ctx commands p stop;
+    let (are, after_are) := word_is text y_end stop "are";
     let (defined, after_defined) := word_is text after_are stop "definitionally";
     let (equal, finish) := word_is text after_defined stop "equal";
     let whole := match are with
@@ -124,7 +277,7 @@ let conversion :=
       | false -> false;
     match true with
       | _ when unequal_end text finish stop -> unsupported ctx
-      | _ when whole -> path_relation text ctx commands 15 a a_end b b_end
+      | _ when whole -> path_relation ctx commands 15 x y
       | _            -> unsupported ctx
   )
 
@@ -149,37 +302,4 @@ let parse_abstract :=
       | _ when colon  -> typed_fact text ctx commands name name_end colon_end stop
       | _ when joined -> conversion text ctx commands name name_end after_and stop
       | _             -> unsupported ctx
-  )
-
-let own_components :=
-  | (ctx : bytes) (i : u32) : u32 -> match i == (load_word ctx 3) with
-    | true  -> 0
-    | false -> (
-      let _ := store_word ctx ((16 + (i * 4)) + 3) i;
-      own_components ctx (i + 1)
-    )
-
-let join_facts :=
-  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i == count with
-    | true  -> 0
-    | false -> (
-      let _ := fact_formula text ctx commands facts end i;
-      join_facts text ctx commands facts end (i + 1) count
-    )
-
-// True when no chain of facts joins the two sides of a goal path. The
-// solver must then have found no derivation either.
-let apart :=
-  | (text ctx commands : bytes) (row end : u32) : bool -> (
-    let facts := member text row end "facts";
-    let count := fact_count text facts end 0;
-    let _     := emit_problem text ctx commands row end false;
-    let _     := own_components ctx 0;
-    let _     := store_word ctx 4 2;
-    let _     := join_facts text ctx commands facts end 0 count;
-    let (start, stop) := string_span text (member text row end "goal") end;
-    let (_, after) := word_is text start stop "path";
-    let (a, a_end, _) := next_word text after stop;
-    let (b, b_end, _) := next_word text a_end stop;
-    differs (component text ctx a a_end) (component text ctx b b_end)
   )

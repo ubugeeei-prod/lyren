@@ -1,9 +1,8 @@
-// Paths between elements of one type. A path between abstract elements of
-// sort 4 or between proofs of sort 5 that inhabit structurally equal paths
-// follows from reflexivity, symmetry and transitivity over the path facts
-// in scope. Nothing more: no rule identifies two different proofs of the
-// same path, and no path ever becomes a conversion. A conversion goal is
-// the host's judgement, so search refuses it with reason 7.
+// Paths between elements of one sort and between proofs of one path. A path
+// follows from reflexivity, symmetry, transitivity and congruence over the
+// path facts in scope. Nothing more: no rule identifies two different proofs
+// of the same path, and no path ever becomes a conversion. A conversion goal
+// is the host's judgement, so search refuses it with reason 7.
 let declare_element :=
   | (arena : bytes) (t : u32) : u32 -> (
     let slot  := slot_count arena;
@@ -22,145 +21,409 @@ let declare_element :=
       | _            -> fail_arena arena 2
   )
 
-// Search keeps one link per slot in header words 24 to 31: zero while
-// unreached, otherwise 1 + parent + 8 * (2 * fact + reversed). The source
-// links to itself.
-let reached :=
-  | (arena : bytes) (slot : u32) : bool -> 0 < slot_value arena slot
+// Search closes the facts under congruence. Its points are the distinct
+// subterms of the goal and of every path fact, numbered in reading order
+// with operands before their application, so neither term numbers nor other
+// problems of the session change an answer.
+//
+// Point words: 0 term, 1 function and 2 input point of an application,
+// 3 class, 4 parent, 5 reason. Parents form a tree per class in which each
+// link proves a path from the point to its parent. The parent word is one
+// above the parent's number, or zero at a root. The reason is zero for
+// congruence and 1 + 2 * fact + turned for a fact, which is turned when it
+// leads from the parent to the point.
+let point_word :=
+  | (arena : bytes) (n field : u32) -> word_at arena (point_base 0 + n * 6 + field)
 
-let link_slot :=
-  | (arena : bytes) (slot parent fact reversed : u32) : u32 -> (
-    let code := 2 * fact + reversed;
-    set_word arena (24 + slot) (1 + parent + 8 * code)
+let set_point :=
+  | (arena : bytes) (n field : u32) (word : u32) : u32 ->
+    set_word arena (point_base 0 + n * 6 + field) word
+
+let point_count :=
+  | (arena : bytes) -> word_at arena 11
+
+let class_of :=
+  | (arena : bytes) (n : u32) -> point_word arena n 3
+
+let parent_of :=
+  | (arena : bytes) (n : u32) -> point_word arena n 4
+
+let find_point :=
+  | (arena : bytes) (t i : u32) : u32 -> match true with
+    | _ when i == point_count arena -> i
+    | _ when same_term arena t (point_word arena i 0) -> i
+    | _                                               -> find_point arena t (i + 1)
+
+// Return the number of the term's point. A full table keeps its last point,
+// and crowded then reports it.
+let add_point :=
+  | (arena : bytes) (t : u32) : u32 -> (
+    let known := find_point arena t 0;
+    match known < point_count arena with
+      | true  -> known
+      | false -> match term_kind arena t with
+        | 5 -> (
+          let f := add_point arena (term_word arena t 2);
+          let x := add_point arena (term_word arena t 3);
+          new_point arena t f x
+        )
+        | _ -> new_point arena t 0 0
   )
 
-// Try one fact. Return 1 when it reaches a new slot.
-let path_fact :=
-  | (arena : bytes) (source i at : u32) : u32 -> (
-    let form     := at + 2;
-    let a        := word_at arena (form + 3);
-    let b        := word_at arena (form + 6);
-    let unusable := match word_at arena form == 14 with
-      | true  -> match same_slot_type arena a source with
-        | true  -> false
-        | false -> true
-      | false -> true;
-    match true with
-      | _ when unusable -> 0
-      | _ when reached arena a -> match reached arena b with
-        | true  -> 0
-        | false -> (
-          let _ := link_slot arena b a i 0;
-          1
-        )
-      | _ when reached arena b -> (
-        let _ := link_slot arena a b i 1;
+let new_point :=
+  | (arena : bytes) (t f x : u32) : u32 -> (
+    let n := point_count arena;
+    match n + 1 < point_limit 0 with
+      | false -> n - 1
+      | true  -> (
+        let _ := set_point arena n 0 t;
+        let _ := set_point arena n 1 f;
+        let _ := set_point arena n 2 x;
+        let _ := set_point arena n 3 n;
+        let _ := set_point arena n 4 0;
+        let _ := set_point arena n 5 0;
+        let _ := set_word arena 11 (n + 1);
+        n
+      )
+  )
+
+let crowded :=
+  | (arena : bytes) : bool -> point_count arena + 1 == point_limit 0
+
+// The point at one side of a path term, 2 left or 3 right.
+let side_point :=
+  | (arena : bytes) (path side : u32) : u32 ->
+    find_point arena (term_word arena path side) 0
+
+let fact_term :=
+  | (arena : bytes) (i : u32) -> assumption_word arena i 1
+
+let add_sides :=
+  | (arena : bytes) (path : u32) : u32 -> match term_kind arena path with
+    | 14 -> (
+      let _ := add_point arena (term_word arena path 2);
+      add_point arena (term_word arena path 3)
+    )
+    | _  -> 0
+
+let add_facts :=
+  | (arena : bytes) (i : u32) : u32 -> match i == assumption_count arena with
+    | true  -> i
+    | false -> (
+      let _ := add_sides arena (fact_term arena i);
+      add_facts arena (i + 1)
+    )
+
+// Make n the root of its tree by turning every link above it, then hang it
+// under the given parent.
+let hang_point :=
+  | (arena : bytes) (n parent reason : u32) : u32 -> (
+    let above := parent_of arena n;
+    let held  := point_word arena n 5;
+    let _     := set_point arena n 4 parent;
+    let _     := set_point arena n 5 reason;
+    match above with
+      | 0 -> n
+      | _ -> hang_point arena (above - 1) (n + 1) (turned held)
+  )
+
+let turned :=
+  | (reason : u32) : u32 -> match reason with
+    | 0 -> 0
+    | _ -> match reason % 2 with
+      | 1 -> reason + 1
+      | _ -> reason - 1
+
+let move_class :=
+  | (arena : bytes) (i from into : u32) : u32 -> match true with
+    | _ when i == point_count arena   -> into
+    | _ when class_of arena i == from -> (
+      let _ := set_point arena i 3 into;
+      move_class arena (i + 1) from into
+    )
+    | _                               -> move_class arena (i + 1) from into
+
+// Join two classes under the smaller name. Return the number of joins.
+let join_points :=
+  | (arena : bytes) (x y reason : u32) : u32 -> (
+    let a := class_of arena x;
+    let b := class_of arena y;
+    match a == b with
+      | true  -> 0
+      | false -> (
+        let _ := hang_point arena x (y + 1) reason;
+        let _ := move_class arena 0 (larger a b) (smaller a b);
         1
       )
-      | _                      -> 0
   )
 
-// One pass over the facts in scope order; each examined fact costs a step.
-// Return the spent budget, the number of new slots and whether the pass
-// saw every fact.
-let path_pass :=
-  | (arena : bytes) (source i at budget spent grown : u32) : (u32, u32, bool) ->
+let join_fact :=
+  | (arena : bytes) (i : u32) : u32 -> (
+    let path := fact_term arena i;
+    match term_kind arena path with
+      | 14 -> join_points arena
+        (side_point arena path 2) (side_point arena path 3) (1 + 2 * i)
+      | _  -> 0
+  )
+
+let application :=
+  | (arena : bytes) (n : u32) : bool -> term_kind arena (point_word arena n 0) == 5
+
+let congruent :=
+  | (arena : bytes) (n m : u32) : bool -> match application arena m with
+    | false -> false
+    | true  -> match class_of arena (point_word arena n 1)
+        == class_of arena (point_word arena m 1) with
+      | true  -> class_of arena (point_word arena n 2)
+        == class_of arena (point_word arena m 2)
+      | false -> false
+
+// Join application n with the earliest one before it that has an equal
+// function and an equal input.
+let join_twin :=
+  | (arena : bytes) (n m : u32) : u32 -> match true with
+    | _ when m == n              -> 0
+    | _ when congruent arena n m -> join_points arena n m 0
+    | _                          -> join_twin arena n (m + 1)
+
+// The proof is written at a cursor in header word 12 and header word 13
+// counts its nodes. A node beyond the certificate's room sets the cursor to
+// zero, and every later node then stays unwritten.
+let proof_cursor :=
+  | (arena : bytes) -> word_at arena 12
+
+let proof_room :=
+  | (_ : u32) -> certificate_base 0 + certificate_limit 0
+
+// The cursor when another node may start there, otherwise zero.
+let node_start :=
+  | (arena : bytes) : u32 -> (
+    let at := proof_cursor arena;
     match true with
-      | _ when i == assumption_count arena -> (spent, grown, true)
-      | _ when spent == budget             -> (spent, grown, false)
+      | _ when at == 0 -> 0
+      | _ when word_at arena 13 == node_limit 0 -> 0
+      | _ when proof_room 0 < at + 16           -> 0
+      | _                                       -> at
+  )
+
+// Close node n, whose conclusion is a path between two points, and return
+// it. The node table, which replay fills later, keeps the pair.
+let finish_node :=
+  | (arena : bytes) (x y stop : u32) : u32 -> (
+    let n := word_at arena 13;
+    let _ := set_word arena 12 stop;
+    match stop with
+      | 0 -> 0
       | _ -> (
-        let more := grown + path_fact arena source i at;
-        path_pass arena source (i + 1) (next_fact arena at) budget (spent + 1) more
+        let _ := set_word arena (node_base 0 + n) (x * point_limit 0 + y);
+        let _ := set_word arena 13 (n + 1);
+        n
       )
-
-let path_form :=
-  | (arena : bytes) (at x y : u32) : u32 -> (
-    let _ := set_word arena at 14;
-    let _ := set_word arena (at + 1) 1;
-    let _ := set_word arena (at + 2) (slot_word arena x % 256);
-    let _ := set_word arena (at + 3) x;
-    let _ := set_word arena (at + 4) 1;
-    let _ := set_word arena (at + 5) (slot_word arena y % 256);
-    let _ := set_word arena (at + 6) y;
-    at + 7
   )
 
-// A node with up to two premises and no parameters concluding path x y.
+// The node that already proves path x y, or the number of nodes.
+let find_proof :=
+  | (arena : bytes) (x y i : u32) : u32 -> match true with
+    | _ when i == word_at arena 13 -> i
+    | _ when word_at arena (node_base 0 + i) == x * point_limit 0 + y -> i
+    | _ -> find_proof arena x y (i + 1)
+
+// Cite fact i, whose form stands in the key and links points x and y.
+let cite_fact :=
+  | (arena : bytes) (i x y : u32) : u32 -> (
+    let entry := fact_entry arena i (facts_start arena);
+    let at    := node_start arena;
+    let room  := at + 5 + word_at arena (entry + 1) < proof_room 0 + 1;
+    match at with
+      | 0 -> finish_node arena x y 0
+      | _ -> match room with
+        | true  -> finish_node arena x y (assumption_node arena at entry)
+        | false -> finish_node arena x y 0
+  )
+
+// A node of a path rule with its premises, no parameter and the conclusion
+// path x y between two points.
 let path_node :=
-  | (arena : bytes) (at rule count first second x y : u32) : u32 -> (
-    let params := at + 2 + count;
-    let _      := set_word arena at rule;
-    let _      := set_word arena (at + 1) count;
-    let _      := set_word arena (at + 2) first;
-    let _      := match count with
-      | 2 -> set_word arena (at + 3) second
-      | _ -> 0;
-    let _ := set_word arena params 0;
-    let _ := set_word arena (params + 1) 7;
-    path_form arena (params + 2) x y
+  | (arena : bytes) (rule first second x y : u32) : u32 -> (
+    let at     := node_start arena;
+    let count  := path_arity rule;
+    let length := at + 3 + count;
+    match at with
+      | 0 -> finish_node arena x y 0
+      | _ -> (
+        let _    := set_word arena at rule;
+        let _    := set_word arena (at + 1) count;
+        let _    := set_word arena (at + 2) first;
+        let _    := set_word arena (at + 3) second;
+        let _    := set_word arena (at + 2 + count) 0;
+        let _    := set_word arena (length + 1) 14;
+        let stop := write_sides arena x y (length + 2);
+        let _    := set_word arena length (stop - (length + 1));
+        finish_node arena x y stop
+      )
   )
 
-// Emit nodes proving path source v. Return the cursor, the node proving
-// it and the number of nodes written so far.
-let path_chain :=
-  | (arena : bytes) (source v at count : u32) : (u32, u32, u32) -> (
-    let link     := slot_value arena v - 1;
-    let parent   := link % 8;
-    let fact     := link / 8 / 2;
-    let reversed := link / 8 % 2;
-    let (start, prior, before) := match parent == source with
-      | true  -> (at, 0, count)
-      | false -> path_chain arena source parent at count;
-    let entry := fact_entry arena fact (facts_start arena);
-    let cited := assumption_node arena start entry;
-    let (hopped, hop, after) := match reversed with
-      | 0 -> (cited, before, before + 1)
-      | _ -> (path_node arena cited 5 1 before 0 parent v, before + 1, before + 2);
-    match parent == source with
-      | true  -> (hopped, hop, after)
-      | false -> (path_node arena hopped 6 2 prior hop source v, after, after + 1)
+let write_sides :=
+  | (arena : bytes) (x y at : u32) : u32 -> (
+    let middle := serialize arena (point_word arena x 0) at (proof_room 0);
+    match middle with
+      | 0 -> 0
+      | _ -> serialize arena (point_word arena y 0) middle (proof_room 0)
+  )
+
+// Write a proof that x and y of one class are equal and return its node. A
+// proof of the same path is written once. A full certificate ends the
+// recursion at once, as do more than room nested uses of congruence.
+let prove_points :=
+  | (arena : bytes) (x y room : u32) : u32 -> (
+    let known := find_proof arena x y 0;
+    match true with
+      | _ when room == 0                -> finish_node arena x y 0
+      | _ when proof_cursor arena == 0  -> 0
+      | _ when known < word_at arena 13 -> known
+      | _ when x == y -> path_node arena 4 0 0 x x
+      | _ -> (
+        let v := toward arena x y;
+        chain_points arena x v y room (prove_link arena x v room)
+      )
+  )
+
+// The node at first proves path x v. Extend it along the tree to y.
+let chain_points :=
+  | (arena : bytes) (x v y room first : u32) : u32 -> match v == y with
+    | true  -> first
+    | false -> (
+      let w      := toward arena v y;
+      let second := prove_link arena v w room;
+      chain_points arena x w y room (path_node arena 6 first second x w)
+    )
+
+// The neighbour of x on the tree path to y: the point below x when y hangs
+// below it, otherwise the parent of x.
+let toward :=
+  | (arena : bytes) (x y : u32) : u32 -> match parent_of arena y with
+    | 0 -> parent_of arena x - 1
+    | _ when parent_of arena y == x + 1 -> y
+    | _                                 -> toward arena x (parent_of arena y - 1)
+
+// Points x and y are linked. The reason stands at the one below.
+let prove_link :=
+  | (arena : bytes) (x y room : u32) : u32 -> (
+    let reason := match parent_of arena x == y + 1 with
+      | true  -> point_word arena x 5
+      | false -> turned (point_word arena y 5);
+    let below := room - 1;
+    match reason with
+      | 0 -> (
+        let head := prove_points
+          arena (point_word arena x 1) (point_word arena y 1) below;
+        let input := prove_points
+          arena (point_word arena x 2) (point_word arena y 2) below;
+        path_node arena 7 head input x y
+      )
+      | _ -> match reason % 2 with
+        | 1 -> cite_fact arena ((reason - 1) / 2) x y
+        | _ -> (
+          let cited := cite_fact arena ((reason - 1) / 2) y x;
+          path_node arena 5 cited 0 x y
+        )
+  )
+
+// A path proof may use rules 1 and 4 to 7, so the request must permit all.
+let path_rules :=
+  | (arena : bytes) : bool -> (
+    let rules := word_at arena (work_base 0);
+    rules / 2 % 2 + rules / 16 % 16 == 16
   )
 
 let emit_path :=
-  | (arena : bytes) (source target cost : u32) : (u32, u32, u32) -> (
-    let first_node := certificate_header arena 0;
-    let (stop, _, count) := match source == target with
-      | true  -> (path_node arena first_node 4 0 0 0 source source, 0, 1)
-      | false -> path_chain arena source target first_node 0;
-    let _ := set_word arena (certificate_base 0 + 3) count;
-    checked_proof arena stop cost
-  )
-
-let path_rounds :=
-  | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
-    let (used, grown, complete) :=
-      path_pass arena source 0 (facts_start arena) budget spent 0;
+  | (arena : bytes) (x y cost : u32) : (u32, u32, u32) -> (
+    let _    := set_word arena 12 (certificate_header arena 0);
+    let _    := set_word arena 13 0;
+    let _    := prove_points arena x y 32;
+    let _    := set_word arena (certificate_base 0 + 3) (word_at arena 13);
+    let stop := proof_cursor arena;
     match true with
-      | _ when reached arena target -> emit_path arena source target used
-      | _ when complete -> match grown with
-        | 0 -> (3, 3, used)
-        | _ -> path_rounds arena source target budget used
-      | _               -> (3, 1, used)
+      | _ when stop == 0        -> (3, 4, cost)
+      | _ when path_rules arena -> checked_proof arena stop cost
+      | _                       -> (3, 3, cost)
   )
 
-let clear_links :=
-  | (arena : bytes) (slot : u32) : u32 -> match slot == slot_limit 0 with
-    | true  -> 0
+// Without a derivation the classes are a model of the facts in which the
+// goal fails. The payload is the number of points, then per point 1, its
+// slot, 0 and its class, or 5, its function point, its input point and its
+// class. Facts of another kind may fail in the model, so none is claimed.
+let emit_classes :=
+  | (arena : bytes) (cost : u32) : (u32, u32, u32) -> (
+    let at := certificate_base 0;
+    let n  := set_word arena at (point_count arena);
+    match path_facts arena 0 with
+      | true  -> (
+        let _ := write_classes arena 0 (at + 1);
+        (5, 1 + 4 * n, cost)
+      )
+      | false -> (3, 3, cost)
+  )
+
+let path_facts :=
+  | (arena : bytes) (i : u32) : bool -> match true with
+    | _ when i == assumption_count arena               -> true
+    | _ when term_kind arena (fact_term arena i) == 14 -> path_facts arena (i + 1)
+    | _                                                -> false
+
+let write_classes :=
+  | (arena : bytes) (i at : u32) : u32 -> match i == point_count arena with
+    | true  -> at
     | false -> (
-      let _ := set_word arena (24 + slot) 0;
-      clear_links arena (slot + 1)
+      let kind := term_kind arena (point_word arena i 0);
+      let left := match kind with
+        | 5 -> point_word arena i 1
+        | _ -> term_word arena (point_word arena i 0) 2;
+      let _ := set_word arena at kind;
+      let _ := set_word arena (at + 1) left;
+      let _ := set_word arena (at + 2) (point_word arena i 2);
+      let _ := set_word arena (at + 3) (class_of arena i);
+      write_classes arena (i + 1) (at + 4)
     )
 
-// Reflexivity costs one step. Otherwise search links slots outward from
-// the left side until the right side is reached or nothing grows.
-let solve_path :=
-  | (arena : bytes) (budget : u32) : (u32, u32, u32) -> (
-    let source := word_at arena (goal_start 0 + 3);
-    let target := word_at arena (goal_start 0 + 6);
-    let _      := clear_links arena 0;
-    let _      := link_slot arena source source 0 0;
+// Items are the facts in scope order, then the points. Each fact and each
+// application costs a step, a point that is no application none. The
+// points are visited again until a whole pass joins nothing.
+let close_paths :=
+  | (arena : bytes) (x y budget spent item joins : u32) : (u32, u32, u32) -> (
+    let facts := assumption_count arena;
+    let point := item - facts;
     match true with
-      | _ when budget == 0      -> (3, 1, 0)
-      | _ when source == target -> emit_path arena source target 1
-      | _                       -> path_rounds arena source target budget 0
+      | _ when class_of arena x == class_of arena y -> emit_path arena x y spent
+      | _ when item == facts + point_count arena    -> match joins with
+        | 0 -> emit_classes arena spent
+        | _ -> close_paths arena x y budget spent facts 0
+      | _ when item < facts -> match spent == budget with
+        | true  -> (3, 1, spent)
+        | false -> (
+          let _ := join_fact arena item;
+          close_paths arena x y budget (spent + 1) (item + 1) 0
+        )
+      | _ when application arena point -> match spent == budget with
+        | true  -> (3, 1, spent)
+        | false -> (
+          let more := joins + join_twin arena point 0;
+          close_paths arena x y budget (spent + 1) (item + 1) more
+        )
+      | _ -> close_paths arena x y budget spent (item + 1) joins
+  )
+
+// Reflexivity costs one step.
+let solve_path :=
+  | (arena : bytes) (goal budget : u32) : (u32, u32, u32) -> (
+    let _ := set_word arena 11 0;
+    let _ := add_sides arena goal;
+    let _ := add_facts arena 0;
+    let x := side_point arena goal 2;
+    let y := side_point arena goal 3;
+    match true with
+      | _ when crowded arena -> (3, 4, 0)
+      | _ when budget == 0   -> (3, 1, 0)
+      | _ when x == y        -> emit_path arena x y 1
+      | _                    -> close_paths arena x y budget 0 0 0
   )
