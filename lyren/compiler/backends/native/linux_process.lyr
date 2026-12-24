@@ -301,13 +301,14 @@ let linux_pipe :=
     args + (flags + call) + (ok + error + advance)
   )
 
-let linux_dup :=
-  | (b : bytes) : u32 -> (
-    let check := elf_require 2;
-    let from  := linux_access b 139 123 248;
-    let to    := linux_access b 139 115 252;
-    let call  := linux_syscall 33;
-    check + from + (to + call) + linux_result b 2
+// dup2 and flock take a descriptor and a second word.
+let linux_descriptor :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let check  := elf_require 2;
+    let fd     := linux_access b 139 123 248;
+    let second := linux_access b 139 115 252;
+    let call   := linux_syscall op;
+    check + fd + (second + call) + linux_result b 2
   )
 
 // Scan backwards from the last NUL. Push a null pointer, then each
@@ -436,10 +437,10 @@ let linux_slot :=
     | _ -> 256
 
 // mov r9,rsp / mov rsp,[saved] and the guard. The first half of a spawn goes on
-// in slot 27, which is past that.
+// in slot 28, which is past that.
 let linux_enter :=
   | (b : bytes) (slot : u32) : u32 -> match slot with
-    | 27 -> 0
+    | 28 -> 0
     | _  -> (
       let stack := elf_three 73 137 225 + code_process_stack b;
       stack + linux_import_guard b slot
@@ -455,8 +456,8 @@ let linux_import_guard :=
 
 // The slots follow the code of the image at base, one for each routine. Slots
 // 0..4 implement process.lyr, 5 and 6 replace stream operations, slot 7 is the
-// I/O error path, 8..17 implement host_process.lyr, 18..22 report_process.lyr
-// and 23..27 thread_process.lyr. The report of exhausted fuel takes the slot
+// I/O error path, 8..17 implement host_process.lyr, 18..23 report_process.lyr
+// and 24..28 thread_process.lyr. The report of exhausted fuel takes the slot
 // after the last routine.
 let linux_routines :=
   | (b : bytes) (slot base end : u32) : u32 -> match slot with
@@ -489,7 +490,7 @@ let linux_routines :=
         | 12             -> linux_close b
         | 13             -> linux_pipe  b
         | 14             -> linux_fork  b
-        | 15             -> linux_dup   b
+        | 15             -> linux_descriptor b 33
         | 16             -> linux_exec b false
         | 17             -> linux_wait      b
         | 18             -> linux_monotonic b
@@ -497,10 +498,11 @@ let linux_routines :=
         | 20             -> linux_seek      b
         | 21             -> linux_scratch   b
         | 22             -> linux_exec b true
-        | 23             -> linux_spawn b (base + 27 * room)
-        | 24             -> linux_join     b
-        | 25             -> linux_finish   b
-        | 26             -> linux_identity b
+        | 23             -> linux_descriptor b 73
+        | 24             -> linux_spawn b (base + 28 * room)
+        | 25             -> linux_join     b
+        | 26             -> linux_finish   b
+        | 27             -> linux_identity b
         | _              -> linux_start b;
       // Restore rsp. The routine at the first block finds the frame of the
       // caller and returns to it.
@@ -593,7 +595,7 @@ let main : u32 -> u32 :=
     let len   := elf_read_image image 0;
     // Only LRP5 has workers. A spawn takes two slots.
     let (threads, routines) := match slots with
-      | 24 -> (1, 28)
+      | 25 -> (1, 29)
       | _  -> (0, 3 + slots);
     let _ := put (image, code_threads, threads);
     match elf_valid image len with

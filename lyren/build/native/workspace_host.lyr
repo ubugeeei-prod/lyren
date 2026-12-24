@@ -368,12 +368,35 @@ let cache_file :=
 let driver_directory :=
   | (_ : u32) : u32 -> load_word (scratch 0) 4
 
+// The server takes the place of the driver and may run for days. Every
+// descriptor closes across exec but a duplicate, so this one keeps the lock.
 let serve_editor :=
   | (_ : u32) -> (
-    let path := sibling_path (literal "lsp");
-    let _    := host_exec (buffer path);
+    let path := buffer (sibling_path (literal "lsp"));
+    let lock := hold_install 0;
+    let _    := host_dup (lock, lock + 1);
+    let _    := host_exec path;
     io_fail "Could not start the native LSP host.\n"
   )
+
+// A boot removes older installs, but none in which a driver still runs. It
+// takes the exclusive lock on the file lock beside the driver first, see
+// .x/old_installs.lyr. So hold a shared one until this process ends. A
+// package that no boot installed has no such file and stays anyway. The two
+// refusals are EAGAIN on Linux and EWOULDBLOCK on macOS.
+let hold_install :=
+  | (_ : u32) : u32 -> (
+    let fd := host_open (0, 0, buffer (sibling_path (literal "lock")));
+    match fd with
+      | _ when 2147483647 < fd -> fd
+      | _ -> match host_lock (fd, 5) with
+        | 4294967285 -> removed_install 0
+        | 4294967261 -> removed_install 0
+        | _          -> fd
+  )
+
+let removed_install :=
+  | (_ : u32) : u32 -> io_fail "A newer boot is removing this lyren.\n"
 
 let read_stdin :=
   | (_ : u32) -> ingest_pipe (io_result (host_memfd "stdin\x00")) 0
@@ -388,5 +411,6 @@ let main :=
     let _    := io_ensure (record_byte path 0 = 47) "Missing driver path.\n";
     let _    := store_word (scratch 0) 4 (parent_dir path);
     let _    := store_word (scratch 0) 8 path;
+    let _    := hold_install 0;
     cli_main 0
   )

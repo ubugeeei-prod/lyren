@@ -2,7 +2,7 @@
 # and darwin_pack.lyr.
 source .x/ui.sh || return 1
 
-current=-1 active= linked=0 reused=0
+current=-1 active= linked=0 reused=0 removed=
 
 # Move on to a string. A string that is skipped has cached results.
 boot_step() {
@@ -36,6 +36,7 @@ boot_line() {
             linked=$((linked + 1)) active=${active/"$name  "/}
             pluck ;;
         'Reusing '*) reused=$((reused + 1)); pluck ;;
+        'Removed '*) removed=" $1."; return ;;
         'Parallel build x'*|'Built '*) return ;;
         *) note "$((current < 0 ? 0 : current))" "$1"; return ;;
     esac
@@ -65,5 +66,5 @@ The full log is $log." ''
     spell "$SECONDS"
     summary="Ready in $spelled. ./x lists the tasks."
     if ((linked && reused)); then summary="$summary $reused tools were cached."; fi
-    finale "$summary" "${linked#0}"
+    finale "$summary$removed" "${linked#0}"
 }

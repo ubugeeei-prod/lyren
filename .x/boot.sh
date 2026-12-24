@@ -20,6 +20,8 @@ umask 077
 mkdir -p .work
 w=$(mktemp -d "$PWD/.work/boot.XXXXXXXX")
 trap 'rm -rf "$w"' EXIT
+# .x/old_installs.lyr says what the two lines of this file mean.
+echo "${w##*/}" > "$w/history"
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 m=lyren/bootstrap/b0/mlir
@@ -33,38 +35,64 @@ join "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,
 api=("$n"/{process,host_process,report_process}.lyr lyren/build/native/records.lyr
     .x/native_host.lyr)
 
+# The install that .work/boot-path names, or nothing.
+current_install() {
+    local driver
+    driver=$(cat .work/boot-path 2>/dev/null || true)
+    echo "${driver%/lyren}"
+}
+
+# Make an install the current one. The one before it stays beside it.
+name_install() {
+    local before
+    before=$(current_install)
+    printf '%s/lyren\n' "$1" > "$w/current"
+    mv -f "$w/current" .work/boot-path
+    printf '%s\n' "${1##*/}" "${before##*/}" > "$1/history"
+}
+
+# Remove the installs that nobody uses. This cannot make a boot fail.
+finish() {
+    "$1/old_installs" .work || true
+    if [[ -t 1 ]]; then echo 'Ready. Run ./x to list tasks.'
+    else printf 'Built %s/lyren\n' "$1"; fi
+}
+
 mach() {
     "$linker" -arch arm64 -platform_version macos 13.0 13.0 \
         -syslibroot "$sdk" -lSystem -o "$w/$1" "$w/$1.o"
 }
 
-# Only reuse a complete, local installation built with these exact tools.
+# Only reuse a complete, local installation built with these exact tools. The
+# one before the current one is there for somebody who goes back one step.
 previous=
 darwin_cache() {
-    local driver prior LC_ALL=C
+    local current name prior LC_ALL=C
     {
         printf '%s\n' "$sdk" "$linker"
         /usr/bin/xcrun --sdk macosx --show-sdk-version
-        /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,join.sh,native_host.lyr,build_steps.lyr,workspace.lyr,darwin_sources.lyr,darwin_units.lyr,darwin_pack.lyr} \
+        /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,join.sh,native_host.lyr,old_installs.lyr,build_steps.lyr,workspace.lyr,darwin_sources.lyr,darwin_units.lyr,darwin_pack.lyr} \
             "$seed" "$c/compiler.b0" "$c"/*.lyr "$n"/*.lyr \
             lyren/build/native/records.lyr lyren/cli/memory.lyr
     } > "$w/toolchain"
     find .config.lyr lyren -name .x -prune -o -name '*.lyr' -exec /usr/bin/shasum -a 256 {} + |
         LC_ALL=C sort > "$w/sources"
-    [[ ${LYREN_BOOT_REBUILD:-0} != 1 && -f .work/boot-path ]] || return 0
-    IFS= read -r driver < .work/boot-path || return 0
-    prior=${driver%/lyren}
-    [[ $prior == "$PWD"/.work/boot.???????? && -x $driver ]] || return 0
-    cmp -s "$w/toolchain" "$prior/toolchain" || return 0
-    (cd "$prior" && /usr/bin/shasum -a 256 -c outputs >/dev/null 2>&1) || return 0
-    previous=$prior
-    if cmp -s "$w/sources" "$prior/sources"; then
+    [[ ${LYREN_BOOT_REBUILD:-0} != 1 ]] || return 0
+    current=$(current_install)
+    name=${current##*/}
+    for name in "$name" "$(sed -n 2p ".work/$name/history" 2>/dev/null)"; do
+        prior=$PWD/.work/$name
+        [[ $name == boot.???????? && -x $prior/lyren ]] || continue
+        cmp -s "$w/toolchain" "$prior/toolchain" || continue
+        (cd "$prior" && /usr/bin/shasum -a 256 -c outputs >/dev/null 2>&1) || continue
+        previous=${previous:-$prior}
+        cmp -s "$w/sources" "$prior/sources" || continue
         echo 'Reusing workspace tools' >&2
-        "$driver" tasks >/dev/null
-        if [[ -t 1 ]]; then echo 'Ready. Run ./x to list tasks.'
-        else printf 'Built %s\n' "$driver"; fi
+        "$prior/lyren" tasks >/dev/null
+        [[ $current -ef $prior ]] || name_install "$prior"
+        finish "$prior"
         exit 0
-    fi
+    done
 }
 
 # The first programs have no buffers and make one system call for each byte.
@@ -94,6 +122,15 @@ darwin_linker() {
         "$n"/{process_table,darwin_threads,darwin_process}.lyr | code > "$w/link.lyr"
 }
 
+# Bind the joined files and link them as a program of this script.
+darwin_process() {
+    local name=$1
+    shift
+    join "$@" | "$w/bind" > "$w/$name.lrp" || { cat "$w/$name.lrp" >&2; exit 1; }
+    "$w/link" < "$w/$name.lrp" > "$w/$name.o"
+    mach "$name"
+}
+
 darwin_tools() {
     echo 'Compiling c0' >&2
     cp "$seed" "$w/seed.o"
@@ -116,11 +153,9 @@ darwin_tools() {
     # The first line of the packer asks for memory, as in the driver. One worker
     # can build every tool.
     echo 'Building workspace packer' >&2
-    join lyren/cli/memory.lyr "${api[@]}" \
-        .x/{build_steps,workspace,darwin_sources,darwin_units,darwin_pack}.lyr |
-        "$w/bind" > "$w/pack.lrp" || { cat "$w/pack.lrp" >&2; exit 1; }
-    "$w/link" < "$w/pack.lrp" > "$w/pack.o"
-    mach pack
+    darwin_process pack lyren/cli/memory.lyr "${api[@]}" \
+        .x/{build_steps,workspace,darwin_sources,darwin_units,darwin_pack}.lyr
+    darwin_process old_installs "${api[@]}" .x/old_installs.lyr
 }
 
 # The display plays a lyre that these tools have just built. A trial run at
@@ -149,7 +184,7 @@ case $(uname -s)-$(uname -m) in
         darwin_cache
         if [[ -n $previous ]]; then
             echo 'Reusing native toolchain' >&2
-            cp "$previous"/{bind,link,pack,arm64.lyr} "$w/"
+            cp "$previous"/{bind,link,pack,old_installs,arm64.lyr} "$w/"
         else
             darwin_tools
         fi
@@ -167,7 +202,8 @@ case $(uname -s)-$(uname -m) in
             "$w/c0" | "$w/lower" > "$w/link"
         chmod 700 "$w/bind" "$w/link"
         join "${api[@]}" .x/{build_steps,workspace,pack}.lyr | "$w/bind" | "$w/link" > "$w/pack"
-        chmod 700 "$w/pack"
+        join "${api[@]}" .x/old_installs.lyr | "$w/bind" | "$w/link" > "$w/old_installs"
+        chmod 700 "$w/pack" "$w/old_installs"
         ;;
     *) echo 'Expected Apple silicon or Linux x86-64.' >&2; exit 1 ;;
 esac
@@ -179,17 +215,14 @@ if [[ -f $w/toolchain ]]; then
 else
     "$w/pack" "$w"
 fi
+# A driver locks this file while it runs, and so its install stays.
+: > "$w/workspace-tools/lock"
 echo 'Checking lyren tasks' >&2
 "$w/lyren" tasks >/dev/null
 if [[ -f $w/toolchain ]]; then
-    (cd "$w" && /usr/bin/shasum -a 256 bind link pack arm64.lyr lyren \
+    (cd "$w" && /usr/bin/shasum -a 256 bind link pack old_installs arm64.lyr lyren \
         units/* workspace-tools/* > outputs)
 fi
-printf '%s\n' "$w/lyren" > "$w/current"
 trap - EXIT
-mv -f "$w/current" .work/boot-path
-if [[ -t 1 ]]; then
-    echo 'Ready. Run ./x to list tasks.'
-else
-    printf 'Built %s/lyren\n' "$w"
-fi
+name_install "$w"
+finish "$w"
