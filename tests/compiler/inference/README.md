@@ -129,11 +129,11 @@ a rejection.
 | [wide_run](cases/wide_run.lr) | inference_range | Runs: the checker selects the u64 candidate, and the evaluator runs it, value 2, never giving the u8 candidate's 1. |
 | [wide_constructor](cases/wide_constructor.lr) | inference_annotated | `u64 256` chooses the u64 candidate explicitly, as `u8 256` chooses the u8 one, and a u64 holds 256. |
 | [wide_argument](cases/wide_argument.lr) | inference_range | `u16 3` selects neither a u8 nor a u32 candidate: a type error, never a widening. |
-| [odd_argument](cases/odd_argument.lr) | inference_range | The call `u24 3` as an argument names a scalar outside this fragment: unsupported, never an unknown name. |
+| [odd_argument](cases/odd_argument.lr) | inference_range | The call `u24 3` names a fixed width 24 scalar, which selects neither a u8 nor a u32 candidate: a type error, never a widening. |
 | [signed_numeral](cases/signed_numeral.lr) | inference_range | `-1` is a numeral, so it cannot split u8 from i8 by range: ambiguous, although only i8 holds it. |
 | [signed_choice](cases/signed_choice.lr) | inference_annotated | `i8 (-1)` chooses the i8 candidate explicitly. |
 | [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u128` is a transparent alias, so `wide 3` is a u128. |
-| [odd_alias](cases/odd_alias.lr) | inference_alias | `let odd := u24` is unsupported, never an unknown name. |
+| [odd_alias](cases/odd_alias.lr) | inference_alias | `let odd := u24` is a transparent alias of a fixed width 24 scalar. |
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
 | [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
 | [numeral_choice](cases/numeral_choice.lr) | inference_result | Runs: that input's u8 makes `pick 7` need no `u8 7`, and the evaluator runs the u8 candidate, `value 2`, where the bool one gives 1. |
@@ -263,9 +263,8 @@ Each of these changes made the replay fail.
   inference_export is accepted, `verdict: differs from the status`.
 - The evaluator before it skipped a binding scope: case private_helper
   finds no `main`, `verdict: names another rule`.
-- The checker before it read an integer scalar it lacks as a value: case
-  odd_argument is rejected for `scope`, `verdict: differs from the
-  status`.
+- Reading an integer scalar name as an unknown name: case odd_argument
+  is rejected for `scope`, `verdict: names another rule`.
 - No constructor for the integer scalars: row inference_annotated stops
   as unsupported at `u8`, `verdict: differs from the status`.
 - Reading an unbound one-letter type name as an unknown name: case

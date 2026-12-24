@@ -115,9 +115,13 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   error in a later part wins over it. A literal with holes makes new text
   each time it runs, so against `str`, which borrows text that exists, it
   is unsupported too. Byte literals are unsupported,
-  so naming `bytes` is never an unknown name. So is an integer scalar
-  of another width, such as `u24`, unless the unit declares that name, as
-  a type and as a value, as in `u24 3`.
+  so naming `bytes` is never an unknown name.
+- **Integer widths.** `u24` or `i7` names a type and its constructor, as
+  `u8` does, unless the unit declares that name. A width of zero or above
+  65535 is a type error at the name, and one that starts with a zero, as
+  `u08`, is unsupported. Range checks are exact at every width, except
+  that a numeral too long for the parse filter to count is unsupported
+  at widths above 256. `uint width` and `int width` are not read yet.
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
   signature cannot hide a `log` of its body, and a mismatch only in

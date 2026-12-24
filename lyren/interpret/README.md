@@ -600,7 +600,8 @@ between heads that one value class does not tell apart, as `u8` and
 that uses the name `float`, `f32` or `f64` without declaring it at top
 level, since nothing here rounds, integer
 arithmetic at types other than `u8`, `u32` and `u64`, negative numbers,
-numbers beyond 64 bits, hex numerals with a point or an exponent, a
+numbers beyond 64 bits, a number at an integer width that no prelude
+word names, as `u24`, hex numerals with a point or an exponent, a
 choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes
 the same place exclusively, which needs the liveness of that binding,

@@ -139,7 +139,9 @@ as `u8 : u8 -> u8` in `u8 3`, the constructors
 `arena : u32 -> provider` and `alloc`, which makes a handler of a
 provider, the members of `ptr`, see the [rules](rules.md), the failure
 handler `attempt` and the boundary `unsafe`. The integer types are
-`u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`.
+`u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`,
+and `u<width>` and `i<width>` for any other width from 1 to 65535, as in
+`u24 3` or `i7 (-64)`. Each width and sign is a type of its own.
 The floating types are `float 16`, `float 32`, `float 64` and
 `float 128`; `f32` and `f64` are short names of the middle two.
 
