@@ -509,6 +509,68 @@ let missing_input :=
     move_path aside source
   )
 
+// Start program in dir with a pipe on each side. Return the process, the
+// end that feeds it and the end that it answers on.
+let start_program :=
+  | (dir program : u32) : (u32, u32, u32) -> (
+    let args := arguments program dir;
+    let (input, feed)    := host_pipe 0;
+    let (answer, output) := host_pipe 0;
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (spawn input output 2 args, 0, 0)
+      | _ -> (
+        let _ := io_result (host_close input);
+        let _ := io_result (host_close output);
+        (pid, feed, answer)
+      )
+  )
+
+// Build a target again while its program waits for a byte. That process ends
+// as the program that it started from, and the path starts the new one.
+let running_program :=
+  | (dir : u32) : u32 -> (
+    let source  := join dir (literal "app/main.lyr");
+    let saved   := file source;
+    let request := lyren "build\t//app:main";
+    let program := literal ".work/dev/app/main";
+    let _       := save source (literal (
+      "let main : u32 -> u32 :=\n  | _ -> (\n    let _ := write 97;\n    let _ := read 0;\n    write 98\n  )\n"
+    ));
+    let _ := command dir request;
+    let (pid, feed, answer) := start_program dir program;
+    let b := alloc 2;
+    let _ := read_all answer b 0 1;
+    let _ := save source (literal (
+      "let main : u32 -> u32 :=\n  | _ -> write 99\n"
+    ));
+    let _ := command dir request;
+    let _ := write_all feed "\n" 0 1;
+    let _ := read_all answer b 1 1;
+    let _ := io_result (host_close feed);
+    let _ := io_result (host_close answer);
+    let _ := ensure (io_result (host_wait pid) = 0) "A build ended a program.\n";
+    let _ := ensure (equal_chunk b 0 "ab" 0 2) "A build changed a program.\n";
+    let _ := ensure (is (command dir program) "c") "The earlier program started.\n";
+    save source saved
+  )
+
+// A second name of the earlier file shows whether a new program was written
+// into it. The new one leaves no other file beside it.
+let separate_file :=
+  | (dir : u32) : u32 -> (
+    let program := join dir (literal "program");
+    let _       := save_mode program (literal "old") 448;
+    let _       := command dir (literal "ln\tprogram\tearlier");
+    let _       := save_mode program (literal "new") 448;
+    let kept    := is (file (join dir (literal "earlier"))) "old";
+    let _       := ensure kept "A program was written into the earlier file.\n";
+    let _       := ensure (is (file program) "new") "The earlier program stayed.\n";
+    let _       := require_executable program "Missing execute permission.";
+    let left    := command dir (literal "find\t.\t-name\tprogram.*");
+    ensure (length left = 0) "A program left another file beside it.\n"
+  )
+
 let native_tests :=
   | (base : u32) : u32 -> (
     let created         := command base (lyren "new\tdemo");
@@ -521,6 +583,8 @@ let native_tests :=
     let passed          := ensure (is checked "ok adds two numbers\n1 passed\n")
       "Missing task suite output.";
     let task       := greeting dir ".work/dev/app/main";
+    let running    := running_program dir;
+    let separate   := separate_file dir;
     let verified   := native_artifact dir ".work/dev/app/main";
     let suites     := suite_tests dir;
     let profiles   := profile_tests dir;

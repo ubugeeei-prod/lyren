@@ -386,6 +386,9 @@ fail during planning. To request bytecode explicitly, run
 `lyren build //app:main --profile b0`. With native dev, `lyren test //app:main`
 builds and executes `.work/dev/app/main` from the workspace root with
 empty stdin and no arguments. A failed build stops before execution.
+Each new program gets a file of its own, which then takes the place of the
+earlier one. So a program may still run while its target is built again. It
+keeps the file that it was started from.
 The Lyren repository keeps its explicit `backend.b0` dev profile and
 lowers binaries and suites to native code before execution. Use a B0
 profile when building a library.
