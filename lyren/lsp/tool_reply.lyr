@@ -1,6 +1,11 @@
 // Formatting and hover consume external tool output. Hover rows come from
 // lyren types for S0 and from the renderer for dependent source, so neither
 // reply needs to allocate a checker arena or link the dependent language.
+let unchanged :=
+  | (b : bytes) (n m : u32) : bool -> match n with
+    | _ when n = m -> equal b 270004 b 410000 n
+    | _            -> false
+
 let format_result :=
   | (b : bytes) (op n m : u32) -> match op with
     | 11 -> (
@@ -8,21 +13,15 @@ let format_result :=
       let _ := quote b 410000 m;
       emit "}}"
     )
-    | _  -> (
-      let same := match n = m with
-        | true  -> equal b 270004 b 410000 n
-        | false -> false;
-      match same with
-        | true  -> emit ",\"result\":[]}"
-        | false -> (
-          let _ := emit ",\"result\":[{\"range\":{\"start\":";
-          let _ := point (0, 0);
-          let _ := emit ",\"end\":";
-          let _ := coordinate b 270004 (270004 + n) 0 0;
-          let _ := emit "},\"newText\":";
-          let _ := quote b 410000 m;
-          emit "}]}"
-        )
+    | _ when unchanged b n m -> emit ",\"result\":[]}"
+    | _ -> (
+      let _ := emit ",\"result\":[{\"range\":{\"start\":";
+      let _ := point (0, 0);
+      let _ := emit ",\"end\":";
+      let _ := coordinate b 270004 (270004 + n) 0 0;
+      let _ := emit "},\"newText\":";
+      let _ := quote b 410000 m;
+      emit "}]}"
     )
 
 // Reuse the tool buffer for each fact. The complete occurrence list can
@@ -45,16 +44,17 @@ let fact_line :=
 // Markdown opens with the signature as a Lyren block. The rest of the
 // hover is ordinary text below that block.
 let hover_header :=
-  | (rich : bool) -> (
+  | (format : hover_format) -> (
     let _ := emit ",\"result\":{\"contents\":{\"kind\":\"";
-    match rich with
-      | true  -> emit "markdown\",\"value\":\"~~~lyren\\n"
-      | false -> emit "plaintext\",\"value\":\""
+    match format with
+      | markdown   -> emit "markdown\",\"value\":\"~~~lyren\\n"
+      | plain_text -> emit "plaintext\",\"value\":\""
   )
 
 let close_signature :=
-  | true  -> emit "\\n~~~"
-  | false -> 0
+  | (format : hover_format) -> match format with
+    | markdown   -> emit "\\n~~~"
+    | plain_text -> 0
 
 let hover_range :=
   | (b : bytes) (start width : u32) -> (
@@ -84,37 +84,35 @@ let columns :=
 let selected_clause :=
   | (b : bytes) (tabs : row_tabs) (end : u32) : u32 -> (
     let row_tabs (_, declared_end, clause_end, _) := tabs;
-    match declared_end = end with
-      | true  -> 0
-      | false -> magnitude b (declared_end + 1) clause_end 0
+    match declared_end with
+      | _ when declared_end = end -> 0
+      | _                         -> magnitude b (declared_end + 1) clause_end 0
   )
 
 // The renderer found the declaration by binding, so its name has the
-// hovered spelling. Check that against the snapshot. Return the source
-// address of that name, zero for none or the u32 maximum when invalid.
-let declared_name :=
-  | (b : bytes) (tabs : row_tabs) (end n name width : u32) : u32 -> (
+// hovered spelling. Whether the snapshot spells it there. A row can also
+// name no declaration.
+let declaration_valid :=
+  | (b : bytes) (tabs : row_tabs) (end n name width : u32) : bool -> (
     let row_tabs (kind_end, declared_end, _, _) := tabs;
     let at := magnitude b (kind_end + 1) declared_end 0;
-    match true with
-      | _ when kind_end = end              -> 0
-      | _ when declared_end = kind_end + 1 -> 0
-      | _ when n < at         -> 4294967295
-      | _ when n - at < width -> 4294967295
-      | _ when equal b (270004 + at) b name width -> 270004 + at
-      | _                                         -> 4294967295
+    match at with
+      | _ when kind_end = end              -> true
+      | _ when declared_end = kind_end + 1 -> true
+      | _ when n < at         -> false
+      | _ when n - at < width -> false
+      | _                     -> equal b (270004 + at) b name width
   )
 
 // Accept the fields of lyren types alone, or with the renderer's columns:
-// a valid declaration, a clause of at most two and either no signature
-// columns or two nonempty ones.
+// a declaration, a clause of at most two and either no signature columns
+// or two nonempty ones.
 let columns_valid :=
-  | (b : bytes) (tabs : row_tabs) (end declared : u32) : bool -> (
+  | (b : bytes) (tabs : row_tabs) (end : u32) : bool -> (
     let row_tabs (kind_end, declared_end, clause_end, between) := tabs;
-    match true with
+    match end with
       | _ when kind_end = end                 -> true
       | _ when declared_end = end             -> false
-      | _ when declared = 4294967295          -> false
       | _ when 2 < selected_clause b tabs end -> false
       | _ when clause_end = end               -> true
       | _ when between = end            -> false
@@ -123,39 +121,44 @@ let columns_valid :=
       | _                               -> find b (between + 1) end 9 = end
   )
 
+// The single line of lyren types.
+let one_signature :=
+  | (b : bytes) (tab kind_end : u32) : u32 -> (
+    let _ := emit " : ";
+    escaped b (tab + 1) (kind_end - (tab + 1))
+  )
+
 // In Markdown each of two clauses keeps its own line, as in the
-// declaration. Plain text keeps the single line of lyren types.
+// declaration. Plain text keeps the single line.
 let signature :=
-  | (b : bytes) (tab : u32) (tabs : row_tabs) (end : u32) (rich : bool) : u32 -> (
+  | (b : bytes) (tab : u32) (tabs : row_tabs) (end : u32) (format : hover_format)
+    : u32 -> (
     let row_tabs (kind_end, _, clause_end, between) := tabs;
-    let layered := match rich with
-      | true  -> between < end
-      | false -> false;
-    match layered with
-      | true  -> (
-        let _ := emit " :\\n  | ";
-        let _ := escaped b (clause_end + 1) (between - (clause_end + 1));
-        let _ := emit "\\n  | ";
-        escaped b (between + 1) (end - (between + 1))
-      )
-      | false -> (
-        let _ := emit " : ";
-        escaped b (tab + 1) (kind_end - (tab + 1))
-      )
+    match format with
+      | plain_text -> one_signature b tab kind_end
+      | markdown   -> match between with
+        | _ when between = end -> one_signature b tab kind_end
+        | _ -> (
+          let _ := emit " :\\n  | ";
+          let _ := escaped b (clause_end + 1) (between - (clause_end + 1));
+          let _ := emit "\\n  | ";
+          escaped b (between + 1) (end - (between + 1))
+        )
   )
 
 // The checker splits a declaration into at most two clauses. Markdown
 // names the one a use selected below its signature. Plain text keeps
 // the line of lyren types alone.
 let clause_note :=
-  | (selected : u32) (rich : bool) : u32 -> match selected with
-    | 0 -> 0
-    | _ when rich -> (
-      let _ := emit "\\n*clause ";
-      let _ := decimal selected;
-      emit " of 2*"
-    )
-    | _           -> 0
+  | (selected : u32) (format : hover_format) : u32 -> match format with
+    | plain_text -> 0
+    | markdown   -> match selected with
+      | 0 -> 0
+      | _ -> (
+        let _ := emit "\\n*clause ";
+        let _ := decimal selected;
+        emit " of 2*"
+      )
 
 // The hovered name: its address in the row buffer and its width.
 let spelling := new (u32, u32)
@@ -168,85 +171,83 @@ let name_byte :=
     | _                  -> x = 95
 
 let name_ends :=
-  | (b : bytes) (i end : u32) : bool -> match i = end with
-    | true  -> true
-    | false -> match name_byte (get (b, i)) with
-      | true  -> false
-      | false -> true
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end                -> true
+    | _ when name_byte (get (b, i)) -> false
+    | _                             -> true
 
-// After let come blanks and the whole name. Return the name's address.
+// The source address of the name that a declaration introduces, if there
+// is one.
+let declared_name := (
+  | undeclared
+  | declared_at u32
+)
+
+// After let come blanks and the whole name.
 let name_after :=
-  | (b : bytes) (i end : u32) (want : spelling) : u32 -> (
+  | (b : bytes) (i end : u32) (want : spelling) : declared_name -> (
     let spelling (name, width) := want;
-    let at   := skip_blanks b i end;
-    let fits := match true with
-      | _ when at = i           -> false
-      | _ when end - at < width -> false
-      | _                       -> equal b at b name width;
-    let whole := match fits with
-      | true  -> name_ends b (at + width) end
-      | false -> false;
-    match whole with
-      | true  -> at
-      | false -> 0
+    let at := skip_blanks b i end;
+    match at with
+      | _ when at = i           -> undeclared
+      | _ when end - at < width -> undeclared
+      | _ when equal b at b name width -> match at with
+        | _ when name_ends b (at + width) end -> declared_at at
+        | _                                   -> undeclared
+      | _                              -> undeclared
   )
 
 let scope_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> end
-    | false -> match get (b, i) with
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match get (b, i) with
       | 125 -> i + 1
       | _   -> scope_end b (i + 1) end
 
 let let_name :=
-  | (b : bytes) (line end : u32) (want : spelling) : u32 -> (
-    let opens := match end - line < 4 with
-      | true  -> false
-      | false -> spells_let b line;
-    match opens with
-      | true  -> (
-        let start := skip_blanks b (line + 3) end;
-        let after := match start = end with
-          | true  -> end
-          | false -> match get (b, start) with
-            | 123 -> scope_end b (start + 1) end
-            | _   -> line + 3;
-        name_after b after end want
-      )
-      | false -> 0
-  )
+  | (b : bytes) (line end : u32) (want : spelling) : declared_name -> match line with
+    | _ when end - line < 4    -> undeclared
+    | _ when spells_let b line -> (
+      let start := skip_blanks b (line + 3) end;
+      let after := match start with
+        | _ when start = end          -> end
+        | _ when get (b, start) = 123 -> scope_end b (start + 1) end
+        | _                           -> line + 3;
+      name_after b after end want
+    )
+    | _                        -> undeclared
 
 // Skip a quoted literal after its opening quote. A backslash escapes the
 // next byte, and a checked literal never holds a raw line break.
 let after_quote :=
-  | (b : bytes) (i end : u32) : u32 -> match true with
-    | _ when i = end         -> end
-    | _ when get (b, i) = 34 -> i + 1
-    | _ when get (b, i) = 92 -> match i + 1 = end with
-      | true  -> end
-      | false -> after_quote b (i + 2) end
-    | _                      -> after_quote b (i + 1) end
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match get (b, i) with
+      | 34 -> i + 1
+      | 92 when i + 1 = end -> end
+      | 92 -> after_quote b (i + 2) end
+      | _  -> after_quote b (i + 1) end
 
 let comment_at :=
-  | (b : bytes) (i end : u32) : bool -> match i + 1 < end with
-    | true  -> get (b, i + 1) = 47
-    | false -> false
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i + 1 < end -> get (b, i + 1) = 47
+    | _                  -> false
 
 // A comment runs to the end of its line.
 let next_line_at :=
   | (b : bytes) (i end : u32) : u32 -> (
     let lf := find b i end 10;
-    match lf = end with
-      | true  -> end
-      | false -> lf + 1
+    match lf with
+      | _ when lf = end -> end
+      | _               -> lf + 1
   )
 
 // Follow parentheses outside comments and quoted bytes to the end of one
 // line. Return the depth there and where the next line starts.
 let line_depth :=
-  | (b : bytes) (i end depth : u32) : (u32, u32) -> match i = end with
-    | true  -> (depth, end)
-    | false -> match get (b, i) with
+  | (b : bytes) (i end depth : u32) : (u32, u32) -> match i with
+    | _ when i = end -> (depth, end)
+    | _ -> match get (b, i) with
       | 10                -> (depth, i + 1)
       | 34                -> line_depth b (after_quote b (i + 1) end) end depth
       | 40                -> line_depth b (i + 1) end (depth + 1)
@@ -255,32 +256,34 @@ let line_depth :=
       | _                          -> line_depth b (i + 1) end depth
 
 // S0 binds locals only inside parentheses, so a let in column one outside
-// them is top-level. Return the address of the wanted name after it.
+// them is top-level. Find the one that the wanted name follows.
 let top_level_let :=
-  | (b : bytes) (line end depth : u32) (want : spelling) : u32 ->
-    match line = end with
-      | true  -> 0
-      | false -> (
-        let found := match depth with
+  | (b : bytes) (line end depth : u32) (want : spelling) : declared_name ->
+    match line with
+      | _ when line = end -> undeclared
+      | _ -> (
+        let here := match depth with
           | 0 -> let_name b line end want
-          | _ -> 0;
-        match found with
-          | 0 -> (
+          | _ -> undeclared;
+        match here with
+          | declared_at at -> declared_at at
+          | undeclared     -> (
             let (next_depth, next) := line_depth b line end depth;
             top_level_let b next end next_depth want
           )
-          | _ -> found
       )
 
 // A row of lyren types names no declaration. In S0 a name spelled like a
 // top-level declaration still uses it: C0 rejects a local that reuses a
 // top-level name (E17) and a second top-level declaration of it (E15).
 let row_declaration :=
-  | (b : bytes) (tabs : row_tabs) (end n name width : u32) : u32 -> (
-    let row_tabs (kind_end, _, _, _) := tabs;
-    match kind_end = end with
-      | true  -> top_level_let b 270004 (270004 + n) 0 (spelling (name, width))
-      | false -> declared_name b tabs end n name width
+  | (b : bytes) (tabs : row_tabs) (end n name width : u32) : declared_name -> (
+    let row_tabs (kind_end, declared_end, _, _) := tabs;
+    match kind_end with
+      | _ when kind_end = end ->
+        top_level_let b 270004 (270004 + n) 0 (spelling (name, width))
+      | _ when declared_end = kind_end + 1 -> undeclared
+      | _ -> declared_at (270004 + magnitude b (kind_end + 1) declared_end 0)
   )
 
 // The row under the cursor: its offset, the address of its name, the tab
@@ -288,16 +291,18 @@ let row_declaration :=
 let hovered_row := new (u32, u32, u32, u32)
 
 let hover_text :=
-  | (b : bytes) (row : hovered_row) (tabs : row_tabs) (declared : u32)
-    (rich : bool) -> (
+  | (b : bytes) (row : hovered_row) (tabs : row_tabs) (origin : declared_name)
+    (format : hover_format) -> (
     let hovered_row (start, name, tab, end) := row;
     let width := tab - name;
-    let _     := hover_header rich;
+    let _     := hover_header format;
     let _     := escaped b name width;
-    let _     := signature b tab tabs end rich;
-    let _     := close_signature rich;
-    let _     := clause_note (selected_clause b tabs end) rich;
-    let _     := doc_comment b declared rich;
+    let _     := signature b tab tabs end format;
+    let _     := close_signature format;
+    let _     := clause_note (selected_clause b tabs end) format;
+    let _     := match origin with
+      | undeclared     -> 0
+      | declared_at at -> doc_comment b at format;
     hover_range b start width
   )
 
@@ -310,52 +315,57 @@ let null_result :=
 // URI follows the request ID and a tab in the context packet. A local or
 // an unresolved name has no definition.
 let definition_result :=
-  | (b : bytes) (declared width context : u32) -> (
-    let tab := find b 1 (1 + context) 9;
-    match true with
-      | _ when declared = 0      -> null_result 0
-      | _ when tab = 1 + context -> null_result 0
-      | _ -> (
-        let _ := emit ",\"result\":{\"uri\":";
-        let _ := send (b, tab + 1, context - tab);
-        let _ := emit ",\"range\":{\"start\":";
-        let _ := coordinate b 270004 declared 0 0;
-        let _ := emit ",\"end\":";
-        let _ := coordinate b 270004 (declared + width) 0 0;
-        emit "}}}"
-      )
-  )
+  | (b : bytes) (origin : declared_name) (width context : u32) -> match origin with
+    | undeclared     -> null_result 0
+    | declared_at at -> (
+      let tab := find b 1 (1 + context) 9;
+      match tab with
+        | _ when tab = 1 + context -> null_result 0
+        | _ -> (
+          let _ := emit ",\"result\":{\"uri\":";
+          let _ := send (b, tab + 1, context - tab);
+          let _ := emit ",\"range\":{\"start\":";
+          let _ := coordinate b 270004 at 0 0;
+          let _ := emit ",\"end\":";
+          let _ := coordinate b 270004 (at + width) 0 0;
+          emit "}}}"
+        )
+    )
 
 let answer_row :=
   | (b : bytes) (row : hovered_row) (n context : u32) -> (
     let hovered_row (_, name, tab, end) := row;
-    let flags    := get (b, 0);
-    let tabs     := columns b tab end;
-    let declared := row_declaration b tabs end n name (tab - name);
+    let flags  := get (b, 0);
+    let tabs   := columns b tab end;
+    let origin := row_declaration b tabs end n name (tab - name);
     match query_kind flags with
-      | 1 -> definition_result b declared (tab - name) context
-      | _ -> hover_text b row tabs declared (flags % 2 = 1)
+      | 1 -> definition_result b origin (tab - name) context
+      | _ -> match flags % 2 with
+        | 1 -> hover_text b row tabs origin markdown
+        | _ -> hover_text b row tabs origin plain_text
   )
 
 // The offset must be inside this snapshot before we add the name width.
 // Invalid decimal magnitudes use the largest u32 as a sentinel.
 let fact_matches :=
-  | (b : bytes) (cursor n start name tab end : u32) -> match true with
-    | _ when end < tab + 2  -> false
-    | _ when cursor < start -> false
-    | _ when n < start      -> false
-    | _ -> (
-      let width    := tab - name;
-      let tabs     := columns b tab end;
-      let declared := declared_name b tabs end n name width;
-      match true with
-        | _ when n - start < width -> false
-        | _ when cursor - start < width ->
-          match columns_valid b tabs end declared with
-            | true  -> equal b (270004 + start) b name width
-            | false -> false
-        | _                             -> false
-    )
+  | (b : bytes) (cursor n start name tab end : u32) : bool -> (
+    let width := tab - name;
+    match cursor with
+      | _ when end < tab + 2     -> false
+      | _ when cursor < start    -> false
+      | _ when n < start         -> false
+      | _ when n - start < width -> false
+      | _ when cursor - start < width -> (
+        let tabs := columns b tab end;
+        match end with
+          | _ when columns_valid b tabs end -> match name with
+            | _ when declaration_valid b tabs end n name width ->
+              equal b (270004 + start) b name width
+            | _                                                -> false
+          | _                               -> false
+      )
+      | _                             -> false
+  )
 
 let hover_rows :=
   | (b : bytes) (cursor n left context : u32) : u32 -> (
@@ -369,9 +379,10 @@ let hover_rows :=
         let tab     := find b name end 9;
         let row     := hovered_row (start, name, tab, end);
         let rest    := left - (end - 410000 + 1);
-        match fact_matches b cursor n start name tab end with
-          | true  -> answer_row b row n context
-          | false -> hover_rows b cursor n rest context
+        match cursor with
+          | _ when fact_matches b cursor n start name tab end ->
+            answer_row b row n context
+          | _ -> hover_rows b cursor n rest context
       )
   )
 
@@ -563,7 +574,9 @@ let reference_reply :=
     let dependent := dependent_source b 270004 (270004 + n);
     let declared  := match dependent with
       | true  -> 0
-      | false -> top_level_let b 270004 (270004 + n) 0 want;
+      | false -> match top_level_let b 270004 (270004 + n) 0 want with
+        | undeclared     -> 0
+        | declared_at at -> at;
     let highlight := query_kind flags = 3;
     // References need the URI that the router put after the ID and a tab.
     let tab       := find b 1 (1 + context) 9;
