@@ -248,6 +248,7 @@ Each case changes one thing next to a row or another case.
 | [less_shown_right](cases/less_shown_right.lr) | less_order | A left operand that carries no width takes the one that the right operand shows. |
 | [less_unshown](cases/less_unshown.lr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
 | [future_skipped](cases/future_skipped.lr) | future_own | An awaited future whose `&&` skips the operand that consumes its captured handle drops the handle as its run ends. |
+| [bits_widths](cases/bits_widths.lr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width that the evaluator runs, against Python's integers. |
 | [bound_value](cases/bound_value.lr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
 | [bound_width](cases/bound_width.lr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
 | [bound_wide](cases/bound_wide.lr) | bound_width | A local written `u128` is `unsupported 1` at its type, never truncated. |
@@ -511,7 +512,7 @@ cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr 
   lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,overflow,locals,sums,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,overflow,bits,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:

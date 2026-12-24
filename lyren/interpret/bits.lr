@@ -1,0 +1,109 @@
+// Run the bit operators &, |, ^ and ~ and the shifts << and >>. The two
+// words of a number hold its two's complement extended past its width, so
+// joining or flipping whole words gives the bits of the result at every
+// width, and fixed keeps those within it.
+
+// The bits that two words share, two at a time, since C0 has no operator on
+// bits. Two digits a and b from 0 to 3 have the product 0, 1, 2, 3, 4, 6 or
+// 9, which decides a & b, and 177 % (a * b + 1) % 4 gives it for each.
+let shared_bits :=
+  | (x y weight sum : u32) : u32 -> match weight with
+    | 0 -> sum
+    | _ -> (
+      let digit := 177 % (x % 4 * (y % 4) + 1) % 4;
+      shared_bits (x / 4) (y / 4) (weight * 4) (sum + digit * weight)
+    )
+
+// Each bit of x + y counts a shared one twice, so x | y takes the shared
+// bits off once and x ^ y twice.
+let joined_word :=
+  | (operator x y : u32) : u32 -> (
+    let both := shared_bits x y 1 0;
+    match operator with
+      | 38  -> both
+      | 124 -> x + y - both
+      | _   -> x + y - both * 2
+  )
+
+let joined_words :=
+  | (v : bytes) (operator first second : u32) : (u32, u32) -> (
+    let low := joined_word operator (value_first v first) (value_first v second);
+    (low, joined_word operator (value_third v first) (value_third v second))
+  )
+
+// The bits that leave a word at either end enter the other one. A division
+// by two to the 31 less the count, then by two, stands for one by two to
+// the 32 less the count, which no word holds at a count of zero.
+let shifted_words :=
+  | (low high count : u32) (left : bool) : (u32, u32) -> match count < 32 with
+    | false -> match left with
+      | true  -> (0, low * power_of_two (count - 32))
+      | false -> (high / power_of_two (count - 32), 0)
+    | true  -> (
+      let scale := power_of_two count;
+      let rest  := power_of_two (31 - count);
+      match left with
+        | true  -> (low * scale, high * scale + low / rest / 2)
+        | false -> (low / scale + high * rest * 2, high / scale)
+    )
+
+// The scalar of an operand that ran, which alone types the result: as the
+// source writes it, or as its value carries it.
+let operand_width :=
+  | (b v : bytes) (operand value : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> (
+      let written := addition_width b v operand;
+      match written with
+        | 0 -> value_second v value
+        | _ -> written
+    )
+
+// A shift runs its left operand, then its count, a numeral below the width
+// as the checker asks. The bits that leave the width are lost, as the wrap
+// of a product loses them. No chapter says what enters a signed number on
+// the left, so >> on one never runs.
+let evaluate_shift :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let left  := first_child b node;
+    let at    := node_start b node;
+    let first := evaluate b v left take_consume;
+    let word  := operand_width b v left first;
+    let count := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v (next_sibling b left) take_consume;
+    let leftward := node_detail b node == 20;
+    match true with
+      | _ when run_halted v              -> 0
+      | _ when opposite (kept_word word) -> lacking v lacking_expression at
+      | _ when opposite (value_first v count < word_bits word) ->
+        lacking v lacking_expression at
+      | _ when opposite (shifts_in_zeros word leftward) ->
+        lacking v lacking_expression at
+      | _ -> (
+        let (low, high) := shifted_words (value_first v first)
+          (value_third v first) (value_first v count) leftward;
+        fixed v word low high at
+      )
+  )
+
+let shifts_in_zeros :=
+  | (word : u32) (leftward : bool) : bool -> match leftward with
+    | true  -> true
+    | false -> opposite (signed_word word)
+
+let evaluate_complement :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let operand := first_child b node;
+    let at      := node_start b node;
+    let value   := evaluate b v operand take_consume;
+    let word    := operand_width b v operand value;
+    match true with
+      | _ when run_halted v              -> 0
+      | _ when opposite (kept_word word) -> lacking v lacking_expression at
+      | _ -> (
+        let low  := 4294967295 - value_first v value;
+        let high := 4294967295 - value_third v value;
+        fixed v word low high at
+      )
+  )

@@ -132,7 +132,7 @@ cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr 
   lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
-  lyren/interpret/{guards,numerals,records,handlers,operators,overflow,locals,sums,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{guards,numerals,records,handlers,operators,overflow,bits,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 cat parser.lr lyren/elaborate/{words,print}.lr \

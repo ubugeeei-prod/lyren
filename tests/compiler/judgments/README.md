@@ -125,6 +125,15 @@ changes once the evaluator can run it.
 | [unequal](cases/unequal.lr) | less_equal | `!=` is an operator error like `==`. |
 | [less_truths](cases/less_truths.lr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lr) | both | `fail "stop"` on the left leaves the reading of `&&` open: unsupported. |
+| [shift_dynamic](cases/shift_dynamic.lr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
+| [shift_signed](cases/shift_signed.lr) | difference | No chapter says whether `>>` copies the sign bit of a signed number. |
+| [shift_signed_width](cases/shift_signed_width.lr) | shift_signed | A count of the whole width is a type error on a signed number too. |
+| [shift_fraction](cases/shift_fraction.lr) | shift_signed_width | No integer count is 1.5. |
+| [shift_numerals](cases/shift_numerals.lr) | minus_numerals | The type of `1` comes from what surrounds the shift, which this fragment does not solve. |
+| [bits_numerals](cases/bits_numerals.lr) | minus_numerals | Two numerals, as for a difference. |
+| [bits_truth](cases/bits_truth.lr) | less_truths | No chapter gives a strict operator on truth values. |
+| [flip_truth](cases/flip_truth.lr) | bits_truth | Nor does one give `~`: `!true` is the other truth value. |
+| [bits_sum](cases/bits_sum.lr) | bits_truth | A bar after a name that nothing binds may join constructors, which [chapter 05](../../../lyren/.x/spec/05-bars.md) gives the tree of an or, so the name is not out of scope. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
@@ -449,7 +458,7 @@ cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr 
   lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,overflow,locals,sums,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,overflow,bits,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:

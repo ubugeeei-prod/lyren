@@ -54,17 +54,19 @@ files. The second starts with the first six of them.
     against a type meets it before its arguments.
 14. [operators.lr](operators.lr) checks the infix operators on integers
     and truth values and `!`.
-15. [guards.lr](guards.lr) checks match arms, their patterns and guards.
-16. [forms.lr](forms.lr) reads the type that a tree denotes.
-17. [declarations.lr](declarations.lr) checks clauses and declarations
+15. [bits.lr](bits.lr) checks the shifts, `~` and what `&`, `|` and `^` ask
+    beyond the rule of a sum.
+16. [guards.lr](guards.lr) checks match arms, their patterns and guards.
+17. [forms.lr](forms.lr) reads the type that a tree denotes.
+18. [declarations.lr](declarations.lr) checks clauses and declarations
     and provides `elaborate_unit`.
-18. [records.lr](records.lr) checks record declarations with field
+19. [records.lr](records.lr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-19. [sums.lr](sums.lr) checks declared sums, their constructors and what
+20. [sums.lr](sums.lr) checks declared sums, their constructors and what
     may copy.
-20. [variants.lr](variants.lr) checks the patterns on a sum.
-21. [main.lr](main.lr) is the filter. It checks the `default` calls and
+21. [variants.lr](variants.lr) checks the patterns on a sum.
+22. [main.lr](main.lr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lr with these files.
@@ -91,7 +93,7 @@ Trim each unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-112,800 bytes and 29,200 tokens, the settling filter 49,300 bytes
+118,800 bytes and 30,700 tokens, the settling filter 49,400 bytes
 and 13,500 tokens, and the parse filter 58,900 bytes and 16,500 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -193,9 +195,11 @@ function type in the same clause may name: `(f : a -> b / e)` and the
 result `: b / e`. The variable takes no argument.
 
 An expression is a name, a number, a string, an application, a sum,
-difference or product `a + b`, `a - b` or `a * b`, a comparison with
-`<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`,
-a negation `¬a`, `()`, a parenthesized expression, a sequence
+difference or product `a + b`, `a - b` or `a * b`, a bit operation
+`a & b`, `(a | b)`, `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a
+numeral, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
+a disjunction `a ∨ b`, a negation `¬a`, `()`, a parenthesized expression,
+a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a

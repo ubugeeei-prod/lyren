@@ -38,6 +38,20 @@ operand, which the sign of the second one tells, so the evaluator needs
 no wider number. The
 [RUN.NUM sums](../.x/tests/evaluation/numbers/sums.lr) pin each result.
 
+## Bits
+
+`a & b`, `a | b` and `a ^ b` run their operands like `+` and join the two
+words of each, which hold its two's complement, so `i16 (-3) & 255` is
+253. `~a` flips the bits within the width: `~(u8 5)` is 250 and
+`~(i8 5)` is -6. `a << n` drops the bits that leave the width, so
+`u8 255 << 1` is 254 and `i8 64 << 1` is -128, and `a >> n` of an unsigned
+number brings in zeros. The width of a shift comes from `a` alone. A
+count that is not below it and `>>` of a signed number, which the checker
+never accepts, are unsupported 1. The
+[RUN.NUM bits](../.x/tests/evaluation/numbers/bits.lr) pin these runs, and
+[bits_widths](../../tests/compiler/execution/cases/bits_widths.lr)
+compares each width with Python's integers.
+
 ## Addition
 
 An addition of two integers of one type runs its left operand, then its
