@@ -149,7 +149,8 @@ exactly the editors above.
   line matches. Any other file at that path stops the run. That includes the
   files that `lr editor setup` wrote before the command was called `lyren`.
   Remove them first with that driver, `.work/boot.*/lr editor remove`, or
-  delete them by hand.
+  delete them by hand, together with the blocks from `>>> lr editor setup >>>`
+  to `<<< lr editor setup <<<` in `languages.toml` and the Emacs init file.
 - **Blocks in your files.** In `languages.toml` and the Emacs init file,
   setup owns only the lines from `>>> lyren editor setup >>>` to
   `<<< lyren editor setup <<<`. Every byte outside them stays as it was. A file
