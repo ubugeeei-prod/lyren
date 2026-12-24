@@ -28,24 +28,23 @@ let same_name :=
     | _                                   -> false
 
 let find_receiver :=
-  | (key : bytes) (i : u32) : u32 -> match last_receiver < i with
-    | true  -> 0
-    | false -> (
-      let (name, _) := receiver_names i;
-      match same_name key name 0 with
-        | true  -> i
-        | false -> find_receiver key (i + 1)
-    )
+  | (receiver field : bytes) (i : u32) : u32 -> (
+    let (name, _) := receiver_names i;
+    match i with
+      | _ when last_receiver < i ->
+        selection_error receiver field "unknown interface"
+      | _ when same_name receiver name 0 -> i
+      | _                                -> find_receiver receiver field (i + 1)
+  )
 
 let find_member :=
-  | (key : bytes) (i : u32) : u32 -> match last_member < i with
-    | true  -> 0
-    | false -> (
-      let (name, _, _) := member_spec i;
-      match same_name key name 0 with
-        | true  -> i
-        | false -> find_member key (i + 1)
-    )
+  | (receiver field : bytes) (i : u32) : u32 -> (
+    let (name, _, _) := member_spec i;
+    match i with
+      | _ when last_member < i        -> selection_error receiver field "unknown member"
+      | _ when same_name field name 0 -> i
+      | _                             -> find_member receiver field (i + 1)
+  )
 
 let writable :=
   | (receiver field : bytes) (entry flag : u32) -> match true with
@@ -58,12 +57,12 @@ let requested_entry :=
   | (receiver field : bytes) (mode : access) (entry : u32) -> (
     let kind := entry % readonly_flag;
     match mode with
-      | operation -> match kind < lookup with
-        | true  -> selection_error receiver field "expected attribute"
-        | false -> entry
-      | getter    -> match kind < lookup with
-        | true  -> kind + readonly_flag
-        | false -> selection_error receiver field "expected operation"
+      | operation -> match kind with
+        | _ when kind < lookup -> selection_error receiver field "expected attribute"
+        | _                    -> entry
+      | getter    -> match kind with
+        | _ when kind < lookup -> kind + readonly_flag
+        | _                    -> selection_error receiver field "expected operation"
       | setter    -> writable receiver field entry setter_only
       | both -> writable receiver field entry 0
   )
@@ -85,13 +84,9 @@ let include_binding :=
 let {package} select_binding :=
   | (projection (declared, out) : projection) (mode : access)
     (receiver field : bytes) -> (
-    let owner  := find_receiver receiver document;
-    let member := find_member field 1;
-    let _      := match true with
-      | _ when owner = 0  -> selection_error receiver field "unknown interface"
-      | _ when member = 0 -> selection_error receiver field "unknown member"
-      | _                 -> 0;
-    let entry := get (declared, slot owner member);
+    let owner  := find_receiver receiver field document;
+    let member := find_member   receiver field 1;
+    let entry  := get (declared, slot owner member);
     match entry with
       | 0 -> selection_error receiver field "missing declaration"
       | _ -> (
