@@ -168,7 +168,8 @@ binder      = name ["@" quantity]
 quantity    = "0" | "1" | name | "(" quantity ")"
 expr        = clause [clause] | "forall" group+ "->" expr | equality ["->" expr]
 result      = "forall" group+ "->" result | equality
-equality    = application ["=" application]
+equality    = pipeline ["=" pipeline]
+pipeline    = application ("|>" application)*
 application = atom argument*
 argument    = atom | "{" name ":=" expr "}"
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
@@ -181,11 +182,11 @@ decimal     = [0-9]+
 
 Use non-NUL ASCII and `//` comments. `∀` and `→` read as `forall` and `->`.
 Keywords and a lone `_` are reserved. Newlines have no grammatical role.
-Application associates left, arrows right. Parenthesize an arrow in a
-clause result, as in `: (a -> a) -> f`. Parentheses also group one argument, so
-`id 1 (type 0) bool` supplies three arguments. Use `(u + 1)` for a
-successor and `max u v` for a maximum, as in `type (max u (v + 1))`. The
-right side of a `: level` alias also accepts `u + 1` without parentheses.
+`x |> f a` is `f a x`. Application and pipes associate left, arrows right.
+Parenthesize an arrow in a clause result, as in `: (a -> a) -> f`.
+Parentheses also group one argument, so `id 1 (type 0) bool` supplies three.
+Use `(u + 1)` for a successor and `max u v` for a maximum, as in
+`type (max u (v + 1))`. A `: level` alias also accepts a bare `u + 1`.
 
 ## Checking rules
 
@@ -278,8 +279,7 @@ from symmetry and transitivity alone. The [deduction cases](../../.x/tests/evide
 check these and apply the laws to implication on `type 0` and to Leibniz
 equality on `u32`, deducing `same 2 3` from `same 1 2` and `same 1 3`.
 The fragment has no `prop`, so a relation takes its values in `type u`.
-Without recursion there is no induction, and without pairs no witness
-for an existential. Each `forall` binder needs its type.
+Without recursion there is no induction. Each `forall` needs a type.
 
 ## Implicit inputs
 
