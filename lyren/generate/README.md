@@ -61,9 +61,9 @@ files follow in this order, one LF between files.
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [main.lyr](main.lyr) is the filter. |
 
-Drop indentation, whole-line comments and spaces that separate no two
-tokens from both units with [bind_input.lyr](../build/native/bind_input.lyr)
-as the workspace builder does. The collect filter reads an image on
+Drop comments and needless blanks from both units with
+[bind_input.lyr](../build/native/bind_input.lyr) as the workspace builder
+does. The collect filter reads an image on
 standard input and writes the table: the bytes `LTD2`, the numbers of
 declarations and of declared providers as words, the declaration
 records, the name buckets, the numbers of texts and of their bytes as

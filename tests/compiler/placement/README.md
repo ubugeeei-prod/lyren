@@ -9,9 +9,8 @@ through the [next-dialect code generator](../../../lyren/generate/).
 sources, `lyren/syntax/integers.lyr` and `modules.lyr`, `link.lyr` and
 `parse.lyr` of `lyren/elaborate`, and the generator's collect filter and
 generator from the parser's arena, `lyren/elaborate/tree.lyr`
-and `lyren/generate`, as its README orders them, drops indentation,
-whole-line comments and spaces that separate no two tokens from all
-three with `bind_input.lyr` and compiles them.
+and `lyren/generate`, as its README orders them, drops comments and
+needless blanks from all three with `bind_input.lyr` and compiles them.
 
 For a row with an expression it writes a unit: the chapter's
 [declarations](../../../lyren/.x/tests/placement/tree.lyr), then

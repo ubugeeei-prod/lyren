@@ -49,9 +49,11 @@ chunks at a time. As with lyren, runtime traps can also exit 1.
 
 Start from the repository root. Run each command only after the previous
 one succeeds. C0 reads at most 122,879 bytes, so the binder loses its comment
-lines here. The [input filter](bind_input.lyr) removes indentation,
-whole-line comments and spaces that separate no two tokens from the
-driver before binding. Replay uses the same
+lines here. The [input filter](bind_input.lyr) removes comments, indentation
+and spaces that separate no two tokens from the driver before binding. Lines
+keep their indentation from one that can open a
+[block](../../.x/spec/s0/blocks.md) on, up to the next declaration,
+because their columns tell its steps apart. Replay uses the same
 filtered file to reproduce the executable.
 
 ```

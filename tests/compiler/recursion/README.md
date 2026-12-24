@@ -5,8 +5,8 @@ of [recursive groups and productivity](../../../lyren/.x/spec/08-recursion.md)
 as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 [group filter](../../../lyren/elaborate/recursion.md), the next-dialect
 checker's two filters and the [reference evaluator](../../../lyren/interpret/)'s
-filter. Each unit goes through `bind_input.lyr`, which drops indentation,
-whole-line comments and the spaces that separate no two tokens.
+filter. Each unit goes through `bind_input.lyr`, which drops comments
+and needless blanks.
 [reader.lyr](reader.lyr) then reads each shard of the family as data, in
 the order of the family README.
 

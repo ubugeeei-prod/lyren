@@ -37,8 +37,9 @@ Both may run five billion instructions.
 Run these commands in order from the repository root in a fresh shell.
 Follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
 All subsequent compiler and linker invocations run native code.
-The [binder input filter](native/bind_input.lyr) removes indentation,
-whole-line comments and spaces that separate no two tokens from the
+The [binder input filter](native/bind_input.lyr) removes comments, spaces
+that separate no two tokens and the indentation
+[outside of blocks](native/README.md#prepare-the-source-units) from the
 private driver unit to stay within C0's
 122,879-byte limit. Save that unit for the second bind during replay.
 
@@ -55,7 +56,7 @@ chmod 700 "$work/c0"
 cmp tests/bootstrap/lower.b0 "$work/lower.b0"
 "$seed" < "$work/lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$core/b0_entry.lyr" > "$work/core.lyr"
+sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$core/b0_entry.lyr" > "$work/core.lyr"
 "$work/c0" < "$work/core.lyr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 

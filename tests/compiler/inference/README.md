@@ -12,7 +12,7 @@ as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 next-dialect checker's two filters and a comparator made of the parser, the
 shared row reading of [rows.lyr](../guards/rows.lyr) and
 [check.lyr](check.lyr). Each unit goes through `bind_input.lyr`, which drops
-indentation and whole-line comments.
+comments and needless blanks.
 
 For every [scenario program](../../../lyren/.x/tests/inference/) and
 [adjacent program](cases/), the suite writes its tree image with request
