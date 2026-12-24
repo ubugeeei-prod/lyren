@@ -1,7 +1,7 @@
 // Check lyren build at the limits of a unit, joined after copies.lyr. Plain C0
 // reads 122,879 bytes and 33,097 tokens and emits 51,136 instructions. A target
 // has the limits of c0_wide: 655,359 bytes, 163,838 tokens and 260,000
-// instructions, of which lyren runs and translates 65,536. Its sources may take
+// instructions, of which LLVM and WebAssembly read 65,536. Its sources may take
 // 1,000,000 bytes with their comments, which are dropped from a larger unit. The
 // fixture lyren/build/tests/limits has a library, a program and a suite over
 // four parts, which each case writes in another size.
@@ -15,6 +15,7 @@ let main :=
     let _      := comment_case driver dir;
     let _      := image_case driver dir;
     let _      := long_image_case driver dir;
+    let _      := file_case driver dir;
     let _      := refused_cases driver dir;
     out (literal "Unit limit checks passed.\n")
   )
@@ -90,33 +91,56 @@ let comment_case :=
 // An image of more instructions than plain C0 emits, for each backend.
 let image_case :=
   | (driver dir : u32) : u32 -> (
-    let text   := sized_part 0 0 square 11;
-    let _      := write_parts dir text (sized_part 0 0 square 12);
-    let _      := prints driver dir "\ttest\t//app:run" "A";
-    let image  := file (under dir ".work/dev/app/run.b0");
-    let _      := ensure (51136 * 5 < length image) "The image is too small.\n";
-    let _      := prints driver dir "\tbuild\t//app:run\t--profile\tnative" "";
-    let native := under dir ".work/native/app/run";
-    let _      := ensure (is (must_run native 0 dir) "A") "Wrong native output.\n";
-    let _      := prints driver dir "\tbuild\t//app:run\t--profile\twasm1"  "";
-    let _      := prints driver dir "\tbuild\t//app:run\t--profile\twasip1" "";
+    let text := sized_part 0 0 square 11;
+    let _    := write_parts dir text (sized_part 0 0 square 12);
+    let _    := prints driver dir "\ttest\t//app:run" "A";
+    let _    := larger_image dir 51136;
+    let _    := native_case driver dir;
+    let _    := prints driver dir "\tbuild\t//app:run\t--profile\twasm1"  "";
+    let _    := prints driver dir "\tbuild\t//app:run\t--profile\twasip1" "";
     prints driver dir "\tbuild\t//app:run\t--profile\tllvm_ir" ""
   )
 
-// A B0 product and a library can have more instructions than the lowerers read.
+let larger_image :=
+  | (dir count : u32) : u32 -> (
+    let image := file (under dir ".work/dev/app/run.b0");
+    ensure (count * 5 < length image) "The image is too small.\n"
+  )
+
+let native_case :=
+  | (driver dir : u32) : u32 -> (
+    let _      := prints driver dir "\tbuild\t//app:run\t--profile\tnative" "";
+    let native := under dir ".work/native/app/run";
+    ensure (is (must_run native 0 dir) "A") "Wrong native output.\n"
+  )
+
+// An image of four times as many instructions runs and gets a native program.
+// The other backends stop at 65,536.
 let long_image_case :=
   | (driver dir : u32) : u32 -> (
-    let text   := sized_part 0 0 square 12;
-    let _      := write_parts dir text text;
-    let _      := prints driver dir "\tbuild\t//app:all" "";
-    let _      := prints driver dir "\tbuild\t//app:run" "";
-    let reason := " instructions. lyren runs and translates at most 65536.\n";
-    let _      := refuses driver dir "\ttest\t//app:run"  reason;
-    let _      := refuses driver dir "\ttest\t//app:spec" reason;
-    let _      := refuses driver dir "\tbuild\t//app:run\t--profile\tnative" reason;
-    let _      := refuses driver dir "\tbuild\t//app:run\t--profile\twasm1"  reason;
-    let _      := refuses driver dir "\tbuild\t//app:run\t--profile\twasip1" reason;
-    refuses driver dir "\tbuild\t//app:run\t--profile\tllvm_ir" reason
+    let text := sized_part 0 0 square 13;
+    let _    := write_parts dir text text;
+    let _    := prints driver dir "\tbuild\t//app:all" "";
+    let _    := prints driver dir "\ttest\t//app:run"  "A";
+    let _    := prints driver dir "\ttest\t//app:spec" passed;
+    let _    := larger_image dir 196608;
+    let _    := native_case driver dir;
+    let _    := refuses driver dir "\tbuild\t//app:run\t--profile\twasm1"  too_long;
+    let _    := refuses driver dir "\tbuild\t//app:run\t--profile\twasip1" too_long;
+    refuses driver dir "\tbuild\t//app:run\t--profile\tllvm_ir" too_long
+  )
+
+let too_long : bytes :=
+  " instructions. LLVM, WebAssembly and lyren profile read at most 65536.\n"
+
+// A file of its own has the same limits.
+let file_case :=
+  | (driver dir : u32) : u32 -> (
+    let entry := "let main :=\n  | (_ : u32) : u32 -> write (61 + total 4 % 256)\n";
+    let text  := cat (sized_part 0 0 square 14) (lf 0) (literal entry);
+    let _     := save (under dir "long.lyr") text;
+    let _     := prints driver dir "\texec\tlong.lyr" "A";
+    refuses driver dir "\tprofile\tlong.lyr" too_long
   )
 
 // Each limit has its own message, whatever the target is. Only a comment on a

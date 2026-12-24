@@ -643,5 +643,5 @@ than replay accepts.
 The solver is about 230 KB of source with 41,200 tokens. The wide compiler
 reads 655,359 bytes and 163,838 tokens, so a further theory fits in the same
 unit. [lyren build](../lyren/build/README.md#limits-of-a-target) has the same
-limits and runs an image of at most 65,536 instructions. The one of the solver
-has about 42,500.
+limits. The image of the solver has about 42,500 instructions, of which there
+may be 260,000, and 65,536 for WebAssembly and LLVM.
