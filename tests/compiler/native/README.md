@@ -92,7 +92,7 @@ Inspect the reported phase in main.lyr and the retained files in DIR.
 | 7–8 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535, 65,536, 122,879 and 122,880 source bytes. |
 | 9–11 | Run raw B0, an 8,193-byte binary stream and decimal probes through both lowerers. Reject invalid headers, records, targets and lengths before any ELF bytes. See the case index in DIR/case. |
 | 12 | Exercise all 17 binary slot selectors, including aliasing, stack peaks and interior entry. |
-| 13 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. |
+| 13 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. Run an image with one record more, which the seed rejects. |
 | 14 | Check fused frame paths and the fixed native budget exactly at Halt, one instruction short and two short. |
 | 15 | Rebuild the packer, digit and decimal images, verify the decimal listing and reject malformed word pairs with exact output prefixes. |
 | 16–24 | Check all 256 input bytes, EOF, non-digit suffixes, integer limits and leading zeroes. Compare emitted records and observe the native value with Eq and Write. |

@@ -71,8 +71,8 @@ chmod 700 "$work/probes"
 
 Count the entire source against C0's 122,879-byte limit. The bound unit
 starts with `LRP4`, 20 little-endian import indices and the four-byte B0
-header. Each remaining instruction takes five bytes. C0's 65,536-instruction
-limit applies before it removes unreachable code.
+header. Each remaining instruction takes five bytes. C0's limit of 51,136
+instructions applies before it removes unreachable code.
 
 The driver starts processes with inherited environment variables and
 captures both streams to anonymous files. Handles are offsets into

@@ -43,9 +43,11 @@ cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$work/arm64.lyr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lyr" >> "$work/arm64.lyr"
 cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
 # C0 reads at most 122,879 bytes, so these two drop their comment lines.
+# The header in memory.lyr asks for 4 MiB. It has to stay on top.
 code() { sed '/^[[:space:]]*\/\//d' "$@"; }
 code "$work/core.lyr" "$native/process_entry.lyr" > "$work/bind.lyr"
-code "$work/arm64.lyr" "$native"/{process_table,darwin_threads,darwin_process}.lyr > "$work/link.lyr"
+code "$native/memory.lyr" "$work/arm64.lyr" \
+  "$native"/{process_table,darwin_threads,darwin_process}.lyr > "$work/link.lyr"
 cat "$work/core.lyr" "$native"/{linux_x64,process}.lyr lyren/build/native.lyr \
   > "$work/driver.lyr"
 
@@ -218,6 +220,9 @@ tree shaking. The linker validates the complete B0 payload before
 redirecting distinct Const 0 entries to private offsets beyond the PC table.
 Ordinary branches cannot name those extra entries. The table alone
 cannot establish source types or prove that a PC denotes a function.
+The linker takes an image of [262,144 instructions](../bootstrap/b0/README.md#length).
+The header in [memory.lyr](../compiler/backends/native/memory.lyr) gives it
+the memory for that.
 
 The runtime saves argc and argv before calling libSystem. It checks the
 operand stack, argument index and literal bounds before comparing bytes.

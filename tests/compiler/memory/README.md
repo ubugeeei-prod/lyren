@@ -12,6 +12,7 @@ exit 1 and leave nothing on the standard output.
 | Words that a backend reads at once | [words.lyr](words.lyr) at the end of 4 MiB and across the first one. The same image also runs with 1, 2 and 3 MiB, where C0's own check of the array lets the word pass |
 | Slices of a process | Each import of LRP4 that takes one, with 1 and 4 MiB. [slices.lyr](slices.lyr) reads, writes and opens a file above the first MiB |
 | Budget | The number of [instructions](../../../lyren/bootstrap/b0/README.md#memory) that a program loads at its start, for 1 to 15 MiB, plain and linked |
+| Length | The longest image that a [tool](../../../lyren/bootstrap/b0/README.md#length) takes, built and run, then one record more |
 
 The suite writes the header `let env.memory` in front of the programs, so one
 file serves every size. The [semantics suite](../semantics/) holds the headers

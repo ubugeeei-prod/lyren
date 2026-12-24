@@ -88,6 +88,12 @@ darwin_pair() {
     wait "$!"
 }
 
+# The first file says how long an image the linker takes.
+darwin_linker() {
+    cat "$n/$1.lyr" "$w/arm64.lyr" \
+        "$n"/{process_table,darwin_threads,darwin_process}.lyr | code > "$w/link.lyr"
+}
+
 darwin_tools() {
     echo 'Compiling c0' >&2
     cp "$seed" "$w/seed.o"
@@ -97,13 +103,14 @@ darwin_tools() {
     cat "$n"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$w/arm64.lyr"
     sed '/^let main :/,$d' "$n/darwin_arm64.lyr" >> "$w/arm64.lyr"
     cat "$n/darwin_host.lyr" >> "$w/arm64.lyr"
-    cat "$w/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_process}.lyr | code \
-        > "$w/link.lyr"
+    darwin_linker seed_memory
     echo 'Compiling bind and link' >&2
     darwin_pair darwin_plain
-    # The packer binds every unit with the wide limits of C0. The header of
-    # layout_wide.lyr must stay at the top.
+    # The packer binds every unit with the wide limits of C0 and links the
+    # longest images. The headers of layout_wide.lyr and memory.lyr must stay at
+    # the top.
     mv "$w/bind_wide.lyr" "$w/bind.lyr"
+    darwin_linker memory
     echo 'Building bind and link' >&2
     darwin_pair darwin_buffered
     # The first line of the packer asks for memory, as in the driver. One worker
