@@ -18,9 +18,9 @@ not compiler output. The [C0 core](../../../lyren/bootstrap/c0/core/) also compi
 | 5 | Write | the two match arms write that same value |
 | 6 | Halt | main result discarded |
 
-The B0 unit suite checks the image against the independent ASCII digit
-predicate for every octet and EOF. The core compiler tests repeat these
-checks against the generated image.
+The [native replay](../../compiler/native/README.md#coverage-and-failure-diagnosis)
+checks the image against the independent ASCII digit predicate for every
+octet and EOF.
 
 ## Compiling one decimal expression
 
@@ -50,12 +50,10 @@ For example, input 42 produces these 14 bytes. Executing that image leaves
 4c 42 30 01  01 2a 00 00 00  00 00 00 00 00
 ```
 
-The original images remain hand translations. Rebuilding
-the decimal compiler from its Lyren definition is tested with the core
-compiler.
-A [migrated form](../../../lyren/.x/tests/division/README.md#migrated-emitter)
-divides with quot and rem of the standard library. Its suite requires the bytes
-that decimal.lyr writes.
+The original images remain hand translations. A
+[migrated form](../../../lyren/.x/tests/division/README.md#migrated-emitter)
+divides with quot and rem of the standard library. Its suite compiles
+decimal.lyr with C0 too and requires the bytes that it writes.
 
 ## Rebuilding the images
 

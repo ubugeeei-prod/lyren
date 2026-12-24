@@ -26,8 +26,8 @@ in the [reference evaluator](../../../lyren/interpret/), the interpreter
 that [checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)
 describes, for the fragment of the
 [next-dialect checker](../../../lyren/elaborate/). [replay.lyr](replay.lyr)
-builds five programs: the parse filter, the checker's two filters, the
-evaluator's filter and a comparator made of the parser, the guard
+builds six programs: the parse filter, the checker's two filters, the
+evaluator's two filters and a comparator made of the parser, the guard
 replay's [rows.lyr](../guards/rows.lyr) and [check.lyr](check.lyr). Each unit
 goes through `bind_input.lyr`, which drops comments and needless blanks.
 
@@ -76,7 +76,7 @@ pending, and a program without a row fails the replay.
 Three rows have a program here. In `execution_shift` a checked operation
 in the next dialect, `checked_count : option u32 -> u32 / fail`, receives
 `none`, an input outside its contract, and the run delivers the failure
-it declares. The fragment has no shift operator: the
+it declares. The fragment shifts by a numeral only, so the
 [native program](../../../lyren/.x/tests/execution/shift.lyr) checks the
 shift itself. In `panic_free_unwrap` a match takes the payload out of
 any `option u32` without an arm for `none`, which the checker rejects
@@ -93,8 +93,9 @@ categories and fourteen `panic_free_` rows are pending in this suite.
 | drop, leak, poll | an unchecked operation or a linear discharge that the checker cannot rule out |
 | ffi | an external declaration without a model |
 | limit, seed, revision, trace | schedules and replay manifests |
-| panic_free_propagate | the `?` operator, which the checker reports as `unsupported expression` |
-| the other `panic_free_` rows | results with error types, imports, unchecked assertions, refinements, mutable reads, an entry point's failure mapping, indexing, allocation, handlers, foreign contracts, stack bounds and destructors |
+| panic_free_expect | a program only. A match on a result without an arm for `err` is rejected for coverage |
+| panic_free_propagate | a program, and an expectation for `accept and preserve cleanup` in the table above. The operator `?` runs |
+| the other `panic_free_` rows | routines that end the program, unchecked assertions, refinements, reading a cell, an entry point's failure mapping, indexing, allocation in the evaluator, foreign contracts, stack bounds and destructors |
 
 ## Adjacent cases
 

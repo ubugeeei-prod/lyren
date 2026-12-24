@@ -152,8 +152,8 @@ library grows.
 
 ## Run on Apple silicon
 
-Build each program like any C0 unit. Every program is over C0's 81,919
-source bytes, so trim it with
+Build each program like any C0 unit. Most programs are over C0's 122,879
+source bytes, so trim them with
 [bind_input.lyr](../../../lyren/build/native/bind_input.lyr) first, as the
 runner's `trim` step does:
 

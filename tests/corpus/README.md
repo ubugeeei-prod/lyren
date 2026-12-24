@@ -11,7 +11,8 @@ Build from the repository root using the native C0 and lowerer described
 in [the bootstrap guide](../../lyren/bootstrap/c0/core/).
 
 ```
-cat lyren/lsp/{common,json}.lyr tests/corpus/{numbers,float,literals,adapter}.lyr > "$work/adapter.lyr"
+bash .x/join.sh lyren/lsp/{common,json}.lyr \
+  tests/corpus/{numbers,float,literals,adapter}.lyr > "$work/adapter.lyr"
 "$work/c0" < "$work/adapter.lyr" > "$work/adapter.b0"
 "$seed" < "$work/adapter.b0" > "$work/literals"
 chmod 700 "$work/literals"
@@ -56,9 +57,9 @@ chmod 700 "$work/runner"
 "$work/runner" "$work" --verify
 ```
 
-C0 reads at most 122,879 bytes, so the
-[input filter](../../lyren/build/native/bind_input.lyr) first drops the
-unit's comments and needless blanks. Every line break stays, so
+C0 reads at most 122,879 bytes. The unit fits, and the
+[input filter](../../lyren/build/native/bind_input.lyr) keeps it below that:
+it first drops comments and needless blanks. Every line break stays, so
 C0's diagnostics still name the right lines.
 
 Every run first writes `$work/rows`: the manifest, then the rows of the

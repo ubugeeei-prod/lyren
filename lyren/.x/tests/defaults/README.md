@@ -50,7 +50,7 @@ and `keep` drops both when it returns. Row derive resolves a default
 whose initializer acquires a `handle`, and since nothing calls it, the
 run acquires nothing; calling it instead reports `drops end,end`. In
 this fragment the acquisition of a nominal resource stands for the
-allocation of these rows, since no allocation effect exists yet. In row
+allocation of these rows, since the evaluator runs no `box` yet. In row
 guard the random source is `roll : () -> u8 / random`, whose signature
 names the effect. In row failure the initializers run in `quad`'s frame,
 so both drops count for `quad`, and the failure carries `reason` on to
@@ -65,7 +65,7 @@ the second column.
 | Rows | Missing |
 | --- | --- |
 | abstract, generic_missing | Abstract result types with default evidence supplied through the generic interface |
-| effects | An allocation effect, so a default can carry allocation beside failure |
+| effects | Boxes in the evaluator. The checker already gives a default the effects of the entry that it calls |
 | shared, consume | Copyable nominal values and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
 

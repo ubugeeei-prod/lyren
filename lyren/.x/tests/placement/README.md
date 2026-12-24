@@ -42,7 +42,7 @@ in the second column.
 
 | Rows | Missing |
 | --- | --- |
-| direct_array | Arrays, and memory for a 1 MiB buffer: B0 programs have one MiB in all |
+| direct_array | Arrays, and a generated program that [asks for memory](../../spec/s0/README.md#memory) beyond its one MiB |
 | cancel | Cancellation of a computation. Its cleanup path, fields right to left and no whole destructor, is the one rows parent and subtree observe after a failure |
 | pin | Pinned payloads and an observable payload address |
 | loan | A direct initializer that names its unfinished destination |

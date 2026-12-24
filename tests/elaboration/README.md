@@ -29,8 +29,9 @@ from `alias` to `migrated_head`, are TYP.IDENT.001 to 008 in the
 `property` notes are its comments. The two rows of the earlier full
 language say `dialect := draft`, which no adapter reads, and the three
 declarations alone claim their `identity`, a new nominal origin
-(`fresh`) or that of `u64`, compared by origin, not by name. All stay
-pending. The same source in `legacy_head` and `next_head` must yield
+(`fresh`) or that of `u64`, compared by origin, not by name. These four
+stay pending, and the next-dialect checker decides the others. The same
+source in `legacy_head` and `next_head` must yield
 different identities, `migrated_head` migrates the former, and both
 clients, `legacy_identity` and `migrated_identity`, must still fail.
 
@@ -86,7 +87,8 @@ IDs as `legacy`. The conformance runner compares each tree, which keeps
 the roles of the [next dialect](../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality),
 and lays each source out again. Three are syntax errors. Each other case
 also claims the check of its unit, and each rejection a rule and place.
-All checks are pending. An immutable update must reach permission
+Seven name the checker that decides them, and the others are pending. An
+immutable update must reach permission
 checking, never a syntax failure. The values that `syntax_float`,
 `syntax_update` and `syntax_swap` give when run, noted beside them, need
 execution, which type checking alone cannot establish.

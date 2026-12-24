@@ -20,8 +20,9 @@ C0.
 
 ## Native replay
 
-From the repository root, set `T` to the native tool directory and `D` to
-a private temporary directory. Prepare the two inputs.
+From the repository root, set `tools` to the directory of the
+[native Mac tools](../../../../lyren/build/native_darwin.md#build-a-mac-program)
+and `D` to a private temporary directory. Prepare the two inputs.
 
 ```sh
 bash .x/join.sh lyren/build/interfaces.lyr > "$D/interfaces.lyr"
@@ -29,12 +30,11 @@ cat tests/compiler/visibility/link/fixtures.lyr > "$D/fixtures.lyr"
 ```
 
 On arm64 macOS run these commands with `name=interfaces` and again with
-`name=fixtures`. Check that lint emits nothing.
+`name=fixtures`.
 
 ```sh
-"$T/readability/lint" < "$D/$name.lyr"
-"$T/clauses/c0" < "$D/$name.lyr" > "$D/$name.b0"
-"$T/seed/lower" < "$D/$name.b0" > "$D/$name.o"
+"$tools/compiler" < "$D/$name.lyr" > "$D/$name.b0"
+"$tools/lower" < "$D/$name.b0" > "$D/$name.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \
   -lSystem -o "$D/$name" "$D/$name.o"

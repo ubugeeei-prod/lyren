@@ -40,10 +40,10 @@ These rows are pending until the feature in the second column exists.
 
 | Row | Missing |
 | --- | --- |
-| destruction_inside, destruction_required, destruction_transitive, destruction_opaque, destruction_branch, destruction_defer, destruction_order, destruction_conditional, destruction_escape | A form that declares a custom destructor, which the specification leaves open, and field projection. |
-| destruction_private, destruction_outside, destruction_change, destruction_lto | Modules, visibility and published move grants. |
-| destruction_parent, destruction_child, destruction_dependent | Nested and dependent fields. |
-| destruction_read, destruction_restore, destruction_join, destruction_borrow, destruction_disjoint | Field projection and the per-field liveness it moves. |
+| destruction_inside, destruction_required, destruction_transitive, destruction_opaque, destruction_branch, destruction_defer, destruction_order, destruction_conditional, destruction_escape | A form that declares a custom destructor, which the specification leaves open, and moves out of a field. The checker reads or lends one. |
+| destruction_private, destruction_outside, destruction_change, destruction_lto | The same, private representations and published move grants. |
+| destruction_parent, destruction_child, destruction_dependent | The same for nested fields, and fields whose types depend on others. |
+| destruction_read, destruction_restore, destruction_join, destruction_borrow, destruction_disjoint | Moves out of a field and the liveness of each field. |
 | destruction_linear | Linear values. |
 | destruction_twice | The word `no_drop`. The checker rejects it for scope, which is not the rule of the row. The case [taken_twice](../../../../tests/compiler/destruction/cases/taken_twice.lyr) checks the rule on a declared wrapper. |
 | destruction_indices | Places such as `mut xs[i]`, and a result that keeps the loan of its input. `swap (at i xs) (at j xs)` is accepted today, where `at` gives an exclusive element of the slice `xs`. |

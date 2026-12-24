@@ -4,7 +4,7 @@ Suite 39 checks the [construction scenarios](../../../lyren/.x/tests/defaults.js
 with the [next-dialect checker](../../../lyren/elaborate/) and runs them
 in the [reference evaluator](../../../lyren/interpret/), in the shape of
 the [guard replay](../guards/README.md). [replay.lyr](replay.lyr) builds the
-parse filter, the checker's two filters and the evaluator's filter. All
+parse filter, the checker's two filters and the evaluator's two. All
 but the first load the parse filter's tree image instead of parsing. For every
 [scenario program](../../../lyren/.x/tests/defaults/) and every
 [adjacent program](cases/) it writes the image with request `I` and runs
@@ -70,7 +70,7 @@ lists the verdict.
 | [logged_entry](cases/logged_entry.lyr) | effects | A result annotation fixes the target before the body, so the call resolves where it stands and the entry's log falls within `main`'s `/ log`. |
 | [logged_signature](cases/logged_signature.lyr) | effects | The signature of `main` fixes the target before the body too, and its `/ log` admits the entry's log. |
 | [logged_later](cases/logged_later.lyr) | effects | A logging entry whose target only a later argument fixes, after the call: unsupported. |
-| [other_path](cases/other_path.lyr) | generic | Only `env.std.default` can be imported: unsupported. |
+| [other_path](cases/other_path.lyr) | generic | The unit has no module `env.std.random`: an unsupported import. |
 | [awaited](cases/awaited.lyr) | generic | A value read with `.await` is checked, not imported: a top-level await is an effect. |
 | [calm](cases/calm.lyr) | guard | A pure unit entry may run in a guard. |
 | [reused](cases/reused.lyr) | owned | One default value passed twice is a second use of a moved value. |
@@ -189,4 +189,4 @@ cat lyren/syntax/{arena,tokens,lexer,names,blocks,kinds}.lyr \
   tests/compiler/defaults/check.lyr > compare.lyr
 ```
 
-On darwin-01 the trimmed comparator takes 50,404 bytes.
+The trimmed comparator takes about 69,000 bytes.

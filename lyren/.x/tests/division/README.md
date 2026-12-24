@@ -150,8 +150,15 @@ rest on the old emitter alone.
 
 ## Remaining rows
 
-* `slash`, `percent`, `zero`, `transparent` and `unknown` need a
-  next-dialect checker that resolves integer types and infers effects.
-  S0 accepts unsigned slash, cannot evaluate `3 - 3` while checking and
-  rejects an unchecked divisor instead of inferring the effect.
-* `fraction` and `ieee` need rational and binary64 arithmetic.
+* The next dialect decides `slash`, `percent`, `zero` and `unknown` in its
+  [quotients](../evaluation/numbers/quotients.lyr). `/` and `%` between
+  integers are operator errors, no numeral 0 is a divisor, and an unknown
+  divisor adds the effect `fail`. S0 accepts unsigned slash and rejects an
+  unchecked divisor instead of inferring the effect.
+* `transparent` needs a checker that computes `3 - 3`. The
+  [next-dialect checker](../../../elaborate/) leaves such a divisor
+  unsupported, and S0 cannot evaluate it while checking.
+* `fraction` needs rational arithmetic. `ieee` runs in the
+  [reference evaluator](../../../interpret/floats.md#operators) instead:
+  RUN.NUM.635 of the [float operators](../evaluation/numbers/float_operators.lyr)
+  divides by both zeros.

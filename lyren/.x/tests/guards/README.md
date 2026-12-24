@@ -36,4 +36,4 @@ column.
 | Row | Missing |
 | --- | --- |
 | capture | Usage annotations such as `(probe @ 1 : ...)`, which the parser reads |
-| implicit | Default fields such as `(seed : u32 := random ())`, which the parser reads |
+| implicit | Default fields such as `(seed : u32 := random (),)`, which the parser reads |

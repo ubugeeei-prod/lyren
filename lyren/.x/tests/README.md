@@ -382,7 +382,7 @@ native lowerer links it, and it runs on no input. Its lines, joined by
 spaces, are the fourth line, as in
 `native heap 0 success value 3, native pass` for RUN.UNIT.001. A unit
 that the collect filter or the generator refuses shows its verdict, as
-`native unsupported name at 2:13` at the `bool` of RUN.UNIT.010. A
+`native unsupported name at 3:16` at the `fail` of RUN.UNIT.010. A
 program that C0 rejects shows `compile`, the code and the byte of the
 runtime and program where C0 stopped, as in `compile E17 at byte 15873`,
 so the remaining units still run. A program that fails shows its exit
@@ -450,10 +450,10 @@ the exit status, the reply and an empty line, as in
 - A pending check shows the reply and claims nothing, and so does a check
   that names the next-dialect checker.
 
-The fragment has no shorthand type binders or literal patterns, and its
-numerals are `u32`. A case whose rules leave a type open, as for the
-numeral in TYP.USAGE.003, claims acceptance alone, or only its zero list
-as TYP.ERASE.012 does.
+The fragment has no shorthand type binders or literal patterns, and a
+numeral is a `u32` unless a `nat` is expected. A case whose rules leave a
+type open, as for the numeral in TYP.USAGE.003, claims acceptance alone, or
+only its zero list as TYP.ERASE.012 does.
 
 ## Reproduce
 
