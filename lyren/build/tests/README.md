@@ -77,9 +77,10 @@ missing, repeated or misplaced child.
 [modules](modules/.config.lyr), where every file imports by name what it uses
 of another one. Two libraries and the program each have a function `step`,
 and a library names an input like a function of the program. The program,
-the library and the suite must work. Then each edit that leaves an import or
-a scope without its module or name must stop the build with `E26` at that
-place. Both programs share [copies.lyr](copies.lyr).
+the library and the suite must work. A program is built with each variant of a
+module, and one that has both must stop with `E59`. Then each edit that leaves an
+import or a scope without its module or name must stop the build with `E26` at
+that place. Both programs share [copies.lyr](copies.lyr).
 
 [stale.lyr](stale.lyr) runs as its own program on the workspace in
 [stale](stale/.config.lyr). It gives every target an old product of 16

@@ -79,6 +79,13 @@ The path of a module follows from its package and its file.
 | `kit` | `shapes/round.lyr` | `env.deps.kit.shapes.round` |
 | `kit` | `kit.lyr` | `env.deps.kit` |
 | `kit` | `text/text.lyr` | `env.deps.kit.text` |
+| `kit` | `say.linux.lyr` | `env.deps.kit.say` |
+
+`say.linux.lyr` is a variant of the module `say`, and `say.darwin.lyr` can be
+another. A target chooses one by depending on its library, so the files that
+import `say` stay the same. The host never chooses. All variants must offer the
+same names with the same types. A build with two files for one module stops with
+`error[E59]` at the second one and names the first.
 
 A reserved word or the name of a built-in function cannot name a module, so C0
 reports `E14` for a file such as `size.lyr`.

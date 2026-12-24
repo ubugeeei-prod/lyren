@@ -78,6 +78,11 @@ A package `kit` that depends on this one as `text` reaches its modules as
 directory, so `json/json.lyr` is `env.package.json`. Reject a second file for
 the same path.
 
+A module can have variants, for example one for each system. `json.linux.lyr` and
+`json.darwin.lyr` are both `env.package.json`. The target lists the variant that
+it wants, and never the host. All variants of a module export the same names with
+the same types. A file name has one variant part at most.
+
 Adding the first child leaves the parent's file, path and declaration
 identities unchanged. The parent file owns its declarations and can
 selectively re-export public child bindings. For example, in `json.lyr`,

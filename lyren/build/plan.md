@@ -33,7 +33,8 @@ Every acyclic edge to a non-library, reachable or not, is then E5. The
 prototype accepts up to 65534 input bytes including the label. Names are
 case sensitive. Empty path segments, backslashes, absolute paths and dot
 segments are invalid. Only a member path may be exactly `.`, which a
-standalone package uses.
+standalone package uses. A source is `NAME.lyr` or a
+[variant](packages.md#modules) `NAME.VARIANT.lyr`, so `a.b.c.lyr` is invalid.
 
 A `.x` directory is a [development scope](../.x/spec/33-build.md#development-scopes).
 No member or source path may contain a `.x` segment. `.X` is rejected too
