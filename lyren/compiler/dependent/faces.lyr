@@ -1,25 +1,28 @@
-// The face lattice of the cubical core (spec 12), on the records of arena.lyr.
-// Its atoms are i = 0 and i = 1 for a dimension i, and both together are
-// false. The checker has no interval yet, so only the tests join this file.
+// The terms and faces of the cubical core (spec 12), on the records of arena.lyr.
+// The checker has no dimensions yet, so only the tests join this file.
 //
-// An assignment fixes the endpoints of some dimensions. It is a list of
-// atoms (54), each with its dimension, its endpoint and the next atom. A
-// dimension is the record of its key, and the keys of a list ascend. Zero
-// is the empty assignment.
+// An assignment is a list of atoms (54), each with a dimension, an endpoint and
+// the next atom. A dimension is the record of its key. The numbers of the atoms
+// ascend. Zero is the empty assignment.
 //
-// A face is a list of cells (55), each with an assignment and the next cell.
-// No assignment extends another, and before orders them, so equal faces are
-// equal lists. Zero is the false face. The empty assignment alone is the
-// true one.
+// A term is a list of cells (55), each with an assignment and the next cell. It is
+// the join of these cells, and a cell is the meet of its atoms: the endpoint 1
+// gives the dimension i and 0 gives !i. No assignment has all atoms of another
+// one, and before orders them, so equal terms are equal lists. Zero is the
+// endpoint 0. The empty assignment alone is the endpoint 1.
+//
+// A face is the term that is 1 where the face holds. Its atoms are i = 1 and i = 0,
+// which are false together, while i && !i is a term of its own. So no assignment of
+// a face has both endpoints of a dimension.
 let env.package.dependent.arena.(first, node, second, tag_of, third)
 
 let {super} same :=
-  | (b : bytes) (f g : u32) : bool -> match true with
-    | _ when f = 0 -> g = 0
-    | _ when g = 0 -> false
-    | _ when before b (first b f) (first b g) -> false
-    | _ when before b (first b g) (first b f) -> false
-    | _                                       -> same b (second b f) (second b g)
+  | (b : bytes) (r s : u32) : bool -> match true with
+    | _ when r = 0 -> s = 0
+    | _ when s = 0 -> false
+    | _ when before b (first b r) (first b s) -> false
+    | _ when before b (first b s) (first b r) -> false
+    | _                                       -> same b (second b r) (second b s)
 
 let before :=
   | (b : bytes) (x y : u32) : bool -> match true with
@@ -42,130 +45,150 @@ let {super} uncovered :=
     | _                               -> f
 
 let subsumed :=
-  | (b : bytes) (f x : u32) : bool -> match true with
-    | _ when f = 0 -> false
-    | _ when weaker b (first b f) x -> true
-    | _                             -> subsumed b (second b f) x
+  | (b : bytes) (r x : u32) : bool -> match true with
+    | _ when r = 0 -> false
+    | _ when weaker b (first b r) x -> true
+    | _                             -> subsumed b (second b r) x
 
-// Whether y keeps every atom of x. So x is the weaker condition and
-// subsumes y.
+// Whether y has every atom of x. So x is the weaker condition and subsumes y.
 let weaker :=
   | (b : bytes) (x y : u32) : bool -> match true with
-    | _ when x = 0                 -> true
-    | _ when y = 0                 -> false
-    | _ when first b y < first b x -> weaker b x (third b y)
-    | _ when first b x < first b y -> false
-    | _ when second b x = second b y -> weaker b (third b x) (third b y)
-    | _                              -> false
+    | _ when x = 0 -> true
+    | _ when y = 0 -> false
+    | _ when head_atom b x < head_atom b y -> false
+    | _ when head_atom b y < head_atom b x -> weaker b x (third b y)
+    | _                                    -> weaker b (third b x) (third b y)
 
-let either_ends :=
-  | (b : bytes) (x y endpoint : u32) : u32 ->
-    either b (dimension_face b x endpoint) (dimension_face b y endpoint)
+// The meet of two faces.
+let {super} both :=
+  | (b : bytes) (f g : u32) : u32 -> dimension_face b (meet b f g) 1
 
-let {super} either :=
-  | (b : bytes) (f g : u32) : u32 -> match g with
-    | 0 -> f
-    | _ -> either b (with_assignment b f (first b g)) (second b g)
+// A face with the values of an environment in place of its dimensions.
+let {super} replaced_face :=
+  | (b : bytes) (env f : u32) : u32 -> dimension_face b (replaced b env f) 1
 
-let with_assignment :=
-  | (b : bytes) (f x : u32) : u32 -> match true with
-    | _ when subsumed b f x -> f
-    | _                     -> insert_ordered b (without_extensions b f x) x
+// The face where a term is an endpoint.
+let {super} dimension_face :=
+  | (b : bytes) (term endpoint : u32) : u32 -> match endpoint with
+    | 0 -> consistent b (reversed b term)
+    | _ -> consistent b term
 
-let insert_ordered :=
-  | (b : bytes) (f x : u32) : u32 -> match true with
-    | _ when f = 0 -> node b 55 0 x 0 0
-    | _ when before b x (first b f) -> node b 55 0 x f 0
-    | _ -> node b 55 0 (first b f) (insert_ordered b (second b f) x) 0
+let consistent :=
+  | (b : bytes) (term : u32) : u32 -> match true with
+    | _ when term = 0                 -> 0
+    | _ when opposed b (first b term) -> consistent b (second b term)
+    | _ -> node b 55 0 (first b term) (consistent b (second b term)) 0
 
-let without_extensions :=
-  | (b : bytes) (f x : u32) : u32 -> match true with
-    | _ when f = 0 -> 0
-    | _ when weaker b x (first b f) -> without_extensions b (second b f) x
-    | _ -> node b 55 0 (first b f) (without_extensions b (second b f) x) 0
+// Whether an assignment has both endpoints of a dimension, which stand together.
+let opposed :=
+  | (b : bytes) (x : u32) : bool -> match true with
+    | _ when x = 0 -> false
+    | _ when head_atom b (third b x) = head_atom b x + 1 -> true
+    | _                                                  -> opposed b (third b x)
 
-// Dimension terms: an endpoint (56) holds its number, a reversal (57) its
-// term, a meet (58) and a join (59) two terms. Any other record is a key.
-// A meet is 1 where both terms are and 0 where either is. A join is dual,
-// and a reversal swaps the endpoints. A term joined with its reversal is
-// therefore not 1 everywhere.
-let dimension_face :=
-  | (b : bytes) (term endpoint : u32) : u32 -> (
-    let x := first b term;
-    let y := second b term;
-    match tag_of b term with
-      | 56 when x = endpoint -> true_face b
-      | 56 -> 0
-      | 57 -> dimension_face b x (1 - endpoint)
-      | 58 when endpoint = 0 -> either_ends b x y 0
-      | 58 -> both_ends b x y 1
-      | 59 when endpoint = 0 -> both_ends b x y 0
-      | 59 -> either_ends b x y 1
-      | _  -> atom b term endpoint
+// A reversal is the meet of the reversals of all cells. It is 1 for none.
+let {super} reversed :=
+  | (b : bytes) (term : u32) : u32 -> match term with
+    | 0 -> true_face b
+    | _ -> meet b (opposites b (first b term)) (reversed b (second b term))
+
+// The reversal of a cell joins the opposite atoms.
+let opposites :=
+  | (b : bytes) (x : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> either b (atom b (first b x) (1 - second b x)) (opposites b (third b x))
+
+// A term with the values of an environment in place of its dimensions, all at once.
+let {super} replaced :=
+  | (b : bytes) (env term : u32) : u32 -> match term with
+    | 0 -> 0
+    | _ -> (
+      let kept := replaced_assignment b env (first b term);
+      either b kept (replaced b env (second b term))
+    )
+
+let replaced_assignment :=
+  | (b : bytes) (env x : u32) : u32 -> match x with
+    | 0 -> true_face b
+    | _ -> meet b (replaced_atom b env x) (replaced_assignment b env (third b x))
+
+// The value of a dimension is a term or the key (1) of another dimension.
+let replaced_atom :=
+  | (b : bytes) (env x : u32) : u32 -> (
+    let cell  := binding b env (first b x);
+    let value := second b cell;
+    match second b x with
+      | _ when cell = 0           -> atom b (first b x) (second b x)
+      | _ when tag_of b value = 1 -> atom b value (second b x)
+      | 0 -> reversed b value
+      | _ -> value
   )
+
+// The cell of an environment that binds a key, or zero. A binding (25) has a key,
+// its value and the next one. A call (32) binds the key of its function alone,
+// to its argument in the same field.
+let {super} binding :=
+  | (b : bytes) (env key : u32) : u32 -> match tag_of b env with
+    | 0 -> 0
+    | 32 when first b (first b env) = key -> env
+    | 32 -> 0
+    | _ when first b env = key -> env
+    | _                        -> binding b (third b env) key
 
 let {super} true_face :=
   | (b : bytes) : u32 -> node b 55 0 0 0 0
-
-let both_ends :=
-  | (b : bytes) (x y endpoint : u32) : u32 ->
-    both b (dimension_face b x endpoint) (dimension_face b y endpoint)
-
-let {super} both :=
-  | (b : bytes) (f g : u32) : u32 -> meet b 0 f g
-
-let meet :=
-  | (b : bytes) (sum f g : u32) : u32 -> match f with
-    | 0 -> sum
-    | _ -> meet b (meet_assignment b sum (first b f) g) (second b f) g
-
-let meet_assignment :=
-  | (b : bytes) (sum x g : u32) : u32 -> match g with
-    | 0 -> sum
-    | _ -> (
-      let more := either b sum (combined b x (first b g));
-      meet_assignment b more x (second b g)
-    )
-
-// The meet of two assignments, as a face: one assignment with the atoms of
-// both, or false if they send a dimension to different endpoints.
-let combined :=
-  | (b : bytes) (x y : u32) : u32 -> match true with
-    | _ when x = 0                 -> node b 55 0 y 0 0
-    | _ when y = 0                 -> node b 55 0 x 0 0
-    | _ when first b x < first b y -> with_atom b x (combined b (third b x) y)
-    | _ when first b y < first b x -> with_atom b y (combined b x (third b y))
-    | _ when second b x = second b y ->
-      with_atom b x (combined b (third b x) (third b y))
-    | _                              -> 0
-
-let with_atom :=
-  | (b : bytes) (cell f : u32) : u32 -> match f with
-    | 0 -> 0
-    | _ -> (
-      let x := node b 54 0 (first b cell) (second b cell) (first b f);
-      node b 55 0 x 0 0
-    )
 
 let {super} atom :=
   | (b : bytes) (dimension endpoint : u32) : u32 ->
     node b 55 0 (node b 54 0 dimension endpoint 0) 0 0
 
-// Substitute a dimension term for a key.
-let {super} replaced :=
-  | (b : bytes) (key term f : u32) : u32 -> match f with
-    | 0 -> 0
+let {super} meet :=
+  | (b : bytes) (r s : u32) : u32 -> meet_cells b 0 r s
+
+let meet_cells :=
+  | (b : bytes) (sum r s : u32) : u32 -> match r with
+    | 0 -> sum
+    | _ -> meet_cells b (meet_assignment b sum (first b r) s) (second b r) s
+
+let meet_assignment :=
+  | (b : bytes) (sum x s : u32) : u32 -> match s with
+    | 0 -> sum
     | _ -> (
-      let kept := replaced_assignment b key term (first b f);
-      either b kept (replaced b key term (second b f))
+      let more := with_assignment b sum (merged b x (first b s));
+      meet_assignment b more x (second b s)
     )
 
-let replaced_assignment :=
-  | (b : bytes) (key term x : u32) : u32 -> match x with
-    | 0 -> true_face b
-    | _ -> (
-      let kept := match true with
-        | _ when first b x = key -> dimension_face b term (second b x)
-        | _                      -> atom b (first b x) (second b x);
-      both b kept (replaced_assignment b key term (third b x))
-    )
+// The atoms of both assignments.
+let merged :=
+  | (b : bytes) (x y : u32) : u32 -> match true with
+    | _ when x = 0 -> y
+    | _ when y = 0 -> x
+    | _ when head_atom b x < head_atom b y -> with_atom b x (merged b (third b x) y)
+    | _ when head_atom b y < head_atom b x -> with_atom b y (merged b x (third b y))
+    | _ -> with_atom b x (merged b (third b x) (third b y))
+
+let with_atom :=
+  | (b : bytes) (head rest : u32) : u32 ->
+    node b 54 0 (first b head) (second b head) rest
+
+let {super} either :=
+  | (b : bytes) (r s : u32) : u32 -> match s with
+    | 0 -> r
+    | _ -> either b (with_assignment b r (first b s)) (second b s)
+
+let with_assignment :=
+  | (b : bytes) (r x : u32) : u32 -> match true with
+    | _ when subsumed b r x -> r
+    | _                     -> insert_ordered b (without_extensions b r x) x
+
+let insert_ordered :=
+  | (b : bytes) (r x : u32) : u32 -> match true with
+    | _ when r = 0 -> node b 55 0 x 0 0
+    | _ when before b x (first b r) -> node b 55 0 x r 0
+    | _ -> node b 55 0 (first b r) (insert_ordered b (second b r) x) 0
+
+let without_extensions :=
+  | (b : bytes) (r x : u32) : u32 -> match true with
+    | _ when r = 0 -> 0
+    | _ when weaker b x (first b r) -> without_extensions b (second b r) x
+    | _ -> node b 55 0 (first b r) (without_extensions b (second b r) x) 0

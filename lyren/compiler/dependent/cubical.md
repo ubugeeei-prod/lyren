@@ -31,10 +31,9 @@ let fun_ext :
 - [Chapter 27](../../.x/spec/27-transport.md) wants an inverse for each path and
   checks both ends of it. With `¬` that is `| i -> p (¬i)`, whose ends are those
   of p by conversion, and no composition is involved.
-- The price is a normal form for terms, since `i ∧ ¬i` is not 0. It is a list
-  of cells like a face, but a cell may hold both endpoints of a dimension. The
-  records, the order and the join of `faces.lyr` stay as they are. Only the meet
-  must keep such a cell. The face `r = 1` is r without them.
+- The price is a normal form for terms, since `i ∧ ¬i` is not 0. It is
+  [that of a face](faces.md#terms-and-faces), but a cell may hold both endpoints
+  of a dimension. The face `r = 1` is r without such cells.
 
 ## Paths
 
@@ -107,13 +106,13 @@ programs keep their results.
 
 | Library | Use |
 | --- | --- |
-| `true_face`, `atom`, `both`, `either`, `same` and `uncovered` of `faces` | The faces of paths and transports, as they are |
-| `dimension_face` and `replaced` of `faces` | The same on the new normal form of terms |
+| `true_face`, `atom`, `meet`, `either`, `reversed`, `replaced` and `same` of `faces` | Dimension terms |
+| `dimension_face`, `both`, `replaced_face` and `uncovered` of `faces` | The faces of paths and transports |
 | `independent` of `systems` | A face must not mention the dimension that its record binds |
 | `side`, `extent_of`, `side_on`, `next_overlap`, `open_box` and `composed` of `systems` | Step 3, as they are. A value is the record of a term |
 
-New are the normal form of terms and everything about types. The libraries only
-say where two values must agree, and the kernel compares them.
+Everything about types is new. The libraries only say where two values must
+agree, and the kernel compares them.
 
 ## What the kernel checks
 
@@ -144,9 +143,9 @@ The rules for sums suggest this growth. It is an estimate:
 
 | Step | Library that becomes trusted | Kernel | Shared lines |
 | --- | --- | --- | --- |
-| 1 | `faces.lyr`, 169 lines | 110 | 90 |
+| 1 | `faces.lyr`, 194 lines | 110 | 90 |
 | 2 | | 40 | 130 |
-| 3 | `systems.lyr`, 75 lines | 140 | 120 |
+| 3 | `systems.lyr`, 80 lines | 140 | 120 |
 | 4 | | 40 | 30 |
 
 Step 5 starts only if the kernel then has at most 1,400 lines. Glue adds

@@ -1,39 +1,47 @@
-# Faces and systems
+# Dimension terms, faces and systems
 
-A face says where a cube is defined, as in `i = 0 ∨ (j = 1 ∧ k = 0)`. A system
-gives values on some faces. [faces.lyr](faces.lyr) and [systems.lyr](systems.lyr)
-compute with those of the [cubical core](../../.x/spec/12-kernel.md#cubical-core).
+A term such as `i ∧ (j ∨ ¬k)` is a place on a cube. A face says where a cube is
+defined, as in `i = 0 ∨ (j = 1 ∧ k = 0)`, and a system gives values on some faces.
+[faces.lyr](faces.lyr) and [systems.lyr](systems.lyr) compute with those of the
+[cubical core](../../.x/spec/12-kernel.md#cubical-core).
 The checker has no dimensions yet, so only the tests link these libraries. They
 need the records of [arena.lyr](arena.lyr) and nothing else. A user imports both
 modules, as in `faces.meet` and `systems.side`.
 
-## The face lattice
+## Terms and faces
+
+Both have one normal form. A face is the term that is 1 where the face holds, so
+`i = 1` is the term i and `i = 0` is `¬i`.
 
 | Function | Result |
 | --- | --- |
-| `atom b i e` | The face `i = e` for the endpoint 0 or 1 |
-| `true_face b` | The face that holds everywhere. The false face is 0 |
-| `both b f g` | The meet of f and g |
-| `either b f g` | The join of f and g |
+| `atom b i e` | The dimension i for the endpoint 1 and `¬i` for 0. As a face it is `i = e` |
+| `true_face b` | The endpoint 1, which is the face that holds everywhere. The endpoint 0 and the false face are 0 |
+| `meet b r s` | The term `r ∧ s` |
+| `either b r s` | The term `r ∨ s`, also the join of two faces |
+| `reversed b r` | The term `¬r` |
+| `replaced b env r` | The term r with the values of an environment in place of its dimensions |
+| `dimension_face b r e` | The face `r = e` for the endpoint 0 or 1 |
+| `both b f g` | The meet of two faces |
+| `replaced_face b env f` | The face f with the values of an environment in place of its dimensions |
 | `uncovered b f g` | The first cell of f outside g, or 0 if g covers f |
-| `same b f g` | Whether f and g are the same face |
-| `dimension_face b r e` | The face `r = e` of a dimension term r |
-| `replaced b i r f` | f with the term r in place of the dimension i |
+| `same b r s` | Whether two terms or two faces are equal |
 
-- **Normal form.** A face is a list of assignments of endpoints to dimensions,
-  in ascending order. None of them extends another. So each face has exactly
-  one list, and conversion can compare the lists.
-- **Meet.** `i = 0 ∧ i = 1` is false. Two assignments combine into one unless
-  they disagree about a dimension.
+- **Normal form.** A term is a join of meets of dimensions and reversed ones. The
+  list has these meets in ascending order, and none of them has all atoms of
+  another one. No law of a De Morgan algebra relates i to `¬i`, so each term has
+  exactly one list, and conversion can compare the lists.
+- **Meet.** `i = 0 ∧ i = 1` is false, so a face has no cell with both endpoints of
+  a dimension. A term keeps such a cell, since `i ∧ ¬i` is not 0. The face
+  `r = 1` is the list of r without these cells.
 - **Cover.** `i = 0 ∨ i = 1` does not cover the true face. In general a face
   covers a cell only if one of its own cells does.
-- **Terms.** A dimension term is a dimension, an endpoint, a reversal, a meet
-  or a join. `i ∧ j` is 1 where both are and 0 where either is. A join is
-  dual and a reversal swaps the endpoints.
-- **Conversion of terms.** The faces of a term do not determine it.
-  `i ∧ ¬i` and `(i ∧ ¬i) ∧ (j ∨ ¬j)` have the same two faces, but no law of
-  a De Morgan algebra equates them. Dimensions will need a normal form of
-  their own.
+- **Conversion of terms.** The faces of a term do not determine it. `i ∧ ¬i` and
+  `(i ∧ ¬i) ∧ (j ∨ ¬j)` have the same two faces but are two terms, so compare the
+  terms.
+- **Substitution.** All values take their places at once. An environment is that
+  of the checker's own substitution, and the value of a dimension is a term or the
+  key of another dimension.
 
 ## Systems
 
