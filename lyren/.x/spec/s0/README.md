@@ -23,8 +23,11 @@ decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":" type "->" type "=" "|" pat "->" body
 group   = "(" pat ":" type ("," pat ":" type)* ")" | "(" name name+ ":" type ")"
 type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
+        | "(" field ("," field)* [","] ")"
         | "[" type "]"
+field   = name ":" type [":=" expr]
 pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
+        | "(" name ":=" pat ("," name ":=" pat)* ["," [".."]] ")"
 wrapper = name
 body    = expr | "match" expr "with" arm+
 expr    = infix ("|>" name atom*)*
@@ -34,7 +37,8 @@ operand = atom | name atom+
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
-        | "[" [expr ("," expr)* [","]] "]"
+        | "(" name ":=" expr ("," name ":=" expr)* [","] ")" | "()"
+        | "[" [expr ("," expr)* [","]] "]" | "[" (expr ",")* ".." expr "]"
 arm     = "|" (decimal | "_") ["when" expr] "->" body
         | "|" (name [pat] | "true" | "false") "->" body
         | "|" ("[" "]" | "[" pat "," ".." pat "]") "->" body
@@ -300,8 +304,9 @@ costs one instruction. Any other value costs a call.
 
 Like the result of a function, the type of a value is known below its
 declaration. Write it, as in `let limit : u32 := 3`, to use the value above.
-A use that comes too early is E28 at the name, and so is one inside the value
-itself. An expression of another type than the written one is E11. A value can
+A use that comes too early is E28 at the name. A value that needs itself,
+also through other values or defaults, is E29 at a name that closes the cycle.
+A cycle through a function is not checked and does not end. An expression of another type than the written one is E11. A value can
 hold the prefix of a call, as `inc` does, unless its type is written.
 
 A name alone on the right is an alias when it names a type, and otherwise a
@@ -324,15 +329,58 @@ let main :=
 The program writes B. In a type `x : u32` labels a component, and `x := 60`
 gives it a value or, in a pattern, matches it. Labels belong to the type:
 `(x : u32, y : u32)`, `(y : u32, x : u32)` and `(u32, u32)` are three types,
-and none converts to another. Write every field in the order of the type. A
-missing, unknown or misplaced field is E11, or E10 where a pattern ends
-before the last field. A repeated label is E15 at its first place.
+and none converts to another. Write the fields in the order of the type. A
+repeated label is E15 at its first place, in a type and in a product that
+stands alone.
 
-A single field needs its comma, as in `(x := 1,)`, and a comma may follow the
-last labeled field of any product. A label shares no scope with other
+A wrapper or a constructor knows the fields of its payload, so it checks each
+one where it is written: a missing, unknown, repeated or misplaced field is
+E12 at the token that stands in its place, and a value of another type is E11
+at its first token. In a pattern a wrong label is E12 at the label, and a
+pattern that ends before the last field is E10. A pattern that ends in `..`
+passes over the components that it does not name, as in
+`point (y := row, ..)`. The others keep their order.
+
+A single field needs its comma, as in `(x := 1,)`, except in the payload that
+a wrapper or a constructor takes. A comma may follow the last labeled field
+of any product. A label shares no scope with other
 names, so `(x := x,)` reads the local `x` and a field can have the name of its
 own type. Constructors take labeled products too. The labels leave no trace
 in the image, which is the one that the positional product gives.
+
+### Default values of fields
+
+~~~lr
+let shape := new (
+  wide : u32 := 60,
+  tall : u32 := 3 + low,
+)
+
+let low := 3
+
+let area :=
+  | (shape (wide := w, tall := t) : shape) : u32 -> w + t
+
+let main :=
+  | (_ : u32) -> (
+    let _ := write (area (shape ()));
+    write (area (shape (tall := 7)))
+  )
+~~~
+
+The program writes BC. A labeled field of a wrapper or of a constructor's
+payload can have a default, `label : type := value`. A construction can leave
+out such a field, and `shape ()` leaves out all of them. A field without a
+default is required.
+
+A default is a computed value of the field's type. It sees the declarations
+of the unit but no local of the place that leaves the field out. C0 evaluates
+it at each such place, in the order of the fields. A default of another type
+is E11 at its first token, also when no construction uses it. The defaults
+belong to the wrapper or the constructor, not to the type of its payload. So
+a default is E10 at its `:=` in the type of an input, in a product inside a
+payload and at a component without a label. A payload that is not written out
+there, as in `shape both`, has all its fields.
 
 ### Lists
 
@@ -349,7 +397,9 @@ let main :=
 The program writes B. `[t]` is the type of lists with items of type `t`, and
 `[a, b]` is a list with its items in order. A comma may follow the last one.
 All items have the same type. An item of another type is E11 at its first
-token. C0 evaluates the items from left to right. A list is immutable.
+token. C0 evaluates the items from left to right. A list is immutable. A last
+`..rest` continues with the items of the list `rest`, as in `[a, b, ..rest]`.
+No comma follows it.
 
 A match on a list has one arm for `[]` and one for `[x, ..rest]`, in any order.
 The second one matches the first item and the list of the others. Both places
@@ -364,8 +414,10 @@ rows of a group of clauses compare with the first row, so write their result
 type when that row gives `[]`.
 
 A list takes two words. Each item is an arena record of its own words and two
-more, so a list can hold itself, as in `node [tree]` for a sum `tree`. An item
-has at most 60 words.
+more, so a type can hold a list of itself, as in `node [tree]` for a sum `tree`
+or `after : [task]` for a wrapper `task := new (...)`. A wrapper that names
+itself elsewhere would have no finite size and is E13 at the name. An item has
+at most 60 words.
 
 ### Modules and imports
 

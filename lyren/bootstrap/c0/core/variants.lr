@@ -28,8 +28,15 @@ let type_def :=
     let marker = match fresh with
       | true  -> take b
       | false -> 0;
-    let repr = ty b;
-    let t    = match fresh with
+    let repr = match fresh with
+      | true  -> (
+        let _ := save b at_open id;
+        let t := payload_type b id;
+        let _ := save b at_open 0;
+        t
+      )
+      | false -> ty b;
+    let t = match fresh with
       | true  -> (
         let inner = save b (id + 16) repr;
         let words = save b (id + 20) (width (b, repr));
@@ -82,7 +89,7 @@ let variants : (bytes, u32, u32) -> u32 =
         | true  -> 0
         | false -> match peek b == 41 with
           | true  -> 0
-          | false -> ty b;
+          | false -> payload_type b id;
       let kind   = save b (id + 8) 4294967295;
       let result = save b (id + 12) (parent + 2147483648);
       let number = save b (id + 16) tag;
@@ -114,17 +121,224 @@ let is_sum_decl : bytes -> bool =
 
 let construct :=
   | (b : bytes) (id depth : u32) : u32 -> (
-    let tag     = lit b (word b (id + 16));
-    let payload = word b (id + 20);
-    let value   = match payload with
-      | 0 when nominal (word b (id + 12)) -> lit b 0
+    let _      := lit b (word b (id + 16));
+    let t      := word b (id + 20);
+    let result := word b (id + 12);
+    let _      := match t with
+      | 0 when nominal result -> lit b 0
       | 0 -> 0
       | _ -> (
-        let field = equal_type b payload (atom b depth false);
-        box_field b (width (b, field))
+        let _ := build_payload b id t depth;
+        box_field b (width (b, t))
       );
-    word b (id + 12)
+    result
   )
+
+// The type of a payload. Its own fields can have defaults, but not those
+// of a type inside it.
+let payload_type :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let _ := match peek b with
+      | 40 -> save b at_owner id
+      | _  -> 0;
+    let t := ty b;
+    let _ := save b at_owner 0;
+    t
+  )
+
+let field_type :=
+  | (b : bytes) (label : u32) : u32 -> (
+    let id := word b at_owner;
+    let _  := save b at_owner 0;
+    let t  := ty b;
+    let _  := match peek b with
+      | 139 -> field_default b id label t
+      | _   -> 0;
+    let _ := save b at_owner id;
+    t
+  )
+
+// A default is a computed value without a name, so its row has the columns
+// of one: the last default, the owner, kind, type, start and pending calls.
+// Then come its label and its first token.
+let field_default :=
+  | (b : bytes) (id label t : u32) : u32 -> (
+    let _ := match true with
+      | _ when id == 0    -> fail b 10
+      | _ when label == 0 -> fail b 10
+      | _                 -> take b;
+    let row := reserve b 32;
+    let _   := save b row (word b at_defaults);
+    let _   := save b (row + 4) id;
+    let _   := save b (row + 8) 4294967291;
+    let _   := save b (row + 12) t;
+    let _   := save b (row + 24) label;
+    let _   := save b (row + 28) (position b);
+    let _   := save b at_defaults row;
+    skip_value b 0
+  )
+
+let skip_value :=
+  | (b : bytes) (depth : u32) : u32 -> match peek b with
+    | 0 -> fail b 10
+    | 44 when depth == 0 -> 0
+    | 41 when depth == 0 -> 0
+    | _ -> (
+      let level := match take b with
+        | 40 -> depth + 1
+        | 91 -> depth + 1
+        | 41 -> depth - 1
+        | 93 -> depth - 1
+        | _  -> depth;
+      skip_value b level
+    )
+
+let default_of :=
+  | (b : bytes) (row id label : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ when word b (row + 24) == label -> match word b (row + 4) == id with
+      | true  -> row
+      | false -> default_of b (word b row) id label
+    | _                                 -> default_of b (word b row) id label
+
+// The payload t of a wrapper or a constructor. Where the source writes out
+// labeled fields, the type says which one comes next.
+let build_payload :=
+  | (b : bytes) (id t depth : u32) : u32 -> match true with
+    | _ when opens_fields b t -> (
+      let _ := take b;
+      let _ := build_fields b id t (depth + 1);
+      match next_label b 139 with
+        | 0 -> expect b 41
+        | _ -> fail b 12
+    )
+    | _                       -> equal_type b t (atom b depth false)
+
+let opens_fields :=
+  | (b : bytes) (t : u32) : bool -> match true with
+    | _ when simple_type t             -> false
+    | _ when 0 < label_of b t          -> field_list b
+    | _ when 0 < label_of b (word b t) -> field_list b
+    | _                                -> false
+
+let field_list :=
+  | (b : bytes) : bool -> match peek b with
+    | 40 -> match word b (position b + 12) with
+      | 41 -> true
+      | _  -> label_at b (position b + 12) 139
+    | _  -> false
+
+let build_fields :=
+  | (b : bytes) (id t depth : u32) : u32 -> match true with
+    | _ when simple_type t -> build_field b id t depth
+    | _ when is_field b t  -> build_field b id t depth
+    | _ -> (
+      let _ := build_field b id (word b t) depth;
+      build_fields b id (word b (t + 4)) depth
+    )
+
+// The next field when it has the label of t. Otherwise the default stands
+// in for it, and a field without one is E12 at the token in its place.
+let build_field :=
+  | (b : bytes) (id t depth : u32) : u32 -> (
+    let label := label_of b t;
+    match true with
+      | _ when next_label b 139 == label -> (
+        let _ := field_label b 139;
+        match label with
+          | 0 -> given_field b t depth
+          | _ -> given_field b (word b (t + 4)) depth
+      )
+      | _ -> (
+        let row := default_of b (word b at_defaults) id label;
+        match row with
+          | 0 -> fail b 12
+          | _ -> use_value b row (position b)
+      )
+  )
+
+// The value of a field. One of another type is E11 at its first token.
+let given_field :=
+  | (b : bytes) (t depth : u32) : u32 -> (
+    let place := position b;
+    let _     := match joined b t (expr b depth false) with
+      | 0 -> at_token b place 11
+      | _ -> 0;
+    match peek b with
+      | 41 -> 0
+      | _  -> expect b 44
+  )
+
+// Compile each default to a function without inputs, which a construction
+// that leaves out the field calls.
+let default_values :=
+  | (b : bytes) (row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let place := word b (row + 28);
+      let _     := open_function b row place;
+      let _     := frame b 5;
+      let _     := match joined b (word b (row + 12)) (expr b 0 false) with
+        | 0 -> at_token b place 11
+        | _ -> 0;
+      let _ := match peek b with
+        | 41 -> 0
+        | _  -> expect b 44;
+      let _ := frame b 6;
+      let _ := ins b 15;
+      default_values b (word b row)
+    )
+
+// Call a computed value. Its use by another value leaves a row with the
+// last use, both values and the place, and the user keeps its last row.
+let use_value :=
+  | (b : bytes) (id place : u32) : u32 -> (
+    let user := word b at_function;
+    let _    := match word b (user + 8) with
+      | 4294967291 -> (
+        let row := reserve b 16;
+        let _   := save b row (word b at_uses);
+        let _   := save b (row  + 4)  user;
+        let _   := save b (row  + 8)  id;
+        let _   := save b (row  + 12) place;
+        let _   := save b (user + 20) row;
+        save b at_uses row
+      )
+      | _          -> 0;
+    direct b id
+  )
+
+// No value can need itself. This visits the uses of each value once: its
+// last row is 1 while they are open and zero when they are done.
+let settle_all :=
+  | (b : bytes) (row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let _ := settle b (word b (row + 4)) (word b (row + 12));
+      settle_all b (word b row)
+    )
+
+let settle :=
+  | (b : bytes) (id place : u32) : u32 -> (
+    let last := word b (id + 20);
+    match last with
+      | 0 -> 0
+      | 1 -> at_token b place 29
+      | _ -> (
+        let _ := save b (id + 20) 1;
+        let _ := settle_uses b id last;
+        save b (id + 20) 0
+      )
+  )
+
+let settle_uses :=
+  | (b : bytes) (id row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ when word b (row + 4) == id -> (
+      let _ := settle b (word b (row + 8)) (word b (row + 12));
+      settle_uses b id (word b row)
+    )
+    | _                             -> 0
 
 let arm_name :=
   | (b : bytes) (subject depth marker : u32) : u32 -> (

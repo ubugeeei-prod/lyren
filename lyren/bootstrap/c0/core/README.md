@@ -10,11 +10,11 @@ functions, including forward calls between expressions and clauses.
 | [lexer.lr](lexer.lr) | Arena access, source offsets, diagnostics and tokenization |
 | [modules.lr](modules.lr) | Modules of a joined unit and their imports |
 | [image.lr](image.lr) | B0 instructions, frame slots and runtime support |
-| [signatures.lr](signatures.lr) | Types, function headers, patterns and local bindings |
+| [signatures.lr](signatures.lr) | Types, function headers and local bindings |
 | [expressions.lr](expressions.lr) | Calls, expressions and whole-unit analysis |
 | [variants.lr](variants.lr) | Nominal types, constructors, guards and match arms |
 | [emit.lr](emit.lr) | Field layout, entry points, reachability and relocation |
-| [clauses.lr](clauses.lr) | Clause groups, coverage checks and static dispatch |
+| [clauses.lr](clauses.lr) | Clause groups, coverage checks, static dispatch and product patterns |
 
 ## Rebuild the compiler
 
@@ -51,9 +51,12 @@ Typed clauses infer results in declaration order. Explicit signatures allow forw
 between the lexer and the parser and removes their headers, so later
 passes see one unit. A unit without headers skips the pass.
 A [computed value](../../../.x/spec/s0/#computed-values) compiles to a function
-without inputs, which `computed` calls at each use.
+without inputs, which `computed` calls at each use. The
+[default of a field](../../../.x/spec/s0/#default-values-of-fields) is one without
+a name. `use_value` records which value uses which, and `settle_all` visits
+these rows once after the last definition to reject a cycle.
 The type of a [list](../../../.x/spec/s0/#lists) is the interned product of
-bytes and its item, moved by 2000000, so it has the width of a record at hand.
+bytes and its item, moved by 2000000.
 `joined` gives the type that two values share when one holds an empty list.
 Operators follow [their precedence](../../../.x/spec/s0/#pipelines-and-operator-precedence)
 and a pipe passes its left value as the last input. `pipeline` compiles the

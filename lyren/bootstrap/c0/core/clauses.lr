@@ -301,9 +301,7 @@ let emit_rows :=
 let emit_group :=
   | (b : bytes) (g : u32) : u32 -> (
     let first = word b (g + 4);
-    let _     = save b at_function g;
-    let start = save b (g + 16) (pc b);
-    let _     = link (b, word b (g + 20), start);
+    let _     = open_function b g (position b);
     let _     = frame b 5;
     let _     = save b at_reentry (pc b);
     let _     = store_range b 0 (width (b, word b (g + 8)));
@@ -335,3 +333,110 @@ let clause_cursor :=
       0
     )
     | _          -> word b (p + 4)
+
+// The last binding can capture the remaining product.
+let pattern_more :=
+  | (b : bytes) (p depth : u32) : bool -> match word b p with
+    | 0  -> false
+    | 40 -> pattern_more b (p + 12) (depth + 1)
+    | 41 -> match depth with
+      | 0 -> false
+      | _ -> pattern_more b (p + 12) (depth - 1)
+    | _ when 0 < depth -> pattern_more b (p + 12) depth
+    | 44               -> true
+    | _                -> word b (p + 12) == 44
+
+// A field's pattern names its label, in the order of the type.
+let component :=
+  | (b : bytes) (t : u32) : u32 -> match is_field b t with
+    | false -> pattern (b, t)
+    | true  -> (
+      let place = position b;
+      match field_label b 139 == word b t with
+        | true  -> pattern (b, word b (t + 4))
+        | false -> at_token b place 12
+    )
+
+let pattern_items :=
+  | (b : bytes) (t : u32) : u32 -> (
+    let valid = match simple_type t with
+      | true  -> fail b 11
+      | false -> 0;
+    match is_field b t with
+      | true  -> (
+        let last = component b t;
+        match peek b with
+          | 44 -> take b
+          | _  -> 0
+      )
+      | false -> (
+        let head  = component b (word b t);
+        let comma = expect b 44;
+        let right = word b (t + 4);
+        match true with
+          | _ when label_waits b 139             -> pattern_items b right
+          | _ when pattern_more b (position b) 0 -> pattern_items b right
+          | _                                    -> pattern (b, right)
+      )
+  )
+
+let pattern : (bytes, u32) -> u32 =
+  | (b, t) -> match peek b == 40 with
+    | false -> (
+      let id = take b;
+      match true with
+        | _ when id < symbol_rows -> bind b id t
+        | _ when word b (id + 8) == 4294967293 -> (
+          let exact = equal_type b (word b (id + 12)) t;
+          match wrapped t with
+            | true  -> pattern (b, word b (t - 1073741824 + 16))
+            | false -> fail b 11
+        )
+        | _                                    -> bind b id t
+    )
+    | true  -> (
+      let open  = take b;
+      let items = match true with
+        | _ when ends_open b (position b) 0 -> open_items b t
+        | _ when is_field b t               -> (let only = component b t; expect b 44)
+        | _                                 -> pattern_items b t;
+      expect b 41
+    )
+
+// Whether the last token of the open product pattern is two dots.
+let ends_open :=
+  | (b : bytes) (p depth : u32) : bool -> match word b p with
+    | 0  -> false
+    | 40 -> ends_open b (p + 12) (depth + 1)
+    | 41 -> match depth with
+      | 0 -> word b (p - 12) == 149
+      | _ -> ends_open b (p + 12) (depth - 1)
+    | _  -> ends_open b (p + 12) depth
+
+// A pattern that ends in two dots passes over the components that it leaves
+// out. The others keep their order. One that matches no component is E12.
+let open_items :=
+  | (b : bytes) (t : u32) : u32 -> match true with
+    | _ when simple_type t -> fail b 11
+    | _ when is_field b t  -> (let _ := open_item b t; open_end b)
+    | _ -> (
+      let _    := open_item b (word b t);
+      let rest := word b (t + 4);
+      match true with
+        | _ when simple_type rest -> (let _ := open_item b rest; open_end b)
+        | _                       -> open_items b rest
+    )
+
+let open_item :=
+  | (b : bytes) (t : u32) : u32 -> match peek b with
+    | 149 -> bind b 136 t
+    | _ when next_label b 139 == label_of b t -> (
+      let _ := component b t;
+      expect b 44
+    )
+    | _                                       -> bind b 136 t
+
+let open_end :=
+  | (b : bytes) : u32 -> match peek b with
+    | 149 -> take b
+    | _   -> fail b 12
