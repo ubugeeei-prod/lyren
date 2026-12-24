@@ -461,6 +461,62 @@ let elf_lower :=
     elf_blocks b origin i count ops cur old
   )
 
+let elf_text :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true  -> i
+    | false -> (
+      let _ := write (get (s, i));
+      elf_text s (i + 1)
+    )
+
+// Every trap ends here with status 1. Only a failed charge leaves r8
+// negative. Then write one line in one call: the last part of argv[0] and
+// the message. argv is its offset from rsp, which no charge finds moved.
+let elf_report :=
+  | (argv addr : u32) : u32 -> (
+    let message := ": Out of fuel\n";
+    // test r8,r8 / jns exit / mov rsi,[rsp+argv] / test rsi,rsi / jz exit
+    let fuel := elf_three 77 133 192 + elf_two 121 65;
+    let name := elf_three 72 139 180 + elf_one 36 + elf_word argv;
+    let none := elf_three 72 133 246 + elf_two 116 52;
+    // mov rcx,rsi / next: mov al,[rcx] / inc rcx / cmp al,'/'
+    // cmove rsi,rcx / test al,al / jnz next / sub rcx,rsi / dec ecx
+    let scan   := elf_text "\x48\x89\xf1\x8a\x01\x48\xff\xc1\x3c\x2f" 0;
+    let slash  := elf_text "\x48\x0f\x44\xf1\x84\xc0\x75\xf1" 0;
+    let length := elf_text "\x48\x29\xf1\xff\xc9" 0;
+    // Push both parts as iovec records, the last field first. writev (2).
+    let last   := elf_two 106 (size message) + elf_immediate 104 (addr + 96);
+    let first  := elf_two 81 86 + elf_three 72 137 230;
+    let fd     := elf_immediate 191 2 + elf_immediate 186 2;
+    let call   := elf_immediate 184 20 + elf_two 15 5;
+    let status := elf_immediate 191 1;
+    let exit   := elf_immediate 184 60 + elf_two 15 5;
+    let part   := fuel + name + none + (scan + slash + length);
+    let line   := last + first + (fd + call);
+    let _      := elf_pad (part + line + (status + exit)) 96;
+    96 + elf_text message 0
+  )
+
+// The trap at its fixed address continues in the report. rax is free.
+let elf_start :=
+  | (report : u32) : u32 -> (
+    let _ := elf_pad (elf_jump report) 16;
+    let _ := elf_exit_code 0;
+    elf_registers 0
+  )
+
+// The program for count records of b, with a report behind its last trap.
+// Bootstrap tools go without one, since the seed fixes their bytes.
+let elf_program :=
+  | (b : bytes) (origin count : u32) : u32 -> (
+    let report := elf_block count + 3;
+    let _      := elf_header (get (b, origin + 3)) (count + 2);
+    let _      := elf_start report;
+    let trap   := elf_lower b origin 0 count;
+    let _      := elf_pad (trap + elf_report 8 report) 128;
+    elf_fail 0
+  )
+
 // Exact x86-64 lengths for compact tools, including the nine-byte fuel
 // check. Process I/O has already become Call. Only filters use 18 and 19.
 let elf_width :=

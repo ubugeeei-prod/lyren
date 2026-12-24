@@ -226,7 +226,8 @@ LRP1 keeps two 16 KiB buffers beyond the return stack, outside B0 memory.
 Open, read and write retry EINTR. Flush handles short writes, runs on
 descriptor changes, Halt, traps and explicit exits, and reports failures
 with status 3. SIGPIPE is ignored. Reporting an I/O error on stderr is
-best effort. Keep the
+best effort. A process without fuel exits 1 after a line such as
+`lyren: Out of fuel` on stderr. Other traps print nothing. Keep the
 [plain checks](../compiler/backends/native/darwin_arm64.md#focused-checks)
 separate from these process tests.
 
@@ -297,7 +298,8 @@ let start_job :=
   its own fuel and native stack. The caller receives the lowest free handle
   from 1 to 16. Neither side sees a later write by the other.
 - `host_finish result` copies the bytes out and ends the worker with
-  status 0. A trap gives status 1. `process_exit n` ends only the worker.
+  status 0. A trap gives status 1, and a worker without fuel writes the
+  same line as a process. `process_exit n` ends only the worker.
   A worker has no B0 streams: Read or Write gives status 3 and the
   runtime's I/O message on stderr.
 - `host_join (handle, buffer)` waits with `pthread_join`, copies at most

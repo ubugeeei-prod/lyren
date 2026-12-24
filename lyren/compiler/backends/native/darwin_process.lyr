@@ -33,27 +33,36 @@ let host_imports :=
   | 24 -> 25
   | _  -> write 256
 
+// Every version ends with the two names of the report about fuel.
+let import_name :=
+  | (last index : u32) -> match index - last with
+    | 1 -> "_getprogname\x00"
+    | 2 -> "_dprintf\x00"
+    | _ -> host_name index
+
 let host_names :=
-  | (names : bytes) (index end at : u32) : u32 ->
-    match end < index with
+  | (names : bytes) (index last at : u32) : u32 ->
+    match last + 2 < index with
       | true  -> at
       | false -> (
-        let n := copy names at (host_name index) 0;
-        host_names names (index + 1) end (at + n)
+        let n := copy names at (import_name last index) 0;
+        host_names names (index + 1) last (at + n)
       )
 
 let host_symbols :=
-  | (index end at : u32) : u32 -> match end < index with
+  | (index last at : u32) : u32 -> match last + 2 < index with
     | true  -> at
     | false -> (
       let _ := symbol at 1;
-      let n := size (host_name index);
-      host_symbols (index + 1) end (at + n)
+      let n := size (import_name last index);
+      host_symbols (index + 1) last (at + n)
     )
 
 let process_symbols :=
   | (host : bytes) (imports : u32) (names : bytes) (length : u32) -> (
     let _ := host_relocations host 0 (load_word host 4);
+    let _ := relocation 804 (imports + 2);
+    let _ := relocation 788 (imports + 1);
     let _ := relocation 700 7;
     let _ := relocation 672 6;
     let _ := relocation 460 5;
@@ -76,7 +85,8 @@ let process_symbols :=
 // The 144-byte frame saves argc/argv at 80/88 and keeps the two fds at
 // 96/100, input cursor/end at 104/108, output size at 112, library caller
 // LR at 120, write progress at 128 and the report environment at 136.
-// Every exit calls flush at 340 from 120. LRP5 first joins its workers.
+// Every exit calls flush at 340 from 120 and ends at 784. LRP5 first joins
+// its workers.
 let process_entry :=
   | (mib start exit : u32) -> (
     let _ := raw "\xfd\x7b\xb7\xa9\xfd\x03\x00\x91";
@@ -93,11 +103,11 @@ let process_entry :=
     let _ := raw "\x20\x00\x80\xd2";
     let _ := word (size_in 1 mib + 32);
     let _ := raw "\x21\x10\x40\x91\x00\x00\x00\x94";
-    let _ := raw "\xf3\x03\x00\xaa\x9a\x01\x00\x10\x73\x01\x00\xb4";
+    let _ := raw "\xf3\x03\x00\xaa\x9a\x01\x00\x10\x53\x16\x00\xb4";
 
     // 68: ignore SIGPIPE, check SIG_ERR, initialize stacks at 128.
     let _ := raw "\xa0\x01\x80\x52\x21\x00\x80\xd2\x00\x00\x00\x94";
-    let _ := raw "\x1f\x04\x00\xb1\xc0\x00\x00\x54\x0a\x00\x00\x14";
+    let _ := raw "\x1f\x04\x00\xb1\xa0\x15\x00\x54\x0a\x00\x00\x14";
 
     // 92: five billion fuel units, then the first lowered instruction.
     let _ := raw "\x16\x40\x9e\xd2\xb6\x40\xa5\xf2\x36\x00\xc0\xf2";
@@ -106,7 +116,7 @@ let process_entry :=
     // 108: trap. 116: Halt. Even reject's write 256 must flush stderr.
     let _ := raw "\x34\x00\x80\x52\x02\x00\x00\x14\x14\x00\x80\x52";
     let _ := branch 2483027968 120 exit;
-    let _ := branch 335544320  124 240;
+    let _ := branch 335544320  124 784;
 
     // 128: set x23..x25, x20 and x21 before loading fuel.
     let _ := word (operands_at mib);
@@ -249,6 +259,20 @@ let process_control :=
     branch 335544320 772 120
   )
 
+let process_report :=
+  | (_ : u32) -> (
+    // 776: no memory or no signal. x22 is not loaded yet, so say nothing.
+    let _ := raw "\x34\x00\x80\x52";
+    let _ := branch 335544320 780 240;
+
+    // 784: only a failed charge leaves x22 negative. dprintf writes the
+    // line in one piece. Its variadic argument lies on the stack.
+    let _ := raw "\x16\xef\xff\xb6\x00\x00\x00\x94\xe0\x0f\x1f\xf8\x40\x00\x80\x52";
+    let _ := raw "\x81\x00\x00\x10\x00\x00\x00\x94\xff\x43\x00\x91";
+    let _ := branch 335544320 812 240;
+    raw "%s: Out of fuel\n\x00\x00\x00\x00"
+  )
+
 let process_runtime :=
   | (mib start exit : u32) -> (
     let _        := process_entry mib start exit;
@@ -258,8 +282,9 @@ let process_runtime :=
     let _        := process_flush 0;
     let _        := process_argc  0;
     let _        := process_arg_is mib;
-    let _        := process_open 0;
-    process_control 0
+    let _        := process_open    0;
+    let _        := process_control 0;
+    process_report 0
   )
 
 let process_target :=
@@ -405,11 +430,11 @@ let main :=
     let length  := plan_image image t offsets codes start;
     let padding := length % 8;
     let imports := host_imports slots;
-    let names   := alloc 192;
+    let names   := alloc 208;
     let used    := 57 + host_names names 8 imports 0;
     let strings := (used + 7) / 8 * 8;
-    let calls   := 10 + load_word host 4;
-    let _       := header (length + padding) calls imports strings;
+    let calls   := 12 + load_word host 4;
+    let _       := header (length + padding) calls (imports + 2) strings;
     let _       := process_runtime mib start exit;
     let _       := emit_host host;
     let _       := lower image t offsets 0 n start;

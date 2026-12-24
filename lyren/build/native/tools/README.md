@@ -138,11 +138,11 @@ or linker relinks.
 Operation 48 reads an ordinary configuration module on stdin and prefixes
 the packaged `configure.lyr` prelude. It runs the sibling `configure` front
 end on that unit and then `c0` on the unit and the printed entry, and
-writes the B0 program to stdout. Both siblings get an empty environment
-and must leave stderr empty. A rejection exits 1 with one `C` or `E`
-line, whose offset the helper moves from the unit into the module. A
-location in the prelude becomes offset 0. Any other failure reaches the
-driver on fd 3. The helper runs nothing from the module.
+writes the B0 program to stdout. Both siblings get an empty environment.
+A rejection exits 1 with one `C` or `E` line, whose offset the helper moves
+from the unit into the module. A location in the prelude becomes offset 0.
+Any other failure reaches the driver on fd 3, and what a sibling wrote to
+stderr is its reason. The helper runs nothing from the module.
 
 Operation 49 takes the driver's working directory and lyren's original
 arguments, and it keeps the driver's stdin, stdout and stderr. Without a

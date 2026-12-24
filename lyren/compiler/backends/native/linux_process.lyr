@@ -196,16 +196,8 @@ let linux_io_error : u32 -> u32 :=
     let report  := fd + ptr + (len + op + call);
     let used    := report + (status + stop + exit);
     let padding := elf_pad used 64;
-    64 + linux_text message 0
+    64 + elf_text message 0
   )
-
-let linux_text :=
-  | (s : bytes) (i : u32) : u32 -> match i = size s with
-    | true  -> i
-    | false -> (
-      let x := write (get (s, i));
-      linux_text s (i + 1)
-    )
 
 // LRP2. Keep Linux's negative errno in the low word. Consume the
 // flattened input and leave eax as the single result.
@@ -425,13 +417,19 @@ let linux_scratch : u32 -> u32 :=
 
 // One block for the fallthrough trap, then two blocks per routine.
 // Slots 0..4 implement process.lyr, 5 and 6 replace stream operations,
-// slot 7 is the I/O error path, and 8..17 implement host_process.lyr.
+// slot 7 is the I/O error path, and 8..17 implement host_process.lyr. The
+// report of exhausted fuel takes the slot after the last routine.
 let linux_target :=
   | (count slot : u32) : u32 -> count + 1 + slot * 2
 
 let linux_routines :=
   | (mib slot failure end : u32) : u32 -> match slot with
-    | _ when slot = end -> elf_fail 0
+    | _ when slot = end -> (
+      // The report follows two blocks for every routine from 7 on.
+      let report := failure + (end - 7) * 128;
+      let _      := elf_pad (elf_report 8 report) 128;
+      elf_fail 0
+    )
     | 7 -> (
       let error   := linux_io_error failure;
       let padding := elf_pad error 128;
@@ -569,8 +567,8 @@ let linux_program :=
     let base    := elf_block 0;
     let end     := elf_layout image spans addresses ops cur old 0 base;
     let blocks  := (end - base + 63) / 64;
-    let _       := elf_header mib (linux_target blocks routines);
-    let _       := elf_prologue 0;
+    let _       := elf_header mib (linux_target blocks (routines + 1));
+    let _       := elf_start (elf_block (linux_target blocks routines));
     let trap    := linux_blocks image spans addresses 0 blocks;
     let padding := elf_block blocks - end;
     let _       := elf_pad trap (padding + 64);
