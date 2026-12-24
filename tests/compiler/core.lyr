@@ -27,6 +27,46 @@ let core_write :=
         | _ -> core_write fd buf (i + n) end
     )
 
+let core_text :=
+  | (buf : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end           -> i
+    | _ when get (buf, i) = 32 -> core_text buf (i + 1) end
+    | _                        -> i
+
+let core_line :=
+  | (buf : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> i
+    | false -> match get (buf, i) with
+      | 10 -> i + 1
+      | _  -> core_line buf (i + 1) end
+
+let core_move :=
+  | (buf : bytes) (out i end : u32) : u32 -> match i = end with
+    | true  -> out
+    | false -> (
+      let _ := put (buf, out, get (buf, i));
+      core_move buf (out + 1) (i + 1) end
+    )
+
+let core_comment :=
+  | (buf : bytes) (i end : u32) : bool -> match i + 1 < end with
+    | true  -> get (buf, i) * 256 + get (buf, i + 1) = 12079
+    | false -> false
+
+// Keep the lines of a source that hold more than a comment, in place. The
+// result is their size. The image of the core does not depend on comments,
+// and the entry of a suite needs the room beside it.
+let core_code :=
+  | (buf : bytes) (out i end : u32) : u32 -> match i = end with
+    | true  -> out
+    | false -> (
+      let next := core_line buf i end;
+      let kept := match core_comment buf (core_text buf i end) end with
+        | true  -> out
+        | false -> core_move buf out i next;
+      core_code buf kept next end
+    )
+
 let core_parts :=
   | (fd : u32) (buf : bytes) (i : u32) : u32 -> (
     let leaf := core_leaf i;
@@ -34,7 +74,8 @@ let core_parts :=
       | 0 -> core_checked (host_close fd)
       | _ -> (
         let path := append_bytes "lyren/bootstrap/c0/core/" leaf;
-        let n    := core_checked (read_file path buf);
+        let full := core_checked (read_file path buf);
+        let n    := core_code buf 0 0 full;
 
         // Match join in native/bootstrap.lyr. Each file already ends in LF.
         let _ := match i with
@@ -60,8 +101,8 @@ let wide_core_path :=
     let fd     := core_checked (open_file path 577 384);
     let buf    := alloc 32768;
     let layout := "lyren/bootstrap/c0/core/layout_wide.lyr";
-    let n      := core_checked (read_file layout buf);
-    let _      := core_write fd buf 0 n;
+    let full   := core_checked (read_file layout buf);
+    let _      := core_write fd buf 0 (core_code buf 0 0 full);
     let _      := core_parts fd buf 1;
     path
   )
