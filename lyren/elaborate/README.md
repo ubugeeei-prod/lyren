@@ -611,8 +611,7 @@ gave after its possible owner changed, and one of a loan whose temporary
 owner a call dropped, are unsupported. A clause value that owns a future
 and never runs still ends that future's loan unchecked. The checker never
 runs a program. No unit can construct a slice or a vec yet, and the
-evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
-operation. The
+evaluator cannot run a pointer operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the

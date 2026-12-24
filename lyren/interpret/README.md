@@ -40,6 +40,8 @@ between files. For the run filter, then join these files in this order.
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
 9. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
+7. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
+   `with (alloc p) (e)`.
 10. [operators.lyr](operators.lyr) runs the operators on integers and truth
    values.
 8. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
@@ -128,8 +130,8 @@ so a build that fills the value records leaves `main` fewer.
 
 ## Ownership at run time
 
-Only a value of a nominal type, or an option that holds one, is a
-resource and moves. Every other value is shared by all of its uses. Each
+Only a value of a nominal type, a [box](storage.md), or an option that
+holds one, is a resource and moves. Every other value is shared by all of its uses. Each
 call has a frame of bindings. An owner drops what it still holds when its
 frame ends, in reverse order of acquisition, and a view never does.
 
@@ -407,6 +409,12 @@ truth value in a hole. The evaluator shares a text like a number, so the
 new text that holes make takes no allocation and no drop that a run
 reports.
 
+## Storage
+
+`box e`, `box.init e`, `arena n` and the scope `with (alloc p) (e)` run as
+[boxes and arenas](storage.md) describes: the order of a request, the
+failure `oom`, the drops and what ends with an arena.
+
 ## Captures
 
 A clause value or a future captures each named binding of the frame
@@ -524,8 +532,9 @@ what they own on the way, and the scope gives `err` of the failure's
 payload, while an `e` that completes gives `ok` of its value, and the
 run goes on after the scope. Where a sequence discards the result, the
 scope gives the payload itself, which the discard drops in the running
-frame, as dropping `ok v` or `err x` drops `v` or `x`. Another handler is
-unsupported 1. EFF.FAIL.121 to 127 trace kept results.
+frame, as dropping `ok v` or `err x` drops `v` or `x`. EFF.FAIL.121
+to 127 trace kept results. `alloc p` selects the provider of
+[boxes](storage.md), and any other handler is unsupported 1.
 
 `e?` runs `e` once and gives the payload of `ok v`, or raises that of
 `err x` as `fail x` does, at the offset of `e`. EFF.FAIL.141 to 145 trace
@@ -604,7 +613,7 @@ goes to the CLI diagnostics.
 | depth | 31, less what the deepest declared sum reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 104,520 bytes beside the syntax arena. A value is never
+The arena takes 104,524 bytes beside the syntax arena. A value is never
 freed during a run. Unit, the Booleans, none and each prelude word have
 one shared value, and a function, a constructor or a top-level value is
 made at its first use and shared by every later one, so a call or a
@@ -634,10 +643,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 140,232 of the
-655,359 bytes and about 37,900 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 146,732 of the
+655,359 bytes and about 39,600 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 41,849 bytes and about 12,000 tokens. A written byte
+the lexer's text decoder, 42,249 bytes and about 12,100 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
@@ -653,7 +662,7 @@ projection function `.name`, a pair whose right name is a scalar alias, a
 number in a field of a sum's parameter type, or under `some`, that no
 written type gives the width that arithmetic needs, as in
 `match leaf 3 with | leaf r -> r + 1`, effects other than `log` and `fail`, handlers
-other than `attempt`, destructors with effects, constructor clauses and
+other than `attempt` and `alloc`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are

@@ -7,9 +7,7 @@
 //   0   outcome, a byte: 0 while running, then invalid, unsupported or limit
 //   1   a byte that turns 1 once evaluation halts, at a raise or an outcome
 //   2   a byte: the levels reserved for walks of nested values
-//   3   a byte: 1 when the run stopped at build time, before main, in the
-//       value of a comptime expression, and 2 when it reaches main in a unit
-//       that names a floating type
+//   3   a byte that adds up what the run has met, see run_marked
 //   4   the broken obligation, the missing feature or the exceeded limit
 //   8   source offset of the outcome
 //   12  next free value record
@@ -28,6 +26,7 @@
 //   64  the captures the running frame sees after its own bindings
 //   68  the input of the running pipeline, times run_binding_limit plus the
 //       hidden binding that holds its value until the call takes it, or zero
+//   72  the provider that serves the next request, or zero for the heap
 let run_declaration_limit := 1024
 
 let run_binding_limit     := 512
@@ -48,23 +47,23 @@ let run_depth_limit      := 31
 
 let run_bucket_count     := 1024
 
-let run_declaration_base := 72
+let run_declaration_base := 76
 
-let run_bucket_base      := 16456
+let run_bucket_base      := 16460
 
-let run_binding_base     := 20552
+let run_binding_base     := 20556
 
-let run_event_base       := 28744
+let run_event_base       := 28748
 
-let run_resource_base    := 34888
+let run_resource_base    := 34892
 
-let run_value_base       := 36936
+let run_value_base       := 36940
 
 let run_resolution_limit := 256
 
-let run_resolution_base  := 102472
+let run_resolution_base  := 102476
 
-let run_arena_size       := 104520
+let run_arena_size       := 104524
 
 // Outcomes. A completed run has none. An invalid run broke an ownership
 // obligation that the checker should have ruled out. A missing feature
@@ -201,6 +200,23 @@ let kept_word :=
 
 let outcome :=
   | (v : bytes) : u32 -> get (v, 0)
+
+// What a run may meet: a halt at build time, before main, in the value of a
+// comptime expression, main in a unit that names a floating type, and the
+// end of an arena with its owner.
+let mark_build    := 1
+
+let mark_floating := 2
+
+let mark_closed   := 4
+
+let run_marked :=
+  | (v : bytes) (mark : u32) : bool -> get (v, 3) / mark % 2 = 1
+
+let mark_run :=
+  | (v : bytes) (mark : u32) : u32 -> match run_marked v mark with
+    | true  -> 0
+    | false -> put (v, 3, get (v, 3) + mark)
 
 let outcome_detail :=
   | (v : bytes) : u32 -> load_word v 4
@@ -342,10 +358,11 @@ let run_bucket_row :=
   | (b : bytes) (name : u32) : u32 ->
     run_bucket_base + run_name_hash b (node_start b name) (node_end b name) 0 * 4
 
-// Bindings are 16-byte records on a stack: the name node, the value and
-// the state. An owner drops its value when its scope ends. A view only
-// lends it, as a loan argument and a candidate payload do. A hidden
-// binding has no name, as the subject of a match.
+// Bindings are 16-byte records on a stack: the name node, the value, the
+// state and the arena that ends with the binding, see keep_arena, or zero.
+// An owner drops its value when its scope ends. A view only lends it, as a
+// loan argument and a candidate payload do. A hidden binding has no name,
+// as the subject of a match.
 let held_owner := 1
 
 let held_view  := 2
@@ -390,8 +407,9 @@ let bind_value :=
       | true  -> (
         let row := run_binding_row index;
         let _   := store_word v row name;
-        let _   := store_word v (row + 4) value;
-        let _   := store_word v (row + 8) state;
+        let _   := store_word v (row + 4)  value;
+        let _   := store_word v (row + 8)  state;
+        let _   := store_word v (row + 12) 0;
         let _   := store_word v 16 (index + 1);
         index
       )
@@ -436,31 +454,6 @@ let observe :=
         let _   := store_word v (row + 4) node;
         let _   := store_word v (row + 8) detail;
         store_word v 32 (index + 1)
-      )
-  )
-
-// Each value of a nominal type is a resource with one state byte: live
-// once made and dropped once destroyed.
-let resource_live    := 1
-
-let resource_dropped := 2
-
-let resource_state :=
-  | (v : bytes) (resource : u32) : u32 -> get (v, run_resource_base + resource)
-
-let set_resource :=
-  | (v : bytes) (resource state : u32) : u32 ->
-    put (v, run_resource_base + resource, state)
-
-let make_resource :=
-  | (v : bytes) (at : u32) : u32 -> (
-    let resource := load_word v 36;
-    match resource < run_resource_limit with
-      | false -> exceeded v exceeded_resources at
-      | true  -> (
-        let _ := set_resource v resource resource_live;
-        let _ := store_word v 36 (resource + 1);
-        resource
       )
   )
 
@@ -569,6 +562,18 @@ let value_result := 26
 let value_float   := 27
 
 let value_literal := 28
+
+// A box holds its payload, its provider or zero for the heap, and its
+// resource. A provider holds the slots it has left, the boxes it holds and
+// 1 once it ended. A handler alloc p holds p. oom is what a failed request
+// raises.
+let value_box      := 29
+
+let value_provider := 30
+
+let value_handler  := 31
+
+let value_oom      := 32
 
 // A halted evaluation gives zero, which is no value: it has no kind and
 // holds nothing to drop.
