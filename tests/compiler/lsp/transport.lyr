@@ -16,9 +16,6 @@ let main :=
     out (literal "LSP transport tests passed.\n")
   )
 
-let parse_error :=
-  | (c : client) (json : bytes) : u32 -> contains (request (c, json)) "\"code\":-32700"
-
 let protocol_errors :=
   | (path : bytes) : u32 -> (
     let c       := launch path;
@@ -44,12 +41,8 @@ let protocol_errors :=
     finish c 0
   )
 
-let reject_frame :=
-  | (path input : bytes) : u32 -> (
-    let c := launch path;
-    let _ := raw (c, input);
-    finish c 1
-  )
+let parse_error :=
+  | (c : client) (json : bytes) : u32 -> contains (request (c, json)) "\"code\":-32700"
 
 let malformed_transport :=
   | (path : bytes) : u32 -> (
@@ -69,12 +62,11 @@ let malformed_transport :=
     reject_frame path "X: \xff\r\nContent-Length: 0\r\n\r\n"
   )
 
-// An invalid request behind a header line that the host ignores.
-let send_header :=
-  | (c : client) (field : bytes) : u32 -> (
-    let _ := raw (c, "X:");
-    let _ := raw (c, field);
-    raw (c, "\r\nContent-Length: 1\r\n\r\n1")
+let reject_frame :=
+  | (path input : bytes) : u32 -> (
+    let c := launch path;
+    let _ := raw (c, input);
+    finish c 1
   )
 
 let header_limit :=
@@ -87,41 +79,12 @@ let header_limit :=
     finish c status
   )
 
-// One instruction budget lasts the host for a whole session. A header line
-// of 8,000 bytes takes 14 million instructions, so these lines take more
-// than the five billion of a program that asks for no memory.
-let long_session :=
-  | (path : bytes) : u32 -> (
-    let c := launch path;
-    let _ := repeat_header c (fill (alloc 8000) 8000 97) 360;
-    finish c 0
-  )
-
-let repeat_header :=
-  | (c : client) (field : bytes) (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := send_header c field;
-      let _ := contains (receive c) "-32600";
-      repeat_header c field (n - 1)
-    )
-
-let write_padding :=
-  | (c : client) (b : bytes) (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := raw (c, b);
-      write_padding c b (n - 1)
-    )
-
-let max_frame :=
-  | (path : bytes) : u32 -> (
-    let c := launch path;
-    let _ := raw (c, "Content-Length: 8388608\r\n\r\n");
-    let _ := write_padding c (alloc 32768) 256;
-    let _ := contains (receive c) "Message exceeds the server limit";
-    let _ := initialize c;
-    finish c 0
+// An invalid request behind a header line that the host ignores.
+let send_header :=
+  | (c : client) (field : bytes) : u32 -> (
+    let _ := raw (c, "X:");
+    let _ := raw (c, field);
+    raw (c, "\r\nContent-Length: 1\r\n\r\n1")
   )
 
 let bad_then_good :=
@@ -154,3 +117,40 @@ let bad_then_good :=
     let _ := contains (receive c) "\"capabilities\":";
     notify_exit c 1
   )
+
+let write_padding :=
+  | (c : client) (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := raw (c, b);
+      write_padding c b (n - 1)
+    )
+
+let max_frame :=
+  | (path : bytes) : u32 -> (
+    let c := launch path;
+    let _ := raw (c, "Content-Length: 8388608\r\n\r\n");
+    let _ := write_padding c (alloc 32768) 256;
+    let _ := contains (receive c) "Message exceeds the server limit";
+    let _ := initialize c;
+    finish c 0
+  )
+
+// One instruction budget lasts the host for a whole session. A header line
+// of 8,000 bytes takes 14 million instructions, so these lines take more
+// than the five billion of a program that asks for no memory.
+let long_session :=
+  | (path : bytes) : u32 -> (
+    let c := launch path;
+    let _ := repeat_header c (fill (alloc 8000) 8000 97) 360;
+    finish c 0
+  )
+
+let repeat_header :=
+  | (c : client) (field : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := send_header c field;
+      let _ := contains (receive c) "-32600";
+      repeat_header c field (n - 1)
+    )

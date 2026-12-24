@@ -3,25 +3,20 @@
 // column come from counting here and not from the server's reading of them.
 // buffer ends a text with a NUL, which counts as its end.
 
-// Whether an edit can name the address: it splits neither a CRLF nor the
-// bytes of a character.
-let nameable :=
-  | (b : bytes) (at : u32) : bool -> match get (b, at) with
-    | 10 when 0 < at -> match get (b, at - 1) with
-      | 13 -> false
-      | _  -> true
-    | _ when get (b, at) - 128 < 64 -> false
-    | _                             -> true
+let spliced :=
+  | (text start stop piece : u32) : u32 ->
+    cat (slice text 0 start) piece (slice text stop (length text))
 
-let named_before :=
-  | (b : bytes) (at : u32) : u32 -> match at with
-    | _ when nameable b at -> at
-    | _                    -> named_before b (at - 1)
+// The content change that puts a piece in place of the bytes from start on.
+let ranged :=
+  | (b : bytes) (start stop piece : u32) : u32 -> (
+    let range := span (position_of b start, position_of b stop);
+    let head  := cat (literal "{\"range\":") range (literal ",\"text\":\"");
+    cat head (quoted piece) (literal "\"}")
+  )
 
-let named_after :=
-  | (b : bytes) (at : u32) : u32 -> match at with
-    | _ when nameable b at -> at
-    | _                    -> named_after b (at + 1)
+let position_of :=
+  | (b : bytes) (at : u32) : u32 -> point (coordinates b 0 at 0 0)
 
 // The line and column of an address, counted on from another one.
 let coordinates :=
@@ -37,24 +32,19 @@ let coordinates :=
       | _ when get (b, i) < 240 -> coordinates b (i + 3) at line (col + 1)
       | _                       -> coordinates b (i + 4) at line (col + 2)
 
-let position_of :=
-  | (b : bytes) (at : u32) : u32 -> point (coordinates b 0 at 0 0)
+// The contents of the JSON string that holds a text.
+let quoted :=
+  | (text : u32) : u32 -> (
+    let b    := buffer text;
+    let into := alloc (6 * size b);
+    record_of into 0 (quote_into b into 0 0)
+  )
 
-let hex_digit :=
-  | (n : u32) : u32 -> match n with
-    | _ when n < 10 -> 48 + n
-    | _             -> 87 + n
-
-// A backslash, u and four digits spell a quote, a backslash or a control.
-let escape_into :=
-  | (into : bytes) (at x : u32) : u32 -> (
-    let _ := put (into, at, 92);
-    let _ := put (into, at + 1, 117);
-    let _ := put (into, at + 2, 48);
-    let _ := put (into, at + 3, 48);
-    let _ := put (into, at + 4, hex_digit (x / 16));
-    let _ := put (into, at + 5, hex_digit (x % 16));
-    at + 6
+let record_of :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let h := reserve (end - start);
+    let _ := write_all (data_fd 0) b start (end - start);
+    h
   )
 
 let quote_into :=
@@ -73,32 +63,53 @@ let quote_into :=
       quote_into b into (i + 1) next
     )
 
-let record_of :=
-  | (b : bytes) (start end : u32) : u32 -> (
-    let h := reserve (end - start);
-    let _ := write_all (data_fd 0) b start (end - start);
-    h
+// A backslash, u and four digits spell a quote, a backslash or a control.
+let escape_into :=
+  | (into : bytes) (at x : u32) : u32 -> (
+    let _ := put (into, at, 92);
+    let _ := put (into, at + 1, 117);
+    let _ := put (into, at + 2, 48);
+    let _ := put (into, at + 3, 48);
+    let _ := put (into, at + 4, hex_digit (x / 16));
+    let _ := put (into, at + 5, hex_digit (x % 16));
+    at + 6
   )
 
-// The contents of the JSON string that holds a text.
-let quoted :=
-  | (text : u32) : u32 -> (
-    let b    := buffer text;
-    let into := alloc (6 * size b);
-    record_of into 0 (quote_into b into 0 0)
+let hex_digit :=
+  | (n : u32) : u32 -> match n with
+    | _ when n < 10 -> 48 + n
+    | _             -> 87 + n
+
+// The smallest edit from one text to another, as start, stop and piece.
+let narrowed :=
+  | (text target : u32) : (u32, u32, u32) -> (
+    let a     := buffer text;
+    let b     := buffer target;
+    let n     := size a - 1;
+    let start := named_before a (shared_start a b 0);
+    let stop  := named_after a (shared_end a b n (size b - 1) start);
+    (start, stop, slice target start (size b - 1 - (n - stop)))
   )
 
-let spliced :=
-  | (text start stop piece : u32) : u32 ->
-    cat (slice text 0 start) piece (slice text stop (length text))
+let named_before :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when nameable b at -> at
+    | _                    -> named_before b (at - 1)
 
-// The content change that puts a piece in place of the bytes from start on.
-let ranged :=
-  | (b : bytes) (start stop piece : u32) : u32 -> (
-    let range := span (position_of b start, position_of b stop);
-    let head  := cat (literal "{\"range\":") range (literal ",\"text\":\"");
-    cat head (quoted piece) (literal "\"}")
-  )
+let named_after :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when nameable b at -> at
+    | _                    -> named_after b (at + 1)
+
+// Whether an edit can name the address: it splits neither a CRLF nor the
+// bytes of a character.
+let nameable :=
+  | (b : bytes) (at : u32) : bool -> match get (b, at) with
+    | 10 when 0 < at -> match get (b, at - 1) with
+      | 13 -> false
+      | _  -> true
+    | _ when get (b, at) - 128 < 64 -> false
+    | _                             -> true
 
 let shared_start :=
   | (a b : bytes) (i : u32) : u32 -> match get (a, i) with
@@ -115,15 +126,11 @@ let shared_end :=
     | _ when get (a, i - 1) = get (b, j - 1) -> shared_end a b (i - 1) (j - 1) start
     | _                                      -> i
 
-// The smallest edit from one text to another, as start, stop and piece.
-let narrowed :=
-  | (text target : u32) : (u32, u32, u32) -> (
-    let a     := buffer text;
-    let b     := buffer target;
-    let n     := size a - 1;
-    let start := named_before a (shared_start a b 0);
-    let stop  := named_after a (shared_end a b n (size b - 1) start);
-    (start, stop, slice target start (size b - 1 - (n - stop)))
+let with_crlf :=
+  | (text : u32) : u32 -> (
+    let b    := buffer text;
+    let into := alloc (2 * size b);
+    record_of into 0 (crlf_into b into 0 0)
   )
 
 let crlf_into :=
@@ -139,11 +146,23 @@ let crlf_into :=
       crlf_into b into (i + 1) (at + 1)
     )
 
-let with_crlf :=
-  | (text : u32) : u32 -> (
-    let b    := buffer text;
-    let into := alloc (2 * size b);
-    record_of into 0 (crlf_into b into 0 0)
+// Draw an edit of a text: an insertion, a deletion, a replacement or a line
+// break inside a line, each a quarter of the time. Return its start, stop
+// and piece.
+let drawn_edit :=
+  | (text state : u32) : (u32, u32, u32) -> (
+    let b     := buffer text;
+    let n     := size b - 1;
+    let where := drawn state;
+    let width := drawn where;
+    let which := drawn width;
+    let start := named_before b (where % (n + 1));
+    let far   := named_before b (chunk (start + 1 + width % 8, n));
+    match state % 4 with
+      | 0 -> (start, start, literal (drawn_piece (which % 20)))
+      | 1 -> (start, far, 0)
+      | 2 -> (start, far,   literal (drawn_piece (which % 20)))
+      | _ -> (start, start, literal (drawn_piece (which % 3)))
   )
 
 // The ZX81 generator keeps every product within u32.
@@ -172,22 +191,3 @@ let drawn_piece :=
     | 17 -> "let y := 1\n"
     | 18 -> " | z -> "
     | _  -> "+ "
-
-// Draw an edit of a text: an insertion, a deletion, a replacement or a line
-// break inside a line, each a quarter of the time. Return its start, stop
-// and piece.
-let drawn_edit :=
-  | (text state : u32) : (u32, u32, u32) -> (
-    let b     := buffer text;
-    let n     := size b - 1;
-    let where := drawn state;
-    let width := drawn where;
-    let which := drawn width;
-    let start := named_before b (where % (n + 1));
-    let far   := named_before b (chunk (start + 1 + width % 8, n));
-    match state % 4 with
-      | 0 -> (start, start, literal (drawn_piece (which % 20)))
-      | 1 -> (start, far, 0)
-      | 2 -> (start, far,   literal (drawn_piece (which % 20)))
-      | _ -> (start, start, literal (drawn_piece (which % 3)))
-  )
