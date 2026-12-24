@@ -1,0 +1,305 @@
+// Comparisons of naturals as polynomials, and the replay of bounds.
+//
+// A row holds one number per column, and a column stands for a monomial: the
+// constant, a variable or a product of two. Its code is zero, one above the
+// slot, or the larger of two such codes plus 32 times the smaller. As in
+// linear.lyr a proposition p becomes the row E with p equivalent to 0 <= E.
+let zero_cell := 4 * factor_base
+
+let one_cell  := zero_cell + 24
+
+let cell_at :=
+  | (r k : u32) -> 4 * table_base + 768 * r + 24 * k
+
+let column_count :=
+  | (arena : bytes) -> word_at arena (number_base + 1)
+
+let monomial :=
+  | (arena : bytes) (k : u32) -> word_at arena (column_base + k)
+
+// Keep no column but the first one, which holds the constants.
+let open_numbers :=
+  | (arena : bytes) : u32 -> (
+    let _ := clear_words arena number_base 4;
+    let _ := put_number arena zero_cell 0 0;
+    let _ := put_number arena one_cell  0 1;
+    column_of arena 0 0
+  )
+
+// The column of a monomial, which is column k or a later one. A new monomial
+// takes the next free column.
+let column_of :=
+  | (arena : bytes) (code k : u32) : u32 -> match true with
+    | _ when k < column_count arena -> match monomial arena k = code with
+      | true  -> k
+      | false -> column_of arena code (k + 1)
+    | _ when k = column_limit -> spoil arena
+    | _ -> (
+      let _ := set_word arena (column_base + k) code;
+      set_word arena (number_base + 1) (k + 1) - 1
+    )
+
+// The code of a product of two monomials, which has at most two factors.
+let product_code :=
+  | (arena : bytes) (x y : u32) : u32 -> match true with
+    | _ when smaller x y = 0 -> larger x y
+    | _ when larger x y < 32 -> larger x y + 32 * smaller x y
+    | _                      -> spoil arena
+
+let clear_numbers :=
+  | (arena : bytes) (r k : u32) : u32 -> match k = column_limit with
+    | true  -> r
+    | false -> (
+      let _ := clear_number arena (cell_at r k);
+      clear_numbers arena r (k + 1)
+    )
+
+let negate_numbers :=
+  | (arena : bytes) (r k : u32) : u32 -> match k = column_count arena with
+    | true  -> r
+    | false -> (
+      let _ := negate arena (cell_at r k);
+      negate_numbers arena r (k + 1)
+    )
+
+// Add a monomial n times to row r, or take it away if the sign is 1.
+let add_monomial :=
+  | (arena : bytes) (r code sign n : u32) : u32 -> (
+    let next := one_cell + 24;
+    let _    := put_number arena next sign n;
+    add_number arena r code next one_cell
+  )
+
+// Add the product of two numbers times a monomial to row r.
+let add_number :=
+  | (arena : bytes) (r code x y : u32) : u32 -> (
+    let p := cell_at r (column_of arena code 0);
+    fuse arena p p one_cell x y one_cell
+  )
+
+// Add the product of the rows x and y, from column j of x on, to row r.
+let add_product :=
+  | (arena : bytes) (r x y j : u32) : u32 -> match true with
+    | _ when j = column_count arena             -> r
+    | _ when limb_count arena (cell_at x j) = 0 -> add_product arena r x y (j + 1)
+    | _ -> (
+      let _ := add_multiple arena r (cell_at x j) (monomial arena j) y 0;
+      add_product arena r x y (j + 1)
+    )
+
+// Add row y, from its column k on, times a number and a monomial to row r.
+let add_multiple :=
+  | (arena : bytes) (r factor code y k : u32) : u32 -> match true with
+    | _ when k = column_count arena -> r
+    | _ when limb_count arena (cell_at y k) = 0 ->
+      add_multiple arena r factor code y (k + 1)
+    | _ -> (
+      let own := product_code arena code (monomial arena k);
+      let _   := add_number arena r own factor (cell_at y k);
+      add_multiple arena r factor code y (k + 1)
+    )
+
+// Add a checked natural term, times a number and a monomial, to row r and
+// return its end. An operand without variables widens the factor. Any other
+// product needs two rows from free on.
+let add_natural :=
+  | (arena : bytes) (at r factor code free : u32) : u32 -> (
+    let left := at + 2;
+    match word_at arena at with
+      | 1 -> (
+        let own := product_code arena code (word_at arena left + 1);
+        let _   := add_number arena r own factor one_cell;
+        at + 3
+      )
+      | 2 -> (
+        let _ := value_of arena at (factor + 24);
+        let _ := add_number arena r code factor (factor + 24);
+        at + 3
+      )
+      | 3 -> (
+        let middle := add_natural arena left r factor code free;
+        add_natural arena middle r factor code free
+      )
+      | _ -> (
+        let (middle, own) := slot_mask arena left   0;
+        let (next, other) := slot_mask arena middle 0;
+        let _ := match true with
+          | _ when own = 0   -> add_scaled arena left   middle r factor code free
+          | _ when other = 0 -> add_scaled arena middle left   r factor code free
+          | _ when table_rows + 9 < free -> spoil arena
+          | _ -> (
+            let y := free + 1;
+            let _ := clear_numbers arena free 0;
+            let _ := clear_numbers arena y    0;
+            let _ := add_natural arena left   free factor   code (free + 2);
+            let _ := add_natural arena middle y    one_cell 0    (free + 2);
+            add_product arena r free y 0
+          );
+        next
+      )
+  )
+
+// Add a term times a factor and the value at a place.
+let add_scaled :=
+  | (arena : bytes) (value at r factor code free : u32) : u32 -> (
+    let next := factor + 24;
+    let _    := value_of arena value next;
+    let _    := fuse arena next next factor zero_cell zero_cell one_cell;
+    add_natural arena at r next code free
+  )
+
+// Write the value of a term to a cell and return its end. A variable has its
+// value in the model. Each level of the term takes one more cell behind.
+let value_of :=
+  | (arena : bytes) (at p : u32) : u32 -> (
+    let kind    := word_at arena at;
+    let operand := word_at arena (at + 2);
+    match kind with
+      | 1 -> (
+        let _ := put_number arena p 0 (slot_value arena operand);
+        at + 3
+      )
+      | 2 -> (
+        let _ := put_number arena p 0 operand;
+        at + 3
+      )
+      | _ -> (
+        let next   := p + 24;
+        let middle := value_of arena (at + 2) p;
+        let stop   := value_of arena middle next;
+        let _      := match kind with
+          | 3 -> fuse arena p p one_cell next one_cell one_cell
+          | _ -> fuse arena p p next zero_cell zero_cell one_cell;
+        stop
+      )
+  )
+
+// Write the row of a comparison: the right side less the left one, and one
+// less if it is strict.
+let comparison_row :=
+  | (arena : bytes) (at r : u32) : u32 -> (
+    let free   := table_rows + 2;
+    let _      := clear_numbers arena r 0;
+    let middle := add_natural arena (at + 1) r one_cell 0 free;
+    let _      := negate_numbers arena r 0;
+    let _      := add_natural arena middle r one_cell 0 free;
+    match word_at arena at with
+      | 6 -> add_monomial arena r 0 1 1
+      | _ -> r
+  )
+
+// A factor is 0 for the constant one, 1 to 16 for a variable, 17 for the
+// negation of the conclusion and from 18 on for a premise. The negation of
+// 0 <= E is 0 <= -E - 1. No factor is negative where every premise holds and
+// the conclusion fails.
+let factor_row :=
+  | (arena : bytes) (code at r : u32) : u32 -> match code < 17 with
+    | true  -> (
+      let _ := clear_numbers arena r 0;
+      add_monomial arena r code 0 1
+    )
+    | false -> (
+      let _ := comparison_row arena at r;
+      match code with
+        | 17 -> (
+          let _ := negate_numbers arena r 0;
+          add_monomial arena r 0 1 1
+        )
+        | _  -> r
+    )
+
+let premise_form :=
+  | (arena : bytes) (ps i : u32) : u32 -> node_field arena (word_at arena (ps + i)) 0
+
+// Whether every premise compares terms of one sort.
+let premises_compare :=
+  | (arena : bytes) (sort_id ps count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match compared_sort arena (premise_form arena ps 0) = sort_id with
+      | true  -> premises_compare arena sort_id (ps + 1) (count - 1)
+      | false -> false
+
+// Rule 2 concludes a comparison from others, each times a weight. Row 0 is
+// the row of the conclusion less the weighted ones. If no number of it is
+// negative, the premises imply the conclusion, since no variable is negative.
+let replay_linear :=
+  | (arena : bytes) (ps qs count start : u32) : u32 -> (
+    let _ := open_numbers arena;
+    let _ := comparison_row arena start 0;
+    take_premises arena ps qs count
+  )
+
+let take_premises :=
+  | (arena : bytes) (ps qs count : u32) : u32 -> match count with
+    | 0 -> settled_numbers arena
+    | _ -> (
+      let x := table_rows;
+      let p := one_cell + 24;
+      let _ := comparison_row arena (premise_form arena ps 0) x;
+      let _ := put_number arena p 1 (word_at arena qs);
+      let _ := add_multiple arena 0 p 0 x 0;
+      take_premises arena (ps + 1) (qs + 1) (count - 1)
+    )
+
+// The verdict of a rule: whether row 0 has no negative number.
+let settled_numbers :=
+  | (arena : bytes) : u32 -> match spoiled arena with
+    | true  -> 5
+    | false -> match no_negative arena 0 0 with
+      | true  -> 0
+      | false -> 5
+
+let no_negative :=
+  | (arena : bytes) (r k : u32) : bool -> match true with
+    | _ when k = column_count arena       -> true
+    | _ when get (arena, cell_at r k) = 1 -> false
+    | _                                   -> no_negative arena r (k + 1)
+
+// Rule 11 concludes a comparison because its negation would make a negative
+// number nonnegative. Four parameters are a term: a weight in two words, the
+// low one first, and two factors. Row 0 is -1 less every term. If no number of
+// it is negative, the terms add up to less than zero. But none of them is
+// negative where the premises hold and the conclusion fails.
+let replay_bounds :=
+  | (arena : bytes) (ps count params start : u32) : u32 -> (
+    let _ := open_numbers arena;
+    let _ := clear_numbers arena 0 0;
+    let _ := add_monomial arena 0 0 1 1;
+    take_terms arena ps count start (params + 1) (word_at arena params / 4)
+  )
+
+let take_terms :=
+  | (arena : bytes) (ps count start at left : u32) : u32 -> match left with
+    | 0 -> settled_numbers arena
+    | _ -> (
+      let x := table_rows;
+      let p := one_cell + 24;
+      let _ := cited_factor arena ps count start (word_at arena (at + 2)) x;
+      let _ := cited_factor arena ps count start (word_at arena (at + 3)) (x + 1);
+      let _ := put_weight arena p (word_at arena at) (word_at arena (at + 1));
+      let _ := clear_numbers arena (x + 2) 0;
+      let _ := add_multiple arena (x + 2) p 0 x 0;
+      let _ := add_product arena 0 (x + 2) (x + 1) 0;
+      take_terms arena ps count start (at + 4) (left - 1)
+    )
+
+// Store the negation of a weight of two words.
+let put_weight :=
+  | (arena : bytes) (p low high : u32) : u32 -> match high with
+    | 0 -> put_number arena p 1 low
+    | _ -> (
+      let _ := put (arena, p, 1);
+      let _ := put (arena, p + 1, 4);
+      let _ := put_limb arena (p + 2) (low % 65536);
+      let _ := put_limb arena (p + 4) (low / 65536);
+      let _ := put_limb arena (p + 6) (high % 65536);
+      put_limb arena (p + 8) (high / 65536)
+    )
+
+// Write the row of a factor that a certificate names.
+let cited_factor :=
+  | (arena : bytes) (ps count start code r : u32) : u32 -> match true with
+    | _ when code < 18 -> factor_row arena code start r
+    | _ when code - 18 < count ->
+      factor_row arena code (premise_form arena ps (code - 18)) r
+    | _                        -> spoil arena

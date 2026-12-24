@@ -7,7 +7,7 @@
 // Rules: 1 assumption with its stable identity, 2 natural linear
 // combination with one multiplier per premise, 3 eight-bit case split, 4 to
 // 7 reflexivity, symmetry, transitivity and congruence of paths, 8 an
-// instance of a law, 9 a hypothesis and 10 induction.
+// instance of a law, 9 a hypothesis, 10 induction and 11 bounds.
 // The last node must conclude the goal and leave nothing open.
 //
 // Results: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown rule,
@@ -70,8 +70,8 @@ let replay_parameters :=
     let count     := word_at arena params;
     let length_at := params + 1 + count;
     match true with
-      | _ when node_limit < count  -> (0, 1)
-      | _ when end < length_at + 1 -> (0, 1)
+      | _ when certificate_limit < count -> (0, 1)
+      | _ when end < length_at + 1       -> (0, 1)
       | _ -> (
         let length := word_at arena length_at;
         let next   := length_at + 1 + length;
@@ -118,9 +118,11 @@ let replay_rule :=
         | _ when unequal count 0 -> 5
         | _ when unequal extra 1 -> 5
         | _ -> replay_assumption arena (word_at arena (params + 1)) start finish
-      | 2 -> match extra = count with
-        | true  -> replay_linear arena ps (params + 1) count start
-        | false -> 5
+      | 2 -> match true with
+        | _ when unequal extra count -> 5
+        | _ when compares_naturals arena ps count start ->
+          replay_linear arena ps (params + 1) count start
+        | _                                             -> 5
       | 3 -> match extra = 0 with
         | true  -> replay_cases arena ps count start
         | false -> 5
@@ -133,7 +135,7 @@ let replay_rule :=
         | _                   -> 3
   )
 
-// The rules of version 5.
+// The rules of versions 5 and 7.
 let replay_scoped :=
   | (arena : bytes) (i rule ps count params start : u32) : u32 -> (
     let extra := word_at arena params;
@@ -147,8 +149,21 @@ let replay_scoped :=
           | _  -> 5
         | _ -> 5
       | 10 -> replay_induction arena i ps count params start
+      | 11 -> match true with
+        | _ when word_at arena 3 < 7 -> 3
+        | _ when 0 < extra % 4       -> 5
+        | _ when compares_naturals arena ps count start ->
+          replay_bounds arena ps count params start
+        | _                                             -> 5
       | _  -> 3
   )
+
+// Whether the conclusion and every premise compare naturals.
+let compares_naturals :=
+  | (arena : bytes) (ps count start : u32) : bool ->
+    match compared_sort arena start with
+      | 1 -> premises_compare arena 1 ps count
+      | _ -> false
 
 // Rule 4 is reflexivity, 5 symmetry and 6 transitivity of paths. Rule 7 is
 // congruence: equal functions at equal inputs have equal results. Each
@@ -169,13 +184,10 @@ let replay_path :=
       | _  -> 5
     | _                                      -> 5
 
-let path_premise :=
-  | (arena : bytes) (ps i : u32) : u32 -> node_field arena (word_at arena (ps + i)) 0
-
 let path_premises :=
   | (arena : bytes) (ps count : u32) : bool -> match count with
     | 0 -> true
-    | _ -> match word_at arena (path_premise arena ps 0) with
+    | _ -> match word_at arena (premise_form arena ps 0) with
       | 14 -> path_premises arena (ps + 1) (count - 1)
       | _  -> false
 
@@ -196,12 +208,12 @@ let replay_sides :=
   | (arena : bytes) (rule ps left right : u32) : u32 -> match rule with
     | 4 -> same_forms arena left right left right
     | 5 -> (
-      let cited := path_premise arena ps 0;
+      let cited := premise_form arena ps 0;
       same_forms arena left (right_side arena cited) right (cited + 1)
     )
     | 6 -> (
-      let first  := path_premise arena ps 0;
-      let second := path_premise arena ps 1;
+      let first  := premise_form arena ps 0;
+      let second := premise_form arena ps 1;
       match same_form arena (right_side arena first) (second + 1) with
         | true  ->
           same_forms arena left (first + 1) right (right_side arena second)
@@ -217,8 +229,8 @@ let replay_sides :=
 // form holds its function, then its input.
 let replay_congruence :=
   | (arena : bytes) (ps f g : u32) : u32 -> (
-    let first  := path_premise arena ps 0;
-    let second := path_premise arena ps 1;
+    let first  := premise_form arena ps 0;
+    let second := premise_form arena ps 1;
     match same_forms arena f (first + 1) g (right_side arena first) with
       | 0 -> same_forms arena
         (form_end arena f) (second + 1) (form_end arena g) (right_side arena second)
@@ -244,55 +256,6 @@ let replay_assumption :=
       )
   )
 
-let copy_row :=
-  | (arena : bytes) (dest src : u32) : u32 ->
-    copy_words arena (row_at dest) (row_at src) row_width
-
-let nonnegative_row :=
-  | (arena : bytes) (r k : u32) : bool -> match k = row_width with
-    | true  -> true
-    | false -> match negative (row_entry arena r k) with
-      | true  -> false
-      | false -> nonnegative_row arena r (k + 1)
-
-// Natural variables are nonnegative. If the conclusion row minus the
-// weighted premise rows has no negative entry, the premises imply it.
-let replay_linear :=
-  | (arena : bytes) (ps qs count start : u32) : u32 -> match true with
-    | _ when unequal (compared_sort arena start) 1 -> 5
-    | _ when proposition_row arena start 0 = 0     -> 5
-    | _ -> (
-      let _ := copy_row arena 40 0;
-      match subtract_premises arena ps qs count with
-        | true  -> match nonnegative_row arena 40 0 with
-          | true  -> 0
-          | false -> 5
-        | false -> 5
-    )
-
-let subtract_premises :=
-  | (arena : bytes) (ps qs count : u32) : bool -> match count with
-    | 0 -> true
-    | _ -> (
-      let premise := word_at arena ps;
-      let start   := node_field arena premise 0;
-      let weight  := word_at arena qs;
-      let natural := compared_sort arena start = 1;
-      let row_ok  := match natural with
-        | true  -> unequal (proposition_row arena start 0) 0
-        | false -> false;
-      let scaled := match row_ok with
-        | true  -> match weight < exact_limit with
-          | true  -> scale_row arena 41 0 (0 - weight) 0
-          | false -> false
-        | false -> false;
-      match scaled with
-        | true  -> match add_row arena 40 41 0 with
-          | true  -> subtract_premises arena (ps + 1) (qs + 1) (count - 1)
-          | false -> false
-        | false -> false
-    )
-
 let premise_mask :=
   | (arena : bytes) (ps count mask : u32) : u32 -> match count with
     | 0 -> mask
@@ -301,13 +264,6 @@ let premise_mask :=
       let (_, wider) := slot_mask arena start mask;
       premise_mask arena (ps + 1) (count - 1) wider
     )
-
-let wrapping_premises :=
-  | (arena : bytes) (ps count : u32) : bool -> match count with
-    | 0 -> true
-    | _ -> match compared_sort arena (node_field arena (word_at arena ps) 0) with
-      | 2 -> wrapping_premises arena (ps + 1) (count - 1)
-      | _ -> false
 
 let premises_hold :=
   | (arena : bytes) (ps count : u32) : bool -> match count with
@@ -325,9 +281,9 @@ let replay_cases :=
     match true with
       | _ when unequal (compared_sort arena start) 2 -> 5
       | _ when 2 < bit_count mask -> 5
-      | _ when wrapping_premises arena ps count ->
+      | _ when premises_compare arena 2 ps count ->
         replay_assignments arena ps count start mask
-      | _                                       -> 5
+      | _                                        -> 5
   )
 
 // A case refutes the conclusion only when every premise holds in it.
