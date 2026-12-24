@@ -224,8 +224,8 @@ implements a stage-specific subset.
 ## Functions
 
 These functions fit others together. None of them inspects a value.
-[Chapter 2](02-language.md#curried-calls-and-product-adapters) adds curry
-and uncurry.
+[Chapter 2](02-language.md#curried-calls-and-product-adapters) says what curry
+captures and in which order uncurry applies.
 
 | Path | Inputs | Result |
 | --- | --- | --- |
@@ -233,6 +233,8 @@ and uncurry.
 | function.constant | A, B | A |
 | function.compose | B to C / F, A to B / E, A | C / E union F |
 | function.flip | A to B to C / F, B, A | C / F |
+| function.curry | (A, B) to C / F, A, B | C / F |
+| function.uncurry | A to B to C / F, (A, B) | C / F |
 | function.on | A to B / E, B to B to C / F, A, A | C / E union F |
 | function.tap | ref A to unit / F, A | A / F |
 
@@ -241,12 +243,14 @@ before that of the second one. Tap lends its value to the callback and then
 gives the same one.
 
 ```text
-same x        = x
-constant x y  = x
-compose g f x = g (f x)
-flip f x y    = f y x
-on part f x y = f (part x) (part y)
-tap look x    = (look x; x)
+same x           = x
+constant x y     = x
+compose g f x    = g (f x)
+flip f x y       = f y x
+curry f x y      = f (x, y)
+uncurry f (x, y) = f x y
+on part f x y    = f (part x) (part y)
+tap look x       = (look x; x)
 
 compose same f = f
 compose f same = f
@@ -254,6 +258,8 @@ compose (compose h g) f = compose h (compose g f)
 compose (constant x) f = constant x
 compose f (constant x) = constant (f x)
 flip (flip f) = f
+curry (uncurry f) = f
+uncurry (curry f) = f
 on same f = f
 on (compose q p) f = on p (on q f)
 tap (constant ()) = same

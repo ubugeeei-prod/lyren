@@ -50,8 +50,8 @@ and with a `name` that writes to the log its type would have to say
 
 ## Functions
 
-A stage of a pipeline is a function. These six make one from the functions that
-a program has. [Chapter 43](../../.x/spec/43-operations.md#functions) has the
+A stage of a pipeline is a function. These eight make one from the functions
+that a program has. [Chapter 43](../../.x/spec/43-operations.md#functions) has the
 signatures and the laws.
 
 | Function | Answer |
@@ -60,6 +60,8 @@ signatures and the laws.
 | `constant x` | `x`, whatever its input is |
 | `compose g f` | `g (f x)` for the input `x` |
 | `flip f` | `f` with its first two inputs in the other order |
+| `curry f` | `f (x, y)` for the inputs `x` and `y` |
+| `uncurry f` | `f x y` for the input `(x, y)` |
 | `on part f` | `f (part x) (part y)` for the inputs `x` and `y` |
 | `tap look` | Its input, after `look` has read it |
 
@@ -93,6 +95,8 @@ value 7
 ```
 
 - `flip` makes a stage of a function that takes its data first.
+- `uncurry` makes one that takes a pair, as in `(10, 3) |> uncurry minus`.
+  `curry` goes the other way.
 - `compose` runs its last function first, so `measure |> compose weigh` measures
   and then weighs.
 - `on age older` compares two people by their age.
@@ -262,16 +266,12 @@ evaluator.
   loan. No operator and no text hole reads a number or a text through one yet,
   so a test of a `ref u32` cannot say `n < 10`. A field of a record reads as
   usual, as in `grown` above.
-- **Pairs.** `curry` and `uncurry` of
-  [chapter 2](../../.x/spec/02-language.md#curried-calls-and-product-adapters)
-  are not here yet. The checker reads the
-  [products without labels](../../elaborate/products.md) that they need.
 - **All causes.** `and_then` stops at the first failure. A function that joins
   the causes of two steps needs a
   [semigroup](../functional.md#structures) of them, and the checker does not
   read such a record.
-- **Native code.** `lyren build --next` runs `env.std.function`, all but `tap`,
-  and `env.std.option`, all but `filter` and `flatten`. An option holds a `u32`
-  alone there, a loan is one of a cell, and a function takes no result. A call
-  of any other function is unsupported. The reference evaluator runs every
-  module.
+- **Native code.** `lyren build --next` runs `env.std.function`, all but `curry`,
+  `uncurry` and `tap`, and `env.std.option`, all but `filter` and `flatten`. An
+  option holds a `u32` alone there, a loan is one of a cell, and a function
+  takes no pair and no result. A call of any other function is unsupported. The
+  reference evaluator runs every module.
