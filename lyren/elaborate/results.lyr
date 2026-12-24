@@ -43,19 +43,63 @@ let result_constructor :=
     new_type e type_arrow (carried_part e code made) made 0 at
   )
 
-// A pattern ok p or err p matches the payload against p. One without a
-// payload, or with several, has no meaning in a chapter, and neither has
-// one whose name the unit gives to something that is no constructor.
-let result_pattern :=
-  | (b e : bytes) (head payload subject at : u32) : u32 -> (
-    let found := resolve e subject;
-    let known := match type_kind e found = type_meta with
+// The type itself, or a result of unknown types in place of an unknown.
+let known_result :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let found := resolve e ty;
+    match type_kind e found = type_meta with
+      | false -> found
       | true  -> (
         let made := fresh_result e at;
         let _    := unify e found made;
         made
       )
-      | false -> found;
+  )
+
+// x?, which chapter 21 checks as the match with ok value -> value and err
+// cause -> fail cause: it consumes x, gives what ok carries and fails with
+// what err carries, unless that is never. A payload that keeps a loan
+// leaves the frames that fail would leave. Whether a type that only holds
+// a never has a value is for the settling filter to say, so its failure is
+// unsupported.
+let propagate :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let at     := node_start b node;
+    let kept   := swap_loans e 0;
+    let given  := synth b e (first_child b node) use_consume;
+    let found  := known_result e given at;
+    let newest := swap_loans e kept;
+    let _      := keep_loan e newest;
+    let value  := type_first e found;
+    let error  := resolve e (type_second e found);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e found = type_result) -> reject_rule e rule_type at
+      | _ when type_kind e error = type_never -> propagated e kept value
+      | _ when holds_kind e error type_never  -> unsupported e missing_effect_set at
+      | _ -> (
+        let _ := add_effect_word e (with_payload effect_fail error);
+        let _ := match holds_loan e error with
+          | true  -> raise_loans e newest at
+          | false -> 0;
+        propagated e kept value
+      )
+  )
+
+// The value that ok carried, which keeps the loans of the result if its
+// type holds one.
+let propagated :=
+  | (e : bytes) (kept value : u32) : u32 -> (
+    let _ := settle_loans e kept value;
+    value
+  )
+
+// A pattern ok p or err p matches the payload against p. One without a
+// payload, or with several, has no meaning in a chapter, and neither has
+// one whose name the unit gives to something that is no constructor.
+let result_pattern :=
+  | (b e : bytes) (head payload subject at : u32) : u32 -> (
+    let known := known_result e subject at;
     match true with
       | _ when payload = 0 -> unsupported e missing_pattern at
       | _ when 0 < find_declaration b e head  -> unsupported e missing_pattern at
