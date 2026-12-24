@@ -223,9 +223,15 @@ inputs, type parameters, sums, records and overload sets.
   arm needs a check, so the division adds the effect `fail`, if nothing in
   scope may say that it is nonzero: no guard, neither its own nor that of an
   earlier clause for the same type, no left operand of `∧` or `∨`, and no
-  match but on another such name. Every other divisor is unsupported, as
-  evidence is not read yet. So are the names without two operands. `/` and `%`
-  between integers are operator errors at the operator.
+  match but on another such name. An arm for 0 without a guard excludes zero:
+  in the later arms the number that they name is nonzero, and so is the local
+  that the match reads, until the match ends or a loan may write to it. A
+  division by a nonzero name needs no check. A clause value may run again, so
+  once `| k -> div x n` relies on an arm for 0 around it, an exclusive loan of
+  `n` is unsupported, as after a conversion. Every other divisor is
+  unsupported, also one that the arm for 0 refutes. So are the names without
+  two operands. `/` and `%` between integers are operator errors at the
+  operator.
 - **Other operators.** `%` of other numbers and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.

@@ -129,11 +129,23 @@ changes once the evaluator can run it.
 | [division_pure](cases/division_pure.lyr) | division_dynamic | A signature without `fail` refuses that division. |
 | [division_signature](cases/division_signature.lyr) | division_dynamic | An input that takes its type from the signature may be any value too. |
 | [division_piped](cases/division_piped.lyr) | division_dynamic | `y \|> div x` divides x by y, and the checker reads the input first, as it runs first. |
-| [division_branch](cases/division_branch.lyr) | division_dynamic | An earlier arm proves the divisor nonzero, so inferring `fail` would be wrong, and evidence is not read yet. |
-| [division_guard](cases/division_guard.lyr) | division_branch | So may a guard. |
+| [division_branch](cases/division_branch.lyr) | division_pure | An unguarded arm for 0 proves the divisor of the later arms nonzero, so the division needs no check. |
+| [division_zero](cases/division_zero.lyr) | division_branch | The arm for 0 refutes that divisor. [Chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) rejects such a division even under a handler, which the checker does not do yet. |
+| [division_one](cases/division_one.lyr) | division_branch | An arm for another number leaves zero possible. |
+| [division_later](cases/division_later.lyr) | division_branch | So does a guarded arm for 0. |
+| [division_enclosed](cases/division_enclosed.lyr) | division_branch | The comparison around the match may speak of `y`, but the arm for 0 still proves it nonzero: 3. |
+| [division_nested](cases/division_nested.lyr) | division_branch | A match on a nonzero name gives nonzero names, and that name stays nonzero after it: 9. |
+| [division_outlived](cases/division_outlived.lyr) | division_nested | Evidence does not outlive its branch, so after the match the division needs `fail`. |
+| [division_lent](cases/division_lent.lyr) | division_branch | As in `convert_lent`, a call that takes `y` as `mut` may write zero to it. |
+| [division_lent_left](cases/division_lent_left.lyr) | division_lent | So may a call in the left operand, which runs before the divisor is read. |
+| [division_copied](cases/division_copied.lyr) | division_lent | The arm's name is a copy, which the loan of `y` does not reach: 3. |
+| [division_rerun](cases/division_rerun.lyr) | division_lent | A clause value may run again, and its first run lends `n` after `div 7 n`. The arm for 0 around it has to hold for every run, so that loan is unsupported. |
+| [division_captured](cases/division_captured.lyr) | division_rerun | Without the loan the arm holds for both runs: 3. |
+| [division_renamed](cases/division_renamed.lyr) | division_rerun | An arm in the clause value names what `n` holds at that run, of which nothing is known. |
+| [division_guard](cases/division_guard.lyr) | division_dynamic | A guard may prove the divisor nonzero, and guards are not read as evidence yet. |
 | [division_otherwise](cases/division_otherwise.lyr) | division_guard | A clause runs only after the guard before it failed, so that guard speaks of its input. |
 | [division_overload](cases/division_overload.lyr) | division_otherwise | An unguarded clause ends that, and the guard on a `u8` never spoke of the `u32`: 3. |
-| [division_both](cases/division_both.lyr) | division_branch | And so may the left operand of `∧`. |
+| [division_both](cases/division_both.lyr) | division_guard | So may the left operand of `∧`. |
 | [division_known](cases/division_known.lyr) | division_dynamic | A name whose declaration is a zero numeral is a known zero, unlike an input. |
 | [division_constant](cases/division_constant.lyr) | division_known | `other` is 3 through `three`, although an input has that name, and `word 3` is `u32 3`: the run gives 3. |
 | [division_value](cases/division_value.lyr) | difference | `div` as a function value is unsupported. |
