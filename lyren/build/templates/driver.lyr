@@ -1,23 +1,3 @@
-// Keep one snapshot, even for a pipe. Read through the first excess byte
-// so the filter can report the ordinary C0 source limit.
-let snapshot :=
-  | (buf : bytes) (i : u32) : u32 -> match i = size buf with
-    | true  -> literal buf
-    | false -> (
-      let n := io_result (host_read (0, i, size buf - i, buf));
-      match n with
-        | 0 -> (
-          let h := reserve i;
-          let _ := write_all (data_fd 0) buf 0 i;
-          h
-        )
-        | _ -> snapshot buf (i + n)
-    )
-
-let run_stage :=
-  | (dir : u32) (name : bytes) (input : u32) ->
-    capture_stage dir name input 16 "Template tool failed.\n"
-
 let template_mode := (
   | editor
   | check
@@ -25,179 +5,6 @@ let template_mode := (
   | specialize
   | function
 )
-
-let dependent_mode :=
-  | (command : template_mode) -> match command with
-    | editor     -> false
-    | check      -> false
-    | expand     -> false
-    | specialize -> true
-    | function   -> true
-
-let function_mode :=
-  | (command : template_mode) -> match command with
-    | editor     -> false
-    | check      -> false
-    | expand     -> false
-    | specialize -> false
-    | function   -> true
-
-let report :=
-  | (command : template_mode) (detail : u32) -> (
-    let _ := match command with
-      | editor     -> out detail
-      | check      -> log detail
-      | expand     -> log detail
-      | specialize -> log detail
-      | function   -> log detail;
-    process_exit 1
-  )
-
-// Even a plain unit that passes through the filter unchanged must pass the
-// packaged checker. No source reaches stdout on the command line until then.
-let verify :=
-  | (command : template_mode) (dir source expanded : u32) -> (
-    let (ok, result) := run_stage dir "lyren-check" expanded;
-    match ok with
-      | false -> match dependent_mode command with
-        | true  -> report command (residual_error command result)
-        | false -> report command (translate command dir source result)
-      | true  -> (
-        let _ := io_ensure (length result = 0) "Unexpected checker reply.\n";
-        match command with
-          | editor     -> 0
-          | check      -> 0
-          | expand     -> out expanded
-          | specialize -> out expanded
-          | function   -> out expanded
-      )
-  )
-
-// The specializer checks all declarations before reducing main. Map
-// its failures through the template origins. Only the resulting S0
-// program has new positions independent of the original source.
-let specialize_unit :=
-  | (command : template_mode) (dir source staged : u32) -> (
-    let target := match function_mode command with
-      | true  -> "specialize-function"
-      | false -> "specialize";
-    let (ok, result) := run_stage dir target staged;
-    match ok with
-      | true  -> verify command dir source result
-      | false -> report command (translate command dir source result)
-  )
-
-let check_source :=
-  | (command : template_mode) (dir source : u32) -> (
-    let filter := match dependent_mode command with
-      | true  -> "macro-stage"
-      | false -> "macro-filter";
-    let (ok, result) := run_stage dir filter source;
-    match ok with
-      | true  -> match dependent_mode command with
-        | true  -> specialize_unit command dir source result
-        | false -> verify command dir source result
-      | false -> report command (translate command dir source result)
-  )
-
-let run_command :=
-  | (command : template_mode) -> (
-    let dir := tool_dir 0;
-    check_source command dir (snapshot (alloc 122880) 0)
-  )
-
-// A bang in a quoted byte string or line comment leaves the ordinary
-// route untouched, including for standalone test suites.
-let has_template :=
-  | (b : bytes) (i end : u32) : bool -> (
-    let (kind, next, _, _) := dialect_token b i end;
-    match kind with
-      | 0  -> false
-      | 33 -> true
-      | _  -> has_template b next end
-  )
-
-// A template's own match arms can look like S0 patterns. Select the
-// grammar on the expanded declarations, keeping the original for spans.
-let stage_fragment :=
-  | (command : template_mode) (dir source : u32) -> (
-    let (ok, staged) := run_stage dir "macro-stage" source;
-    match ok with
-      | true  -> staged
-      | false -> report command (translate command dir source staged)
-  )
-
-// Stage even a plain unit first. A snapshot can include the first
-// excess byte. The packaged compiler accepts larger inputs and could
-// otherwise mistake that prefix for the complete source.
-let packaged_request :=
-  | (command : template_mode) (dir source : u32) (mode : bytes) -> (
-    let staged  := stage_fragment command dir source;
-    let request := append (literal mode) staged;
-    let (ok, reply) := capture_stage dir "dependent-cli" request 4096
-      "Dependent checker failed.\n";
-    match ok with
-      | false -> (0, report command (translate command dir source reply))
-      | true  -> (staged, reply)
-  )
-
-let check_fragment :=
-  | (command : template_mode) (dir source : u32) -> (
-    // Use the same automatic check request as lyren check. Only S permits
-    // replay through the S0 filter, which also checks a declared main.
-    let (_, reply) := packaged_request command dir source "A";
-    match true with
-      | _ when is reply "D" -> 0
-      | _ when is reply "S" -> check_source command dir source
-      | _                   -> broken 0
-  )
-
-let editor_check :=
-  | (_ : u32) -> (
-    let source := snapshot (alloc 122880) 0;
-    let dir    := tool_dir 0;
-    match has_template (buffer source) 0 (length source) with
-      | true  -> check_fragment editor dir source
-      | false -> check_source   editor dir source
-  )
-
-// Facts describe the original tokens. Check the expansion and request
-// its signatures from the same immutable input, including on pipes.
-let signature_rows :=
-  | (command : template_mode) (source : u32) -> (
-    let dir := tool_dir 0;
-    let _   := check_fragment command dir source;
-    let (ok, rows) := run_stage dir "macro-facts" source;
-    match ok with
-      | true  -> out rows
-      | false -> report command (translate command dir source rows)
-  )
-
-// An empty reply lets the host keep its ordinary S0 or dependent hover.
-// Rejection is a separate status so stale facts can never be reused.
-let editor_types :=
-  | (_ : u32) -> (
-    let source := snapshot (alloc 131073) 0;
-    let end    := length source;
-    match true with
-      | _ when end = 131073 -> io_fail "Oversized editor snapshot.\n"
-      | _ when has_template (buffer source) 0 end -> signature_rows editor source
-      | _                                         -> 0
-  )
-
-let editor_fragment :=
-  | (_ : u32) -> (
-    let source := snapshot (alloc 131073) 0;
-    let b      := buffer source;
-    let end    := length source;
-    match true with
-      | _ when end = 131073 -> io_fail "Oversized editor snapshot.\n"
-      | _ when has_template b 0 end -> (
-        let _ := check_fragment editor (tool_dir 0) source;
-        out (literal "C")
-      )
-      | _                           -> out (literal "R")
-  )
 
 let main :=
   | (_ : u32) -> (
@@ -219,4 +26,197 @@ let main :=
         let _ := log (literal "usage: macro-check [--check | --expand | --specialize");
         io_fail " | --function | --emit-b0 | --template-types]\n"
       )
+  )
+
+let editor_check :=
+  | (_ : u32) : u32 -> (
+    let source := snapshot (alloc 122880) 0;
+    let dir    := tool_dir 0;
+    match has_template (buffer source) 0 (length source) with
+      | true  -> check_fragment editor dir source
+      | false -> check_source   editor dir source
+  )
+
+// Keep one snapshot, even for a pipe. Read through the first excess byte
+// so the filter can report the ordinary C0 source limit.
+let snapshot :=
+  | (buf : bytes) (i : u32) : u32 -> match i = size buf with
+    | true  -> literal buf
+    | false -> (
+      let n := io_result (host_read (0, i, size buf - i, buf));
+      match n with
+        | 0 -> (
+          let h := reserve i;
+          let _ := write_all (data_fd 0) buf 0 i;
+          h
+        )
+        | _ -> snapshot buf (i + n)
+    )
+
+// A bang in a quoted byte string or line comment leaves the ordinary
+// route untouched, including for standalone test suites.
+let has_template :=
+  | (b : bytes) (i end : u32) : bool -> (
+    let (kind, next, _, _) := dialect_token b i end;
+    match kind with
+      | 0  -> false
+      | 33 -> true
+      | _  -> has_template b next end
+  )
+
+let check_fragment :=
+  | (command : template_mode) (dir source : u32) : u32 -> (
+    // Use the same automatic check request as lyren check. Only S permits
+    // replay through the S0 filter, which also checks a declared main.
+    let (_, reply) := packaged_request command dir source "A";
+    match true with
+      | _ when is reply "D" -> 0
+      | _ when is reply "S" -> check_source command dir source
+      | _                   -> broken 0
+  )
+
+// Stage even a plain unit first. A snapshot can include the first
+// excess byte. The packaged compiler accepts larger inputs and could
+// otherwise mistake that prefix for the complete source.
+let packaged_request :=
+  | (command : template_mode) (dir source : u32) (mode : bytes) : (u32, u32) -> (
+    let staged  := stage_fragment command dir source;
+    let request := append (literal mode) staged;
+    let (ok, reply) := capture_stage dir "dependent-cli" request 4096
+      "Dependent checker failed.\n";
+    match ok with
+      | false -> (0, report command (translate command dir source reply))
+      | true  -> (staged, reply)
+  )
+
+// A template's own match arms can look like S0 patterns. Select the
+// grammar on the expanded declarations, keeping the original for spans.
+let stage_fragment :=
+  | (command : template_mode) (dir source : u32) : u32 -> (
+    let (ok, staged) := run_stage dir "macro-stage" source;
+    match ok with
+      | true  -> staged
+      | false -> report command (translate command dir source staged)
+  )
+
+let run_stage :=
+  | (dir : u32) (name : bytes) (input : u32) : (bool, u32) ->
+    capture_stage dir name input 16 "Template tool failed.\n"
+
+let report :=
+  | (command : template_mode) (detail : u32) : u32 -> (
+    let _ := match command with
+      | editor     -> out detail
+      | check      -> log detail
+      | expand     -> log detail
+      | specialize -> log detail
+      | function   -> log detail;
+    process_exit 1
+  )
+
+let check_source :=
+  | (command : template_mode) (dir source : u32) : u32 -> (
+    let filter := match dependent_mode command with
+      | true  -> "macro-stage"
+      | false -> "macro-filter";
+    let (ok, result) := run_stage dir filter source;
+    match ok with
+      | true  -> match dependent_mode command with
+        | true  -> specialize_unit command dir source result
+        | false -> verify command dir source result
+      | false -> report command (translate command dir source result)
+  )
+
+let dependent_mode :=
+  | (command : template_mode) : bool -> match command with
+    | editor     -> false
+    | check      -> false
+    | expand     -> false
+    | specialize -> true
+    | function   -> true
+
+// The specializer checks all declarations before reducing main. Map
+// its failures through the template origins. Only the resulting S0
+// program has new positions independent of the original source.
+let specialize_unit :=
+  | (command : template_mode) (dir source staged : u32) : u32 -> (
+    let target := match function_mode command with
+      | true  -> "specialize-function"
+      | false -> "specialize";
+    let (ok, result) := run_stage dir target staged;
+    match ok with
+      | true  -> verify command dir source result
+      | false -> report command (translate command dir source result)
+  )
+
+let function_mode :=
+  | (command : template_mode) : bool -> match command with
+    | editor     -> false
+    | check      -> false
+    | expand     -> false
+    | specialize -> false
+    | function   -> true
+
+// Even a plain unit that passes through the filter unchanged must pass the
+// packaged checker. No source reaches stdout on the command line until then.
+let verify :=
+  | (command : template_mode) (dir source expanded : u32) : u32 -> (
+    let (ok, result) := run_stage dir "lyren-check" expanded;
+    match ok with
+      | false -> match dependent_mode command with
+        | true  -> report command (residual_error command result)
+        | false -> report command (translate command dir source result)
+      | true  -> (
+        let _ := io_ensure (length result = 0) "Unexpected checker reply.\n";
+        match command with
+          | editor     -> 0
+          | check      -> 0
+          | expand     -> out expanded
+          | specialize -> out expanded
+          | function   -> out expanded
+      )
+  )
+
+let run_command :=
+  | (command : template_mode) : u32 -> (
+    let dir := tool_dir 0;
+    check_source command dir (snapshot (alloc 122880) 0)
+  )
+
+// Facts describe the original tokens. Check the expansion and request
+// its signatures from the same immutable input, including on pipes.
+let signature_rows :=
+  | (command : template_mode) (source : u32) : u32 -> (
+    let dir := tool_dir 0;
+    let _   := check_fragment command dir source;
+    let (ok, rows) := run_stage dir "macro-facts" source;
+    match ok with
+      | true  -> out rows
+      | false -> report command (translate command dir source rows)
+  )
+
+// An empty reply lets the host keep its ordinary S0 or dependent hover.
+// Rejection is a separate status so stale facts can never be reused.
+let editor_types :=
+  | (_ : u32) : u32 -> (
+    let source := snapshot (alloc 131073) 0;
+    let end    := length source;
+    match true with
+      | _ when end = 131073 -> io_fail "Oversized editor snapshot.\n"
+      | _ when has_template (buffer source) 0 end -> signature_rows editor source
+      | _                                         -> 0
+  )
+
+let editor_fragment :=
+  | (_ : u32) : u32 -> (
+    let source := snapshot (alloc 131073) 0;
+    let b      := buffer source;
+    let end    := length source;
+    match true with
+      | _ when end = 131073 -> io_fail "Oversized editor snapshot.\n"
+      | _ when has_template b 0 end -> (
+        let _ := check_fragment editor (tool_dir 0) source;
+        out (literal "C")
+      )
+      | _                           -> out (literal "R")
   )
