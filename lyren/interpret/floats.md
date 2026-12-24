@@ -43,11 +43,29 @@ operation on a NaN. Division by zero is no failure:
 
 `<`, `>`, `≤` and `≥` compare the numbers: the two zeros are equal, and a
 NaN stands in no order, not even with itself. So `x < y` and `x ≥ y` may
-both be false. `x = y` is a path and no comparison, and the checker does not
-accept it on floating numbers. An operation counts as the steps of one on
-integers. The [RUN.NUM operators](../.x/tests/evaluation/numbers/float_operators.lyr)
+both be false. An operation counts as the steps of one on integers. The
+[RUN.NUM operators](../.x/tests/evaluation/numbers/float_operators.lyr)
 and [float_operators](../../tests/compiler/execution/cases/float_operators.lyr)
 pin these runs.
+
+## Equality
+
+`x = y` is a path and no comparison, and the checker does not accept it on
+floating numbers.
+[Chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality) names
+two comparisons beside it. `ieee.equal x y` compares the numbers: the two
+zeros are equal, and a NaN equals nothing, not even itself. `bits.equal x y`
+compares every bit, so the zeros differ and a NaN equals one with the same
+sign and payload.
+
+A program cannot make two NaNs that differ yet. Arithmetic gives the one quiet
+NaN of [chapter 15](../.x/spec/15-numeric.md#floating-semantics), no numeral
+spells a NaN, and no operation turns bits into a number or changes a sign bit.
+`bits.equal` reads all words of a number, but no case can show that it
+tells two payloads apart. The
+[float_equality](../../tests/compiler/execution/cases/float_equality.lyr) row
+and the [RUN.NUM relations](../.x/tests/evaluation/numbers/float_relations.lyr)
+pin both comparisons.
 
 ## Printing
 

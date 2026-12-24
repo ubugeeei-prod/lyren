@@ -227,6 +227,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_signs | `i64 1 = u64 1`. | rejected type at `u64` |
 | equal_guessed | `n = i64 3` after `let n := 3;`. | unsupported expression at `i64` |
 | name_float | `f32 1`. | unsupported name at `f32` |
+| float_relation | `ieee.equal` of two numbers. | unsupported expression at `ieee.equal` |
 | name_input | An input of the type `f64`. | unsupported name at `f64` |
 | name_held | An input of a sum at `f32`, whose field rounds. | unsupported instance at `held` |
 | name_passed | `arena` as a value. | unsupported name at `arena` |
@@ -380,9 +381,9 @@ offsets, and leaves pattern_binders, pattern_payload, pattern_spare and the
 recursion of pattern_deep unsupported. It accepts pattern_deeper and
 pattern_steps, whose runs give 0 and 9999, since the limits are the
 generator's own.
-The checker accepts name_float, name_input, name_held and name_passed. It
-leaves name_exact unsupported and rejects name_member and name_value at the
-same offsets.
+The checker accepts name_float, float_relation, name_input, name_held and
+name_passed. It leaves name_exact unsupported and rejects name_member and
+name_value at the same offsets.
 
 The checker accepts cell_region, cell_second, cell_give, cell_contents,
 cell_unmade and cell_piped, whose runs give the same values and log, and

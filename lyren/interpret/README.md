@@ -35,7 +35,8 @@ between files. For the run filter, then join these files in this order.
    a numeral the scalar that a written type names.
 6. [literals.lyr](literals.lyr) reads the exact value of a numeral that no
    integer of 64 bits holds, see [floats](floats.md).
-7. [reals.lyr](reals.lyr) runs the operators on floating numbers.
+7. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
+   `ieee.equal` and `bits.equal`.
 8. [records.lyr](records.lyr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
@@ -338,7 +339,8 @@ the caller's scope, then runs the clause in a frame of its own. As
 `+`, `-`, `*`, `&`, `|`, `^` and the comparisons take two integers of one
 type, `~` and the shifts one, and `∧`, `∨` and `¬` take truth values.
 `checked.add`, `overflowing.add` and `saturating.add`, the same forms of `sub`
-and `mul`, and `div`, `mod`, `quot` and `rem` take two integers as `+` does. How
+and `mul`, and `div`, `mod`, `quot` and `rem` take two integers as `+` does, and
+`ieee.equal` and `bits.equal` two [floating numbers](floats.md#equality). How
 they run, and how an addition finds the width at which it wraps, are on
 [a page of their own](operators.md).
 
@@ -616,8 +618,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 151,300 of the
-655,359 bytes and about 41,000 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 152,500 of the
+655,359 bytes and about 41,300 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 44,200 bytes and about 12,600 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
