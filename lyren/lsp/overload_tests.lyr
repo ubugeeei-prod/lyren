@@ -5,9 +5,49 @@ let env.deps.compiler.dependent.dialect.(dependent_source)
 let env.deps.compiler.dependent.facts
 let env.deps.compiler.dependent.terms.(bucket, lookup)
 
-let require :=
-  | true  -> 0
-  | false -> write 256
+let main :=
+  | (_ : u32) -> (
+    let _ := ordinary_clauses 0;
+    let b := alloc 964096;
+    let _ := forward_names b;
+    let f := "let f := | (x : u32) : u32 -> x | (b : bool) : u32 -> 1\n";
+    let _ := selections b f;
+    let _ := prefixes b;
+    let _ := indexed_prefix b;
+    let _ := invalid_definitions b;
+    let _ := invalid_uses b f;
+    write 10
+  )
+
+let ordinary_clauses :=
+  | (_ : u32) : u32 -> (
+    let add := "let add := | (x y : u32) : u32 -> x + y\n";
+    let _   := ordinary (join_text add "let sub := | (n : u32) -> n");
+
+    let scalar := "let f := | (x : u32) -> match x with ";
+    let _      := ordinary (join_text scalar "| 1 -> 0 | _ -> x");
+    let _      := ordinary (join_text scalar "| 1 when false -> 0 | _ -> x");
+
+    let product := "let f := | (x : bool, y : u32) -> match x with ";
+    let _       := ordinary (join_text product "| true -> y | false -> 0");
+    ordinary "let s := bytes \"| (b : bool) -> 1\" // | (x : u32) -> 0"
+  )
+
+let ordinary :=
+  | (s : bytes) : u32 -> (
+    let end := size s;
+    match end with
+      | _ when dependent_source s 0 end -> write 256
+      | _                               -> 0
+  )
+
+let join_text :=
+  | (a b : bytes) : bytes -> (
+    let text := alloc (size a + size b);
+    let next := copy_text text 0    a 0;
+    let _    := copy_text text next b 0;
+    text
+  )
 
 let copy_text :=
   | (b : bytes) (p : u32) (s : bytes) (i : u32) : u32 -> match i with
@@ -17,26 +57,23 @@ let copy_text :=
       copy_text b (p + 1) s (i + 1)
     )
 
-let join_text :=
-  | (a b : bytes) -> (
-    let text := alloc (size a + size b);
-    let next := copy_text text 0    a 0;
-    let _    := copy_text text next b 0;
-    text
+// A token after a comment starts at its first letter. A different
+// declaration with the same initial probe slot cannot satisfy the call.
+let forward_names :=
+  | (b : bytes) : u32 -> (
+    let head      := "let f := | (x : u32) -> // other52 x\n  next x ";
+    let rows      := join_text head "| (b : bool) -> 0\n";
+    let tail      := "let next := | (n : u32) -> n";
+    let _         := ordinary (join_text rows tail);
+    let collision := "let other52 := | (n : u32) -> n";
+    let _         := example (b, rows, collision, 32);
+    let binder    := "let f := | (next x : u32) -> next ";
+    let local     := join_text binder "| (b : bool) (y : u32) -> y\n";
+    example (b, local, tail, 0)
   )
 
-// Reuse the arena across cases. Only registers and global name buckets
-// survive the checker resetting its allocation cursor.
-let clear_range :=
-  | (b : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let _ := put (b, i, 0);
-      clear_range b (i + 1) end
-    )
-
 let example :=
-  | (b : bytes, prefix : bytes, suffix : bytes, code : u32) -> (
+  | (b : bytes, prefix : bytes, suffix : bytes, code : u32) : u32 -> (
     let _      := clear_range b 0 64;
     let _      := clear_range b 960000 964096;
     let start  := copy_text b 64    prefix 0;
@@ -54,60 +91,22 @@ let example :=
       )
   )
 
-let matches_label :=
-  | (b label : bytes) (start i : u32) : bool -> match i with
-    | _ when i = size label -> true
-    | _ when get (b, start + i) = get (label, i) -> matches_label b label start (i + 1)
-    | _                                          -> false
+// Reuse the arena across cases. Only registers and global name buckets
+// survive the checker resetting its allocation cursor.
+let clear_range :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := put (b, i, 0);
+      clear_range b (i + 1) end
+    )
 
-let named_by :=
-  | (b label : bytes) (offset width : u32) : bool -> match width with
-    | _ when width = size label -> matches_label b label (64 + offset) 0
-    | _                         -> false
-
-let occurrence_of :=
-  | (b : bytes) (last : u32) (label : bytes) : u32 -> (
-    let (id, offset, width, _) := facts.next b last;
-    match id with
-      | 0 -> write 256
-      | _ when named_by b label offset width -> id
-      | _                                    -> occurrence_of b id label
-  )
-
-// The checked value of a top-level declaration, from its global bucket.
-let value_of :=
-  | (b label : bytes) -> (
-    let id       := occurrence_of b 0 label;
-    let declared := lookup b (load32 b (bucket b id)) 0 id;
-    first b declared
-  )
-
-let numeral :=
-  | (b label : bytes) (n : u32) -> (
-    let term := value_of b label;
-    let _    := require (load32 b term = 2);
-    require (first b term = n)
-  )
-
-let identity_selection :=
-  | (b f : bytes) -> (
-    let id  := "let id := | (u : level) (t : type u) (v : t) : t -> v\n";
-    let use := "let g := id 0 (bool -> u32) f\nlet z := g true";
-    let _   := example (b, f, join_text id use, 0);
-
-    // Identity returns the exact lambda selected at the use of f.
-    let selected    := value_of b "g";
-    let declaration := occurrence_of b 0 "f";
-    let used        := occurrence_of b declaration "f";
-    let _           := require (selected = third b used);
-    let _           := require (load32 b selected = 12);
-    let domain      := second b selected;
-    let _           := require (load32 b domain = 6);
-    numeral b "z" 1
-  )
+let require : bool -> u32 :=
+  | true  -> 0
+  | false -> write 256
 
 let selections :=
-  | (b f : bytes) -> (
+  | (b f : bytes) : u32 -> (
     let _ := example (b, f, "let a := f (u32 42)\nlet c := f false", 0);
     let _ := numeral b "a" 42;
     let _ := numeral b "c" 1;
@@ -131,8 +130,60 @@ let selections :=
     numeral b "z" 9
   )
 
+let numeral :=
+  | (b label : bytes) (n : u32) : u32 -> (
+    let term := value_of b label;
+    let _    := require (load32 b term = 2);
+    require (first b term = n)
+  )
+
+// The checked value of a top-level declaration, from its global bucket.
+let value_of :=
+  | (b label : bytes) : u32 -> (
+    let id       := occurrence_of b 0 label;
+    let declared := lookup b (load32 b (bucket b id)) 0 id;
+    first b declared
+  )
+
+let occurrence_of :=
+  | (b : bytes) (last : u32) (label : bytes) : u32 -> (
+    let (id, offset, width, _) := facts.next b last;
+    match id with
+      | 0 -> write 256
+      | _ when named_by b label offset width -> id
+      | _                                    -> occurrence_of b id label
+  )
+
+let named_by :=
+  | (b label : bytes) (offset width : u32) : bool -> match width with
+    | _ when width = size label -> matches_label b label (64 + offset) 0
+    | _                         -> false
+
+let matches_label :=
+  | (b label : bytes) (start i : u32) : bool -> match i with
+    | _ when i = size label -> true
+    | _ when get (b, start + i) = get (label, i) -> matches_label b label start (i + 1)
+    | _                                          -> false
+
+let identity_selection :=
+  | (b f : bytes) : u32 -> (
+    let id  := "let id := | (u : level) (t : type u) (v : t) : t -> v\n";
+    let use := "let g := id 0 (bool -> u32) f\nlet z := g true";
+    let _   := example (b, f, join_text id use, 0);
+
+    // Identity returns the exact lambda selected at the use of f.
+    let selected    := value_of b "g";
+    let declaration := occurrence_of b 0 "f";
+    let used        := occurrence_of b declaration "f";
+    let _           := require (selected = third b used);
+    let _           := require (load32 b selected = 12);
+    let domain      := second b selected;
+    let _           := require (load32 b domain = 6);
+    numeral b "z" 1
+  )
+
 let prefixes :=
-  | (b : bytes) -> (
+  | (b : bytes) : u32 -> (
     let flag   := "let f := | (t : type 0) (v : t) (b : bool) -> v ";
     let number := "| (a : type 0) (x : a) (n : u32) -> n\n";
     let f      := join_text flag number;
@@ -156,7 +207,7 @@ let prefixes :=
 // The family and its index must both refer to the matching left
 // binder. A constant index cannot stand for an arbitrary parameter.
 let indexed_prefix :=
-  | (b : bytes) -> (
+  | (b : bytes) : u32 -> (
     let flag   := "let f := | (p : u32 -> type 0) (i : u32) (w : p i) (b : bool) -> 1 ";
     let prefix := join_text flag   "| (q : u32 -> type 0) (j : u32) ";
     let valid  := join_text prefix "(v : q j) (n : u32) -> n\n";
@@ -198,55 +249,4 @@ let invalid_uses :=
     let _      := example (b, f, "let f := | (b : bool) -> b",       33);
     let mixed  := "let g := | (x : u32) -> x | (b : bool) -> b\n";
     example (b, mixed, "let unused : bool := g", 42)
-  )
-
-let ordinary :=
-  | (s : bytes) -> (
-    let end := size s;
-    match end with
-      | _ when dependent_source s 0 end -> write 256
-      | _                               -> 0
-  )
-
-// A token after a comment starts at its first letter. A different
-// declaration with the same initial probe slot cannot satisfy the call.
-let forward_names :=
-  | (b : bytes) -> (
-    let head      := "let f := | (x : u32) -> // other52 x\n  next x ";
-    let rows      := join_text head "| (b : bool) -> 0\n";
-    let tail      := "let next := | (n : u32) -> n";
-    let _         := ordinary (join_text rows tail);
-    let collision := "let other52 := | (n : u32) -> n";
-    let _         := example (b, rows, collision, 32);
-    let binder    := "let f := | (next x : u32) -> next ";
-    let local     := join_text binder "| (b : bool) (y : u32) -> y\n";
-    example (b, local, tail, 0)
-  )
-
-let ordinary_clauses :=
-  | (_ : u32) -> (
-    let add := "let add := | (x y : u32) : u32 -> x + y\n";
-    let _   := ordinary (join_text add "let sub := | (n : u32) -> n");
-
-    let scalar := "let f := | (x : u32) -> match x with ";
-    let _      := ordinary (join_text scalar "| 1 -> 0 | _ -> x");
-    let _      := ordinary (join_text scalar "| 1 when false -> 0 | _ -> x");
-
-    let product := "let f := | (x : bool, y : u32) -> match x with ";
-    let _       := ordinary (join_text product "| true -> y | false -> 0");
-    ordinary "let s := bytes \"| (b : bool) -> 1\" // | (x : u32) -> 0"
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let _ := ordinary_clauses 0;
-    let b := alloc 964096;
-    let _ := forward_names b;
-    let f := "let f := | (x : u32) : u32 -> x | (b : bool) : u32 -> 1\n";
-    let _ := selections b f;
-    let _ := prefixes b;
-    let _ := indexed_prefix b;
-    let _ := invalid_definitions b;
-    let _ := invalid_uses b f;
-    write 10
   )

@@ -6,20 +6,6 @@ let env.package.json.(field, following, kind, length, start_at)
 let env.package.server.(document_method, identifier, invalid_position, success)
 let env.package.snapshots.(address_of, config_uri, inside, malformed, outside, position)
 
-// Main copies the session flags to the first byte: 1 for Markdown hover,
-// 2 for inlay hints, 4 for next-dialect sources and 8 for related
-// information in diagnostics. The flags stay zero in a plain session.
-let session :=
-  | (b : bytes) : bool -> get (b, 0) / 4 % 2 = 1
-
-// A next-dialect snapshot is operation 15. For a client that does not
-// accept related information it is 18, which the host runs alike and the
-// renderer publishes without that part.
-let {package} operation :=
-  | (b : bytes) : u32 -> match get (b, 0) / 8 % 2 with
-    | 1 -> 15
-    | _ -> 18
-
 // The client records the dialect for the session. A .config.lyr keeps its
 // front end, and every other source in a next-dialect session parses in
 // that dialect without consulting its contents.
@@ -29,11 +15,13 @@ let {package} reader := (
   | first_dialect
 )
 
-let {package} reader_of :=
-  | (b : bytes) (uri : u32) : reader -> match uri with
-    | _ when config_uri b uri -> configuration
-    | _ when session b        -> next_dialect
-    | _                       -> first_dialect
+// A next-dialect snapshot is operation 15. For a client that does not
+// accept related information it is 18, which the host runs alike and the
+// renderer publishes without that part.
+let {package} operation :=
+  | (b : bytes) : u32 -> match get (b, 0) / 8 % 2 with
+    | 1 -> 15
+    | _ -> 18
 
 // A next-dialect session reads document symbols (request S), folding
 // ranges (request R), selection ranges (request P) and quick fixes
@@ -48,54 +36,11 @@ let {package} outline_request :=
       | _                                                -> 0
     | _                -> 0
 
-// Both ends of the requested range lie in the text, off a surrogate pair,
-// and the start comes no later than the end.
-let range_valid :=
-  | (b : bytes) (range end : u32) : bool ->
-    match position (b, 520000, end, field b range (bytes "start")) with
-      | malformed -> false
-      | outside   -> false
-      | inside start ->
-        match position (b, 520000, end, field b range (bytes "end")) with
-          | malformed   -> false
-          | outside     -> false
-          | inside stop -> start < stop + 1
-
-// The byte offsets of both ends of the range, then the URI as JSON that
-// the quick fixes edit, each after a tab.
-let range_offsets :=
-  | (b : bytes) (range end uri : u32) : u32 -> (
-    let start := position (b, 520000, end, field b range (bytes "start"));
-    let stop  := position (b, 520000, end, field b range (bytes "end"));
-    let _     := write 9;
-    let _     := decimal (address_of start - 520000);
-    let _     := write 9;
-    let _     := decimal (address_of stop - 520000);
-    let _     := write 9;
-    quote b (start_at b uri + 1) (length b uri)
-  )
-
-// Every position must lie in the text, off a surrogate pair, before any
-// of them reaches the host. A request names at most 64.
-let positions_valid :=
-  | (b : bytes) (item last end count : u32) : bool ->
-    match item with
-      | _ when item = last -> true
-      | _ when count = 64  -> false
-      | _ -> match position (b, 520000, end, item) with
-        | malformed -> false
-        | outside   -> false
-        | inside _  -> positions_valid b (following b item) last end (count + 1)
-
-// The byte offset of each position, after a tab.
-let position_offsets :=
-  | (b : bytes) (item last end : u32) : u32 -> match item with
-    | _ when item = last -> 0
-    | _ -> (
-      let _ := write 9;
-      let _ := decimal (address_of (position (b, 520000, end, item)) - 520000);
-      position_offsets b (following b item) last end
-    )
+// Main copies the session flags to the first byte: 1 for Markdown hover,
+// 2 for inlay hints, 4 for next-dialect sources and 8 for related
+// information in diagnostics. The flags stay zero in a plain session.
+let session :=
+  | (b : bytes) : bool -> get (b, 0) / 4 % 2 = 1
 
 // Operation 16 asks the host for an outline reply, which lsp_syntax writes
 // whole from the request byte and the encoded ID. A selection request
@@ -126,6 +71,61 @@ let {package} outline :=
             | _  -> 0
         )
       | _            -> invalid_position b id
+  )
+
+// Every position must lie in the text, off a surrogate pair, before any
+// of them reaches the host. A request names at most 64.
+let positions_valid :=
+  | (b : bytes) (item last end count : u32) : bool ->
+    match item with
+      | _ when item = last -> true
+      | _ when count = 64  -> false
+      | _ -> match position (b, 520000, end, item) with
+        | malformed -> false
+        | outside   -> false
+        | inside _  -> positions_valid b (following b item) last end (count + 1)
+
+// Both ends of the requested range lie in the text, off a surrogate pair,
+// and the start comes no later than the end.
+let range_valid :=
+  | (b : bytes) (range end : u32) : bool ->
+    match position (b, 520000, end, field b range (bytes "start")) with
+      | malformed -> false
+      | outside   -> false
+      | inside start ->
+        match position (b, 520000, end, field b range (bytes "end")) with
+          | malformed   -> false
+          | outside     -> false
+          | inside stop -> start < stop + 1
+
+let {package} reader_of :=
+  | (b : bytes) (uri : u32) : reader -> match uri with
+    | _ when config_uri b uri -> configuration
+    | _ when session b        -> next_dialect
+    | _                       -> first_dialect
+
+// The byte offset of each position, after a tab.
+let position_offsets :=
+  | (b : bytes) (item last end : u32) : u32 -> match item with
+    | _ when item = last -> 0
+    | _ -> (
+      let _ := write 9;
+      let _ := decimal (address_of (position (b, 520000, end, item)) - 520000);
+      position_offsets b (following b item) last end
+    )
+
+// The byte offsets of both ends of the range, then the URI as JSON that
+// the quick fixes edit, each after a tab.
+let range_offsets :=
+  | (b : bytes) (range end uri : u32) : u32 -> (
+    let start := position (b, 520000, end, field b range (bytes "start"));
+    let stop  := position (b, 520000, end, field b range (bytes "end"));
+    let _     := write 9;
+    let _     := decimal (address_of start - 520000);
+    let _     := write 9;
+    let _     := decimal (address_of stop - 520000);
+    let _     := write 9;
+    quote b (start_at b uri + 1) (length b uri)
   )
 
 // Hover reads a next-dialect tree alone: lsp_hover shows the literal
