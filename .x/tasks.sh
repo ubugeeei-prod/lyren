@@ -3,6 +3,12 @@
 set -eu
 lr=$1
 shift
+live=
+
+# Tell the display something that the plain output does not say.
+tell() {
+    if [[ -n $live ]]; then printf '\t%s\n' "$*"; fi
+}
 
 build_plan() {
     local plan
@@ -43,6 +49,14 @@ independent_checks() {
     cmp -s "$tmp/plan" "$tmp/combined"
 }
 
+run_worker() {
+    local status=0
+    SECONDS=0
+    "$lr" run "$1" || status=$?
+    tell "done $1 $status $SECONDS"
+    return "$status"
+}
+
 check_workspace() (
     local tmp task status=0 i=0
     local tasks=(lint_code_width lint_file_length smoke assertions std_tests)
@@ -50,6 +64,7 @@ check_workspace() (
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lr-check.XXXXXXXX") || exit 1
     trap 'rm -rf "$tmp"' EXIT
     "$lr" run check --dry-run >"$tmp/plan" || exit $?
+    tell "plan $(grep -vc $'\tgroup' "$tmp/plan")"
     if ! independent_checks "$tmp" lint "${tasks[@]}"; then
         "$lr" run check
         exit $?
@@ -57,7 +72,7 @@ check_workspace() (
     # Populate shared manifest slots before starting independent workers.
     "$lr" run lint || exit $?
     for task in "${tasks[@]}"; do
-        "$lr" run "$task" >"$tmp/$task" 2>"$tmp/$task.err" &
+        run_worker "$task" >"$tmp/$task" 2>"$tmp/$task.err" &
         pids+=("$!")
     done
     printf "     Run  parallel · %s\n" "${tasks[*]}" >&2
@@ -78,7 +93,11 @@ dispatch() {
             shift
             case ${1-} in
                 --dry-run|--explain) [[ $# == 1 ]] || return 2; build_plan "$1" ;;
-                *) "$lr" build "$@" ;;
+                *)
+                    if [[ $# == 0 && -n $live ]]; then
+                        tell "plan $(build_plan --dry-run | wc -l)"
+                    fi
+                    "$lr" build "$@" ;;
             esac ;;
         check)
             if [[ $# == 1 && -z ${LR:-} ]]; then
@@ -90,22 +109,13 @@ dispatch() {
     esac
 }
 
-if [[ ! -t 2 || ${TERM:-dumb} == dumb || -n ${CI:-} ]]; then
+if ! source .x/task-ui.sh; then
     dispatch "$@"
     exit
 fi
-source .x/task-ui.sh
 set +e
-if [[ -t 1 ]]; then
-    dispatch "$@" 2>&1 | task_console "${1:-tasks}" >&2
-    results=("${PIPESTATUS[@]}")
-else
-    {
-        dispatch "$@" 2>&1 >&3 | task_console "${1:-tasks}" >&2
-        results=("${PIPESTATUS[@]}")
-    } 3>&1
-fi
-status=${results[0]}
-if ((status == 0)); then status=${results[1]}; fi
-task_finish "$status" >&2
-exit "$status"
+case "$* " in
+    ' '|'-h '*|'--help '*) task_list; dispatch ;;
+    *' --dry-run '*|*' --explain '*) dispatch "$@" ;;
+    *) live=yes; task_console "$@" ;;
+esac

@@ -62,7 +62,10 @@ dev profile, reusing unchanged products. Preview labels with
 launcher runs independent checks concurrently and prints their output in
 plan order. `./x check --explain` shows dependencies from [`.config.lr`](.config.lr).
 A different plan or an explicit `LR` uses the driver's serial scheduler.
-Set `NO_COLOR=1` to disable terminal colors.
+On a terminal the launcher shows the running step and leaves one line for
+each finished step. `.work/x.log` keeps the full output of the last run.
+It prints plain lines in CI, with `NO_COLOR=1` or `TERM=dumb` and when
+stdout or stderr is redirected.
 
 See the [first project guide](lyren/build/#native-binaries-in-new-projects)
 to build an executable or the [Linux replay guide](.x/checks.md) to
