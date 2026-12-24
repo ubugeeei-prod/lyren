@@ -25,9 +25,9 @@ let effect_alloc   := 64
 // the enclosing computation.
 let effect_unsafe := 128
 
-// Above the mask, with room for the marks of an attempt body and of an
-// arena body, an effect word counts effect variables from one.
-let effect_span := 1024
+// Above the mask, with room for the mark of an arena body, an effect word
+// counts effect variables from one.
+let effect_span := 512
 
 let mask_union :=
   | (first second bit : u32) : u32 -> match effect_span / 2 < bit with
@@ -57,7 +57,7 @@ let effect_variable :=
 // word: a mask and at most one effect variable. A second variable leaves
 // the effects unresolved, which no guard and no bound admits. A nested
 // declaration or guard saves them, starts empty and restores them.
-let unresolved_variable := 4194303
+let unresolved_variable := 8388607
 
 // Effect variables from here up are regions. A word that names one has the
 // state effect of that region alone, and a word with the state effect and
@@ -273,26 +273,23 @@ let synth_scope :=
 // failure domain that this fragment does not track.
 let type_result := 33
 
-// Bit 256 of a computation's effect word marks what an attempt scope
-// protects, see apply_call. No effect has it, and a nested computation
-// starts without it.
-let attempt_body := 256
+// Bit 256 of a computation's effect word marks what a scope of a temporary
+// arena supplies with storage, see storage_within. No effect has it, and a
+// nested computation starts without it.
+let arena_body := 256
 
-// Bit 512 marks what a scope of a temporary arena supplies with storage,
-// see storage_within, in the same way.
-let arena_body := 512
+// The mark of the computation being checked, or zero.
+let arena_mark :=
+  | (e : bytes) : u32 -> effects e / arena_body * arena_body
 
-// The marks of the computation being checked, without its effects.
-let body_marks :=
-  | (e : bytes) : u32 -> effects e / attempt_body * attempt_body
-
-// The body of a protected scope starts with the marker its caller gives,
-// runs with that marker, and then adds its remaining effects to the
-// enclosing computation. One effect is handled: fail for attempt, unsafe
+// The body of a protected scope starts with the mark of the enclosing
+// computation and no effects, and then adds its remaining effects to that
+// computation. One effect is handled: fail for attempt, unsafe
 // for the unsafe boundary. A wrap of one gives attempt's result type; the
 // unsafe boundary keeps the body's own type.
 let scope_within :=
-  | (b e : bytes) (body how at marker effect wrap : u32) : u32 -> (
+  | (b e : bytes) (body how at effect wrap : u32) : u32 -> (
+    let marker  := arena_mark e;
     let saved   := body_effects e;
     let _       := restore_effects e marker;
     let ty      := synth b e body how;
@@ -315,23 +312,28 @@ let scope_within :=
 // An unsafe boundary protects a body as chapter 21 asks: the body may
 // perform unchecked pointer operations, which request unsafe, and the
 // boundary discharges that request. Every other effect of the body still
-// reaches the enclosing computation, and a boundary inside another scope
-// keeps that scope's marks.
+// reaches the enclosing computation.
 let unsafe_within :=
   | (b e : bytes) (body how at : u32) : u32 ->
-    scope_within b e body how at (body_marks e) effect_unsafe 0
+    scope_within b e body how at effect_unsafe 0
 
-// What attempt protects has effects of its own, which start with the mark
-// of an attempt body. attempt handles every failure in it, so its effects
-// join the enclosing ones without fail, and a pure signature admits a call
-// that may fail inside the scope. The scope gives a result, which this
-// fragment cannot hold yet, so only a scope whose value a sequence
-// discards is supported. An effect variable in the body may stand for
-// failures that the result would have to tell apart, which is unsupported
-// too.
+// attempt handles every failure of what it protects, so the effects of its
+// body join the enclosing ones without fail, and a pure signature admits a
+// call that may fail inside the scope. The attempt floor rises to the
+// bindings of the body, the only ones that such a failure drops. The scope
+// gives a result, which this fragment cannot hold yet, so only a scope
+// whose value a sequence discards is supported. An effect variable in the
+// body may stand for failures that the result would have to tell apart,
+// which is unsupported too.
 let attempt_within :=
   | (b e : bytes) (body how at : u32) : u32 -> match how == use_discard with
-    | true  -> scope_within b e body use_consume at attempt_body effect_fail 1
+    | true  -> (
+      let floor := attempt_floor e;
+      let _     := store_word e 92 (binding_count e);
+      let ty    := scope_within b e body use_consume at effect_fail 1;
+      let _     := store_word e 92 floor;
+      ty
+    )
     | false -> unsupported e missing_expression at
 
 // Where the provider of a handler comes from. A place, as r or p.store,
@@ -365,10 +367,9 @@ let storage_within :=
   | (b e : bytes) (handler body how at : u32) : u32 -> (
     let origin := provider_origin b e handler;
     let saved  := body_effects e;
-    let outer  := body_marks e % arena_body;
     let marker := match origin == provider_arena with
-      | true  -> outer + arena_body
-      | false -> outer;
+      | true  -> arena_body
+      | false -> 0;
     let base   := load_word e 12;
     let _      := restore_effects e marker;
     let ty     := synth b e body how;
