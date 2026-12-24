@@ -127,6 +127,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_mixed | `i8 1 * u8 2`. | rejected type at `u8` |
 | int_word | `u8 (u32 3)`, a conversion. | unsupported expression at `u32` |
 | int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
+| int_alone | `1 < 2 - 3`, which exact integers make false. | unsupported expression at `1` |
 | int_guessed | `u8 1 + n` after `let n := 3;`. | unsupported expression at `n` |
 | int_arms_open | An arm `1` before an arm `i64 3`. | unsupported expression at `i64` |
 | int_arms_written | An arm `u32 1` before an arm `i64 3`. | rejected type at `i64` |
