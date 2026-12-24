@@ -101,11 +101,11 @@ Frames do not escape a call.
 Every limit above comes from the places in layout.lyr. The arena leaves no
 room to raise one of them alone. The file [layout_wide.lyr](layout_wide.lyr)
 asks for 4 MiB of memory. It reads 655,359 source bytes and 163,838 tokens
-with the same 4,096 names. It emits up to 65,536 instructions, the most that
-a [B0 image](../../b0/) holds. The next dialect's filters check much and
-emit little, so they run out of tokens and bytes first. Build that compiler
-from the same core and entry. The seed refuses an image that asks for more
-than 1 MiB, so build the lowerer of this tree before it:
+with the same 4,096 names and emits up to 260,000 instructions. The next
+dialect's filters need about 1.3 for each token, so they run out of tokens
+first. Not every tool takes an image of that [length](../../b0/README.md#length).
+Build that compiler from the same core and entry. The seed refuses an image that
+asks for more than 1 MiB, so build the lowerer of this tree before it:
 
 ```bash
 native=../../../compiler/backends/native
