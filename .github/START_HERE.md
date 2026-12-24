@@ -68,7 +68,9 @@ results.
 ## Land a change
 
 - CI runs every suite on each push of a pull request in about seven minutes.
-  Run the formatter and the suite that covers your change, then push.
+  Run the formatter and the suite that covers your change, then push. Only the
+  [browser suite](../tests/compiler/browser/README.md#run) waits for the merge.
+  If you change a page of the book, start it by hand.
 - Rebase on main right before the merge. A new case moves the pinned totals of
   [shards.lyr](../tests/compiler/document/shards.lyr), which most conflicts
   are about. Take both sides and count again.

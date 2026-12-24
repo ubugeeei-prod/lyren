@@ -22,9 +22,16 @@ Linux x86-64. Give it the path of Chrome or Chromium behind the number of lanes.
 ```
 
 The [resource workflow](../../../.github/workflows/resources.yml) does this with
-the Chrome of its image. The runner first builds the pages, which takes most of
-the time. Then the browser starts without a window, with an empty profile in
-`DIR/browser` and with GNU `timeout`, which ends it after a minute.
+the Chrome of its image after each push to main and every night. It does not run
+for pull requests. If you change a page, start it on your branch by hand.
+
+```sh
+gh workflow run resources.yml --ref BRANCH
+```
+
+The runner first builds the pages, which takes most of the time. Then the
+browser starts without a window, with an empty profile in `DIR/browser` and with
+GNU `timeout`, which ends it after a minute.
 
 A check that fails names the nodes that it looked for.
 

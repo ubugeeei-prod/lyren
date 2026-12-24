@@ -123,9 +123,9 @@ checks, then `"$work/probes" corpus "$work"` for the adapter report. The driver
 uses the fixed Linux lowerer to compile and run the coverage renderer natively.
 It preserves the adapter log even when checks fail.
 
-The last step of the workflow opens pages of the book in the Chrome of its
-image. [Suite 61](../tests/compiler/browser/) checks them and leaves the table
-of their sizes and times for the report.
+After the measurements the workflow opens pages of the book in the Chrome of
+its image. [Suite 61](../tests/compiler/browser/) checks them and leaves the
+table of their sizes and times for the report.
 
 Use a clean Linux x86-64 checkout for the full Actions workflow. Its first
 compiler build expects a cache miss. The following build must reuse the
