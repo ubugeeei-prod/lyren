@@ -74,9 +74,18 @@ let sum_within :=
       | _                         -> 0
   )
 
-// Whether only the sums in a type may keep it from copying. No chapter
-// says whether a sum copies when each payload does. A recursive sum is a
-// unique handle and never copies.
+let array_within :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 45 -> true
+      | 7 when elaborate_step e 0 -> array_within e (type_first e t)
+      | _                         -> false
+  )
+
+// Whether only the sums and arrays in a type may keep it from copying. No
+// chapter says whether one copies when each payload or element does. A
+// recursive sum is a unique handle and never copies.
 let may_copy :=
   | (e : bytes) (ty : u32) : bool -> (
     let t := resolve e ty;
@@ -84,6 +93,7 @@ let may_copy :=
       | _ when elaborate_failed e -> false
       | _ when copyable e t       -> true
       | 11 -> true
+      | 45 -> may_copy e (type_first  e t)
       | 7  -> may_copy e (type_first  e t)
       | 27 -> may_copy e (type_first  e t)
       | 44 when may_copy e (type_first e t) -> may_copy e (type_second e t)
@@ -115,9 +125,9 @@ let payloads_copy :=
 // A use that needs a copy of a value that does not copy.
 let uncopied :=
   | (e : bytes) (ty at : u32) : u32 -> match sum_within e ty with
-    | 0 -> reject_rule e rule_ownership at
-    | _ when may_copy e ty -> unsupported e missing_generic at
-    | _                    -> reject_rule e rule_ownership at
+    | 0 when opposite (array_within e ty) -> reject_rule e rule_ownership at
+    | _ when may_copy e ty                -> unsupported e missing_generic at
+    | _                                   -> reject_rule e rule_ownership at
 
 // The arms of a match must cover its subject. One that holds a declared sum
 // needs the walk over its constructors.
@@ -148,15 +158,16 @@ let settle_numeral :=
 // by number, and the others were replayed.
 let settle_row :=
   | (b e : bytes) (kind node about : u32) : u32 -> match kind with
-    | 1 -> keep_name e node about
-    | 2 -> settle_numeral b e node
-    | 3 -> (
+    | 1  -> keep_name e node about
+    | 2  -> settle_numeral b e node
+    | 3  -> (
       let _ := text_body b e node about;
       0
     )
-    | 4 -> settle_match b e node about
-    | 5 -> check_external b e node (declaration_value e node) about
-    | _ -> 0
+    | 4  -> settle_match b e node about
+    | 26 -> settle_array b e node about
+    | 5  -> check_external b e node (declaration_value e node) about
+    | _  -> 0
 
 let settle_rows :=
   | (b e : bytes) (i count : u32) : u32 -> match i with
