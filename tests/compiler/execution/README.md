@@ -317,6 +317,9 @@ Each case changes one thing next to a row or another case.
 | [box_clause_escape](cases/box_clause_escape.lyr) | box_escape | The input of a constructor clause owns its arena, so the constructed value holds a box that outlives it: `invalid 5`. |
 | [box_held_node](cases/box_held_node.lyr) | box_outlived_tree | main's value is a box of the heap that holds the leaf: `invalid 5`. Its value is not printed. |
 | [box_failed_node](cases/box_failed_node.lyr) | box_held_node | The same leaf as main's failure: `invalid 5` instead of `failed leaf 1`. |
+| [box_levels](cases/box_levels.lyr) | depth_records | Boxes nest at most 16 deep, and a cell between two of them hides none: the 17th ends with `limit 7`. |
+| [partial_levels](cases/partial_levels.lyr) | box_levels | Partial applications that own one another are levels too: the 17th ends with `limit 7`. Before, 120 of them ran out of native frames and printed nothing. |
+| [partial_wide](cases/partial_wide.lyr) | partial_levels | The arguments that a partial application keeps take no level: 12 of 20 arguments each run. Before, they ran out of native frames and printed nothing. |
 
 ## Controls
 
@@ -559,6 +562,8 @@ Each of these changes made the replay fail when its cases were added.
 - Not looking for a node of an ended arena in a box, or in main's failure.
   Case box_held_node then gives `box (leaf 1)`, and box_failed_node ends
   `failed leaf 1`.
+- Counting no level through a cell, or for a partial application. Cases
+  box_levels and partial_levels then complete.
 - Consuming the place that the body of an `alloc` scope names, as `attempt`
   does. RUN.STORE.041 and 044 then end `invalid 1`, and 042 and 043
   `invalid 3`.

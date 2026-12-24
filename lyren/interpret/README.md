@@ -113,9 +113,9 @@ The guard ran once and failed, the fallback arm took the payload, and
 
 ## Ownership at run time
 
-Only a value of a nominal type, a [box](storage.md), or an option that
-holds one, is a resource and moves. Every other value is shared by all of its uses. Each
-call has a frame of bindings. An owner drops what it still holds when its
+Only a value of a nominal type, a [box](storage.md), or an option that holds
+one, is a resource and moves. Every other value is shared by all of its uses.
+Each call has a frame of bindings. An owner drops what it still holds when its
 frame ends, in reverse order of acquisition, and a view never does.
 
 - An argument for a `ref` or `mut` input is lent: a place, in
@@ -202,10 +202,12 @@ frame ends, in reverse order of acquisition, and a view never does.
   the rest, in an arm and as an input. So `| (x, _) z -> 3` drops `z`,
   then `x` and then the part that has no name, as
   [RUN.UNIT.053](../.x/tests/evaluation/units/products.lyr) runs.
-- A value nested in more than 16 levels of sums, results and products is
-  `limit 7`. Dropping or matching one takes native frames for each level,
-  so once a value of n levels exists, the run nests n / 2 levels less,
-  rounded up.
+- A value of more than 16 levels is `limit 7`. A constructor with a
+  payload, a product, a record, an array and a box are a level each, and so
+  is a clause value, a future or a partial application that owns something.
+  What a cell, an option or a nominal value holds adds its own levels only.
+  Dropping or matching a value takes native frames for each level, so once
+  one of n levels exists, the run nests n / 2 levels less, rounded up.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the
@@ -566,7 +568,7 @@ goes to the CLI diagnostics.
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
 | steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits and one per step of a [layout query](../elaborate/README.md#layout-queries) |
-| depth | 31, less what the deepest declared sum reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
+| depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
 The arena takes 104,528 bytes beside the syntax arena. A value is never
@@ -599,10 +601,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 172,700 of the
-655,359 bytes and about 45,800 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 182,900 of the
+655,359 bytes and about 48,600 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 49,800 bytes and about 13,900 tokens. A written byte
+the lexer's text decoder, 45,500 bytes and about 12,600 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
