@@ -554,7 +554,10 @@ to the cache key. A binary cannot depend on a suite. With native dev,
 label suites use the same output paths as binaries. File suites such as
 `lyren test tests/example.lyr` and the generated test task compile under
 `.work/dev/.suites/`. Outside a workspace, lyren lowers the file suite to a
-temporary native program. Either way the suite's [report](../test/)
+native program that runs from memory. `lyren --linked test FILE` runs it from a
+file in `.work/linked`, which a profiler or a debugger can open. The option
+also works for `exec`, for manifests and on Linux. Either way the suite's
+[report](../test/)
 goes to stdout and names each failed expectation by file, line and
 column. A failed case makes lyren exit with status 1. Set `LYREN_TEST_CASE`
 to run only the cases whose titles contain its text.

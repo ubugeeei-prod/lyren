@@ -191,6 +191,31 @@ results. That lowerer also matched this one with 4070 to 4096 operands
 or return slots already in use before main. It also matched with
 1, 1221 or 1650 to 1666 fuel units remaining at the call.
 
+## Programs in memory
+
+[loaded.lyr](loaded.lyr) runs the host and the report from their files and
+through [lyren-run](../../../lyren/build/native_darwin.md#programs-in-memory).
+Status, output and messages must be the same and as expected. This covers the
+arguments, a child, the descriptors, the environment, the streams, traps and
+exit codes. Then `vmmap` looks at a program that waits for input. No memory may
+be writable and executable, and SIGTERM must end the program. Another one writes
+into its own code. At last the loader has to refuse damaged objects. Use the
+package from the
+[workspace build](../../../lyren/build/native_darwin.md#workspace-integration)
+and the linked `host` and `report` with their objects in `work`.
+
+```bash
+cat "$package/api.lyr" .x/test_shell.lyr "$cases/loaded.lyr" |
+  "$work/bind" | "$work/link" > "$work/loaded.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/loaded" "$work/loaded.o"
+"$work/loaded" "$package/workspace-tools" "$work" "$(mktemp -d)"
+```
+
+Expect `Loaded programs passed.` and exit zero. The host checks that it inherits
+no descriptor beyond stderr. If the caller holds one open, such as a lock, the
+test ends with `expected exit 127`.
+
 ## Workspace commands
 
 Follow the [workspace build](../../../lyren/build/native_darwin.md#workspace-integration).

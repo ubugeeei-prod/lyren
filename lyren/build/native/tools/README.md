@@ -67,7 +67,9 @@ validates the directory and file metadata, then the helper hashes the
 executable and checks its exit status and streams. The checker runs
 with an empty environment. A manifest or dependent check does not need
 that executable. On Darwin the builder selects `darwin.lyr` in place
-of `query.lyr` and builds the Mach-O shim from `darwin_sys.lyr`.
+of `query.lyr`. One generator, whose entry is `darwin_shim.lyr`, writes the
+Mach-O shim from `darwin_sys.lyr` and [the loader](../../native_darwin.md#programs-in-memory)
+`lyren-run` from `darwin_run.lyr`.
 
 The driver never searches PATH for these siblings. Treat the complete
 installation and its parent directories as trusted, just like the other
@@ -97,7 +99,6 @@ the CLI diagnostic renderer for human or JSON output.
 | 36 | Run one explicit native suite path with empty stdin. |
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
 | 45 | Link PROGRAM.o for the active SDK between two Mach-O checks, then publish. |
-| 46 | Link a lowered Darwin program privately, run it and remove it. |
 | 47 | Print the active SDK path and the linker path that operation 45 uses. |
 | 48 | Check an ordinary `.config.lyr` and compile its evaluation program. |
 | 49 | Run `lyren new` or `lyren init` with inherited streams. |
@@ -133,15 +134,6 @@ executable, and only then does `/bin/mv -f` replace PROGRAM. Linux
 helpers refuse it. Operation 47 prints the same checked SDK path, NUL and
 the linker path. The driver keys a Darwin product by them, so another SDK
 or linker relinks.
-
-Operation 46 reads a little-endian object length, the object and the
-program's input on stdin. It writes the object into a new directory from
-`mktemp -d /private/tmp/lyren.XXXXXXXX`. A child performs the operation 45
-checks around the linker and execs the program on the remaining input,
-with the response as stdout and without fd 3. The parent then removes the
-three known files and the directory and exits with the program's status.
-A link failure reaches the driver on fd 3. A failing program is a result
-the driver flags, as for a failing filter. Linux helpers refuse it.
 
 Operation 48 reads an ordinary configuration module on stdin and prefixes
 the packaged `configure.lyr` prelude. It runs the sibling `configure` front

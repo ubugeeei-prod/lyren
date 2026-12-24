@@ -438,12 +438,44 @@ The private `lyren` symlink appears last. Keep it with
 The adjacent `.id` files supply cache keys for trusted executables.
 
 The host selects arm64 Mach-O for native profiles. Explicit Linux profiles
-still cross-compile to ELF. Running a generated B0 program requires the
-local SDK and system linker. The driver lowers it and hands the object
-and the program's input to the [tool helper](native/tools/). The helper
-creates a private directory and waits for a child to link and run the
-program, then removes its object, staging file and executable. A forced
-shutdown may leave that directory.
+still cross-compile to ELF.
+
+### Programs in memory
+
+A generated B0 program, such as a test or a manifest, runs once and needs
+neither the SDK nor the system linker. macOS scans each new program file
+before its first start, often for longer than the program runs. So the
+driver lowers the image and starts [lyren-run](native/tools/darwin_run.lyr),
+which calls the program from memory.
+
+- `lyren-run NAME ARGUMENT...` reads the program on descriptor 3 and closes
+  it. Three little-endian words come first, the length of the object and the
+  two halves of its digest. The driver's cache keys use the same digest.
+- A program with another length or digest, or one that is no arm64 Mach-O
+  object, is refused as damaged before anything of it runs. The loader then
+  writes a message to stderr and exits with 126.
+- The loader gives each library call of the object a stub behind it, with the
+  address from `dlsym`. The memory is writable until then. Afterwards it is
+  executable and no longer writable. macOS allows no memory that is both.
+- The program gets NAME as its name and has its arguments, its environment,
+  its streams and its exit status to itself. A signal ends it as it ends a
+  linked program. Only `proc_pidpath` tells the difference, since the file of
+  the process is the loader.
+
+No object is kept, so an old one cannot run. The rows of an evaluated manifest
+are kept. Their key holds the source with everything that makes a program of
+it, up to the lowerer, and the loader and the name of the entry, `_main`.
+
+`lyren --linked COMMAND` links these programs instead and runs them from
+`.work/linked`, named by the digest of the image. Each path goes to stderr, and
+the file stays for a profiler or a debugger. On Linux the same option writes
+the ELF file.
+
+The [loader test](../../tests/compiler/darwin/#programs-in-memory) runs the
+same objects from files and from memory.
+
+### Command shim
+
 The [command shim](native/tools/darwin_sys.lyr) changes directory and calls
 `execv` with the selected path and original arguments.
 
