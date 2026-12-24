@@ -1,0 +1,128 @@
+// The imports of a component against its world, after the component profile
+// of lyren/.x/spec/35-abi.md. A world is the list of interfaces that a build
+// locks. Each has a name with its version, such as wasi:io/streams@0.2.6. An
+// import binds only to the interface with the same name and the same version,
+// so a later patch is another version, as for packages (44-packages.md).
+//
+// A name without a whole version binds to nothing, even when the world says
+// the same. Nor does the module name of Preview 1, which has no interfaces.
+
+let {public} binding := (
+  | bound
+  | refused fault
+)
+
+// another_version gives the name that the world locks instead, the last one
+// when there are several.
+let {public} fault := (
+  | unversioned
+  | not_in_world
+  | another_version bytes
+)
+
+let {public} bind :=
+  | (world : [bytes]) (import : bytes) : binding -> (
+    let start := version_start import 0;
+    match version_from import start 3 with
+      | whole      -> look_up world import start not_in_world
+      | incomplete -> refused unversioned
+  )
+
+// Why says what the names before had instead of the import.
+let look_up :=
+  | (world : [bytes]) (import : bytes) (start : u32) (why : fault) : binding ->
+    match world with
+      | [] -> refused why
+      | [locked, ..rest] -> match compare locked import start with
+        | same_name       -> bound
+        | other_version   -> look_up rest import start (another_version locked)
+        | other_interface -> look_up rest import start why
+
+let likeness := (
+  | same_name
+  | other_version
+  | other_interface
+)
+
+// Compare two names, the second with its version from start on.
+let compare :=
+  | (locked import : bytes) (start : u32) : likeness -> (
+    let common := alike locked import 0;
+    match true with
+      | _ when common < start       -> other_interface
+      | _ when common < size import -> other_version
+      | _ when common < size locked -> other_version
+      | _                           -> same_name
+  )
+
+// How many bytes two names have in common at their start.
+let alike :=
+  | (left right : bytes) (k : u32) : u32 -> (
+    let byte := byte_at left k;
+    match byte with
+      | 256 -> k
+      | _ when byte = byte_at right k -> alike left right (k + 1)
+      | _                             -> k
+  )
+
+// The position after the @, or the end.
+let version_start :=
+  | (import : bytes) (at : u32) : u32 -> match byte_at import at with
+    | 256 -> at
+    | 64  -> at + 1
+    | _   -> version_start import (at + 1)
+
+let version := (
+  | whole
+  | incomplete
+)
+
+// Numbers with dots between them, as many as are left, and after the last
+// one at most the suffix of a preview release.
+let version_from :=
+  | (import : bytes) (at left : u32) : version -> (
+    let stop := number_end import at;
+    let next := byte_at import stop;
+    match left with
+      | _ when stop = at -> incomplete
+      | 1 -> match next with
+        | 256 -> whole
+        | 45  -> suffix_from import (stop + 1)
+        | _   -> incomplete
+      | _ -> match next with
+        | 46 -> version_from import (stop + 1) (left - 1)
+        | _  -> incomplete
+  )
+
+// The position after a number, which is its start when there is no digit. A
+// zero is a number by itself, so no number has it in front.
+let number_end :=
+  | (import : bytes) (start : u32) : u32 -> match byte_at import start with
+    | 48 -> start + 1
+    | _  -> digits_end import start
+
+let digits_end :=
+  | (import : bytes) (at : u32) : u32 -> match true with
+    | _ when byte_at import at - 48 < 10 -> digits_end import (at + 1)
+    | _                                  -> at
+
+// Letters, digits and hyphens up to the end, at least one.
+let suffix_from :=
+  | (import : bytes) (at : u32) : version -> match true with
+    | _ when in_suffix (byte_at import at) -> match size import - at with
+      | 1 -> whole
+      | _ -> suffix_from import (at + 1)
+    | _                                    -> incomplete
+
+let in_suffix :=
+  | (byte : u32) : bool -> match byte with
+    | 45 -> true
+    | _ when byte - 48 < 10 -> true
+    | _ when byte - 65 < 26 -> true
+    | _                     -> byte - 97 < 26
+
+// The byte at a position, or 256 at the end.
+let byte_at :=
+  | (name : bytes) (at : u32) : u32 -> match size name - at with
+    | 0 -> 256
+    | _ -> get (name, at)

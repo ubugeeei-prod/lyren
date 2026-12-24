@@ -1,0 +1,107 @@
+// Probe lyren/compiler/backends/wasm/abi/worlds.lyr. With
+// lyren/.x/tests/abi.jsonl on stdin, list every row as probes.lyr does,
+// checking the row about the version of an import, then adjacent imports:
+// each line has the name that a component imports and how it binds.
+let env.compiler.backends.native.abi
+
+let env.compiler.backends.wasm.abi.worlds
+
+let fault_words :=
+  | (fault : worlds.fault) : bytes -> match fault with
+    | worlds.unversioned            -> "unversioned"
+    | worlds.not_in_world           -> "not in the world"
+    | worlds.another_version locked -> joined "locked is " locked
+
+let words :=
+  | (binding : worlds.binding) : bytes -> match binding with
+    | worlds.bound         -> "bound"
+    | worlds.refused fault -> joined "refused, " (fault_words fault)
+
+// abi_version: the world locks version 1 of an interface and a component
+// imports version 2. The locked name has to bind, so nothing but the version
+// can be what refuses the other.
+let other_major :=
+  | (_ : u32) : bytes -> (
+    let world  := ["example:clock/time@1.4.2"];
+    let locked := words (worlds.bind world "example:clock/time@1.4.2");
+    let other  := words (worlds.bind world "example:clock/time@2.4.2");
+    let wanted := "bound, refused, locked is example:clock/time@1.4.2";
+    claim (listed (locked, other)) wanted "reject"
+  )
+
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_version" -> other_major 0
+    | _                                 -> ""
+
+// The world of the adjacent imports. It has one interface in two versions
+// and one in a preview release.
+let interfaces := [
+  "wasi:cli/stdout@0.2.6",
+  "wasi:io/streams@0.2.6",
+  "wasi:clocks/monotonic-clock@0.3.0-rc-2025-09-16",
+  "example:clock/time@1.4.2",
+  "example:clock/time@2.0.0",
+]
+
+// Names with a whole version.
+let versioned_names := [
+  "wasi:io/streams@0.2.6",
+  "wasi:io/streams@0.2.7",
+  "wasi:io/streams@0.2.5",
+  "wasi:io/streams@0.2.60",
+  "wasi:io/streams@0.3.6",
+  "wasi:io/streams@1.2.6",
+  "wasi:io/stream@0.2.6",
+  "wasi:io/streams-2@0.2.6",
+  "wasi:clocks/monotonic@0.2.6",
+  "wasi:clocks/monotonic-clock@0.3.0-rc-2025-09-16",
+  "wasi:clocks/monotonic-clock@0.3.0-rc-2025-09-17",
+  "wasi:clocks/monotonic-clock@0.3.0",
+  "example:clock/time@1.4.2",
+  "example:clock/time@2.0.0",
+  "example:clock/time@3.0.0",
+  "@0.2.6",
+]
+
+// Names without one. Preview 1 has a module name instead of an interface.
+let other_names := [
+  "wasi_snapshot_preview1",
+  "wasi:io/streams",
+  "wasi:io/streams@",
+  "wasi:io/streams@0",
+  "wasi:io/streams@0.2",
+  "wasi:io/streams@0.2.",
+  "wasi:io/streams@0..6",
+  "wasi:io/streams@0.2.06",
+  "wasi:io/streams@00.2.6",
+  "wasi:io/streams@v0.2.6",
+  "wasi:io/streams@0.2.x",
+  "wasi:io/streams@0.2.6.0",
+  "wasi:io/streams@0.2.6 ",
+  "wasi:io/streams@0.2.6-",
+  "wasi:io/streams@0.2.6-rc.1",
+  "wasi:io/streams@0.2.6+build",
+]
+
+let import_lines :=
+  | (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let _ := adjacent_line name (words (worlds.bind interfaces name));
+      import_lines rest
+    )
+
+let adjacent_rows :=
+  | (_ _ : u32) (_ : bytes) : u32 -> (
+    let streams := "wasi:io/streams@0.2.6";
+    let bare    := "wasi:io/streams";
+    let _       := import_lines versioned_names;
+    let _       := import_lines other_names;
+    let _       := adjacent_line "an empty name" (words (worlds.bind interfaces ""));
+    let _       := adjacent_line "an empty world" (words (worlds.bind [] streams));
+    adjacent_line "a world without versions" (words (worlds.bind [bare] bare))
+  )
+
+let main :=
+  | (_ : u32) -> replay_listing 0

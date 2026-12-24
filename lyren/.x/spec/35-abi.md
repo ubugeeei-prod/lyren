@@ -65,9 +65,11 @@ strings, lists, discriminants, resource identity and borrow scope. Require
 the selected realloc and post-return functions where the lowering needs
 them. Copy retained borrowed data before post-return. Consume own handles
 once. Use WIT result for recoverable failures. Bind WASI 0.2 interfaces
-only when imported by fully versioned name. Do not infer host services
-from a target. Async component proposals, memory64 and unpinned world
-versions are outside this profile. No silent fallback to preview1.
+only when imported by fully versioned name. An import binds to the
+interface of the world with the same name and version. Refuse another
+major, minor or patch version. Do not infer host services from a target.
+Async component proposals, memory64 and unpinned world versions are
+outside this profile. No silent fallback to preview1.
 
 ## Binding and target selection
 
