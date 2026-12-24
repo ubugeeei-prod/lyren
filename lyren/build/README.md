@@ -372,14 +372,15 @@ profile when building a library.
 On Darwin arm64, C0 emits B0 in memory. The standalone
 `lyren/compiler/backends/native/darwin_arm64.lr` unit reads it and emits a
 relocatable arm64 Mach-O object defining `_main`. The CLI writes `main.o`,
-and the [tool helper](native/tools/) links it with `/usr/bin/ld` for arm64
+and the [tool helper](native/tools/) links it with `/usr/bin/ld`, or the
+linker that `LYREN_LD` names by absolute path, for arm64
 and macOS 13.0 against libSystem in the SDK that `xcrun` reports. This
 requires Apple's command line tools. The helper checks that `main.o`
 is an arm64 relocatable object and `main.link` an arm64 executable, then
 replaces `main`. A failed check leaves the previous `main` in place.
-The product's key includes the active SDK path, which stands for the
-linker. A build with the same inputs and SDK reuses `main`, and selecting
-another SDK relinks it. An in-place update of the same SDK keeps its
+The product's key includes the active SDK path and the linker's path. A
+build with the same inputs, SDK and linker reuses `main`, and selecting
+another SDK or linker relinks it. An in-place update of either keeps its
 path, so remove `main` to relink after one.
 An incompatible Darwin host, missing SDK, compiler error or link failure
 stops the build without substituting bytecode.

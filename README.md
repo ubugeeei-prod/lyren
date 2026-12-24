@@ -40,6 +40,9 @@ work even when Nix cannot open the repository.
 
 On Apple silicon, install Xcode Command Line Tools for the SDK, Clang
 and linker. Both hosts boot from [native seeds](lyren/bootstrap/b0/native/).
+The Nix shell also has [mold](https://github.com/rui314/mold), and `./x`
+links with it when `ld64.mold` is on the path. Its Mach-O linker is a beta.
+Set `LYREN_LD=` for Apple's linker or give another absolute path.
 Use `./x dev --full` on Apple silicon only for the optional MLIR 17
 reproduction path. On Linux x86-64 both commands enter the same shell.
 
