@@ -579,8 +579,8 @@ integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a
 bool, and freeing a built text.
 Recursion through a function without a written result type is
-unsupported, as is an effect other than `log` and `state` that a signature
-writes, `u32 -> u32 / diverge`,
-which the checker asks of recursion that nothing certifies. Termination is
-not checked, and no generated program bounds its own call depth. See the
+unsupported, as is an effect other than `log`, `state` and `diverge` that a
+signature writes. The checker asks for `diverge`, as in
+`u32 -> u32 / diverge`, of recursion that nothing certifies. Termination is
+not checked here, and no generated program bounds its own call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

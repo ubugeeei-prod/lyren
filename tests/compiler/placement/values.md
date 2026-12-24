@@ -54,7 +54,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | signed_word | Signatures of a word and of the unit input. | `value 4` |
 | signed_input | A signature whose input type is not the clause's. | unsupported declaration |
 | signed_effects | A signature with the effect `log`. | `log a`, then `value 3` |
-| signed_diverge | One with another effect. | unsupported declaration |
+| signed_diverge | A recursion on a word, whose signature admits `diverge`. | `value 500500` |
+| signed_fail | A signature with another effect. | unsupported declaration |
 | signed_result | A body of another type than its signature's result. | rejected type at `x` |
 | bool_order | `<`, `>`, `≤` and `≥` of lower, equal and higher words on both sides of 2^31. | `value true` |
 | bool_less | `u32 7 < 3`. | `value false` |
@@ -318,10 +319,11 @@ wide_word unsupported. The `.out` files of the
 wide programs hold numbers worked out with integers of any size.
 It does not read the recursion of text_built.
 It accepts signed_texts and signed_word, whose runs
-give the same values, and signed_effects and signed_diverge, whose runs
-give `value 3`, and rejects signed_input and signed_result for type, the
-first at its input, which the generator leaves unsupported at the signature,
-and the second at the same offset. It accepts bool_order, bool_less,
+give the same values, signed_effects and signed_fail, whose runs give
+`value 3`, and signed_diverge, whose run reaches limit 7. It rejects
+signed_input and signed_result for type, the first at its input, which the
+generator leaves unsupported at the signature, and the second at the same
+offset. It accepts bool_order, bool_less,
 bool_demand and bool_spare, whose runs give the same values and logs, and
 bool_option and bool_field, whose runs give `value some true` and `value 3`.
 It rejects bool_cover, bool_foreign, bool_pattern, bool_left, bool_right and
@@ -347,9 +349,8 @@ equal_cycle and equal_inner.
 
 It accepts cycle_lists and cycle_wide, whose runs give the same values. The other cycle
 programs recurse on words, which nothing certifies, so without a signature
-that writes `/ diverge`, which the generator does not read, the checker
-leaves them unsupported, and their values come from the rules, worked out by
-hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
+that writes `/ diverge` the checker leaves them unsupported, and their values
+come from the rules, worked out by hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
 
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
 pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,
