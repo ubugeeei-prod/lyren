@@ -1,10 +1,11 @@
 # Standard library
 
 The library is split by subject. Each directory below has its own guide.
-[artifact](artifact/README.md), [num](num/README.md) and
-[text](text/README.md) are [nested packages](build/README.md#nested-packages)
-of `std`, so `//std/num:division` is a library that any package can name.
-The others hold sources that a program joins before its own code.
+[artifact](artifact/README.md), [collections](collections/README.md),
+[io](io/README.md), [num](num/README.md) and [text](text/README.md) are
+[nested packages](build/README.md#nested-packages) of `std`, so
+`//std/num:division` is a library that any package can name. The others
+hold sources that a program joins before its own code.
 
 | Directory | Holds |
 | --- | --- |
@@ -24,10 +25,11 @@ The others hold sources that a program joins before its own code.
 | [text](text/README.md) | UTF-8 validation and borrowed text |
 | [web](web/idl.md) | Bindings of the browser |
 
-Each function in the table below is a `{public}` binding of its library.
-Run `lr test //std:spec` at the workspace root or in a member. The suite
-links those five libraries before evaluating its named cases. It is also a
-dependency of the workspace check task.
+Only the `{public}` names of a library reach the package that depends on
+it. Run `./x std_tests` to check every package. `//std:spec` links the five
+libraries of the table below and evaluates its named cases, and
+`//std/collections:spec` and `//std/io:spec` check those packages. The
+workspace check task runs all of them.
 
 The [plan of the standard library](surface.md) lists every module that the
 library will provide, what exists today and the order of work. The

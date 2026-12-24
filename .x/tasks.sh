@@ -44,7 +44,7 @@ independent_checks() {
     ((status == 0)) || return 1
     {
         for task in "$@"; do cat "$tmp/$task.plan"; done
-        printf 'check\tgroup\n'
+        printf 'std_tests\tgroup\ncheck\tgroup\n'
     } >"$tmp/combined"
     cmp -s "$tmp/plan" "$tmp/combined"
 }
@@ -59,11 +59,15 @@ run_worker() {
 
 check_workspace() (
     local tmp task status=0 i=0
-    local tasks=(lint_code_width lint_file_length smoke assertions std_tests)
+    local tasks=(lint_code_width lint_file_length smoke assertions)
     local pids=()
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lr-check.XXXXXXXX") || exit 1
     trap 'rm -rf "$tmp"' EXIT
     "$lr" run check --dry-run >"$tmp/plan" || exit $?
+    # Each suite of std is a lane of its own.
+    while IFS=$'\t' read -r task _; do
+        case $task in 'std#'*) tasks+=("$task") ;; esac
+    done <"$tmp/plan"
     tell plan $(sed '/\tgroup$/d; s/\t.*//' "$tmp/plan")
     if ! independent_checks "$tmp" lint "${tasks[@]}"; then
         "$lr" run check

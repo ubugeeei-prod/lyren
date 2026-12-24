@@ -8,25 +8,25 @@
 // io.read, one read of at most a region, follows the same protocol, and
 // io.flush passes on what a buffered writer holds as one write_all.
 
-let transfer_side := (
+let {public} transfer_side := (
   | reading
   | writing
 )
 
 // The bytes [offset, end) of the region still have to move.
-let exact_transfer := new (transfer_side, bytes, u32, u32)
+let {public} exact_transfer := new (transfer_side, bytes, u32, u32)
 
 // Every failure keeps the prefix that has moved. count_rejected also
 // names the count a provider reported beyond the bytes it was offered,
 // and provider_failed the provider's own failure code.
-let progress_error := (
+let {public} progress_error := (
   | premature_end u32
   | write_stalled u32
   | count_rejected (u32, u32)
   | provider_failed (u32, u32)
 )
 
-let transfer_state := (
+let {public} transfer_state := (
   | transfer_pending exact_transfer
   | transfer_complete
   | transfer_stopped progress_error
@@ -34,7 +34,7 @@ let transfer_state := (
 
 // The bytes one read or write must be offered: the region, the index of
 // the first byte and the count.
-let byte_range := new (bytes, u32, u32)
+let {public} byte_range := new (bytes, u32, u32)
 
 // A transfer of the whole region. An empty region is complete at once,
 // so it never calls its provider.
@@ -47,16 +47,16 @@ let exact_over :=
   )
 
 // io.read_exact: fill the whole region.
-let read_exact :=
+let {public} read_exact :=
   | (region : bytes) : transfer_state -> exact_over reading region
 
 // io.writer.write_all: write the whole region.
-let write_all :=
+let {public} write_all :=
   | (region : bytes) : transfer_state -> exact_over writing region
 
 // What the next call must be offered. It starts where the moved prefix
 // ends, never at offset zero again.
-let next_range :=
+let {public} next_range :=
   | (exact_transfer (_, region, offset, end) : exact_transfer) : byte_range ->
     byte_range (region, offset, end - offset)
 
@@ -69,7 +69,7 @@ let stalled :=
 
 // Account for one call that reported moving count bytes of next_range. A
 // count above the offered bytes is rejected without being trusted.
-let progressed :=
+let {public} progressed :=
   | (count : u32) (exact_transfer (side, region, offset, end) : exact_transfer)
     : transfer_state -> (
     let left := end - offset;
@@ -84,7 +84,7 @@ let progressed :=
   )
 
 // Account for one call that failed with the provider's code.
-let provider_error :=
+let {public} provider_error :=
   | (code : u32) (exact_transfer (_, _, offset, _) : exact_transfer) : transfer_state ->
     transfer_stopped (provider_failed (offset, code))
 
@@ -127,34 +127,34 @@ let stdio_call :=
 // the whole region once, and its count says where the bytes it read end.
 // io_error names a count above the offered bytes, which is not trusted,
 // or the reader's own failure code.
-let io_error := (
+let {public} io_error := (
   | overreported u32
   | reader_failed u32
 )
 
-let read_result := (
+let {public} read_result := (
   | read_up_to u32
   | read_error io_error
 )
 
 // io.read: what the one call must be offered.
-let read_offer :=
+let {public} read_offer :=
   | (region : bytes) : byte_range -> byte_range (region, 0, size region)
 
 // Account for the count the call reported for offer. 0 for a nonempty
 // offer means the end of input; for an empty one it means nothing.
-let read_reported :=
+let {public} read_reported :=
   | (count : u32) (byte_range (_, first, offered) : byte_range) : read_result ->
     match offered < count with
       | true  -> read_error (overreported count)
       | false -> read_up_to (first + count)
 
-let read_failed :=
+let {public} read_failed :=
   | (code : u32) : read_result -> read_error (reader_failed code)
 
 // Finish a transfer with standard input for a read and standard output
 // for a write. A read that finds the input ended ends as premature_end.
-let stdio_transfer :=
+let {public} stdio_transfer :=
   | (state : transfer_state) : transfer_state -> match state with
     | transfer_complete        -> transfer_complete
     | transfer_stopped failure -> transfer_stopped failure
@@ -166,7 +166,7 @@ let stdio_transfer :=
 
 // io.read with standard input as the reader. It reads until the region
 // is full or the input ends, since S0 reads one byte at a time.
-let stdio_read :=
+let {public} stdio_read :=
   | (region : bytes) : read_result -> (
     let offer := read_offer region;
     read_reported (stdio_call reading offer) offer
@@ -176,15 +176,15 @@ let stdio_read :=
 // lyren/.x/spec/43-operations.md passes them on: the region, the first
 // byte not yet written and the end of the bytes held. Holding copies
 // bytes into the region; only a flush writes.
-let buffered    := new (bytes, u32, u32)
+let {public} buffered    := new (bytes, u32, u32)
 
-let buffer_hold := (
+let {public} buffer_hold := (
   | buffer_holds buffered
   | buffer_full buffered
 )
 
 // An empty writer over the whole region.
-let buffered_in :=
+let {public} buffered_in :=
   | (region : bytes) : buffered -> buffered (region, 0, 0)
 
 let copy_held :=
@@ -198,7 +198,7 @@ let copy_held :=
 // Hold all of data after the bytes held, or nothing when it does not fit
 // in the room after them, so that the caller flushes first. Data larger
 // than the region never fits.
-let buffer_bytes :=
+let {public} buffer_bytes :=
   | (data : bytes) (writer : buffered) : buffer_hold -> (
     let buffered (region, first, end) := writer;
     match size region - end < size data with
@@ -208,7 +208,7 @@ let buffer_bytes :=
 
 // io.flush: a write_all of the bytes held from the first unwritten one,
 // for the caller's writer to finish. Holding nothing completes at once.
-let flush :=
+let {public} flush :=
   | (buffered (region, first, end) : buffered) : transfer_state ->
     match first < end with
       | false -> transfer_complete
@@ -225,7 +225,7 @@ let stopped_at :=
 // The writer once its flush reached state: empty after it completed, and
 // otherwise holding the bytes from the first one that did not move, so a
 // later flush offers them again and never the bytes already written.
-let flushed :=
+let {public} flushed :=
   | (state : transfer_state) (buffered (region, _, end) : buffered) : buffered ->
     match state with
       | transfer_complete        -> buffered (region, 0, 0)

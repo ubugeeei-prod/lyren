@@ -1,14 +1,25 @@
 # Collections
 
-Vectors, slices, deques, maps and sets of words.
+Vectors, slices, deques, maps and sets of words. This package is
+`//std/collections`.
+
+| Library | Holds |
+| --- | --- |
+| `storage` | Vectors of fixed capacity and slices |
+| `deque` | A ring that grows and shrinks at both ends |
+| `ordered` | Maps and sets in key order |
+| `hashed` | A map with an explicit hash, which returns the results of `ordered` |
+
+Name each library whose functions or results a target uses, as in
+`external (package := "std/collections", name := "deque")`. Run
+`lr test //std/collections:spec` to check them.
 
 ## Fixed storage
 
 [storage.lr](storage.lr) implements the vector and slice operations of
 [43-operations.md](../../.x/spec/43-operations.md#storage-text-and-services)
-for words in a caller's region. Like the [traversals](../iter/) it is
-plain S0 that a program joins, outside the package manifest. Nothing in
-it allocates, and no vector grows.
+for words in a caller's region. Nothing in it allocates, and no vector
+grows.
 
 | Operation | Contract | Result |
 | --- | --- | --- |
@@ -43,7 +54,7 @@ the order of both ends across the end of the ring.
 [ordered.lr](ordered.lr) implements map.get, map.insert and
 set.contains of
 [43-operations.md](../../.x/spec/43-operations.md#storage-text-and-services)
-for word keys in a caller's region, as plain S0 outside the manifest.
+for word keys in a caller's region.
 Keys compare with word equality and unsigned order, a lawful total
 order, so there is no hash, key policy or entropy. The region holds the
 count, then the entries in increasing key order: a key and a value for
@@ -68,8 +79,8 @@ resident key and releasing the input key are not observable here. The
 and compares a 60-entry map with a table indexed by key.
 
 [hashed.lr](hashed.lr) keeps a `hashed_map` of word keys with an
-explicit hash, after ordered.lr, whose `map_lookup` and `map_insertion`
-it returns. `hashed_in hash region` takes a `word_hash`: `multiplicative
+explicit hash and returns the `map_lookup` and `map_insertion` of
+ordered.lr. `hashed_in hash region` takes a `word_hash`: `multiplicative
 m` sends a key to (key × m, wrapping) mod the slot count. Equal keys
 always hash alike, word equality is lawful, and nothing comes from
 entropy, so the hashed-collection requirements of 43-operations.md hold
