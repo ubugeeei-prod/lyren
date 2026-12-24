@@ -30,8 +30,9 @@ The two lists come from these sources, read on 2026-12-24.
 ## Where we stand
 
 A next-dialect program can import the [modules](../elaborate/README.md#modules)
-that are joined with it in one source, and no library module is written in
-that dialect yet. The libraries in [lyren/std](README.md) are written in
+that are joined with it in one source. [lyren/std/next](next/README.md) holds
+the library modules written in that dialect, so far `option`. The other
+libraries in [lyren/std](README.md) are written in
 S0. They hold words and bytes only, because S0 has no type parameters. They
 show the contracts and their tests, and each has to be written again as a
 generic module.
@@ -41,7 +42,8 @@ generic module.
 - **Module** is the path under `env.std`, so `text` is `env.std.text`. Only
   some paths are named by a chapter, see [question 1](#open-questions).
 - **Takes over** lists the C and POSIX headers and the Go packages.
-- **Today** starts with one of four words. *Library* is an S0 library in
+- **Today** starts with one of four words, and *Next dialect* names a module
+  of [lyren/std/next](next/README.md). *Library* is an S0 library in
   `lyren/std`. *Tool* is S0 code inside a tool of this repository, which no
   program can import. *Prelude* is a name that the next-dialect checker
   knows. *None* means that nothing exists.
@@ -78,17 +80,13 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `comptime` | Code made from the [description of a type](../.x/spec/40-reflection.md) | nothing runs it | [#336](https://github.com/ubugeeei-prod/lyren/issues/336) |
 | `lanes` | SIMD lane types | nothing runs them | none |
 
-The pipe `|>` is missing too (`unsupported expression`). No module waits
-for it, but the examples of the specification use it everywhere, so it
-should land before step 6 of the [order of work](#order-of-work).
-
 ## Inventory
 
 ### Values and functions
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `option` | null pointers, Go's `v, ok` | Prelude: [`option`, `some`, `none`](../elaborate/README.md#fragment) | `closures`, `views` for an option of a loan | caller's | small |
+| `option` | null pointers, Go's `v, ok` | Next dialect: [`map`, `and_then`, `fold` and four more](next/README.md#optional-values). Prelude: [`option`, `some`, `none`](../elaborate/README.md#fragment) | `closures`, `views` for an option of a loan | caller's | small |
 | `result` | `errno.h` | None | `parameters`, `closures`, `failure` | caller's | small |
 | `error` | `errno.h` (messages), Go `errors` | None | `parameters`, `dictionaries` | none | medium |
 | `function` | none, [chapter 2](../.x/spec/02-language.md) names it | None | `closures` | caller's | small |
