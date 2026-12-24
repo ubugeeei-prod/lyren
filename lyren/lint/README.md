@@ -63,7 +63,7 @@ Each digest covers the program, the input path and its contents, so an
 edited rule checks every input again. A failed task publishes nothing.
 The built-in linter keeps its digests in `.work/lint.key`.
 
-The [request checks](../build/tests/requests.lyr) run a rule task in copies of the
+The [rule checks](../build/tests/rules.lyr) run a rule task in copies of the
 package fixture. They cover findings in human and JSON form, a dry run,
 the cache, each refused declaration and source, and a product build
 beside a broken rule.

@@ -55,16 +55,17 @@ conflicting proposal stops the root before `.work` exists. `lyren toolchain`
 shows and verifies the root's tool pins, tasks run the pinned tools, and a
 missing pin stops a build before `.work` exists.
 
-The workspace fixture also runs [requests.lyr](requests.lyr) as its
-own program. It rejects product edges into `.x`, including symlink
-aliases and members, dependency cycles and symlinked output directories
-before any product action. It checks that adding invalid development
-configurations leaves a warm build untouched, that a build requested
-from inside nested `.x` directories ignores them, that `lyren test .x`
-reports them, and that an edited configuration which keeps the plan replans
-without rerunning the action. It observes
-exit status, diagnostics and files on disk rather than the trace, so it
-also runs against the Darwin package.
+The workspace fixture also runs [requests.lyr](requests.lyr) and
+[rules.lyr](rules.lyr) as one program. It rejects product edges into `.x`,
+including symlink aliases and members, dependency cycles and symlinked output
+directories before any product action. It checks that adding invalid
+development configurations leaves a warm build untouched, that a build
+requested from inside nested `.x` directories ignores them, that `lyren test
+.x` reports them, and that an edited configuration which keeps the plan
+replans without rerunning the action. rules.lyr covers lint tasks that run a
+rule of the repository. The program observes exit status, diagnostics and
+files on disk rather than the trace, so it also runs against the Darwin
+package.
 
 [nested.lyr](nested.lyr) runs as its own program on the workspace in
 [nested](nested/.config.lyr), whose package `kit` lists a package that lists

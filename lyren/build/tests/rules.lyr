@@ -1,0 +1,158 @@
+// The rule task of the build requests: a lint task whose rule is a program
+// of the repository. requests.lyr runs these checks after its own.
+
+// List the lint task tabs with this rule first in the root.
+let declare_rule :=
+  | (dir : u32) (rule : bytes) -> (
+    let root  := under dir ".config.lyr";
+    let named := replace (file root) "(b0, member" "(b0, lint_rule, member";
+    let tabs  := "tasks    := [task (name := \"tabs\", action := lint_rule \"RULE\"), ";
+    let task  := replace (literal tabs) "RULE" rule;
+    save root (replace named "tasks    := [" (record_text task))
+  )
+
+let install_rule :=
+  | (dir source : u32) -> (
+    let _ := system_call "/bin/mkdir\t-p\t" (under dir ".x/lint");
+    save (under dir ".x/lint/tabs.lyr") source
+  )
+
+let tab_rule :=
+  | (_ : u32) -> file (literal "lyren/build/tests/rules/tabs.lyr")
+
+let run_tabs :=
+  | (driver dir : u32) (expected : u32) : u32 ->
+    checked_status (dir, lyren_request driver dir "\trun\ttabs", expected)
+
+// A lint task with a rule runs that repository program on every input in
+// place of the built-in linter. The rule reports its own code, title and
+// hint. A dry run prints the plan without building or running the rule.
+let lint_rule :=
+  | (driver work : u32) : u32 -> (
+    let dir   := fixture_copy work "lint rule";
+    let _     := install_rule dir (tab_rule 0);
+    let _     := declare_rule dir ".x/lint/tabs.lyr";
+    let entry := under dir "app/main.lyr";
+    let _     := save entry (replace (file entry) "  | _ -> match" "\t| _ -> match");
+    let dry   := append driver (literal "\trun\ttabs\t--dry-run");
+    let plan  := must_run dry 0 dir;
+    let _     := ensure (is plan "tabs\tlint\t.x/lint/tabs.lyr\n") "Wrong rule plan.\n";
+    let why   := append driver (literal "\trun\ttabs\t--explain");
+    let details := must_run why 0 dir;
+    let _       := expect_text details "tabs  ->  lint workspace with .x/lint/tabs.lyr";
+    let _       := untouched dir;
+    let found   := run_tabs driver dir 1;
+    let _       := expect_text found "app/main.lyr:2:1  warning[L20] Tab character";
+    let _       := expect_text found "= help: Indent with spaces.";
+    let json := checked_status (dir, lyren_request driver dir "\t--ai\trun\ttabs", 1);
+    let _    := expect_text json "\"code\":\"L20\",\"path\":";
+    checked_status (dir, lyren_request driver dir "\tlint", 0)
+  )
+
+// The rule's stamp is named after its path. Find the only one on disk.
+let rule_stamp :=
+  | (dir : u32) -> (
+    let rows  := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*.key") 0 dir;
+    let found := length rows;
+    let _     := ensure (0 < found) "Missing rule stamp.\n";
+    file (join dir (slice rows 0 (found - 1)))
+  )
+
+// Keys cover the rule program, so an edited rule checks every unchanged
+// input again. A failed run keeps the stamp, and restoring the rule
+// restores the same keys. The built-in lint task keeps its own stamp.
+let rule_cache :=
+  | (driver work : u32) : u32 -> (
+    let dir  := fixture_copy work "rule cache";
+    let rule := tab_rule 0;
+    let _    := install_rule dir rule;
+    let _    := declare_rule dir ".x/lint/tabs.lyr";
+    let _    := run_tabs driver dir 0;
+    let keys := rule_stamp dir;
+    let _    := ensure (length keys = 96) "Expected one key per input.\n";
+    let _    := install_rule dir (replace rule "| 9 " "| 32");
+    let _    := expect_text (run_tabs driver dir 1) "warning[L20]";
+    let _    := ensure (same (rule_stamp dir) keys) "A failed rule changed its keys.\n";
+    let _    := install_rule dir rule;
+    let _    := run_tabs driver dir 0;
+    let _ := ensure (same (rule_stamp dir) keys) "Restoring the rule changed keys.\n";
+    let _ := checked_status (dir, lyren_request driver dir "\tlint", 0);
+    let builtin := host_open (0, 0, buffer (under dir ".work/lint.key"));
+    ensure (builtin = 4294967294) "A direct lint wrote a stamp.\n"
+  )
+
+// A rule must be declared inside .x, exist, compile and write a valid
+// report, and its scope must not be a symlink. Each failure stops the
+// task with its own diagnostic. A product build never reads the rule.
+let broken_rules :=
+  | (driver work : u32) : u32 -> (
+    let dir      := fixture_copy work "broken rules";
+    let root     := under dir ".config.lyr";
+    let original := file root;
+    let _        := declare_rule dir "lint/tabs.lyr";
+    let _        := expect_text (run_tabs driver dir 1) "C5";
+    let _        := untouched dir;
+    let _        := save root original;
+    let _        := declare_rule dir ".x/lint/tabs.lyr";
+    let _ := expect_text (run_tabs driver dir 1) "Missing lint rule .x/lint/tabs.lyr";
+    let _ := install_rule dir (literal "let main := | (_ : u32) -> absent 0\n");
+    let compiled := run_tabs driver dir 1;
+    let _        := expect_text compiled ".x/lint/tabs.lyr:1:28  error[E19]";
+    let _        := expect_text (build_app driver dir 0) "Built";
+    let _        := install_rule dir (literal "let main := | (_ : u32) -> write 256\n");
+    let _        := expect_text (run_tabs driver dir 1) "Lint failed on ";
+    let _        := install_rule dir (literal "let main := | (_ : u32) -> write 69\n");
+    let _        := expect_text (run_tabs driver dir 1) "Invalid lint report for ";
+    let moved    := cat (under dir ".x") (literal "\t") (under dir "scope");
+    let _        := system_call "/bin/mv\t" moved;
+    let _        := system_call "/bin/ln\t-s\tscope\t" (under dir ".x");
+    expect_text (run_tabs driver dir 1) "lint rule inside .x, without symlinks"
+  )
+
+// The suite reader's error starts with LF. Only the driver's SOH byte marks
+// a lint report, so lyren test still locates T1 in both output modes.
+let suite_error :=
+  | (driver work : u32) : u32 -> (
+    let dir   := fixture_copy work "suite error";
+    let _     := save (under dir "suite.lyr") (literal "env.test (\n");
+    let human := checked_status (dir, lyren_request driver dir "\ttest\tsuite.lyr", 1);
+    let _     := expect_text human "suite.lyr:2:1  error[T1] Invalid test suite";
+    let json  := checked_status
+      (dir, lyren_request driver dir "\t--ai\ttest\tsuite.lyr", 1);
+    expect_text json "\"code\":\"T1\",\"path\":\"suite.lyr\",\"line\":2,\"column\":1"
+  )
+
+let line_feeds :=
+  | (b : bytes) (i : u32) : bytes -> match i = size b with
+    | true  -> b
+    | false -> (
+      let _ := put (b, i, 10);
+
+      line_feeds b (i + 1)
+    )
+
+// lyren itself sets no line limit. A new project's 667-line source passes
+// its built-in lint task. The checkout's line rule, declared as a lint
+// task in its place, reports the first excess line with its own title and hint.
+let line_rule :=
+  | (driver work : u32) : u32 -> (
+    let _     := must_run (append driver (literal "\tnew\tdemo")) 0 work;
+    let dir   := under work "demo";
+    let entry := under dir  "app/main.lyr";
+    let blank := literal (line_feeds (alloc 666) 0);
+    let _     := save entry (append (file entry) blank);
+    let _     := checked_status (dir, lyren_request driver dir "\trun\tlint", 0);
+    let _     := system_call "/bin/mkdir\t-p\t" (under dir ".x/lint");
+    let rule  := file (literal ".x/lint/lines.lyr");
+    let _     := save (under dir ".x/lint/lines.lyr") rule;
+    let root  := under dir ".config.lyr";
+    let named := replace (file root) "lint, " "lint, lint_rule, ";
+    let first := "\"lint\",  action := lint)";
+    let lines := "\"lines\", action := lint_rule \".x/lint/lines.lyr\")";
+    let _     := save root (replace named first lines);
+    let found := checked_status (dir, lyren_request driver dir "\trun\tlines", 1);
+    let title := "app/main.lyr:667:1  warning[L7] File exceeds 666 physical lines";
+    let _     := expect_text found title;
+    let _     := expect_text found "= help: Split the file by responsibility.";
+    checked_status (dir, lyren_request driver dir "\tlint", 0)
+  )
