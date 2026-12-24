@@ -17,8 +17,8 @@ $ lr fmt --next missing.lr
 lr: Missing source file missing.lr
 ```
 
-A directory or a file that cannot be read still fails with the driver's
-`Report driver I/O failed.`
+A directory or a file without read permission gives
+`lr: Cannot read source file` and its path.
 
 Each command runs a filter installed beside `lr`. The
 [workspace builder](../../.x/workspace.lr) lists `fmt` with the shared

@@ -590,7 +590,8 @@ For E19 the caret points at the unresolved identifier, even when the
 compiler reports the next token. Lint displays up to 200 findings per file
 and reports truncation. Workspace build positions refer to the concatenated
 target source. Type errors in generated test code refer to the expanded
-suite. Host failures without a source location carry the CLI code.
+suite. Host failures without a source location carry the CLI code. A
+source that lr cannot read is one of them, and its message names the path.
 
 Build the renderer in this order.
 
