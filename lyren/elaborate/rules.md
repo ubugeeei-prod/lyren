@@ -89,8 +89,9 @@ inputs, type parameters, sums, records and overload sets.
   differ from one another and from every integer type. A decimal width
   other than 16, 32, 64 and 128 is a type error at the width, and any
   other width expression is unsupported, as are the constructor
-  `float w e` and arithmetic. No filter rounds yet, so the evaluator
-  reports a unit that names a floating type as unsupported.
+  `float w e` and arithmetic. The checker does not round. The
+  [evaluator](../interpret/floats.md) rounds a numeral to the type it has
+  here, for every format but `float 128`.
 - **Local bindings.** In a sequence, `let x := e;` checks `e` and binds
   `x` from the next element to the end of the sequence, as chapter 02
   evaluates `e` once and shares it, and `let _ := e;` consumes the value.

@@ -1,0 +1,222 @@
+// Read the numerals that two words do not hold as integers, those with a
+// point, an exponent or many digits, for a unit that names a floating type.
+// A literal keeps the highest 64 bits of the numeral's exact value, with
+// the rest jammed into the lowest, so rounding it to a format rounds the
+// value once. Its record holds its sign, then the exponent of its highest
+// bit plus literal_offset in two bytes, its low word, no scalar and its high
+// word, which is zero for a zero.
+//
+// The exact value is a long integer, its least significant byte first, times
+// a power of two. A tree image leaves the parser's token rows free, which
+// hold the record of each literal read so far, a word for each node, and
+// then the long integer: whole bytes from digits_base up, and below it
+// those that a division by a power of ten brings in.
+let literal_rows := 65600
+
+let digits_base  := 196672
+
+let literal_row :=
+  | (node : u32) : u32 -> literal_rows + (node - syntax_node_base) / 5
+
+// Multiply the bytes from i up to stop and add a carry below the factor,
+// which is at most 2^24. Give where they stop then.
+let long_scale :=
+  | (b : bytes) (i stop factor carry : u32) : u32 -> match i < stop with
+    | true  -> (
+      let next := get (b, i) * factor + carry;
+      let _    := put (b, i, next % 256);
+      long_scale b (i + 1) stop factor (next / 256)
+    )
+    | false -> match carry with
+      | 0 -> stop
+      | _ -> (
+        let _ := put (b, i, carry % 256);
+        long_scale b (i + 1) (stop + 1) factor (carry / 256)
+      )
+
+// Divide the bytes from start up to i by at most 10^7. Give the remainder.
+let long_divide :=
+  | (b : bytes) (start i divisor rest : u32) : u32 -> match start < i with
+    | false -> rest
+    | true  -> (
+      let next := rest * 256 + get (b, i - 1);
+      let _    := put (b, i - 1, next / divisor);
+      long_divide b start (i - 1) divisor (next % divisor)
+    )
+
+// Multiply by a power of ten, seven digits at a time.
+let long_raise :=
+  | (b : bytes) (stop tens : u32) : u32 -> match tens < 7 with
+    | true  -> long_scale b digits_base stop (power_of_ten tens) 0
+    | false -> long_raise b (long_scale b digits_base stop 10000000 0) (tens - 7)
+
+// Divide by a power of ten. The bytes left are the quotient's, and what
+// this gives is not zero when a remainder was left.
+let long_lower :=
+  | (b : bytes) (start stop tens lost : u32) : u32 -> match tens < 7 with
+    | true  -> jammed lost (long_divide b start stop (power_of_ten tens) 0)
+    | false -> (
+      let rest := long_divide b start stop 10000000 0;
+      long_lower b start stop (tens - 7) (jammed lost rest)
+    )
+
+let power_of_ten :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 1
+    | _ -> 10 * power_of_ten (n - 1)
+
+// Clear the bytes from i up to stop, and give last jammed with them.
+let long_clear :=
+  | (b : bytes) (i stop last : u32) : u32 -> match i < stop with
+    | false -> last
+    | true  -> (
+      let byte := get (b, i);
+      let _    := put (b, i, 0);
+      long_clear b (i + 1) stop (jammed last byte)
+    )
+
+// Where the highest byte that is not zero ends.
+let long_end :=
+  | (b : bytes) (stop : u32) : u32 -> match get (b, stop - 1) with
+    | 0 -> long_end b (stop - 1)
+    | _ -> stop
+
+// Read the digits from i, seven at a time, and give where they stop, where
+// the long integer stops and how many digits follow the point.
+let long_digits :=
+  | (b : bytes) (i end radix stop part factor places after : u32) : (u32, u32, u32) -> (
+    let byte  := source_byte b i;
+    let digit := match byte < 58 with
+      | true  -> byte - 48
+      | false -> byte % 32 + 9;
+    let ends := match true with
+      | _ when i = end   -> true
+      | _ when byte = 46 -> false
+      | _                -> radix - 1 < digit;
+    match true with
+      | _ when ends -> (i, long_scale b digits_base stop factor part, places)
+      | _ when byte = 46 ->
+        long_digits b (i + 1) end radix stop part factor places 1
+      | _ when 9999999 < factor -> (
+        let next := long_scale b digits_base stop factor part;
+        long_digits b i end radix next 0 1 places after
+      )
+      | _ -> long_digits b (i + 1) end radix stop (part * radix + digit)
+        (factor * radix) (places + after) after
+  )
+
+// The digits of an exponent, or a million for any larger one, which no
+// digits of a source outweigh.
+let exponent_size :=
+  | (b : bytes) (i end value : u32) : u32 -> match true with
+    | _ when 999999 < value -> 1000000
+    | _ when i = end        -> value
+    | _ -> exponent_size b (i + 1) end (value * 10 + (source_byte b i - 48))
+
+// The exponent from the mark at i, as what it adds and what it takes away.
+let exponent_from :=
+  | (b : bytes) (i end : u32) : (u32, u32) -> match i < end with
+    | false -> (0, 0)
+    | true  -> match source_byte b (i + 1) with
+      | 45 -> (0, exponent_size b (i + 2) end 0)
+      | 43 -> (exponent_size b (i + 2) end 0, 0)
+      | _  -> (exponent_size b (i + 1) end 0, 0)
+
+// Charge the work on long integers, a step for each forty bytes. Whether
+// the run may go on.
+let long_work :=
+  | (v : bytes) (count at : u32) : bool -> (
+    let _ := take_steps v (count / 40 + 1);
+    match run_step_limit < load_word v 24 with
+      | true  -> (
+        let _ := exceeded v exceeded_steps at;
+        false
+      )
+      | false -> opposite (run_halted v)
+  )
+
+// The literal that a numeral names, made at its first use.
+let literal_value :=
+  | (b v : bytes) (node number : u32) : u32 -> match load_word b (literal_row node) with
+    | 0 -> (
+      let start := node_start b number;
+      let width := node_end b number - start;
+      let made  := match long_work v (width * width / 32) start with
+        | true  -> read_literal b v node number
+        | false -> 0;
+      store_word b (literal_row node) made
+    )
+    | _ -> load_word b (literal_row node)
+
+// A power of ten past 10^5000 leaves every format, and one that takes the
+// value below 10^(-5000) leaves it far below the least number of each, so
+// neither is computed. An integer of n bytes is below 10^(5n / 2).
+let read_literal :=
+  | (b v : bytes) (node number : u32) : u32 -> (
+    let start := node_start b number;
+    let end   := node_end   b number;
+    let (first, radix) := match source_byte b (start + 1) with
+      | 120 -> (start + 2, 16)
+      | _   -> (start, 10);
+    let (mark, stop, places) := long_digits b first end radix digits_base 0 1 0 0;
+    let (up, down) := exponent_from b mark end;
+    let taken  := down + places;
+    let length := stop - digits_base;
+    match true with
+      | _ when length = 0 -> new_literal b v node 0 0 one_exponent
+      | _ when radix = 16 ->
+        scaled_literal b v node stop 0 0 (one_exponent + up - down - places * 4)
+      | _ when taken + 5000 < up ->
+        far_literal b v node stop (one_exponent + 20000)
+      | _ when up + 5000 + length * 5 / 2 < taken ->
+        far_literal b v node stop (one_exponent - 20000)
+      | _ when up < taken -> scaled_literal b v node stop 0 (taken - up) one_exponent
+      | _                 -> scaled_literal b v node stop (up - taken) 0 one_exponent
+  )
+
+// The exponent of the number one while a literal is read.
+let one_exponent := 16777216
+
+let far_literal :=
+  | (b v : bytes) (node stop exponent : u32) : u32 -> (
+    let _ := long_clear b digits_base stop 0;
+    new_literal b v node 2147483648 0 exponent
+  )
+
+// The long integer up to stop times 10^tens, over 10^tenths, whose unit has
+// the exponent one. A division first moves it up by enough whole bytes to
+// leave a quotient of more than 64 bits.
+let scaled_literal :=
+  | (b v : bytes) (node stop tens tenths one : u32) : u32 -> (
+    let start   := digits_base - 9 - tenths * 5 / 12;
+    let raising := (tens / 7 + 1) * (stop - digits_base + tens / 2);
+    let work    := raising + (tenths / 7 + 1) * (stop - start);
+    match long_work v work (node_start b node) with
+      | false -> 0
+      | true  -> (
+        let end  := long_raise b stop tens;
+        let rest := long_lower b start end tenths 0;
+        let top  := long_end b end;
+        let high := load_word b (top - 4);
+        let low  := load_word b (top - 8);
+        let lost := long_clear b start (top - 8) rest;
+        let _    := long_clear b (top - 8) end 0;
+        let unit := one + (top - digits_base) * 8 - 1;
+        let (upper, lower, exponent) := raised_bits high (jammed low lost) unit;
+        new_literal b v node upper lower exponent
+      )
+  )
+
+// An exponent past 20,000 either way rounds as 20,000 does.
+let new_literal :=
+  | (b v : bytes) (node high low exponent : u32) : u32 -> (
+    let kept := match true with
+      | _ when exponent < one_exponent - 20000 -> one_exponent - 20000
+      | _ when one_exponent + 20000 < exponent -> one_exponent + 20000
+      | _                                      -> exponent;
+    let sign := match node_kind b node = tree_prefix with
+      | true  -> 256
+      | false -> 0;
+    let marks := (kept - one_exponent + literal_offset) * 65536 + sign;
+    new_value v (value_literal + marks) low 0 high (node_start b node)
+  )
