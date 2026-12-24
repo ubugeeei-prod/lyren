@@ -1,0 +1,71 @@
+// The value programs of the placement replay, which replay.lyr runs last.
+let value_source :=
+  | (name extension : bytes) : bytes ->
+    append_bytes (append_bytes "tests/compiler/placement/values/" name) extension
+
+// The library module that a value program imports, or nothing.
+let value_library :=
+  | (name : bytes) : bytes -> (
+    let wanted := "library_bits";
+    let length := size wanted;
+    match size name = length with
+      | false -> ""
+      | true  -> match equal_prefix name wanted length with
+        | true  -> "lyren/std/next/num/bits.lyr"
+        | false -> ""
+  )
+
+// The unit of a value program: its file, after the module that it imports,
+// which ends with its own header. .x/join.sh would add the S0 module of the
+// same import.
+let value_unit :=
+  | (dir buffer name : bytes) : bytes -> (
+    let program := value_source name ".lyr";
+    let library := value_library name;
+    match size library with
+      | 0 -> program
+      | _ -> (
+        let unit := append_bytes dir "placement-row-library.lyr";
+        let _    := append_files buffer unit library program;
+        unit
+      )
+  )
+
+// A value program is a whole unit, generated for request V, so its program
+// prints main's value after the outcome. That output must be its .out file
+// exactly, read within 8 KiB. A program the generator refuses is listed
+// with its verdict.
+let value_row :=
+  | (dir generator buffer name : bytes) : bytes -> (
+    let program := value_unit dir buffer name;
+    let output  := append_bytes dir "placement-row.s0";
+    match generated_by dir generator buffer "V" program output with
+      | verdict_written -> append_bytes (append_bytes " " (verdict_text program output)) "\n"
+      | result_written -> (
+        let unit     := append_bytes dir "placement-row-unit.lyr";
+        let _        := join_program buffer unit output;
+        let exe      := compile dir unit "placement-row";
+        let expected := read_text (value_source name ".out") 8192;
+        let _        := observe_file dir exe program 0 expected;
+        " passed\n"
+      )
+  )
+
+// Each name of values.txt runs in a child, as each row does.
+let replay_values :=
+  | (dir generator buffer names : bytes) (fd i : u32) : u32 -> match i with
+    | _ when i < size names -> (
+      let stop := line_stop names i;
+      let pid  := checked (host_fork 0) "value fork";
+      let _    := match pid with
+        | 0 -> (
+          let name    := span_bytes names i stop;
+          let outcome := value_row dir generator buffer name;
+          let line    := append_bytes (append_bytes "values/" name) outcome;
+          let _       := write_part fd line 0 (size line);
+          process_exit 0
+        )
+        | _ -> expect_exit pid 0 "value program";
+      replay_values dir generator buffer names fd (stop + 1)
+    )
+    | _                     -> 0

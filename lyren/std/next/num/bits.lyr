@@ -1,0 +1,121 @@
+// env.std.num.bits: the 32 bits of a word. Bit 0 is the lowest and bit 31
+// the highest. No function calls itself, fails or requests anything. Each
+// answers for every word, with a fixed number of steps.
+//
+// Three masks take every other group of 1, 2 or 4 bits: 1431655765 is
+// 0x55555555, 858993459 is 0x33333333 and 252645135 is 0x0f0f0f0f. The
+// generator reads decimal numerals only.
+
+// How many bits are 1. Each pair of bits first holds its own count, then
+// each group of four and each byte. The product adds the four bytes in its
+// highest one.
+let {public} count : u32 -> u32 :=
+  | word -> (
+    let pairs : u32 := word - ((word >> 1) & 1431655765);
+    let fours : u32 := pairs - 3 * ((pairs >> 2) & 858993459);
+    let bytes : u32 := (fours + (fours >> 4)) & 252645135;
+    (bytes * 16843009) >> 24
+  )
+
+let width_2 : u32 -> u32 :=
+  | word -> match word with
+    | 0 -> 0
+    | 1 -> 1
+    | _ -> 2
+
+let width_4 : u32 -> u32 :=
+  | word -> match word >> 2 with
+    | 0    -> width_2 word
+    | high -> 2 + width_2 high
+
+let width_8 : u32 -> u32 :=
+  | word -> match word >> 4 with
+    | 0    -> width_4 word
+    | high -> 4 + width_4 high
+
+let width_16 : u32 -> u32 :=
+  | word -> match word >> 8 with
+    | 0    -> width_8 word
+    | high -> 8 + width_8 high
+
+// How many bits the word needs. Zero needs none. The higher half decides
+// unless it is zero. Each half stands before the function that asks it,
+// since the generator types only four functions within one another.
+let {public} width : u32 -> u32 :=
+  | word -> match word >> 16 with
+    | 0    -> width_16 word
+    | high -> 16 + width_16 high
+
+// How many zeros stand above the highest 1, which are all 32 of zero.
+let {public} leading_zeros : u32 -> u32 :=
+  | word -> 32 - width word
+
+// How many zeros stand below the lowest 1, which are all 32 of zero. They
+// are the bits that word - 1 has and the word lacks.
+let {public} trailing_zeros : u32 -> u32 :=
+  | word -> count (~word & (word - 1))
+
+// Turn the word by 1, 2, 4, 8 or 16 bits when the lowest bit of by is 1.
+let turn_1 : u32 -> u32 -> u32 :=
+  | by word -> match by & 1 with
+    | 0 -> word
+    | _ -> (word << 1) + (word >> 31)
+
+let turn_2 : u32 -> u32 -> u32 :=
+  | by word -> match by & 1 with
+    | 0 -> word
+    | _ -> (word << 2) + (word >> 30)
+
+let turn_4 : u32 -> u32 -> u32 :=
+  | by word -> match by & 1 with
+    | 0 -> word
+    | _ -> (word << 4) + (word >> 28)
+
+let turn_8 : u32 -> u32 -> u32 :=
+  | by word -> match by & 1 with
+    | 0 -> word
+    | _ -> (word << 8) + (word >> 24)
+
+let turn_16 : u32 -> u32 -> u32 :=
+  | by word -> match by & 1 with
+    | 0 -> word
+    | _ -> (word << 16) + (word >> 16)
+
+// Move the bits in a circle, by any count. A whole turn takes a count of 32,
+// so only the five low bits of the count matter. No shift by a count that is
+// no numeral is checked yet, so each of the five turns by its own weight.
+let {public} rotate_left : u32 -> u32 -> u32 :=
+  | by word -> (
+    let turned : u32 := turn_4 (by >> 2) (turn_2 (by >> 1) (turn_1 by word));
+    turn_16 (by >> 4) (turn_8 (by >> 3) turned)
+  )
+
+// 32 divides 2^32, so the count that wraps below zero turns the other way.
+let {public} rotate_right : u32 -> u32 -> u32 :=
+  | by word -> rotate_left (0 - by) word
+
+// The lowest byte becomes the highest one. This changes the order of the
+// bytes between little endian and big endian. A word with the higher byte h
+// and the lower byte l in each half is 256 * h + l, so 256 times the word
+// minus 65535 * h leaves 256 * l + h. Then the halves change places.
+let {public} reverse_bytes : u32 -> u32 :=
+  | word -> (
+    let bytes : u32 := (word << 8) - 65535 * ((word >> 8) & 16711935);
+    (bytes << 16) + (bytes >> 16)
+  )
+
+// Neighbors of 1, 2 or 4 bits change places in the same way.
+let swap_ones : u32 -> u32 :=
+  | word -> (word << 1) - 3 * ((word >> 1) & 1431655765)
+
+let swap_pairs : u32 -> u32 :=
+  | word -> (word << 2) - 15 * ((word >> 2) & 858993459)
+
+let swap_fours : u32 -> u32 :=
+  | word -> (word << 4) - 255 * ((word >> 4) & 252645135)
+
+// Bit 0 becomes bit 31, bit 1 becomes bit 30 and so on.
+let {public} reverse : u32 -> u32 :=
+  | word -> reverse_bytes (swap_fours (swap_pairs (swap_ones word)))
+
+let env.module := env.std.num.bits

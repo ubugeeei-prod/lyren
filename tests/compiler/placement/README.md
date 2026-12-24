@@ -242,7 +242,9 @@ reference evaluator's programs do. The replay generates it for request
 program's output must be its `.out` file exactly. A program that the
 generator refuses is listed with its verdict, as a case is. [values.md](values.md)
 lists what each program shows, and what the checker and the reference evaluator
-say of the same unit.
+say of the same unit. `library_bits` imports a module of
+[lyren/std/next](../../../lyren/std/next/README.md), whose file
+[programs.lyr](programs.lyr) joins before it.
 
 ## Controls
 
@@ -393,7 +395,7 @@ Then bind the suite like the runner does.
 cat lyren/compiler/backends/native/{process,host_process}.lyr \
   lyren/build/native/host.lyr tests/compiler/core.lyr \
   tests/compiler/native/{run,elf}.lyr bootstrap_darwin.lyr \
-  tests/compiler/placement/replay.lyr > suite.lyr
+  tests/compiler/placement/{programs,replay}.lyr > suite.lyr
 bind < suite.lyr > suite.link
 link < suite.link > suite.o
 ld -arch arm64 -platform_version macos 13.0 13.0 \
