@@ -83,7 +83,8 @@ let pattern_constructor :=
   )
 
 // The type of the values that a prelude word matches and its head there, or
-// zeros. A declaration of the same name hides the word.
+// zeros. A declared constructor of the same name hides the word, while a
+// function, a provider or a sum of that name does not, as in the checker.
 let pattern_word :=
   | (g b : bytes) (head : u32) : (u32, u32) -> match true with
     | _ when true_word b head  -> visible_word g b head type_bool 1
@@ -93,10 +94,13 @@ let pattern_word :=
     | _                        -> (0, 0)
 
 let visible_word :=
-  | (g b : bytes) (head ty value : u32) : (u32, u32) ->
-    match find_declared g b head with
-      | 0 -> (ty, value)
-      | _ -> (0, 0)
+  | (g b : bytes) (head ty value : u32) : (u32, u32) -> (
+    let declared := find_declared g b head;
+    match true with
+      | _ when declared = 0 -> (ty, value)
+      | _ when declared_kind g (declared - 1) = kind_constructor -> (0, 0)
+      | _                                                        -> (ty, value)
+  )
 
 // The type of the values that a pattern matches, or zero for a binder and
 // _, which match every value, and the head that the value must have: a
@@ -113,15 +117,15 @@ let head_value :=
   | (g b : bytes) (head : u32) : (u32, u32) -> (
     let constructor := pattern_constructor g b head;
     match true with
-      | _ when node_kind b head = tree_number -> (
-        let (_, value) := literal_value b (node_start b head) (node_end b head) 0;
+      | _ when numeral_node b head -> (
+        let (_, value) := numeral_bits b head;
         (type_word, value)
       )
-      | _ when 0 < constructor -> (
+      | _ when 0 < constructor     -> (
         let index := constructor - 1;
         (sum_type (constructor_sum (declared_meaning g index)), index)
       )
-      | _                      -> pattern_word g b head
+      | _                          -> pattern_word g b head
   )
 
 // Whether a pattern matches only the values with its head, a number, a
@@ -140,13 +144,13 @@ let check_pattern :=
     let (head, payload) := pattern_parts b pattern;
     let (own, index) := pattern_head g b pattern;
     let at     := node_start b head;
-    let number := node_kind b head = tree_number;
+    let number := numeral_node b head;
     let word   := match ty = type_parameter with
       | true  -> true
       | false -> ty = type_word;
-    let (fit, _) := match number with
-      | true  -> literal_value b at (node_end b head) 0
-      | false -> (literal_fits, 0);
+    let fit := match number with
+      | true  -> numeral_fit b type_word head
+      | false -> literal_fits;
     let named  := node_kind b head = tree_name;
     let hidden := match own = type_option with
       | true  -> 0 < find_local g b head
@@ -181,11 +185,12 @@ let check_fields :=
     let (left, right) := match second with
       | 0 -> (payload, 0)
       | _ -> pattern_fields b payload;
+    let (whole, _) := pattern_parts b left;
     let fits := match true with
       | _ when first = 0  -> payload = 0
       | _ when left = 0   -> false
       | _ when second = 0 -> true
-      | _ when right = 0  -> wildcard_name b left
+      | _ when right = 0  -> wildcard_name b whole
       | _                 -> sibling_of b right = 0;
     match true with
       | _ when opposite fits -> lacking g lacking_expression at
@@ -235,10 +240,12 @@ let check_shapes :=
     let _      := set_decision g 4  ty;
     let _      := set_decision g 8  operand;
     let _      := set_decision g 12 at;
-    let _      := store_word g 44 1;
-    let _      := decide g b first 0;
-    let _      := store_word g 44 quiet;
-    let _      := every_arm g b first 0;
+    let _      := match quiet with
+      | 0 -> 0
+      | _ -> (
+        let _ := decide g b first 0;
+        every_arm g b first 0
+      );
     nested
   )
 
@@ -308,15 +315,24 @@ let pattern_at :=
           | _ -> right
     )
 
+// The number of fields from the subject down to a place, plus one.
+let place_depth :=
+  | (path : u32) : u32 -> match path with
+    | 1 -> 1
+    | _ -> place_depth (path / 2) + 1
+
 // Whether a fact from fact on excludes the arm. The facts above a place
 // come before its own, so an arm is asked for its pattern at a place only
-// once it has the constructor above.
+// once it has the constructor above. Each walk down to a place costs what
+// four steps cost for every pattern on its way, so it counts as those.
 let excluded :=
   | (g b : bytes) (clause fact : u32) : bool -> match fact < decision_word g 0 with
     | false -> false
     | true  -> (
       let record := fact_record fact;
-      let place  := pattern_at g b clause (decision_word g record);
+      let path   := decision_word g record;
+      let _      := spend_steps g (place_depth path * 4);
+      let place  := pattern_at g b clause path;
       let (ty, head) := pattern_head g b place;
       let found := match decision_word g (record + 4) with
         | 1 -> head = decision_word g (record + 8)
@@ -379,6 +395,7 @@ let decide :=
           | 0 -> emit_decimal g number
           | _ -> guarded_arm g b open number (node_start b (arm_guard b open))
       )
+      | _ when too_deep g path -> exceeded g exceeded_groups at
       | _ when generation_descend g at -> (
         let _ := branch g b open number path;
         generation_ascend g 0
@@ -386,23 +403,12 @@ let decide :=
       | _                              -> 0
   )
 
-// The arm that the facts select has a guard, so the word of the guard, named
-// after its offset at, sends the values that fail it to the arms after it.
-let guarded_arm :=
-  | (g b : bytes) (clause number at : u32) : u32 -> (
-    let _ := emit_text    g "(match g";
-    let _ := emit_decimal g at;
-    let _ := emit_text g " with | 1 -> ";
-    let _ := emit_decimal g number;
-    let _ := emit_text    g " | _ -> ";
-    let _ := match generation_descend g at with
-      | false -> 0
-      | true  -> (
-        let _ := decide g b (sibling_of b clause) (number + 1);
-        generation_ascend g 0
-      );
-    emit_byte g 41
-  )
+// C0 reads the branches of a decision, and the reads inside one another that
+// reach a place, on the native stack that open groups take. So limit 7 counts
+// them together.
+let too_deep :=
+  | (g : bytes) (path : u32) : bool ->
+    generate_group_limit < load_word g 40 + decision_word g 0 + place_depth path
 
 // A match on the head at a path, in parentheses inside another one.
 let branch :=

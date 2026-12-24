@@ -327,8 +327,9 @@ The unguarded arms of a bool and an option and the arms of a sum must cover
 every value, or the match is rejected for coverage where the checker rejects
 it: `leaf 0` leaves `leaf 1` over, and `cons (x, nil)` a list of two. A
 local that has a constructor's name hides the constructor in a pattern, as
-in the checker. The prelude gives `option`, `some` and `none`, unless the
-unit declares its own, as the cases of the
+in the checker. A function, a provider or a sum of that name does not. The
+prelude gives `option`, `some` and `none`, unless the unit declares
+constructors of these names, as the cases of the
 [placement replay](../../tests/compiler/placement/README.md) do.
 
 ## Lowering
@@ -430,7 +431,7 @@ A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 | 4 | 200,000 steps |
 | 5 | depth 28: nested expressions and bindings |
 | 6 | 56 frame words per generated function, counting every binding |
-| 7 | 24 open groups per generated function |
+| 7 | 24 open groups per generated function, with the places that a decision tests |
 | 8 | 49,152 bytes of output |
 | 9 | 15 providers |
 | 10 | 4 functions typed within one another |
@@ -477,16 +478,21 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 A decision takes a level of depth for each place that it tests one inside
-another, and one variable however deep it is.
+another, and one variable however deep it is. Limit 7 counts those places
+and the depth of the next one with the open groups, since C0 reads them on
+the same stack: a pattern of seven list cells with their numerals fits the
+body of a function, and an eighth cell reaches the limit.
 
-Each numeral arm of a match is compared with every earlier one, so 110 of
-them generate and 120 run out of the native fuel of B0 code, without a
-verdict.
+Work without output takes steps too. Each walk from an arm down to a place
+that a decision asks about counts as four steps for every pattern on the way,
+so eight arms that each test other places of three levels reach limit 4. Each
+numeral arm of a match is compared with every earlier one, which counts as
+eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 72,192 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 111,534 of the 655,359 input bytes and
-about 29,800 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,733 bytes and about 12,000 tokens with the
+The generator's trimmed unit has 120,534 of the 655,359 input bytes and
+about 32,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 43,833 bytes and about 12,100 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
