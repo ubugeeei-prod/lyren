@@ -1,48 +1,50 @@
-// Three targets in the order that a target lists them.
-let three :=
-  | (first second third : target) : targets ->
-    more (first, more (second, more (third, no_targets)))
-
-// The router reads every library of the package in the order that it
-// joins them: common, the dialect selector, reply, json, docs, tool_reply,
-// hints and next. Return json, reply, the other libraries and the router,
-// followed by rest.
-let router :=
-  | (common reply dialect : target) (rest : targets) : targets -> (
-    let json := library ("json", "json.lr", more (common, no_targets));
-    let docs := library ("docs", "docs.lr", more (reply, no_targets));
-    let tool_reply := library ("tool_reply", "tool_reply.lr", three reply dialect docs);
-    let hints := library ("hints", "hints.lr", three reply docs tool_reply);
-    let next := library ("next", "next.lr", more (common, more (json, no_targets)));
-    let from_json := more (json, more (docs, three tool_reply hints next));
-    let joined := more (common, more (dialect, more (reply, from_json)));
-    let server := binary ("server", "server.lr", joined);
-    let from_next := more (next, more (server, rest));
-    let from_docs := more (docs, more (tool_reply, more (hints, from_next)));
-    more (json, more (reply, from_docs))
-  )
-
-// The renderer and the overload tests check dependent source with the
-// compiler's checker core.
-let dependent_tools :=
-  | (common reply dialect : target) : targets -> (
-    let checker := imported ("compiler", "dependent_core");
-    let display := imported ("compiler", "display");
-    let render_inputs := more (common, three reply checker display);
-    let render := binary ("render", "render.lr", render_inputs);
-    let test_inputs := more (dialect, more (checker, no_targets));
-    let overloads := binary ("overloads", "overload_tests.lr", test_inputs);
-    more (render, more (overloads, no_targets))
-  )
-
 // The router and the renderer start with common and reply. They and the
 // overload tests also read libraries of the compiler package, which the
-// planner resolves across packages.
+// planner resolves across packages. A target lists its dependencies in
+// the order that it joins them.
 let {public} project :=
   | (_ : request) -> (
     let dialect := imported ("compiler", "dialect");
+    let checker := imported ("compiler", "dependent_core");
     let common := library ("common", "common.lr", no_targets);
-    let reply := library ("reply", "response.lr", more (common, no_targets));
-    let dependent := dependent_tools common reply dialect;
-    package (s0_7, more (common, router common reply dialect dependent))
+    let reply := library ("reply", "response.lr", only common);
+    let render_inputs := only common
+      |> add_target reply
+      |> add_target checker
+      |> add_target (imported ("compiler", "display"));
+    let test_inputs := only dialect |> add_target checker;
+    let targets_in_order := only common
+      |> add_router common reply dialect
+      |> add_binary "render" "render.lr" render_inputs
+      |> add_binary "overloads" "overload_tests.lr" test_inputs;
+    package (s0_7, targets_in_order)
+  )
+
+// The router reads every library of the package. Add those libraries but
+// common, then the router.
+let add_router :=
+  | (common reply dialect : target) (items : targets) : targets -> (
+    let json := library ("json", "json.lr", only common);
+    let docs := library ("docs", "docs.lr", only reply);
+    let replying := only reply |> add_target dialect |> add_target docs;
+    let tool_reply := library ("tool_reply", "tool_reply.lr", replying);
+    let hinting := only reply |> add_target docs |> add_target tool_reply;
+    let hints := library ("hints", "hints.lr", hinting);
+    let next := library ("next", "next.lr", only common |> add_target json);
+    let joined := only common
+      |> add_target dialect
+      |> add_target reply
+      |> add_target json
+      |> add_target docs
+      |> add_target tool_reply
+      |> add_target hints
+      |> add_target next;
+    items
+      |> add_target json
+      |> add_target reply
+      |> add_target docs
+      |> add_target tool_reply
+      |> add_target hints
+      |> add_target next
+      |> add_binary "server" "server.lr" joined
   )

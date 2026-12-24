@@ -1,33 +1,23 @@
-// The validation library and the verifier binary, followed by rest.
-let verifier :=
-  | (validation : target) (rest : targets) : targets -> (
-    let verify := binary ("verify", "verify_entry.lr", more (validation, no_targets));
-    more (validation, more (verify, rest))
-  )
-
-// Each stage of the Wasm compiler in native/ reads the library before it.
-let stage :=
-  | (name path : bytes) (previous : target) : target ->
-    library (name, path, more (previous, no_targets))
-
-// The compiler's four stages and its binary, followed by rest.
-let wasm_compiler :=
-  | (validation : target) (rest : targets) : targets -> (
-    let index := stage "index" "native/index.lr" validation;
-    let order := stage "order" "native/order.lr" index;
-    let instructions := stage "instructions" "native/instructions.lr" order;
-    let module := stage "module" "native/module.lr" instructions;
-    let compile := binary ("compile", "native/main.lr", more (module, no_targets));
-    let encoding := more (instructions, more (module, more (compile, rest)));
-    more (index, more (order, encoding))
-  )
-
-// The verifier and both compilers read Wire through wire.lr.
+// The verifier and both compilers read Wire through wire.lr. The Wasm
+// compiler in native/ has four stages, each of which reads the library
+// before it.
 let {public} project :=
   | (_ : request) -> (
     let wire := library ("wire", "wire.lr", no_targets);
-    let validation := library ("validation", "verify.lr", more (wire, no_targets));
-    let rpn := binary ("rpn", "native/rpn.lr", more (wire, no_targets));
-    let compilers := wasm_compiler validation (more (rpn, no_targets));
-    package (s0_6, more (wire, verifier validation compilers))
+    let validation := library ("validation", "verify.lr", only wire);
+    let index := library ("index", "native/index.lr", only validation);
+    let order := library ("order", "native/order.lr", only index);
+    let instructions := library ("instructions", "native/instructions.lr", only order);
+    let module := library ("module", "native/module.lr", only instructions);
+    let targets_in_order := no_targets
+      |> add_target wire
+      |> add_target validation
+      |> add_binary "verify" "verify_entry.lr" (only validation)
+      |> add_target index
+      |> add_target order
+      |> add_target instructions
+      |> add_target module
+      |> add_binary "compile" "native/main.lr" (only module)
+      |> add_binary "rpn" "native/rpn.lr" (only wire);
+    package (s0_6, targets_in_order)
   )

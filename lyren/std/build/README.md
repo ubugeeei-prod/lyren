@@ -21,6 +21,21 @@ module computes. Each name is an ordinary type, constructor or function.
 | `no_targets`, `more` | The empty list and `(target, targets) -> targets` |
 | `package` | `(edition, targets) -> package` |
 
+Each list also has functions that add to its end, so a pipeline from the
+empty list reads in the order of the list.
+
+| Name | Adds |
+| --- | --- |
+| `add_target`, `add_export`, `add_member`, `add_profile`, `add_task`, `add_tool` | The given value |
+| `add_library`, `add_binary` | The target of a name, a path and its dependencies |
+| `add_package` | A member of a name and a directory, without tasks |
+| `add_backend` | A profile of a name and a backend |
+| `add_step` | A task of a name and an action that waits for no other |
+| `add_step_after` | The same, after one listed task |
+| `add_group` | A group that waits for every task listed so far |
+
+`only` is the dependency list of one target.
+
 A compiled target holds its name, its source path relative to the package
 and its direct dependencies. A local dependency is a library that the
 package lists. An imported target names a library of another package and
@@ -34,8 +49,10 @@ with `let {public}`.
 let {public} project :=
   | (_ : request) -> (
     let core := library ("core", "core.lr", no_targets);
-    let app := binary ("app", "main.lr", more (core, no_targets));
-    package (s0_7, more (core, more (app, no_targets)))
+    let targets_in_order := no_targets
+      |> add_target core
+      |> add_binary "app" "main.lr" (only core);
+    package (s0_7, targets_in_order)
   )
 ```
 
@@ -55,9 +72,8 @@ let {public} project :=
     let answer := export_as ("value", "answer", no_exports);
     let constant := exported ("constant", "constant.lr", no_targets, answer);
     let forwarded := export_as ("result", "value", export ("identity", no_exports));
-    let deps := more (constant, no_targets);
-    let facade := exported ("facade", "facade.lr", deps, forwarded);
-    package (s0_5, more (constant, more (facade, no_targets)))
+    let facade := exported ("facade", "facade.lr", only constant, forwarded);
+    package (s0_5, only constant |> add_target facade)
   )
 ```
 
@@ -96,20 +112,20 @@ built. Describing a task or a program runs nothing.
 let {public} demo :=
   | (_ : request) -> (
     let dev := profile ("dev", native);
-    let lint := task ("lint", lint_workspace, no_tasks);
-    let build := task ("build", build_target ("//app:main", dev), no_tasks);
-    let steps := more_tasks (lint, more_tasks (build, no_tasks));
-    let check := task ("check", group, steps);
+    let steps := no_tasks
+      |> add_step "lint" lint_workspace
+      |> add_step "build" (build_target ("//app:main", dev))
+      |> add_group "check";
     workspace (
-      more_members (member ("app", "app", no_tasks), no_members),
-      more_tools (tool ("lr", "s0_7"), no_tools),
-      more_profiles (dev, no_profiles),
-      more_tasks (check, steps)
+      no_members |> add_package "app" "app",
+      no_tools |> add_tool (tool ("lr", "s0_7")),
+      no_profiles |> add_profile dev,
+      steps
     )
   )
 ```
 
-Here `lr tasks` lists `check`, `lint` and `build`, and `lr run check`
+Here `lr tasks` lists `lint`, `build` and `check`, and `lr run check`
 lints, then builds `//app:main` with `dev`. The workspace pins `lr` to
 `s0_7`, which `lr toolchain show` reports as bundled. A pin selects an
 executable below `LR_HOME` exactly as a manifest's `tool` declaration

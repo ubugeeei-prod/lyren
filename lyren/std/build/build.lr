@@ -49,6 +49,12 @@ let exports := (
   | export_as (bytes, bytes, exports)
 )
 
+let add_export :=
+  | (name : bytes) (items : exports) : exports -> match items with
+    | no_exports -> export (name, no_exports)
+    | export (own, rest) -> export (own, add_export name rest)
+    | export_as (shown, own, rest) -> export_as (shown, own, add_export name rest)
+
 // A compiled target holds its name, its source path relative to the
 // package and its direct dependencies. An exported library also lists its
 // exports. A generated target names its output, the pinned tool and the
@@ -70,6 +76,26 @@ let targets := (
   | more (target, targets)
 )
 
+// Lists grow at the end, so a pipeline reads in the order of the list, as
+// in no_targets |> add_target first |> add_target second.
+let add_target :=
+  | (last : target) (items : targets) : targets -> match items with
+    | no_targets        -> more (last, no_targets)
+    | more (item, rest) -> more (item, add_target last rest)
+
+// The dependency list that holds one target.
+let only :=
+  | (item : target) : targets -> more (item, no_targets)
+
+// A library or a binary that no other listed target needs as a value.
+let add_library :=
+  | (name path : bytes) (deps items : targets) : targets ->
+    items |> add_target (library (name, path, deps))
+
+let add_binary :=
+  | (name path : bytes) (deps items : targets) : targets ->
+    items |> add_target (binary (name, path, deps))
+
 // The build value of a package module. A module exposes exactly one
 // function of type request -> package or request -> workspace.
 let package := new (edition, targets)
@@ -83,6 +109,16 @@ let members := (
   | no_members
   | more_members (member, members)
 )
+
+let add_member :=
+  | (last : member) (items : members) : members -> match items with
+    | no_members                -> more_members (last, no_members)
+    | more_members (item, rest) -> more_members (item, add_member last rest)
+
+// A member that owns no tasks.
+let add_package :=
+  | (name path : bytes) (items : members) : members ->
+    items |> add_member (member (name, path, no_tasks))
 
 // The WebAssembly proposals that a profile permits or forbids, named as in
 // a manifest's features, such as simd or relaxed_simd. A proposal that the
@@ -117,6 +153,15 @@ let profiles := (
   | more_profiles (profile, profiles)
 )
 
+let add_profile :=
+  | (last : profile) (items : profiles) : profiles -> match items with
+    | no_profiles                -> more_profiles (last, no_profiles)
+    | more_profiles (item, rest) -> more_profiles (item, add_profile last rest)
+
+let add_backend :=
+  | (name : bytes) (selected : backend) (items : profiles) : profiles ->
+    items |> add_profile (profile (name, selected))
+
 // What a task does after the tasks it names have finished. A group does
 // nothing more. A lint rule is a program below the root's .x scope. A test
 // target is a //package:target label or a suite file below the root. A
@@ -139,11 +184,36 @@ let tasks := (
   | more_tasks (task, tasks)
 )
 
+let add_task :=
+  | (last : task) (items : tasks) : tasks -> match items with
+    | no_tasks                -> more_tasks (last, no_tasks)
+    | more_tasks (item, rest) -> more_tasks (item, add_task last rest)
+
+// A task that waits for no other.
+let add_step :=
+  | (name : bytes) (work : action) (items : tasks) : tasks ->
+    items |> add_task (task (name, work, no_tasks))
+
+// A task that waits for one listed task.
+let add_step_after :=
+  | (first : task) (name : bytes) (work : action) (items : tasks) : tasks ->
+    items |> add_task (task (name, work, more_tasks (first, no_tasks)))
+
+// A group that waits for every task listed so far, in their order.
+let add_group :=
+  | (name : bytes) (items : tasks) : tasks ->
+    items |> add_task (task (name, group, items))
+
 // The tools that a workspace pins, each to one exact version.
 let tools := (
   | no_tools
   | more_tools (tool, tools)
 )
+
+let add_tool :=
+  | (last : tool) (items : tools) : tools -> match items with
+    | no_tools                -> more_tools (last, no_tools)
+    | more_tools (item, rest) -> more_tools (item, add_tool last rest)
 
 // The build value of a workspace root module: its members, the tools it
 // pins, its profiles and the tasks that lr run can start, in that order.
