@@ -199,6 +199,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_deep | Seven list cells with their numerals in one pattern. | 13 requests, as many drops, then `value 10` |
 | pattern_deeper | An eighth cell. | limit 7 at `match` |
 | pattern_steps | Eight arms that each test other places of a tree of three levels. | limit 4 at an arm |
+| pattern_subject | `match (a) with` reads the input `a` where it is, as `match a with` does. | `heap-4 heap-N heap-3 heap-2`, then `value 2` |
 | equal_words | `decide_bool` of words and of bools, true and false, with a wrapped sum, a call and a comparison as operands. | `value true` |
 | equal_guards | Guards on a `u32` match: an equality, a guarded numeral before the same unguarded one, and a call. | `value 1345` |
 | equal_options | A guard on the payload of `some`, and guards on a bool. | `value 1432` |
@@ -437,6 +438,7 @@ offsets, and leaves pattern_binders, pattern_payload, pattern_spare and the
 recursion of pattern_deep unsupported. It accepts pattern_deeper and
 pattern_steps, whose runs give 0 and 9999, since the limits are the
 generator's own.
+It accepts pattern_subject, whose run gives the same value.
 The checker accepts name_float, float_relation, name_input, name_held and
 name_passed, whose run gives a function, which prints as `other`. It leaves
 name_exact unsupported and rejects name_member and name_value at the same
