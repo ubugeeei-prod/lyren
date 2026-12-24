@@ -112,10 +112,14 @@ server runs and while an editor names it, and then it must go.
 megabytes with a wrong key, which is more to hash than one process has fuel
 for, and builds without a label. Then it checks that a failed target ends
 the build with one diagnostic, that a process without fuel says so and lyren
-names its target, and that a lint task sees what the task before it wrote.
+names its target, and that a lint task sees what the task before it wrote. A
+task whose steps are these builds must end in the same way, and a build must
+wait for a lint task that it names.
 In a second workspace, [lanes](lanes/.config.lyr), this program is the linker
 too. It waits until as many targets are linked at once as `--jobs` allows and
-fails if there are more. Any number of jobs must give the same report.
+fails if there are more. Any number of jobs must give the same report, for
+`lyren build` and for `lyren run`. An `exec` step between two builds fails if a
+target is linked beside it.
 
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and

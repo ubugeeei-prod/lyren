@@ -49,11 +49,6 @@ let word_of :=
     | _ when starts h "-"          -> other_flag
     | _                            -> target_word
 
-let lane_choice := (
-  | from_machine
-  | lanes_given u32
-)
-
 let lock_choice := (
   | unlocked
   | locked
@@ -111,56 +106,6 @@ let add_target :=
     | _ when same (load_word targets (i * 4)) word -> count
     | _ ->
       add_target targets count word (i + 1)
-
-// Each lane holds two files open here, and a process may be limited to 256 of
-// them.
-let most_lanes : u32 := 64
-
-let lane_count :=
-  | (h : u32) : u32 -> (
-    let n := read_count h 0 0;
-    let _ := ensure (n - 1 < most_lanes) "Expected --jobs N with N from 1 to 64.";
-    n
-  )
-
-// A decimal number of at most nine digits. Any other text counts as 0.
-let read_count :=
-  | (h i n : u32) : u32 -> (
-    let digit := record_byte h i - 48;
-    match true with
-      | _ when i = length h -> n
-      | _ when 9 < digit    -> 0
-      | _ when 8 < i        -> 0
-      | _                   -> read_count h (i + 1) (n * 10 + digit)
-  )
-
-let lanes_for :=
-  | (lanes : lane_choice) (count : u32) : u32 -> match lanes with
-    | lanes_given n -> chunk (n, count)
-    | from_machine  -> match count with
-      | 1 -> 1
-      | _ -> chunk (chunk (processors 0, most_lanes), count)
-
-// nproc counts the processors that this process may use. A Mac has only
-// getconf. One lane is left if neither answers.
-let processors :=
-  | (_ : u32) : u32 -> (
-    let usable := counted "/usr/bin/nproc\x00";
-    let online := match usable with
-      | 0 -> counted "/usr/bin/getconf\x00_NPROCESSORS_ONLN\x00"
-      | _ -> usable;
-    match online with
-      | 0 -> 1
-      | _ -> online
-  )
-
-// The count on the only line that a command prints.
-let counted :=
-  | (args : bytes) : u32 -> match end_of (filter_result args 0) with
-    | stopped _     -> 0
-    | finished line -> match length line with
-      | 0 -> 0
-      | _ -> read_count (slice line 0 (length line - 1)) 0 0
 
 // Labels and --frozen need the workspace. A file finds its own.
 let test_scope := (
@@ -248,7 +193,8 @@ let test_lanes :=
   )
 
 // How a target ended, as a supervisor's exit status and a word of results
-// keep it: 0 while it runs, 1, 2 and 128 plus the signal.
+// keep it: 0 while it runs, 1, 2, 3 for a group with findings, and 128 plus the
+// signal.
 let target_end := (
   | still_running
   | target_passed
@@ -258,181 +204,301 @@ let target_end := (
 
 let ending_of :=
   | (code : u32) : target_end -> match code with
-    | 0 -> still_running
-    | 1 -> target_passed
-    | 2 -> target_failed
-    | _ -> target_killed (code - 128)
+    | 0                 -> still_running
+    | 1                 -> target_passed
+    | _ when code < 128 -> target_failed
+    | _                 -> target_killed (code - 128)
 
 let ending_code :=
   | (status : u32) : u32 -> match true with
     | _ when status = 0       -> 1
+    | _ when status = 16384   -> 3
     | _ when 0 < status % 128 -> 128 + status % 128
     | _                       -> 2
 
+// The steps of lyren run: the directory, the root source, the inputs of the
+// plans and the rows of the task plan, as a record and in memory.
+let step_list := new (u32, u32, planning, u32, bytes)
+
 // What the lanes do with each target. A build needs the directory, the root
-// source and the profile of its command.
+// source and the profile of its command. The steps of lyren run (steps.lyr) wait
+// for each other. A manifest only gives its rows (module_lanes.lyr). A lint rule
+// checks groups of files (rules.lyr).
 let lane_work := (
   | tests test_mode
   | builds (u32, u32, u32)
+  | steps (step_list, worker_pool)
+  | manifests module_queue
+  | groups file_groups
 )
 
-// The words of target i in results are how it ended and its output. A
-// lane's words are its process, its target, its output file, how much of that
-// is read, and its records. A lane whose target has ended writes its own number
-// to the pipe, as the suite runner's lanes give back a byte
-// (tests/compiler/lanes.lyr).
+// The words of target i in results are how it ended, its output, its messages
+// and whether it has started. A lane's words are its process, 0 for a free lane,
+// its target, two files with how much of each is read, and its records. A lane
+// whose target has ended writes its own number to the pipe, as the suite
+// runner's lanes give back a byte (tests/compiler/lanes.lyr).
 let lane_run := new (lane_work, bytes, bytes, u32, bytes, bytes, (u32, u32), u32)
 
-// Return the results and how many targets are shown, all but for a build that
-// failed.
+let result_size : u32 := 16
+
+let lane_size : u32 := 28
+
+// Return the results and how many targets are shown, all but for a build or a
+// step that failed. No manifest is shown.
 let run_lanes :=
   | (work : lane_work) (targets plans : bytes) (count lanes : u32) : (bytes, u32) -> (
     let (reader, writer) := host_pipe 0;
     let _       := io_result reader;
-    let results := alloc (count * 8 + 4);
-    let state   := alloc (lanes * 20);
+    let results := alloc ((count + 1) * result_size);
+    let state   := alloc (lanes * lane_size);
 
     // A child copies the records up to here, which hold all it reads.
-    let base := extent (data_fd 0);
-    let pipe := (reader, writer);
-    let run  := lane_run (work, targets, plans, count, results, state, pipe, base);
-    let next := start_lanes run lanes 0;
-    (results, follow_lanes run lanes next 0)
+    let base  := extent (data_fd 0);
+    let pipe  := (reader, writer);
+    let run   := lane_run (work, targets, plans, count, results, state, pipe, base);
+    let shown := follow_lanes run count 0 (show_ready run 0);
+    let _     := io_result (host_close reader);
+    let _     := io_result (host_close writer);
+    let _     := close_lanes state 0;
+    (results, shown)
   )
 
-let start_lanes :=
-  | (run : lane_run) (lanes lane : u32) : u32 -> match lanes - lane with
-    | 0 -> lanes
-    | _ -> (
-      let _ := open_lane run lane;
-      let _ := start_lane run lane lane;
-      start_lanes run lanes (lane + 1)
-    )
+// Start what can start, wait for one target to end and show what has no running
+// target before it, until no lane runs. Only targets before `limit` start. A
+// failure that ends the work is the new limit. The ones before it still run, so
+// the first failure in order is found for any number of lanes.
+let follow_lanes :=
+  | (run : lane_run) (limit running shown : u32) : u32 -> (
+    let lane_run (work, _, _, _, _, state, (reader, _), _) := run;
+    let busy := fill_lanes run shown limit 0 shown running;
+    match busy with
+      | 0 -> shown
+      | _ -> (
+        let byte   := alloc 1;
+        let _      := read_all reader byte 0 1;
+        let lane   := get (byte, 0);
+        let code   := end_lane run lane;
+        let target := load_word state (lane * lane_size + 4);
+        let later  := match goes_on work code with
+          | true  -> limit
+          | false -> chunk (target, limit);
+        follow_lanes run later (busy - 1) (show_ready run shown)
+      )
+  )
+
+// Whether targets after one that ended with this code start. A failed build or
+// step stops them.
+let goes_on :=
+  | (work : lane_work) (code : u32) : bool -> match work with
+    | tests _     -> true
+    | builds _    -> code = 1
+    | steps _     -> code = 1
+    | manifests _ -> true
+    | groups _    -> group_ended code
+
+// Give each free lane the first target from next on that can start. All targets
+// before `from` have ended. Return how many lanes run then.
+let fill_lanes :=
+  | (run : lane_run) (from limit lane next running : u32) : u32 -> (
+    let lane_run (_, _, _, _, _, state, _, _) := run;
+    match lane * lane_size = size state with
+      | true  -> running
+      | false -> match load_word state (lane * lane_size) with
+        | 0 -> (
+          let target := startable run from limit next;
+          match target = limit with
+            | true  -> running
+            | false -> (
+              let _ := start_lane run lane target;
+              fill_lanes run from limit (lane + 1) (target + 1) (running + 1)
+            )
+        )
+        | _ -> fill_lanes run from limit (lane + 1) next running
+  )
+
+// Only a step waits for others.
+let is_held :=
+  | (run : lane_run) (from i : u32) : bool -> (
+    let lane_run (work, targets, _, _, results, _, _, _) := run;
+    match work with
+      | tests _         -> false
+      | builds _        -> false
+      | manifests _     -> false
+      | groups _        -> false
+      | steps (list, _) -> held list targets results from i
+  )
+
+let startable :=
+  | (run : lane_run) (from limit i : u32) : u32 -> (
+    let lane_run (_, _, _, _, results, _, _, _) := run;
+    let started := load_word results (i * result_size + 12);
+    match true with
+      | _ when i = limit          -> i
+      | _ when 0 < started        -> startable run from limit (i + 1)
+      | _ when is_held run from i -> startable run from limit (i + 1)
+      | _                         -> i
+  )
 
 // Handles are offsets in a file whose position all processes would share,
 // so a lane gets a copy of the records of its own. The targets of a lane run
 // one after the other and only add to its files.
 let open_lane :=
-  | (run : lane_run) (lane : u32) : u32 -> (
-    let lane_run (_, _, _, _, _, state, _, base) := run;
-    let records := io_result (host_memfd "records\x00");
-    let _       := transfer (data_fd 0) 0 records 0 base;
-    let at      := lane * 20;
-    let _       := store_word state (at + 8) (io_result (host_memfd "output\x00"));
-    let _       := store_word state (at + 12) 0;
-    store_word state (at + 16) records
-  )
+  | (state : bytes) (at base : u32) : u32 -> match load_word state (at + 24) with
+    | 0 -> (
+      let records := io_result (host_memfd "records\x00");
+      let _       := transfer (data_fd 0) 0 records 0 base;
+      let _       := store_word state (at + 8)  (io_result (host_memfd "output\x00"));
+      let _       := store_word state (at + 16) (io_result (host_memfd "messages\x00"));
+      store_word state (at + 24) records
+    )
+    | _ -> 0
 
-// Until no lane runs, wait for one to end, start the next target in it and show
-// what has no running target before it.
-let follow_lanes :=
-  | (run : lane_run) (running next shown : u32) : u32 -> (
-    let lane_run (work, _, _, count, _, _, (reader, _), _) := run;
-    match running with
-      | 0 -> shown
-      | _ -> (
-        let byte := alloc 1;
-        let _    := read_all reader byte 0 1;
-        let lane := get (byte, 0);
-        let code := end_lane run lane;
-        let open := match next with
-          | _ when goes_on work code -> next
-          | _                        -> count;
-        match count - open with
-          | 0 -> follow_lanes run (running - 1) count (show_ready run shown)
-          | _ -> (
-            let later := start_lane run lane open;
-            follow_lanes run running later (show_ready run shown)
-          )
-      )
-  )
-
-// Whether further targets start after one that ended with this code. A failed
-// test does not stop the others, a failed build does.
-let goes_on :=
-  | (work : lane_work) (code : u32) : bool -> match work with
-    | tests _  -> true
-    | builds _ -> code = 1
+// Close the files of all lanes. In a lane its own records stay open.
+let close_lanes :=
+  | (state : bytes) (at : u32) : u32 -> match true with
+    | _ when at = size state               -> 0
+    | _ when load_word state (at + 24) = 0 -> 0
+    | _ -> (
+      let _       := io_result (host_close (load_word state (at + 8)));
+      let _       := io_result (host_close (load_word state (at + 16)));
+      let records := load_word state (at + 24);
+      let _       := match records = data_fd 0 with
+        | true  -> 0
+        | false -> io_result (host_close records);
+      close_lanes state (at + lane_size)
+    )
 
 let start_lane :=
   | (run : lane_run) (lane target : u32) : u32 -> (
-    let lane_run (_, _, _, _, _, state, _, _) := run;
-    let at      := lane * 20;
-    let output  := load_word state (at + 8);
-    let records := load_word state (at + 16);
-    let pid     := io_result (host_fork 0);
-    let _       := match pid with
-      | 0 -> supervise run lane target records output
+    let lane_run (_, _, _, _, results, state, _, base) := run;
+    let at  := lane * lane_size;
+    let _   := open_lane state at base;
+    let pid := io_result (host_fork 0);
+    let _   := match pid with
+      | 0 -> supervise run lane target
       | _ -> 0;
+    let _ := store_word results (target * result_size + 12) 1;
     let _ := store_word state at pid;
-    let _ := store_word state (at + 4) target;
-    target + 1
+    store_word state (at + 4) target
   )
 
 // The supervisor outlives a target that crashes, so its lane always ends.
 let supervise :=
-  | (run : lane_run) (lane target records output : u32) : u32 -> (
-    let lane_run (work, targets, plans, _, _, _, (_, writer), _) := run;
-    let _      := store_word (scratch 0) 0 records;
+  | (run : lane_run) (lane target : u32) : u32 -> (
+    let lane_run (work, targets, plans, _, _, state, (_, writer), _) := run;
+    let at       := lane * lane_size;
+    let output   := load_word state (at + 8);
+    let messages := match in_one_file work with
+      | true  -> output
+      | false -> load_word state (at + 16);
+    let _      := store_word (scratch 0) 0 (load_word state (at + 24));
     let handle := load_word targets (target * 4);
     let plan   := load_word plans   (target * 4);
+    let _      := start_turn work;
     let pid    := host_fork 0;
     let code   := match true with
-      | _ when pid = 0          -> run_alone work handle plan output
+      | _ when pid = 0 -> (
+        let _ := io_result (host_dup (output,   1));
+        let _ := io_result (host_dup (messages, 2));
+        let _ := close_lanes state 0;
+        run_alone work handle plan
+      )
       | _ when pid < 2147483648 -> ending_code (host_wait pid)
       | _                       -> 2;
+    let _    := end_turn work;
     let byte := alloc 1;
     let _    := put (byte, 0, lane);
     let _    := write_all writer byte 0 1;
     process_exit code
   )
 
-// Both streams go to one file, so messages keep their place in the report.
+// Whether both streams of a target go to one file, so that messages keep their
+// place in the report. The report of a step stays apart from its messages.
+let in_one_file :=
+  | (work : lane_work) : bool -> match work with
+    | tests _     -> true
+    | builds _    -> true
+    | groups _    -> true
+    | steps _     -> false
+    | manifests _ -> false
+
+// Steps and what they split off share one pool.
+let start_turn :=
+  | (work : lane_work) : u32 -> match work with
+    | tests _         -> 0
+    | builds _        -> 0
+    | manifests _     -> 0
+    | steps (_, pool) -> take_turn pool
+    | groups files    -> take_turn (pool_of files)
+
+let end_turn :=
+  | (work : lane_work) : u32 -> match work with
+    | tests _         -> 0
+    | builds _        -> 0
+    | manifests _     -> 0
+    | steps (_, pool) -> give_turn pool
+    | groups files    -> give_turn (pool_of files)
+
 let run_alone :=
-  | (work : lane_work) (target plan output : u32) : u32 -> (
-    let _ := io_result (host_dup (output, 1));
-    let _ := io_result (host_dup (output, 2));
+  | (work : lane_work) (target plan : u32) : u32 -> (
     let _ := match work with
       | tests mode -> run_target mode target plan
-      | builds (dir, source, profile) -> build dir source plan target profile;
+      | builds (dir, source, profile) -> build dir source plan target profile
+      | steps (list, pool)            -> run_step list target plan (shared_turns pool)
+      | manifests queue               -> out (queued_module queue target)
+      | groups files -> check_group files target plan;
     process_exit 0
   )
 
-// Keep as a record what the target has added to the output of its lane, and
-// return how it ended.
+// Keep what the target has added to the files of its lane, and return how it
+// ended.
 let end_lane :=
   | (run : lane_run) (lane : u32) : u32 -> (
     let lane_run (_, _, _, _, results, state, _, _) := run;
-    let at     := lane * 20;
+    let at     := lane * lane_size;
     let status := io_result (host_wait (load_word state at));
-    let output := load_word state (at + 8);
-    let from   := load_word state (at + 12);
-    let end    := extent output;
-    let text   := reserve (end - from);
-    let _      := transfer output from (data_fd 0) (text + 4) (end - from);
-    let _      := store_word state (at + 12) end;
-    let row    := load_word state (at + 4) * 8;
-    let _      := store_word results (row + 4) text;
+    let row    := load_word state (at + 4) * result_size;
+    let _      := store_word results (row + 4) (lane_text state (at + 8));
+    let _      := store_word results (row + 8) (lane_text state (at + 16));
     let _      := store_word results row (status / 256);
+    let _      := store_word state at 0;
     status / 256
   )
 
+let lane_text :=
+  | (state : bytes) (at : u32) : u32 -> (
+    let fd   := load_word state at;
+    let from := load_word state (at + 4);
+    let end  := extent fd;
+    let text := reserve (end - from);
+    let _    := transfer fd from (data_fd 0) (text + 4) (end - from);
+    let _    := store_word state (at + 4) end;
+    text
+  )
+
 // Show target i and those after it up to the first that still runs. The
-// word after the last target is 0, so it ends the walk too. A build shows
-// nothing from the first target on that failed.
+// word after the last target is 0, so it ends the walk too. A build and a step
+// show nothing from the first target on that failed.
 let show_ready :=
   | (run : lane_run) (i : u32) : u32 -> (
-    let lane_run (work, _, _, _, results, _, _, _) := run;
-    let code := load_word results (i * 8);
+    let lane_run (work, targets, _, count, results, _, _, _) := run;
+    let code := load_word results (i * result_size);
     match work with
-      | tests _  -> show_tested run i (ending_of code)
-      | builds _ -> match code with
-        | 1 -> (
-          let _ := log (load_word results (i * 8 + 4));
-          show_ready run (i + 1)
-        )
-        | _ -> i
+      | tests _         -> show_tested run i (ending_of code)
+      | manifests _     -> i
+      | steps (list, _) -> show_steps list targets results count i
+      | builds _        -> show_logged run i (code = 1)
+      | groups _        -> show_logged run i (group_ended code)
   )
+
+let show_logged :=
+  | (run : lane_run) (i : u32) (good : bool) : u32 -> match good with
+    | false -> i
+    | true  -> (
+      let lane_run (_, _, _, _, results, _, _, _) := run;
+      let _ := log (load_word results (i * result_size + 4));
+      show_ready run (i + 1)
+    )
 
 let show_tested :=
   | (run : lane_run) (i : u32) (ending : target_end) : u32 -> match ending with
@@ -449,7 +515,7 @@ let show_target :=
   | (run : lane_run) (i reason : u32) : u32 -> (
     let lane_run (_, targets, _, _, results, _, _, _) := run;
     let head := cat (literal "== ") (load_word targets (i * 4)) (lf 0);
-    let text := whole_lines (load_word results (i * 8 + 4));
+    let text := whole_lines (load_word results (i * result_size + 4));
     let _    := out (cat head text reason);
     show_ready run (i + 1)
   )
@@ -465,7 +531,7 @@ let whole_lines :=
 let show_failed :=
   | (targets results : bytes) (count i : u32) : u32 -> match count - i with
     | 0 -> 0
-    | _ -> match load_word results (i * 8) with
+    | _ -> match load_word results (i * result_size) with
       | 1 -> show_failed targets results count (i + 1)
       | _ -> (
         let target := load_word targets (i * 4);

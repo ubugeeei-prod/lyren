@@ -5,12 +5,13 @@
 // Count the files with findings among those without a key in the last stamp.
 // The rule gets their paths from the root on.
 let lint_files :=
-  | (program : linter) (keys : lint_keys) (dir list : u32) : u32 -> (
+  | (program : linter) (keys : lint_keys) (dir list : u32) (shared : turns)
+    : u32 -> (
     let root  := append dir (literal "/");
     let files := file_walk (root, list, alloc 8192, alloc 4096);
     let fd    := io_result (host_memfd "files\x00");
     let rows  := buffer (stale_files keys files 0 16 fd);
-    check_files program (length root) rows 0 0 0
+    check_files program (length root) rows shared
   )
 
 // A rule lies in the root's development scope. Refuse a symlinked scope,
@@ -82,7 +83,7 @@ let input_files :=
 // the name of one file.
 let file_walk := new (u32, u32, bytes, bytes)
 
-// Collect the files without a key, each as a row of its path and source.
+// Collect the files without a key, each as a row of its path and its size.
 let stale_files :=
   | (keys : lint_keys) (files : file_walk) (i at fd : u32) : u32 -> (
     let file_walk (_, list, entry, _) := files;
@@ -137,81 +138,157 @@ let visit_file :=
       )
   )
 
-// Read the file into a row, unless it is gone.
+// Only the process that checks a file reads it.
 let add_file :=
   | (file_walk (root, _, entry, window) : file_walk) (tab end fd at : u32) : u32 -> (
-    let n      := end - tab - 1;
-    let leaf   := reserve n;
-    let _      := write_all (data_fd 0) entry (tab + 1) n;
-    let path   := append root leaf;
-    let source := read_slot (path_bytes path window) 1073741824;
-    match source with
-      | 0 -> at
-      | _ -> (
-        let row := scratch 0;
-        let _   := store_word row 16 path;
-        let _   := store_word row 20 source;
-        let _   := write_all fd row 16 8;
-        at
+    let n    := end - tab - 1;
+    let leaf := reserve n;
+    let _    := write_all (data_fd 0) entry (tab + 1) n;
+    let path := append root leaf;
+    let row  := scratch 0;
+    let _    := store_word row 16 path;
+    let _    := store_word row 20 (file_size (path_bytes path window));
+    let _    := write_all fd row 16 8;
+    at
+  )
+
+// A file that nobody can read has no size here, and no text later.
+let file_size :=
+  | (path : bytes) : u32 -> (
+    let fd := host_open (133120, 0, path);
+    match fd < 2147483648 with
+      | false -> 0
+      | true  -> (
+        let n := host_seek (fd, 0, 2);
+        let _ := host_close fd;
+        match n < 2147483648 with
+          | true  -> n
+          | false -> 0
       )
   )
 
-// Check the files of the rows in groups, each in a child, because a look at
-// every byte of a large tree takes more fuel than one process has. The first
-// group has one file, so a rule that never works fails at once. A later one has
-// files up to a mebibyte in all, or a longer one alone.
+// The rule, what its paths leave out of the full ones, the rows and the pool
+// that its processes share with others.
+let file_groups := new (linter, u32, bytes, worker_pool)
+
+let pool_of :=
+  | (file_groups (_, _, _, pool) : file_groups) : worker_pool -> pool
+
+// Check the files of the rows in groups, each in a lane, because a look at every
+// byte of a large tree takes more fuel than one process has. Return how many
+// groups have findings. A group that failed has its reason in its messages and
+// ends the task.
 let check_files :=
-  | (program : linter) (skip : u32) (rows : bytes) (i limit errors : u32) : u32 ->
-    match size rows - i with
-      | 1 -> errors
+  | (program : linter) (skip : u32) (rows : bytes) (shared : turns) : u32 -> (
+    let firsts := alloc (size rows / 8 * 4);
+    let ends   := alloc (size firsts);
+    let count  := split_groups rows firsts ends 0 0 0;
+    match count with
+      | 0 -> 0
       | _ -> (
-        let end   := group_end rows (i + 8) (length (load_word rows (i + 4))) limit;
-        let pid   := io_result (host_fork 0);
-        let found := match pid with
-          | 0 -> process_exit (check_group program skip rows i end)
-          | _ -> group_errors (io_result (host_wait pid));
-        check_files program skip rows end 1048576 (errors + found)
+        let (results, shown) := check_groups program skip rows firsts ends count shared;
+        match shown = count with
+          | true  -> groups_with_findings results count 0
+          | false -> (
+            let _ := log (load_word results (shown * result_size + 4));
+            process_exit 1
+          )
       )
+  )
+
+// This process only waits for its groups, so it gives its own turn to them.
+let check_groups :=
+  | (program : linter) (skip : u32) (rows firsts ends : bytes) (count : u32)
+    (shared : turns) : (bytes, u32) -> match shared with
+    | own_turns choice  -> (
+      let pool  := open_pool (lanes_for choice count);
+      let work  := file_groups (program, skip, rows, pool);
+      let ended := group_lanes work firsts ends count;
+      let _     := close_pool pool;
+      ended
+    )
+    | shared_turns pool -> (
+      let work  := file_groups (program, skip, rows, pool);
+      let _     := give_turn pool;
+      let ended := group_lanes work firsts ends count;
+      let _     := take_turn pool;
+      ended
+    )
+
+let group_lanes :=
+  | (work : file_groups) (firsts ends : bytes) (count : u32) : (bytes, u32) -> (
+    let worker_pool (most, _, _) := pool_of work;
+    run_lanes (groups work) firsts ends count (chunk (most, count))
+  )
+
+// The first group has one file. A later one has files up to a mebibyte in all,
+// or a longer one alone.
+let split_groups :=
+  | (rows firsts ends : bytes) (i limit n : u32) : u32 -> match size rows - i with
+    | 1 -> n
+    | _ -> (
+      let end := group_end rows (i + 8) (load_word rows (i + 4)) limit;
+      let _   := store_word firsts (n * 4) i;
+      let _   := store_word ends   (n * 4) end;
+      split_groups rows firsts ends end 1048576 (n + 1)
+    )
 
 let group_end :=
   | (rows : bytes) (i n limit : u32) : u32 -> match size rows - i with
     | 1 -> i
     | _ -> (
-      let total := n + length (load_word rows (i + 4));
+      let total := n + load_word rows (i + 4);
       match limit < total with
         | true  -> i
         | false -> group_end rows (i + 8) total limit
     )
 
-// The status of a child is 64 for findings. Any other failure has its reason on
-// stderr and ends the task.
-let group_errors :=
-  | (status : u32) : u32 -> match status with
-    | 0     -> 0
-    | 16384 -> 1
-    | _     -> process_exit 1
+let group_ended :=
+  | (code : u32) : bool -> match code with
+    | 1 -> true
+    | 3 -> true
+    | _ -> false
 
+let groups_with_findings :=
+  | (results : bytes) (count found : u32) : u32 -> match count with
+    | 0 -> found
+    | _ -> (
+      let last := count - 1;
+      match load_word results (last * result_size) with
+        | 1 -> groups_with_findings results last found
+        | _ -> groups_with_findings results last (found + 1)
+    )
+
+// The status is 64 for findings.
 let check_group :=
-  | (program : linter) (skip : u32) (rows : bytes) (i end : u32) : u32 -> (
+  | (file_groups (program, skip, rows, _) : file_groups) (i end : u32) : u32 -> (
     let fd    := io_result (host_memfd "texts\x00");
-    let texts := buffer (text_rows fd rows i end);
+    let texts := buffer (text_rows fd rows (alloc 4096) i end);
     match run_rule program skip texts 0 (size texts - 1) with
       | 0 -> 0
-      | _ -> 64
+      | _ -> process_exit 64
   )
 
-// Leave out the binary files. Those are the ones with a zero byte, which ends a
+// Read the files into rows of the path and the source. Leave out one that is
+// gone and the binary files. Those are the ones with a zero byte, which ends a
 // file in the input of a rule.
 let text_rows :=
-  | (fd : u32) (rows : bytes) (i end : u32) : u32 -> match i = end with
+  | (fd : u32) (rows window : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> read_fd fd
     | false -> (
-      let source := load_word rows (i + 4);
+      let path   := load_word rows i;
+      let source := read_slot (path_bytes path window) 1073741824;
       let limit  := length source;
-      let _      := match zero_in source 0 limit = limit with
-        | true  -> write_all fd rows i 8
-        | false -> 0;
-      text_rows fd rows (i + 8) end
+      let _      := match true with
+        | _ when source = 0 -> 0
+        | _ when zero_in source 0 limit = limit -> (
+          let row := scratch 0;
+          let _   := store_word row 16 path;
+          let _   := store_word row 20 source;
+          write_all fd row 16 8
+        )
+        | _                                     -> 0;
+      text_rows fd rows window (i + 8) end
     )
 
 // Count the files with findings. A trap or spent fuel spoils the answer for all

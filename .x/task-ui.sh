@@ -2,7 +2,7 @@
 # Lines that start with a tab come from tasks.sh.
 source .x/ui.sh || return 1
 
-current=-1 total= workers= failed= built=0 reused=0 passed=0 product=
+current=-1 planned= total= failed= built=0 reused=0 passed=0 product=
 
 # Set current to the string of a task. A task that nobody announced is one
 # that the last string waits for.
@@ -25,36 +25,23 @@ task_rest() {
 }
 
 task_line() {
-    local name status seconds
+    local name
     case $1 in
         $'\tplan '*)
             string ${1#* }
-            current=-1 below='preparing the tools'
+            current=-1 planned=yes below='preparing the tools'
             lyre_try ;;
         $'\ttotal '*) total=${1##* } ;;
-        '     Run  parallel · '*)
-            task_rest 0
-            workers=${1#*· } below=
-            for name in $workers; do find_task "$name"; start "$current"; done
-            current=-1 ;;
-        # The group has no work of its own.
-        '     Run  check') return ;;
         '     Run  '*)
             name=${1#*Run  }
+            # The plan has a string for each step with work, so this is a group.
+            if [[ -n $planned && " ${names[*]} " != *" $name "* ]]; then return; fi
             if ((current >= 0)) && [[ ${names[current]} != "$name" ]]; then
                 task_rest 0
             fi
-            # A worker writes everything at once when it ends.
-            if [[ -n $workers ]] && ((current >= 0)); then times[current]=; fi
             find_task "$name"
             built=0 reused=0 passed=0
             if [[ ${states[current]} != run ]]; then start "$current"; fi ;;
-        $'\tdone '*)
-            read -r _ name status seconds <<< "$1"
-            find_task "$name"
-            began[current]=$((SECONDS - seconds))
-            task_rest "$status"
-            current=-1 ;;
         '   Built  '*)
             built=$((built + 1)) product=${1##*/.work/} below=${1##*/.work/}
             pluck ;;

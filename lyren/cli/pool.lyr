@@ -1,0 +1,88 @@
+// How many processes work at once: the N of --jobs, or one for each processor.
+let lane_choice := (
+  | from_machine
+  | lanes_given u32
+)
+
+// Each lane holds three files open (lanes.lyr), and a process may be limited to
+// 256 of them.
+let most_lanes : u32 := 64
+
+let lane_count :=
+  | (h : u32) : u32 -> (
+    let n := read_count h 0 0;
+    let _ := ensure (n - 1 < most_lanes) "Expected --jobs N with N from 1 to 64.";
+    n
+  )
+
+// A decimal number of at most nine digits. Any other text counts as 0.
+let read_count :=
+  | (h i n : u32) : u32 -> (
+    let digit := record_byte h i - 48;
+    match true with
+      | _ when i = length h -> n
+      | _ when 9 < digit    -> 0
+      | _ when 8 < i        -> 0
+      | _                   -> read_count h (i + 1) (n * 10 + digit)
+  )
+
+let lanes_for :=
+  | (lanes : lane_choice) (count : u32) : u32 -> match lanes with
+    | lanes_given n -> chunk (n, count)
+    | from_machine  -> match count with
+      | 1 -> 1
+      | _ -> chunk (chunk (processors 0, most_lanes), count)
+
+// nproc counts the processors that this process may use. A Mac has only
+// getconf. One lane is left if neither answers.
+let processors :=
+  | (_ : u32) : u32 -> (
+    let usable := counted "/usr/bin/nproc\x00";
+    let online := match usable with
+      | 0 -> counted "/usr/bin/getconf\x00_NPROCESSORS_ONLN\x00"
+      | _ -> usable;
+    match online with
+      | 0 -> 1
+      | _ -> online
+  )
+
+// The count on the only line that a command prints.
+let counted :=
+  | (args : bytes) : u32 -> match end_of (filter_result args 0) with
+    | stopped _     -> 0
+    | finished line -> match length line with
+      | 0 -> 0
+      | _ -> read_count (slice line 0 (length line - 1)) 0 0
+
+// A step of lyren run can split its work, and then all steps share the lanes.
+// A pipe holds one byte for each process that may start to work. Whoever takes a
+// byte gives one back when it has ended or waits for others.
+let worker_pool := new (u32, u32, u32)
+
+let open_pool :=
+  | (lanes : u32) : worker_pool -> (
+    let (reader, writer) := host_pipe 0;
+    let _ := io_result reader;
+    let _ := write_all writer (alloc lanes) 0 lanes;
+    worker_pool (lanes, reader, writer)
+  )
+
+let close_pool :=
+  | (worker_pool (_, reader, writer) : worker_pool) : u32 -> (
+    let _ := io_result (host_close reader);
+    io_result (host_close writer)
+  )
+
+let take_turn :=
+  | (worker_pool (_, reader, _) : worker_pool) : u32 ->
+    read_all reader (alloc 1) 0 1
+
+let give_turn :=
+  | (worker_pool (_, _, writer) : worker_pool) : u32 ->
+    write_all writer (alloc 1) 0 1
+
+// Work that nothing else runs beside has all lanes to itself.
+let turns := (
+  | own_turns lane_choice
+  | shared_turns worker_pool
+)

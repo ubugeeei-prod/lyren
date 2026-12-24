@@ -350,3 +350,45 @@ let moved_keys :=
     let _     := save stamp (append head later);
     four_notes (run_tabs driver dir 1)
   )
+
+// Files go to the processes in groups of at most a mebibyte. All of their
+// findings are reported, in the order of the files. How many processes run at
+// once and whether another step runs beside them does not change that.
+let grouped_rule :=
+  | (driver work : u32) : u32 -> (
+    let dir   := fixture_copy work "rule groups";
+    let _     := install_rule dir (tab_rule 0);
+    let root  := under dir ".config.lyr";
+    let named := replace (file root) "(b0, member" "(b0, lint, lint_rule, member";
+    let tabs  := "let tabs := task (name := \"tabs\", action := lint_rule RULE)\n\n";
+    let rule  := replace (literal tabs) "RULE" "\".x/lint/tabs.lyr\"";
+    let style := literal "let style := task (name := \"style\", action := lint)\n\n";
+    let wait  := "let both := task (name := \"both\", after := [style, tabs])\n\n";
+    let head  := cat rule style (literal wait);
+    let tasks := append head (literal "let {public} packages");
+    let added := replace named "let {public} packages" (record_text tasks);
+    let _     := save root (replace added ":= [task (" ":= [style, tabs, both, task (");
+    let long  := append (literal "\t\n") (blank_lines 600000);
+    let _     := save (under dir "a.md") long;
+    let _     := save (under dir "b.md") long;
+    let _     := save (under dir "c.md") long;
+    let _     := git dir "init\t-q";
+    let _     := git dir "add\t.";
+    let alone := run_tabs driver dir 1;
+    let found := buffer alone;
+    let first := offset found "a.md:1:1  warning[L20]" 0;
+    let next  := offset found "b.md:1:1  warning[L20]" first;
+    let last  := offset found "c.md:1:1  warning[L20]" next;
+    let _     := ensure (last < size found) "Missing finding of a group.\n";
+    let few   := lyren_request driver dir "\trun\ttabs\t--jobs\t1";
+    let _     := ensure (same (checked_status (dir, few, 1)) alone) "Changed groups.\n";
+    // The fixture driver also notes each file that it lints without a cached reply.
+    let _    := checked_status (dir, lyren_request driver dir "\trun\tstyle", 0);
+    let note := append (literal "     Run  style\n") alone;
+    let pair := lyren_request driver dir "\trun\tboth\t--jobs\t2";
+    let _    := ensure (same (checked_status (dir, pair, 1)) note) "Changed steps.\n";
+
+    // The step and its groups share the only lane.
+    let both := lyren_request driver dir "\trun\tboth\t--jobs\t1";
+    ensure (same (checked_status (dir, both, 1)) note) "Changed groups in one lane.\n"
+  )

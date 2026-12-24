@@ -81,8 +81,9 @@ before any target runs.
 
 One target alone prints only its own report, as above. The
 [lanes](../cli/lanes.lyr) follow those of the
-[native suites](../../tests/compiler/lanes.lyr), and `lyren build` without a
-label uses them too. The CLI harness replays
+[native suites](../../tests/compiler/lanes.lyr). `lyren build` without a label
+and [the steps of `lyren run`](../build/README.md#native-workspace-driver) use
+them too. The CLI harness replays
 [a transcript](../../tests/lanes/transcript.txt) of both forms.
 
 ## Selected cases

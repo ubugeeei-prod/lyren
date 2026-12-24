@@ -151,12 +151,14 @@ are
 | `run ["printf", "%s", "text"]` | Run a program with exactly these arguments, without a shell |
 
 `lyren tasks` lists exactly the tasks of the workspace, in its order. `lyren
-run NAME` first runs the tasks that NAME waits for, from left to right
-and each at most once, then the action of NAME. Every task that another
+run NAME` first runs the tasks that NAME waits for, each at most once, then the
+action of NAME. Tasks that do not wait for each other
+[can run side by side](../../build/README.md#native-workspace-driver), and the
+report has them from left to right. Every task that another
 task waits for and every profile of a build must be listed with the same
 value, so a name in a row always stands for the value that the module
 built. Describing a task or a program runs nothing. In the example `lyren run
-check` lints, then builds `//app:main` with `dev`.
+check` lints and builds `//app:main` with `dev`.
 
 A task that runs `lyren` runs the driver that runs the task. A workspace can
 pin another release of it, or any other program, in its `tools`, such as

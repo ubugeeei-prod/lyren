@@ -1,99 +1,24 @@
-// A build or a test works on its plan, a lint task on what lint_plan lists.
-let action_step :=
-  | (dir source : u32) (inputs : planning) (op target profile argv : u32)
-    (dry : bool) (plan : u32) : u32 -> (
-    let planning (_, graph, _, _) := inputs;
-    let build_op := matches op "build";
-    let test_op  := matches op "test";
-    match true with
-      | _ when dry -> match true with
-        | _ when build_op -> target_plan inputs target profile
-        | _ when test_op  -> match label target with
-          | true  -> test_plan inputs target
-          | false -> file (join dir target)
-        | _               -> 0
-      | _ when build_op -> build dir source plan target profile
-      | _ when test_op  -> match label target with
-        | true  -> test (dir, source, plan, target)
-        | false -> suite (dir, graph, join dir target)
-      | _ when matches op "group" -> 0
-      | _ when matches op "lint"  -> lint_workspace dir plan true target
-      | _ when matches op "exec"  -> run_task dir argv
-      | _                         -> fail "Unknown task action.\n"
-  )
-
-// The task list and graph are fixed for one invocation. Keep the plan
-// handle at each task row's byte offset (every row is at least four
-// bytes). Sources and artifacts are read only when the action runs.
-let steps :=
-  | (b : bytes) (list i dir source : u32) (inputs : planning)
-    (dry : bool) (plans : bytes) (walk : u32) : u32 -> match get (b, i) with
-    | 0 -> 0
-    | _ -> (
-      let id   := column b i;
-      let p    := stop b i + 1;
-      let op   := column b p;
-      let end  := line_end b i;
-      let q    := stop b p;
-      let args := match q < end with
-        | true  -> slice list (q + 1) end
-        | false -> 0;
-      let target := match q < end with
-        | true  -> column b (q + 1)
-        | false -> 0;
-      let mode := match matches op "build" with
-        | true  -> column b (stop b (q + 1) + 1)
-        | false -> 0;
-      let _ := match dry with
-        | true  -> 0
-        | false -> task_note id;
-      let (plan, files) := match true with
-        | _ when dry               -> (0, 0)
-        | _ when matches op "lint" -> lint_plan inputs target walk
-        | _                        -> (load_word plans i, 0);
-      let done := action_step dir source inputs op target mode args dry plan;
-      let _    := match dry with
-        | true  -> store_word plans i done
-        | false -> 0;
-      steps b list (end + 1) dir source inputs dry plans files
-    )
-
-// What a lint task checks, and the files that the next one may use again.
-// Tasks with a rule in a row share one listing. Any other task may write
-// sources.
-let lint_plan :=
-  | (planning (dir, graph, _, _) : planning) (rule files : u32) : (u32, u32) ->
-    match rule with
-      | 0 -> (lint_walk dir graph, files)
-      | _ -> (
-        let list := match files with
-          | 0 -> tracked_files dir graph
-          | _ -> files;
-        (list, list)
-      )
-
-let task_note :=
-  | (id : u32) : u32 -> match read_by 0 with
-    | person -> log (cat (literal "     Run  ") id (lf 0))
-    | agent  -> log (cat (literal "{\"task\":\"") id (literal "\"}\n"))
-
-// A dry pass plans every step before the first one runs, so a bad target
-// fails before any task has an effect.
+// The task list and graph are fixed for one invocation. A dry run and an
+// explanation plan every step as well, so they report a bad target.
 let tasks :=
-  | (dir source : u32) (inputs : planning) (id flag : u32) : u32 -> (
+  | (dir source : u32) (inputs : planning) (id flag : u32) (choice : lane_choice)
+    : u32 -> (
     let request := cat id (lf 0) source;
-    let plan    := invoke ("tasks", request, config_path dir, source);
-    let b       := buffer plan;
-    let plans   := alloc (size b);
-    let walk    := steps b plan 0 dir source inputs;
-    let _       := walk true plans 0;
+    let marked  := match runs_steps flag with
+      | true  -> append (literal "!") request
+      | false -> request;
+    let plan  := invoke ("tasks", marked, config_path dir, source);
+    let b     := buffer plan;
+    let list  := step_list (dir, source, inputs, plan, b);
+    let rows  := step_rows b (alloc (step_count b 0 0 * 4)) 0 0;
+    let plans := plan_steps list rows (alloc (size rows)) 0;
     match true with
       | _ when matches flag "--explain" -> (
         let query := append (literal "?") request;
         out (invoke ("tasks", query, config_path dir, source))
       )
       | _ when matches flag "--dry-run" -> out plan
-      | _                               -> walk false plans 0
+      | _                               -> run_steps list rows plans choice 0
   )
 
 // Resolve the checker beside this executable. Neither the project nor
@@ -243,9 +168,10 @@ let build_all :=
         match built = count with
           | true  -> 0
           | false -> (
-            let code := load_word results (built * 8);
-            let text := load_word results (built * 8 + 4);
-            failed_build (load_word targets (built * 4)) text code
+            let at     := built * result_size;
+            let target := load_word targets (built * 4);
+            let text   := load_word results (at + 4);
+            failed_target "Stopped while building " target text (load_word results at)
           )
       )
   )
@@ -276,17 +202,14 @@ let plan_binaries :=
       | _ -> plan_binaries inputs profile rest (end + 1) owner n
   )
 
-// A failed build has written its reason. A trap says at most that the fuel
-// ran out, so name the target then. The code is that of ending_code.
-let failed_build :=
-  | (target text code : u32) : u32 -> (
+// A failed build or step has written its reason. A trap says at most that the
+// fuel ran out, so name the target then. The code is that of ending_code.
+let failed_target :=
+  | (reason : bytes) (target text code : u32) : u32 -> (
     let _ := log text;
     match code with
       | 2 when says_why text -> process_exit 1
-      | _ -> (
-        let place := append target (literal ".");
-        fatal 0 0 (append (literal "Stopped while building ") place)
-      )
+      | _                    -> fatal 0 0 (cat (literal reason) target (literal "."))
   )
 
 let says_why :=
@@ -300,11 +223,16 @@ let says_why :=
       | _                                                  -> true
   )
 
-// lyren build [--jobs N] has no label, so the option takes its place.
-let build_lanes :=
-  | (_ : u32) : lane_choice -> match matches (option 2) "--jobs" with
-    | true  -> lanes_given (lane_count (option 3))
+// The option --jobs N at argument i, if it is there.
+let lanes_option :=
+  | (i : u32) : lane_choice -> match matches (option i) "--jobs" with
+    | true  -> lanes_given (lane_count (option (i + 1)))
     | false -> from_machine
+
+let runs_steps :=
+  | (flag : u32) : bool -> match flag with
+    | 0 -> true
+    | _ -> matches flag "--jobs"
 
 // Options start at argument base, after the command and its target.
 let workspace :=
@@ -312,7 +240,8 @@ let workspace :=
     let (source, inputs) := open_workspace 0;
     let planning (dir, graph, pending, _) := inputs;
 
-    // --frozen may come first or last, around one flag or a --profile pair.
+    // --frozen may come first or last, around one flag or a pair of an option
+    // and its value.
     let leading := matches (option base) "--frozen";
     let offset  := match leading with
       | true  -> base + 1
@@ -320,6 +249,7 @@ let workspace :=
     let flag := option offset;
     let tail := match true with
       | _ when matches flag "--profile" -> offset + 2
+      | _ when matches flag "--jobs"    -> offset + 2
       | _ when flag = 0                 -> offset
       | _                               -> offset + 1;
     let trailing := is (option tail) "--frozen";
@@ -343,32 +273,34 @@ let workspace :=
         out (invoke ("tasks", request, config_path dir, source))
       )
       | _ when matches cmd "run"   -> (
-        let _ := match flag with
-          | 0 -> 0
+        let usage := "Expected --dry-run, --explain or --jobs N.";
+        let _     := match true with
+          | _ when runs_steps flag          -> 0
           | _ when matches flag "--explain" -> 0
-          | _ -> ensure (matches flag "--dry-run") "Expected --dry-run or --explain.";
-        tasks dir source inputs (name target) flag
+          | _                               -> ensure (matches flag "--dry-run") usage;
+        tasks dir source inputs (name target) flag (lanes_option offset)
       )
       | _ when matches cmd "build" -> (
         let mode := match flag with
           | 0 -> literal "dev"
           | _ -> profile_arg flag (offset + 1);
         match target with
-          | 0 -> build_all inputs source mode (build_lanes 0)
+          | 0 -> build_all inputs source mode (lanes_option 2)
           | _ -> build dir source (target_plan inputs target mode) target mode
       )
       | _ when matches cmd "plan"  -> (
         let _ := ensure (target = 0) "Expected lyren plan without arguments.\n";
         out (execute ("plan", append (literal "@plan\n") graph))
       )
-      | _ when matches cmd "lint"  -> lint_workspace dir (lint_walk dir graph) false 0
+      | _ when matches cmd "lint"  ->
+        lint_workspace dir (lint_walk dir graph) false 0 (own_turns from_machine)
       | _                          -> fail "Unknown command. Try lyren --help.\n";
 
     // Only a completed run or build publishes the staged cache entries.
     // A dry run, an explanation and every other command leave the cache
     // alone.
     let update := match true with
-      | _ when matches cmd "run" -> flag = 0
+      | _ when matches cmd "run" -> runs_steps flag
       | _                        -> matches cmd "build";
     let _ := match update with
       | true  -> publish dir pending (load_word pending 0)

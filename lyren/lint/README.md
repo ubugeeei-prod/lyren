@@ -65,8 +65,10 @@ memory, so it leaves no program under `.work` that a later run could trust.
 `lyren --linked run TASK` runs it from a file in `.work/linked` instead, for a
 profiler or a debugger.
 
-The first run has one file, so a rule that never works fails at once. A later
-one has files up to 1 MiB in all, or a longer one alone. If the program traps,
+One run has one file and each other one has files up to 1 MiB in all, or a
+longer one alone. The runs go on side by side, as many as `--jobs` of
+[lyren run](../build/README.md#native-workspace-driver) allows, and the findings
+keep the order of the files. If the program traps,
 runs out of fuel or answers another number of files, each half of the files
 gets a run of its own, down to a single file. So the fuel has to suffice for a
 file and not for the tree. A file that fails alone stops the task. lyren names
@@ -95,7 +97,8 @@ search stays cheap however much of the tree has changed.
 The [rule checks](../build/tests/rules.lyr) run a rule task in copies of the
 package fixture. They cover findings in human and JSON form, a dry run,
 the cache, each refused declaration and source, a product build beside a
-broken rule and, in a new repository, which files a rule reads.
+broken rule and, in a new repository, which files a rule reads and that files
+in several runs give the same report for any number of jobs.
 
 ## Source lint
 
