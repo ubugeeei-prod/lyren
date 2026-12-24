@@ -81,7 +81,10 @@ The settling filter goes on after masks.lyr with these files.
    subject and that each is reachable.
 5. [external.lyr](external.lyr) checks an external binding's metadata
    record.
-6. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
+6. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
+   layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
+   writes with it. The evaluator and the generator join both files too.
+7. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
    the checks in the order in which the checker left them.
 
 A rule belongs in the settling filter when it only reads types that the
@@ -95,8 +98,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-125,300 bytes and 32,400 tokens, the settling filter 51,200 bytes
-and 14,000 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
+128,000 bytes and 33,100 tokens, the settling filter 62,300 bytes
+and 17,200 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -239,7 +242,8 @@ a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a
-sequence discards if `h` is `attempt`. An arm's pattern is a name for what it matches, `_`,
+sequence discards if `h` is `attempt`, or a [layout query](#layout-queries).
+An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
 as in `some (some n)` or `some none`, a numeral such as `0xff` or `(-5)`
 for a subject of an integer type, a constructor of a declared sum with
@@ -252,6 +256,37 @@ name, which binds the loan. No chapter says yet how a constructor
 matches through a loan, as chapter 26 says how a projection reads
 through one, so `some n` against a `ref (option u8)` is unsupported,
 not a type error.
+
+### Layout queries
+
+`mem.size_of t` and `mem.align_of t` give the size and the alignment of
+the type `t` in bytes, and `mem.offset_of t field` where a field of a
+record starts. The answers are those of `x86_64-linux-none`, the
+[first native profile](../.x/spec/35-abi.md#native), and each is a `u32`.
+`mem` needs no import, as `ptr` needs none, and a declaration of that name
+hides it.
+
+```lyren
+let header      := (magic : u32, version : u16, flags : u8,)
+let wire_header := layout packed header
+
+let main :=
+  | () -> mem.offset_of wire_header flags
+```
+
+The program gives 6. A query answers for `bool`, `u8` to `u64`, `i8` to
+`i64`, `f32`, `f64`, `fin n`, an option of these, a thin `ref`, `mut`,
+`ptr` or `ptr_mut`, `layout packed t`, and `new t` and aliases of any of
+them. `mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
+Everything else is `unsupported type` rather than a number that could be
+wrong: a record without `layout`, since
+[chapter 40](../.x/spec/40-reflection.md) leaves the order of its fields to the
+layout, integers of other widths and of 128 bits, `f16`, `f128`, a declared
+sum, text, a slice, an owner of storage, a function and a type parameter.
+A field that the record lacks and a value in the place of the type are
+rejected. No chapter names the type of the answer, so a query where another
+integer type is expected is `unsupported expression`, as is a query without
+its arguments.
 
 ## Rules
 
