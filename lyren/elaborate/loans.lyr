@@ -44,7 +44,8 @@ let held_by_room    := 1005
 // one, or zero for the callee. From 1,024 on, they keep the path to the part of
 // the value that holds the loan, see parts.lyr. The last two tell of a loan
 // that goes into a call that the argument takes it itself, or that what the
-// argument lends holds it.
+// argument lends holds it. Of a loan that a body captures the former tells that
+// the body lends the place itself, and not what a name in it lends.
 let loan_exclusive := 1
 
 let loan_doubtful  := 2
@@ -71,6 +72,30 @@ let place_temporary := 0
 let place_unused    := 65534
 
 let place_dropped   := 65535
+
+// Two more sorts of places add the number of a name. A body that runs later
+// may only read a part that copies of this name, see copy_captures. Or the
+// place is a temporary that may be copied, as a number. No call drops one, but
+// it ends with the body or the attempt scope that computed it. That was before
+// this name was bound, the first that holds a loan of it, or zero for none.
+let place_read   := 16384
+
+let place_copied := 32768
+
+// A place by its sort, with the name that it is of or that it adds.
+let place_sort := (
+  | name_place     u32
+  | read_place     u32
+  | computed_place u32
+  | no_place
+)
+
+let sort_of :=
+  | (place : u32) : place_sort -> match place / place_read with
+    | 0 -> name_place place
+    | 1 -> read_place (place - place_read)
+    | 2 -> computed_place (place - place_copied)
+    | _ -> no_place
 
 let loan_row :=
   | (i : u32) : u32 -> elaborate_loan_base + i * 8
@@ -101,10 +126,31 @@ let add_loan :=
     match i with
       | 1024 -> exhausted e limit_loans 0
       | _    -> (
-        let _ := write_loan e i place holder flags;
+        let _ := write_loan e i (held_place e place holder) holder flags;
         store_word e 52 (i + 1)
       )
   )
+
+// The place of a loan that goes to a holder. A name that is gone no longer
+// tells when a temporary was computed, but the next name that holds a loan of
+// it does.
+let held_place :=
+  | (e : bytes) (place holder : u32) : u32 -> match sort_of place with
+    | name_place _     -> place
+    | read_place _     -> place
+    | computed_place n -> match true with
+      | _ when n - 1 < binding_count e      -> place
+      | _ when holder - 1 < held_by_arm - 1 -> place_copied + holder
+      | _                                   -> place_copied
+    | no_place -> place
+
+// Whether the place of a loan is still there.
+let place_lasts :=
+  | (e : bytes) (place : u32) : bool -> match sort_of place with
+    | name_place n     -> n < binding_count e + 1
+    | read_place n     -> n < binding_count e + 1
+    | computed_place _ -> true
+    | no_place         -> place = place_dropped
 
 // Whether a type is a shared loan: a ref, a str or a slice, each of which
 // may be copied and owns nothing.
@@ -152,22 +198,20 @@ let gather_loans :=
     match i < stop with
       | false -> store_word e 52 out
       | true  -> (
-        let place := loan_place  e i;
         let held  := loan_holder e i;
         let flags := loan_flags  e i;
         let after := match held with
           | 0 -> holder
           | _ when held = held_by_arm -> holder
           | _                         -> held;
-        let bound := binding_count e;
+        let place := held_place e (loan_place e i) after;
         let stays := match true with
           | _ when held = held_by_capture     -> true
           | _ when held = held_by_body        -> true
           | _ when held_by_capture < held     -> false
-          | _ when held - 1 < held_by_arm - 1 -> held < bound + 1
-          | _ when place = place_dropped      -> keep
-          | _ when bound < place              -> false
-          | _                                 -> keep;
+          | _ when held - 1 < held_by_arm - 1 -> held < binding_count e + 1
+          | _ when place_lasts e place        -> keep
+          | _                                 -> false;
         let next := match true with
           | _ when opposite stays -> out
           | _ when loan_known e base out place after flags -> out
@@ -337,6 +381,14 @@ let in_use :=
     | 0 -> true
     | _ -> holder = held_by_rest
 
+// The name whose place a loan borrows, counted from one, or zero.
+let lent_name :=
+  | (place : u32) : u32 -> match sort_of place with
+    | name_place n     -> n
+    | read_place n     -> n
+    | computed_place _ -> 0
+    | no_place         -> 0
+
 // A use of a place meets the loans of it. A read or a reservation conflicts
 // with the exclusive ones, and a move or an exclusive use with each. A use
 // that moves only if an unsolved type turns out not to copy conflicts with
@@ -362,7 +414,7 @@ let meet_loans :=
         | reading        -> taken
         | taking         -> taken
         | perhaps_taking -> with_flag taken loan_doubtful;
-      let hits := match loan_place e (i - 1) = place with
+      let hits := match lent_name (loan_place e (i - 1)) = place with
         | false -> false
         | true  -> match use with
           | reading        -> mask_has flags loan_exclusive
@@ -395,7 +447,7 @@ let copy_rows :=
         let held := loan_holder e i;
         let (comes, flags) := taken_out (loan_flags e i) out;
         let made := match holder = held_by_capture with
-          | true  -> at_path (without_flag flags loan_owing) 0
+          | true  -> without_flag (flags % loan_argument) loan_owing
           | false -> flags;
         match held with
           | _ when opposite (elaborate_step e 0) -> 0
@@ -438,8 +490,8 @@ let capture_place :=
   | (e : bytes) (index : u32) (lends exclusive : bool) : u32 -> (
     let ty    := binding_type e index;
     let flags := match exclusive with
-      | true  -> loan_exclusive
-      | false -> 0;
+      | true  -> loan_taken + loan_exclusive
+      | false -> loan_taken;
     let _ := match loan_free e ty with
       | true  -> 0
       | false -> copy_loans e index held_by_capture;
@@ -451,10 +503,33 @@ let capture_place :=
       | _                       -> add_loan e (index + 1) held_by_capture flags
   )
 
+// A body that runs later has read a part that copies of a name, counted from
+// one, and what it captured for that starts at row i. The part may be copied
+// instead of lending the place of the whole. So may the loans that the whole
+// holds if the part holds none, for which the name is given as zero.
+let copy_captures :=
+  | (e : bytes) (i name : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let place  := loan_place e i;
+      let copied := match sort_of place with
+        | name_place n     -> place_read + n
+        | read_place _     -> place
+        | computed_place _ -> place_unused
+        | no_place         -> place;
+      let _ := match true with
+        | _ when opposite (loan_holder e i = held_by_capture) -> 0
+        | _ when name = 0     -> store_half e (loan_row i) copied
+        | _ when name = place -> store_half e (loan_row i) copied
+        | _                   -> 0;
+      copy_captures e (i + 1) name
+    )
+
 // The body whose rows start at base has been checked. The clause value or the
 // future, which owes them, retains its captures, and what it gives holds the
 // loans that the body's value holds. A capture from beyond the enclosing body is
-// one of that body too.
+// one of that body too. A place that the body moves goes into the value, which
+// then borrows nothing where the body also lends that place.
 let end_capture :=
   | (e : bytes) (base owing : u32) : u32 -> (
     let _ := end_value e base held_by_value false;
@@ -467,15 +542,20 @@ let hold_captures :=
     | true  -> (
       let place := loan_place e i;
       let flags := loan_flags e i;
-      let made  := match loan_holder e i = held_by_body with
-        | true  -> flags
-        | false -> (
-          let _ := match place - 1 < capture_floor e with
+      let name  := place % place_read;
+      let owned := match mask_has flags loan_taken with
+        | true  -> binding_moved e (name - 1)
+        | false -> false;
+      let _ := match true with
+        | _ when loan_holder e i = held_by_body ->
+          write_loan e i place held_by_value flags
+        | _ when owned -> write_loan e i place_unused held_by_value 0
+        | _ -> (
+          let _ := match name - 1 < capture_floor e with
             | true  -> add_loan e place held_by_capture flags
             | false -> 0;
-          unite flags kept 1
+          write_loan e i place held_by_value (unite (flags % loan_taken) kept 1)
         );
-      let _ := write_loan e i place held_by_value made;
       hold_captures e (i + 1) stop kept
     )
 
@@ -507,6 +587,35 @@ let leave_from :=
       leave_from e (i + 1) mark at
     )
 
+// The value of a body leaves it, a clause's or a future's, whose names start
+// at mark. What the body computed ends there, so the value may keep no loan
+// of a temporary of it, and none of a name.
+let leave_body :=
+  | (e : bytes) (base mark ty at : u32) : u32 -> match loan_free e ty with
+    | true  -> 0
+    | false -> (
+      let _ := use_value e base ty at;
+      let _ := end_temporaries e base mark at;
+      leave_from e base mark at
+    )
+
+let end_temporaries :=
+  | (e : bytes) (i mark at : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let doubtful := mask_has (loan_flags e i) loan_doubtful;
+      let stays    := match sort_of (loan_place e i) with
+        | name_place _     -> true
+        | read_place _     -> true
+        | computed_place n -> n - 1 < mark
+        | no_place         -> true;
+      let _ := match true with
+        | _ when 0 < loan_holder e i -> 0
+        | _ when stays               -> 0
+        | _                          -> loan_conflict e doubtful at;
+      end_temporaries e (i + 1) mark at
+    )
+
 // An owner that no place holds lives until the call that borrows it ends.
 // A projection lends a part of its receiver, for which project_field asks.
 let lend_temporary :=
@@ -518,6 +627,6 @@ let lend_temporary :=
       | 8  -> 0
       | 9  -> 0
       | 11 -> 0
-      | _ when copyable e lent -> 0
+      | _ when copyable e lent -> add_loan e place_copied    held_by_value loan_taken
       | _                      -> add_loan e place_temporary held_by_value loan_taken
   )

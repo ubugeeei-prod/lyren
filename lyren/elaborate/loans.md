@@ -40,8 +40,13 @@ lends itself.
 
 A partial application retains the loans it was given, a clause value those
 of the places that its body lends, and a future those until it ends or is
-dropped. What a call of a clause value or an await gives is another matter:
-it holds only the loans of the body's value. For
+dropped. A place that the body also consumes belongs to the clause value,
+which then retains no loan of it. If the body only reads a part that copies,
+as in `| () : u32 -> v.count` or `| () : u32 -> v[0]`, the value lends `v`
+while `v` is in scope and leaves with a copy of the part.
+
+What a call of a clause value or an await gives is another matter: it holds
+only the loans of the body's value. For
 `after : u32 -> ref {r} t -> ref {r} t` and
 `let f := | () -> after (size x) y;` the name `f` retains the loans of `x`
 and `y`, and `v` in `let v := f ();` keeps that of `y` alone. The same holds
@@ -89,7 +94,10 @@ its loans.
 A value may not leave a clause, an arm, a clause value or a sequence with a
 loan of what is bound there: `keep : t -> ref t` with the body `view h` is
 an ownership error at `view h`. Neither may a value that `fail` or `x?`
-raises, of any type, up to the scope that handles it.
+raises, of any type, up to the scope that handles it. Nor may either keep a
+loan of a number that was only computed, as in `same (n + 1)`. Such a
+temporary lasts until the body or the attempt scope around it ends, so a
+name may keep its loan until then.
 
 ## Paths
 
@@ -114,13 +122,15 @@ that one arm awaits may still wait after the match.
 These uses are `unsupported region`, and never accepted.
 
 - Whether a function that a call gives, or a sum whose type does not show
-  it, keeps a loan, once the owner has changed.
+  it, keeps a loan, once the owner has changed or where the value outlives
+  the owner, as in `fail (make h)`.
 - Whether a function that gives a function, or a future that gives a future,
   retains a loan itself or only what it gives does, once it gave that.
 - The result of a callback that takes a loan without a region and gives a
   type parameter that may hold it, as `with_handle (handle 1) view` for
   `with_handle : handle -> (ref handle -> b) -> b`. The spec refuses it.
-- How long a temporary lent to a call lives, once the call's result is used.
+- How long a temporary that owns something lives once the call that borrowed
+  it has ended, as in `size (view (handle 1))`.
 - Which part of the payload of a declared sum a loan belongs to, and which
   part of a value from the fifth level or the 31st part on.
 - Giving away a name whose type is not known yet, as `n` in
@@ -145,5 +155,6 @@ the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
 [parts](../.x/tests/ownership/borrows/parts.lyr) of values, what the
 [elements](../.x/tests/ownership/borrows/elements.lyr) of arrays, what
 functions and futures [give](../.x/tests/ownership/borrows/given.lyr), the
-loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), and the parts that a
-call [passes on](../.x/tests/ownership/borrows/passed.lyr).
+loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), the parts that a call
+[passes on](../.x/tests/ownership/borrows/passed.lyr), and what may leave their
+[bodies](../.x/tests/ownership/borrows/bodies.lyr).

@@ -564,12 +564,26 @@ have the rules for [guards and patterns](guards.md) and for
   function, and this fragment cannot read one back from a cell.
 
   A number read from a field carries no loan of the record, but a loan of
-  the field does. A payload that borrows a temporary owner is unsupported,
-  and so is one that is a part of a value which does not tell whose loan
-  [the part](loans.md#open-parts) holds. `x?` raises the error of `x` by the
-  same rules. Two loans pass unchecked: that of a loan input and that of a
-  temporary number.
+  the field does. A payload that borrows a temporary owner, as in
+  `fail (same (make ()))`, is `unsupported region`. So is one that may borrow
+  what the failure drops, if [its type or its part](loans.md#open-parts) does
+  not tell, as in `fail (make h)` with `make : ref handle -> u32 -> u32`. `x?`
+  raises the error of `x` by the same rules.
+
+  A payload that borrows a number that was only computed, as
+  `fail (same_count (size r))` or `fail (same_count 1)` does, is an ownership
+  error, since the failure drops that temporary. A local that keeps such a
+  loan keeps the temporary in place, so a scope opened after it may handle the
+  failure. A top-level value and a text literal are no temporaries. Only the
+  loan of a loan input passes unchecked, as in
+  `let stop := | (h : ref handle) : u32 -> fail h`, since a caller holds its
+  place. A caller that drops the place while the failure passes, as
+  `| (h : handle) : u32 -> stop h` does, is accepted, although chapter 21
+  asks to reject it. No program can read such a payload yet, since the result
+  of an attempt scope is kept only if it has no room for a loan.
   [Ownership](../.x/tests/effects/failure/ownership.lyr),
-  [discards](../.x/tests/effects/failure/discards.lyr) and
+  [discards](../.x/tests/effects/failure/discards.lyr),
+  [payloads](../.x/tests/effects/failure/payloads.lyr),
+  [captures](../.x/tests/effects/failure/captures.lyr) and
   [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold
-  these cases, the temporary number pending.
+  these cases.

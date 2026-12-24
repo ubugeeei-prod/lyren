@@ -1,0 +1,240 @@
+// MEM.BORROW - chapter 26, Borrow checking, and chapter 28, Functions. What
+// the value of a body may still borrow once the body has ended: nothing that
+// the body computed or bound, in a clause value nothing that it owns itself,
+// and a copy of a field that copies. Each source is a whole unit.
+
+// The input of the pipeline runs first, so the stage moves h while the loan
+// that same gave is still to be used.
+let piped_loan := (
+  id := "MEM.BORROW.150",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let consume :=
+      | (h : handle) : u32 -> 1
+
+    let after :=
+      | (n : u32) (h : ref handle) : u32 -> n
+
+    let main :=
+      | () : u32 -> (
+        let h := handle 1;
+        same h |> after (consume h)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 15, text := "h)"),
+    message := "consume takes h while the loan that same gave is still used.",
+  ),
+)
+
+// The sum is a temporary of the body, which ends with it.
+let returned_temporary := (
+  id := "MEM.BORROW.151",
+  source := raw """
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let next :=
+      | (n : u32) : ref u32 -> same_count (n + 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "same_count ("),
+    message := "The result borrows a temporary of next.",
+  ),
+)
+
+// The numeral is a temporary of the initializer, and r outlives that.
+let constant_of_temporary := (
+  id := "MEM.BORROW.152",
+  source := raw """
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let r : ref u32 := same_count 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 4, text := "same_count 1"),
+    message := "r borrows a temporary of its initializer.",
+  ),
+)
+
+// A name keeps the temporary for the rest of the body.
+let bound_temporary := (
+  id := "MEM.BORROW.153",
+  source := raw """
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let number :=
+      | (n : ref u32) : u32 -> 5
+
+    let next :=
+      | (n : u32) : u32 -> (
+        let v := same_count (n + 1);
+        number v
+      )
+
+    let main :=
+      | () -> next 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5"),
+)
+
+// The clause value consumes x, so it owns x and may lend it before.
+let clause_owns_input := (
+  id := "MEM.BORROW.154",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let make :=
+      | (x : handle) : (() -> u32) -> (| () : u32 -> size x + close x)
+
+    let main :=
+      | () -> make (handle 1) ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7"),
+)
+
+// A number in a field of v is copied into the clause value.
+let clause_copies_field := (
+  id := "MEM.BORROW.155",
+  source := raw """
+    let extent := (
+      width : u32,
+      count : u32,
+    )
+
+    let make :=
+      | (v : extent) : (() -> u32) -> (| () : u32 -> v.count)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A numeral selects one element, so the clause value copies that and not xs.
+let clause_copies_element := (
+  id := "MEM.BORROW.156",
+  source := raw """
+    let make :=
+      | (xs : array u32 2) : (() -> u32) -> (| () : u32 -> xs[1])
+
+    let main :=
+      | () -> make [3, 4] ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4"),
+)
+
+// What the clause value gives borrows n, so n itself must stay in place.
+let clause_lends_input := (
+  id := "MEM.BORROW.157",
+  source := raw """
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let make :=
+      | (n : u32) : (() -> ref u32) -> (| () : ref u32 -> same_count n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "(| ()"),
+    message := "Each call of the clause value lends n, which make drops.",
+  ),
+)
+
+// A copy of the field would be a new place, and the result borrows one.
+let clause_lends_field := (
+  id := "MEM.BORROW.158",
+  source := raw """
+    let extent := (
+      width : u32,
+      count : u32,
+    )
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let make :=
+      | (v : extent) : (() -> ref u32) -> (| () : ref u32 -> same_count v.count)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "(| ()"),
+    message := "Each call of the clause value lends a field of v, which make drops.",
+  ),
+)
+
+// While v is in place the clause value reads the field of v itself.
+let field_read_after_change := (
+  id := "MEM.BORROW.159",
+  source := raw """
+    let extent := (
+      width : u32,
+      count : u32,
+    )
+
+    let change :=
+      | (v : mut extent) : u32 -> 5
+
+    let target :=
+      | (v : extent) : u32 -> (
+        let k :=
+          | () : u32 -> v.count;
+        let _ := change v;
+        k ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "v;"),
+    message := "change writes v while k still reads it.",
+  ),
+)

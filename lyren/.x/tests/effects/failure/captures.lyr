@@ -1,0 +1,258 @@
+// EFF.FAIL - chapter 21, Typed failure composition, and chapter 28, Functions.
+// The loans that a payload keeps among the captures of a function value or a
+// future. What such a value consumes it owns, and a field that copies goes
+// with it. Each source is a whole unit.
+
+// The payload is a clause value whose body lends h.
+let clause_payload := (
+  id := "EFF.FAIL.117",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let leak :=
+      | (h : handle) : u32 -> (
+        let k :=
+          | () : u32 -> size h;
+        fail k
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "k"),
+    message := "The payload keeps a loan of h in its captures, and leak drops h.",
+  ),
+)
+
+// An option keeps the captures of the clause value in it.
+let clause_in_option := (
+  id := "EFF.FAIL.191",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let leak :=
+      | (h : handle) : u32 -> fail (some (| () : u32 -> size h))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "(some ("),
+    message := "The payload keeps a loan of h in its captures, and leak drops h.",
+  ),
+)
+
+// A record keeps the captures of a field.
+let clause_in_record := (
+  id := "EFF.FAIL.192",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let job := (
+      run   : () -> u32,
+      count : u32,
+    )
+
+    let leak :=
+      | (h : handle) : u32 -> fail (
+        job (
+          run :=
+            | () : u32 -> size h,
+          count := 1,
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "fail ("),
+    message := "The field run keeps a loan of h, which leak drops.",
+  ),
+)
+
+// The inner clause value captures v, so the outer one does too.
+let nested_clause := (
+  id := "EFF.FAIL.193",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let number :=
+      | (n : ref u32) : u32 -> 5
+
+    let leak :=
+      | (r : ref handle) : u32 -> (
+        let v := same_count (size r);
+        fail (| () : (() -> u32) -> (| () : u32 -> number v))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 15, text := "(| () : ("),
+    message := "v borrows a temporary, which leak drops.",
+  ),
+)
+
+// The loan of a field that copies is still a loan of its record.
+let field_loan := (
+  id := "EFF.FAIL.194",
+  source := raw """
+    let extent := (
+      width : u32,
+      count : u32,
+    )
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | (v : extent) : u32 -> fail (| () : ref u32 -> same_count v.count)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "(| ()"),
+    message := "The payload lends a field of v, which leak drops.",
+  ),
+)
+
+// The clause value reads a number, which it can copy as it leaves v.
+let copied_field := (
+  id := "EFF.FAIL.195",
+  source := raw """
+    let extent := (
+      width : u32,
+      count : u32,
+    )
+
+    let leak :=
+      | (v : extent) : u32 -> fail (| () : u32 -> v.count)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A clause value that consumes h owns it, so it lends its own h before.
+let lent_then_consumed := (
+  id := "EFF.FAIL.196",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let consume :=
+      | (h : handle) : u32 -> 1
+
+    let leak :=
+      | (h : handle) : u32 -> fail (| () : u32 -> size h + consume h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// v was made before the clause value took h, so it is a loan of what leak had.
+let loan_before_capture := (
+  id := "EFF.FAIL.197",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let consume :=
+      | (h : handle) : u32 -> 1
+
+    let leak :=
+      | (h : handle) : u32 -> (
+        let v := same h;
+        fail (| () : u32 -> size v + consume h)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 15, text := "(| ()"),
+    message := "The clause value takes h while v still borrows it.",
+  ),
+)
+
+// A future keeps a loan of what its computation reads.
+let future_payload := (
+  id := "EFF.FAIL.198",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let leak :=
+      | (h : handle) : u32 -> fail (future (size h))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "(future"),
+    message := "The payload keeps a loan of h, and leak drops h.",
+  ),
+)
+
+// The type of make does not tell what its function keeps. The scope that
+// handles the failure leaves h in place, so nothing depends on that.
+let made_in_scope := (
+  id := "EFF.FAIL.199",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (h : ref handle) : (() -> u32) -> (| () : u32 -> 1)
+
+    let caught :=
+      | (h : handle) : u32 -> (
+        with attempt (fail (make h));
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
