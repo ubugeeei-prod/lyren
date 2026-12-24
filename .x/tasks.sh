@@ -64,7 +64,7 @@ check_workspace() (
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lr-check.XXXXXXXX") || exit 1
     trap 'rm -rf "$tmp"' EXIT
     "$lr" run check --dry-run >"$tmp/plan" || exit $?
-    tell "plan $(grep -vc $'\tgroup' "$tmp/plan")"
+    tell plan $(sed '/\tgroup$/d; s/\t.*//' "$tmp/plan")
     if ! independent_checks "$tmp" lint "${tasks[@]}"; then
         "$lr" run check
         exit $?
@@ -95,7 +95,7 @@ dispatch() {
                 --dry-run|--explain) [[ $# == 1 ]] || return 2; build_plan "$1" ;;
                 *)
                     if [[ $# == 0 && -n $live ]]; then
-                        tell "plan $(build_plan --dry-run | wc -l)"
+                        tell "total $(build_plan --dry-run | wc -l)"
                     fi
                     "$lr" build "$@" ;;
             esac ;;

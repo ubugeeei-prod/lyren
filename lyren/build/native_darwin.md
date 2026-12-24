@@ -352,19 +352,22 @@ Each has its own record file and writes distinct outputs. The parent
 waits for all four before building `lr-tools`, which embeds the digest
 of `check`. A failed worker prevents publication.
 
-On a terminal, `./x boot` shows the current step of five, the elapsed time
-and the active tools. Several tools can be in flight at once. A finished
-step leaves one line with its time. A failed step names the tools that were
-active and shows the last 20 lines of its diagnostics. `.work/x.log` has
-the full log. Set `NO_COLOR=1` or redirect stderr to get a plain log.
-Redirect stdout to capture the absolute path. The log is plain then too.
+On a terminal, `./x boot` draws its five steps as strings, with the time of
+each step and the active tools. Several tools can be in flight at once. A
+failed step names the tools that were active, and the last 20 lines of its
+diagnostics follow. `.work/x.log` has the full log. Set `NO_COLOR=1` or
+redirect stderr to get a plain log. Redirect stdout to capture the absolute
+path. The log is plain then too.
 
-[ui.sh](../../.x/ui.sh) draws for `./x boot` and for the tasks. The work
-writes to the log in the background, so drawing never delays it. A signal
-stops the work and restores the cursor. After a change, run a boot in a
-terminal with Bash 3.2 (`/bin/bash .x/boot.sh`) and with a later Bash. Try
-Ctrl-C, Ctrl-Z and a narrow window, and look at the raw output with
-`script -q FILE ./x boot`.
+[ui.sh](../../.x/ui.sh) follows the log for `./x boot` and for the tasks, and
+[strings.sh](../../.x/strings.sh) draws. The work runs in the background, so
+drawing never delays it. A signal stops the work and restores the cursor.
+A string swings as a standing wave. Each finished tool sets the swing to its
+maximum and picks another partial. The swing loses 4 % with every frame.
+After a change, run a boot in a terminal with Bash 3.2
+(`/bin/bash .x/boot.sh`) and with a later Bash. Try Ctrl-C, Ctrl-Z, a window
+of 40 columns and `LC_ALL=C`, which gives an ASCII form. Look at the raw
+output with `script -q FILE ./x boot`.
 
 The private `lr` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.
