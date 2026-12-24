@@ -18,4 +18,5 @@ Use the [native Mac tools](../../../lyren/build/native_darwin.md#build-a-mac-pro
    zero byte, without a source directive.
 
 The [width fixtures](../../tooling/README.md) belong to
-[native/tooling.lyr](../native/tooling.lyr).
+[native/tooling.lyr](../native/tooling.lyr), except for `width-symbols` and
+`width-markdown`, on which layout.lyr runs the width rule.
