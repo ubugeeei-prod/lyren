@@ -52,7 +52,8 @@ and 15 rows agree.
 
 On Apple silicon, build `lyren` and the workspace package as in
 [the Darwin guide](../../../build/native_darwin.md#workspace-integration),
-then bind the CLI suite after the package's `api.lyr` and
+then bind the CLI suite after the package's `api.lyr`,
+[.x/build_steps.lyr](../../../../.x/build_steps.lyr) and
 [.x/workspace.lyr](../../../../.x/workspace.lyr). Run it with the package's
 `workspace-tools` directory and an empty work directory. It prints
 `Checked executable builds passed.` A replay of the native program takes

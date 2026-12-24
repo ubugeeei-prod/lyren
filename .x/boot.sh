@@ -34,7 +34,7 @@ darwin_cache() {
     {
         printf '%s\n' "$sdk" "$linker"
         /usr/bin/xcrun --sdk macosx --show-sdk-version
-        /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,native_host.lyr,workspace.lyr,darwin_sources.lyr,darwin_pack.lyr} \
+        /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,native_host.lyr,build_steps.lyr,workspace.lyr,darwin_sources.lyr,darwin_pack.lyr} \
             "$seed" "$c/compiler.b0" "$c"/*.lyr "$n"/*.lyr \
             lyren/build/native/records.lyr
     } > "$w/toolchain"
@@ -79,7 +79,7 @@ darwin_tools() {
         mach "$tool"
     done
     echo 'Building workspace packer' >&2
-    cat "$w/api.lyr" .x/{workspace,darwin_sources,darwin_pack}.lyr |
+    cat "$w/api.lyr" .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr |
         "$w/bind" | "$w/link" > "$w/pack.o"
     mach pack
 }
@@ -123,7 +123,7 @@ case $(uname -s)-$(uname -m) in
         "$w/c0" < "$w/bind.lyr" | "$seed" > "$w/bind"
         cat "$n"/{linux_x64,linux_process}.lyr | "$w/c0" | "$seed" > "$w/link"
         chmod 700 "$w/bind" "$w/link"
-        cat "$w/api.lyr" .x/{workspace,pack}.lyr | "$w/bind" | "$w/link" > "$w/pack"
+        cat "$w/api.lyr" .x/{build_steps,workspace,pack}.lyr | "$w/bind" | "$w/link" > "$w/pack"
         chmod 700 "$w/pack"
         ;;
     *) echo 'Expected Apple silicon or Linux x86-64.' >&2; exit 1 ;;

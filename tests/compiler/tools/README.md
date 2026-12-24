@@ -9,7 +9,8 @@ fixture expectations. It needs no legacy driver, interpreter or network.
 ## Integration
 
 In the workspace fixture builder, concatenate the LRP4 common prefix,
-`.x/native_host.lyr`, `.x/workspace.lyr` and the existing workspace test files.
+`.x/native_host.lyr`, `.x/build_steps.lyr`, `.x/workspace.lyr` and the
+existing workspace test files.
 The latter are `diagnostics.lyr`, `cache.lyr`, `contracts.lyr`, `filter_io.lyr`
 and `workspace.lyr` under `lyren/build/tests/`. Bind and link that unit.
 Keep the usual workspace filters, including pins, config, tasks, help,
