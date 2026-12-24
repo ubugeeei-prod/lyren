@@ -58,11 +58,9 @@ dev profile, reusing unchanged products. Preview labels with
 `./x build --dry-run`, select one with `./x build //editor:server`, or use
 `./x stage` for the bootstrap compiler alone.
 
-`./x check` runs lint and tests. After lint has cached the evaluated
-configurations, the launcher runs independent checks concurrently and prints
-their output in plan order. `./x check --explain` shows dependencies from
-[`.config.lyr`](.config.lyr).
-A different plan or an explicit `LYREN` uses the driver's serial scheduler.
+`./x check` runs lint and tests, as many at a time as there are processors, and
+prints their output in plan order. `./x check --jobs 1` runs one after the other.
+`./x check --explain` shows dependencies from [`.config.lyr`](.config.lyr).
 On a terminal the launcher draws each step as a string of a lyre. A thin
 string waits, a vibrating one runs, a solid one is done and a broken one has
 failed. Each finished tool or test plucks the strings, so a string that hangs

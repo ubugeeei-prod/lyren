@@ -59,6 +59,9 @@ compiles each `.config.lyr`, finds the one `{public}` value that is a package
 or a workspace and runs the module to print its rows. The planner reads
 those rows. A workspace root lists its members, profiles and tasks as values,
 so reading it shows every task that lyren can run and the order of its steps.
+The modules of members without cached rows are evaluated side by side, one for
+each processor. The rows keep the order of the members, and an error is the one
+of the first member that fails.
 
 A module with no workspace above it is a standalone package: the one member,
 named `package` at `.`, of a root in its own directory. Its labels are
@@ -196,10 +199,27 @@ together. It cannot be built as an ordinary S0 binary target.
 
 At the repository root, `./x` lists tasks and `./x check` runs the check
 group. The root `.config.lyr` lists every command in its workspace value.
-Evaluating the module does not run those tasks. `lyren run NAME` visits each
-task that NAME waits for from left to right before running the task's own
-action. It visits a shared dependency once. A group only waits for its
-dependencies.
+Evaluating the module does not run those tasks. `lyren run NAME` plans each
+task that NAME waits for from left to right, then the task's own action. Each
+is one step of the plan, also when several tasks wait for it. A group only
+waits for its dependencies.
+
+The steps run side by side, up to `--jobs N` at a time, from 1 to 64. The
+default is the number of processors, as for
+[several tests](../test/README.md#several-targets). A step starts when the tasks
+that its own task waits for have finished. Some steps wait for more, whether or
+not a task names the other step.
+
+| Step | Also waits for |
+| --- | --- |
+| lint | the last `exec` before it |
+| build | the last `exec` and the tests before it |
+| test | the last `exec` and the builds before it |
+| `exec` | every step before it. It runs alone, on lyren's own streams |
+
+Two steps with the same action wait for each other as well. The report of each
+step is written whole and in the order of the plan, so N never changes it. A
+line `Run  NAME` names the step whose report comes next.
 
 Use `./x check --explain` to see each step and its direct dependencies
 without running any actions. For example, `smoke` waits for `stage`.
@@ -210,7 +230,10 @@ also compares the compiler image with the seed.
 
 The nearest enclosing workspace owns the working directory. Inspect task
 plans before running unfamiliar projects. A `run` action grants the
-program ordinary local process permissions. Failure stops the plan.
+program ordinary local process permissions. The first step of the plan that
+fails ends it with status 1. After a failure only steps before it in the plan
+still start, so N does not change which failure is reported. lyren waits for
+those after it that already run, but they are not in the report.
 The fmt command prints formatted text to standard output: S0 by default,
 the next dialect with [--next](../fmt/README.md).
 
@@ -239,9 +262,9 @@ reads every file and checks changed entries again. Missing or unwritable
 cache files are harmless. Standalone `lyren lint` always runs the linter.
 
 A task with a rule keeps [its own digests](../lint/README.md#cache), which cover
-the rule program and the objects of the files in Git. Such tasks that follow
-each other share one list of files. A task of another kind between them makes
-the next one list them again.
+the rule program and the objects of the files in Git. It checks the other files
+in groups of at most a mebibyte, each in a process of its own. These processes
+and the steps beside them share the N of `--jobs`.
 
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.

@@ -28,29 +28,37 @@ let lower_image :=
 // memory instead. It reads the object on descriptor 3, so the program has
 // its input to itself.
 //
-// A ready program is the loader with its arguments and that descriptor. It can
-// run any number of times. Nothing frees the arguments, so make them once.
+// A ready program is the loader with its arguments and what it reads there. It
+// can run any number of times. Nothing frees the arguments, so make them once.
 let ready_program := new (bytes, u32)
 
 let prepared :=
   | (object : u32) : ready_program -> (
     let head   := loader_words (length object) (hash_start object);
     let loader := sibling_path (literal "lyren-run\x00program");
-    ready_program (buffer loader, input_fd (append head object))
+    ready_program (buffer loader, append head object)
   )
 
+let close_prepared :=
+  | (_ : ready_program) : u32 -> 0
+
+// Several processes may run one program at once. They would share the position of
+// a descriptor that they all have, so each run gets a file of its own.
 let run_prepared :=
-  | (ready_program (loader, code) : ready_program) (input : u32) : u32 -> (
-    let _   := position_fd code 0;
-    let src := input_fd input;
-    let dst := io_result (host_memfd "output\x00");
-    let pid := io_result (host_fork 0);
+  | (ready_program (loader, text) : ready_program) (input : u32) : u32 -> (
+    let code := input_fd text;
+    let src  := input_fd input;
+    let dst  := io_result (host_memfd "output\x00");
+    let pid  := io_result (host_fork 0);
     match pid with
       | 0 -> (
         let _ := io_result (host_dup (code, 3));
         exec_filter loader src dst
       )
-      | _ -> filter_reply pid src dst
+      | _ -> (
+        let _ := io_result (host_close code);
+        filter_reply pid src dst
+      )
   )
 
 // The loader refuses an object of another length or digest. The last word

@@ -1,16 +1,18 @@
-// Check lyren build without a label. It hashes the sources, the old product
-// and the new product of every target. That can take more fuel than one
-// process has, and a process without fuel ends without a message. Lint tasks
-// share what they hash, so one case checks that they still see an edit. Each
-// of these cases continues in the same copy of the fixture
-// lyren/build/tests/stale. The one for the lanes has lyren/build/tests/lanes,
+// Check lyren build without a label and lyren run with several steps. A build
+// hashes the sources, the old product and the new product of every target. That
+// can take more fuel than one process has, and a process without fuel ends
+// without a message. Another case checks that a lint task sees an edit of the
+// task before it. Each of these cases continues in the same copy of the fixture
+// lyren/build/tests/stale. The ones for the lanes have lyren/build/tests/lanes,
 // where this program is the linker, too.
 
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
     match argc 0 with
-      | 2 -> meet (length (file (literal "jobs")))
+      | 2 -> match is (arg 1) "meet" with
+        | true  -> meet (length (file (literal "jobs")))
+        | false -> alone 0
       | _ -> checks 0
   )
 
@@ -24,7 +26,10 @@ let checks :=
     let _      := failed_case driver dir;
     let _      := stopped_case driver dir;
     let _      := edited_case driver dir;
-    let _      := lanes_case driver (arg 1) (under (arg 2) "lanes");
+    let _      := early_case driver dir;
+    let lanes  := under (arg 2) "lanes";
+    let _      := lanes_case driver (arg 1) lanes;
+    let _      := steps_case driver lanes;
     out (literal "Stale build checks passed.\n")
   )
 
@@ -106,7 +111,8 @@ let stale_case :=
   )
 
 // An error of the second target is reported once and ends the build. With one
-// lane the third does not even start, so its old product stays.
+// lane the third does not even start, so its old product stays. The same goes
+// for a step of a task.
 let failed_case :=
   | (driver dir : u32) : u32 -> (
     let path   := under dir "many/other.lyr";
@@ -120,11 +126,21 @@ let failed_case :=
     let _      := lacks report "many/third.b0" 0;
     let _      := spoil dir "third.b0" "1";
     let _      := report_of "\tbuild\t--jobs\t1" driver dir 1;
-    let third  := file (under dir ".work/dev/many/third.b0");
-    let _      := match length third with
-      | 1000000 -> 0
-      | _       -> fail "A target started after a failed one.\n";
+    let _      := third_is_old dir "A target started after a failed one.\n";
+    let steps  := report_of "\trun\tall" driver dir 1;
+    let start  := after steps "Run  second" (after steps "many/first.b0 " 0);
+    let wrong  := after steps "E19" start;
+    let _      := lacks steps "E19"        wrong;
+    let _      := lacks steps "Stopped"    0;
+    let _      := lacks steps "Run  third" 0;
+    let _      := lacks steps "many/third.b0" 0;
     save path source
+  )
+
+let third_is_old :=
+  | (dir : u32) (reason : bytes) : u32 -> (
+    let third := file (under dir ".work/dev/many/third.b0");
+    ensure (length third = 1000000) reason
   )
 
 // No process has fuel for a product of this size. lyren names the target.
@@ -135,18 +151,48 @@ let stopped_case :=
     let first  := after report "many/first.b0 " 0;
     let spent  := after report "lyren: Out of fuel\n" first;
     let _      := after report "Stopped while building //many:second." spent;
-    lacks report "many/third.b0" 0
+    let _      := lacks report "many/third.b0" 0;
+    let steps  := report_of "\trun\tall" driver dir 1;
+    let empty  := after steps "lyren: Out of fuel\n" (after steps "Run  second" 0);
+    let _      := after steps "Stopped while running second." empty;
+    lacks steps "Run  third" 0
   )
 
-// The two lint tasks share a walk when nothing runs between them. Here a
-// task writes a finding into a source, and the second one reports it.
+// A task writes a finding into a source between two lint tasks, and the second
+// one reports it.
 let edited_case :=
   | (driver dir : u32) : u32 -> (
+    let path   := under dir "many/other.lyr";
+    let source := file path;
     let report := report_of "\trun\tagain" driver dir 1;
     let first  := after report "Run  style" 0;
     let edit   := after report "Run  spoil" first;
     let second := after report "Run  again" edit;
-    after report "many/other.lyr:3:1  warning[L4]" second
+    let _      := after report "many/other.lyr:3:1  warning[L4]" second;
+    let _      := spoil dir "third.b0" "1";
+    let _      := save path source;
+    let steps  := report_of "\trun\tguarded\t--jobs\t2" driver dir 1;
+    let _ := after steps "many/other.lyr:3:1  warning[L4]" (after steps "Run  again" 0);
+    let _ := lacks steps "Run  guarded" 0;
+    third_is_old dir "A step did not wait for a task that it names.\n"
+  )
+
+// The last step fails while the first one still hashes its old product. The one
+// between them has not started then, but it comes before the failure in the plan.
+// So it runs, as it does with one lane.
+let early_case :=
+  | (driver dir : u32) : u32 -> (
+    let path   := under dir "many/other.lyr";
+    let source := file path;
+    let _      := save path (file (under dir "spoiled.txt"));
+    let _      := spoil dir "first.b0"  "16";
+    let _      := spoil dir "second.b0" "1";
+    let steps  := report_of "\trun\tmixed\t--jobs\t2" driver dir 1;
+    let late   := after steps "Run  late"  (after steps "many/first.b0 "  0);
+    let style  := after steps "Run  style" (after steps "many/second.b0 " late);
+    let _      := after steps "many/other.lyr:3:1  warning[L4]" style;
+    let _      := lacks steps "Run  mixed" 0;
+    save path source
   )
 
 // The linker of this fixture waits until as many targets are linked at once as
@@ -159,24 +205,42 @@ let lanes_case :=
     let _     := system_call "/bin/cp\t" link;
     let lower := cat (under tools "lower") (literal "\t") dir;
     let _     := system_call "/bin/ln\t-s\t" lower;
-    let first := linked_with 1 driver dir;
+    let first := run_with "\tbuild\t--jobs\t" 1 driver dir;
     let _     := after first "many/third " (after first "many/second " 0);
-    let one   := linked_with 1 driver dir;
-    let _     := expect_same one (linked_with 2 driver dir);
-    let _     := expect_same one (linked_with 3 driver dir);
+    let one   := run_with "\tbuild\t--jobs\t" 1 driver dir;
+    let _     := expect_same one (run_with "\tbuild\t--jobs\t" 2 driver dir);
+    let _     := expect_same one (run_with "\tbuild\t--jobs\t" 3 driver dir);
     let wrong := report_of "\tbuild\t--jobs\t0" driver dir 1;
     let _     := after wrong "Expected --jobs N with N from 1 to 64." 0;
     lacks wrong "Built" 0
   )
 
+// The steps of a task run in lanes too, and the report has them in the order of
+// the plan. Once the linkers of the first two steps have left, `alone` runs.
+let steps_case :=
+  | (driver dir : u32) : u32 -> (
+    let one   := run_with "\trun\tall\t--jobs\t" 1 driver dir;
+    let first := after one "many/first "  (after one "Run  first"  0);
+    let next  := after one "many/second " (after one "Run  second" first);
+    let third := after one "many/third "  (after one "Run  third"  next);
+    let _     := after one "Run  all" third;
+    let _     := expect_same one (run_with "\trun\tall\t--jobs\t" 2 driver dir);
+    let _     := expect_same one (run_with "\trun\tall\t--jobs\t" 3 driver dir);
+    let apart := run_with "\trun\tapart\t--jobs\t" 2 driver dir;
+    let _     := after apart "Run  third" (after apart "Run  alone" 0);
+    let wrong := report_of "\trun\tall\t--jobs\t65" driver dir 1;
+    let _     := after wrong "Expected --jobs N with N from 1 to 64." 0;
+    lacks wrong "Run  " 0
+  )
+
 // The files of the linker have one byte for each job, for each linker that
 // came and for each that left.
-let linked_with :=
-  | (jobs : u32) (driver dir : u32) : bytes -> (
+let run_with :=
+  | (command : bytes) (jobs : u32) (driver dir : u32) : bytes -> (
     let _    := save (under dir "jobs") (slice (literal "123") 0 jobs);
     let _    := save (under dir "come") (literal "");
     let _    := save (under dir "left") (literal "");
-    let args := append (literal "\tbuild\t--jobs\t") (digits jobs);
+    let args := append (literal command) (digits jobs);
     answer_to args driver dir 0
   )
 
@@ -187,6 +251,16 @@ let expect_same :=
       let _ := log (append (literal a) (literal b));
       fail "The number of lanes changed the report.\n"
     )
+
+// Nothing else links while an exec step runs, and nothing it waits for has yet
+// to link.
+let alone :=
+  | (_ : u32) : u32 -> (
+    let come := length (file (literal "come"));
+    let left := length (file (literal "left"));
+    let _    := ensure (come = 2) "A step ran before those it waits for.\n";
+    ensure (left = 2) "A step ran beside a program.\n"
+  )
 
 // Link one target. Go on once as many linkers have come as there are jobs, stay
 // for a moment and fail if more than that are here at the same time.

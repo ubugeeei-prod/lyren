@@ -1,0 +1,58 @@
+// The modules of a workspace that have no cached rows. A queue collects them
+// (workspace_graph.lyr), and the lanes of lyren/cli/lanes.lyr evaluate them. The
+// queue and the member rows give each its path, its source and the name of its
+// package.
+let module_queue := new (bytes, bytes)
+
+let queued_module :=
+  | (module_queue (queue, b) : module_queue) (i : u32) : u32 -> (
+    let at   := 4 + i * 12;
+    let id   := column b (load_word queue at);
+    let path := load_word queue (at + 4);
+    evaluated path (load_word queue (at + 8)) (module_request id)
+  )
+
+// Take the rows of the queued modules in queue order. The lanes only read ahead:
+// a module whose lane failed is evaluated again, now with its diagnostics.
+let flush_modules :=
+  | (inputs : member_inputs) (queue b : bytes) (graph : u32) (pending : bytes)
+    : u32 -> match load_word queue 0 with
+    | 0 -> 0
+    | _ -> (
+      let count   := load_word queue 0;
+      let order   := count_up (alloc (count * 4)) 0;
+      let work    := manifests (module_queue (queue, b));
+      let results := match count with
+        | 1 -> alloc (result_size + 4)
+        | _ -> (
+          let lanes := lanes_for from_machine count;
+          let (ends, _) := run_lanes work order order count lanes;
+          ends
+        );
+      let _ := take_modules inputs queue b results graph pending 0;
+      store_word queue 0 0
+    )
+
+let count_up :=
+  | (words : bytes) (i : u32) : bytes -> match i * 4 = size words with
+    | true  -> words
+    | false -> (
+      let _ := store_word words (i * 4) i;
+      count_up words (i + 1)
+    )
+
+let take_modules :=
+  | (inputs : member_inputs) (queue b results : bytes) (graph : u32)
+    (pending : bytes) (i : u32) : u32 -> match i = load_word queue 0 with
+    | true  -> 0
+    | false -> (
+      let at   := i * result_size;
+      let rows := match load_word results at with
+        | 1 -> (
+          let _ := log (load_word results (at + 8));
+          load_word results (at + 4)
+        )
+        | _ -> queued_module (module_queue (queue, b)) i;
+      let _ := evaluated_member inputs b queue (4 + i * 12) rows graph pending;
+      take_modules inputs queue b results graph pending (i + 1)
+    )
