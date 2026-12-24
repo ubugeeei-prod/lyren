@@ -353,5 +353,7 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
 - **Unsupported.** Other sorts, as `type -> type -> type` and
   `(type -> type) -> type`, a sum or a record with such a parameter, and a
   function with parameters of its own as an input or a field, since that is a
-  higher rank: a dictionary of operations is one input for each operation
-  for now, at the types where the function uses it, as `map` in `lift`.
+  higher rank. A dictionary holds its operations at the types where the
+  function uses them, each as an input of its own, as `map` in `lift`, in a
+  product or in a record, see
+  [INF.KIND.034 and 035](../.x/tests/inference/constructors/functions.lyr).
