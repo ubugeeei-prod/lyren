@@ -109,13 +109,17 @@ has no implicit I/O names.
 
 ## Native replay on Apple silicon
 
-Run from the repository root with native C0 and Darwin ARM64 lowerer
-executables named `compiler` and `lower` on PATH. Use a fresh directory.
-Only proceed after a successful command.
+Run `./x boot` once, then these commands in Bash from the repository root.
+The checker needs the [wide C0](../../bootstrap/c0/core/README.md#units-with-more-tokens),
+which the boot builds beside the Darwin lowerer. Use a fresh directory. Only
+proceed after a successful command.
 
-```
+```bash
 work=$(mktemp -d /private/tmp/lyren-specialize.XXXXXXXX)
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
+compiler() { "$tools/c0_wide"; }
+lower() { "$tools/darwin_arm64"; }
 d=lyren/compiler/dependent
 t=tests/dependent/specialize
 core=("$d"/{arena,syntax,terms,substitution,kernel,kernel_sums,paths}.lyr
