@@ -47,7 +47,26 @@ let one_of :=
 
 // A phase that a case claims is pass or pending. A missing product means
 // the phase does not apply.
+let phase_status := (
+  | pending
+  | passes
+)
+
+let status_named :=
+  | (r : case_reader) (word : bytes) : phase_status -> match size word with
+    | _ when check_same word "pass" 0    -> passes
+    | _ when check_same word "pending" 0 -> pending
+    | _ -> (let _ := reader_fail r "unknown value"; pending)
+
 let status_field :=
+  | (r : case_reader) : phase_status -> status_named r (name_field r "status")
+
+let passing :=
+  | (status : phase_status) : bool -> match status with
+    | pending -> false
+    | passes  -> true
+
+let status_text :=
   | (r : case_reader) : bytes -> one_of r (name_field r "status") "pass" "pending"
 
 // The source line, counted from 1, and the exact text at which a phase
@@ -93,7 +112,7 @@ let read_syntax :=
     | omitted -> syntax_claim ("", "", no_finding 0)
     | follows -> (
       let _         := product_open r "syntax";
-      let status    := status_field r;
+      let status    := status_text r;
       let recovered := match ahead r "rule" with
         | follows -> read_finding r
         | omitted -> no_finding 0;
@@ -207,7 +226,7 @@ let read_check :=
     )
     | true  -> (
       let _        := product_open r "check";
-      let status   := status_field r;
+      let status   := status_text r;
       let checker  := read_checker r;
       let context  := read_scope   r;
       let verdict  := one_of r (name_field r "verdict") "accept" "reject";
@@ -240,11 +259,14 @@ let read_check :=
 // commas, as the evaluator lists log entries, as in trace (g,h). Then
 // drops and destroys may claim the values that the run dropped, which the
 // reader keeps after a line break in the same text, as in value 2 and
-// drops main on the next line: a case has no room for another word in
-// C0's frame. After them native := pass or pending claims the same value
-// of the program that lyren/generate writes for the unit, run natively.
-// A case that runs nothing has empty texts.
-let run_claim := new (bytes, bytes, bytes)
+// drops main on the next line. After them native := pass or pending claims
+// the same value of the program that lyren/generate writes for the unit,
+// run natively.
+let run_claim := (
+  | no_run
+  | run_alone (phase_status, bytes)
+  | run_and_native (phase_status, bytes, phase_status)
+)
 
 let read_expected :=
   | (r : case_reader) : bytes -> match ahead r "trace" with
@@ -280,16 +302,10 @@ let read_drops :=
       check_join (check_join " " label) (check_join " " shown)
     )
 
-// The status of the native run that a case claims, or empty text.
-let read_native :=
-  | (r : case_reader) : bytes -> match peek_is r "native" with
-    | false -> ""
-    | true  -> one_of r (name_field r "native") "pass" "pending"
-
 let read_execute :=
-  | (r : case_reader) : run_claim -> match peek_is r "execute" with
-    | false -> run_claim ("", "", "")
-    | true  -> (
+  | (r : case_reader) : run_claim -> match ahead r "execute" with
+    | omitted -> no_run
+    | follows -> (
       let _           := product_open r "execute";
       let status      := status_field r;
       let shown       := read_expected r;
@@ -298,19 +314,31 @@ let read_execute :=
       let expected    := match size drops with
         | 0 -> shown
         | _ -> check_join (check_join shown "\n") drops;
-      let native := read_native r;
-      let _      := product_close r;
-      run_claim (status, expected, native)
+      match ahead r "native" with
+        | omitted -> (
+          let _ := product_close r;
+          run_alone (status, expected)
+        )
+        | follows -> (
+          let native := status_named r (name_field r "native");
+          let _      := product_close r;
+          run_and_native (status, expected, native)
+        )
     )
 
 // editor := (status, at, preview, message): what an editor shows at a
 // location and the edit it proposes. No adapter compares the preview or
 // the message yet, so the reader requires both, requires the location to
 // lie on its line of the case's source and keeps the status alone.
+let editor_claim := (
+  | no_preview
+  | previewed phase_status
+)
+
 let read_editor :=
-  | (r : case_reader) (id source : bytes) : bytes -> match peek_is r "editor" with
-    | false -> ""
-    | true  -> (
+  | (r : case_reader) (id source : bytes) : editor_claim -> match ahead r "editor" with
+    | omitted -> no_preview
+    | follows -> (
       let _       := product_open r "editor";
       let status  := status_field r;
       let _       := located id source (read_location r);
@@ -319,7 +347,7 @@ let read_editor :=
       let message := text_field r "message";
       let _       := reader_require r (present message) "missing message";
       let _       := product_close r;
-      status
+      previewed status
     )
 
 // Model observations are independent of target checking and execution.
@@ -327,8 +355,8 @@ let read_model :=
   | (r : case_reader) : bytes -> match ahead r "model" with
     | omitted -> ""
     | follows -> (
-      let _ := product_open r "model";
-      let _ := reader_require r (check_same (status_field r) "pass" 0) "model status";
+      let _     := product_open r "model";
+      let _     := reader_require r (passing (status_field r)) "model status";
       let value := text_field r "value";
       let _     := reader_require r (present value) "missing model value";
       let _     := product_close r;
@@ -337,14 +365,19 @@ let read_model :=
 
 // dialect := draft marks a source in the earlier full language of
 // 02-language, which no adapter here reads. Any other source is in the
-// next dialect. It reads as draft or empty text.
+// next dialect.
+let source_dialect := (
+  | next_dialect
+  | draft_dialect
+)
+
 let read_dialect :=
-  | (r : case_reader) : bytes -> match peek_is r "dialect" with
-    | false -> ""
-    | true  -> (
+  | (r : case_reader) : source_dialect -> match ahead r "dialect" with
+    | omitted -> next_dialect
+    | follows -> (
       let dialect := name_field r "dialect";
       let _       := reader_require r (check_same dialect "draft" 0) "unknown dialect";
-      dialect
+      draft_dialect
     )
 
 // environment := linear names the context that a source is checked in,
@@ -357,21 +390,21 @@ let read_environment :=
     | follows -> name_field r "environment"
 
 // A case: its ID, the ID of an older suite that it replaces or empty
-// text, the dialect of its source, the environment that the source needs,
-// the source, its claims, of the editor its status alone, and its model.
+// text, the dialect of its source, the environment that the source needs
+// or empty text, the source, its claims and its model or empty text.
 // Every function that takes a whole case holds it in its frame, so the
-// editor's location is checked as it is read.
+// editor's location is checked as it is read and its status alone stays.
 let fixture :=
   new (
     bytes,
     bytes,
-    bytes,
+    source_dialect,
     bytes,
     bytes,
     syntax_claim,
     check_claim,
     run_claim,
-    bytes,
+    editor_claim,
     bytes
   )
 
