@@ -1,0 +1,424 @@
+// The modules of a joined unit. A header let env.module := env.path names
+// the module of the declarations before it and closes it. link.lyr links
+// the imports of every module to what the closed ones give.
+//
+// The modules stand in any order, so this table holds what each closed one
+// gives before the first import is linked. A module may pass on a name that
+// it imports, as let {public} env.path.(name) does, and the one that
+// declares it may come later. Such an export says where its name is from,
+// and is followed when an import asks for it.
+//
+// The table holds the end of the rows of modules at 0, that of the import
+// entries at 4 and that of the export entries at 8. Then come a row of
+// each closed module, the first import and the first export of each hash
+// bucket, an entry of each name that the module being linked imports and
+// one of each name that a closed module gives to others.
+let module_row_base  := 16
+
+let import_head_base := 2048
+
+let export_head_base := 4096
+
+let import_base      := 6144
+
+// A source has at most 16,384 tokens, and an imported or exported name
+// takes two at least, its own and a comma, a dot or a bar.
+let export_base     := 104448
+
+let link_table_size := 202752
+
+// A row holds the path of a module, its first declaration and its header.
+let module_row_size := 12
+
+let row_module :=
+  | (row : u32) : u32 -> module_first + (row - module_row_base) / module_row_size
+
+// Whether a name spells a word of four to eight bytes, given as two packed
+// words, without a string literal, which would allocate on every call.
+let spells :=
+  | (b : bytes) (name first second : u32) : bool -> (
+    let start  := syntax_source_base + node_start b name;
+    let length := node_end b name - node_start b name;
+    match true with
+      | _ when opposite (node_kind b name = tree_name) -> false
+      | _ when opposite (load_word b start = first)    -> false
+      | _ when length = 8 -> load_word b (start + 4) = second
+      | _ when length = 7 -> load_word b (start + 4) % 16777216 = second
+      | _ when length = 6 -> load_word b (start + 4) % 65536    = second
+      | _                 -> false
+  )
+
+let alike :=
+  | (b : bytes) (first second : u32) : bool -> (
+    let from   := node_start b first;
+    let length := node_end b first - from;
+    match length = node_end b second - node_start b second with
+      | true  -> spelled_alike b from (node_start b second) length 0
+      | false -> false
+  )
+
+// Whether two paths select the same names from the same root.
+let same_path :=
+  | (b : bytes) (first second : u32) : bool -> (
+    let kind := node_kind b first;
+    match true with
+      | _ when opposite (kind = node_kind b second) -> false
+      | _ when kind = tree_name              -> alike b first second
+      | _ when opposite (kind = tree_select) -> false
+      | _ -> (
+        let left  := first_child b first;
+        let right := first_child b second;
+        match alike b (next_sibling b left) (next_sibling b right) with
+          | true  -> same_path b left right
+          | false -> false
+      )
+  )
+
+// Whether node is a selection of this one name from env, as env.module.
+let from_env :=
+  | (b : bytes) (node first second : u32) : bool -> (
+    let root := first_child b node;
+    match true with
+      | _ when opposite (node_kind b node = tree_select) -> false
+      | _ when opposite (node_fact b root = prelude_env) -> false
+      | _ -> spells b (next_sibling b root) first second
+  )
+
+let prelude_env := 24
+
+// Whether a path of names starts at env.
+let env_path :=
+  | (b : bytes) (path : u32) : bool -> match node_kind b path with
+    | 1  -> node_fact b path = prelude_env
+    | 26 -> match node_kind b (next_sibling b (first_child b path)) with
+      | 1 -> env_path b (first_child b path)
+      | _ -> false
+    | _  -> false
+
+let heads_module :=
+  | (b : bytes) (node : u32) : bool ->
+    from_env b node (packed 109 111 100 117) (packed 108 101 0 0)
+
+// The path that a header gives its module, or zero for any other
+// declaration.
+let header_path :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let head := first_child b declaration;
+    let path := next_sibling b head;
+    match true with
+      | _ when opposite (heads_module b head) -> 0
+      | _ when path = 0                -> 0
+      | _ when 0 < next_sibling b path -> 0
+      | _ when opposite (node_kind b path = tree_select) -> 0
+      | _ when env_path b path -> path
+      | _                      -> 0
+  )
+
+// The header that closes the module of a declaration, or zero.
+let closing_header :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when 0 < header_path b node -> node
+    | _                             -> closing_header b (next_sibling b node)
+
+// Enter the closed modules from node on, whose first number is number.
+// Return where the open last one starts. The numbers end at
+// module_builtin, so the headers past them stay in the tree, and nothing
+// after the last number is linked.
+let enter_modules :=
+  | (b l : bytes) (node number : u32) : u32 -> (
+    let header := closing_header b node;
+    let row    := load_word l 0;
+    match header with
+      | 0 -> node
+      | _ when number = module_builtin -> 0
+      | _ -> (
+        let _ := store_word l row (header_path b header);
+        let _ := store_word l (row + 4) node;
+        let _ := store_word l (row + 8) header;
+        let _ := store_word l 0 (row + module_row_size);
+        enter_modules b l (next_sibling b header) (number + 1)
+      )
+  )
+
+// The row of the closed module with this path, or zero. When two modules
+// have it, the second one is rejected and gives no names.
+let find_module :=
+  | (b l : bytes) (path row : u32) : u32 -> match row = load_word l 0 with
+    | true  -> 0
+    | false -> match same_path b path (load_word l row) with
+      | true  -> row
+      | false -> find_module b l path (row + module_row_size)
+
+// What a declaration binds, after its binding scope if it writes one.
+let bound_pattern :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let head := first_child b declaration;
+    match node_kind b head = tree_group with
+      | true  -> next_sibling b head
+      | false -> head
+  )
+
+// Only the scope {public} lets another module use what is bound.
+let published :=
+  | (b : bytes) (declaration : u32) : bool -> (
+    let scope := first_child b declaration;
+    match node_kind b scope = tree_group with
+      | false -> false
+      | true  ->
+        spells b (first_child b scope) (packed 112 117 98 108) (packed 105 99 0 0)
+  )
+
+// The first element in the group of an import, or zero when the import has
+// none or lists anything but names and renames.
+let imported_names :=
+  | (b : bytes) (select : u32) : u32 -> (
+    let group := next_sibling b (first_child b select);
+    let inner := first_child b group;
+    let first := match node_kind b inner = tree_tuple with
+      | true  -> first_child b inner
+      | false -> inner;
+    match node_kind b group = tree_group with
+      | false -> 0
+      | true  -> match all_names b first with
+        | true  -> first
+        | false -> 0
+  )
+
+// An element is the name of a module's binding, which the import keeps, or
+// a rename local := name.
+let all_names :=
+  | (b : bytes) (element : u32) : bool -> (
+    let local := bound_name b element;
+    let given := selected_name b element;
+    match true with
+      | _ when element = 0 -> true
+      | _ when opposite (node_kind b local = tree_name) -> false
+      | _ when opposite (node_kind b given = tree_name) -> false
+      | _ -> all_names b (next_sibling b element)
+  )
+
+let bound_name :=
+  | (b : bytes) (element : u32) : u32 ->
+    match node_kind b element = tree_assignment with
+      | true  -> first_child b element
+      | false -> element
+
+let selected_name :=
+  | (b : bytes) (element : u32) : u32 ->
+    match node_kind b element = tree_assignment with
+      | true  -> next_sibling b (first_child b element)
+      | false -> element
+
+// The first constructor of the sum that a declaration binds, or zero. A sum
+// is a group of alternatives, or one clause from its type parameters to
+// such a group.
+let first_alternative :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let after := next_sibling b (bound_pattern b declaration);
+    let value := match node_kind b after = tree_signature with
+      | true  -> next_sibling b after
+      | false -> after;
+    let group := match node_kind b value = tree_clauses with
+      | true  -> next_sibling b (first_child b (first_child b value))
+      | false -> value;
+    let inner := first_child b group;
+    match true with
+      | _ when opposite (node_kind b group = tree_group) -> 0
+      | _ when opposite (node_kind b inner = tree_sum)   -> 0
+      | _                                                -> first_child b inner
+  )
+
+// Where the names of an import list are from: a closed module, by its
+// number, the prelude, which env.builtin stands for, or a path that no
+// module of the unit has.
+let import_source := (
+  | from_module u32
+  | from_prelude
+  | from_elsewhere
+)
+
+let source_of :=
+  | (b l : bytes) (path : u32) : import_source -> (
+    let row     := find_module b l path module_row_base;
+    let builtin := from_env b path (packed 98 117 105 108) (packed 116 105 110 0);
+    match true with
+      | _ when 0 < row -> from_module (row_module row)
+      | _ when builtin -> from_prelude
+      | _              -> from_elsewhere
+  )
+
+// The buckets of imports and exports hash the whole name, as names often
+// differ in one letter only.
+let name_slot :=
+  | (b : bytes) (name base : u32) : u32 ->
+    base + name_sum b (node_start b name) (node_end b name) 0 * 4
+
+let name_sum :=
+  | (b : bytes) (i stop sum : u32) : u32 -> match i < stop with
+    | false -> sum % 512
+    | true  -> name_sum b (i + 1) stop (sum * 31 + source_byte b i)
+
+// A name that no module gives stands for nothing, not even for the prelude
+// word that it spells.
+let set_module :=
+  | (b : bytes) (name number : u32) : u32 -> (
+    let _ := match number = module_unresolved with
+      | true  -> put (b, name + 3, 0)
+      | false -> 0;
+    put (b, name + 1, number)
+  )
+
+// The name itself when it spells a prelude word, or zero.
+let prelude_word :=
+  | (b : bytes) (name : u32) : u32 -> match node_fact b name with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_module b name module_builtin;
+      name
+    )
+
+// An export holds the element that binds its name, the number of its module
+// below 256 times the next export of its bucket, and what it stands for:
+// the name that it gives, the number of the module that it passes a name
+// on from, or zero when no declaration gives one.
+let enter_export :=
+  | (b l : bytes) (element number target : u32) : u32 -> (
+    let entry := load_word l 8;
+    let head  := name_slot b (bound_name b element) export_head_base;
+    let _     := store_word l entry element;
+    let _     := store_word l (entry + 4) (number + load_word l head * 256);
+    let _     := store_word l (entry + 8) target;
+    let _     := store_word l head entry;
+    store_word l 8 (entry + 12)
+  )
+
+let export_name :=
+  | (b l : bytes) (name number : u32) : u32 -> (
+    let _ := set_module b name number;
+    enter_export b l name number name
+  )
+
+let export_constructors :=
+  | (b l : bytes) (alternative number : u32) : u32 -> match alternative with
+    | 0 -> 0
+    | _ -> (
+      let _ := export_name b l (first_child b (first_child b alternative)) number;
+      export_constructors b l (next_sibling b alternative) number
+    )
+
+// The names of let {public} env.path.(names). An import that will not link
+// binds them itself, as a declaration does.
+let export_list :=
+  | (b l : bytes) (element number : u32) (source : import_source) : u32 ->
+    match element with
+      | 0 -> 0
+      | _ -> (
+        let given := selected_name b element;
+        let _     := match source with
+          | from_module other -> enter_export b l element number other
+          | from_prelude      -> enter_export b l element number (prelude_word b given)
+          | from_elsewhere    -> export_name b l (bound_name b element) number;
+        export_list b l (next_sibling b element) number source
+      )
+
+let export_declaration :=
+  | (b l : bytes) (declaration number : u32) : u32 -> (
+    let bound := bound_pattern b declaration;
+    match true with
+      | _ when opposite (published b declaration) -> 0
+      | _ when node_kind b bound = tree_name -> (
+        let _ := export_name b l bound number;
+        export_constructors b l (first_alternative b declaration) number
+      )
+      | _ -> (
+        let source := source_of b l (first_child b bound);
+        export_list b l (imported_names b bound) number source
+      )
+  )
+
+// Enter what the declarations of a module give, up to its header.
+let export_module :=
+  | (b l : bytes) (declaration header number : u32) : u32 ->
+    match declaration = header with
+      | true  -> 0
+      | false -> (
+        let _ := export_declaration b l declaration number;
+        export_module b l (next_sibling b declaration) header number
+      )
+
+let first_of_path :=
+  | (b l : bytes) (row : u32) : bool ->
+    find_module b l (load_word l row) module_row_base = row
+
+let export_modules :=
+  | (b l : bytes) (row : u32) : u32 -> match row = load_word l 0 with
+    | true  -> 0
+    | false -> (
+      let first  := load_word l (row + 4);
+      let header := load_word l (row + 8);
+      let _      := match first_of_path b l row with
+        | true  -> export_module b l first header (row_module row)
+        | false -> 0;
+      export_modules b l (row + module_row_size)
+    )
+
+let find_export :=
+  | (b l : bytes) (name number entry : u32) : u32 -> (
+    let link := load_word l (entry + 4);
+    match true with
+      | _ when entry = 0 -> 0
+      | _ when opposite (link % 256 = number) ->
+        find_export b l name number (link / 256)
+      | _ when alike b name (bound_name b (load_word l entry)) -> entry
+      | _ -> find_export b l name number (link / 256)
+  )
+
+// The export of a name from the module with this number, or zero.
+let export_of :=
+  | (b l : bytes) (name number : u32) : u32 ->
+    find_export b l name number (load_word l (name_slot b name export_head_base))
+
+// The export that this one passes on from the module with that number.
+let export_before :=
+  | (b l : bytes) (entry number : u32) : u32 ->
+    export_of b l (selected_name b (load_word l entry)) number
+
+// The declared name or the prelude word that an export gives, through the
+// modules that pass it on. Those that only pass it on to each other give
+// nothing, which more steps than there are exports tell.
+let follow :=
+  | (b l : bytes) (entry steps : u32) : u32 -> (
+    let target := load_word l (entry + 8);
+    match true with
+      | _ when entry = 0  -> 0
+      | _ when steps = 0  -> 0
+      | _ when target = 0 -> 0
+      | _ when target < syntax_node_base ->
+        follow b l (export_before b l entry target) (steps - 1)
+      | _                                -> target
+  )
+
+// Each export on the way keeps what it gives, so a chain is followed once.
+let keep_given :=
+  | (b l : bytes) (entry given : u32) : u32 -> (
+    let target := load_word l (entry + 8);
+    match true with
+      | _ when entry = 0  -> given
+      | _ when target = 0 -> given
+      | _ when target < syntax_node_base -> (
+        let before := export_before b l entry target;
+        let _      := store_word l (entry + 8) given;
+        keep_given b l before given
+      )
+      | _                                -> given
+  )
+
+// The name that the closed module with this number gives under this one, or
+// zero.
+let given_name :=
+  | (b l : bytes) (name number : u32) : u32 -> (
+    let entry := export_of b l name number;
+    let steps := (load_word l 8 - export_base) / 12;
+    keep_given b l entry (follow b l entry steps)
+  )
