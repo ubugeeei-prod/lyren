@@ -6,7 +6,8 @@ the repository root with the two executables on PATH as `compiler` and
 
 ```console
 mkdir -p .work/width
-cp lyren/lint/lint.lyr tests/tooling/width.lyr .work/width/
+cp lyren/lint/lint.lyr .work/width/
+cp tests/tooling/width.input .work/width/width.lyr
 for part in std/text/utf8 fmt/table fmt/align fmt/fmt; do
   cat "lyren/$part.lyr"; echo
 done > .work/width/fmt.lyr

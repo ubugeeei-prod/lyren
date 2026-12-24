@@ -44,7 +44,7 @@ declaration move two spaces in with it, up to a line that starts a
 sibling clause: a bar outside parentheses while no match is open there.
 A comment right before the next declaration stays at the margin. So
 `let body := | (index : u32) -> (` keeps its locals one level inside the
-clause, as [bodies.lyr](../../tests/compiler/fmt/bodies.lyr) shows. A
+clause, as [bodies.in](../../tests/compiler/fmt/bodies.in) shows. A
 leading comment block stays with its declaration. Each inline match arm
 starts on a fresh line.
 Operators of related lines [line up](#alignment). Local bindings keep
@@ -146,7 +146,7 @@ asks. After the first element of a sequence, an element whose source
 has a blank line before it, ahead of any comment, keeps one blank line
 there, and any number of blank lines become one. Every other blank line
 inside a declaration goes, as in the layout. So in
-[locals.lyr](../../tests/compiler/fmt/locals.lyr)
+[locals.in](../../tests/compiler/fmt/locals.in)
 
 ```text
 let total :=
@@ -170,7 +170,7 @@ The formatter never rewrites text that it could not parse. A top-level
 declaration with a missing or error node comes back byte for byte, with
 the whitespace and comments before it, and with the rest of the file when
 it is the last one. The complete declarations around it are laid out,
-exit 0. So in [recovered.lyr](../../tests/compiler/fmt/recovered.lyr)
+exit 0. So in [recovered.in](../../tests/compiler/fmt/recovered.in)
 
 ```text
 let combine:=| x y->(x|y)
@@ -227,7 +227,7 @@ An import after another stays on the line below it unless a line parts them,
 so related imports form a group, as `lyren fmt` keeps them without `--next`.
 Everywhere else a declaration has one blank line before it: an import after
 a blank line, a comment or any other declaration, and whatever follows the
-imports. So in [imports.lyr](../../tests/compiler/fmt/imports.lyr)
+imports. So in [imports.in](../../tests/compiler/fmt/imports.in)
 
 ```text
 let env.demo.points
@@ -255,7 +255,7 @@ spells the inputs of a clause the way an application spells its
 arguments, so the formatter omits a group in parentheses that holds one
 name and nothing else, as an input of a clause: a declaration's clause,
 a match arm or a callback. In
-[inputs.lyr](../../tests/compiler/fmt/inputs.lyr)
+[inputs.in](../../tests/compiler/fmt/inputs.in)
 `let first : u8 -> u8 -> u8 := | (x) (y) -> x` becomes
 
 ```text
@@ -297,7 +297,7 @@ gives seven tokens a mathematical symbol and an ASCII input spelling, and
 the layout prints the symbol: `∀` for `forall`, `∃` for `exist`, `≤` for
 `<=`, `≥` for `>=`, `∧` for `&&`, `∨` for `||` and `¬` for `!`. An arrow
 keeps the spelling it has, `->` or `→`. So in
-[symbols.lyr](../../tests/compiler/fmt/symbols.lyr)
+[symbols.in](../../tests/compiler/fmt/symbols.in)
 `let same : forall (a : type) -> a -> a := | x -> x` becomes
 
 ```text
@@ -319,7 +319,7 @@ moving all of its lines together keeps its value. The filter does that
 whenever the line that opens one moves: the closing quotes go one level
 past the indentation of that line, and every other nonblank line keeps
 its place relative to them. In
-[strings.lyr](../../tests/compiler/fmt/strings.lyr) a record field
+[strings.in](../../tests/compiler/fmt/strings.in) a record field
 
 ```text
 let case := (
@@ -365,7 +365,7 @@ deciding that layout and writing it, the filter visits the tree outside
 in and breaks each line that passes 88 columns where the tree offers a
 break. It counts columns as arrow alignment does, two for a wide
 character such as kana or Han, as in
-[columns.lyr](../../tests/compiler/fmt/columns.lyr). A trailing comment
+[columns.in](../../tests/compiler/fmt/columns.in). A trailing comment
 does not count, as in the [width rule](../../.x/lint/code_width.lyr). A
 line ends wherever the layout writes a break, also before a string that
 follows the name `raw`, which the layout keeps on a line of its own.
@@ -401,9 +401,9 @@ follows the name `raw`, which the layout keeps on a line of its own.
   ends at its first line break and the line that closes one starts after
   its last, where its [closing quotes](#multiline-strings) will be, and
   each passes the limit on its own, as in
-  [strings.lyr](../../tests/compiler/fmt/strings.lyr).
+  [strings.in](../../tests/compiler/fmt/strings.in).
 
-For example, [wide.lyr](../../tests/compiler/fmt/wide.lyr) holds
+For example, [wide.in](../../tests/compiler/fmt/wide.in) holds
 
 ```text
 let hangs := | (value : u32) -> combine value (value + 1) (value + 2) (value + 3) (value + 4) value1
@@ -469,7 +469,7 @@ declaration spells start a line each, whatever its width. A record here
 is a group of two or more labeled components, each a field with its
 type, as in `port : u32`, or a field with a value or a default, as in
 `retries : u32 := 3`, either the whole value or the one argument of
-`new`. [records.lyr](../../tests/compiler/fmt/records.lyr) holds
+`new`. [records.in](../../tests/compiler/fmt/records.in) holds
 `let settings := new (port : u32, retries : u32 := 3,)`, which
 `lyren fmt --next` prints as
 

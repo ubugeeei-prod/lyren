@@ -222,11 +222,11 @@ reaches a shared fan one call deep, which puts the three arguments of `k`
 12 calls below the top. Measured from the top, each argument needed a
 local, and so did the fan. The fan's local starts a fresh expression, so
 `function` now emits exactly
-[placement_s0.lyr](../../../tests/dependent/specialize/placement_s0.lyr).
+[placement_s0.out](../../../tests/dependent/specialize/placement_s0.out).
 
 ```
 "$work/function" < "$t/placement.lyr" > "$work/placement.lyr"
-cmp "$t/placement_s0.lyr" "$work/placement.lyr"
+cmp "$t/placement_s0.out" "$work/placement.lyr"
 cat "$work/placement.lyr" "$t/placement_check.lyr" > "$work/placed.lyr"
 cat "$work/placement.lyr" "$t/placement_trace.lyr" > "$work/traced.lyr"
 ```
