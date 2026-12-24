@@ -104,7 +104,7 @@ inputs, type parameters, sums, records and overload sets.
   `u32` at once and reject an octet use. A later binding of the same name
   shadows an earlier one. A local is dropped at the end of its sequence,
   so the sequence's value must hold no loan of it: a sequence that binds a
-  local gives a truth value, an integer, a text or unit, and any other
+  local gives a truth value, a number, a text or unit, and any other
   value, such as a loan or a function, is unsupported, as are several
   names or a pattern, `let x := mut e;` and `let _ := with h;`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
