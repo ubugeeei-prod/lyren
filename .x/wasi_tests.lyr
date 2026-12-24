@@ -63,9 +63,9 @@ let reject :=
     let status   := capture_in (lyren args) 0 dir;
     let failed   := ensure (0 < status) (bytes "Unexpected build success.");
     let detail   := stream 2;
-    let verified := match contains (buffer detail) 0 error with
-      | true  -> 0
-      | false -> (let shown := log detail; fail (bytes "Unexpected build diagnostic."));
+    let verified := match detail with
+      | _ when contains (buffer detail) 0 error -> 0
+      | _ -> (let shown := log detail; fail (bytes "Unexpected build diagnostic."));
     let artifact := join dir (literal output);
     ensure (optional artifact = 0) (bytes "Rejected build wrote an artifact.")
   )
@@ -99,29 +99,43 @@ let workspace :=
     save (join dir config) (cat imports helper tasks)
   )
 
+// A core module has to do without SIMD and threads. A component may use what
+// the validator knows.
+let wasm_unit := (
+  | core_module
+  | component
+)
+
 let build :=
-  | (dir : u32) (profile : bytes) (core : bool) : u32 -> (
+  | (dir : u32) (profile : bytes) (unit : wasm_unit) : u32 -> (
     let id    := literal profile;
     let cmd   := lyren (bytes "build\t//compiler:example\t--profile\t");
     let built := command dir (append cmd id);
     let path  := cat (literal (bytes ".work/")) id (literal (bytes
       "/compiler/example.wasm"));
-    let check := match core with
-      | true  -> bytes "wasm-tools\tvalidate\t--features=-simd,-relaxed-simd,-threads\t"
-      | false -> bytes "wasm-tools\tvalidate\t";
+    let check := match unit with
+      | core_module ->
+        bytes "wasm-tools\tvalidate\t--features=-simd,-relaxed-simd,-threads\t"
+      | component   -> bytes "wasm-tools\tvalidate\t";
     let valid := command dir (append (literal check) path);
     path
   )
 
-let example : (u32, bytes, bool) -> u32 :=
-  | (dir, profile, core) -> (
-    let path     := build dir profile core;
+let example : (u32, bytes, wasm_unit) -> u32 :=
+  | (dir, profile, unit) -> (
+    let path     := build dir profile unit;
     let run      := append (literal (bytes "wasmtime\trun\t")) path;
     let output   := command dir run;
     let expected := ensure (is output (bytes "A\n")) (bytes
       "Expected the example to print A and LF.");
     output
   )
+
+// The caller checks a right formula to the end. It traps on a wrong one.
+let caller_run := (
+  | finishes
+  | traps
+)
 
 // Compile x * x + 2 and hold it to an independently encoded Wasm caller,
 // which checks every signed 16-bit input. With x + x the caller must trap.
@@ -131,14 +145,14 @@ let polynomial_suite :=
     let caller := command dir (lyren "exec\ttests/compiler/coda/polynomial.lyr");
     let _      := save (join dir (literal "polynomial.wasm")) caller;
     let right  := file (literal "coda/examples/poly.json");
-    let _      := polynomial_run dir right true;
+    let _      := polynomial_run dir right finishes;
     let at     := text_offset (buffer right) "mul" 0;
     let rest   := slice right (at + 3) (length right);
-    polynomial_run dir (cat (slice right 0 at) (literal "add") rest) false
+    polynomial_run dir (cat (slice right 0 at) (literal "add") rest) traps
   )
 
 let polynomial_run :=
-  | (dir module : u32) (valid : bool) : u32 -> (
+  | (dir module : u32) (wanted : caller_run) : u32 -> (
     let input  := join dir (literal "formula.json");
     let _      := save input module;
     let status := capture_in (literal ".work/release/coda/compile") input dir;
@@ -149,12 +163,12 @@ let polynomial_run :=
     let args   := literal "formula.wasm\t--invoke\tcheck\tpolynomial.wasm";
     let result := capture_in (append prefix args) 0 dir;
     let error  := stream 2;
-    match valid with
-      | true  -> (
+    match wanted with
+      | finishes -> (
         let _ := log error;
         ensure (result = 0) "Polynomial replay failed.\n"
       )
-      | false -> (
+      | traps    -> (
         let _ := ensure (0 < result) "Wrong polynomial accepted.\n";
         ensure (contains (buffer error) 0 "unreachable") "Expected a Wasm trap.\n"
       )
@@ -187,9 +201,9 @@ let replay : u32 -> u32 :=
     let tools     := install_tools dir;
     let setup     := workspace dir;
     let _         := polynomial_suite dir;
-    let core      := build dir (bytes "wasm1") true;
-    let first     := example (dir, bytes "wasip1", true);
-    let second    := example (dir, bytes "wasip2", false);
+    let core      := build dir (bytes "wasm1") core_module;
+    let first     := example (dir, bytes "wasip1", core_module);
+    let second    := example (dir, bytes "wasip2", component);
     let equal     := ensure (same first second) (bytes "WASI previews disagree.");
     let mismatch  := reject dir (bytes
       "build\t//compiler:example\t--profile\twasip3") (bytes
