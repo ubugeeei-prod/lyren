@@ -88,10 +88,13 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | Module | Shows |
 | --- | --- |
 | [rules](modules/rules.json), [rules_folded](modules/rules_folded.json) | Each rule of `fold`, and beside them operations that have to stay |
+| [repeated](modules/repeated.json), [repeated_shared](modules/repeated_shared.json) | Equal values below each other are shared. Those of two sides, of another type and of calls are not |
+| [carried](modules/carried.json), [carried_dropped](modules/carried_dropped.json) | Inputs of a loop that never change go. Two that swap stay |
+| [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
 
 These answers were checked by hand. Three comparisons of runs look for wrong
-numbers, always after `fold dead`:
+numbers. The first and the last use the longest order of all passes:
 
 - Each run of runs.txt that ends has to give the same answer again. So `fold`
   has to agree with all 469 results of numbers.json.

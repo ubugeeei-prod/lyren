@@ -1,6 +1,6 @@
 // Write a function again with what stand.lyr knows about it. The blocks that
-// a path still reaches come in reverse postorder, so a value stands before
-// its uses.
+// a path reaches come in reverse postorder, so a value stands before its
+// uses also after blocks were joined.
 let env.coda.graph.places
 
 let env.coda.graph.cells
@@ -91,9 +91,19 @@ let targets :=
     | 0 -> waiting
     | _ -> (
       let (following, rest) := code.next_edge b way left;
-      let more := reach b (cells.load b way) waiting;
+      let more := reach b (target b way) waiting;
       targets b following rest more
     )
+
+// The block where an edge ends up.
+let target :=
+  | (b : bytes) (way : u32) : u32 -> (
+    let n := cells.load b way;
+    match stand.fate_of b n with
+      | stand.stays   -> n
+      | stand.follows -> n
+      | stand.passes  -> stand.only_edge b n |> cells.load b
+  )
 
 // Give the marked blocks their new numbers. Return how many there are.
 let order :=
@@ -103,10 +113,19 @@ let order :=
       let n := flow.nth b reached k;
       match cells.load b (number_at n) with
         | 0 -> order b reached (k + 1) next
-        | _ -> (
-          let _ := cells.store b (number_at n) next;
-          order b reached (k + 1) (next + 1)
-        )
+        | _ -> match stand.fate_of b n with
+          | stand.stays   -> (
+            let _ := cells.store b (number_at n) next;
+            order b reached (k + 1) (next + 1)
+          )
+          | stand.follows -> (
+            let _ := cells.store b (number_at n) 0;
+            order b reached (k + 1) next
+          )
+          | stand.passes  -> (
+            let _ := cells.store b (number_at n) 0;
+            order b reached (k + 1) next
+          )
     )
 
 let blocks :=
@@ -125,7 +144,8 @@ let blocks :=
         )
     )
 
-// Write a block. Return the place and the number of the next value.
+// Write a block with the ones that follow its jump. Return the place and
+// the number of the next value.
 let block :=
   | (b : bytes) (n to value : u32) : (u32, u32) -> (
     let list  := flow.start b n;
@@ -202,13 +222,39 @@ let is_written :=
       | true  -> stand.is_live b v
       | false -> false
 
+// Write instructions up to an ending. If that is a jump to a block which
+// follows it, go on with the code of that block.
 let code_of :=
   | (b : bytes) (n at v to value : u32) : (u32, u32) -> match at = flow.ending b n with
-    | true  -> (ending b n at to, value)
+    | true  -> (
+      let next := follower b n;
+      match next with
+        | 0 -> (ending b n at to, value)
+        | _ -> (
+          let list := flow.start b next;
+          let from := flow.first_value b next + cells.load b list;
+          code_of b next (code.after_list b list) from to value
+        )
+    )
     | false -> (
       let (next, more) := instruction b at v to value;
       code_of b n (code.after b at) (v + stand.defined b at) next more
     )
+
+// The block whose code follows this one, or 0.
+let follower :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let (edge_at, left) := stand.edges b n;
+    match left with
+      | 1 -> (
+        let next := cells.load b edge_at;
+        match stand.fate_of b next with
+          | stand.stays   -> 0
+          | stand.follows -> next
+          | stand.passes  -> 0
+      )
+      | _ -> 0
+  )
 
 let instruction :=
   | (b : bytes) (at v to value : u32) : (u32, u32) ->
@@ -298,25 +344,45 @@ let cases :=
       |> edge b (at + 4)
       |> cases b (code.after_edge b (at + 4)) (left - 1)
 
-// An edge gives its target the inputs that are left.
+// An edge without the inputs that its target lost. One that leads to a
+// block which only passes it on goes where that one goes.
 let edge :=
   | (b : bytes) (at to : u32) : u32 -> (
     let n     := cells.load b at;
-    let first := flow.first_value b n;
-    let last  := first + cells.load b (flow.start b n);
-    cell b (cells.load b (number_at n)) to
-      |> cell b (kept b n first last 0)
-      |> edge_values b (at + 4) n first last
+    let t     := target b at;
+    let inner := match n = t with
+      | true  -> at
+      | false -> stand.only_edge b n;
+    let first := flow.first_value b t;
+    let last  := first + cells.load b (flow.start b t);
+    cell b (cells.load b (number_at t)) to
+      |> cell b (kept b t first last 0)
+      |> edge_values b at inner t first last 0
   )
 
 let edge_values :=
-  | (b : bytes) (at n v last to : u32) : u32 -> match v = last with
+  | (b : bytes) (outer inner t v last k to : u32) : u32 -> match v = last with
     | true  -> to
     | false -> (
-      let next := match stays_input b n v with
-        | true  -> cells.load b at |> number_of b |> to_cell b to
+      let next := match stays_input b t v with
+        | true  -> cells.load b (inner + 4 + 2 * k) |> passed b outer inner
+          |> to_cell b to
         | false -> to;
-      edge_values b (at + 2) n (v + 1) last next
+      edge_values b outer inner t (v + 1) last (k + 1) next
+    )
+
+// The number of a value that an edge hands on. If it is an input of the
+// block between, that is what the outer edge gives for it.
+let passed :=
+  | (b : bytes) (outer inner v : u32) : u32 -> match outer = inner with
+    | true  -> number_of b v
+    | false -> (
+      let n := cells.load b outer;
+      let w := stand.carrier b v;
+      match cells.load b (places.homes + 2 * w) = n with
+        | true  ->
+          number_of b (cells.load b (outer + 4 + 2 * (w - flow.first_value b n)))
+        | false -> number_of b w
     )
 
 let env.module := env.coda.graph.rewrite

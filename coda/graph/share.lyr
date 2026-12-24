@@ -1,0 +1,162 @@
+// Compute equal things once. An instruction with the operation and the
+// operands of an earlier one gives way to it if that one's block dominates
+// its own. This holds for a division too, since it only comes after the
+// earlier one if that did not trap. A call is never shared.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.stand
+
+// Return how many values got another one.
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> (
+    let _ := forget b 0;
+    blocks b reached 0 0
+  )
+
+// Values with one hash form a list. A slot has the number of the last one
+// plus one, and `spare` has the same for the one before each value.
+let slots := 4096
+
+let slot :=
+  | (hash : u32) : u32 -> stand.numbers + 2 * (hash % slots)
+
+let forget :=
+  | (b : bytes) (n : u32) : u32 -> match n = slots with
+    | true  -> 0
+    | false -> (
+      let _ := cells.store b (slot n) 0;
+      forget b (n + 1)
+    )
+
+// The reverse postorder has a block after those that dominate it.
+let blocks :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k = reached with
+    | true  -> found
+    | false -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let last := flow.ending b n;
+      let more := instructions b n (code.after_list b list) last v found;
+      blocks b reached (k + 1) more
+    )
+
+let instructions :=
+  | (b : bytes) (n at last v found : u32) : u32 -> match at = last with
+    | true  -> found
+    | false -> (
+      let more := match code.form b at with
+        | words.literal  -> literal_hash b at |> value b n at v
+        | words.pair     -> pair_hash b at |> value b n at v
+        | words.single   -> left_of b at |> value b n at v
+        | words.calling  -> 0
+        | words.formless -> 0;
+      instructions b n (code.after b at) last (v + stand.defined b at) (found + more)
+    )
+
+let literal_hash :=
+  | (b : bytes) (at : u32) : u32 -> cells.load4 b (at + 2) * 31
+
+let pair_hash :=
+  | (b : bytes) (at : u32) : u32 -> left_of b at * 31 + right_of b at
+
+// The operands with the values that stand for them. Those of a commutative
+// operation are in ascending order.
+let left_of :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let x := cells.load b (at + 2) |> stand.carrier b;
+    match is_commutative (code.operation b at) with
+      | false -> x
+      | true  -> (
+        let y := cells.load b (at + 4) |> stand.carrier b;
+        match y < x with
+          | true  -> y
+          | false -> x
+      )
+  )
+
+let right_of :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let y := cells.load b (at + 4) |> stand.carrier b;
+    match is_commutative (code.operation b at) with
+      | false -> y
+      | true  -> (
+        let x := cells.load b (at + 2) |> stand.carrier b;
+        match y < x with
+          | true  -> x
+          | false -> y
+      )
+  )
+
+let is_commutative :=
+  | (op : u32) : bool -> match op with
+    | 1  -> true
+    | 3  -> true
+    | 8  -> true
+    | 9  -> true
+    | 10 -> true
+    | 14 -> true
+    | 15 -> true
+    | _  -> false
+
+// Look for an earlier value, or else put this one into its list.
+let value :=
+  | (b : bytes) (n at v hash : u32) : u32 -> (
+    let place := cells.load b at * 7 + hash |> slot;
+    let first := cells.load b place;
+    let found := earlier b n at first;
+    match found with
+      | 0 -> (
+        let _ := cells.store b (stand.spare + 2 * v) first;
+        let _ := cells.store b place (v + 1);
+        0
+      )
+      | _ -> (
+        let _ := stand.set b v (found - 1);
+        1
+      )
+  )
+
+let earlier :=
+  | (b : bytes) (n at next : u32) : u32 -> match next with
+    | 0 -> 0
+    | _ -> (
+      let w     := next - 1;
+      let there := stand.definition b w;
+      let fits  := match is_equal b at there with
+        | true  -> flow.dominates b (cells.load b (places.homes + 2 * w)) n
+        | false -> false;
+      match fits with
+        | true  -> next
+        | false -> cells.load b (stand.spare + 2 * w) |> earlier b n at
+    )
+
+let is_equal :=
+  | (b : bytes) (at there : u32) : bool ->
+    match cells.load b at = cells.load b there with
+    | false -> false
+    | true  -> match code.form b at with
+      | words.literal  -> same_cells b (at + 2) (code.after b at) (there + 2)
+      | words.pair     -> match left_of b at = left_of b there with
+        | true  -> right_of b at = right_of b there
+        | false -> false
+      | words.single   -> left_of b at = left_of b there
+      | words.calling  -> false
+      | words.formless -> false
+
+let same_cells :=
+  | (b : bytes) (at stop there : u32) : bool -> match at = stop with
+    | true  -> true
+    | false -> match cells.load b at = cells.load b there with
+      | true  -> same_cells b (at + 2) stop (there + 2)
+      | false -> false
+
+let env.module := env.coda.graph.share
