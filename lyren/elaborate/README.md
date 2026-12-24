@@ -570,11 +570,11 @@ numeral patterns of a `fin`, a floating type or a loan and joining effects
 inside a group's result are missing, although the parser reads several of
 them. A numeral whose type nothing fixes is a `u32`, where full Lyren keeps an
 exact integer, and all uses of a local share its type, where full Lyren may
-generalize it, see [open numerals](rules.md). Nor do arms join their types: after an arm of a
-pure function one that logs is rejected where full Lyren would give the match the
-type that may log. A loan ends when its call returns even if the result
-keeps it, as a `ref` result, an option of a loan or a partial
-application can, and a clause value or a future that uses a place keeps
+generalize it, see [open numerals](rules.md). Nor do arms join their types:
+after an arm of a pure function one that logs is rejected where full Lyren
+would give the match the type that may log. A loan ends when its call returns
+even if the result keeps it, as a `ref` result, an option of a loan or a
+partial application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never

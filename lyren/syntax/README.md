@@ -599,7 +599,7 @@ next-dialect checker types the expression in each hole and checks the
 escapes between the holes itself. The [recursion
 groups](../elaborate/recursion.md) check the result that a constructor
 states, which the checker reports as `unsupported type`. The checker reads a
-[row of effects](../elaborate/rules.md) with at most one variable and one
+[row of effects](../elaborate/rules.md) that names at most one variable or
 region. A group element, such as a callback parameter,
 holds one effect after its slash, since its comma separates components, and
 the specification spells no row of several there yet. Names use the ranges
@@ -611,9 +611,9 @@ related ones. [lyren fmt --next](../fmt/README.md#next-dialect) does both: it
 text that they give.
 [The editor](../lsp/README.md#next-dialect-sources) reports syntax errors from
 these trees. The [next-dialect checker](../elaborate/) checks complete trees
-of declarations. The checker, the evaluator and the
-[generator](../generate/) do not read brackets, an index, a chain or a
-spread yet, and the generator does not read `?` either. The tree image
+of declarations. The checker and the evaluator read brackets and an index for
+[arrays](../elaborate/arrays.md) alone, and neither a chain nor a spread. The
+[generator](../generate/) reads none of these yet, nor `?`. The tree image
 carries the codes of the first thirty-five kinds, up to the hole, which the
 editor reads, and a row of effects travels unchecked. The specification
 ranks no range operator yet, so a byte
