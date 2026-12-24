@@ -36,12 +36,15 @@ and [adjacent program](cases/), the suite writes its tree image with
 request `I` of the parse filter, checks the image with request `C` and
 writes `<id> <verdict>`. After an `accepted` verdict the evaluator runs
 the image with request `L`, and its observation follows on the same line.
-It also runs a program that the checker refuses for a
-[storage region](../../../lyren/elaborate/regions.md), after `; `, as a
-witness of what the rule prevents. No other refused program runs.
+It also runs a program that the checker refuses for its ownership or for
+a region, after `; `, as an independent witness of what the rule prevents,
+see [kept loans](../../../lyren/elaborate/loans.md) and
+[storage regions](../../../lyren/elaborate/regions.md). No other refused
+program runs.
 
 ```text
 argument_failure accepted entries 0 body - drops explode,main failed "boom"@389
+future_moved_reader rejected ownership@492; invalid 6@492
 box_escape rejected region@277; invalid 5@231
 ```
 
@@ -148,7 +151,7 @@ Each case changes one thing next to a row or another case.
 | [capture_budget](cases/capture_budget.lyr) | call_budget | Placing ten owned captures by their first uses in a long body spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
 | [query_budget](cases/query_budget.lyr) | call_budget | 256 queries of a nested record end with `limit 6`, since a query takes a step for each step of its walk. |
 | [capture_view](cases/capture_view.lyr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
-| [capture_dangling](cases/capture_dangling.lyr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker accepts it. |
+| [capture_dangling](cases/capture_dangling.lyr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker reports it unsupported, since its type shows no loan. |
 | [view_subject](cases/view_subject.lyr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |
 | [future_view](cases/future_view.lyr) | future_capture | A future keeps a view too, and lends it only when awaited, after its maker's log. |
 | [cell_view](cases/cell_view.lyr) | cell_write | A clause writes through its view of a cell, and the old handle drops in the call that runs the clause. |
@@ -161,22 +164,22 @@ Each case changes one thing next to a row or another case.
 | [option_none](cases/option_none.lyr) | option_wide | `none`, typed by its function's result: `value none`. |
 | [loan_return](cases/loan_return.lyr) | view_subject | A function returns its `ref` input, and the loan is an argument again. Only the owner drops the handle. |
 | [loan_subject](cases/loan_subject.lyr) | loan_return | A returned loan as a match subject keeps its binder a view. |
-| [loan_temporary](cases/loan_temporary.lyr) | loan_return | A loan of a temporary outlives the callee's frame, which dropped it: `invalid 5` at the next argument. The checker accepts it. |
+| [loan_temporary](cases/loan_temporary.lyr) | loan_return | A loan of a temporary outlives the callee's frame, which dropped it: `invalid 5` at the next argument. The checker reports the use unsupported. |
 | [loan_stored](cases/loan_stored.lyr) | loan_return | An option that would keep a loan stays `unsupported 3`. |
 | [loan_cell](cases/loan_cell.lyr) | cell_view | `cell.set` writes through a returned loan of a cell. |
 | [capture_temporary](cases/capture_temporary.lyr) | capture_view | A clause value keeps a view of a lent temporary, which the callee's frame drops. |
 | [partial_temporary](cases/partial_temporary.lyr) | partial_view | A partial application owns a lent temporary until the call, whose frame drops it. |
 | [capture_lend](cases/capture_lend.lyr) | capture_resource | A clause that only lends an owner's handle to a `ref` input keeps a view, and the owner's frame drops the handle. |
 | [lend_then_move](cases/lend_then_move.lyr) | capture_lend | The owner still holds the handle after the clause ran, and moves it on. |
-| [lend_escape](cases/lend_escape.lyr) | capture_lend | A returned lending clause reads the handle its maker's frame dropped: `invalid 5`. The checker accepts it. |
+| [lend_escape](cases/lend_escape.lyr) | capture_lend | A returned lending clause reads the handle its maker's frame dropped: `invalid 5`. The checker rejects it. |
 | [lend_shadow](cases/lend_shadow.lyr) | capture_lend | The clause's input spells the callee, so it stays `unsupported 5`. |
 | [lend_match](cases/lend_match.lyr) | capture_lend | An arm's pattern inside the body could bind the callee, so it stays `unsupported 5`. |
 | [lend_cell](cases/lend_cell.lyr) | cell_view | A clause writes an owner's cell through `cell.set`, which only lends it. |
 | [future_lend](cases/future_lend.lyr) | future_view | A future that only lends an owner's handle is awaited while the handle lives. |
 | [lend_nested](cases/lend_nested.lyr) | capture_lend | A use five expressions deep is beyond the walk: `unsupported 5`. |
-| [capture_kept_reader](cases/capture_kept_reader.lyr) | capture_lend | A clause value that reads `h` goes to `reserve` beside `h` for a `mut` input, so the call never starts: `invalid 6`. The checker accepts it. |
+| [capture_kept_reader](cases/capture_kept_reader.lyr) | capture_lend | A clause value that reads `h` goes to `reserve` beside `h` for a `mut` input, so the call never starts: `invalid 6`. The checker rejects it. |
 | [capture_unnamed_reader](cases/capture_unnamed_reader.lyr) | capture_kept_reader | The clause value captures `h` but never names it, so it keeps no reader, and `reserve` runs: `value 5`. |
-| [future_kept_reader](cases/future_kept_reader.lyr) | future_lend | `bump h` while the future that reads `h` is pending: `invalid 6` at the call. The checker accepts it. |
+| [future_kept_reader](cases/future_kept_reader.lyr) | future_lend | `bump h` while the future that reads `h` is pending: `invalid 6` at the call. The checker rejects it. |
 | [future_awaited_reader](cases/future_awaited_reader.lyr) | future_kept_reader | Awaited first, the future keeps no reader, and `bump h` runs: `value 1`. |
 | [future_moved_reader](cases/future_moved_reader.lyr) | future_kept_reader | `close h` moves `h` while the future that reads it is pending: `invalid 6` at that `h`. |
 | [future_awaited_move](cases/future_awaited_move.lyr) | future_moved_reader | Awaited first, the future lets `close h` take `h`: `value 1`. |
@@ -309,13 +312,14 @@ Each case changes one thing next to a row or another case.
 | [bound_scope](cases/bound_scope.lyr) | bound_initializer | An inner `x` ends with its sequence, so the outer one is read after it: 6. |
 | [bound_failure](cases/bound_failure.lyr) | argument_failure | A failing initializer binds nothing, and `main` drops the local before it. |
 | [bound_loan](cases/bound_loan.lyr) | bound_value | A local that binds a loan views the handle, which its owner drops once. |
-| [bound_dangling](cases/bound_dangling.lyr) | bound_loan | A local that views a dropped temporary is `invalid 5` at its first use. The checker accepts it. |
+| [bound_dangling](cases/bound_dangling.lyr) | bound_loan | A local that views a dropped temporary is `invalid 5` at its first use. The checker reports the use unsupported. |
+| [bound_opaque](cases/bound_opaque.lyr) | bound_dangling | `counter h` gives a `u32 -> u32`, whose type does not say whether it keeps `h`, so using it after `h` moved is unsupported. Run anyway, it completes. |
 | [bound_unread](cases/bound_unread.lyr) | bound_dangling | Without that use the run completes. |
 | [bound_capture](cases/bound_capture.lyr) | capture | A clause value keeps the `n` it was made with, not a later `n`: 4 + 9. |
 | [bound_inside](cases/bound_inside.lyr) | capture_lend | The lending walk goes past a local inside the clause value, so it still lends `h`. |
 | [bound_hiding](cases/bound_hiding.lyr) | bound_inside | A local inside that takes the owner's name leaves the use untold: `unsupported 5`. |
 | [bound_beside](cases/bound_beside.lyr) | bound_hiding | The same beside a `mut` input: `unsupported 5`, not a false conflict. |
-| [bound_future](cases/bound_future.lyr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker accepts it. |
+| [bound_future](cases/bound_future.lyr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker rejects it. |
 | [bound_cancelled](cases/bound_cancelled.lyr) | bound_future | `let _ := f;` ends that future and its loan, so `bump h` runs. |
 | [bound_guard](cases/bound_guard.lyr) | bound_value | Two guards read an owner and a number bound before the match. |
 | [bound_fields](cases/bound_fields.lyr) | record_failure | In `size (width := 7, height := width)` the second field reads the local `width`: 1. |

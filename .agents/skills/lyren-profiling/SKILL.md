@@ -121,7 +121,7 @@ sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expr
 chmod 700 "$work/trim" "$work/c0_wide"
 cat "$s/arena.lyr" \
   "$e"/{tree,arena,words,print,types,nodes,masks,unify,numerals}.lyr \
-  "$e"/{candidates,literals,scope,ownership,effects,expressions}.lyr \
+  "$e"/{candidates,literals,scope,loans,ownership,effects,expressions}.lyr \
   "$e"/{operators,bits,division,conversions,arrays,guards,forms}.lyr \
   "$e"/{declarations,records,sums,variants,results,products}.lyr \
   "$e"/{futures,main}.lyr > "$in/check.lyr"
