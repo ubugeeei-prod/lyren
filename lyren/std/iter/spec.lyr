@@ -1,0 +1,260 @@
+// The number of a failure and of a refusal, which no other result equals.
+let none := 999999999
+
+// The items as the digits behind a 1, so 1, 2 and 0 give 1120. The items of
+// these cases are below ten.
+let spelled :=
+  | (source : traversal) : u32 -> match fold_left append_digit 1 source with
+    | sunk number   -> number
+    | sink_failed _ -> none
+
+let three_words :=
+  | (first second third : u32) : traversal -> (
+    let region := alloc 12;
+    let _      := write_word region 0 first;
+    let _      := write_word region 1 second;
+    let _      := write_word region 2 third;
+    each_word region
+  )
+
+let every :=
+  | (distance : u32) (source : traversal) : u32 -> match step_by distance source with
+    | striding strides -> spelled strides
+    | zero_stride      -> none
+
+// So many items of a traversal that starts again at its end.
+let around :=
+  | (count : u32) (source : traversal) : u32 -> match cycle source with
+    | cycling_over circle -> take count circle |> spelled
+    | not_cyclable        -> none
+
+let scalars :=
+  | (region : bytes) : u32 -> match from_utf8 region with
+    | utf8_error _ -> none
+    | text_ok view -> match text_chars view |> collect_as sum_sink with
+      | sunk total    -> total
+      | sink_failed _ -> none
+
+let word_of :=
+  | (result : folded) : u32 -> match result with
+    | sunk total    -> total
+    | sink_failed _ -> none
+
+let counted_items :=
+  | (source : traversal) : u32 -> match count_items source with
+    | tallied total  -> total
+    | count_failed _ -> none
+
+let found :=
+  | (result : search) : u32 -> match result with
+    | first_match item -> item
+    | no_match         -> none
+    | search_failed _  -> none + 1
+
+let item_of :=
+  | (result : item_result) : u32 -> match result with
+    | some_item value -> value
+    | no_item         -> none
+    | item_failed _   -> none + 1
+
+let truth :=
+  | (result : any_result) : u32 -> match result with
+    | answer_failed _ -> none
+    | answered yes    -> match yes with
+      | true  -> 1
+      | false -> 0
+
+// 1 for less, 2 for equal and 3 for greater.
+let order_of :=
+  | (result : compared) : u32 -> match result with
+    | compare_failed _ -> none
+    | ordered order    -> match order with
+      | less    -> 1
+      | equal   -> 2
+      | greater -> 3
+
+// How many items a collection has, and its last one.
+let last_of_all :=
+  | (result : gathered) : u32 -> match result with
+    | collect_failed _ -> none
+    | collected items  -> (
+      let count := word_count items;
+      count * 1000 + word_at items (count - 1)
+    )
+
+// How many pulls it takes to find the first item that passes.
+let pulls_to_find :=
+  | (test : word_test) (source : traversal) : u32 -> (
+    let tally := alloc 4;
+    let _     := counting tally source |> find_item test;
+    pulls tally
+  )
+
+// So many pairs as digits, the left item before the right one.
+let first_pairs :=
+  | (count number : u32) (source : zipped) : u32 -> match count with
+    | 0 -> number
+    | _ -> (
+      let pair_step (kind, left, right, after) := next_pair source;
+      let spelling := number * 100 + left * 10 + right;
+      match kind with
+        | pair_emitted    -> first_pairs (count - 1) spelling after
+        | pair_skipped    -> first_pairs count number after
+        | pair_done       -> none
+        | pair_unmatched  -> none + 1
+        | pair_overflowed -> none + 2
+    )
+
+let indexed :=
+  | (source : enumerated) : u32 -> (
+    let index_step (kind, index, word, after) := next_indexed source;
+    match kind with
+      | index_emitted    -> index * 10 + word + 100 * indexed after
+      | index_skipped    -> indexed after
+      | index_done       -> 0
+      | index_overflowed -> none
+      | index_exhausted  -> none
+  )
+
+// Look at the next item, take it twice and take a third only if it passes.
+let peeked :=
+  | (test : word_test) (source : traversal) : u32 -> (
+    let peek_step (_, seen, held)   := peekable_of source |> peek;
+    let peek_step (_, first, one)   := next_peeked held;
+    let peek_step (_, second, two)  := next_peeked one;
+    let peek_step (kind, third, _) := next_if test two;
+    let last := match kind with
+      | emitted    -> third
+      | skipped    -> 9
+      | done       -> 8
+      | overflowed -> 7;
+    seen * 1000 + first * 100 + second * 10 + last
+  )
+
+let backwards :=
+  | (source : traversal) : u32 -> match reverse source with
+    | reversed back    -> spelled back
+    | not_double_ended -> none
+
+// The items from both ends in turns, the first one first.
+let inwards :=
+  | (source : traversal) : u32 -> match double_ended source with
+    | ends_refused    -> none
+    | ends_ready both -> turns both 0
+
+let turns :=
+  | (both : ends) (number : u32) : u32 -> (
+    let end_step (kind, first, after) := next_front both;
+    match kind with
+      | done       -> number
+      | skipped    -> turns after number
+      | overflowed -> none
+      | emitted -> (
+        let end_step (_, last, inner) := next_back after;
+        turns inner (number * 100 + first * 10 + last)
+      )
+  )
+
+let last_index :=
+  | (test : word_test) (source : traversal) : u32 ->
+    match rposition_of test source with
+      | searched result -> item_of result
+      | not_searchable  -> none + 2
+
+let left_exactly :=
+  | (source : traversal) : u32 -> match exact_remaining source with
+    | exactly count -> count
+    | not_exact     -> none
+
+// The least and the most items, 25 for two to five.
+let bounds :=
+  | (source : traversal) : u32 -> (
+    let hint (lower, upper) := size_hint source;
+    match upper with
+      | bounded most -> lower * 10 + most
+      | unbounded    -> lower * 10 + none
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "emits the words of a span, of a region and of a text"
+    | expect (span 2 5 |> spelled) to_be 1234
+    | expect (span 5 5 |> spelled) to_be 1
+    | expect (span 5 2 |> spelled) to_be 1
+    | expect (three_words 7 0 9 |> spelled) to_be 1709
+    | expect (scalars "a\xc3\xa9") to_be 330
+    | expect (scalars "\xc3") to_be 999999999
+
+  | it "changes and drops items without state"
+    | expect (span 1 4 |> map squared |> spelled) to_be 1149
+    | expect (span 2 7 |> filter (multiple_of 2) |> spelled) to_be 1246
+    | expect (span 0 5 |> map (scaled 2147483648) |> spelled) to_be 999999999
+    | expect (three_words 2 0 3 |> filter_map (scaled 2147483648) |> spelled) to_be 10
+
+  | it "keeps the state of a stage between two pulls"
+    | expect (span 1 9 |> take 3 |> spelled) to_be 1123
+    | expect (span 1 6 |> skip 3 |> spelled) to_be 145
+    | expect (span 1 9 |> take_while (below 4) |> spelled) to_be 1123
+    | expect (three_words 3 7 2 |> skip_while (below 5) |> spelled) to_be 172
+    | expect (three_words 1 2 4 |> scan minus_item 9 |> spelled) to_be 1862
+    | expect (span 0 2 |> chain (span 7 9) |> spelled) to_be 10178
+    | expect (span 1 4 |> flat_map up_to |> spelled) to_be 1001012
+    | expect (span 1 9 |> every 3) to_be 1147
+    | expect (span 1 3 |> around 5) to_be 112121
+
+  | it "refuses a step of zero and a cycle over kept state"
+    | expect (span 1 9 |> every 0) to_be 999999999
+    | expect (span 1 3 |> take 2 |> around 5) to_be 999999999
+
+  | it "folds the items to one word"
+    | expect (span 1 5 |> collect_as sum_sink |> word_of) to_be 10
+    | expect (span 1 5 |> collect_as product_sink |> word_of) to_be 24
+    | expect (span 1 40 |> collect_as product_sink |> word_of) to_be 999999999
+    | expect (span 3 9 |> counted_items) to_be 6
+    | expect (three_words 4 9 2 |> max_item |> item_of) to_be 9
+    | expect (three_words 4 9 2 |> min_item |> item_of) to_be 2
+    | expect (span 4 4 |> max_item |> item_of) to_be 999999999
+
+  | it "finds an item and pulls none after it"
+    | expect (span 3 9 |> find_item (multiple_of 4) |> found) to_be 4
+    | expect (span 3 9 |> pulls_to_find (multiple_of 4)) to_be 2
+    | expect (span 3 9 |> find_item (equal_to 9) |> found) to_be 999999999
+    | expect (span 3 9 |> nth_item 2 |> item_of) to_be 5
+    | expect (span 3 9 |> position_of (equal_to 7) |> item_of) to_be 4
+    | expect (span 3 9 |> all_items (below 9) |> truth) to_be 1
+    | expect (span 3 9 |> any_item (below 3) |> truth) to_be 0
+
+  | it "compares the items of two traversals in order"
+    | expect (span 1 4 |> compare_items (span 1 4) |> order_of) to_be 2
+    | expect (span 1 4 |> compare_items (span 1 5) |> order_of) to_be 1
+    | expect (span 2 3 |> compare_items (span 1 5) |> order_of) to_be 3
+    | expect (three_words 1 4 4 |> is_sorted |> truth) to_be 1
+    | expect (three_words 1 4 3 |> is_sorted |> truth) to_be 0
+
+  | it "collects into a region that grows, or into the one of its caller"
+    | expect (span 0 500 |> collect |> last_of_all) to_be 500499
+    | expect (span 0 3 |> collect_in (alloc 12) |> last_of_all) to_be 3002
+    | expect (span 0 4 |> collect_in (alloc 12) |> last_of_all) to_be 999999999
+
+  | it "pairs, numbers and looks ahead"
+    | expect (span 1 3 |> zip (span 5 7) |> first_pairs 2 0) to_be 1526
+    | expect (span 1 3 |> zip (span 5 7) |> first_pairs 3 0) to_be 999999999
+    | expect (span 7 9 |> enumerate |> indexed) to_be 1807
+    | expect (span 1 9 |> peeked (below 4)) to_be 1123
+    | expect (span 1 9 |> peeked (below 3)) to_be 1129
+
+  | it "runs from the back when every stage can"
+    | expect (span 1 5 |> take_while (below 4) |> backwards) to_be 999999999
+    | expect (span 1 4 |> map squared |> backwards) to_be 1941
+    | expect (span 1 7 |> inwards) to_be 162534
+    | expect (three_words 4 7 4 |> last_index (equal_to 4)) to_be 2
+    | expect (span 1 9 |> filter (below 4) |> last_index (below 4)) to_be 1000000001
+
+  | it "says how many items are left without a pull"
+    | expect (span 2 7 |> left_exactly) to_be 5
+    | expect (span 2 7 |> filter (below 4) |> left_exactly) to_be 999999999
+    | expect (span 2 7 |> bounds) to_be 55
+    | expect (span 2 7 |> filter (below 4) |> bounds) to_be 5
+    | expect (span 2 7 |> take 3 |> bounds) to_be 33
+)
