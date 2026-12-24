@@ -1,0 +1,620 @@
+// MEM.ALLOC - 43 and 25, growable vectors
+
+// A vector is made in a provider that a place holds. len and capacity only
+// read it, and push needs it alone.
+let members := (
+  id := "MEM.ALLOC.036",
+  source := raw """
+    let main :=
+      | (xs : mut (vector u32)) -> (
+        vector.push 7 xs;
+        vector.len xs + vector.capacity xs
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The vector gives a pushed numeral its type, though it comes second.
+let element_type := (
+  id := "MEM.ALLOC.037",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u8 := mut (vector.empty_in r ());
+        vector.push 255 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let element_range := (
+  id := "MEM.ALLOC.038",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u8 := mut (vector.empty_in r ());
+        vector.push 256 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "256"),
+    message := "No u8 holds 256.",
+  ),
+)
+
+let element_wrong := (
+  id := "MEM.ALLOC.039",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u8 := mut (vector.empty_in r ());
+        vector.push (u16 7) xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "(u16 7)"),
+    message := "The vector holds u8.",
+  ),
+)
+
+// Nothing tells the type of 7 before the push, where full Lyren solves it
+// from the later uses. A u32 here could be a wrong guess.
+let element_open := (
+  id := "MEM.ALLOC.040",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push 7 xs;
+        3
+      )
+    """,
+  check := (status := pending, verdict := accept),
+)
+
+// let introduces no mutable place without mut, chapter 02.
+let plain_place := (
+  id := "MEM.ALLOC.041",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u32 := vector.empty_in r ();
+        vector.push 7 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 6, text := "push 7 xs"),
+    message := "Insertion needs a mutable place.",
+  ),
+)
+
+let shared_place := (
+  id := "MEM.ALLOC.042",
+  source := raw """
+    let main :=
+      | (xs : ref (vector u32)) -> (
+        vector.push 7 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "push 7 xs"),
+    message := "A shared loan gives no exclusive access.",
+  ),
+)
+
+// push may ask its provider for storage, whatever the capacity is.
+let push_requests := (
+  id := "MEM.ALLOC.043",
+  source := raw """
+    let add : mut (vector u32) -> u32 :=
+      | xs -> (
+        vector.push 7 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "push requests alloc.",
+  ),
+)
+
+// A refusal is a result, so push does not fail.
+let push_alloc := (
+  id := "MEM.ALLOC.044",
+  source := raw """
+    let add : mut (vector u32) -> u32 / alloc :=
+      | xs -> (
+        vector.push 7 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// ? raises the pair of the element and its cause.
+let postfix_fails := (
+  id := "MEM.ALLOC.045",
+  source := raw """
+    let add : mut (vector u32) -> () / alloc :=
+      | xs -> (vector.push 7 xs)?
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "A refused push fails here.",
+  ),
+)
+
+let refused_cases := (
+  id := "MEM.ALLOC.046",
+  source := raw """
+    let main :=
+      | (xs : mut (vector u32)) -> match vector.push 7 xs with
+        | ok _ -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 2, text := "match"),
+    message := "The provider may refuse.",
+  ),
+)
+
+// A push may move every element, so none may be borrowed.
+let push_borrowed := (
+  id := "MEM.ALLOC.047",
+  source := raw """
+    let same :=
+      | (h : ref u32) : ref u32 -> h
+
+    let main :=
+      | (xs : mut (vector u32)) -> (
+        let first := same xs[0];
+        vector.push 7 xs;
+        same first;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "push 7 xs"),
+    message := "first still uses its loan of an element.",
+  ),
+)
+
+let push_released := (
+  id := "MEM.ALLOC.048",
+  source := raw """
+    let same :=
+      | (h : ref u32) : ref u32 -> h
+
+    let main :=
+      | (xs : mut (vector u32)) -> (
+        let first := same xs[0];
+        same first;
+        vector.push 7 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The element stays lent until the call that takes it returns.
+let push_in_call := (
+  id := "MEM.ALLOC.049",
+  source := raw """
+    let second :=
+      | (first : ref u32) (n : u32) -> n
+
+    let main :=
+      | (xs : mut (vector u32)) -> (
+        second xs[0] (vector.push 7 xs; 3)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 6, text := "push 7 xs"),
+    message := "The call still holds xs[0].",
+  ),
+)
+
+let push_captured := (
+  id := "MEM.ALLOC.050",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u32 := mut (vector.empty_in r ());
+        let count := | () -> vector.len xs;
+        vector.push 7 xs;
+        count ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "push 7 xs"),
+    message := "count still uses its loan of xs.",
+  ),
+)
+
+let write_borrowed := (
+  id := "MEM.ALLOC.051",
+  source := raw """
+    let same :=
+      | (h : ref u32) : ref u32 -> h
+
+    let main :=
+      | (xs : mut (vector u32)) -> (
+        let first := same xs[0];
+        xs[0] := 7;
+        same first;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "xs[0] := 7"),
+    message := "first still uses its loan of the element.",
+  ),
+)
+
+// A store holds xs alone from its index on, so only reads may run in it.
+let write_nested := (
+  id := "MEM.ALLOC.052",
+  source := raw """
+    let main :=
+      | (xs : mut (vector u32)) -> (
+        xs[0] := (vector.push 7 xs; 3);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 3, text := "push 7 xs"),
+    message := "The assignment holds xs.",
+  ),
+)
+
+let write_reads := (
+  id := "MEM.ALLOC.053",
+  source := raw """
+    let main :=
+      | (xs : mut (vector u32)) -> (
+        xs[0] := xs[1] + 1;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let write_type := (
+  id := "MEM.ALLOC.054",
+  source := raw """
+    let main :=
+      | (xs : mut (vector u8)) -> (
+        xs[0] := u16 7;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "u16 7"),
+    message := "The vector holds u8.",
+  ),
+)
+
+let write_shared := (
+  id := "MEM.ALLOC.055",
+  source := raw """
+    let main :=
+      | (xs : ref (vector u32)) -> (
+        xs[0] := 7;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "xs[0] := 7"),
+    message := "A shared loan gives no exclusive access.",
+  ),
+)
+
+let read_moved := (
+  id := "MEM.ALLOC.056",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u32 := mut (vector.empty_in r ());
+        let ys := xs;
+        vector.len xs
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 7, text := "vector.len xs"),
+    message := "xs moved into ys.",
+  ),
+)
+
+let push_moved := (
+  id := "MEM.ALLOC.057",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u32 := mut (vector.empty_in r ());
+        let ys := xs;
+        vector.push 7 xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 7, text := "push 7 xs"),
+    message := "xs moved into ys.",
+  ),
+)
+
+// The element is taken first, so xs has moved.
+let push_itself := (
+  id := "MEM.ALLOC.058",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push xs xs;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 6, text := "push xs xs"),
+    message := "xs moved into the element.",
+  ),
+)
+
+// A check that nothing decides requests fail bounds, chapter 30.
+let index_effect := (
+  id := "MEM.ALLOC.059",
+  source := raw """
+    let get : ref (vector u8) -> u32 -> u8 :=
+      | xs i -> xs[i]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The index may lie past the length.",
+  ),
+)
+
+let index_fails := (
+  id := "MEM.ALLOC.060",
+  source := raw """
+    let get : ref (vector u8) -> u32 -> u8 / fail :=
+      | xs i -> xs[i]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let index_negative := (
+  id := "MEM.ALLOC.061",
+  source := raw """
+    let get :=
+      | (xs : ref (vector u8)) -> xs[-1]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "-1"),
+    message := "No index is negative.",
+  ),
+)
+
+let index_text := (
+  id := "MEM.ALLOC.062",
+  source := raw """
+    let get :=
+      | (xs : ref (vector u8)) -> xs["a"]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "\"a\""),
+    message := "An index is an integer.",
+  ),
+)
+
+// The guard proves the index, so full Lyren requests no failure.
+let index_guarded := (
+  id := "MEM.ALLOC.063",
+  source := raw """
+    let get : ref (vector u8) -> u32 -> u8 :=
+      | xs i -> match true with
+        | _ when i < vector.len xs -> xs[i]
+        | _                        -> 0
+    """,
+  check := (status := pending, verdict := accept),
+)
+
+// No push came before, so every index is past the length.
+let index_empty := (
+  id := "MEM.ALLOC.064",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | () -> (
+        let xs : vector u32 := mut (vector.empty_in r ());
+        xs[0]
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "xs[0]"),
+    message := "An empty vector has no element.",
+  ),
+)
+
+let element_loan := (
+  id := "MEM.ALLOC.065",
+  source := raw """
+    let r := arena 9
+
+    let main :=
+      | (h : ref u32) -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push h xs;
+        3
+      )
+    """,
+  check := (status := pending, verdict := accept),
+)
+
+// The arena ends with the call that gets it.
+let inner_arena := (
+  id := "MEM.ALLOC.066",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : vector u32 := mut (vector.empty_in (arena 3) ());
+        3
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := region,
+    at := (line := 3, text := "(arena 3)"),
+    message := "The arena ends before the vector.",
+  ),
+)
+
+// The checker does not follow a write yet, as for the box of MEM.ALLOC.034.
+// The evaluator finds the arena gone.
+let escaping_cell := (
+  id := "MEM.ALLOC.067",
+  source := raw """
+    let main :=
+      | (c : ref (cell (vector u32))) -> (
+        let s := arena 3;
+        cell.set c (vector.empty_in s ());
+        3
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := region,
+    at := (line := 4, text := "cell.set c"),
+    message := "The cell of the caller keeps a vector of the local arena.",
+  ),
+)

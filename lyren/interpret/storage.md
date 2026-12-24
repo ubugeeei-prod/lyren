@@ -1,4 +1,4 @@
-# Boxes and arenas
+# Boxes, arenas and vectors
 
 How the [reference evaluator](README.md) runs the storage forms that the
 [checker](../elaborate/rules.md) types, as
@@ -58,8 +58,41 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
 Boxes nest at most 16 deep, counted with the sums around them, since a
 drop takes native frames for each level.
 
-Not yet: reading what a box holds, for which no chapter names an
-operation and the checker has none, `vector`, `with unsafe (e)`, and the end
+## Vectors
+
+[vectors.lyr](vectors.lyr) runs what
+[collection storage](../.x/spec/43-operations.md#collection-storage) asks.
+The [RUN.STORE cases](../.x/tests/evaluation/units/vectors.lyr) from 015 on
+observe it.
+
+- **Construction.** `vector.empty_in r ()` requests no slot. The vector
+  keeps `r`, and every later request goes there, also inside
+  `with (alloc q) (e)` and in a function that only takes the vector.
+- **Growth.** `push` into a full vector of capacity c asks `r` for a new
+  buffer of max(1, 2c) slots, so five pushes ask for 1, 2, 4 and 8. The
+  arena counts all 15, since it does not take the old buffer back. The
+  elements then move over in order, and a move destroys nothing.
+- **Refusal.** When `r` has too few slots left, `push` gives
+  `err (x, oom)` with the element it was given. Length, capacity and
+  elements stay as they were. Nothing raises `fail`, and the heap never
+  serves the request.
+- **Access.** `xs[i]` compares the index with the length and requests
+  `fail` with `bounds` when it is past the end. `xs[i] := e;` runs the
+  index and that check first, then `e`, then stores, and drops the old
+  element last.
+- **Release.** Dropping a vector destroys its elements from the last to
+  the first, as an array's, and then the vector.
+- **Regions.** The provider counts a vector from its construction until
+  its drop, so one that its arena leaves behind ends as `invalid 5`, like
+  a box.
+
+The evaluator prints a vector's elements only with a type that shows
+their width, and is unsupported elsewhere.
+
+## Not yet
+
+Reading what a box holds, for which no chapter names an
+operation and the checker has none, `with unsafe (e)`, and the end
 of an arena that a field, an option or a partial application holds, or
 that a call returned, which this evaluator takes to last until the run
-ends.
+ends, are missing.

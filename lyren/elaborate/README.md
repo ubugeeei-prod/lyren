@@ -96,9 +96,11 @@ files. The second starts with the first six of them.
 32. [raises.lyr](raises.lyr) checks failures that carry storage.
 33. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-34. [products.lyr](products.lyr) checks products, their types and the
+34. [vectors.lyr](vectors.lyr) checks the operations of `vector t` and what
+    keeps its elements lent.
+35. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-35. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+36. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -133,8 +135,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-243,700 bytes and 63,500 tokens, the settling filter 71,700 bytes
-and 19,600 tokens, and the parse filter 91,700 bytes and 25,700 tokens.
+251,500 bytes and 65,500 tokens, the settling filter 72,300 bytes
+and 19,800 tokens, and the parse filter 91,700 bytes and 25,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -590,7 +592,7 @@ type alone, see [kept loans](loans.md), which lists the uses that are
 unsupported. Loans of [elements](arrays.md#slices) are followed by range. A clause
 value that owns a future and never runs still ends
 that future's loan unchecked. The checker never
-runs a program. No unit can construct a vector yet, and the
+runs a program. The
 evaluator cannot run a pointer operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the

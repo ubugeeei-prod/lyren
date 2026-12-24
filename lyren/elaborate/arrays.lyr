@@ -143,11 +143,17 @@ let lend_operand :=
 let check_index :=
   | (b e : bytes) (index held at : u32) : u32 -> (
     let ty := match true with
-      | _ when index = 0 -> unsupported e missing_expression at
       | _ when numeral_node b (unwrapped b index) -> held
       | _                                         -> known_index b e index held;
     defer b e (reads_array index) (new_type e type_product held ty 0 at)
   )
+
+// The index of a vector is checked as the program runs, see check_bounds.
+let check_place :=
+  | (b e : bytes) (operand index held at : u32) : u32 -> match type_kind e held with
+    | _ when index = 0 -> unsupported e missing_expression at
+    | 30               -> check_bounds b e index (length_open b e operand) at
+    | _                -> check_index b e index held at
 
 // xs[i] selects an element in place, also through a loan of the array or a
 // slice. It lends xs while the index runs, as a call lends an argument for a
@@ -169,10 +175,11 @@ let synth_index :=
       | 8 -> drop_temporaries e base place_unused
       | _ -> 0;
     let lent := lend_operand b e operand held type_ref at;
-    let _    := check_index b e index held at;
+    let _    := check_place b e operand index held at;
     let _    := match type_kind e held with
       | 46 -> end_loans e lent (prim type_unit)
       | 28 -> end_loans e lent (prim type_unit)
+      | 30 -> end_loans e lent (prim type_unit)
       | _  -> unsupported e missing_expression at;
     match how with
       | _ when elaborate_failed e -> 0
@@ -195,7 +202,9 @@ let behind_loan :=
     | false -> ty
 
 // The byte of a local in the open table, see division.lyr, says of an array
-// whether it may be written. let x := mut e; introduces a mutable place, by
+// and of a vector whether it may be written. Of a vector it also says, as of a
+// number, that nothing in scope can tell its length, by one more, from the
+// first exclusive loan on. let x := mut e; introduces a mutable place, by
 // chapter 02, and a plain let does not. No chapter says whether an input that
 // owns its array, or a name of a pattern, is one.
 let place_mutable := 4
@@ -218,15 +227,17 @@ let mutable_value :=
       | _                                                -> 0
   )
 
-// Say of a new local whether it is a mutable place. Only an array is one.
+// Say of a new local whether it is a mutable place. Only an array and a vector
+// are.
 let mark_place :=
   | (e : bytes) (index : u32) (mutable : bool) (at : u32) : u32 -> (
     let state := match mutable with
       | true  -> place_mutable
       | false -> place_fixed;
-    match binding_kind e index = type_array with
-      | true  -> put (e, elaborate_open_base + index, state)
-      | false -> match mutable with
+    match binding_kind e index with
+      | 30 -> put (e, elaborate_open_base + index, state)
+      | 46 -> put (e, elaborate_open_base + index, state)
+      | _  -> match mutable with
         | true  -> unsupported e missing_expression at
         | false -> 0
   )
@@ -244,6 +255,7 @@ let check_writable :=
         | _ -> place_fixed
       | _ when owner < capture_floor e + 1 -> 0
       | _ -> match type_kind e found with
+        | 30 -> get (e, elaborate_open_base + owner - 1)
         | 46 -> get (e, elaborate_open_base + owner - 1)
         | 9  -> place_mutable
         | 8  -> 3
@@ -252,6 +264,7 @@ let check_writable :=
     match state with
       | 3 -> reject_rule e rule_type start
       | 4 -> 0
+      | 5 -> 0
       | 8 -> reject_rule e rule_ownership start
       | _ -> unsupported e missing_expression at
   )
@@ -282,6 +295,7 @@ let assign_element :=
       | _                            -> check_writable b e operand owner found at;
     let _ := match type_kind e held with
       | 28 -> 0
+      | 30 -> 0
       | 46 -> 0
       | _  -> unsupported e missing_expression at;
     match elaborate_failed e with
@@ -291,21 +305,20 @@ let assign_element :=
         let mark    := borrow_count e;
         let base    := loan_count e;
         let lent    := lend_operand b e operand held type_mut at;
-        let _       := check_index b e index held at;
+        let _       := check_place b e operand index held at;
         let _       := match elaborate_failed e with
           | true  -> 0
           | false -> checked_as b e (next_sibling b target) element;
         let _ := end_value e base held_by_value false;
         let _ := end_loans e lent (prim type_unit);
-        let _ := match true with
-          | _ when elaborate_failed e  -> 0
-          | _ when loan_free e element -> 0
-          | _                          -> unsupported e missing_region at;
+        let _ := keeps_element e element at;
         let (low, high) := constant_index b index;
         let _ := synth_part b e operand use_exclusive low high;
         let _ := drop_pending e mark;
         let _ := end_value e base held_by_value false;
-        let _ := add_effect_word e (lent_state b e operand found);
+        let _ := match type_kind e held = type_vector with
+          | true  -> 0
+          | false -> add_effect_word e (lent_state b e operand found);
         prim type_unit
       )
   )

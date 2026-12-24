@@ -34,18 +34,19 @@ let evaluate_node :=
     | 30 -> evaluate_index b v node
     | _  -> lacking v lacking_expression (node_start b node)
 
-// A selection is the postfix await of a future, the prelude's cell.set or
-// the field of a record, see project_field.
+// A selection is the postfix await of a future, a member of the prelude's
+// cell, box or vector or the field of a record, see project_field.
 let evaluate_select :=
   | (b v : bytes) (node how : u32) : u32 -> (
-    let atom  := first_child b node;
-    let at    := node_start b node;
-    let label := next_sibling b atom;
+    let atom   := first_child b node;
+    let at     := node_start b node;
+    let label  := next_sibling b atom;
+    let member := storage_member b v atom label;
     match true with
       | _ when word_code b label = word_await -> await_value b v atom at
       | _ when cell_setter b v atom label     -> shared_prelude word_set
-      | _ when names_init b v atom label -> plain_value v value_prelude word_init at
-      | _                                -> project_field b v atom label how at
+      | _ when 0 < member -> plain_value v value_prelude member at
+      | _                 -> project_field b v atom label how at
   )
 
 // Awaiting runs the retained computation in a frame of its own, which
@@ -352,7 +353,7 @@ let argument_state :=
     let target := inside_parentheses b argument;
     let place  := match node_kind b target = tree_name with
       | true  -> local_place b v target
-      | false -> in_place b target;
+      | false -> stays_put b target;
     match true with
       | _ when opposite (mode = take_loan) -> held_owner
       | _ when place -> held_pending
@@ -645,16 +646,15 @@ let call_prelude :=
 // Apply a callee to the arguments from argument on.
 let apply_value :=
   | (b v : bytes) (callee argument at : u32) : u32 -> (
-    let retains := value_first v callee = word_future;
-    let writes  := value_first v callee = word_set;
+    let word := value_first v callee;
     match value_kind v callee with
-      | 8              -> call_clause b v callee argument at
-      | 9 when retains -> made_with_captures b v value_future argument at
-      | 9 when writes  -> write_cell b v argument at
-      | 9 when value_first v callee = word_init -> initialize_box b v argument at
-      | 9 -> call_prelude b v (value_first v callee) argument at
+      | 8 -> call_clause b v callee argument at
+      | 9 when word = word_future   -> made_with_captures b v value_future argument at
+      | 9 when word = word_set      -> write_cell b v argument at
+      | 9 when word - word_init < 5 -> apply_member b v word argument at
+      | 9 -> call_prelude b v word argument at
       | 10 when 0 < value_second v callee -> construct_sum b v callee argument at
-      | 10 -> construct b v (value_first v callee) argument at
+      | 10 -> construct b v word argument at
       | 11 -> call_clause b v callee argument at
       | 17 -> call_clause b v callee argument at
       | _  -> lacking v lacking_call at

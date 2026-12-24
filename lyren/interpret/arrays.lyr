@@ -181,7 +181,8 @@ let array_argument :=
 
 // xs[i] reads the element where it is, through a loan of the array too. The
 // array is selected before the index runs. The checker has proven the index
-// below the length, and the run never reads past it.
+// of an array below the length, and that of a vector is checked here, see
+// selected_row.
 let evaluate_index :=
   | (b v : bytes) (node : u32) : u32 -> (
     let (from, to) := range_bounds b node;
@@ -208,8 +209,12 @@ let selected_row :=
     let operand := first_child b node;
     let index   := first_child b (next_sibling b operand);
     let at      := node_start b node;
-    let array   := lent_value v (evaluate b v operand take_loan);
-    let place   := match run_halted v with
+    let held    := lent_value v (evaluate b v operand take_loan);
+    let grows   := value_kind v held = value_vector;
+    let array   := match grows with
+      | true  -> vector_slots v held
+      | false -> held;
+    let place := match run_halted v with
       | true  -> 0
       | false -> evaluate b v index take_consume;
     let within := match true with
@@ -220,15 +225,19 @@ let selected_row :=
       | _ when run_halted v -> 0
       | _ when opposite (value_kind v array = value_array) ->
         lacking v lacking_expression at
+      | _ when grows  -> match within with
+        | true  -> element_row v array (value_first v place)
+        | false -> raise v (shared_value shared_bounds) at
       | _ when within -> element_place v array (value_first v place) at
       | _             -> lacking v lacking_expression (node_start b index);
-    (row, array)
+    (row, held)
   )
 
 // xs[i] := e; selects the element, then runs e, and stores what it gave in the
 // record that every loan of the element reads. A number that shows no scalar
 // takes that of the element before it or of the storage. The checker keeps
-// owners out of an array, so nothing drops.
+// owners out of an array, so nothing drops, but a vector may own its elements,
+// see replace_element.
 let assign_element :=
   | (b v : bytes) (node : u32) : u32 -> (
     let target := first_child b node;
@@ -237,9 +246,17 @@ let assign_element :=
     let (row, array) := match node_kind b place = tree_index with
       | true  -> selected_row b v place
       | false -> (lacking v lacking_expression at, 0);
-    let value := match run_halted v with
-      | true  -> 0
-      | false -> evaluate b v (next_sibling b target) take_consume;
+    let given := next_sibling b target;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when value_kind v array = value_vector ->
+        replace_element b v array row given at
+      | _                                        -> write_element b v array row given at
+  )
+
+let write_element :=
+  | (b v : bytes) (array row given at : u32) : u32 -> (
+    let value    := evaluate b v given take_consume;
     let previous := match run_halted v with
       | true  -> 0
       | false -> value_first v row;
@@ -266,13 +283,18 @@ let assign_element :=
 // later addition would guess that of one that does not.
 let shows_scalars :=
   | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 0  -> true
     | 1  -> true
     | 2  -> 0 < value_second v value
     | 3  -> true
     | 4  -> true
+    | 5  -> true
     | 6  -> true
-    | 7  -> shows_scalars v (value_first v value)
-    | 22 -> match value_second v value with
-      | 0 -> true
-      | _ -> shows_scalars v (value_second v value)
+    | 7  -> shows_scalars v (value_first  v value)
+    | 22 -> shows_scalars v (value_second v value)
+    | 23 -> match shows_scalars v (value_first v value) with
+      | true  -> shows_scalars v (value_second v value)
+      | false -> false
+    | 24 -> true
+    | 29 -> shows_scalars v (value_first v value)
     | _  -> false

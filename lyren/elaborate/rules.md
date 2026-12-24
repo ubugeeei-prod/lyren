@@ -190,8 +190,7 @@ inputs, type parameters, sums, records and overload sets.
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and
   `fail` effects, so a pure signature does not admit them. Here the
-  direct initializer `box.init` has the same type as `box`. `vector t` has
-  no construction form yet. `arena n` makes a `provider` from a `u32`
+  direct initializer `box.init` has the same type as `box`. `arena n` makes a `provider` from a `u32`
   capacity, and `alloc p` makes a handler from a provider. A `with` scope
   of that handler checks its body as it is, as
   [construction in place](../.x/spec/25-placement.md) asks. The
@@ -256,6 +255,29 @@ inputs, type parameters, sums, records and overload sets.
     that does not show it, and a field initializer, a constructor clause or a
     recursive function that makes one
   - an arena that goes into an older cell
+- **Vectors.** `vector t` grows, as
+  [chapter 43](../.x/spec/43-operations.md#collection-storage) says.
+  `vector.empty_in r ()` makes one that asks the provider `r` for its
+  slots and requests nothing itself. `vector.push e xs` lends `xs`
+  exclusively, adds `alloc` and gives `result () (t, alloc_error)`, so a
+  refused push hands `e` back. `vector.len xs` and `vector.capacity xs`
+  are `u32`, which stands for the index type of the target. The vector
+  must be a local of `let xs := mut (e);` or a `mut` input. A plain `let`
+  is rejected for `ownership`.
+- **Elements of vectors.** `xs[i]` adds `fail`, since no type tells the
+  length. It gives an element that copies by value and lends any other.
+  `xs[i] := e;` in a sequence replaces the element. A loan of an element
+  is a loan of the vector, so a push while one is live is an ownership
+  error, as is any use after a move. An index that a guard, an arm or a
+  known length may decide is unsupported, since that access must not
+  request `fail` and nothing derives the bound. So is an element that
+  holds a loan, a function or another vector, a numeral that would be the
+  first to fix the element type, and a member as a value.
+  [MEM.ALLOC](../.x/tests/ownership/allocation/vectors.lyr) shows each case.
+- **Missing for vectors.** `reserve`, `try_push`, `pop`, `fixed`, `view`,
+  `spare`, `write`, `put`, `finish`, `collect_in`, `empty` with the default
+  provider, an import from `env.std.vector` and a provider that is no
+  place are unsupported.
 - **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`
   one that also writes. `ptr.from_ref` derives the first from a `ref`
   origin and `ptr.from_mut` the second from a `mut` origin, as

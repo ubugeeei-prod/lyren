@@ -1,0 +1,184 @@
+// Growable vectors of chapter 43. A vector t owns its elements and the slots
+// that its provider granted for them. The members of the prelude's vector
+// that this fragment has are
+//
+//   empty_in : provider -> () -> vector t
+//   len, capacity : ref (vector t) -> u32
+//   push : t -> mut (vector t) -> result () (t, alloc_error) / alloc
+//
+// where u32 stands for the index type of the target. A vector never copies.
+// The element xs[i] is read by value where it copies and lent anywhere else,
+// and xs[i] := e; replaces it.
+
+// Why a provider refused a request. No chapter gives its alternatives.
+let type_alloc_error := 48
+
+// The member that a call's head names, see vector_member, or zero. A local
+// or a declaration takes the name vector.
+let vector_form :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let family := first_child b head;
+    match true with
+      | _ when opposite (node_kind b head = tree_select)      -> 0
+      | _ when opposite (prelude_head b e family word_vector) -> 0
+      | _ -> vector_member b (next_sibling b family)
+  )
+
+let vector_callee :=
+  | (e : bytes) (form element at : u32) : u32 -> (
+    let held := new_type e type_vector element 0 0 at;
+    let unit := prim type_unit;
+    match form with
+      | 1 -> new_type e type_arrow (new_type e type_provider 0 0 0 at)
+        (new_type e type_arrow unit held 0 at) 0 at
+      | 4 -> (
+        let cause   := new_type e type_alloc_error 0       0       0 at;
+        let rest    := new_type e type_product     cause   0       0 at;
+        let refused := new_type e type_product     element rest    0 at;
+        let given   := new_type e type_result      unit    refused 0 at;
+        let lent    := new_type e type_mut         held    0       0 at;
+        new_type e type_arrow element
+          (new_type e type_arrow lent given effect_alloc at) 0 at
+      )
+      | _ -> new_type e type_arrow (new_type e type_ref held 0 0 at)
+        (prim type_u32) 0 at
+  )
+
+// The vector type of the local that an operand names, also behind a loan, or
+// zero.
+let named_vector :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let found := local_operand b e operand;
+    let t     := match found with
+      | 0 -> 0
+      | _ -> resolve e (binding_type e (found - 1));
+    let held := behind_loan e t;
+    match type_kind e held = type_vector with
+      | true  -> held
+      | false -> 0
+  )
+
+// push takes the element first, so the vector after it gives a numeral its
+// type. Where that is still unknown a numeral would fix it at u32, as in an
+// array literal, so it is unsupported. Two unknowns do not meet here: in
+// push xs xs the type of xs would then hold itself.
+let meet_elements :=
+  | (b e : bytes) (element value : u32) : u32 -> (
+    let held := named_vector b e (next_sibling b value);
+    let _    := match type_kind e (resolve e (type_first e held)) with
+      | _ when held = 0 -> false
+      | 11              -> false
+      | _               -> unify e element (type_first e held);
+    match type_kind e (resolve e element) = type_meta with
+      | false -> 0
+      | true  -> match numeral_node b (unwrapped b value) with
+        | true  -> unsupported e missing_expression (node_start b value)
+        | false -> 0
+  )
+
+// An element stays in the vector past the call that put it there. One that
+// may hold a loan would need the region of the vector, and a vector in a
+// vector that of its provider, so both are unsupported.
+let keeps_element :=
+  | (e : bytes) (element at : u32) : u32 -> match true with
+    | _ when elaborate_failed e               -> 0
+    | _ when opposite (loan_free e element)   -> unsupported e missing_region at
+    | _ when holds_kind e element type_vector -> unsupported e missing_region at
+    | _                                       -> 0
+
+// A call of a member with all of its arguments. A member with fewer, or as
+// a value, is unsupported. The provider that empty_in fixes must outlive the
+// vector, which only a place shows.
+let vector_call :=
+  | (b e : bytes) (head argument form expected : u32) : u32 -> (
+    let at      := node_start b head;
+    let element := fresh_meta e at;
+    let callee  := vector_callee e form element at;
+    let second  := match argument with
+      | 0 -> 0
+      | _ -> next_sibling b argument;
+    let saturated := match form with
+      | _ when argument = 0 -> false
+      | 2                 -> second = 0
+      | 3                 -> second = 0
+      | _ when second = 0 -> false
+      | _                 -> next_sibling b second = 0;
+    let _ := match form with
+      | _ when opposite saturated -> unsupported e missing_expression at
+      | 1 -> match provider_origin b e argument with
+        | 0 -> 0
+        | _ -> unsupported e missing_region (node_start b argument)
+      | 4 -> meet_elements b e element argument
+      | _ -> 0;
+    let _ := match expected with
+      | 0 -> false
+      | _ -> meet_result b e callee argument expected 64;
+    let result := match elaborate_failed e with
+      | true  -> 0
+      | false -> apply_call b e head callee argument 0;
+    let _ := match form with
+      | 4 -> keeps_element e element (node_start b argument)
+      | _ -> 0;
+    result
+  )
+
+// Insertion needs exclusive access to a mutable place, chapter 43, and
+// let x := mut e; introduces one, chapter 02. A plain let does not. No
+// chapter says whether an input that owns its vector, or a name of a pattern,
+// is one, so that is unsupported. From here on nothing tells the length.
+let lend_vector :=
+  | (b e : bytes) (argument : u32) : u32 -> (
+    let found := local_operand b e argument;
+    let row   := elaborate_open_base + found - 1;
+    let state := match found with
+      | 0 -> place_mutable
+      | _ -> get (e, row);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when found = 0          -> 0
+      | _ when state = place_fixed   ->
+        reject_rule e rule_ownership (node_start b argument)
+      | _ when state < place_mutable ->
+        unsupported e missing_expression (node_start b argument)
+      | _                            -> put (e, row, place_mutable + 1)
+  )
+
+// Whether nothing in scope can tell the length of the vector that an
+// operand names, so that no proof decides an index.
+let length_open :=
+  | (b e : bytes) (operand : u32) : bool -> (
+    let found := local_operand b e operand;
+    match true with
+      | _ when found = 0 -> false
+      | _ when found - 1 < load_word e elaborate_evidence -> false
+      | _ -> get (e, elaborate_open_base + found - 1) % place_mutable = 1
+  )
+
+// Chapter 30 asks for a nonnegative index below the current length and lets
+// a check that nothing decides request fail bounds, as division does for
+// zero_divisor. Where the scope may decide it, after a guard or before the
+// first push, the element is unsupported. An index that no index type holds
+// is refuted.
+let check_bounds :=
+  | (b e : bytes) (index : u32) (open : bool) (at : u32) : u32 -> (
+    let whole   := unwrapped b index;
+    let numeral := numeral_node b whole;
+    let start   := node_start b index;
+    let ty      := match numeral with
+      | true  -> prim type_u32
+      | false -> resolve e (synth b e index use_consume);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when numeral -> match numeral_fits b e whole ty with
+        | false -> reject_rule e rule_type start
+        | true  -> request_bounds e open at
+      | _ when type_kind e ty = type_meta -> unsupported e missing_expression start
+      | _ when type_kind e ty = type_fin  -> request_bounds e open at
+      | _ when integer_type e ty          -> request_bounds e open at
+      | _                                 -> reject_rule e rule_type start
+  )
+
+let request_bounds :=
+  | (e : bytes) (open : bool) (at : u32) : u32 -> match open with
+    | true  -> add_effect_word e effect_fail
+    | false -> unsupported e missing_expression at
