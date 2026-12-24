@@ -115,8 +115,10 @@ generated main starts the run. suite_step is a
 table with one arm per step, which opens a case, checks one expectation
 or closes the case. A loop calls it with indexes from 0 and calls
 itself in tail position, so a long suite does not deepen the native
-call stack. The normal C0 source, token and instruction limits apply to
-the expanded program. Type errors refer to the expanded source.
+call stack. suite.lyr takes 262,144 bytes, which hold the sources of the
+libraries with their comments. The normal C0 source, token and instruction
+limits apply to the expanded program, whose comments C0 never gets. Type
+errors refer to the expanded source.
 
 The input may end with a mark, a line that starts with byte 1: the path
 to report, then optionally the input lines on which the suite's own file
