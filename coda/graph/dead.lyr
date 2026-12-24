@@ -1,0 +1,190 @@
+// Leave out what nobody needs: instructions that only compute a value, and
+// inputs of blocks. An instruction that may trap stays, and so does a call,
+// since it may trap or never come back.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.stand
+
+// Return how many values go.
+let {public} function :=
+  | (b : bytes) (reached count : u32) : u32 -> (
+    let _       := forget b 0 count;
+    let waiting := roots b reached 0 0;
+    let _       := spread b waiting;
+    let _       := settle b reached;
+    unused b 0 count 0
+  )
+
+let forget :=
+  | (b : bytes) (v count : u32) : u32 -> match v = count with
+    | true  -> 0
+    | false -> (
+      let _ := stand.set_live b v 0;
+      forget b (v + 1) count
+    )
+
+// Mark a value and keep it, so that its own operands follow.
+let need :=
+  | (b : bytes) (operand waiting : u32) : u32 -> (
+    let v := cells.load b operand |> stand.carrier b;
+    match stand.is_live b v with
+      | true  -> waiting
+      | false -> (
+        let _ := stand.set_live b v 1;
+        let _ := cells.store b (stand.spare + 2 * waiting) v;
+        waiting + 1
+      )
+  )
+
+let need_all :=
+  | (b : bytes) (at last waiting : u32) : u32 -> match at = last with
+    | true  -> waiting
+    | false -> need b at waiting |> need_all b (at + 2) last
+
+let need_list :=
+  | (b : bytes) (list waiting : u32) : u32 ->
+    need_all b (list + 2) (code.after_list b list) waiting
+
+// What each block needs in any case.
+let roots :=
+  | (b : bytes) (reached k waiting : u32) : u32 -> match k = reached with
+    | true  -> waiting
+    | false -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let last := flow.ending b n;
+      let more := effects b (code.after_list b list) last v waiting |> ending b last;
+      roots b reached (k + 1) more
+    )
+
+let effects :=
+  | (b : bytes) (at last v waiting : u32) : u32 -> match at = last with
+    | true  -> waiting
+    | false -> (
+      let more := match code.form b at with
+        | words.literal  -> waiting
+        | words.single   -> waiting
+        | words.pair     -> match may_trap b at with
+          | false -> waiting
+          | true  -> (
+            let _ := stand.set_live b v 1;
+            need_all b (at + 2) (at + 6) waiting
+          )
+        | words.calling  -> need_list b (at + 4) waiting
+        | words.formless -> waiting;
+      effects b (code.after b at) last (v + stand.defined b at) more
+    )
+
+// A division whose divisor is not known to be another number than zero.
+let {public} may_trap :=
+  | (b : bytes) (at : u32) : bool -> match code.operation b at - 4 < 4 with
+    | false -> false
+    | true  -> (
+      let divisor := cells.load b (at + 4) |> stand.resolve b;
+      match stand.meaning_of divisor with
+        | stand.other_value -> true
+        | stand.known -> match stand.low b divisor with
+          | 0 -> stand.high b divisor = 0
+          | _ -> false
+    )
+
+let ending :=
+  | (b : bytes) (at waiting : u32) : u32 ->
+    match code.finish b at with
+      | words.return  -> need_list b (at + 2) waiting
+      | words.jump    -> waiting
+      | words.switch  -> need b (at + 2) waiting
+      | words.tail    -> need_list b (at + 4) waiting
+      | words.trap    -> waiting
+      | words.endless -> waiting
+
+let spread :=
+  | (b : bytes) (waiting : u32) : u32 -> match waiting with
+    | 0 -> 0
+    | _ -> (
+      let v  := cells.load b (stand.spare + 2 * (waiting - 1));
+      let at := stand.definition b v;
+      match at with
+        | 0 -> spread b (waiting - 1)
+        | _ -> match code.form b at with
+          | words.literal  -> spread b (waiting - 1)
+          | words.pair     ->
+            need_all b (at + 2) (at + 6) (waiting - 1) |> spread b
+          | words.single   ->
+            need_all b (at + 2) (at + 4) (waiting - 1) |> spread b
+          | words.calling  -> spread b (waiting - 1)
+          | words.formless -> spread b (waiting - 1)
+    )
+
+// An edge needs what a needed input of its target takes. A sweep goes from
+// the last block to the first, so only loops need more than one.
+let settle :=
+  | (b : bytes) (reached : u32) : u32 -> match sweep b reached 0 0 with
+    | 0 -> 0
+    | _ -> settle b reached
+
+let sweep :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k = reached with
+    | true  -> found
+    | false -> (
+      let n := flow.nth b reached (reached - 1 - k);
+      let (way, left) := stand.edges b n;
+      let waiting := edges b way left 0;
+      let _       := spread b waiting;
+      sweep b reached (k + 1) (found + waiting)
+    )
+
+let edges :=
+  | (b : bytes) (way left waiting : u32) : u32 -> match left with
+    | 0 -> waiting
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let first := cells.load b way |> flow.first_value b;
+      let more  := inputs b (way + 4) (code.after_edge b way) first waiting;
+      edges b following rest more
+    )
+
+let inputs :=
+  | (b : bytes) (at last v waiting : u32) : u32 -> match at = last with
+    | true  -> waiting
+    | false -> (
+      let more := match stand.is_live b v with
+        | true  -> need b at waiting
+        | false -> waiting;
+      inputs b (at + 2) last (v + 1) more
+    )
+
+// Count the values that go: neither the results of calls nor the inputs of
+// the function.
+let unused :=
+  | (b : bytes) (v count found : u32) : u32 -> match v = count with
+    | true  -> found
+    | false -> (
+      let more := match stand.is_live b v with
+        | true  -> 0
+        | false -> goes b v;
+      unused b (v + 1) count (found + more)
+    )
+
+let goes :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let at := stand.definition b v;
+    match at with
+      | 0 -> match cells.load b (places.homes + 2 * v) with
+        | 0 -> 0
+        | _ -> 1
+      | _ -> match code.operation b at with
+        | 21 -> 0
+        | _  -> 1
+  )
+
+let env.module := env.coda.graph.dead

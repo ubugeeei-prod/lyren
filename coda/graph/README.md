@@ -114,8 +114,8 @@ standard output, then a trap.
 `lyren build` has no target for it yet. Its linker keeps one table of names for
 a package, and these files are
 [modules](../../lyren/.x/spec/s0/README.md) with private names of their own.
-Join them in the order of the [table below](#files). On Linux, build `c0`
-and `lower` in a directory `$work` as the
+Join them in the order of the [table below](#files). On Linux, build
+`c0` and `lower` in a directory `$work` as the
 [backend page](../../lyren/compiler/backends/native/README.md) shows, then run
 from the root of the repository:
 
@@ -254,23 +254,70 @@ A WebAssembly engine has its own limit for the depth of calls. Where the
 interpreter says `inconclusive room`, an engine traps or stops at another
 depth.
 
+## Optimize a module
+
+[optimize_main.lyr](optimize_main.lyr) verifies a module, runs passes over it
+and prints the result as a module. The first line has the word `write` and
+then the passes in their order. With `report` it prints what they did.
+
+```sh
+{ echo 'write fold dead'; cat coda/examples/sum.json; } | "$work/optimize"
+{ echo 'report fold dead'; cat coda/examples/sum.json; } | "$work/optimize"
+```
+
+| Pass | What it does | Rows of the [plan](../optimizations/values.md) |
+| --- | --- | --- |
+| `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump | S1, S2 |
+| `dead` | Leaves out instructions and inputs of blocks that nothing needs | S5 |
+
+Every pass also leaves out the blocks that no path reaches any more (C2).
+
+A pass [finds out](stand.lyr) which value or literal can stand for each value
+and which values are needed. [rewrite.lyr](rewrite.lyr) then writes the
+function again, and the verifier checks the new code. If it refuses that
+code, the function stays as it was. The report names the refusal, as in
+`dead main refused G1@main.0.0`. So a mistake in a pass can never make a
+module invalid. It can still make a valid module that computes something
+else, and only the [comparison of runs](../../tests/compiler/coda-graph/README.md#passes)
+finds that.
+
+- A division stays unless its divisor is a literal other than zero, since it
+  may trap. `x / x` is not 1.
+- A call stays also when nobody reads its results. It may trap or never come
+  back, and no pass knows yet which functions do neither.
+- A switch or a loop that decides nothing stays. It may run forever.
+
+A line of the report has the pass, the function and how many values and
+switches it changed. The last line has the cells before and after.
+
+| Answer | Exit | Meaning |
+| --- | --- | --- |
+| The module or the report | 0 | |
+| `P...`, `G...` | 1 | The [refusal](#refusals) of the module |
+| `malformed request` | 1 | The line does not start with `write` or `report` |
+| `unknown pass` | 1 | A word names no pass |
+| `unsupported size` | 1 | The cells times 45 + 20 for each pass are more than 4,500,000. This keeps the work inside the budget of a native tool. So two passes take a module of 52,941 cells |
+
 ## Files
 
-Each file is a module `env.coda.graph.NAME`, but for the three that end in
-`_main`. A tool joins the ones it needs in this order.
+Each file is a module `env.coda.graph.NAME`, but for the four that end in
+`_main`. A tool joins the ones it needs in this order. Its unit can have at
+most 121 lines that import or close a module. C0 traps without a message
+for more of them.
 
 | Tool | Files |
 | --- | --- |
 | `check` | `places` to `check`, then `check_main` |
 | `run` | `places` to `run`, then `run_main` |
-| `compile` | `places` to `check`, `request`, `shape`, `binary`, `wasm`, `compile_main` |
+| `compile` | `places` to `check`, `shape`, `binary`, `wasm`, `compile_main` |
+| `optimize` | `places` to `number`, `stand`, `rewrite`, `fold`, `dead`, `print`, `passes`, `optimize_main` |
 
 | File | Contents |
 | --- | --- |
 | [places.lyr](places.lyr) | Where a tool keeps a module, and so the limits |
 | [cells.lyr](cells.lyr) | Numbers of two and four bytes |
 | [words.lyr](words.lyr) | The words of the format and the operations |
-| [text.lyr](text.lyr) | JSON from standard input |
+| [text.lyr](text.lyr) | JSON from standard input, and lines of output |
 | [names.lyr](names.lyr) | Functions by name |
 | [reader.lyr](reader.lyr) | The text of a module into cells |
 | [code.lyr](code.lyr) | Steps through the cells |
@@ -285,7 +332,13 @@ Each file is a module `env.coda.graph.NAME`, but for the three that end in
 | [binary.lyr](binary.lyr) | Numbers in the binary format |
 | [wasm.lyr](wasm.lyr) | One function as WebAssembly |
 | [compile_main.lyr](compile_main.lyr) | The program that compiles |
+| [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
+| [rewrite.lyr](rewrite.lyr) | The function written again with that |
+| [fold.lyr](fold.lyr), [dead.lyr](dead.lyr) | The passes |
+| [print.lyr](print.lyr) | Cells as the text of a module |
+| [passes.lyr](passes.lyr) | The words of the passes |
+| [optimize_main.lyr](optimize_main.lyr) | The program that runs passes and checks each new function |
 
 The [graph suite](../../tests/compiler/coda-graph/) has a case for each
-code, for both sides of each limit and for each answer of the interpreter
-and the compiler.
+code, for both sides of each limit and for each answer of the interpreter,
+the compiler and the optimizer.

@@ -1,4 +1,4 @@
-# Verifying, running and compiling Wire v1
+# Verifying, running, compiling and optimizing Wire v1
 
 Suite 52 gives the [verifier of Wire v1](../../../coda/graph/README.md) one
 module for each line of [cases.txt](cases.txt) and compares the exact
@@ -69,19 +69,57 @@ compares the results itself. So the interpreter and the compiled code are
 held to the results of Python too. The module `numbers` has the table, and
 `wrong` has the table with one wrong result, which `main` has to name.
 
+## Passes
+
+Each line of [passes.txt](passes.txt) gives the
+[optimizer](../../../coda/graph/README.md#optimize-a-module) a module and a
+request. The module and its edit have the form of cases.txt:
+
+```text
+NAME | MODULE | EDIT | REQUEST | ANSWER
+```
+
+| ANSWER | The optimizer has to |
+| --- | --- |
+| `= MODULE` | Print the text of this module |
+| `! LINE` | Print the line and end with status 1 |
+| `LINE; LINE` | Print these lines, a report |
+
+| Module | Shows |
+| --- | --- |
+| [rules](modules/rules.json), [rules_folded](modules/rules_folded.json) | Each rule of `fold`, and beside them operations that have to stay |
+| [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
+
+These answers were checked by hand. Three comparisons of runs look for wrong
+numbers, always after `fold dead`:
+
+- Each run of runs.txt that ends has to give the same answer again. So `fold`
+  has to agree with all 469 results of numbers.json.
+- [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
+  operation on a literal, which a rule can change, with the operation on an
+  input of the same value. It goes through all 8-bit numbers x, with eight
+  numbers on either side, for both types. [sweep.txt](sweep.txt) has the runs.
+  In its last line an input differs from its literal, so that run has to
+  find a difference.
+- Each generated module runs before and after.
+
+The suite also builds the optimizer with two mistakes. One makes `x - 0` give
+0, and the sweep has to notice it. The other counts new values wrongly. The
+verifier has to refuse that code, and the old code has to stay.
+
 ## Generated modules
 
 [grow.lyr](grow.lyr) writes a random module and a request for it. It takes a
 kind and a seed, and the same two always give the same module. Every run
 of such a module ends, since each block that a loop can come back to takes
 one from a budget. The interpreter and the compiled code have to agree on
-40 modules of each kind.
+40 modules of each kind, before and after the passes.
 
 | Kind | Loops |
 | --- | --- |
 | `tame` | Each has one entry, so the compiler has to support the module |
 | `wild` | An edge may lead to any segment, so some modules are unsupported |
 
-To look for faults with more seeds, build `grow`, `run`, `compile` and
-`engine` as the suite does and repeat its steps. A seed that shows a fault
+To look for faults with more seeds, build `grow`, `run`, `compile`,
+`optimize` and `engine` as the suite does and repeat its steps. A seed that shows a fault
 becomes a module with a line in runs.txt, after it has been cut down.

@@ -8,10 +8,13 @@ the tables ([S, C, K](values.md), [M](memory.md), [L, V](loops.md),
 
 ## Steps
 
-Today Coda has the [verifier](../README.md#read-and-verify), the
-[reference interpreter](../README.md#run-a-module), the
-[Wasm compiler](../native/README.md) and [sessions](../native/session.md), all
-for Wire v0: one block, `i32`, direct calls.
+Today Coda has a verifier, a reference interpreter and a Wasm compiler for
+[Wire v0](../README.md) and for [Wire v1](../graph/README.md), which has the
+blocks of step 3, 64-bit words and tail calls. [Sessions](../native/session.md)
+use Wire v0. The [passes](../graph/README.md#optimize-a-module) work on
+Wire v1 only. Their driver is step 1. Of step 2 they do S1, S2 and S5. The
+suite runs every rule on all 8-bit inputs. The proofs for 32 bits are open,
+since [Tono](../../tono/README.md) has no theory of machine words.
 
 | Step | Adds | Rows and facts | Done when |
 | --- | --- | --- | --- |
