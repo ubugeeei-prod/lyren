@@ -25,7 +25,7 @@ Linux.
 | `exec` | A program that does not exist leaves the workers alone. The next one does not wait for a worker that is blocked |
 | `unread` | A write to a pipe without a reader gives EPIPE on macOS, and on Linux if the shell ignores SIGPIPE. By default the signal ends the process there |
 | `own FILE` | A worker opens, writes, reads and closes a file |
-| `return FILE`, `exit FILE`, `trap FILE` | The caller ends in each way without a join, and the file of its worker is complete |
+| `return FILE`, `exit FILE`, `trap FILE`, `error FILE` | The caller ends in each way without a join, and the file of its worker is complete. The last one writes to the end of a pipe that is for reading |
 
 `times` prints how long the four workers and the caller alone took. The suite
 does not run it.
