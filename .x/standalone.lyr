@@ -6,10 +6,15 @@ let native_seed :=
 let compiler_image :=
   | (_ : u32) : u32 -> literal "lyren/bootstrap/c0/core/compiler.b0"
 
-// C0 reads at most 122,879 source bytes. Comment lines do not count.
+// The compiler with the limits of one layout, without its comment lines. The
+// seed's image and the binder have those of layout.lyr, 122,879 source bytes.
+// The driver has the wide ones, like the lyren that users get, so that it can
+// read the dependent checker.
 let compiler_source :=
-  | (_ : u32) : u32 ->
-    command (append (literal "sed\t/^[[:space:]]*\\/\\//d\t") (core_inputs 0))
+  | (layout : bytes) : u32 -> (
+    let script := literal "sed\t/^[[:space:]]*\\/\\//d\t";
+    command (append script (core_laid layout))
+  )
 
 let stage_file :=
   | (dir : u32) (leaf : bytes) (contents : u32) : u32 -> (
@@ -111,7 +116,8 @@ let stage_driver :=
     let link      := stage_exe dir "link" link_elf;
     let imports   := native_source "process.lyr";
     let cli       := file (literal "lyren/build/native.lyr");
-    let src       := append (cat core backend imports) cli;
+    let wide      := compiler_source "layout_wide.lyr\t";
+    let src       := append (cat wide backend imports) cli;
     let unit      := standalone_input dir c0 lower src;
     let table     := stage_file dir "lyren.link" (run bind unit);
     let exe       := run link table;
@@ -169,8 +175,8 @@ let standalone :=
     let dir      := join tmp (literal "native-lyren");
     let _        := command (append (literal "mkdir\t") dir);
     let seed     := native_seed 0;
-    let image    := compiler_image  0;
-    let core     := compiler_source 0;
+    let image    := compiler_image 0;
+    let core     := compiler_source "layout.lyr\t";
     let entry    := file (literal "lyren/bootstrap/c0/core/b0_entry.lyr");
     let backend  := native_source "linux_x64.lyr";
     let src      := append backend (native_source "lower_entry.lyr");
@@ -213,25 +219,20 @@ let build_from :=
     probe_exe dir leaf (append build path)
   )
 
-// A program over the specializer without spare blanks and comment lines. That
-// keeps the private checker within C0's input limit as its rules grow and
-// changes no image.
+// A program over the specializer, which only the wide limits can hold.
 let specializer_unit :=
-  | (dir : u32) (entry : bytes) : u32 -> (
+  | (entry : bytes) : u32 -> (
     let checker := append (dependent_inputs 0) (literal "\t");
     let program := append (dependent_path "specialize.lyr\t") (dependent_path entry);
-    let raw     := joined_in 0 (append checker program);
-    let source  := stage_file dir "specializer-unit.lyr" raw;
-    let trim    := append (literal "env\t-i\tPATH=\t") (join dir (literal "trim"));
-    run trim source
+    joined_in 0 (append checker program)
   )
 
 let replay_specialization :=
   | (lyren dir : u32) : u32 -> (
     let build     := append lyren (literal "\tbuild\t");
-    let main_unit := specializer_unit dir "specialize_main.lyr";
+    let main_unit := specializer_unit "specialize_main.lyr";
     let stage     := build_from build dir "specialize" main_unit;
-    let test      := specializer_unit dir "tests/rejections.lyr";
+    let test      := specializer_unit "tests/rejections.lyr";
     let rejects   := build_from build dir "rejections" test;
     let errors    := command rejects;
     let _         := ensure (length errors = 0) "Rejection suite produced output.\n";
@@ -241,7 +242,7 @@ let replay_specialization :=
     let identity  := command (append build (specialize_input "identity_s0.lyr"));
     let mismatch  := "Overloaded identity changed machine code.\n";
     let _         := ensure (same generated identity) mismatch;
-    let body      := specializer_unit dir "tests/function_entry.lyr";
+    let body      := specializer_unit "tests/function_entry.lyr";
     let fn        := build_from build dir "function" body;
     let lowered   := run fn (specialize_input "pipeline.lyr");
     let ops       := specialize_file "operations.lyr";
