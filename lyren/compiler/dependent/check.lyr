@@ -20,102 +20,133 @@ let {super} infer_at :=
     entry
   )
 
-// Annotations are types. Names in them demand no runtime value.
-let {super} annotation :=
-  | (b : bytes) (env term : u32) : u32 -> (
-    let entry := infer_at b env term 0;
-    let rank  := terms.sort b entry (at_pos b term);
-    entry
-  )
+let {super} infer :=
+  | (b : bytes) (env term : u32) : u32 -> contextual b env term 0
 
-// A call fills a common input of both arms before selecting one, so an
-// inferred zero stands only if neither arm uses that input.
-let shared_zero :=
-  | (b : bytes) (left right : u32) -> (
-    let both := match arena.zero_inferred b left with
-      | true  -> arena.zero_inferred b right
-      | false -> false;
-    match both with
-      | true  -> 0
-      | false -> (
-        let _ := arena.mark_braces b left (arena.braces b left);
-        arena.mark_braces b right (arena.braces b right)
-      )
-  )
-
-// Both arms have fresh binders. Keep the left identities and rename
-// only the next right domain into that scope. Clauses split only at an
-// explicit input.
-let split_input :=
-  | (b : bytes) (x y renaming arm n : u32) : u32 -> (
-    let left     := second b x;
-    let right    := substitution.opened b renaming (second b y);
-    let implicit := arena.braces b (first b x) + arena.braces b (first b y);
-    match true with
-      | _ when arena.failed b -> 0
-      | _ when distinct_heads b left right -> match implicit with
-        | 0 -> n
-        | _ -> reject_at b 41 (second b arm)
-      | _ when substitution.same_input b 0 x renaming y left right -> (
-        let shared := shared_zero b (first b x) (first b y);
-        let tail   := third b arm;
-        match tag_of b tail with
-          | 12 -> (
-            let key  := substitution.parameter b (first b x) left;
-            let next := node b 25 0 (first b y) key renaming;
-            split_input b (third b x) (third b y) next tail (n + 1)
-          )
-          | _  -> reject_at b 40 arm
-      )
-      | _ -> reject_at b 41 (second b arm)
-  )
-
-// A clause checked against an implicit input it does not bind takes that
-// input from the expected type, under the signature's name, as in
-// let id : forall {u : level} -> forall {a : type u} -> a -> a := | (x : a) -> x.
-let implicit_clause :=
-  | (b : bytes) (env term expected : u32) -> (
-    let old    := first b expected;
-    let domain := second b expected;
-
-    let key   := node b 1 0 0 (second b old) (third b old);
-    let flags := arena.mark_braces b key 1;
-
-    let value  := substitution.parameter b key domain;
-    let inner  := node b 18 0 (third b old) (typed b value domain) env;
-    let body   := clauses b inner term (substitution.instance b expected value);
-    let lambda := node b 12 0 key domain (first b body);
-    typed b lambda (node b (tag_of b expected) 0 key domain (second b body))
-  )
-
-let {super} clauses :=
+// Only a call head may carry both alternatives into the next application.
+// Every other use must select now, including a body that is never called.
+// Only a call head may also be the prelude's path, before its endpoint,
+// or elim, before its motive.
+let contextual :=
   | (b : bytes) (env term expected : u32) : u32 -> (
-    let left  := first b term;
-    let right := second b term;
-    match right with
-      | 0 when unbound_implicit b left expected -> implicit_clause b env term expected
-      | 0 -> telescope b env env left true 0 0 expected
-      | _ when terms.arity b left 0 = terms.arity b right 0 -> (
-        let x := telescope b env env left  true 0 0 0;
-        let y := telescope b env env right true 0 0 0;
-        let n := split_input b (second b x) (second b y) 0 right 0;
-        terms.alternatives b x y n
-      )
-      | _                                                   -> reject_at b 44 right
+    let _     := probe b env term expected;
+    let entry := synthesize b env term expected;
+
+    let ty := second b entry;
+    match tag_of b ty with
+      | 29 -> choose b term entry (domain_at b expected (third b ty)) (at_pos b term)
+      | 38 -> reject_at b 36 term
+      | 43 -> reject_at b 36 term
+      | _ when terms.implicit_input b ty -> instantiated b env term entry expected
+      | _                                -> entry
   )
 
-// Preserve the full signature even when selection happens several
-// applications later.
-let mark_choice :=
-  | (b : bytes) (term : u32) (left : bool) : u32 -> match tag_of b term with
-    | 10 -> mark_choice b (first b term) left
-    | 1  -> terms.remember_entry b term (terms.candidate b (third b term) left)
-    | _  -> 0
+// The 16 bytes before the first record belong to the goal reporter. It
+// stores a cursor offset at 65604 and learns the binder or checked term
+// that starts last at or before it, with its scope and expected type.
+// Visits are not in source order, since a group of binders shares a
+// domain checked before its later names. After an error the checker
+// still visits a second clause without building its scope, so stop
+// recording. Elsewhere the cursor is zero, where no syntax node starts,
+// or stale request bytes, and nothing reads what the probe writes.
+let probe :=
+  | (b : bytes) (env term expected : u32) : u32 -> (
+    let start := at_pos b term;
+    match true with
+      | _ when arena.failed b               -> 0
+      | _ when arena.load32 b 65604 < start -> 0
+      | _ when start < at_pos b (arena.load32 b 65608) -> 0
+      | _ -> (
+        let _ := arena.store32 b 65608 term;
+        let _ := arena.store32 b 65612 env;
+        arena.store32 b 65616 expected
+      )
+  )
+
+let synthesize :=
+  | (b : bytes) (env term expected : u32) : u32 -> (
+    let depth := arena.enter b;
+
+    let pos    := at_pos b term;
+    let kind   := tag_of b term;
+    let result := match kind with
+      | _ when arena.failed b -> 0
+      | 1 -> (
+        let local := terms.lookup b env 0 term;
+        let _     := terms.demand b local;
+        let entry := terms.resolved b term local;
+        match tag_of b (second b entry) with
+          | 4  -> arena.reject b 34 pos
+          | 37 -> terms.reflexivity b term expected
+          | _  -> entry
+      )
+      // An expected nat keeps the exact value. The copy carries that type
+      // to the kernel. Without one a numeral defaults to u32.
+      | 2 when tag_of b expected = 34     ->
+        typed b (node b 2 pos (first b term) expected 0) expected
+      | 2 when fits_word b (first b term) ->
+        typed b term (node b 5 pos 0 0 0)
+      | 2 -> arena.reject b 30 pos
+      | 3 -> (
+        let rank := terms.rank_of b env (first b term);
+        typed b (universe b rank) (universe b (terms.shift b rank 1))
+      )
+      | _ when terms.scalar_type kind -> typed b term (universe b (terms.level b 0 0))
+      | _ when kind - 7 < 2           -> typed b term (node b 6 pos 0 0 0)
+      | 10 -> call b env (first b term) (second b term) expected
+      | 11 -> quantified b env term
+      | 46 -> quantified b env term
+      | 45 when tag_of b expected = 46 -> pairs.package b env term expected
+      | 45 -> pairs.plain     b env term
+      | 48 -> pairs.projected b env term
+      | 52 -> new_family b env term expected
+      // The result of a constructor that states none has checked already.
+      | 19 -> term
+      | 27 -> clauses b env term expected
+      | 44 -> paths.between b env (first b term) (second b term)
+      | 13 -> (
+        let ty := first b (annotation b env (first b term));
+        typed b (checked b env (second b term) ty 38) ty
+      )
+      | _  -> arena.reject b 34 pos;
+    arena.leave b result
+  )
+
+let call :=
+  | (b : bytes) (env head arg expected : u32) : u32 -> (
+    let fn := synthesize b env head 0;
+    let ty := second b fn;
+    match tag_of b ty with
+      | 38 -> paths.from b env head arg
+      | 43 -> paths.induction_from b env head arg
+      // Explicit u32 literals have the same normal form as bare numerals.
+      | 3 when tag_of b head = 5 -> match tag_of b arg with
+        | 2 -> infer b env arg
+        | _ -> reject_at b 36 arg
+      | 29 -> match third b ty with
+        // The argument selects the arm, so it cannot assume either usage.
+        | 0 -> (
+          let actual   := infer_at b env arg (terms.scaled b 0);
+          let selected := choose b head fn (second b actual) (at_pos b arg);
+          applied b env selected (first b actual)
+        )
+        | _ -> (
+          let arms  := first b fn;
+          let x     := first b arms;
+          let value := argument b env x arg;
+          let left  := applied b env x value;
+          let right := applied b env (second b arms) value;
+          terms.alternatives b left right (third b ty - 1)
+        )
+      | _ when tag_of b arg = 20         -> named_call b env fn arg
+      | _ when terms.implicit_input b ty -> implicit_call b env fn arg expected
+      | _                                -> applied b env fn (argument b env fn arg)
+  )
 
 // The split guarantees one u32 and one bool arm. For a scalar input
 // the left signature alone determines which arm to select.
 let choose :=
-  | (b : bytes) (term entry input pos : u32) -> (
+  | (b : bytes) (term entry input pos : u32) : u32 -> (
     let signatures := second b entry;
 
     let kind := tag_of b input;
@@ -137,102 +168,13 @@ let choose :=
       )
   )
 
-// The 16 bytes before the first record belong to the goal reporter. It
-// stores a cursor offset at 65604 and learns the binder or checked term
-// that starts last at or before it, with its scope and expected type.
-// Visits are not in source order, since a group of binders shares a
-// domain checked before its later names. After an error the checker
-// still visits a second clause without building its scope, so stop
-// recording. Elsewhere the cursor is zero, where no syntax node starts,
-// or stale request bytes, and nothing reads what the probe writes.
-let probe :=
-  | (b : bytes) (env term expected : u32) -> (
-    let start := at_pos b term;
-    match true with
-      | _ when arena.failed b               -> 0
-      | _ when arena.load32 b 65604 < start -> 0
-      | _ when start < at_pos b (arena.load32 b 65608) -> 0
-      | _ -> (
-        let _ := arena.store32 b 65608 term;
-        let _ := arena.store32 b 65612 env;
-        arena.store32 b 65616 expected
-      )
-  )
-
-// Only a call head may carry both alternatives into the next application.
-// Every other use must select now, including a body that is never called.
-// Only a call head may also be the prelude's path, before its endpoint,
-// or elim, before its motive.
-let contextual :=
-  | (b : bytes) (env term expected : u32) -> (
-    let _     := probe b env term expected;
-    let entry := synthesize b env term expected;
-
-    let ty := second b entry;
-    match tag_of b ty with
-      | 29 -> choose b term entry (domain_at b expected (third b ty)) (at_pos b term)
-      | 38 -> reject_at b 36 term
-      | 43 -> reject_at b 36 term
-      | _ when terms.implicit_input b ty -> instantiated b env term entry expected
-      | _                                -> entry
-  )
-
-// A function with implicit inputs, used where an explicit function type
-// is expected, is instantiated as an argument of that type's domain would
-// instantiate it. A value that has implicit inputs alone takes them from
-// the expected type itself. Without such a type both keep their schema.
-let instantiated :=
-  | (b : bytes) (env term entry expected : u32) : u32 -> (
-    let alone  := terms.explicit_after b (second b entry) = 0;
-    let filled := match tag_of b expected with
-      | 0 -> 0
-      | _ when terms.implicit_input b expected -> 0
-      | _ when alone -> implicit_inputs b env entry term 0 expected
-      | 11           -> implicit_inputs b env entry term (second b expected) 0
-      | _            -> 0;
-    match filled with
-      | 0 -> entry
-      | _ -> filled
-  )
-
-let {super} infer :=
-  | (b : bytes) (env term : u32) : u32 -> contextual b env term 0
-
-// The value of the checked entry of term if its type converts to the
-// expected one, else a mismatch with that code.
-let {super} fits :=
-  | (b : bytes) (term entry expected code : u32) : u32 -> (
-    let actual := second b entry;
-    match true with
-      | _ when substitution.convertible b actual expected -> first b entry
-      | _ when arena.failed b -> 0
-      | _ -> (
-        let want := arena.store32 b 36 expected;
-
-        let got := arena.store32 b 40 actual;
-        arena.reject b code (at_pos b term)
-      )
-  )
-
-let {super} checked :=
-  | (b : bytes) (env term expected code : u32) : u32 ->
-    fits b term (contextual b env term expected) expected code
-
-// Keep a transparent call's result even if the caller later discards it.
-// The substitution and result point to each other. Only the result
-// carries the lexical scope, separate from the substitution.
-let reduce_call :=
-  | (b : bytes) (env head arg result : u32) -> (
-    let redex  := node b 32 0 head arg 0;
-    let normal := substitution.subst b redex (third b head);
-    let entry  := node b 19 redex normal result env;
-    match arena.failed b with
-      | true  -> 0
-      | false -> (
-        let _ := arena.store32 b (redex + 16) entry;
-        entry
-      )
-  )
+// Preserve the full signature even when selection happens several
+// applications later.
+let mark_choice :=
+  | (b : bytes) (term : u32) (left : bool) : u32 -> match tag_of b term with
+    | 10 -> mark_choice b (first b term) left
+    | 1  -> terms.remember_entry b term (terms.candidate b (third b term) left)
+    | _  -> 0
 
 let {super} applied :=
   | (b : bytes) (env fn value : u32) : u32 -> (
@@ -243,79 +185,19 @@ let {super} applied :=
       | _  -> typed b (substitution.apply b head value) result
   )
 
-// A type that fills an implicit input must inhabit its domain (E37). An
-// endpoint inhabits the carrier of the path type it was read off, which
-// the check of the argument itself compares with the filled domain.
-let inhabits :=
-  | (b : bytes) (env arg value domain : u32) -> (
-    let rank := terms.sort_of b env value;
-    match tag_of b domain with
-      | 3 when 0 < rank ->
-        fits b arg (typed b value (universe b rank)) domain 37
-      | 3 -> 0
-      | _ -> value
-  )
-
-// Fill the implicit inputs before an explicit one from the type wanted of
-// the call or the type actual of its argument arg, so each use instantiates
-// the schema afresh. A level needs no check, a type must inhabit its domain.
-// Each value becomes an ordinary argument, which the kernel rechecks. Zero
-// if an input has no solution.
-let implicit_inputs :=
-  | (b : bytes) (env fn arg actual wanted : u32) : u32 -> (
-    let ty := second b fn;
-    match true with
-      | _ when arena.failed b -> 0
-      | _ when terms.implicit_input b ty -> (
-        let found := terms.solution b env (first b ty) (third b ty) actual wanted;
-
-        let value := match tag_of b ty with
-          | 17 -> found
-          | _  -> inhabits b env arg found (second b ty);
-        match value with
-          | 0 -> 0
-          | _ -> implicit_inputs b env (applied b env fn value) arg actual wanted
-      )
-      | _                                -> fn
-  )
-
-// An input with an inferred zero takes its argument like an @ 0 input.
-let multiplier :=
-  | (b : bytes) (key : u32) -> match arena.zero_inferred b key with
-    | true  -> 0
-    | false -> terms.scaled b (second b key)
-
-// A positional argument fills the first explicit input. The type wanted of
-// a constructor's call fixes its implicit inputs, so its payload checks
-// against a known domain.
-let implicit_call :=
-  | (b : bytes) (env fn arg expected : u32) -> (
-    let wanted := match tag_of b (head_of b (first b fn)) with
-      | 50 -> expected
-      | _  -> 0;
-    let filled := match wanted with
-      | 0 -> 0
-      | _ -> implicit_inputs b env fn arg 0 wanted;
-    match filled with
-      | 0 -> inferred_call b env fn arg wanted
-      | _ -> applied b env filled (argument b env filled arg)
-  )
-
-// Infer the argument once at the multiplier of its input, since inference
-// records each occurrence, then fill the implicit inputs before it and
-// check it against the filled domain (E37). An implicit input that nothing
-// determines rejects it (E36).
-let inferred_call :=
-  | (b : bytes) (env fn arg wanted : u32) : u32 -> (
-    let explicit := terms.explicit_after b (second b fn);
-    match explicit with
-      | 0 -> reject_at b 36 arg
-      | _ -> (
-        let entry  := infer_at b env arg (multiplier b (first b explicit));
-        let filled := implicit_inputs b env fn arg (second b entry) wanted;
-        match filled with
-          | 0 -> reject_at b 36 arg
-          | _ -> applied b env filled (fits b arg entry (second b (second b filled)) 37)
+// Keep a transparent call's result even if the caller later discards it.
+// The substitution and result point to each other. Only the result
+// carries the lexical scope, separate from the substitution.
+let reduce_call :=
+  | (b : bytes) (env head arg result : u32) : u32 -> (
+    let redex  := node b 32 0 head arg 0;
+    let normal := substitution.subst b redex (third b head);
+    let entry  := node b 19 redex normal result env;
+    match arena.failed b with
+      | true  -> 0
+      | false -> (
+        let _ := arena.store32 b (redex + 16) entry;
+        entry
       )
   )
 
@@ -349,11 +231,37 @@ let argument :=
       | _             -> reject_at b 36 arg
   )
 
+// An input with an inferred zero takes its argument like an @ 0 input.
+let multiplier :=
+  | (b : bytes) (key : u32) : u32 -> match arena.zero_inferred b key with
+    | true  -> 0
+    | false -> terms.scaled b (second b key)
+
+let {super} checked :=
+  | (b : bytes) (env term expected code : u32) : u32 ->
+    fits b term (contextual b env term expected) expected code
+
+// The value of the checked entry of term if its type converts to the
+// expected one, else a mismatch with that code.
+let {super} fits :=
+  | (b : bytes) (term entry expected code : u32) : u32 -> (
+    let actual := second b entry;
+    match true with
+      | _ when substitution.convertible b actual expected -> first b entry
+      | _ when arena.failed b -> 0
+      | _ -> (
+        let want := arena.store32 b 36 expected;
+
+        let got := arena.store32 b 40 actual;
+        arena.reject b code (at_pos b term)
+      )
+  )
+
 // A named argument {x := v} may skip an implicit level u when x is the
 // next input, also implicit, with the domain type u. Infer v once at that
 // input's multiplier, fill u with the level of v's type, then x with v.
 let named_call :=
-  | (b : bytes) (env fn arg : u32) -> (
+  | (b : bytes) (env fn arg : u32) : u32 -> (
     let ty       := second b fn;
     let next     := terms.implicit_pair b ty;
     let label    := first b arg;
@@ -376,48 +284,83 @@ let named_call :=
       )
   )
 
-let call :=
-  | (b : bytes) (env head arg expected : u32) -> (
-    let fn := synthesize b env head 0;
-    let ty := second b fn;
-    match tag_of b ty with
-      | 38 -> paths.from b env head arg
-      | 43 -> paths.induction_from b env head arg
-      // Explicit u32 literals have the same normal form as bare numerals.
-      | 3 when tag_of b head = 5 -> match tag_of b arg with
-        | 2 -> infer b env arg
-        | _ -> reject_at b 36 arg
-      | 29 -> match third b ty with
-        // The argument selects the arm, so it cannot assume either usage.
-        | 0 -> (
-          let actual   := infer_at b env arg (terms.scaled b 0);
-          let selected := choose b head fn (second b actual) (at_pos b arg);
-          applied b env selected (first b actual)
-        )
-        | _ -> (
-          let arms  := first b fn;
-          let x     := first b arms;
-          let value := argument b env x arg;
-          let left  := applied b env x value;
-          let right := applied b env (second b arms) value;
-          terms.alternatives b left right (third b ty - 1)
-        )
-      | _ when tag_of b arg = 20         -> named_call b env fn arg
-      | _ when terms.implicit_input b ty -> implicit_call b env fn arg expected
-      | _                                -> applied b env fn (argument b env fn arg)
+// A positional argument fills the first explicit input. The type wanted of
+// a constructor's call fixes its implicit inputs, so its payload checks
+// against a known domain.
+let implicit_call :=
+  | (b : bytes) (env fn arg expected : u32) : u32 -> (
+    let wanted := match tag_of b (head_of b (first b fn)) with
+      | 50 -> expected
+      | _  -> 0;
+    let filled := match wanted with
+      | 0 -> 0
+      | _ -> implicit_inputs b env fn arg 0 wanted;
+    match filled with
+      | 0 -> inferred_call b env fn arg wanted
+      | _ -> applied b env filled (argument b env filled arg)
   )
 
-// The typed inputs of a declaration's clause are a handwritten signature,
-// but its body is not, so no level is inserted while the body checks.
-// The body sees the levels the inputs inserted as locals.
-let clause_body :=
-  | (b : bytes) (env tail target : u32) -> (
-    let chain   := arena.load32 b 65600;
-    let scope   := terms.inserted_locals b chain env;
-    let paused  := arena.store32 b 65600 0;
-    let body    := contextual b scope tail target;
-    let resumed := arena.store32 b 65600 chain;
-    body
+// Fill the implicit inputs before an explicit one from the type wanted of
+// the call or the type actual of its argument arg, so each use instantiates
+// the schema afresh. A level needs no check, a type must inhabit its domain.
+// Each value becomes an ordinary argument, which the kernel rechecks. Zero
+// if an input has no solution.
+let implicit_inputs :=
+  | (b : bytes) (env fn arg actual wanted : u32) : u32 -> (
+    let ty := second b fn;
+    match true with
+      | _ when arena.failed b -> 0
+      | _ when terms.implicit_input b ty -> (
+        let found := terms.solution b env (first b ty) (third b ty) actual wanted;
+
+        let value := match tag_of b ty with
+          | 17 -> found
+          | _  -> inhabits b env arg found (second b ty);
+        match value with
+          | 0 -> 0
+          | _ -> implicit_inputs b env (applied b env fn value) arg actual wanted
+      )
+      | _                                -> fn
+  )
+
+// A type that fills an implicit input must inhabit its domain (E37). An
+// endpoint inhabits the carrier of the path type it was read off, which
+// the check of the argument itself compares with the filled domain.
+let inhabits :=
+  | (b : bytes) (env arg value domain : u32) : u32 -> (
+    let rank := terms.sort_of b env value;
+    match tag_of b domain with
+      | 3 when 0 < rank ->
+        fits b arg (typed b value (universe b rank)) domain 37
+      | 3 -> 0
+      | _ -> value
+  )
+
+// Infer the argument once at the multiplier of its input, since inference
+// records each occurrence, then fill the implicit inputs before it and
+// check it against the filled domain (E37). An implicit input that nothing
+// determines rejects it (E36).
+let inferred_call :=
+  | (b : bytes) (env fn arg wanted : u32) : u32 -> (
+    let explicit := terms.explicit_after b (second b fn);
+    match explicit with
+      | 0 -> reject_at b 36 arg
+      | _ -> (
+        let entry  := infer_at b env arg (multiplier b (first b explicit));
+        let filled := implicit_inputs b env fn arg (second b entry) wanted;
+        match filled with
+          | 0 -> reject_at b 36 arg
+          | _ -> applied b env filled (fits b arg entry (second b (second b filled)) 37)
+      )
+  )
+
+// A function or pair type demands no runtime value of any name.
+let quantified :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let outer := terms.push_multiplier b 0;
+    let ty    := telescope b env env term false 0 0 0;
+    let _     := terms.pop_multiplier b outer;
+    ty
   )
 
 // A telescope shares its outer environment for duplicate detection.
@@ -515,60 +458,117 @@ let telescope :=
     arena.leave b (typed b value ty)
   )
 
-// A function or pair type demands no runtime value of any name.
-let quantified :=
+// Annotations are types. Names in them demand no runtime value.
+let {super} annotation :=
   | (b : bytes) (env term : u32) : u32 -> (
-    let outer := terms.push_multiplier b 0;
-    let ty    := telescope b env env term false 0 0 0;
-    let _     := terms.pop_multiplier b outer;
-    ty
+    let entry := infer_at b env term 0;
+    let rank  := terms.sort b entry (at_pos b term);
+    entry
   )
 
-let synthesize :=
-  | (b : bytes) (env term expected : u32) : u32 -> (
-    let depth := arena.enter b;
+// The typed inputs of a declaration's clause are a handwritten signature,
+// but its body is not, so no level is inserted while the body checks.
+// The body sees the levels the inputs inserted as locals.
+let clause_body :=
+  | (b : bytes) (env tail target : u32) : u32 -> (
+    let chain   := arena.load32 b 65600;
+    let scope   := terms.inserted_locals b chain env;
+    let paused  := arena.store32 b 65600 0;
+    let body    := contextual b scope tail target;
+    let resumed := arena.store32 b 65600 chain;
+    body
+  )
 
-    let pos    := at_pos b term;
-    let kind   := tag_of b term;
-    let result := match kind with
+let {super} clauses :=
+  | (b : bytes) (env term expected : u32) : u32 -> (
+    let left  := first b term;
+    let right := second b term;
+    match right with
+      | 0 when unbound_implicit b left expected -> implicit_clause b env term expected
+      | 0 -> telescope b env env left true 0 0 expected
+      | _ when terms.arity b left 0 = terms.arity b right 0 -> (
+        let x := telescope b env env left  true 0 0 0;
+        let y := telescope b env env right true 0 0 0;
+        let n := split_input b (second b x) (second b y) 0 right 0;
+        terms.alternatives b x y n
+      )
+      | _                                                   -> reject_at b 44 right
+  )
+
+// A clause checked against an implicit input it does not bind takes that
+// input from the expected type, under the signature's name, as in
+// let id : forall {u : level} -> forall {a : type u} -> a -> a := | (x : a) -> x.
+let implicit_clause :=
+  | (b : bytes) (env term expected : u32) : u32 -> (
+    let old    := first b expected;
+    let domain := second b expected;
+
+    let key   := node b 1 0 0 (second b old) (third b old);
+    let flags := arena.mark_braces b key 1;
+
+    let value  := substitution.parameter b key domain;
+    let inner  := node b 18 0 (third b old) (typed b value domain) env;
+    let body   := clauses b inner term (substitution.instance b expected value);
+    let lambda := node b 12 0 key domain (first b body);
+    typed b lambda (node b (tag_of b expected) 0 key domain (second b body))
+  )
+
+// Both arms have fresh binders. Keep the left identities and rename
+// only the next right domain into that scope. Clauses split only at an
+// explicit input.
+let split_input :=
+  | (b : bytes) (x y renaming arm n : u32) : u32 -> (
+    let left     := second b x;
+    let right    := substitution.opened b renaming (second b y);
+    let implicit := arena.braces b (first b x) + arena.braces b (first b y);
+    match true with
       | _ when arena.failed b -> 0
-      | 1 -> (
-        let local := terms.lookup b env 0 term;
-        let _     := terms.demand b local;
-        let entry := terms.resolved b term local;
-        match tag_of b (second b entry) with
-          | 4  -> arena.reject b 34 pos
-          | 37 -> terms.reflexivity b term expected
-          | _  -> entry
+      | _ when distinct_heads b left right -> match implicit with
+        | 0 -> n
+        | _ -> reject_at b 41 (second b arm)
+      | _ when substitution.same_input b 0 x renaming y left right -> (
+        let shared := shared_zero b (first b x) (first b y);
+        let tail   := third b arm;
+        match tag_of b tail with
+          | 12 -> (
+            let key  := substitution.parameter b (first b x) left;
+            let next := node b 25 0 (first b y) key renaming;
+            split_input b (third b x) (third b y) next tail (n + 1)
+          )
+          | _  -> reject_at b 40 arm
       )
-      // An expected nat keeps the exact value. The copy carries that type
-      // to the kernel. Without one a numeral defaults to u32.
-      | 2 when tag_of b expected = 34     ->
-        typed b (node b 2 pos (first b term) expected 0) expected
-      | 2 when fits_word b (first b term) ->
-        typed b term (node b 5 pos 0 0 0)
-      | 2 -> arena.reject b 30 pos
-      | 3 -> (
-        let rank := terms.rank_of b env (first b term);
-        typed b (universe b rank) (universe b (terms.shift b rank 1))
+      | _ -> reject_at b 41 (second b arm)
+  )
+
+// A call fills a common input of both arms before selecting one, so an
+// inferred zero stands only if neither arm uses that input.
+let shared_zero :=
+  | (b : bytes) (left right : u32) : u32 -> (
+    let both := match arena.zero_inferred b left with
+      | true  -> arena.zero_inferred b right
+      | false -> false;
+    match both with
+      | true  -> 0
+      | false -> (
+        let _ := arena.mark_braces b left (arena.braces b left);
+        arena.mark_braces b right (arena.braces b right)
       )
-      | _ when terms.scalar_type kind -> typed b term (universe b (terms.level b 0 0))
-      | _ when kind - 7 < 2           -> typed b term (node b 6 pos 0 0 0)
-      | 10 -> call b env (first b term) (second b term) expected
-      | 11 -> quantified b env term
-      | 46 -> quantified b env term
-      | 45 when tag_of b expected = 46 -> pairs.package b env term expected
-      | 45 -> pairs.plain     b env term
-      | 48 -> pairs.projected b env term
-      | 52 -> new_family b env term expected
-      // The result of a constructor that states none has checked already.
-      | 19 -> term
-      | 27 -> clauses b env term expected
-      | 44 -> paths.between b env (first b term) (second b term)
-      | 13 -> (
-        let ty := first b (annotation b env (first b term));
-        typed b (checked b env (second b term) ty 38) ty
-      )
-      | _  -> arena.reject b 34 pos;
-    arena.leave b result
+  )
+
+// A function with implicit inputs, used where an explicit function type
+// is expected, is instantiated as an argument of that type's domain would
+// instantiate it. A value that has implicit inputs alone takes them from
+// the expected type itself. Without such a type both keep their schema.
+let instantiated :=
+  | (b : bytes) (env term entry expected : u32) : u32 -> (
+    let alone  := terms.explicit_after b (second b entry) = 0;
+    let filled := match tag_of b expected with
+      | 0 -> 0
+      | _ when terms.implicit_input b expected -> 0
+      | _ when alone -> implicit_inputs b env entry term 0 expected
+      | 11           -> implicit_inputs b env entry term (second b expected) 0
+      | _            -> 0;
+    match filled with
+      | 0 -> entry
+      | _ -> filled
   )
