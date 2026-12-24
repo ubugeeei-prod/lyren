@@ -136,28 +136,32 @@ also pass the static reader, which knows where a slot helper or frame
 step starts.
 
 The engine is the C0 unit [engine_state.lr](engine_state.lr),
-[engine_run.lr](engine_run.lr), [engine_calls.lr](engine_calls.lr),
-[engine_module.lr](engine_module.lr) and [engine_entry.lr](engine_entry.lr)
-joined with LF. It shares no code with the emitter and knows nothing
-about B0. It decodes MVP modules with i32 and i64 code, one table, one
-memory, mutable globals and the env or WASI Preview 1 byte imports, then
-calls the `run` or `_start` export. Decoding checks every body before
+[engine_run.lr](engine_run.lr), [engine_wide.lr](engine_wide.lr),
+[engine_calls.lr](engine_calls.lr), [engine_module.lr](engine_module.lr)
+and [engine_entry.lr](engine_entry.lr) joined with LF. It shares no code
+with the emitters and knows nothing about B0 or Coda. It decodes MVP
+modules with i32 and i64 code, one table, one memory, mutable globals and
+the env or WASI Preview 1 byte imports, then calls the `run` or `_start`
+export. Beyond the MVP it knows functions with several results and
+`return_call`. Decoding checks every body before
 anything runs: each opcode is one the engine executes, immediates end
 inside the body, blocks nest, and indices of locals, globals, functions
-and types exist. `else`, `br_table`, floats and the other MVP opcodes are
-refused rather than guessed.
+and types exist. `else`, `br_table`, blocks with a type, rotations, floats and
+the other MVP opcodes are refused rather than guessed.
 
 Its input is the module size in decimal, LF, the module, then the guest's
 standard input. It writes the guest's output, then one outcome letter,
 ten decimal digits counting executed instructions and LF, and halts.
-A size line such as `72 main -4` invokes the named export with signed i32
-inputs instead, and an H line is then followed by the signed i32 that it
-returned. The [Coda replay](../coda-run/) uses this form.
+A size line such as `72 main -4` invokes the named export with these
+inputs instead, and an H line is then followed by a line with its results.
+An i64 is written as two signed numbers, its low and its high half. The
+[Coda replay](../coda-run/) and the [graph suite](../coda-graph/) use this
+form.
 
 | Letter | Outcome |
 | --- | --- |
 | H | The export returned |
-| T | The guest trapped: unreachable, a memory or table bound, a null or mistyped table entry, or a zero divisor |
+| T | The guest trapped: unreachable, a memory or table bound, a null or mistyped table entry, a zero divisor, or the smallest number divided by -1 |
 | U | Unsupported or invalid input, module or instruction |
 | L | An engine limit: 200,000 instructions, a host transfer of 1 MiB, or capacity for values, calls or memory chunks |
 

@@ -28,7 +28,8 @@ let host_number :=
           | _                                                      -> 0
       | _                                                                      -> 0
 
-// The type record that each host function requires.
+// The type that each host function requires: how many parameters and
+// results, the result, then the parameters.
 let host_type :=
   | (host : u32) : bytes -> match host with
     | 1 -> "\x00\x01\x7f\x00\x00\x00\x00\x00"
@@ -39,9 +40,14 @@ let type_matches :=
   | (vm : bytes) (type_index : u32) (expected : bytes) (index : u32) : bool ->
     match index with
       | 8 -> true
-      | _ -> match type_byte vm type_index index == get (expected, index) with
-        | true  -> type_matches vm type_index expected (index + 1)
-        | false -> false
+      | _ -> (
+        let field := match index < 3 with
+          | true  -> index
+          | false -> index + 13;
+        match type_byte vm type_index field == get (expected, index) with
+          | true  -> type_matches vm type_index expected (index + 1)
+          | false -> false
+      )
 
 let value_types :=
   | (vm : bytes) (at limit record left : u32) : u32 -> match true with
@@ -57,19 +63,19 @@ let value_types :=
 
 let function_type :=
   | (vm : bytes) (at limit index : u32) : u32 -> (
-    let record := types_at + index * 8;
+    let record := types_at + index * 32;
     let _      := match code_byte vm at limit with
       | 96 -> 0
       | _  -> invalid vm;
     let (params, after_params) := uleb vm (at + 1) limit 0 1;
-    let _ := match params < 6 with
+    let _ := match params < 17 with
       | true  -> put (vm, record, params)
       | false -> stop vm outcome_limit;
-    let results_at := value_types vm after_params limit (record + 3) params;
+    let results_at := value_types vm after_params limit (record + 16) params;
     let (results, after_results) := uleb vm results_at limit 0 1;
-    let _ := match results < 2 with
+    let _ := match results < 15 with
       | true  -> put (vm, record + 1, results)
-      | false -> invalid vm;
+      | false -> stop vm outcome_limit;
     value_types vm after_results limit (record + 2) results
   )
 
@@ -82,7 +88,7 @@ let function_types :=
 let type_section :=
   | (vm : bytes) (at limit : u32) : u32 -> (
     let (count, next) := uleb vm at limit 0 1;
-    match count < 17 with
+    match count < 65 with
       | false -> stop vm outcome_limit
       | true  -> (
         let _ := set_word vm r_types count;

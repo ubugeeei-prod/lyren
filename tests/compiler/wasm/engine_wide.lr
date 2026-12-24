@@ -1,0 +1,164 @@
+// Operations of the engine that S0 does not have: bits, shifts, signed
+// division, and words of 64 bits as low and high halves. Each goes one bit
+// at a time. The Coda interpreter computes them in other ways, so an error
+// in one of the two shows as a difference.
+let bits32 :=
+  | (op left right unit sum : u32) : u32 -> match unit with
+    | 0 -> sum
+    | _ -> (
+      let x   := left % 2;
+      let y   := right % 2;
+      let bit := match op with
+        | 0 -> x * y
+        | 1 -> x + y - x * y
+        | _ -> (x + y) % 2;
+      bits32 op (left / 2) (right / 2) (unit * 2) (sum + unit * bit)
+    )
+
+// Shifts are 0 for shl, 1 for shr_s and 2 for shr_u.
+let shift32 :=
+  | (op value count : u32) : u32 -> match count with
+    | 0 -> value
+    | _ -> match op with
+      | 0 -> shift32 op (value * 2) (count - 1)
+      | 1 -> shift32 op (value / 2 + top_bit value * 2147483648) (count - 1)
+      | _ -> shift32 op (value / 2) (count - 1)
+
+let top_bit :=
+  | (value : u32) : u32 -> value / 2147483648
+
+let magnitude :=
+  | (value : u32) : u32 -> match top_bit value with
+    | 0 -> value
+    | _ -> 0 - value
+
+// The quotient of the smallest number and -1 has no signed form, so this
+// traps as a zero divisor does.
+let divide_signed32 :=
+  | (vm : bytes) (left right : u32) : u32 -> (
+    let quotient := magnitude left / magnitude right;
+    match top_bit left + top_bit right with
+      | 1 -> 0 - quotient
+      | _ -> match top_bit quotient with
+        | 0 -> quotient
+        | _ -> trap vm
+  )
+
+let rest_signed32 :=
+  | (left right : u32) : u32 -> (
+    let rest := magnitude left % magnitude right;
+    match top_bit left with
+      | 0 -> rest
+      | _ -> 0 - rest
+  )
+
+let shift64 :=
+  | (op low high count : u32) : (u32, u32) -> match count with
+    | 0 -> (low, high)
+    | _ -> match op with
+      | 0 -> shift64 op (low * 2) (high * 2 + top_bit low) (count - 1)
+      | _ -> (
+        let top := match op with
+          | 1 -> high / 2 + top_bit high * 2147483648
+          | _ -> high / 2;
+        shift64 op (low / 2 + high % 2 * 2147483648) top (count - 1)
+      )
+
+let add64 :=
+  | (al ah bl bh : u32) : (u32, u32) -> (
+    let low := al + bl;
+    (low, ah + bh + flag (low < al))
+  )
+
+let subtract64 :=
+  | (al ah bl bh : u32) : (u32, u32) -> (al - bl, ah - bh - flag (al < bl))
+
+let multiply64 :=
+  | (al ah bl bh low high : u32) : (u32, u32) -> match bl with
+    | 0 when bh == 0 -> (low, high)
+    | _ -> (
+      let (double, double_high) := shift64 0 al ah 1;
+      let (half, half_high) := shift64 2 bl bh 1;
+      let (next, next_high) := match bl % 2 with
+        | 0 -> (low, high)
+        | _ -> add64 low high al ah;
+      multiply64 double double_high half half_high next next_high
+    )
+
+// Long division. The quotient enters the dividend from below while the
+// rest takes its bits from above. A rest that lost a bit on top is larger
+// than any divisor.
+let divide64 :=
+  | (al ah rl rh bl bh left : u32) : (u32, u32, u32, u32) -> match left with
+    | 0 -> (al, ah, rl, rh)
+    | _ -> (
+      let (dl, dh) := shift64 0 al ah 1;
+      let (sl, sh) := shift64 0 rl rh 1;
+      let taken := sl + top_bit ah;
+      let fits  := match top_bit rh with
+        | 0 -> negate (less64 taken sh bl bh)
+        | _ -> true;
+      match fits with
+        | false -> divide64 dl dh taken sh bl bh (left - 1)
+        | true  -> (
+          let (tl, th) := subtract64 taken sh bl bh;
+          divide64 (dl + 1) dh tl th bl bh (left - 1)
+        )
+    )
+
+let negate64 :=
+  | (low high : u32) : (u32, u32) -> subtract64 0 0 low high
+
+let magnitude64 :=
+  | (low high : u32) : (u32, u32) -> match top_bit high with
+    | 0 -> (low, high)
+    | _ -> negate64 low high
+
+let divide_signed64 :=
+  | (vm : bytes) (al ah bl bh : u32) : (u32, u32) -> (
+    let (nl, nh) := magnitude64 al ah;
+    let (dl, dh) := magnitude64 bl bh;
+    let (ql, qh, _, _) := divide64 nl nh 0 0 dl dh 64;
+    match top_bit ah + top_bit bh with
+      | 1 -> negate64 ql qh
+      | _ -> match top_bit qh with
+        | 0 -> (ql, qh)
+        | _ -> (trap vm, 0)
+  )
+
+let rest_signed64 :=
+  | (al ah bl bh : u32) : (u32, u32) -> (
+    let (nl, nh) := magnitude64 al ah;
+    let (dl, dh) := magnitude64 bl bh;
+    let (_, _, rl, rh) := divide64 nl nh 0 0 dl dh 64;
+    match top_bit ah with
+      | 0 -> (rl, rh)
+      | _ -> negate64 rl rh
+  )
+
+// Operations on two i64 values in opcode order from add.
+let combine64 :=
+  | (vm : bytes) (op al ah bl bh : u32) : (u32, u32) -> match op with
+    | 124 -> add64 al ah bl bh
+    | 125 -> subtract64 al ah bl bh
+    | 126 -> multiply64 al ah bl bh 0 0
+    | 131 -> (bits32 0 al bl 1 0, bits32 0 ah bh 1 0)
+    | 132 -> (bits32 1 al bl 1 0, bits32 1 ah bh 1 0)
+    | 133 -> (bits32 2 al bl 1 0, bits32 2 ah bh 1 0)
+    | 134 -> shift64 0 al ah (bl % 64)
+    | 135 -> shift64 1 al ah (bl % 64)
+    | 136 -> shift64 2 al ah (bl % 64)
+    | _   -> match bl with
+      | 0 when bh == 0 -> (trap vm, 0)
+      | _              -> quotient64 vm op al ah bl bh
+
+let quotient64 :=
+  | (vm : bytes) (op al ah bl bh : u32) : (u32, u32) -> match op with
+    | 127 -> divide_signed64 vm al ah bl bh
+    | 129 -> rest_signed64 al ah bl bh
+    | _   -> (
+      let (ql, qh, rl, rh) := divide64 al ah 0 0 bl bh 64;
+      match op with
+        | 128 -> (ql, qh)
+        | _   -> (rl, rh)
+    )

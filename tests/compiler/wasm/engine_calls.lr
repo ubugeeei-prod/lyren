@@ -4,16 +4,17 @@ let function_word :=
   | (vm : bytes) (index field : u32) : u32 ->
     word_at vm (word_at vm r_function_base + (index * 12 + field * 4))
 
-// A type record holds the parameter count, the result count, the result
-// type and up to five parameter types. Unused bytes stay zero.
+// A type record holds the parameter count, the result count, up to 14
+// result types and, from byte 16, up to 16 parameter types. Unused bytes
+// stay zero.
 let type_byte :=
   | (vm : bytes) (type_index field : u32) : u32 ->
-    get (vm, types_at + type_index * 8 + field)
+    get (vm, types_at + type_index * 32 + field)
 
 let same_type :=
   | (vm : bytes) (left right field : u32) : bool -> match field with
-    | 8 -> true
-    | _ -> match type_byte vm left field == type_byte vm right field with
+    | 32 -> true
+    | _  -> match type_byte vm left field == type_byte vm right field with
       | true  -> same_type vm left right (field + 1)
       | false -> false
 
@@ -22,9 +23,9 @@ let argument_types :=
     let tag := get (vm, value_at (frame + index));
     match true with
       | _ when index == params -> 0
-      | _ when tag == type_byte vm type_index (3 + index) ->
+      | _ when tag == type_byte vm type_index (16 + index) ->
         argument_types vm type_index frame (index + 1) params
-      | _                                                 -> invalid vm
+      | _                                                  -> invalid vm
   )
 
 let zeros :=
@@ -75,37 +76,95 @@ let enter_function :=
         let _     := save_caller vm depth resume callee;
         let _     := set_half vm r_depth (depth + 1);
         let _     := set_half vm r_frame frame;
-        let _     := set_word vm r_body_end (function_word vm callee 2);
-        let (groups, after_groups) := immediate vm (function_word vm callee 1) 0 1;
-        let code := local_groups vm after_groups groups;
-        let _    := set_half vm r_operands     (half_at vm r_values);
-        let _    := set_half vm r_control_base (half_at vm r_controls);
-        code
+        enter_body vm callee
       )
   )
 
-let move_result :=
+// The arguments stand at the frame. Return the start of the code.
+let enter_body :=
+  | (vm : bytes) (callee : u32) : u32 -> (
+    let _ := set_word vm r_body_end (function_word vm callee 2);
+    let (groups, after_groups) := immediate vm (function_word vm callee 1) 0 1;
+    let code := local_groups vm after_groups groups;
+    let _    := set_half vm r_operands     (half_at vm r_values);
+    let _    := set_half vm r_control_base (half_at vm r_controls);
+    code
+  )
+
+// Copy values down in their order.
+let move_values :=
+  | (vm : bytes) (from to count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := copy_value vm (value_at from) (value_at to);
+      move_values vm (from + 1) (to + 1) (count - 1)
+    )
+
+// return_call puts the arguments in place of the frame and leaves the
+// call record, whose callee is now the new function. Its results have to
+// be those of the function that it replaces. Decoding refused imports.
+let call_tail :=
+  | (vm : bytes) (at : u32) : u32 -> (
+    let (callee, _) := immediate vm at 0 1;
+    let type_index := function_word vm callee 0;
+    let params     := type_byte vm type_index 0;
+    let count      := half_at vm r_values;
+    let frame      := half_at vm r_frame;
+    let record     := frames_at + (half_at vm r_depth - 1) * 24 + 20;
+    let replaced   := function_word vm (word_at vm record) 0;
+    match true with
+      | _ when count < half_at vm r_operands + params         -> invalid vm
+      | _ when negate (same_results vm type_index replaced 1) -> invalid vm
+      | _ -> (
+        let _ := argument_types vm type_index (count - params) 0 params;
+        let _ := move_values vm (count - params) frame params;
+        let _ := set_half vm r_values (frame + params);
+        let _ := set_half vm r_controls (half_at vm r_control_base);
+        let _ := set_word vm record callee;
+        enter_body vm callee
+      )
+  )
+
+let same_results :=
+  | (vm : bytes) (left right field : u32) : bool -> match field with
+    | 16 -> true
+    | _  -> match type_byte vm left field == type_byte vm right field with
+      | true  -> same_results vm left right (field + 1)
+      | false -> false
+
+let move_results :=
   | (vm : bytes) (type_index frame : u32) : u32 -> (
     let count   := half_at vm r_values;
     let results := type_byte vm type_index 1;
-    match true with
-      | _ when count < half_at vm r_operands + results -> invalid vm
-      | _ when results == 0 -> set_half vm r_values frame
-      | _ when get (vm, value_at (count - 1)) == type_byte vm type_index 2 -> (
-        let _ := copy_value vm (value_at (count - 1)) (value_at frame);
-        set_half vm r_values (frame + 1)
+    match count < half_at vm r_operands + results with
+      | true  -> invalid vm
+      | false -> (
+        let first := count - results;
+        let _     := result_types vm type_index first 0 results;
+        let _     := move_values vm first frame results;
+        set_half vm r_values (frame + results)
       )
-      | _                                                                  -> invalid vm
   )
 
-// Move the result to the frame base and restore the caller. Returning
+let result_types :=
+  | (vm : bytes) (type_index first index results : u32) : u32 ->
+    match index == results with
+      | true  -> 0
+      | false -> (
+        let tag := get (vm, value_at (first + index));
+        match tag == type_byte vm type_index (2 + index) with
+          | true  -> result_types vm type_index first (index + 1) results
+          | false -> invalid vm
+      )
+
+// Move the results to the frame base and restore the caller. Returning
 // from the entry stops the engine.
 let return_call :=
   | (vm : bytes) : u32 -> (
     let depth      := half_at vm r_depth - 1;
     let at         := frames_at + depth * 24;
     let type_index := function_word vm (word_at vm (at + 20)) 0;
-    let _          := move_result vm type_index (half_at vm r_frame);
+    let _          := move_results vm type_index (half_at vm r_frame);
     let _          := set_half vm r_controls (half_at vm r_control_base);
     let _          := set_half vm r_frame        (half_at vm (at + 4));
     let _          := set_half vm r_operands     (half_at vm (at + 8));
