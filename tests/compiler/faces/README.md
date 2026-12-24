@@ -1,8 +1,12 @@
 # The face lattice against its rows and truth tables
 
-This suite checks the [face lattice](../../../lyren/compiler/dependent/faces.md)
+Suite 56 checks the [face lattice](../../../lyren/compiler/dependent/faces.md)
 of the cubical core. [replay.lyr](replay.lyr) joins `arena.lyr` and `faces.lyr`
 with each of the two programs below. Nothing else of the checker takes part.
+
+Run the suite alone as the [native replay](../native/README.md) describes, with
+the parts of row 56 of [suites.lyr](../suites.lyr). Its directory needs `c3` and
+`lower3` of suite 0.
 
 ## Rows
 
@@ -33,11 +37,13 @@ The program reads one byte, checks that part of the cases and writes K.
 | --- | --- |
 | 0–2 | Meet, join, cover and equality for all 6,561 pairs of assignments |
 | 3–11 | The same for 6,912 pairs of faces of two dimensions: the 48 of i and k with those of i and k, of k and l and of j and l |
-| 12–14 | 210 terms in place of a dimension: every literal and every meet and join of two literals. Each goes into 41 faces that together have every assignment |
+| 12–18 | 420 terms in place of a dimension: every literal, every meet and join of two literals, the reversal of every literal and of 200 nested terms such as `(x ∧ y) ∨ z`. Each goes into 41 faces that together have every assignment |
 
 A part takes at most two thirds of the five billion instructions of a native
 program.
 
-Forty-six wrong versions of the library, such as a meet that ignores a clash,
-a join that keeps a subsumed assignment or a substitution into the first cell
-only, each fail in at least two parts. Each changes one place of `faces.lyr`.
+Fifty-five wrong versions of the library each fail in at least one part. Each
+changes one place of `faces.lyr`, such as a meet that ignores a clash, a join
+that keeps a subsumed assignment or a substitution into the first cell only.
+Four of them are wrong for nested terms alone, for example a reversal that
+takes its term for a dimension.
