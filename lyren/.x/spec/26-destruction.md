@@ -378,8 +378,10 @@ This is a static obligation unless a provider requires runtime tracking.
    of cycles. No tracing collector or implicit counting is
    required.
 
-The [scenario ledger](../tests/destruction.jsonl) distinguishes pending
-`nll_` and `storage_` observations from executable stage evidence.
+The [destruction suite](../../../tests/compiler/destruction/README.md) replays
+the [scenario ledger](../tests/destruction.jsonl). Its
+[listing](../../../tests/compiler/destruction/rows.txt) marks the rows without
+a program as pending, most `nll_` and `storage_` rows among them.
 
 ## Field updates
 

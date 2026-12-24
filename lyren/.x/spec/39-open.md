@@ -8,8 +8,8 @@ Use the linked issue for current status. Each design question has a concrete acc
 
 The [next-dialect record](10-elaboration.md) settles definition syntax,
 nominal identity and eligible signature names for #223 and #66. It also
-specifies checking boundaries for #67 and #68. Track remaining work in
-those issues. See the [acceptance corpus](../../../tests/elaboration/).
+specifies checking boundaries for #68 and the closed #67. Track remaining
+work in the open issues. See the [cases](../tests/README.md).
 
 ## [#223](https://github.com/ubugeeei-prod/lyren/issues/223) Typed clauses and uniform definitions
 
@@ -19,14 +19,6 @@ The [proposal and acceptance cases](04-typed-clauses.md) cover dependent results
 
 [Stage semantics and migration](16-division.md) are settled.
 Track implementation and differential replay against the [acceptance cases](../tests/division.jsonl).
-
-## [#65](https://github.com/ubugeeei-prod/lyren/issues/65) Disambiguate clause bars, bitwise OR and nested expression boundaries
-
-[Clause boundaries](05-bars.md) are settled. Track parser,
-formatter and recovery against the [syntax cases](../tests/bars.jsonl).
-[Guards](06-guards.md) are pure. R146 observes evaluator events.
-
-Scope — Book pp. 25–28, 45, 294, R229–R240
 
 ## [#66](https://github.com/ubugeeei-prod/lyren/issues/66) Specify generalization, default construction and ambiguity boundaries
 

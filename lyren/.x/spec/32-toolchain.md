@@ -57,20 +57,22 @@ static binary. No upstream library is selected by this contract.
 Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../../bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../../compiler/), the standalone IR in [Coda](../../../coda/), document services in [document](../../document/), rules and Lyren models in this directory, fixtures in [tests](../../../tests/) and reproducible checks in [.x](../../../.x/). The [CLI](../../build/) and [language server](../../lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
 
 The [Linux handoff](../../compiler/standalone/) already produces standalone
-C0 tools. The [native workspace CLI](../../build/) can run without Rust.
-Its configuration reader still accepts a restricted subset. C1 through C3 are planned stages.
+C0 tools. The [native workspace CLI](../../build/) needs no compiler of
+another language and reads [configuration modules](../../compiler/build/) of
+S0. C1 through C3 are planned stages. The [checker](../../elaborate/) of the
+next dialect, which reads parts of their language, is written in S0.
 
 | Stage | Scope and acceptance |
 | --- | --- |
 | [B0](../../bootstrap/b0/) | Validate a bounded instruction image before execution. Check integer operations, calls, branches, storage, stream I/O and fuel. Keep parsing, compiler policy and target lowering outside the seed. |
-| [S0](s0/) | Revision 6 is the explicit, first-order compiler-writing dialect with byte sequences, local bindings, products, named sums, match and an invocation arena. Its ASCII lexer and unsigned slash are dialect-specific. |
+| [S0](s0/) | Revision 7 is the explicit, first-order compiler-writing dialect with byte sequences, local bindings, products, named sums, match and an invocation arena. Its ASCII lexer and unsigned slash are dialect-specific. |
 | [C0 core](../../bootstrap/c0/core/) | Compile the supported subset to B0. Compare the checked-in image with two rebuilds under pinned inputs. Keep the provenance of the first translation and independently audit it. A fixed point cannot verify the translating program. |
-| [Native prototype](../../compiler/backends/native/) | Lower validated B0 records directly to static Linux x86-64 ELF. Reject invalid images before writing bytes. Check exit status before consuming output. Compare observable bytes and termination with the interpreter under comparable budgets. Fixed instruction slots and native trap reporting are prototype choices. The combined C0 front end and backend share an instruction buffer and already rebuild a byte-identical native compiler for the supported S0 subset. Compare direct output with the two-step route. Independent reconstruction remains separate. |
+| [Native prototype](../../compiler/backends/native/) | Lower validated B0 records directly to static Linux x86-64 ELF or to [objects](../../compiler/backends/native/darwin_arm64.md) for macOS on arm64. Reject invalid images before writing bytes. Check exit status before consuming output. Compare observable bytes and termination with the interpreter under comparable budgets. Fixed instruction slots and native trap reporting are prototype choices. The combined C0 front end and backend share an instruction buffer and already rebuild a byte-identical native compiler for the supported S0 subset. Compare direct output with the two-step route. Independent reconstruction remains separate. |
 | C1 | Write in the preceding subset. Introduce modules, polymorphism and borrowing. |
 | C2 | Add effects, dependent elaboration and a small independent evidence checker. |
 | C3 | Extend to paths, universes and the remaining language. Keep formal definitions, executable judgments and theorems in Lyren. |
 
-At each transition pin source, toolchain, target, options and dependencies. Compare successive binaries, interfaces and observations. Record expected representation changes and the first generation where they occur. Preserve the original image audit even when later builds agree. Retire the Rust reference only with a reproducible starting artifact and documented provenance.
+At each transition pin source, toolchain, target, options and dependencies. Compare successive binaries, interfaces and observations. Record expected representation changes and the first generation where they occur. Preserve the original image audit even when later builds agree. The Rust reference is retired, so keep the starting artifact reproducible and its provenance documented.
 
 ## Lowering and Coda
 
@@ -82,7 +84,7 @@ Check names, types, evidence, usage, effects and lifetime obligations before era
 
 Use a versioned internal convention where all participants can rebuild. Flatten arguments and remove known environments only there or behind a preserving wrapper. Stable external boundaries name the target, symbol, calling convention, layout, lifetime, ownership, mutability, release function and failure policy. No unwinding or cancellation across an unprepared frame. Test C calls both ways with two u32 arguments, then a byte tag and four-byte count. At alignment four expect offsets 0 and 4 and size 8. Ignore padding contents. Buffers need an address and length. Retention requires an explicit lifetime or ownership transfer.
 
-Write ELF64 directly first. Relocatable ELF, Mach-O and PE/COFF are follow-on targets. Wasm Core uses numeric signatures and linear memory. Specify component and WASI contracts separately [#75](https://github.com/ubugeeei-prod/lyren/issues/75). Include only reachable code and data in ordinary executables. Keep proof terms, package indexes and compiler state out of them.
+Write ELF64 directly first. Mach-O objects for arm64 exist too. Relocatable ELF and PE/COFF are follow-on targets. Wasm Core uses numeric signatures and linear memory. Specify component and WASI contracts separately [#75](https://github.com/ubugeeei-prod/lyren/issues/75). Include only reachable code and data in ordinary executables. Keep proof terms, package indexes and compiler state out of them.
 
 The proposed development container has a read-only index with magic, version, target identity and count. Each entry stores kind, flags, offset, stored length, expanded length and content digest. Validate bounds and limits before decoding. Reject unknown mandatory sections and skip unknown optional ones. Load signatures on lookup, transparent bodies on reduction, evidence on rechecking, IR on optimization, code on linking and source maps on demand. See the [artifacts profile](34-artifacts.md).
 

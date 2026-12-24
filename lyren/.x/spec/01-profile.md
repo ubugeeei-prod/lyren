@@ -37,8 +37,16 @@ It carries no public stability promise.
 ## Replay
 
 A scenario gives a precondition or action and an expected observation.
-Compare semantic outcomes independently of diagnostic text. These scenarios
-need adapters. Never count a parsed record or skipped target as a pass.
+Compare semantic outcomes independently of diagnostic text. A file runs only
+through an adapter. [Native suites](../../../tests/compiler/suites.lyr) replay
+rows of kernel, numeric, memory, layout, execution, syntax, judgments,
+inference, abi, inspection and the Coda cases. The
+[CLI suite](../../build/tests/executable.lyr) builds S0 programs for rows of
+computation, cost, services, operations and crypto.
+[Reference models](../../../tests/compiler/models/README.md) play the rows of
+concurrency and artifacts, which no compiled program replays yet. An adapter
+may cover only some rows of a file. The other files of the table have no
+adapter yet. Never count a parsed record or skipped target as a pass.
 
 * [Literal vectors](../tests/bits.jsonl) use exact signed decimal input,
   nearest-even and the expected IEEE bit pattern written most significant
@@ -65,8 +73,11 @@ cold and warm builds. A type soundness claim additionally requires the
 
 From the repository root run each S0 model with lyren exec and check exit
 success and exact output. The [CLI suite](../../build/tests/executable.lyr)
-checks all five reference calculations on each workspace replay. The compiler
-still needs independent layout probes, concurrency replay and code audits.
+checks all six reference calculations on each workspace replay. The
+[layout suite](../../../tests/compiler/layout/README.md) compares the layout
+engine with niches.lyr. The concurrency rows run only on the
+[reference model](../../../tests/compiler/models/README.md), and code audits are
+still missing.
 
 * [orders.lyr](../tests/orders.lyr) emits
   `110011010111111011111000011000100001100011001`.

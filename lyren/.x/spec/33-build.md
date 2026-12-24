@@ -20,8 +20,8 @@ Helpers remain ordinary bindings. Library constructors in env.std.build
 produce typed data. A module imports each name that it uses, at its top.
 Nothing is imported implicitly. No function name has special syntax.
 
-The repository root composes independent projects. For example, after
-the planned component renames the workspace can look like this.
+The repository root composes independent projects. For example, the
+workspace can look like this.
 
 ```lyren
 let env.std.build.(workspace, member)
@@ -125,5 +125,6 @@ sources, a pinned toolchain and an empty cache. Apply the scenario setup
 before requesting the indicated operation. For paired runs retain the
 first cache unless instructed otherwise. Check the observation in the
 trace, graph or artifacts independently of diagnostic text. Rejection
-during planning must launch zero product actions. These scenarios await
-the full configuration adapter.
+during planning must launch zero product actions. The
+[build replay](../tests/build/README.md) sends each scenario to the driver
+and reports those that it cannot complete as unsupported.

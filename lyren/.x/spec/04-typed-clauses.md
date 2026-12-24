@@ -3,8 +3,9 @@
 [03 · Source profile 1](03-syntax.md) · [Contents](README.md) · [05 · Clause boundaries and bitwise OR](05-bars.md)
 
 [Next-dialect decisions](10-elaboration.md) and remaining implementation work for [#223](https://github.com/ubugeeei-prod/lyren/issues/223).
-The [checked subset](#checked-subset) implements typed variable clauses.
-The remaining examples are acceptance criteria for a future dialect. The
+The [checked subset](#checked-subset) implements typed variable clauses, and
+the [next-dialect checker](../../elaborate/declarations.md) reads more forms.
+The remaining examples are acceptance criteria. The
 [current draft](02-language.md), S0 and C0 retain their existing meanings.
 See [S0 revision 7](s0/#uniform-definitions-in-revision-7) for the executable subset.
 
@@ -42,8 +43,8 @@ term. Running an equality test would provide no such evidence.
 
 Keep bars one indentation level below the binding, and
 [align related lines](02-language.md#source-and-formatting). Whitespace
-does not select a parse. The general bar boundary remains tracked in
-[#65](https://github.com/ubugeeei-prod/lyren/issues/65).
+does not select a parse. The [next chapter](05-bars.md) says where a clause
+ends.
 
 ## One application rule
 
@@ -236,7 +237,8 @@ identities intact when renaming a usage parameter. The preliminary
 prefix spelling `(0 x : a)` is superseded. Do not accept it as a second
 quantity spelling. Preserve literal patterns and grouped names, including
 inside function types.
-This decision does not change S0 or the explicit dependent checker.
+The [dependent checker](../../compiler/dependent/README.md#usage-annotations)
+checks these annotations. S0 has none.
 
 See [usage contracts](10-elaboration.md#usage-inference-and-polymorphism)
 and the [usage cases](../tests/types/usage/).
@@ -353,10 +355,12 @@ clause or an anonymous typed lambda. A single S0 clause and ordinary
 match arms keep their existing grammar. See the [fixture](../../../tests/dependent/overloads.lyr)
 and run `lyren test //editor:overloads` for positive and negative checks.
 See [inference and exported overloads](42-inference.md) for full-language
-rules. Constructor matrices, nominal heads, guards, wider numeric types,
-export and general lowering still need implementation coverage. The
-[standalone specializer](../../compiler/dependent/specialize.md) can
-already lower resolved overloads in scalar programs to S0.
+rules. The [next-dialect checker](../../elaborate/declarations.md) also
+selects by nominal types and by integers of every width, reads guards and
+checks public sets, and the [reference evaluator](../../interpret/) runs them.
+Constructors in clause heads and general lowering still need implementation
+coverage. The [standalone specializer](../../compiler/dependent/specialize.md)
+can already lower resolved overloads in scalar programs to S0.
 
 ## Boundary cases for the implementation
 
