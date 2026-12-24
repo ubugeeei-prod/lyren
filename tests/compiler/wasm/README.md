@@ -38,11 +38,14 @@ D=$(mktemp -d .work/wasm/run.XXXXXX)
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
-cat "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$D/link.lyr"
+bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$D/link.lyr"
 "$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
 "$D/c0" < "$D/link.lyr" > "$D/link.b0"
 "$LOWER0" < "$D/bind.b0" > "$D/bind"
-"$LOWER0" < "$D/link.b0" > "$D/link"
+# LOWER0 refuses the linker, which asks for more than one MiB of memory.
+cat "$N"/{linux_x64,lower_entry}.lyr | "$D/c0" | "$LOWER0" > "$D/lower"
+chmod 700 "$D/lower"
+"$D/lower" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
 
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
@@ -203,7 +206,7 @@ cat "$W"/{templates,lower,wasm1}.lyr > "$D/wasm1.lyr"
 cat "$W"/{templates,lower,wasi1}.lyr > "$D/wasi1.lyr"
 cat lyren/build/plan.lyr > "$D/plan.lyr"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
-cat "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$D/link.lyr"
+bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$D/link.lyr"
 for f in state run wide calls module entry; do cat "$T/engine_$f.lyr"; echo; done > "$D/engine.lyr"
 ```
 

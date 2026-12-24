@@ -43,7 +43,9 @@ n=lyren/compiler/backends/native
 "$seed" < "$c/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
 sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
-cat "$n"/{process_table,linux_{x64,code,records,segments,process}}.lyr | "$work/c0" | "$seed" > "$work/link"
+cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
+chmod 700 "$work/lower"
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,process}}.lyr | "$work/c0" | "$work/lower" > "$work/link"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 chmod 700 "$work/bind" "$work/link" "$work/trim"
 cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \

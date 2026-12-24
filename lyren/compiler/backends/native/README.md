@@ -114,6 +114,19 @@ files behind `linux_x64.lyr`:
 The process linker also needs [process_table.lyr](process_table.lyr), in front of
 all other files. The linker for macOS reads the same table.
 
+Join the files of a unit with [.x/join.sh](../../../../.x/join.sh). It puts the
+line in which `linux_code.lyr` asks for [memory](../../../bootstrap/b0/README.md#memory)
+at the top, where C0 wants it. The seed refuses such a program, so let it lower
+the [plain lowerer](#linux-x86-64-lowering) and use that one:
+
+```
+n=lyren/compiler/backends/native
+cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
+chmod 700 "$work/lower"
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,process}}.lyr |
+  "$work/c0" | "$work/lower" > "$work/link"
+```
+
 The image, the state and the code of a program have these properties.
 
 - **Segments.** A segment ends at a branch, a call, a return, a stream or a
@@ -145,9 +158,11 @@ exception: a segment that has less fuel left than all its records take ends
 there with `Out of fuel`, even if one of its records would have trapped
 first. Both exit with 1, and what the program wrote before is the same.
 
-These lowerers take at most 65,536 records. The generator is a B0 program with a
-budget of its own. Dense images of that size, such as one of calls or of
-divisions only, take less than 4.6 of its five billion instructions.
+These lowerers take the [longest image](../../../bootstrap/b0/README.md#length),
+262,144 records. The generator is a B0 program with a budget of its own. A
+program of C0 takes about 40,000 instructions for each record, and dense images
+take more: one that holds only conditional branches needs 24 billion. So
+`linux_code.lyr` asks for 6 MiB of memory, which pay for 30 billion.
 
 The process linker checks every branch of the image before it replaces
 imports and byte I/O. Only those may enter the host routines behind the
