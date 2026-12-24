@@ -24,6 +24,18 @@ process and exits zero with empty stderr.
    from the dependent checker core and run it once per phase B frame.
    The joined lines must equal [kernel.txt](../../solver/kernel.txt).
 
+The harness streams the frames and outputs of the phases through one
+buffer, so their size does not depend on its arena. These limits remain:
+
+| File | Bytes | Reason |
+| --- | --- | --- |
+| `DIR/outputs` and `DIR/second` together | 131,072 | The client keeps them in one region |
+| A source or scenario file | 65,535 | The buffer that holds one file |
+| `DIR/kernel-output` | 1,024 | The buffer for one line of the adapter |
+
+A larger file fails the suite with a line that names the file and the
+limit, such as `DIR/outputs holds more than 131072 bytes`.
+
 On failure inspect `DIR/phase`, `DIR/frames`, `DIR/outputs`,
 `DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/kernel-input` and
 `DIR/kernel`.
