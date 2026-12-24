@@ -392,7 +392,7 @@ Three limits stay open next to these steps:
 - **Kernel.** Accepted replay is no kernel proof. A chain needs nodes of two
   premises, because the adapter refuses three. It rebuilds many chains of three
   facts and none of four, for the reasons that Tono gives under
-  [what the kernel lacks](../../../tono/README.md#what-the-kernel-lacks).
+  [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
   Longer proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
 - **Size.** Tono is close to the [limit of one unit](../../../tono/README.md#limits).
