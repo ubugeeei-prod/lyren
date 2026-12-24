@@ -45,6 +45,8 @@ reproduction path. On Linux x86-64 both commands enter the same shell.
 
 Without Nix, follow the prerequisites for [Linux x86-64](.x/checks.md)
 or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).
+On Windows, run `./x.ps1` in place of `./x`. It runs the same commands in
+the default WSL distribution, which needs the Linux prerequisites.
 Rerun `./x boot` to refresh the toolchain or set `LR` to an existing
 driver's absolute path.
 
