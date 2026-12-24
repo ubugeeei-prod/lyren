@@ -59,9 +59,10 @@ let stop :=
     | _  -> stop b (i + 1)
 
 // lyren marks the suite's own file on a final line that starts with byte 1:
-// the path to report and, after a tab, the input line on which that file
-// starts, 1 when the input is the file alone. The mark is not part of the
-// suite. Without one the report has no path.
+// the path to report, then behind tabs the input line on which that file
+// starts and the one on which its module starts. Both are 1 when the input
+// is the file alone. The mark is not part of the suite. Without one the
+// report has no path.
 let mark_at :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> i
@@ -88,13 +89,16 @@ let number :=
       | false -> n
   )
 
-let first_line :=
-  | (b : bytes) (mark : u32) : u32 -> (
-    let end := path_end (b, mark + 1);
-    match get (b, end) with
-      | 9 -> number b (end + 1) 0
-      | _ -> 1
-  )
+// The number behind the tab at i, or 1 when no tab is there.
+let line_field :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 9 -> number b (i + 1) 0
+    | _ -> 1
+
+let line_start :=
+  | (b : bytes) (i line : u32) : u32 -> match line with
+    | 1 -> i
+    | _ -> line_start b (stop b i + 1) (line - 1)
 
 let hex :=
   | (x : u32) : u32 -> match x < 10 with
@@ -124,16 +128,24 @@ let path_literal :=
       path_literal b (i + 1) end
     )
 
-// main comes first and starts the run with the path of the suite's file.
-// suite_steps declares its result, so C0 accepts the call before it.
+// main starts the run with the path of the suite's file, which is empty
+// without a mark.
 let entry :=
   | (b : bytes, mark : u32) : u32 -> (
-    let _ := emit "let main :=\n  | (_ : u32) : u32 ->\n";
-    let _ := emit "    suite_steps (suite_start \"";
-    let _ := match get (b, mark) with
-      | 1 -> path_literal b (mark + 1) (path_end (b, mark + 1))
-      | _ -> 0;
-    emit "\", 0)\n\n"
+    let path := mark + 1;
+    let _    := emit "\nlet main :=\n  | (_ : u32) : u32 ->\n";
+    let _    := emit "    suite_steps (suite_start \"";
+    let _    := path_literal b path (path_end (b, path));
+    emit "\", 0)\n"
+  )
+
+// What the generated code uses of the runtime, which is a module. Imports
+// come first, so this one goes to the start of the suite's module.
+let import_runtime :=
+  | (_ : u32) : u32 -> (
+    let _ := emit "let env.deps.test.test_runtime.(\n";
+    let _ := emit "  suite_case, suite_close, suite_expect, suite_live, ";
+    emit "suite_start,\n  suite_total,\n)\n\n"
   )
 
 let skip :=
@@ -321,13 +333,13 @@ let trailing :=
   )
 
 let suite :=
-  | (b : bytes, pos : u32, line : u32, base : u32) : u32 -> (
+  | (b : bytes, pos : u32, line : u32, base : u32, module : u32) : u32 -> (
     let p   := skip b pos;
     let raw := stop b p;
     let end := trim b p raw;
     let _   := require (0 < get (b, p)) line;
     match exact b p end "env.test (" with
-      | false -> suite (b, raw + 1, line + 1, base)
+      | false -> suite (b, raw + 1, line + 1, base, module)
       | true  -> (
         let start    := skip b (raw + 1);
         let last     := stop b start;
@@ -336,7 +348,9 @@ let suite :=
         let _        := require imported (line + 1);
 
         // The helpers before env.test, then the generated step table.
-        let _ := copy b 0 pos;
+        let _ := copy b 0 module;
+        let _ := import_runtime 0;
+        let _ := copy b module pos;
         let _ := emit "\nlet suite_step :=\n";
         let _ := emit "  | (suite_run : bytes, suite_index : u32) : bool -> ";
         let _ := emit "match suite_index with\n";
@@ -347,11 +361,13 @@ let suite :=
 // Read the mark, then hide it from every later scan.
 let main :=
   | (_ : u32) -> (
-    let b    := alloc 60016;
-    let _    := ingest b 0 1;
-    let mark := mark_at b 0;
-    let base := first_line b mark;
-    let _    := entry (b, mark);
-    let _    := put (b, mark, 0);
-    suite (b, 0, 1, base)
+    let b      := alloc 60016;
+    let _      := ingest b 0 1;
+    let mark   := mark_at b 0;
+    let place  := path_end (b, mark + 1);
+    let base   := line_field (b, place);
+    let module := line_start b 0 (line_field (b, path_end (b, place + 1)));
+    let _      := put (b, mark, 0);
+    let _      := suite (b, 0, 1, base, module);
+    entry (b, mark)
   )

@@ -103,15 +103,15 @@ selected case.
 The bootstrap accepts u32 expressions separated by a space, to_be and a
 space. Evaluation is left to right and each expression runs once.
 Names beginning with suite_ and main are reserved for generated code.
-The runtime uses no other names, not even for inputs and locals, so a
-helper may take any other name.
+The runtime is a module of its own, so a helper may take any other name.
 
 ## Expansion
 
 Compile suite.lyr and feed it the test source. On failure discard partial
-output and read the last T1 diagnostic for the source line. On success
-prepend test_runtime.lyr and LF to the generated S0, then compile and
-run with empty input. The generated main starts the run. suite_step is a
+output and read the last T1 diagnostic for the source line. On success put
+test_runtime.lyr, the header `let env.module := env.deps.test.test_runtime`
+and LF before the generated S0, then compile and run with empty input. The
+generated main starts the run. suite_step is a
 table with one arm per step, which opens a case, checks one expectation
 or closes the case. A loop calls it with indexes from 0 and calls
 itself in tail position, so a long suite does not deepen the native
@@ -119,14 +119,15 @@ call stack. The normal C0 source, token and instruction limits apply to
 the expanded program. Type errors refer to the expanded source.
 
 The input may end with a mark, a line that starts with byte 1: the path
-to report, then optionally a tab and the input line on which the
-suite's own file starts. lyren appends `LF, 1, FILE` to a file suite. In
-mode T the [interface linker](../build/interfaces.lyr) appends the last
-unit's package-relative path and its first line. The translator escapes
-the path into a string literal and removes the mark before it reads the
-suite. T1 lines still count from the start of the input, which for a
-label suite includes its libraries. Without a mark the report gives
-LINE:COLUMN alone.
+to report, then optionally the input lines on which the suite's own file
+starts and on which its module starts, each behind a tab. lyren appends
+`LF, 1, FILE` to a file suite. In mode T the
+[interface linker](../build/interfaces.lyr) appends the last unit's
+package-relative path and these lines. The translator escapes the path into
+a string literal and removes the mark before it reads the suite. It imports
+the runtime at the start of the module. T1 lines still count from the start
+of the input, which for a label suite includes its libraries. Without a mark
+the report gives LINE:COLUMN alone.
 
 A hand-written program can join the runtime and check its own steps
 with suite_ok and suite_eq, as the [document replay](../../tests/compiler/document/)
