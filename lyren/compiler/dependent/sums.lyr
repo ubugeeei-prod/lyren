@@ -3,20 +3,32 @@
 // declaration loop calls define_sum and paths.lyr calls sum_induction.
 
 // An alternative (52) holds its name, the type that it states and the next
-// alternative. Only the group's parenthesis ends the last one.
+// alternative. Only the group's parenthesis ends the last one. A sum can have
+// more alternatives than calls can nest, so nothing here recurs over them.
 let declared_sum :=
   | (b : bytes) : u32 -> (
-    let id   := name b;
-    let ty   := constructor_inputs b;
-    let next := match token b with
-      | 41  -> 0
-      | 124 -> (
-        let bar := advance b;
-        declared_sum b
-      )
-      | _   -> reject b 31 (here b);
-    node b 52 (at_pos b id) id ty next
+    let item := alternative b;
+    let _    := more_alternatives b item;
+    item
   )
+
+let alternative :=
+  | (b : bytes) : u32 -> (
+    let id := name b;
+    let ty := constructor_inputs b;
+    node b 52 (at_pos b id) id ty 0
+  )
+
+let more_alternatives :=
+  | (b : bytes) (last : u32) : u32 -> match token b with
+    | 41  -> 0
+    | 124 -> (
+      let bar  := advance b;
+      let next := alternative b;
+      let _    := store32 b (last + 16) next;
+      more_alternatives b next
+    )
+    | _   -> reject b 31 (here b)
 
 // The type of a constructor as a quantified type (11): implicit inputs
 // {n : a}, at most one payload, an atom, and the result. No written result
@@ -124,13 +136,26 @@ let complete_sum :=
   )
 
 let constructors :=
-  | (b : bytes) (former item : u32) : u32 -> match item with
+  | (b : bytes) (former item : u32) : u32 -> (
+    let start := constructor b former item;
+    let _     := more_constructors b former start (third b item);
+    start
+  )
+
+let constructor :=
+  | (b : bytes) (former item : u32) : u32 -> (
+    let ty := constructor_type b 0 former (first b former) item (parameters b former);
+    node b 50 (first b item) former ty 0
+  )
+
+let more_constructors :=
+  | (b : bytes) (former last item : u32) : u32 -> match item with
     | 0               -> 0
     | _ when failed b -> 0
     | _ -> (
-      let ty := constructor_type b 0 former (first b former) item (parameters b former);
-      let next := constructors b former (third b item);
-      node b 50 (first b item) former ty next
+      let next := constructor b former item;
+      let _    := store32 b (last + 16) next;
+      more_constructors b former next (third b item)
     )
 
 // The closed type of a constructor: the n parameters of its sum as implicit
@@ -212,14 +237,20 @@ let declare_constructors :=
       declare_constructors b (third b item)
     )
 
-// One key per constructor stands for its method and prints as its name.
-let method_keys :=
-  | (b : bytes) (item : u32) : u32 -> match item with
-    | 0 -> 0
+// One key per constructor stands for its method and prints as its name. The
+// links (14) hold each key and its constructor, the last one first.
+let method_links :=
+  | (b : bytes) (item links : u32) : u32 -> match item with
+    | 0 -> links
     | _ -> (
       let key := node b 1 0 0 0 (at_pos b item);
-      node b 53 0 key (method_keys b (third b item)) 0
+      method_links b (third b item) (node b 14 0 key item links)
     )
+
+let method_keys :=
+  | (b : bytes) (links keys : u32) : u32 -> match links with
+    | 0 -> keys
+    | _ -> method_keys b (third b links) (node b 53 0 (first b links) keys 0)
 
 // The input of a function type that ends in no other function type.
 let last_input :=
@@ -247,10 +278,10 @@ let sum_induction :=
       | 0 -> reject_at b 37 arg
       | _ -> fits b arg entry (sum_motive b own inner rank) 37;
 
-    let keys := method_keys b items;
-    let step := node b 51 0 motive keys 0;
+    let links := method_links b items 0;
+    let step  := node b 51 0 motive (method_keys b links 0) 0;
     let (target, result) := over_element b step own inner;
-    let (term, claim)    := over_methods b motive own items keys target result;
+    let (term, claim)    := over_methods b motive own links target result;
     let fact := remember b head (node b 11 0 (fresh b) family claim);
     typed b term claim
   )
@@ -276,13 +307,14 @@ let over_element :=
       )
   )
 
+// The function over the methods and its type, from the last method outwards.
 let over_methods :=
-  | (b : bytes) (motive own item keys term ty : u32) : (u32, u32) -> match item with
+  | (b : bytes) (motive own links term ty : u32) : (u32, u32) -> match links with
     | 0 -> (term, ty)
     | _ -> (
-      let key    := first b keys;
-      let domain := method_at b motive own item;
-      let (body, end) := over_methods
-        b motive own (third b item) (second b keys) term ty;
-      (node b 12 0 key domain body, node b 11 0 key domain end)
+      let key    := first b links;
+      let domain := method_at b motive own (second b links);
+      let body   := node b 12 0 key domain term;
+      let end    := node b 11 0 key domain ty;
+      over_methods b motive own (third b links) body end
     )
