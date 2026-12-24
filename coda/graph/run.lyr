@@ -47,28 +47,22 @@ let stack          := places.types + 1024
 let value :=
   | (frame n : u32) : u32 -> frame + 16 + 8 * n
 
-// Whether there is room for the blocks and the memory of the module, or for
-// a frame.
-let {public} space := (
-  | fits
-  | overflows
-)
-
-// Check every function and give each of its blocks a row.
+// Check every function and give each of its blocks a row, if there is room
+// for them and for the memory of the module.
 let {public} link :=
-  | (b : bytes) : space -> match cells.load b places.memory with
-    | _ when state.most_pages < cells.load b places.memory -> overflows
+  | (b : bytes) : places.space -> match cells.load b places.memory with
+    | _ when state.most_pages < cells.load b places.memory -> places.overflows
     | _                                                    -> link_from b places.code 0
 
 let link_from :=
-  | (b : bytes) (at first : u32) : space -> match at with
-    | _ when at = cells.load4 b places.code_end -> fits
+  | (b : bytes) (at first : u32) : places.space -> match at with
+    | _ when at = cells.load4 b places.code_end -> places.fits
     | _ -> (
       let next  := check.function b at;
       let count := code.blocks b at |> cells.load b;
       let name  := cells.load b at;
       match row_room with
-        | _ when row_room < first + count -> overflows
+        | _ when row_room < first + count -> places.overflows
         | _ -> (
           let _ := names.set_mark b name first;
           let _ := cells.load b places.value_count |> names.set_values b name;
@@ -89,14 +83,14 @@ let note :=
 
 // Give function n its frame at a place. The caller's parts are set apart.
 let enter :=
-  | (b : bytes) (n frame : u32) : space -> (
+  | (b : bytes) (n frame : u32) : places.space -> (
     let end := names.values b n |> value frame;
     match end with
-      | _ when places.extent < end -> overflows
+      | _ when places.extent < end -> places.overflows
       | _ -> (
         let _ := names.mark b n |> cells.store b (frame + 10);
         let _ := cells.store4 b (frame + 12) end;
-        fits
+        places.fits
       )
   )
 
@@ -105,13 +99,13 @@ let {public} first_input := value stack 0
 // Run function n, whose inputs stand in the first frame.
 let {public} function :=
   | (b : bytes) (n fuel : u32) : outcome -> match enter b n stack with
-    | fits -> (
+    | places.fits -> (
       let list := names.code b n |> code.inputs b;
       let row  := rows + 6 * names.mark b n;
       let _    := cells.store4 b stack 0;
       step b fuel stack (cells.load4 b row) (cells.load b list)
     )
-    | overflows -> out_of_room
+    | places.overflows -> out_of_room
 
 // One transition. at is the instruction and next the value that it
 // defines.
@@ -158,7 +152,7 @@ let step :=
           let n   := cells.load  b (at    + 2);
           let new := cells.load4 b (frame + 12);
           match enter b n new with
-            | fits -> (
+            | places.fits -> (
               let _   := operands b frame (at + 4) (value new 0);
               let _   := cells.store4 b new frame;
               let _   := cells.store4 b (new + 4) (code.after_list b (at + 4));
@@ -166,7 +160,7 @@ let step :=
               let row := rows + 6 * names.mark b n;
               step b (fuel - 1) new (cells.load4 b row) (cells.load b (at + 4))
             )
-            | overflows -> out_of_room
+            | places.overflows -> out_of_room
         )
         | words.acting   -> (
           let count := words.taken op;
@@ -240,13 +234,13 @@ let ending :=
         let n := cells.load b (at + 2);
         let _ := operands b frame (at + 4) spare;
         match enter b n frame with
-          | fits -> (
+          | places.fits -> (
             let count := cells.load b (at + 4);
             let _     := cells.copy b spare (spare + 8 * count) (value frame 0);
             let row   := rows + 6 * names.mark b n;
             (returned, frame, cells.load4 b row, count)
           )
-          | overflows -> (out_of_room, 0, 0, 0)
+          | places.overflows -> (out_of_room, 0, 0, 0)
       )
       | words.trap    -> (trapped, 0, 0, 0)
       | words.endless -> (trapped, 0, 0, 0)
