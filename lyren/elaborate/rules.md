@@ -270,15 +270,12 @@ inputs, type parameters, sums, records and overload sets.
   share one head for overloads, and neither an operator nor a text hole
   takes one.
 - **Slices.** `slice A` borrows a contiguous initialized range of `A`, as
-  [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory)
-  describes. `slice.get : u32 -> ref (slice A) -> option (ref A)` is total and
-  adds no failure effect, as
-  [chapter 43](../.x/spec/43-operations.md#storage-text-and-services) gives
-  it, so a pure guard may use it. Its index is the default integer type,
-  since there is no target index type. `slice.at` and `slice.split_at` need a
-  checked length and are missing, and so is the view of an
-  [array](README.md#arrays), so no slice can be constructed yet. A local or
-  declaration named `slice` hides the word.
+  [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory) says.
+  By [chapter 43](../.x/spec/43-operations.md#storage-text-and-services)
+  `slice.get : u32 -> ref (slice A) -> option (ref A)` is total and adds no
+  failure effect, so a pure guard may use it. `slice.at`, `slice.split_at`
+  and the view of an [array](README.md#arrays) are missing, so no slice can
+  be made yet. A local or declaration named `slice` hides the word.
 - **Storage.** `box t` and `vec t` own what they hold and never copy, so
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and
