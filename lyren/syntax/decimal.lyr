@@ -2,26 +2,33 @@
 // lyren/syntax/numerals.lyr, whose exact reading, rounding modes, flags and
 // integers it shares.
 //
+// What a numeral is at decimal p s: a coefficient c, with numeral_inexact
+// when rounding changed the value, or an abs(c) that reaches 10^p.
+let numeral_fixed := (
+  | coefficient u32
+  | past_precision
+  | no_coefficient
+)
+
 // The coefficient of the numeral from start to end in the fixed decimal
 // form decimal p s of lyren/.x/spec/15-numeric.md: the value times 10^s
 // rounded once in mode from the exact value, so to nearest even 9.995 at
 // decimal 3 2 is 1000, and written in decimal into out, with a minus only
-// before a nonzero negative c, since the form has no signed zero. Return
-// true with numeral_inexact when rounding changed the value, false with
-// numeral_overflow when abs(c) reaches 10^p after rounding, writing
-// nothing, or false with no flag for a malformed numeral, p outside 1 to
-// 38, s above p, another mode or a numeral past the bounds here.
+// before a nonzero negative c, since the form has no signed zero. Nothing
+// is written past the precision, nor for a malformed numeral, p outside 1
+// to 38, s above p, another mode or a numeral past the bounds here, which
+// have no coefficient.
 let numeral_decimal :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end precision scale mode : u32) : (bool, u32) -> (
+    (start end precision scale mode : u32) : numeral_fixed -> (
     let (fits, sign, tn, td) := numeral_read b out work start end scale;
     let (n, d, t, r, dd, q) := work;
     match true with
-      | _ when 37 < precision - 1             -> (false, 0)
-      | _ when precision < scale              -> (false, 0)
-      | _ when numeral_toward_negative < mode -> (false, 0)
+      | _ when 37 < precision - 1             -> no_coefficient
+      | _ when precision < scale              -> no_coefficient
+      | _ when numeral_toward_negative < mode -> no_coefficient
       | _ when fits -> numeral_coefficient out n d t r dd q sign tn td precision mode
-      | _           -> (false, 0)
+      | _           -> no_coefficient
   )
 
 // q := floor(n / d), leaving the remainder in r. Return the bytes top that
@@ -41,7 +48,7 @@ let numeral_quotient :=
 // holds.
 let numeral_coefficient :=
   | (out n d t r dd q : bytes) (sign : numeral_sign) (tn td precision mode : u32)
-    : (bool, u32) -> (
+    : numeral_fixed -> (
     let (top, exact) := numeral_quotient n d t r q tn td;
     let _     := numeral_round r d t q sign exact mode top;
     let _     := numeral_clear dd 0 top;
@@ -52,13 +59,13 @@ let numeral_coefficient :=
       | _            -> numeral_inexact;
     match numeral_compare q dd top with
       | 0 -> numeral_spell out q t sign top flags
-      | _ -> (false, numeral_overflow)
+      | _ -> past_precision
   )
 
 // Write x in decimal, after a minus when it is negative and not zero.
 // Dividing x by ten leaves its digits in t, the lowest first.
 let numeral_spell :=
-  | (out x t : bytes) (sign : numeral_sign) (top flags : u32) : (bool, u32) -> (
+  | (out x t : bytes) (sign : numeral_sign) (top flags : u32) : numeral_fixed -> (
     let bits  := numeral_length x top;
     let count := numeral_tenths x t 0 top;
     let _     := match sign with
@@ -67,7 +74,7 @@ let numeral_spell :=
         | 0 -> 0
         | _ -> numeral_put out 45;
     let _ := numeral_emit out t count;
-    (true, flags)
+    coefficient flags
   )
 
 // Move the digits of x into t until x is zero, at least one. Return how

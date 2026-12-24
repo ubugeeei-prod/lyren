@@ -18,7 +18,7 @@ digit after the point worth four binary places. So R189's `0x1.8p+1` is
 24·2^-3, 3, exactly. It writes the IEEE bits of
 binary16, binary32, binary64 or binary128, as `width` names, rounded once
 in `mode`, into `out` as lowercase hex after its eight-byte header, most
-significant digit first, and returns true with the
+significant digit first, and returns `encoded` with the
 [flags](../.x/spec/15-numeric.md#floating-semantics) of the conversion,
 the sum of `numeral_inexact`, `numeral_underflow` and `numeral_overflow`.
 A value that is not exactly representable is inexact, one that rounds to
@@ -52,7 +52,7 @@ zero is `7f7fffff`. Tininess after rounding follows the mode too: rounding
 toward positive infinity takes 2^-126 - 3·2^-152 to 2^-126 without
 underflow, as an unbounded exponent rounds it there as well, while
 2^-126 - 2^-150, exact with an unbounded exponent, still underflows.
-Another mode returns false.
+Another mode returns `no_bits`.
 
 The arithmetic uses six unsigned integers of 160 bytes, which
 `numeral_work 0` allocates once and every call reuses, so converting
@@ -66,7 +66,7 @@ the point more than 380 places, a hex numeral of more than 311 digits or
 whose power of two could take either integer to 2^1264, such as
 `0x1p+1264`, a value whose quotient would not fit
 those integers, such as `1e-380` in binary128, a malformed numeral or
-another width returns false and leaves `out` empty. So the work per
+another width returns `no_bits` and leaves `out` empty. So the work per
 numeral is bounded and never a rounded guess.
 
 ## Fixed decimals
@@ -77,14 +77,14 @@ value into the fixed decimal form `decimal p s` of the
 [numeric profile](../.x/spec/15-numeric.md#decimal-and-storage): the
 coefficient c, the value times 10^s rounded once in `mode`, written in
 decimal with a minus only before a nonzero negative c, since the form has
-no signed zero. It returns true, with `numeral_inexact` when rounding
-changed the value, or false with `numeral_overflow` when abs(c) reaches
-10^p after rounding, writing nothing. So `numeric_decimal` of
+no signed zero. It returns `coefficient`, with `numeral_inexact` when
+rounding changed the value, or `past_precision` when abs(c) reaches 10^p
+after rounding, writing nothing. So `numeric_decimal` of
 [numeric.jsonl](../.x/tests/numeric.jsonl), 9.995 at `decimal 3 2` to
-nearest even, overflows: it rounds to the even 1000, which three digits
+nearest even, is past it: it rounds to the even 1000, which three digits
 cannot hold, while 9.985 rounds to 998 and 9.995 toward zero to 999. p
 outside 1 to 38, s above p, another mode, a malformed numeral or one past
-the bounds above returns false with no flag.
+the bounds above has `no_coefficient`.
 
 ## Fixed integers
 
