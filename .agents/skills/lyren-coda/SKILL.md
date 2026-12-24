@@ -52,6 +52,11 @@ rewrite.lyr. Take the next one from the
 passes that the suite compares, and seed a mistake to see that a comparison
 notices it.
 
+The [machine path](../../../coda/machine/README.md) chooses registers, and a
+witness checks them. A new rule of the choice gets a line in
+[refused.txt](../../../tests/compiler/coda-machine/README.md#wrong-allocators)
+with a mistake that the witness has to refuse.
+
 For a wire change update every producer, verifier, consumer and version
 fixture. For optimization compare observable results, traps, effect order,
 reachability and source mapping before measuring size. Check

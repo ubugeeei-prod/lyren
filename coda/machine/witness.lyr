@@ -1,0 +1,239 @@
+// Check the spots of a function without a look at how they were chosen.
+//
+// A block may expect the values of its list in needs.lyr, each in its spot.
+// Every edge to the block has to keep that promise, and block 0 gets none.
+// Then the walk goes through the block and keeps for each spot which value
+// it holds, and every operand has to be where the machine code looks for
+// it. No path can break a promise that each edge keeps. A list or a spot
+// that is wrong is refused at the first edge or operand that it harms.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.text
+
+let env.coda.graph.names
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.machine.registers
+
+let env.coda.machine.operands
+
+let env.coda.machine.tables
+
+let env.coda.machine.constants
+
+let env.coda.machine.forms
+
+let env.coda.machine.needs
+
+let {public} function :=
+  | (b : bytes) (at reached : u32) : u32 -> (
+    let _    := cells.load b at |> cells.store b places.at_function;
+    let _    := stand b 0 0;
+    let stop := tables.board + 2 * highest b registers.last_slot + 2;
+    let _    := tables.clear b tables.board stop;
+    let _    := needs.head b 0 |> promised b;
+    blocks b stop reached 0
+  )
+
+// The frame has room for the spots up to this one.
+let highest :=
+  | (b : bytes) (spot : u32) : u32 -> match get (b, tables.used + spot) with
+    | 1 -> spot
+    | _ -> match spot with
+      | 0 -> 0
+      | _ -> highest b (spot - 1)
+
+let blocks :=
+  | (b : bytes) (stop reached k : u32) : u32 -> match k = reached with
+    | true  -> 0
+    | false -> (
+      let n     := flow.nth b reached k;
+      let _     := stand b n 0;
+      let _     := tables.clear b tables.board stop;
+      let _     := needs.head b n |> expect b;
+      let list  := flow.start b n;
+      let v     := flow.first_value b n;
+      let count := cells.load b list;
+      let _     := define b v count;
+      let last  := flow.ending b n;
+      let i     := body b n (code.after_list b list) last (v + count) 0;
+      let _     := stand b n i;
+      let _     := ending b last;
+      let (way, left) := code.first_edge b last;
+      let _ := edges b way left;
+      blocks b stop reached (k + 1)
+    )
+
+// The place under examination, for a refusal.
+let stand :=
+  | (b : bytes) (n i : u32) : u32 -> (
+    let _ := cells.store b places.at_block n;
+    cells.store b places.at_index i
+  )
+
+let held :=
+  | (b : bytes) (spot : u32) : u32 -> cells.load b (tables.board + 2 * spot)
+
+// The board has a value plus one, or 0 if nothing is known about a spot.
+let hold :=
+  | (b : bytes) (v spot : u32) : u32 -> match spot with
+    | 0 -> 0
+    | _ -> cells.store b (tables.board + 2 * spot) (v + 1)
+
+let expect :=
+  | (b : bytes) (entry : u32) : u32 -> match entry with
+    | 0 -> 0
+    | _ -> (
+      let v := needs.value b entry;
+      let _ := tables.spot b v |> hold b v;
+      needs.next b entry |> expect b
+    )
+
+// A value without a spot has to be a literal wherever it is used.
+let promised :=
+  | (b : bytes) (entry : u32) : u32 -> match entry with
+    | 0 -> 0
+    | _ -> (
+      let v := needs.value b entry;
+      let _ := match tables.spot b v with
+        | 0 -> 0
+        | _ -> find b 4 v;
+      needs.next b entry |> promised b
+    )
+
+let find :=
+  | (b : bytes) (rule v : u32) : u32 -> (
+    let spot  := tables.spot b v;
+    let found := match spot with
+      | 0 -> constants.is_known b v
+      | _ -> held b spot = v + 1;
+    match found with
+      | true  -> 0
+      | false -> refuse b rule
+  )
+
+let find_all :=
+  | (b : bytes) (at stop : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let _ := cells.load b at |> find b 1;
+      find_all b (at + 2) stop
+    )
+
+let body :=
+  | (b : bytes) (n at stop v i : u32) : u32 -> match at = stop with
+    | true  -> i
+    | false -> (
+      let (from, end) := operands.of b at;
+      let count := code.defined b at;
+      let _     := stand b n i;
+      let _     := find_all b from end;
+      let _     := clobber b at;
+      let _     := define b v count;
+      body b n (code.after b at) stop (v + count) (i + 1)
+    )
+
+// A call may change every register that no function has to restore.
+let clobber :=
+  | (b : bytes) (at : u32) : u32 -> match code.form b at with
+    | words.literal  -> 0
+    | words.pair     -> 0
+    | words.single   -> 0
+    | words.calling  ->
+      tables.clear b tables.board (tables.board + 2 * registers.first_kept)
+    | words.formless -> 0
+
+// Values that are defined at once take their spots at once.
+let define :=
+  | (b : bytes) (v count : u32) : u32 -> (
+    let _ := take b v count;
+    settled b v count
+  )
+
+let take :=
+  | (b : bytes) (v count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := tables.spot b v |> hold b v;
+      take b (v + 1) (count - 1)
+    )
+
+let settled :=
+  | (b : bytes) (v count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := tables.spot b v |> owns b v;
+      settled b (v + 1) (count - 1)
+    )
+
+// A value has its spot only if no other one took it at the same time.
+let owns :=
+  | (b : bytes) (v spot : u32) : u32 -> match spot with
+    | 0 -> 0
+    | _ -> match held b spot = v + 1 with
+      | false -> refuse b 2
+      | true  -> match is_in_frame b spot with
+        | false -> refuse b 3
+        | true  -> 0
+
+// A spot has to be one for values, and the frame has to know it, since it
+// restores registers and has room for slots.
+let is_in_frame :=
+  | (b : bytes) (spot : u32) : bool -> match registers.is_home spot with
+    | false -> false
+    | true  -> get (b, tables.used + spot) = 1
+
+let ending :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let (from, stop) := operands.at_end b at;
+    match code.finish b at with
+      | words.return  -> find_all b from stop
+      | words.jump    -> 0
+      | words.switch  -> match is_silent b at with
+        | true  -> 0
+        | false -> find_all b from stop
+      | words.tail    -> find_all b from stop
+      | words.trap    -> 0
+      | words.endless -> 0
+  )
+
+// A switch whose operand has no spot can use the flags of the comparison
+// right in front of it.
+let {public} is_silent :=
+  | (b : bytes) (at : u32) : bool -> match cells.load b (at + 2) |> tables.spot b with
+    | 0 -> forms.is_fused b at
+    | _ -> false
+
+let edges :=
+  | (b : bytes) (way left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let _ := code.after_edge b way |> find_all b (way + 4);
+      let _ := cells.load b way |> needs.head b |> promised b;
+      edges b following rest
+    )
+
+// Name the rule and the place, as the verifier does, and stop.
+let refuse :=
+  | (b : bytes) (rule : u32) : u32 -> (
+    let _ := write 87;
+    let _ := text.decimal rule;
+    let _ := write 64;
+    let _ := cells.load b places.at_function |> names.print b;
+    let _ := write 46;
+    let _ := cells.load b places.at_block |> text.decimal;
+    let _ := write 46;
+    let _ := cells.load b places.at_index |> text.decimal;
+    let _ := write 10;
+    write 256
+  )
+
+let env.module := env.coda.machine.witness

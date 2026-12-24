@@ -1,0 +1,198 @@
+// The values that each block needs from the blocks above it. An operand
+// names an earlier value, so one that is older than the block's own values
+// comes from above. Such a need climbs from block to block until it comes to
+// the one that has the value.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.text
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.machine.operands
+
+let env.coda.machine.tables
+
+// The list of a block has entries with a value and the number of the next
+// entry, or 0 at the end.
+let {public} head :=
+  | (b : bytes) (n : u32) : u32 -> cells.load b (tables.block n)
+
+let {public} value :=
+  | (b : bytes) (entry : u32) : u32 -> cells.load b (tables.lists + 4 * entry)
+
+let {public} next :=
+  | (b : bytes) (entry : u32) : u32 -> cells.load b (tables.lists + 4 * entry + 2)
+
+let {public} function :=
+  | (b : bytes) (at reached : u32) : u32 -> (
+    let count := code.blocks b at |> cells.load b;
+    let _     := tables.clear b (tables.block 0) (tables.block count);
+    let total := cells.load b places.value_count;
+    let _     := tables.clear b tables.newest (tables.newest + 2 * total);
+    let _     := cells.store b tables.use_count  1;
+    let _     := cells.store b tables.list_count 1;
+    let _     := look b reached 0 1;
+    let steps := cells.load4 b tables.steps |> values b 0 total;
+    cells.store4 b tables.steps steps
+  )
+
+// Each step goes from an entry to one block that leads to the block of the
+// entry. The lists cost the parts of the lowerer that follow a fifth of a
+// unit of work for each step, see work.lyr. More steps in all functions
+// than are left after the work could spend the budget of a native tool,
+// which then ends without an answer.
+let {public} most_work := 30000
+
+let {public} begin :=
+  | (b : bytes) (sum : u32) : u32 -> cells.store4 b tables.steps (5 * sum)
+
+// Note the uses of values from above and the ways into each block.
+let look :=
+  | (b : bytes) (reached k way_count : u32) : u32 -> match k = reached with
+    | true  -> 0
+    | false -> (
+      let n    := flow.nth b reached k;
+      let last := flow.ending b n;
+      let _    := body b n (flow.start b n |> code.after_list b) last;
+      let (from, stop) := operands.at_end b last;
+      let _ := use_all b n from stop;
+      let (way, left) := code.first_edge b last;
+      edges b n way left way_count |> look b reached (k + 1)
+    )
+
+let body :=
+  | (b : bytes) (n at last : u32) : u32 -> match at = last with
+    | true  -> 0
+    | false -> (
+      let (from, stop) := operands.of b at;
+      let _ := use_all b n from stop;
+      body b n (code.after b at) last
+    )
+
+let use_all :=
+  | (b : bytes) (n at stop : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let _ := cells.load b at |> use b n;
+      use_all b n (at + 2) stop
+    )
+
+let edges :=
+  | (b : bytes) (n way left way_count : u32) : u32 -> match left with
+    | 0 -> way_count
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let _ := code.after_edge b way |> use_all b n (way + 4);
+      let _ := cells.load b way |> arrive b n way_count;
+      edges b n following rest (way_count + 1)
+    )
+
+// A way into a block has the block that it comes from and the number of
+// another way into the same block.
+let arrive :=
+  | (b : bytes) (from number to : u32) : u32 -> (
+    let _     := fits number tables.way_room;
+    let place := tables.ways + 4 * number;
+    let _     := cells.store b place from;
+    let _     := first_way b to |> cells.store b (place + 2);
+    cells.store b (tables.block to + 2) number
+  )
+
+let first_way :=
+  | (b : bytes) (n : u32) : u32 -> cells.load b (tables.block n + 2)
+
+let fits :=
+  | (number room : u32) : u32 -> match number < room with
+    | true  -> 0
+    | false -> text.stop "unsupported size"
+
+// A use has its block and the number of another use of the same value. The
+// uses in one block come one after the other, so only the first counts.
+let use :=
+  | (b : bytes) (n v : u32) : u32 -> match v < flow.first_value b n with
+    | false -> 0
+    | true  -> (
+      let newest := cells.load b (tables.newest + 2 * v);
+      match newest with
+        | 0 -> add_use b n v 0
+        | _ -> match cells.load b (tables.uses + 4 * newest) = n with
+          | true  -> 0
+          | false -> add_use b n v newest
+    )
+
+let add_use :=
+  | (b : bytes) (n v newest : u32) : u32 -> (
+    let number := cells.load b tables.use_count;
+    let _      := fits number tables.use_room;
+    let place  := tables.uses + 4 * number;
+    let _      := cells.store b place n;
+    let _      := cells.store b (place + 2) newest;
+    let _      := cells.store b (tables.newest + 2 * v) number;
+    cells.store b tables.use_count (number + 1)
+  )
+
+// One value after the other, so a mark on a block says whether its list
+// already has the value. Return the number of steps so far.
+let values :=
+  | (b : bytes) (v stop steps : u32) : u32 -> match v = stop with
+    | true  -> steps
+    | false -> (
+      let first := cells.load b tables.list_count;
+      let _     := cells.load b (tables.newest + 2 * v) |> start b v;
+      let more  := climb b v first steps;
+      let _     := fits more (5 * most_work + 1);
+      values b (v + 1) stop more
+    )
+
+let start :=
+  | (b : bytes) (v number : u32) : u32 -> match number with
+    | 0 -> 0
+    | _ -> (
+      let _ := cells.load b (tables.uses + 4 * number) |> need b v;
+      cells.load b (tables.uses + 4 * number + 2) |> start b v
+    )
+
+// Every new entry sends the need on, also to entries behind it.
+let climb :=
+  | (b : bytes) (v entry steps : u32) : u32 ->
+    match entry = cells.load b tables.list_count with
+      | true  -> steps
+      | false -> (
+        let n := cells.load b (tables.origins + 2 * entry);
+        up b v (first_way b n) steps |> climb b v (entry + 1)
+      )
+
+let up :=
+  | (b : bytes) (v way steps : u32) : u32 -> match way with
+    | 0 -> steps
+    | _ -> (
+      let _ := cells.load b (tables.ways + 4 * way) |> need b v;
+      up b v (cells.load b (tables.ways + 4 * way + 2)) (steps + 1)
+    )
+
+let need :=
+  | (b : bytes) (v n : u32) : u32 -> match v < flow.first_value b n with
+    | false -> 0
+    | true  -> match cells.load b (tables.block n + 4) = v + 1 with
+      | true  -> 0
+      | false -> (
+        let _ := cells.store b (tables.block n + 4) (v + 1);
+        add b n v
+      )
+
+let add :=
+  | (b : bytes) (n v : u32) : u32 -> (
+    let entry := cells.load b tables.list_count;
+    let _     := fits entry tables.list_room;
+    let _     := cells.store b (tables.lists + 4 * entry) v;
+    let _     := head b n |> cells.store b (tables.lists + 4 * entry + 2);
+    let _     := cells.store b (tables.block n) entry;
+    let _     := cells.store b (tables.origins + 2 * entry) n;
+    cells.store b tables.list_count (entry + 1)
+  )
+
+let env.module := env.coda.machine.needs

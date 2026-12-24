@@ -28,8 +28,9 @@ The first word of ANSWER decides what the suite checks.
 Rows of the [execution scenarios](../../../coda/.x/tests/semantics.jsonl)
 use their own names. A line `NAME | pending` marks a row that nothing can
 run yet. A row about a graph has its line in a table of the
-[graph suite](../coda-graph/README.md). The suite fails if a row has no line
-at all.
+[graph suite](../coda-graph/README.md), and one about registers in the
+[machine suite](../coda-machine/README.md). The suite fails if a row has no
+line at all.
 
 The answers come from arithmetic modulo 2^32 and from counting transitions
 by hand. `main` of the polynomial takes six: the call, the
