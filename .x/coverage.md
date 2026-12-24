@@ -93,7 +93,9 @@ instructions or 32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits. Every
 filter but `trim`, `lower` and those of `lyren profile` goes through the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens),
 which C0 compiles first, and keeps the same margins from the limits of that
-one. Harness units are reported against the 51,136-instruction and
+one. So do the processes `lyren`, `lsp` and `editor`, since the builder makes a
+binder with those limits first. The checks workflow binds the harness units with
+the plain one, and the report compares them with the 51,136-instruction and
 33,097-token limits themselves.
 The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the offline CLI checks and
