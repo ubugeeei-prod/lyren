@@ -9,8 +9,8 @@
 // `NAME | MODULE | REQUEST | ANSWER`, and the compiled module to the engine
 // of the Wasm suite. A fifth part says what the way through WebAssembly
 // answers instead. A result also has to be the same after the passes, whose
-// own output is in passes.txt. At last it compares the ways on generated
-// modules.
+// own output is in passes.txt and calls.txt. At last it compares the ways on
+// generated modules.
 let main :=
   | (_ : u32) -> (
     let _      := select_output 2;
@@ -27,8 +27,9 @@ let main :=
     let runs   := every_line dir "runs.txt" evaluated;
     let _      := show (digits runs);
     let _      := show " runs got their answers from its interpreter\n";
-    let passes := every_line dir "passes.txt" rewritten;
-    let _      := show (digits passes);
+    let values := every_line dir "passes.txt" rewritten;
+    let calls  := every_line dir "calls.txt"  joined;
+    let _      := show (digits (values + calls));
     let _      := show " requests got their answers from the passes\n";
     let _      := every_line dir "sweep.txt" swept;
     let _      := show "the passes keep each operation for all 8-bit inputs\n";
@@ -48,6 +49,7 @@ let task := (
   | emitted
   | evaluated
   | rewritten
+  | joined
   | swept
   | controlled
   | generated
@@ -64,22 +66,30 @@ let build_tools :=
     let _     := build_tool dir "coda/graph/" wasm "compile";
     let more  := "number stand rewrite fold dead share inputs line print passes ";
     let list  := append_bytes early (append_bytes more "optimize_main");
-    let _     := build_tool dir "coda/graph/" list "optimize";
+    let unit  := join_tool dir "coda/graph/" list "optimize";
+    let _     := compile_wide dir unit "optimize";
+    let joins := "stand rewrite inline loop uncalled print calls optimize_main";
+    let _     := build_tool dir "coda/graph/" (append_bytes early joins) "calls";
     let store := "coda/graph/places coda/graph/cells coda/graph/words ";
     let known := append_bytes store "coda/graph/text ";
     let rows  := append_bytes known "tests/compiler/coda-graph/rows";
     let _     := build_tool dir "" rows "rows";
     let rest  := "coda/graph/number tests/compiler/coda-graph/numbers";
     let _     := build_tool dir "" (append_bytes known rest) "numbers";
-    let _     := build_tool dir "tests/compiler/coda-graph/" "limits" "limits";
-    let _     := build_tool dir "tests/compiler/coda-graph/" "grow"   "grow";
-    let _     := build_tool dir "tests/compiler/coda-graph/" "sweep"  "sweep";
+    let _     := build_writer dir "limits";
+    let _     := build_writer dir "grow";
+    let _     := build_writer dir "sweep";
     let sweep := append_bytes dir "sweep";
     let input := append_bytes dir "sweep.json";
     let _     := run dir sweep (fixture "sweep.txt") input false 0;
     let _     := optimized dir "optimize" "write fold dead" input "swept.json";
     build_engine dir
   )
+
+// A program that writes modules.
+let build_writer :=
+  | (dir name : bytes) : u32 ->
+    build_tool dir "tests/compiler/coda-graph/" (append_bytes "output " name) name
 
 let fixture :=
   | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda-graph/" leaf
@@ -105,9 +115,11 @@ let module_of_rows :=
     run dir (append_bytes dir "rows") input (append_bytes dir leaf) false 0
   )
 
+// The tables stay in the memory that each line's process starts with, so
+// they only get the room that they need.
 let every_line :=
   | (dir leaf : bytes) (use : task) : u32 -> (
-    let lines := load (fixture leaf);
+    let lines := fixture leaf |> load_within 16384;
     line_from dir lines use 0 0
   )
 
@@ -143,7 +155,8 @@ let in_child :=
           | verified   -> verify_line dir line
           | emitted    -> compile_line dir line
           | evaluated  -> run_line dir line
-          | rewritten  -> rewrite_line dir line
+          | rewritten  -> rewrite_line dir "optimize" line
+          | joined     -> rewrite_line dir "calls"    line
           | swept      -> sweep_line dir line
           | controlled -> control dir line
           | generated  -> compare_line dir line;
@@ -210,7 +223,10 @@ let run_line :=
 let after_passes :=
   | (dir input request whole : bytes) : u32 -> (
     let words := "write line inputs fold share line inputs fold share dead line";
-    let _     := optimized dir "optimize" words input "new.json";
+    let first := "write inline inline loop uncalled";
+    let _     := optimized dir "calls" first input "joined.json";
+    let _     := optimized dir "optimize" words (append_bytes dir "joined.json")
+      "new.json";
     must_run dir (append_bytes dir "new.json") request whole
   )
 
@@ -240,12 +256,12 @@ let must_run :=
 // The answer is `= MODULE` for the text of a module, `! LINE` for a line
 // with status 1, or else the lines of a report with "; " between them.
 let rewrite_line :=
-  | (dir line : bytes) : u32 -> (
+  | (dir tool line : bytes) : u32 -> (
     let input  := module_file dir (part line 1) (part line 2);
     let whole  := with_request dir (part line 3) input;
     let answer := part line 4;
     let rest   := slice answer 2 (size answer);
-    let exe    := append_bytes dir "optimize";
+    let exe    := append_bytes dir tool;
     match get (answer, 0) with
       | 61 -> module_path dir rest |> load |> observe_file dir exe whole 0
       | 33 -> append_bytes rest "\n" |> observe_file dir exe whole 1
@@ -296,7 +312,7 @@ let build_edited :=
     let source := load_within 131072 (append_bytes dir "optimize.lyr");
     let unit   := append_bytes dir (append_bytes name ".lyr");
     let _      := edited source old new |> save unit;
-    let _      := compile dir unit name;
+    let _      := compile_wide dir unit name;
     0
   )
 

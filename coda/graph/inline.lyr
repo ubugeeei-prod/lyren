@@ -1,0 +1,68 @@
+// Write small functions in place of the calls to them. Such a function has
+// one block, returns, and calls nothing itself, so the calls form no cycle
+// and no run needs more frames than before. Its instructions keep their
+// order, and one that traps still traps at the same point.
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.names
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+// The most instructions of a function that is written in place of a call.
+let most := 32
+
+// Mark the small functions from one place to another.
+let {public} choose :=
+  | (b : bytes) (at stop : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let list := code.blocks b at;
+      let kind := match cells.load b list with
+        | 1 -> code.after_list b (list + 2) |> weigh b 0
+        | _ -> 0;
+      let _    := names.set_mark b (cells.load b at) kind;
+      let next := flow.survey b at;
+      choose b next stop
+    )
+
+// 1 for a body that is small enough and has no call, or else 0.
+let weigh :=
+  | (b : bytes) (count at : u32) : u32 -> match code.operation b at with
+    | 22 -> 1
+    | _  -> match code.form b at with
+      | words.formless -> 0
+      | words.calling  -> 0
+      | words.literal  -> lighter b count at
+      | words.pair     -> lighter b count at
+      | words.single   -> lighter b count at
+
+let lighter :=
+  | (b : bytes) (count at : u32) : u32 -> match count = most with
+    | true  -> 0
+    | false -> code.after b at |> weigh b (count + 1)
+
+// Return how many calls of a function go.
+let {public} function :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k = reached with
+    | true  -> found
+    | false -> (
+      let n    := flow.nth b reached k;
+      let from := flow.start b n |> code.after_list b;
+      function b reached (k + 1) (calls b from (flow.ending b n) found)
+    )
+
+let calls :=
+  | (b : bytes) (at last found : u32) : u32 -> match at = last with
+    | true  -> found
+    | false -> (
+      let more := match code.operation b at with
+        | 21 -> cells.load b (at + 2) |> names.mark b
+        | _  -> 0;
+      calls b (code.after b at) last (found + more)
+    )
+
+let env.module := env.coda.graph.inline
