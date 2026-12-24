@@ -23,9 +23,9 @@ let synth_node :=
       | false -> unsupported e missing_expression (node_start b node)
     | 3  -> text_literal b e node (prim type_string)
     | 6  -> synth_infix b e node
-    | 7  -> synth_apply b e node 0
-    | 8  -> synth_group b e node how
-    | 12 -> synth_closure b e node
+    | 7  -> synth_apply   b e node 0
+    | 8  -> synth_group   b e node how
+    | 12 -> synth_closure b e node goal_open
     | 17 -> check_match b e node (fresh_meta e (node_start b node))
     | 26 -> synth_select b e node how
     | 27 when node_detail b node = 33  -> truth_operand b e (first_child b node)
@@ -68,6 +68,14 @@ let synth_sum :=
       | _                              -> ty
   )
 
+// A clause value checked against a function type takes a level of depth,
+// as synth would.
+let closure_against :=
+  | (b e : bytes) (node target : u32) : u32 ->
+    match descend e (node_start b node) with
+      | false -> 0
+      | true  -> ascend e (synth_closure b e node (goal_function target))
+
 // The type t when node checks against it, or a type error at node.
 let checked_as :=
   | (b e : bytes) (node t : u32) : u32 ->
@@ -78,10 +86,10 @@ let checked_as :=
 // A clause value checks like a function. Its effects stay latent until a
 // call, and its body may use the places in scope.
 let synth_closure :=
-  | (b e : bytes) (node : u32) : u32 -> (
+  | (b e : bytes) (node : u32) (goal : clause_goal) : u32 -> (
     let saved_effects := own_effects e;
     let floor         := enter_capture e;
-    let ty            := check_function b e node;
+    let ty            := check_function b e node goal;
     let _             := store_word e 88 floor;
     let _             := restore_effects e saved_effects;
     ty
@@ -258,8 +266,9 @@ let prelude_value :=
 // Parentheses change neither, so (255) checks as 255. A match, kind 17,
 // checks each arm against the expected type and takes a level of depth,
 // as synth would, so nested matches stop at the depth limit, and so does
-// a sequence, kind 10, which checks its last element against it. A default
-// call checked against a known nominal type resolves at once. Any other
+// a sequence, kind 10, which checks its last element against it. A clause
+// value, kind 12, takes its inputs and its result from a function type. A
+// default call checked against a known nominal type resolves at once. Any other
 // expression unifies with the expected type, and a numeral then gives
 // u32 and a text literal string.
 let check_against :=
@@ -280,9 +289,11 @@ let check_against :=
         0 < ascend e (check_match b e inner expected)
       | 10 when descend e (node_start b inner) ->
         unify e expected (ascend e (local_scope b e inner expected))
-      | 7 when known_default b e inner kind    -> default_now b e inner target
-      | _ when kind = type_record -> check_record b e node target
-      | _ when kind = type_pair   -> check_pair   b e node target
+      | 12 when kind = type_arrow ->
+        unify e expected (closure_against b e inner target)
+      | 7 when known_default b e inner kind -> default_now b e inner target
+      | _ when kind = type_record           -> check_record b e node target
+      | _ when kind = type_pair             -> check_pair   b e node target
       | 7 when descend e (node_start b inner) ->
         unify e expected (ascend e (synth_apply b e inner expected))
       | _                                     -> unify e expected (synth b e node how)

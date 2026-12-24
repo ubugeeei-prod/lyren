@@ -46,7 +46,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lyr) |
 | SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lyr), [annotations](syntax/inputs/components.lyr) |
 | SYN.BIND | [Binding, update and equality](../spec/10-elaboration.md#binding-update-and-equality) | [Paths](syntax/bindings/paths.lyr), [fields](syntax/bindings/fields.lyr), [updates](syntax/bindings/updates.lyr) |
-| INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lyr), [contexts and previews](inference/patterns/contexts.lyr) |
+| INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lyr), [contexts and previews](inference/patterns/contexts.lyr), [signatures](inference/patterns/signatures.lyr) |
 | MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lyr), [Owner A](ownership/resources/own_a.lyr), [Owner B](ownership/resources/own_b.lyr), [Weak A](ownership/resources/weak_a.lyr), [Frames](ownership/resources/frames.lyr), [Reuse](ownership/resources/reuse.lyr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lyr), [constraints](inference/application/constraints.lyr), [boundaries](inference/application/boundaries.lyr) |
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lyr), [recovery](inference/constructors/recovery.lyr), [constraints](inference/constructors/constraints.lyr) |
@@ -283,9 +283,9 @@ fails shows its exit status, never a verdict.
   one type where another belongs is `type` at that value, so
   `type_mismatch` is type, as RUN.UNIT.017 observes, and so are
   `result_mismatch` and `input_mismatch`, as INF.NAME.018 and 019
-  observe. A clause that does not fit its written signature is `type` at
-  the signature, as INF.NAME.031 observes, and `missing_awaitable` is
-  type at the `.await` of a value that is no
+  observe. An input that does not fit the written signature is `type` at
+  that input, as INF.NAME.031 and INF.PAT.028 observe, and
+  `missing_awaitable` is type at the `.await` of a value that is no
   future, as INF.PROJ.011 observes. A label that a record does not
   declare, in a projection or a pattern, and a field of a scalar are
   `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
