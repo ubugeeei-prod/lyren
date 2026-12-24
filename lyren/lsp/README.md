@@ -303,7 +303,7 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
   checker with the specializer and has its own request protocol.
 
 Next-dialect sources need four more filters. `lsp_parse` is the
-[parse filter](../elaborate/parse.lyr) after the six parser sources and
+[parse filter](../elaborate/parse.lyr) after the nine parser sources and
 `integers.lyr` of the [syntax library](../syntax/),
 [modules.lyr](../elaborate/modules.lyr) and
 [link.lyr](../elaborate/link.lyr). `lsp_syntax` joins
