@@ -2,17 +2,17 @@
 // section or module end before the engine stores it.
 let same_bytes :=
   | (vm : bytes) (at : u32) (name : bytes) (index : u32) : bool ->
-    match index = size name with
-      | true  -> true
-      | false -> match get (vm, at + index) = get (name, index) with
-        | true  -> same_bytes vm at name (index + 1)
-        | false -> false
+    match size name - index with
+      | 0 -> true
+      | _ when get (vm, at + index) = get (name, index) ->
+        same_bytes vm at name (index + 1)
+      | _                                               -> false
 
 let same_name :=
   | (vm : bytes) (at length : u32) (name : bytes) : bool ->
-    match length = size name with
-      | true  -> same_bytes vm at name 0
-      | false -> false
+    match size name - length with
+      | 0 -> same_bytes vm at name 0
+      | _ -> false
 
 let host_number :=
   | (vm : bytes) (module_name module_length field_name field_length : u32) : u32 ->
@@ -36,28 +36,29 @@ let host_type :=
     | 2 -> "\x01\x00\x00\x7f\x00\x00\x00\x00"
     | _ -> "\x04\x01\x7f\x7f\x7f\x7f\x7f\x00"
 
+// Parameters start at byte 16 of a type's record.
+let host_field :=
+  | (index : u32) : u32 -> match index with
+    | _ when index < 3 -> index
+    | _                -> index + 13
+
 let type_matches :=
   | (vm : bytes) (type_index : u32) (expected : bytes) (index : u32) : bool ->
     match index with
       | 8 -> true
-      | _ -> (
-        let field := match index < 3 with
-          | true  -> index
-          | false -> index + 13;
-        match type_byte vm type_index field = get (expected, index) with
-          | true  -> type_matches vm type_index expected (index + 1)
-          | false -> false
-      )
+      | _ when type_byte vm type_index (host_field index) = get (expected, index) ->
+        type_matches vm type_index expected (index + 1)
+      | _ -> false
 
 let value_types :=
-  | (vm : bytes) (at limit record left : u32) : u32 -> match true with
-    | _ when left = 0            -> at
-    | _ when negate (running vm) -> at
+  | (vm : bytes) (at limit record left : u32) : u32 -> match left with
+    | 0                 -> at
+    | _ when stopped vm -> at
     | _ -> (
       let tag := code_byte vm at limit;
-      let _   := match tag - 126 < 2 with
-        | true  -> put (vm, record, tag)
-        | false -> invalid vm;
+      let _   := match tag with
+        | _ when tag - 126 < 2 -> put (vm, record, tag)
+        | _                    -> invalid vm;
       value_types vm (at + 1) limit (record + 1) (left - 1)
     )
 
@@ -68,29 +69,29 @@ let function_type :=
       | 96 -> 0
       | _  -> invalid vm;
     let (params, after_params) := uleb vm (at + 1) limit 0 1;
-    let _ := match params < 17 with
-      | true  -> put (vm, record, params)
-      | false -> stop vm outcome_limit;
+    let _ := match params with
+      | _ when params < 17 -> put (vm, record, params)
+      | _                  -> stop vm outcome_limit;
     let results_at := value_types vm after_params limit (record + 16) params;
     let (results, after_results) := uleb vm results_at limit 0 1;
-    let _ := match results < 15 with
-      | true  -> put (vm, record + 1, results)
-      | false -> stop vm outcome_limit;
+    let _ := match results with
+      | _ when results < 15 -> put (vm, record + 1, results)
+      | _                   -> stop vm outcome_limit;
     value_types vm after_results limit (record + 2) results
   )
 
 let function_types :=
-  | (vm : bytes) (at limit index count : u32) : u32 -> match true with
-    | _ when index = count       -> at
-    | _ when negate (running vm) -> at
+  | (vm : bytes) (at limit index count : u32) : u32 -> match count - index with
+    | 0                 -> at
+    | _ when stopped vm -> at
     | _ -> function_types vm (function_type vm at limit index) limit (index + 1) count
 
 let type_section :=
   | (vm : bytes) (at limit : u32) : u32 -> (
     let (count, next) := uleb vm at limit 0 1;
-    match count < 65 with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match count with
+      | _ when 64 < count -> stop vm outcome_limit
+      | _ -> (
         let _ := set_word vm r_types count;
         function_types vm next limit 0 count
       )
@@ -109,10 +110,10 @@ let import_entry :=
     let record := word_at vm r_function_base + index * 12;
     let _      := set_word vm record type_index;
     let _      := set_word vm (record + 4) host;
-    let _      := match true with
-      | _ when negate (running vm) -> 0
-      | _ when 0 < kind            -> invalid vm
-      | _ when host = 0            -> invalid vm
+    let _      := match host with
+      | _ when stopped vm -> 0
+      | _ when 0 < kind   -> invalid vm
+      | 0                 -> invalid vm
       | _ when negate (type_index < word_at vm r_types)      -> invalid vm
       | _ when type_matches vm type_index (host_type host) 0 -> 0
       | _                                                    -> invalid vm;
@@ -120,17 +121,17 @@ let import_entry :=
   )
 
 let import_entries :=
-  | (vm : bytes) (at limit index count : u32) : u32 -> match true with
-    | _ when index = count       -> at
-    | _ when negate (running vm) -> at
+  | (vm : bytes) (at limit index count : u32) : u32 -> match count - index with
+    | 0                 -> at
+    | _ when stopped vm -> at
     | _ -> import_entries vm (import_entry vm at limit index) limit (index + 1) count
 
 let import_section :=
   | (vm : bytes) (at limit : u32) : u32 -> (
     let (count, next) := uleb vm at limit 0 1;
-    match count < 9 with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match count with
+      | _ when 8 < count -> stop vm outcome_limit
+      | _ -> (
         let _ := set_word vm r_imports   count;
         let _ := set_word vm r_functions count;
         import_entries vm next limit 0 count
@@ -138,15 +139,15 @@ let import_section :=
   )
 
 let defined_types :=
-  | (vm : bytes) (at limit index count : u32) : u32 -> match true with
-    | _ when index = count       -> at
-    | _ when negate (running vm) -> at
+  | (vm : bytes) (at limit index count : u32) : u32 -> match count - index with
+    | 0                 -> at
+    | _ when stopped vm -> at
     | _ -> (
       let (type_index, next) := uleb vm at limit 0 1;
       let record := word_at vm r_function_base + index * 12;
-      let _      := match type_index < word_at vm r_types with
-        | true  -> set_word vm record type_index
-        | false -> invalid vm;
+      let _      := match type_index with
+        | _ when type_index < word_at vm r_types -> set_word vm record type_index
+        | _                                      -> invalid vm;
       defined_types vm next limit (index + 1) count
     )
 
@@ -171,9 +172,9 @@ let limits :=
     | 1 -> (
       let (minimum, after_minimum) := uleb vm (at + 1) limit 0 1;
       let (maximum, next) := uleb vm after_minimum limit 0 1;
-      match maximum < minimum with
-        | true  -> (invalid vm, next)
-        | false -> (minimum, next)
+      match maximum with
+        | _ when maximum < minimum -> (invalid vm, next)
+        | _                        -> (minimum, next)
     )
     | _ -> (invalid vm, at + 1)
 
@@ -245,17 +246,17 @@ let global_entry :=
   )
 
 let global_entries :=
-  | (vm : bytes) (at limit index count : u32) : u32 -> match true with
-    | _ when index = count       -> at
-    | _ when negate (running vm) -> at
+  | (vm : bytes) (at limit index count : u32) : u32 -> match count - index with
+    | 0                 -> at
+    | _ when stopped vm -> at
     | _ -> global_entries vm (global_entry vm at limit index) limit (index + 1) count
 
 let global_section :=
   | (vm : bytes) (at limit : u32) : u32 -> (
     let (count, next) := uleb vm at limit 0 1;
-    match count < 17 with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match count with
+      | _ when 16 < count -> stop vm outcome_limit
+      | _ -> (
         let _ := set_word vm r_globals count;
         global_entries vm next limit 0 count
       )
@@ -264,15 +265,15 @@ let global_section :=
 let same_letters :=
   | (vm : bytes) (left right count : u32) : bool -> match count with
     | 0 -> true
-    | _ -> match get (vm, left) = get (vm, right) with
-      | true  -> same_letters vm (left + 1) (right + 1) (count - 1)
-      | false -> false
+    | _ when get (vm, left) = get (vm, right) ->
+      same_letters vm (left + 1) (right + 1) (count - 1)
+    | _                                       -> false
 
 let is_entry_name :=
   | (vm : bytes) (name length : u32) : bool -> match word_at vm r_name with
-    | 0 -> match same_name vm name length "run" with
-      | true  -> true
-      | false -> same_name vm name length "_start"
+    | 0 when same_name vm name length "run"    -> true
+    | 0 when same_name vm name length "_start" -> true
+    | 0 -> false
     | _ when word_at vm r_name = length -> same_letters vm name name_at length
     | _                                 -> false
 
@@ -295,10 +296,10 @@ let export_entry :=
   )
 
 let export_entries :=
-  | (vm : bytes) (at limit left : u32) : u32 -> match true with
-    | _ when left = 0            -> at
-    | _ when negate (running vm) -> at
-    | _ -> export_entries vm (export_entry vm at limit) limit (left - 1)
+  | (vm : bytes) (at limit left : u32) : u32 -> match left with
+    | 0                 -> at
+    | _ when stopped vm -> at
+    | _                 -> export_entries vm (export_entry vm at limit) limit (left - 1)
 
 let export_section :=
   | (vm : bytes) (at limit : u32) : u32 -> (
