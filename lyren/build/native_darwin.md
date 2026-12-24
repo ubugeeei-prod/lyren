@@ -347,6 +347,12 @@ C0's source limit. Plain lowering would read and write one byte per
 system call. `bind_wide` binds the next dialect's filters: it is `bind`
 with the [wide layout](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
+The builder runs these binders and `link` for every tool, so
+[boot.sh](../../.x/boot.sh) builds the three as buffered processes too, with
+a plain pair that it uses only for this. The plain programs write to a pipe,
+where a system call per byte costs little. On a file it takes most of the
+time of a boot.
+
 Once the input filter is ready, four workers build independent tools.
 Each has its own record file and writes distinct outputs. The parent
 waits for all four before building `lyren-tools`, which embeds the digest
