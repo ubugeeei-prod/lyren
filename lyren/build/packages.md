@@ -88,7 +88,8 @@ same names with the same types. A build with two files for one module stops with
 `error[E59]` at the second one and names the first.
 
 A reserved word or the name of a built-in function cannot name a module, so C0
-reports `E14` for a file such as `size.lyr`.
+reports `E14` for the file `size.lyr` of a library. A program can have such a name,
+because no other file has to import it.
 
 `env.package` stands for the package of the importing file, which is
 `env.deps.kit` in `kit`. In a nested package it is the outermost one, so the
@@ -120,9 +121,9 @@ An import must meet these conditions.
 The linker checks this before C0 and reports `E26` at the name in its file.
 Then it closes each file with a header that names its module, as
 [S0](../.x/spec/s0/README.md#modules-and-imports) says, and C0 resolves the
-names. The root file of a program is closed too, so other files can import
-from it. Only the own file of a suite stays open, because the code that runs
-its cases is added to it. That code imports from the module
+names. The file of a program comes last and gets a header only if another file
+imports from it. The own file of a suite gets none, because the code that runs its
+cases is added to it. That code imports from the module
 `env.deps.test.test_runtime`.
 
 ### One file

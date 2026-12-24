@@ -1,8 +1,7 @@
 // The module form of a unit. Each file is a module: it sees its own names
 // and those that it imports at its top. This pass checks the imports, then
-// closes every file with the header that names its module. C0 resolves the
-// names. Only the own file of a suite stays open, for the code that its
-// translator adds.
+// closes each file with a header that names its module. C0 resolves the names.
+// The own file of a suite stays open, for the code that its translator adds.
 //
 // The path of a module follows from its package and its file. The planner
 // writes std:num/bits.lyr for a file of the package std, whose module is
@@ -42,8 +41,11 @@ let {super} join_modules :=
         print_functions b (load b (root + 18))
       )
       | _  -> 0;
-    let _ := print_memory b;
-    let _ := print_files b mode 12;
+    let _    := print_memory b;
+    let open := match mode with
+      | 84 -> root
+      | _  -> open_file b 12 root;
+    let _ := print_files b open 12;
     match mode with
       | 84 -> (
         let start := 2 + lines_above b 12 root 0;
@@ -474,113 +476,6 @@ let ancestor :=
       | false -> (hidden b p i, i)
   )
 
-// The path after env. in the import at i, or 0 when there is none.
-let {super} import_at :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let start := skip b i;
-    let end   := finish b start;
-    match is_let b start end with
-      | false -> 0
-      | true  -> (
-        let env := after_scope b (skip b end);
-        match starts b env "env." 0 with
-          | true  -> env + 4
-          | false -> 0
-      )
-  )
-
-let after_scope :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 123 -> skip b (brace_end b i)
-    | _   -> i
-
-let brace_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0   -> i
-    | 125 -> i + 1
-    | _   -> brace_end b (i + 1)
-
-// The end of the names and the dots between them from i on.
-let {super} path_end :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let end := finish b i;
-    match get (b, end) with
-      | 46 when initial (get (b, end + 1)) -> path_end b (end + 1)
-      | _                                  -> end
-  )
-
-// The start of the name that ends at end.
-let last_name :=
-  | (b : bytes) (end : u32) : u32 -> match part (get (b, end - 1)) with
-    | true  -> last_name b (end - 1)
-    | false -> end
-
-// The first name of the list after a path that ends at end, or 0.
-let names_at :=
-  | (b : bytes) (end : u32) : u32 -> (
-    let open := skip b (end + 1);
-    match get (b, end) with
-      | 46 when get (b, open) = 40 -> skip b (open + 1)
-      | _                          -> 0
-  )
-
-let next_name :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let end := skip b (finish b i);
-    match get (b, end) with
-      | 44 -> skip b (end + 1)
-      | _  -> end
-  )
-
-// The place after an import whose path ends at end.
-let {super} import_end :=
-  | (b : bytes) (end : u32) : u32 -> (
-    let list := names_at b end;
-    match list with
-      | 0 -> end
-      | _ -> (
-        let close := list_end b list;
-        match get (b, close) with
-          | 41 -> close + 1
-          | _  -> close
-      )
-  )
-
-let list_end :=
-  | (b : bytes) (i : u32) : u32 -> match initial (get (b, i)) with
-    | true  -> list_end b (next_name b i)
-    | false -> i
-
-let {super} is_word :=
-  | (b : bytes) (i : u32) (word : bytes) : bool -> match starts b i word 0 with
-    | false -> false
-    | true  -> match part (get (b, i + size word)) with
-      | true  -> false
-      | false -> true
-
-// i is the place after a declared name, where := or a signature starts.
-let is_sum :=
-  | (b : bytes) (i : u32) : bool -> (
-    let open := skip b (i + 2);
-    match starts b i ":=" 0 with
-      | false -> false
-      | true  -> match get (b, open) with
-        | 40 -> get (b, skip b (open + 1)) = 124
-        | _  -> false
-  )
-
-let is_function :=
-  | (b : bytes) (i : u32) : bool -> match starts b i ":=" 0 with
-    | true  -> get (b, skip b (i + 2)) = 124
-    | false -> has_arrow b (skip b i)
-
-let has_arrow :=
-  | (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 0  -> false
-    | 61 -> false
-    | 45 -> true
-    | _  -> has_arrow b (skip b (i + 1))
-
 // The public functions of the file from this row on, one on each line. A
 // library exports no other kind of name.
 let print_functions :=
@@ -606,24 +501,44 @@ let declaration :=
     )
     | _ -> load b row
 
-let {super} print_files :=
-  | (b : bytes) (mode p : u32) : u32 -> (
-    let start := load b (p + 9);
-    let next  := load b p;
-    let _     := write 10;
-    let _     := print_file b p start start;
-    match next with
-      | 0 -> match mode with
-        | 84 -> 0
-        | _  -> (
-          let _ := close_file b p;
-          write 10
-        )
+// Return the root file if it stays open, else 0. The path of a program can hold
+// a word that names no module, as in tools/read.lyr. So its file gets a header
+// only if one of the files from p on imports it.
+let {super} open_file :=
+  | (b : bytes) (p root : u32) : u32 -> match p with
+    | 0 -> root
+    | _ when imports b p (load b (p + 9)) root -> 0
+    | _                                        -> open_file b (load b p) root
+
+let imports :=
+  | (b : bytes) (p i root : u32) : bool -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> false
       | _ -> (
-        let _ := close_file b p;
-        print_files b mode next
+        let end := path_end b path;
+        match file_at b p path end 12 = root with
+          | true  -> true
+          | false -> imports b p (import_end b end) root
       )
   )
+
+// Print the files from p on, each with the header that closes it. The file
+// open has none and is the last one.
+let {super} print_files :=
+  | (b : bytes) (open p : u32) : u32 -> match p with
+    | 0 -> write 10
+    | _ -> (
+      let start := load b (p + 9);
+      let _     := write 10;
+      let _     := print_file b p start start;
+      match p = open with
+        | true  -> 0
+        | false -> (
+          let _ := close_file b p;
+          print_files b open (load b p)
+        )
+    )
 
 let close_file :=
   | (b : bytes) (p : u32) : u32 -> (
