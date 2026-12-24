@@ -221,20 +221,29 @@ remove it from Settings, Editor, TextMate Bundles as well.
 
 The driver delegates `lyren editor` to the `editor` program in its own
 directory through the tool helper, which preserves the inherited
-environment and the exit status. The packagers build that program from the
-LRP4 process prefix and these files:
+environment and the exit status. The packagers build that program from
+[main.lyr](main.lyr) and the modules that it imports, on top of the
+[record store](../build/native/records.lyr):
 
-- [vim.lyr](vim.lyr) generates the Vim and Neovim files.
-- [targets.lyr](targets.lyr) reads the environment, finds editors, names each
-  target and observes it without following links.
-- [blocks.lyr](blocks.lyr) places a block in a user's file and an entry in an
-  extension registry. It decides what setup does with each target.
-- [helix.lyr](helix.lyr), [emacs.lyr](emacs.lyr), [vscode.lyr](vscode.lyr) and
-  [sublime.lyr](sublime.lyr) generate their text.
-- [setup.lyr](setup.lyr) parses arguments, plans every target, reports
-  conflicts and applies the plan. Setup and removal share these steps.
-- [remove.lyr](remove.lyr) decides what removal does with each target. It
-  deletes files and setup's own empty directories.
+- [main.lyr](main.lyr) lists the editors and calls [setup.lyr](setup.lyr) or
+  [remove.lyr](remove.lyr). [selection.lyr](selection.lyr) reads which editors
+  a run is for.
+- [plan.lyr](plan.lyr) plans every target, reports the conflicts and applies
+  the plan. Setup and removal share these steps.
+- [targets.lyr](targets.lyr) lists the editors, finds them and names each of
+  their targets. [vim.lyr](vim.lyr), [helix.lyr](helix.lyr),
+  [emacs.lyr](emacs.lyr), [vscode.lyr](vscode.lyr),
+  [jetbrains.lyr](jetbrains.lyr) and [sublime.lyr](sublime.lyr) know the
+  directories of their editor and generate its text.
+- [placement.lyr](placement.lyr) observes a target without following links and
+  decides what setup and removal do with it. [block.lyr](block.lyr) decides for
+  a block in a user's file and [registry.lyr](registry.lyr) for an entry in an
+  extension registry. [verdict.lyr](verdict.lyr) lists the answers.
+- [base.lyr](base.lyr) finds the directories from the environment,
+  [system.lyr](system.lyr) runs programs of the system,
+  [disk.lyr](disk.lyr) writes and deletes files with them,
+  [text.lyr](text.lyr) writes text and [stop.lyr](stop.lyr) ends a run with a
+  message.
 
 The [native workspace fixture](../build/tests/workspace.lyr) runs two
 programs that share the helpers in [editor.lyr](../build/tests/editor.lyr):

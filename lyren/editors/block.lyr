@@ -1,0 +1,201 @@
+// Some editors read one configuration file that belongs to the user, such
+// as Helix's languages.toml or Emacs's init file. Setup owns exactly one
+// delimited block there. Every byte outside the block stays as it was. A
+// file without the block gets it appended after one blank line.
+let env.deps.compiler.backends.native.report_process.(host_memfd)
+let env.deps.driver.native.records.(append, cat, literal, length, same, slice)
+let env.deps.driver.native.records.(buffer, equal_chunk, io_result, read_fd)
+let env.package.text
+let env.package.verdict.(allow, nothing, refuse, verdict)
+let env.package.verdict.(remove, unchanged, update)
+let env.package.verdict.(ambiguous_block, claimed_elsewhere, oversized_file)
+
+// The comments that mark a block in a file that belongs to the user.
+let {package} comments := (
+  | toml
+  | lisp
+)
+
+// Start a block in a private anonymous file. close adds the end marker and
+// copies the block into the record store.
+let {package} open :=
+  | (style : comments) : u32 -> (
+    let fd      := io_result (host_memfd "block\x00");
+    let _       := text.part fd (begin_marker style);
+    let comment := match style with
+      | toml -> "#"
+      | lisp -> ";;";
+    let _ := text.part fd comment;
+    let _ := text.part fd " Written by lyren editor setup, ";
+    let _ := text.line fd "which replaces this block on each run.";
+    fd
+  )
+
+let begin_marker : comments -> bytes :=
+  | toml -> "# >>> lyren editor setup >>>\n"
+  | lisp -> ";; >>> lyren editor setup >>>\n"
+
+let {package} close :=
+  | (fd : u32) (style : comments) : u32 -> (
+    let _ := text.part fd (end_marker style);
+    read_fd fd
+  )
+
+let end_marker : comments -> bytes :=
+  | toml -> "# <<< lyren editor setup <<<\n"
+  | lisp -> ";; <<< lyren editor setup <<<\n"
+
+// Setup does not edit a file over 256 KiB.
+let {package} setup :=
+  | (current block : u32) (style : comments) : verdict -> (
+    let n := length current;
+    match n with
+      | _ when 262144 < n -> refuse oversized_file
+      | _                 -> merge_lines current (buffer current) n block style
+  )
+
+// Where setup's block is in a file: from the start of its begin marker to
+// the line after its end marker.
+let place := (
+  | none
+  | one (u32, u32)
+  | broken
+)
+
+let merge_lines :=
+  | (current : u32) (b : bytes) (n block : u32) (style : comments) : verdict ->
+    match find_block b n style with
+      | broken             -> refuse ambiguous_block
+      | one (begin, after) -> replaced current b n block begin after style
+      | none -> match current with
+        | _ when claimed_between b 0 n style -> refuse claimed_elsewhere
+        | _ -> allow (update (appended current b n block))
+
+// The first end marker must follow the first begin marker. Either marker
+// alone leaves the extent unknown, so setup stops instead of guessing.
+let find_block :=
+  | (b : bytes) (n : u32) (style : comments) : place -> (
+    let begin := marker_line b 0 n (begin_marker style);
+    let stop  := marker_line b 0 n (end_marker   style);
+    match n - stop with
+      | 0 when begin = n -> none
+      | 0                -> broken
+      | _ when begin < stop -> only_block b n begin stop style
+      | _                   -> broken
+  )
+
+// Return the first line at or after line start i that equals mark, or n.
+let marker_line :=
+  | (b : bytes) (i n : u32) (mark : bytes) : u32 -> match true with
+    | _ when i = n                -> n
+    | _ when marker_at b i n mark -> i
+    | _                           -> marker_line b (next_line b i n) n mark
+
+// A marker matches a whole line. The last line may lack its LF.
+let marker_at :=
+  | (b : bytes) (i n : u32) (mark : bytes) : bool -> (
+    let k := size mark;
+    match true with
+      | _ when k < n - i + 1 -> equal_chunk b i mark 0 k
+      | _ when k - 1 = n - i -> equal_chunk b i mark 0 (k - 1)
+      | _                    -> false
+  )
+
+let next_line :=
+  | (b : bytes) (i n : u32) : u32 -> match true with
+    | _ when i = n           -> n
+    | _ when get (b, i) = 10 -> i + 1
+    | _                      -> next_line b (i + 1) n
+
+// Another marker inside or after the block makes it ambiguous too.
+let only_block :=
+  | (b : bytes) (n begin stop : u32) (style : comments) : place -> (
+    let after := next_line b stop n;
+    let inner := marker_line b (next_line b begin n) stop (begin_marker style);
+    let again := marker_line b after n (begin_marker style);
+    let late  := marker_line b after n (end_marker   style);
+    match true with
+      | _ when inner < stop -> broken
+      | _ when again < n    -> broken
+      | _ when late < n     -> broken
+      | _                   -> one (begin, after)
+  )
+
+// Replace the only block in place.
+let replaced :=
+  | (current : u32) (b : bytes) (n block begin after : u32) (style : comments) :
+    verdict -> (
+      let edited := cat (slice current 0 begin) block (slice current after n);
+      match current with
+        | _ when claimed_between b 0 begin style -> refuse claimed_elsewhere
+        | _ when claimed_between b after n style -> refuse claimed_elsewhere
+        | _ when same edited current             -> allow unchanged
+        | _                                      -> allow (update edited)
+    )
+
+// Helix rejects a second lyren language or server table, and TOML cannot
+// extend a language array or server table written inline. Look outside
+// the block only. Emacs Lisp claims nothing.
+let claimed_between :=
+  | (b : bytes) (i end : u32) (style : comments) : bool -> match style with
+    | lisp -> false
+    | toml -> match true with
+      | _ when has_text b i end "\"lyren\""             -> true
+      | _ when has_text b i end "language-server.lyren" -> true
+      | _ when line_starts b i end "language ="         -> true
+      | _ when line_starts b i end "language="          -> true
+      | _ when line_starts b i end "language-server ="  -> true
+      | _ -> line_starts b i end "language-server="
+
+let {package} has_text :=
+  | (b : bytes) (i end : u32) (wanted : bytes) : bool -> match true with
+    | _ when end - i < size wanted -> false
+    | _ when equal_chunk b i wanted 0 (size wanted) -> true
+    | _                                             -> has_text b (i + 1) end wanted
+
+let line_starts :=
+  | (b : bytes) (i end : u32) (wanted : bytes) : bool -> match true with
+    | _ when end < i + 1           -> false
+    | _ when end - i < size wanted -> false
+    | _ when equal_chunk b i wanted 0 (size wanted) -> true
+    | _ -> line_starts b (next_line b i end) end wanted
+
+// Append after a blank line, completing a last line that lacks its LF.
+let appended :=
+  | (current : u32) (b : bytes) (n block : u32) : u32 -> match true with
+    | _ when n = 0               -> block
+    | _ when get (b, n - 1) = 10 -> cat current (literal "\n")   block
+    | _                          -> cat current (literal "\n\n") block
+
+let {package} removal :=
+  | (current : u32) (style : comments) : verdict -> (
+    let n := length current;
+    match n with
+      | _ when 262144 < n -> refuse oversized_file
+      | _                 -> unmerged current (buffer current) n style
+  )
+
+let unmerged :=
+  | (current : u32) (b : bytes) (n : u32) (style : comments) : verdict ->
+    match find_block b n style with
+      | none               -> nothing
+      | broken             -> refuse ambiguous_block
+      | one (begin, after) -> unblocked current b n begin after
+
+// A file that held only the block was setup's, so it goes too.
+let unblocked :=
+  | (current : u32) (b : bytes) (n begin after : u32) : verdict -> (
+    let start := block_start b begin after n;
+    let rest  := append (slice current 0 start) (slice current after n);
+    match length rest with
+      | 0 -> allow remove
+      | _ -> allow (update rest)
+  )
+
+// A block that ends the file also takes the blank line setup put before it.
+let block_start :=
+  | (b : bytes) (begin after n : u32) : u32 -> match true with
+    | _ when after < n               -> begin
+    | _ when begin < 2               -> begin
+    | _ when get (b, begin - 2) = 10 -> begin - 1
+    | _                              -> begin

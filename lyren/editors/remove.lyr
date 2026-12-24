@@ -3,173 +3,69 @@
 // an extension registry. Someone else's file stays and is reported. An
 // ambiguous block or registry stops the run before any change, as in
 // setup. A directory goes only when it is setup's own and empty.
-
-// Removal takes a file of setup's, updates a user's file without setup's
-// part and keeps a file that setup did not write.
-let removal_verdict :=
-  | (state : target_state) (wanted : u32) (place : placement) : verdict ->
-    match state with
-      | absent_target  -> nothing
-      | blocked_target -> allow keep
-      | present_target current -> match place with
-        | user_block style -> block_removal current style
-        | registry_entry   -> registry_removal current wanted
-        | own_file -> match current with
-          | _ when same_owner current wanted -> allow remove
-          | _                                -> allow keep
-
-let block_removal :=
-  | (current : u32) (style : block_style) : verdict -> (
-    let n := length current;
-    match n with
-      | _ when 262144 < n -> refuse oversized_file
-      | _                 -> block_unmerge current (buffer current) n style
-  )
-
-let block_unmerge :=
-  | (current : u32) (b : bytes) (n : u32) (style : block_style) : verdict ->
-    match find_block b n style with
-      | no_block                 -> nothing
-      | broken_block             -> refuse ambiguous_block
-      | one_block (begin, after) -> unblocked current b n begin after
-
-// A file that held only the block was setup's, so it goes too.
-let unblocked :=
-  | (current : u32) (b : bytes) (n begin after : u32) : verdict -> (
-    let start := block_start b begin after n;
-    let rest  := append (slice current 0 start) (slice current after n);
-    match length rest with
-      | 0 -> allow remove
-      | _ -> allow (update rest)
-  )
-
-// A block that ends the file also takes the blank line setup put before it.
-let block_start :=
-  | (b : bytes) (begin after n : u32) : u32 -> match true with
-    | _ when after < n               -> begin
-    | _ when begin < 2               -> begin
-    | _ when get (b, begin - 2) = 10 -> begin - 1
-    | _                              -> begin
-
-let registry_removal :=
-  | (current entry : u32) : verdict -> (
-    let n := length current;
-    match n with
-      | _ when 262144 < n -> refuse oversized_file
-      | _                 -> registry_unlist current (buffer current) n entry
-  )
-
-// Only the exact entry setup wrote is setup's to remove. An entry that the
-// editor rewrote or another lyren.lyren stops the run.
-let registry_unlist :=
-  | (current : u32) (b : bytes) (n entry : u32) : verdict -> (
-    let k     := length entry;
-    let at    := find_bytes b 0 n (buffer entry) k;
-    let named := find_bytes b 0 n "\"lyren.lyren\"" 13;
-    match n with
-      | _ when named = n -> nothing
-      | _ when at = n    -> refuse other_extension
-      | _                -> allow (update (without_entry current b n at k))
-  )
-
-let find_bytes :=
-  | (b : bytes) (i n : u32) (text : bytes) (k : u32) : u32 -> match true with
-    | _ when n - i < k                -> n
-    | _ when equal_chunk b i text 0 k -> i
-    | _                               -> find_bytes b (i + 1) n text k
-
-// Drop the entry with the comma that joined it to its neighbor.
-let without_entry :=
-  | (current : u32) (b : bytes) (n at k : u32) : u32 -> match true with
-    | _ when get (b, at - 1) = 44 ->
-      append (slice current 0 (at - 1)) (slice current (at + k) n)
-    | _ when get (b, at + k) = 44 ->
-      append (slice current 0 at) (slice current (at + k + 1) n)
-    | _ -> append (slice current 0 at) (slice current (at + k) n)
-
-// The file passed the ownership check when setup planned the removal.
-let discard :=
-  | (path : u32) : u32 -> (
-    let request := append (literal "/bin/rm\x00-f\x00--\x00") path;
-    let _       := match system_status request with
-      | 0 -> 0
-      | _ -> path_fail path " could not be removed.";
-    prune (parent_of path)
-  )
-
-let prune :=
-  | (dir : u32) : u32 -> match dir with
-    | 0 -> 0
-    | _ -> quiet_status (append (literal "/bin/rmdir\x00--\x00") dir)
-
-// rmdir removes only an empty directory. Its complaint about one that
-// still holds files is expected, so it goes to /dev/null.
-let quiet_status :=
-  | (args : u32) : u32 -> (
-    let request := buffer args;
-    let pid     := io_result (host_fork 0);
-    match pid with
-      | 0 -> (
-        let null := host_open (1, 0, "/dev/null\x00");
-        let _    := host_dup (null, 2);
-        let _    := host_exec request;
-        process_exit 127
-      )
-      | _ -> io_result (host_wait pid)
-  )
+let env.package.base.(below, directories, driver_beside)
+let env.package.disk
+let env.package.plan
+let env.package.plan.(take_back)
+let env.package.selection
+let env.package.selection.(dry_run, real_run)
+let env.package.targets
+let env.package.text
+let env.package.vim
+let env.package.vscode
 
 // Without names, remove from every editor setup supports.
-let remove_editors :=
-  | (places : editor_places) : u32 -> (
-    let (named, run) := setup_options 3 0 real_run;
+let {package} editors :=
+  | (places : directories) : u32 -> (
+    let (named, run) := selection.options 3 0 real_run;
     let mask := match named with
-      | 0 -> editor_bit editor_count - 1
+      | 0 -> selection.bit targets.count - 1
       | _ -> named;
-    let steps := plan_files take_back mask 0 0 places (driver_beside 0);
-    let _     := stop_on_conflict steps 0;
-    let edits := apply_plan steps run 0;
+    let steps := plan.files take_back mask 0 0 places (driver_beside 0);
+    let _     := plan.stop_on_conflict steps 0;
+    let edits := plan.apply steps run 0;
     let _     := match run with
       | dry_run  -> 0
-      | real_run -> prune_editors mask 0 places;
+      | real_run -> prune_all mask 0 places;
     match edits with
-      | 0 -> text_line 1 "Nothing to remove."
+      | 0 -> text.line 1 "Nothing to remove."
       | _ -> match run with
-        | dry_run  -> text_line 1 "Dry run. No files changed."
+        | dry_run  -> text.line 1 "Dry run. No files changed."
         | real_run -> 0
   )
 
-let prune_editors :=
-  | (mask editor : u32) (places : editor_places) : u32 -> match editor with
-    | _ when editor = editor_count -> 0
+let prune_all :=
+  | (mask editor : u32) (places : directories) : u32 -> match editor with
+    | _ when editor = targets.count -> 0
     | _ -> (
       let _ := match editor with
-        | _ when selected (mask, editor) -> (
+        | _ when selection.holds (mask, editor) -> (
           let (inner, middle, outer) := outer_dirs editor places;
-          let _ := prune inner;
-          let _ := prune middle;
-          prune outer
+          let _ := disk.prune inner;
+          let _ := disk.prune middle;
+          disk.prune outer
         )
-        | _                              -> 0;
-      prune_editors mask (editor + 1) places
+        | _                                     -> 0;
+      prune_all mask (editor + 1) places
     )
 
 // Setup's own directories above the parents of its files, innermost
 // first. Removing a file already tried its parent.
 let outer_dirs :=
-  | (editor : u32) (places : editor_places) : (u32, u32, u32) -> match editor with
+  | (editor : u32) (places : directories) : (u32, u32, u32) -> match editor with
     | 2 -> (0, 0, 0)
     | 3 -> (0, 0, 0)
     | 8 -> (0, 0, 0)
     | 9 -> (
-      let editor_places (_, _, data) := places;
+      let directories (_, _, data) := places;
       let textmate := below data "lyren/textmate";
       (below textmate "lyren.lyren-0.1.0", textmate, below data "lyren")
     )
     | _ when 3 < editor -> (
-      let editor_places (home, _, _) := places;
-      (below (below home (vscode_home editor)) (vscode_folder 0), 0, 0)
+      let directories (home, _, _) := places;
+      (below (below home (vscode.dot_directory editor)) (vscode.extension 0), 0, 0)
     )
     | _ -> (
-      let pack := package_dir editor places;
-      (pack, parent_of pack, parent_of (parent_of pack))
+      let pack := vim.package_dir editor places;
+      (pack, disk.parent pack, disk.parent (disk.parent pack))
     )

@@ -1,0 +1,96 @@
+// The directories that hold the files of every editor: the home of the user and
+// the base directories of XDG for configuration and data. A run reads the
+// environment once and never reads or runs anything from the current project.
+let env.deps.driver.native.records.(append, cat, literal, length, slice)
+let env.deps.driver.native.records.(buffer, leaf_start, arg)
+let env.package.stop
+let env.package.system
+
+let {package} directories := new (u32, u32, u32)
+
+let {package} located :=
+  | (_ : u32) : directories -> (
+    let home   := home_directory 0;
+    let config := xdg_directory "XDG_CONFIG_HOME" home ".config";
+    let data   := xdg_directory "XDG_DATA_HOME"   home ".local/share";
+    directories (home, config, data)
+  )
+
+let home_directory :=
+  | (_ : u32) : u32 -> (
+    let value   := system.variable "HOME";
+    let _       := stop.unless (0 < value) "HOME is not set.";
+    let message := "HOME must be an absolute path without control bytes.";
+    let _       := stop.unless (usable_directory value) message;
+    without_slashes value
+  )
+
+// The XDG base directory specification ignores unset, empty and relative
+// values. Setup ignores values with control bytes the same way.
+let xdg_directory :=
+  | (name : bytes) (home : u32) (fallback : bytes) : u32 -> (
+    let value := system.variable name;
+    match value with
+      | _ when usable_directory value -> without_slashes value
+      | _                             -> below home fallback
+  )
+
+// Keep joined paths within the host's 4095-byte limit.
+let usable_directory :=
+  | (value : u32) : bool -> (
+    let n := length value;
+    match true with
+      | _ when n = 0    -> false
+      | _ when 2048 < n -> false
+      | _ -> (
+        let b := buffer value;
+        match get (b, 0) with
+          | 47 -> plain_path b 0 n
+          | _  -> false
+      )
+  )
+
+let without_slashes :=
+  | (value : u32) : u32 -> slice value 0 (trimmed_end (buffer value) (length value))
+
+let trimmed_end :=
+  | (b : bytes) (n : u32) : u32 -> match true with
+    | _ when n < 2               -> n
+    | _ when get (b, n - 1) = 47 -> trimmed_end b (n - 1)
+    | _                          -> n
+
+let {package} below :=
+  | (dir : u32) (leaf : bytes) : u32 -> cat dir (literal "/") (literal leaf)
+
+// macOS keeps application data below ~/Library/Application Support, which
+// every Mac home has. Other hosts use $XDG_CONFIG_HOME.
+let {package} application_dir :=
+  | (places : directories) (mac other : bytes) : u32 -> (
+    let directories (home, config, _) := places;
+    let support := below home "Library/Application Support";
+    match support with
+      | _ when system.exists support -> below support mac
+      | _                            -> below config  other
+  )
+
+// The driver delegates with its own directory in argv[0]. Editors start
+// the packaged lyren beside this program, so neither PATH nor a project can
+// substitute another server.
+let {package} driver_beside :=
+  | (_ : u32) : u32 -> (
+    let program := arg 0;
+    let b       := buffer program;
+    let n       := length program;
+    let _ := stop.unless (get (b, 0) = 47) "Run lyren editor from the lyren package.";
+    let _ := stop.unless (plain_path b 0 n) "The lyren path has a control byte.";
+    append (slice program 0 (leaf_start b n)) (literal "lyren")
+  )
+
+// Generated files quote paths in Vim script, Lua and other formats. A path
+// without control bytes needs at most quote and backslash escapes.
+let plain_path :=
+  | (b : bytes) (i n : u32) : bool -> match true with
+    | _ when i = n            -> true
+    | _ when get (b, i) < 32  -> false
+    | _ when get (b, i) = 127 -> false
+    | _                       -> plain_path b (i + 1) n
