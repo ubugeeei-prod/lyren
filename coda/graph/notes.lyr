@@ -1,0 +1,324 @@
+// What is known about the values at one place of a function. Each value has
+// bounds, and a list of notes about the numbers that it is not. A note also
+// keeps the bounds from before it. So what holds in a block and the blocks
+// that it dominates can be taken back after them.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+let env.package.graph.bounds
+
+// Eight bytes for each value: its least and its greatest number.
+let limits := places.extent
+
+// Two bytes for each value: the number of its last note, or 0.
+let heads := limits + 131072
+
+// Twenty bytes for each note, from number 1 on: the value, what the note says,
+// the value's note before it, two free bytes, the bounds from before it, and
+// the number or the switch that it is about.
+let rows       := heads + 32768
+
+let most_notes := 10000
+
+// Four bytes for each block that is open: its number and that of the last
+// note before it.
+let open      := rows + 200020
+
+let last_note := open + 16384
+
+// How many steps the notes may still take. Each block brings some, so the
+// whole effort is in proportion to the function. To read a note is a step.
+let patience   := last_note + 4
+
+let each_block := 120
+
+let for_a_note := 5
+
+// The first place behind the notes.
+let {public} stop := patience + 4
+
+// A note says what the value is not, or it only keeps the old bounds.
+let {public} exclusion := (
+  | none
+  | number
+  | cases
+)
+
+let {public} begin :=
+  | (b : bytes) : u32 -> (
+    let _ := cells.store4 b patience 0;
+    cells.store4 b last_note 0
+  )
+
+// The bounds of a value or of the literal that stands for it.
+let {public} least :=
+  | (b : bytes) (x : u32) : u32 -> match stand.meaning_of x with
+    | stand.known       -> stand.low b x
+    | stand.other_value -> cells.load4 b (limits + 8 * x)
+
+let {public} greatest :=
+  | (b : bytes) (x : u32) : u32 -> match stand.meaning_of x with
+    | stand.known       -> stand.low b x
+    | stand.other_value -> cells.load4 b (limits + 8 * x + 4)
+
+let set_limits :=
+  | (b : bytes) (x low high : u32) : u32 -> (
+    let _ := cells.store4 b (limits + 8 * x) low;
+    cells.store4 b (limits + 8 * x + 4) high
+  )
+
+// Give a value its first bounds.
+let {public} define :=
+  | (b : bytes) (x low high : u32) : u32 -> (
+    let _ := cells.store b (heads + 2 * x) 0;
+    set_limits b x low high
+  )
+
+// Let the bounds of a value include others.
+let {public} include :=
+  | (b : bytes) (x low high : u32) : u32 ->
+    greatest b x |> bounds.greater high
+      |> set_limits b x (least b x |> bounds.lesser low)
+
+// Open a block after closing those that do not dominate it. Return how many
+// are open.
+let {public} enter :=
+  | (b : bytes) (depth n : u32) : u32 -> (
+    let above := open + 4 * (depth - 1);
+    match depth with
+      | _ when depth = 0 -> start b 0     n
+      | _ when flow.dominates b (cells.load b above) n -> start b depth n
+      | _ -> (
+        let _ := cells.load b (above + 2) |> take_back b;
+        enter b (depth - 1) n
+      )
+  )
+
+let start :=
+  | (b : bytes) (depth n : u32) : u32 -> (
+    let _ := cells.store b (open + 4 * depth) n;
+    let _ := cells.load4 b last_note |> cells.store b (open + 4 * depth + 2);
+    let _ := cells.load4 b patience + each_block |> cells.store4 b patience;
+    depth + 1
+  )
+
+let row :=
+  | (n : u32) : u32 -> rows + 20 * n
+
+// Forget the notes after one.
+let take_back :=
+  | (b : bytes) (until : u32) : u32 -> (
+    let n := cells.load4 b last_note;
+    match n with
+      | _ when n = until -> 0
+      | _ -> (
+        let x   := cells.load b (row n);
+        let _   := cells.load b (row n + 4) |> cells.store b (heads + 2 * x);
+        let low := cells.load4 b (row n + 8);
+        let _   := cells.load4 b (row n + 12) |> set_limits b x low;
+        let _   := cells.store4 b last_note (n - 1);
+        take_back b until
+      )
+  )
+
+let space := (
+  | written
+  | full
+)
+
+let write_note :=
+  | (b : bytes) (x : u32) (why : exclusion) (what : u32) : space -> (
+    let n    := cells.load4 b last_note + 1;
+    let left := cells.load4 b patience;
+    let kind := match why with
+      | none   -> 0
+      | number -> 1
+      | cases  -> 2;
+    match n with
+      | _ when most_notes < n    -> full
+      | _ when left < for_a_note -> full
+      | _ -> (
+        let _ := cells.store4 b patience (left - for_a_note);
+        let _ := cells.store b (row n) x;
+        let _ := cells.store b (row n + 2) kind;
+        let _ := cells.load b (heads + 2 * x) |> cells.store b (row n + 4);
+        let _ := cells.store4 b (row n + 8)  (least    b x);
+        let _ := cells.store4 b (row n + 12) (greatest b x);
+        let _ := cells.store4 b (row n + 16) what;
+        let _ := cells.store b (heads + 2 * x) n;
+        let _ := cells.store4 b last_note n;
+        written
+      )
+  )
+
+// How many steps lead from a result to the operands of its operands.
+let {public} far := 5
+
+// Learn that a value lies between two numbers.
+let {public} learn :=
+  | (b : bytes) (v low high steps : u32) : u32 -> (
+    let x := stand.resolve b v;
+    match stand.meaning_of x with
+      | stand.known -> 0
+      | stand.other_value ->
+        greatest b x |> bounds.lesser high
+          |> narrow b x steps (least b x |> bounds.greater low)
+  )
+
+// If the new bounds hold no number, no run comes to this place.
+let narrow :=
+  | (b : bytes) (x steps low high : u32) : u32 -> match steps with
+    | 0                 -> 0
+    | _ when high < low -> 0
+    | _ when high - low = greatest b x - least b x -> 0
+    | _ -> match write_note b x none 0 with
+      | full    -> 0
+      | written -> (
+        let _ := set_limits b x low high;
+        trace b x low high (steps - 1)
+      )
+
+// Go from a result to what gave it.
+let trace :=
+  | (b : bytes) (x low high steps : u32) : u32 -> (
+    let at := stand.definition b x;
+    match at with
+      | 0 -> 0
+      | _ -> match code.form b at with
+        | words.pair     -> match code.type b at with
+          | 0 -> operands b at low high steps
+          | _ -> 0
+        | words.literal  -> 0
+        | words.single   -> 0
+        | words.calling  -> 0
+        | words.formless -> 0
+  )
+
+let operands :=
+  | (b : bytes) (at low high steps : u32) : u32 -> (
+    let op := code.operation b at;
+    let x  := cells.load b (at + 2) |> stand.resolve b;
+    let y  := cells.load b (at + 4) |> stand.resolve b;
+    let (xl, xh) := bounds.left op low high (least b y) (greatest b y);
+    let _ := learn b x xl xh steps;
+    let (yl, yh) := bounds.right op low high (least b x) (greatest b x);
+    let _ := learn b y yl yh steps;
+    match bounds.kind_of op with
+      | bounds.test r   -> match op with
+        | _ when bounds.is_always r low high -> (
+          let _ := differ b x y steps;
+          differ b y x steps
+        )
+        | _                                  -> 0
+      | bounds.below    -> 0
+      | bounds.addition -> 0
+      | bounds.other    -> 0
+  )
+
+// The first value is not the second, which says something if that has only one
+// number.
+let differ :=
+  | (b : bytes) (x y steps : u32) : u32 -> match greatest b y - least b y with
+    | 0 -> least b y |> exclude b x steps number
+    | _ -> 0
+
+// Learn that a value is not a number, or none of the cases of a switch.
+let {public} exclude :=
+  | (b : bytes) (v steps : u32) (why : exclusion) (what : u32) : u32 -> (
+    let x := stand.resolve b v;
+    match stand.meaning_of x with
+      | stand.known -> 0
+      | stand.other_value -> match write_note b x why what with
+        | full    -> 0
+        | written -> shrink b x steps
+  )
+
+// Move the bounds over numbers that are left out.
+let shrink :=
+  | (b : bytes) (x steps : u32) : u32 -> (
+    let low  := rise b x 32 (greatest b x) (least b x);
+    let high := fall b x 32 low (greatest b x);
+    match steps with
+      | 0 -> 0
+      | _ when high - low = greatest b x - least b x -> 0
+      | _ -> (
+        let _ := set_limits b x low high;
+        trace b x low high (steps - 1)
+      )
+  )
+
+let rise :=
+  | (b : bytes) (x left end low : u32) : u32 -> match left with
+    | 0                -> low
+    | _ when low = end -> low
+    | _ -> match look b x low with
+      | possible -> low
+      | left_out -> rise b x (left - 1) end (low + 1)
+
+let fall :=
+  | (b : bytes) (x left end high : u32) : u32 -> match left with
+    | 0                 -> high
+    | _ when high = end -> high
+    | _ -> match look b x high with
+      | possible -> high
+      | left_out -> fall b x (left - 1) end (high - 1)
+
+let {public} chance := (
+  | possible
+  | left_out
+)
+
+// Whether a value can be a number. A long list of notes is not read to its end.
+let {public} look :=
+  | (b : bytes) (x k : u32) : chance -> match k with
+    | _ when k < least b x    -> left_out
+    | _ when greatest b x < k -> left_out
+    | _ -> match stand.meaning_of x with
+      | stand.known -> possible
+      | stand.other_value -> (
+        let left := cells.load4 b patience;
+        let most := bounds.lesser left 24;
+        let (answer, rest) := cells.load b (heads + 2 * x) |> search b k most;
+        let _ := cells.store4 b patience (left - most + rest);
+        answer
+      )
+
+// Return the steps that are left, too.
+let search :=
+  | (b : bytes) (k left n : u32) : (chance, u32) -> match n with
+    | 0               -> (possible, left)
+    | _ when left = 0 -> (possible, 0)
+    | _ -> (
+      let what := cells.load4 b (row n + 16);
+      let next := cells.load  b (row n + 4);
+      match cells.load b (row n + 2) with
+        | 0               -> search b k (left - 1) next
+        | 1 when what = k -> (left_out, left - 1)
+        | 1               -> search b k (left - 1) next
+        | _               -> cells.load b (what + 4) |> among b k left next (what + 6)
+    )
+
+// Look through the cases of a switch, and go on with the note before it.
+let among :=
+  | (b : bytes) (k left next at count : u32) : (chance, u32) -> match count with
+    | 0               -> search b k left next
+    | _ when left = 0 -> (possible, 0)
+    | _ when cells.load4 b at = k -> (left_out, left - 1)
+    | _ -> among b k (left - 1) next (code.after_edge b (at + 4)) (count - 1)
+
+// Whether two values can be the same number.
+let {public} can_meet :=
+  | (b : bytes) (x y : u32) : chance -> match greatest b y - least b y with
+    | 0 -> least b y |> look b x
+    | _ -> match greatest b x - least b x with
+      | 0 -> least b x |> look b y
+      | _ -> possible

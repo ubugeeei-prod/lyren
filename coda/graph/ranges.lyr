@@ -1,0 +1,449 @@
+// Find out what each value can be, and use it. An operation with one possible
+// result becomes a literal, one that changes nothing gives way to its input,
+// and a switch that can only take one edge always takes it.
+//
+// bounds.lyr has the numbers that an operation can give, and an edge tells
+// more. The edge of a case says what the switch reads, and the default says
+// what it does not read. That holds in the block behind the edge if no other
+// edge leads there, and in the blocks that this one dominates. Words of 64
+// bits have no bounds.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+let env.package.graph.fold
+
+let env.package.graph.bounds
+
+let env.package.graph.notes
+
+// Twenty bytes for each block: how many edges can lead to it, how many of
+// them the pass has seen, what these say, two free bytes, then the least and
+// the greatest number of a case and the place of the switch.
+let doors := notes.stop
+
+// The room that a tool with this pass needs.
+let {public} extent := doors + 81920
+
+// Return how many values and switches got an answer.
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> (
+    let _ := notes.begin b;
+    let _ := each_door b reached 0;
+    let _ := each_edge b reached 0;
+    blocks b reached 0 0 0
+  )
+
+let door :=
+  | (n : u32) : u32 -> doors + 20 * n
+
+let each_door :=
+  | (b : bytes) (reached k : u32) : u32 -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
+      let n     := flow.nth b reached k;
+      let first := flow.first_value b n;
+      let _     := cells.store4 b (door n) 0;
+      let _     := cells.store b (door n + 4) 0;
+      let _     := first + cells.load b (flow.start b n) |> no_numbers b first;
+      each_door b reached (k + 1)
+    )
+
+// An input has no number before the pass has seen an edge.
+let no_numbers :=
+  | (b : bytes) (v last : u32) : u32 -> match v with
+    | _ when v = last -> 0
+    | _ -> (
+      let _ := notes.define b v bounds.most 0;
+      no_numbers b (v + 1) last
+    )
+
+let each_edge :=
+  | (b : bytes) (reached k : u32) : u32 -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
+      let (edge, left) := flow.nth b reached k |> stand.edges b;
+      let _ := expect b edge left;
+      each_edge b reached (k + 1)
+    )
+
+let expect :=
+  | (b : bytes) (edge left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let at := cells.load b edge |> door;
+      let _  := cells.store b at (cells.load b at + 1);
+      let (following, rest) := code.next_edge b edge left;
+      expect b following rest
+    )
+
+// How runs come to a block.
+let access := (
+  | seen     // Over edges that the pass has seen
+  | unseen   // Over edges that it sees later, or as the start of a function
+  | barred   // Not at all
+)
+
+let access_of :=
+  | (b : bytes) (n : u32) : access -> match n with
+    | 0 -> unseen
+    | _ -> match cells.load b (door n) with
+      | 0 -> barred
+      | _ when cells.load b (door n) = cells.load b (door n + 2) -> seen
+      | _                                                        -> unseen
+
+let blocks :=
+  | (b : bytes) (reached k depth found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let n     := flow.nth b reached k;
+      let inner := notes.enter b depth n;
+      let how   := access_of b n;
+      let list  := flow.start b n;
+      let first := flow.first_value b n;
+      let last  := first + cells.load b list;
+      let given := inputs b n first last how;
+      let body  := code.after_list b list;
+      let done  := instructions b body (flow.ending b n) last given;
+      blocks b reached (k + 1) inner (found + done + ending b n how)
+    )
+
+let inputs :=
+  | (b : bytes) (n first last : u32) (how : access) : u32 -> match how with
+    | seen   -> (
+      let given := settle b first last 0;
+      let _     := listen b n;
+      given
+    )
+    | unseen -> unknown b first last
+    | barred -> unknown b first last
+
+let unknown :=
+  | (b : bytes) (v last : u32) : u32 -> match v with
+    | _ when v = last -> 0
+    | _ -> (
+      let _ := notes.define b v 0 bounds.most;
+      unknown b (v + 1) last
+    )
+
+// All edges have given their numbers to the inputs.
+let settle :=
+  | (b : bytes) (v last found : u32) : u32 -> match v with
+    | _ when v = last -> found
+    | _ -> (
+      let more := match get (b, places.types + v) with
+        | 0 -> one_number b v (notes.least b v) (notes.greatest b v)
+        | _ -> unknown b v (v + 1);
+      settle b (v + 1) last (found + more)
+    )
+
+let one_number :=
+  | (b : bytes) (v low high : u32) : u32 -> match high - low with
+    | 0 -> stand.set_literal b v low 0
+    | _ -> 0
+
+// What a switch reads if it takes the only edge to a block.
+let listen :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let at   := door n;
+    let from := cells.load4 b (at + 16);
+    let low  := cells.load4 b (at + 8);
+    let high := cells.load4 b (at + 12);
+    match cells.load b (at + 4) with
+      | 1 -> notes.learn b (cells.load b (from + 2)) low high notes.far
+      | 2 -> miss b from (cells.load b (from + 2)) (cells.load b (from + 4))
+      | _ -> 0
+  )
+
+// The default says that the switch reads none of its cases.
+let miss :=
+  | (b : bytes) (from key count : u32) : u32 -> match count with
+    | 1 -> cells.load4 b (from + 6) |> notes.exclude b key notes.far notes.number
+    | _ -> notes.exclude b key notes.far notes.cases from
+
+let instructions :=
+  | (b : bytes) (at last v found : u32) : u32 -> match at with
+    | _ when at = last -> found
+    | _ -> (
+      let next := v + code.defined b at;
+      let more := match code.form b at with
+        | words.literal  -> literal b at v
+        | words.pair     -> match code.type b at with
+          | 0 -> pair b at v
+          | _ -> wide_pair b at v
+        | words.single   -> unknown b v next
+        | words.calling  -> unknown b v next
+        | words.formless -> 0;
+      instructions b (code.after b at) last next (found + more)
+    )
+
+let literal :=
+  | (b : bytes) (at v : u32) : u32 -> match code.type b at with
+    | 0 -> (
+      let k := cells.load4 b (at + 2);
+      let _ := notes.define b v k k;
+      0
+    )
+    | _ -> unknown b v (v + 1)
+
+let pair :=
+  | (b : bytes) (at v : u32) : u32 -> (
+    let op := code.operation b at;
+    let x  := cells.load b (at + 2) |> stand.resolve b;
+    let y  := cells.load b (at + 4) |> stand.resolve b;
+    let xl := notes.least    b x;
+    let xh := notes.greatest b x;
+    let yl := notes.least    b y;
+    let yh := notes.greatest b y;
+    let (low, high) := bounds.result op xl xh yl yh;
+    let _ := notes.define b v low high;
+    match bounds.gist_of op low high xl xh yl yh with
+      | bounds.itself    -> compare b op v x y
+      | bounds.only k    -> stand.set_literal b v k 0
+      | bounds.the_left  -> stand_for b v x
+      | bounds.the_right -> stand_for b v y
+  )
+
+// Two values are not the same if one leaves out the only number of the other.
+let compare :=
+  | (b : bytes) (op v x y : u32) : u32 -> match bounds.kind_of op with
+    | bounds.test r   -> match notes.can_meet b x y with
+      | notes.possible -> 0
+      | notes.left_out -> stand.set_literal b v r 0
+    | bounds.below    -> match stand.meaning_of x with
+      | stand.known       -> 0
+      | stand.other_value -> stand.definition b x |> wrap_test b v y
+    | bounds.addition -> 0
+    | bounds.other    -> 0
+
+// A sum is below one of its parts if it has wrapped, and never without that.
+let wrap_test :=
+  | (b : bytes) (v part at : u32) : u32 -> match sum_at b at with
+    | 0 -> 0
+    | _ -> (
+      let p := cells.load b (at + 2) |> stand.resolve b;
+      let q := cells.load b (at + 4) |> stand.resolve b;
+      match part with
+        | _ when part = p -> no_wrap b v p q
+        | _ when part = q -> no_wrap b v p q
+        | _               -> 0
+    )
+
+// The place itself if the instruction there is a sum, or else 0.
+let sum_at :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ -> match code.form b at with
+      | words.pair     -> match code.operation b at |> bounds.kind_of with
+        | bounds.addition -> at
+        | bounds.test _   -> 0
+        | bounds.below    -> 0
+        | bounds.other    -> 0
+      | words.literal  -> 0
+      | words.single   -> 0
+      | words.calling  -> 0
+      | words.formless -> 0
+
+let no_wrap :=
+  | (b : bytes) (v p q : u32) : u32 -> match bounds.most - notes.greatest b p with
+    | _ when bounds.most - notes.greatest b p < notes.greatest b q -> 0
+    | _ -> stand.set_literal b v 0 0
+
+// Only a comparison of 64 bits gives a value with bounds.
+let wide_pair :=
+  | (b : bytes) (at v : u32) : u32 -> (
+    let op := code.operation b at;
+    let (low, high) := bounds.result op 0 bounds.most 0 bounds.most;
+    let _ := notes.define b v low high;
+    0
+  )
+
+let stand_for :=
+  | (b : bytes) (v x : u32) : u32 -> (
+    let _ := stand.set b v x;
+    1
+  )
+
+// The edges that a run can take from the end of a block.
+let ways := (
+  | any
+  | only u32
+  | no_way
+)
+
+let ending :=
+  | (b : bytes) (n : u32) (how : access) : u32 -> (
+    let at := flow.ending b n;
+    match code.finish b at with
+      | words.switch  -> switch b n at how
+      | words.jump    -> (
+        let _ := match how with
+          | seen   -> follow b n (at + 2) at silence
+          | unseen -> follow b n (at + 2) at silence
+          | barred -> bar b (at + 2);
+        0
+      )
+      | words.return  -> 0
+      | words.tail    -> 0
+      | words.trap    -> 0
+      | words.endless -> 0
+  )
+
+let switch :=
+  | (b : bytes) (n at : u32) (how : access) : u32 -> (
+    let key  := cells.load b (at + 2) |> stand.resolve b;
+    let open := match how with
+      | seen   -> open_ways b at key
+      | unseen -> open_ways b at key
+      | barred -> no_way;
+    let _ := cells.load b (at + 4) |> each_case b n at key open (at + 6);
+    match open with
+      | any    -> 0
+      | no_way -> 0
+      | only edge -> (
+        let _ := stand.set_way b n edge;
+        1
+      )
+  )
+
+// Go through all numbers that a switch can read, if they are few. If it can
+// read many, at least the default is open.
+let open_ways :=
+  | (b : bytes) (at key : u32) : ways -> (
+    let low   := notes.least b key;
+    let last  := notes.greatest b key - low;
+    let count := cells.load b (at + 4);
+    match last with
+      | _ when last < 32 -> each_number b at key low (last + 1) 0
+      | _                -> each_missing b key (at + 6) count
+  )
+
+// Here `edge` is the one that the numbers before k take, or 0.
+let each_number :=
+  | (b : bytes) (at key k left edge : u32) : ways -> match left with
+    | 0 -> match edge with
+      | 0 -> any
+      | _ -> only edge
+    | _ -> match notes.look b key k with
+      | notes.left_out -> each_number b at key (k + 1) (left - 1) edge
+      | notes.possible -> (
+        let next := fold.chosen b (at + 6) (cells.load b (at + 4)) k;
+        match edge with
+          | 0 -> each_number b at key (k + 1) (left - 1) next
+          | _ when edge = next -> each_number b at key (k + 1) (left - 1) edge
+          | _                  -> any
+      )
+
+let each_missing :=
+  | (b : bytes) (key at left : u32) : ways -> match left with
+    | 0 -> only at
+    | _ -> (
+      let next := code.after_edge b (at + 4);
+      match cells.load4 b at |> notes.look b key with
+        | notes.possible -> any
+        | notes.left_out -> each_missing b key next (left - 1)
+    )
+
+// What an edge of a switch says about the number that it reads.
+let word := (
+  | silence
+  | number u32
+  | no_case
+)
+
+let each_case :=
+  | (b : bytes) (n from key : u32) (open : ways) (at left : u32) : u32 ->
+    match left with
+      | 0 -> take b n from open at no_case
+      | _ -> (
+        let k := cells.load4 b at;
+        let _ := match notes.look b key k with
+          | notes.possible -> take b n from open (at + 4) (number k)
+          | notes.left_out -> bar b (at + 4);
+        each_case b n from key open (code.after_edge b (at + 4)) (left - 1)
+      )
+
+let take :=
+  | (b : bytes) (n from : u32) (open : ways) (edge : u32) (says : word) : u32 ->
+    match open with
+      | any     -> follow b n edge from says
+      | no_way  -> bar b edge
+      | only it -> match it with
+        | _ when it = edge -> follow b n edge from says
+        | _                -> bar b edge
+
+// No run takes this edge.
+let bar :=
+  | (b : bytes) (edge : u32) : u32 -> (
+    let at := cells.load b edge |> door;
+    cells.load b at - 1 |> cells.store b at
+  )
+
+// Tell the block behind an edge what comes over it. A block that an edge goes
+// back to has been looked at already.
+let follow :=
+  | (b : bytes) (n edge from : u32) (says : word) : u32 -> (
+    let to := cells.load b edge;
+    match flow.order b to with
+      | _ when flow.order b to < flow.order b n -> (
+        let at := door to;
+        let _  := cells.load b (at + 2) + 1 |> cells.store b (at + 2);
+        let _  := remember b at from says;
+        let v  := flow.first_value b to;
+        give b (edge + 4) (code.after_edge b edge) v from says
+      )
+      | _                                       -> 0
+  )
+
+let remember :=
+  | (b : bytes) (at from : u32) (says : word) : u32 -> match says with
+    | silence  -> cells.store b (at + 4) 3
+    | no_case  -> match cells.load b (at + 4) with
+      | 0 -> (
+        let _ := cells.store4 b (at + 16) from;
+        cells.store b (at + 4) 2
+      )
+      | _ -> cells.store b (at + 4) 3
+    | number k -> match cells.load b (at + 4) with
+      | 0 -> (
+        let _ := cells.store4 b (at + 8)  k;
+        let _ := cells.store4 b (at + 12) k;
+        let _ := cells.store4 b (at + 16) from;
+        cells.store b (at + 4) 1
+      )
+      | 1 when cells.load4 b (at + 16) = from -> (
+        let _ := cells.load4 b (at + 8) |> bounds.lesser k |> cells.store4 b (at + 8);
+        cells.load4 b (at + 12) |> bounds.greater k |> cells.store4 b (at + 12)
+      )
+      | _                                     -> cells.store b (at + 4) 3
+
+// Give the values of an edge to the inputs from v on.
+let give :=
+  | (b : bytes) (at last v from : u32) (says : word) : u32 -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let x := cells.load b at |> stand.resolve b;
+      let _ := match says with
+        | silence  -> widen b v x
+        | no_case  -> widen b v x
+        | number k -> cells.load b (from + 2) |> stand.resolve b |> give_case b v x k;
+      give b (at + 2) last (v + 1) from says
+    )
+
+// If the switch itself reads the value, the edge of a case knows it.
+let give_case :=
+  | (b : bytes) (v x k key : u32) : u32 -> match x with
+    | _ when x = key -> notes.include b v k k
+    | _              -> widen b v x
+
+let widen :=
+  | (b : bytes) (v x : u32) : u32 ->
+    notes.greatest b x |> notes.include b v (notes.least b x)

@@ -1,8 +1,11 @@
 // Hold coda/graph/bounds.lyr to what number.lyr computes. For each operation
 // on 32 bits it takes bounds from a list of ends, and all numbers of the list
 // between them. The result has to lie within the bounds of the results, and
-// each input within those that the result leaves for it. Print the operation
-// and the inputs of each fault, and end with status 1 if there was one.
+// each input within those that the result leaves for it. What can take the
+// place of the operation has to be its result. Print the operation and the
+// inputs of each fault, and end with status 1 if there was one.
+let env.memory := 2
+
 let env.deps.coda.graph.text
 
 let env.deps.coda.graph.number
@@ -14,17 +17,18 @@ let main :=
     | 0 -> 0
     | _ -> write 256
 
-let ends := 9
+let ends := 10
 
 let end :=
   | 0 -> 0
   | 1 -> 1
-  | 2 -> 7
-  | 3 -> 32
-  | 4 -> 200
-  | 5 -> 2147483647
-  | 6 -> 2147483648
-  | 7 -> 4294967294
+  | 2 -> 2
+  | 3 -> 7
+  | 4 -> 32
+  | 5 -> 200
+  | 6 -> 2147483647
+  | 7 -> 2147483648
+  | 8 -> 4294967294
   | _ -> 4294967295
 
 let operations :=
@@ -44,22 +48,58 @@ let forth_right :=
     | _ when yi = ends -> faults
     | _ when yj = ends -> forth_right op xi xj (yi + 1) (yi + 1) faults
     | _ -> (
-      let (low, high) := bounds.result op (end xi) (end xj) (end yi) (end yj);
-      results op xj yi yj low high xi yi faults |> forth_right op xi xj yi (yj + 1)
+      let xl := end xi;
+      let xh := end xj;
+      let yl := end yi;
+      let yh := end yj;
+      let (low, high) := bounds.result op xl xh yl yh;
+      let gist := bounds.gist_of op low high xl xh yl yh;
+      results op xj yi yj low high gist xi yi faults
+        |> forth_right op xi xj yi (yj + 1)
     )
 
 // Take each pair of numbers within the bounds.
 let results :=
-  | (op xj yi yj low high i j faults : u32) : u32 -> match j with
-    | _ when i = xj + 1 -> faults
-    | _ when j = yj + 1 -> results op xj yi yj low high (i + 1) yi faults
-    | _ -> (
-      let (how, r, _) := number.pair op 0 (end i) 0 (end j) 0;
-      let more := match how with
-        | number.trapped -> 0
-        | number.defined -> outside r low high |> fault op i j;
-      results op xj yi yj low high i (j + 1) (faults + more)
-    )
+  | (op xj yi yj low high : u32) (gist : bounds.gist) (i j faults : u32) : u32 ->
+    match j with
+      | _ when i = xj + 1 -> faults
+      | _ when j = yj + 1 -> results op xj yi yj low high gist (i + 1) yi faults
+      | _ -> (
+        let (how, r, _) := number.pair op 0 (end i) 0 (end j) 0;
+        let wrong := match how with
+          | number.trapped -> misses_trap gist
+          | number.defined ->
+            outside r low high + differs r i j gist + not_kind op r i j;
+        fault op i j wrong + faults
+          |> results op xj yi yj low high gist i (j + 1)
+      )
+
+// What takes the place of an operation has to be its result for each pair. It
+// cannot stand for one that may trap.
+let differs :=
+  | (r i j : u32) (gist : bounds.gist) : u32 -> match gist with
+    | bounds.itself    -> 0
+    | bounds.only k    -> outside r k k
+    | bounds.the_left  -> outside r (end i) (end i)
+    | bounds.the_right -> outside r (end j) (end j)
+
+let misses_trap :=
+  | (gist : bounds.gist) : u32 -> match gist with
+    | bounds.itself    -> 0
+    | bounds.only _    -> 1
+    | bounds.the_left  -> 1
+    | bounds.the_right -> 1
+
+let not_kind :=
+  | (op r i j : u32) : u32 -> match bounds.kind_of op with
+    | bounds.test k   -> match i with
+      | _ when i = j -> 0
+      | _            -> outside r k k
+    | bounds.below    -> match end i with
+      | _ when end i < end j -> outside r 1 1
+      | _                    -> outside r 0 0
+    | bounds.addition -> outside r (end i + end j) (end i + end j)
+    | bounds.other    -> 0
 
 // Here the bounds of one input are given, from the end k to the end l. The
 // other input can be any end.

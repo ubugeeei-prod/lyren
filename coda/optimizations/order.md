@@ -12,8 +12,9 @@ Today Coda has a verifier, a reference interpreter and a Wasm compiler for
 [Wire v1](../graph/README.md), which has the blocks of step 3, 64-bit words and
 tail calls. The [passes](../graph/README.md#optimize-a-module) have the driver
 of step 1. Of step 2 they do S1, S2, S4, S5 and I1 for small leaves, of step 3
-C1 to C3, and of step 4 the self calls of C9. The suite runs every rule on all
-8-bit inputs. The proofs for 32 bits are open, since
+C1 to C3, and C4 and K1 for conditions with literals, of step 4 the self calls
+of C9, and of step 7 the intervals inside one function (S7, S12). The suite runs
+every rule on all 8-bit inputs. The proofs for 32 bits are open, since
 [Tono](../../tono/README.md) has no theory of machine words. Step 6
 [has arm64](../machine/README.md) with a witness for the registers. x86-64
 and the rules for choosing instructions are open.

@@ -12,7 +12,7 @@ equations were proved. This page takes each kind of fact in turn.
 | [F2](#f2-independent-memory-from-loans) | Loads and stores moved or removed | next checker, one call at a time |
 | [F3](#f3-erased-evidence) | No code for proofs, types and indices | dependent checker |
 | [F4](#f4-indexing-without-a-check) | No bounds check | nothing yet |
-| [F5](#f5-arithmetic-without-a-check) | No overflow check, narrower words | nothing yet |
+| [F5](#f5-arithmetic-without-a-check) | No overflow check, narrower words | `ranges` in Coda, inside one function |
 | [F6](#f6-calls-removed-shared-and-moved) | Calls removed, shared and moved | next checker |
 | [F7](#f7-parallel-and-memoized-calls) | Parallel work, cached results | next checker, but see [Q1 and Q2](order.md#questions) |
 | [F8](#f8-smaller-layouts-and-unboxed-values) | Tags inside spare codes, values in registers | layout engine, no producer |
@@ -142,8 +142,8 @@ effect `fail bounds`.
 | | |
 | --- | --- |
 | Fact | An interval for a value at this point, such as 0 ≤ n < 1000. |
-| Today | The checker types the guard and [`checked.add`](../../lyren/elaborate/rules.md). It keeps no range. |
-| Missing | Intervals in Coda, and lemmas for products and other nonlinear terms. |
+| Today | The checker types the guard and [`checked.add`](../../lyren/elaborate/rules.md). It keeps no range. In Coda, the pass [`ranges`](../graph/README.md#bounds-of-numbers) finds intervals inside one function and drops the test of a sum that cannot wrap. |
+| Missing | Intervals of inputs, results and loops, and lemmas for products and other nonlinear terms. |
 | In Coda | The verifier recomputes intervals from constants, widths and dominating branches. Only a lemma needs a certificate. |
 | Recheck | The same computation in the verifier. |
 | If wrong | A carry is lost, and the program continues with the wrong number. |
