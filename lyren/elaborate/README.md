@@ -111,8 +111,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-181,100 bytes and 46,800 tokens, the settling filter 86,300 bytes
-and 23,700 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
+182,200 bytes and 47,100 tokens, the settling filter 86,800 bytes
+and 23,800 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -247,7 +247,8 @@ supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the constructors
 `f32 : f32 -> f32` and `f64 : f64 -> f64`, `checked.add`, `overflowing.add` and `saturating.add` on two integers of
-one type and the same forms of `sub` and `mul`, the storage words
+one type and the same forms of `sub` and `mul`, `ieee.equal` and `bits.equal`
+on two numbers of one floating type, the storage words
 `box` and `box.init : a -> box a / alloc, fail`,
 `arena : u32 -> provider` and `alloc`, which makes a handler of a
 provider, the members of `ptr`, see the [rules](rules.md), the failure

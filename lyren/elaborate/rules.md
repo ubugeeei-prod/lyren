@@ -246,6 +246,15 @@ inputs, type parameters, sums, records and overload sets.
   runs them at up to 64 bits. A member counts by its own spelling, so an
   import that renames `sub` does not change `checked.sub`. `sub` and `mul`
   are no prelude words and stay free as names.
+- **Comparisons of floating numbers.** `ieee.equal x y` and `bits.equal x y`
+  take two numbers of one floating type by the rule of `+` and give a `bool`.
+  [Chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
+  keeps both apart from the path `x = y`, which stays unsupported on floating
+  numbers. The [reference evaluator](../interpret/floats.md#equality) runs
+  them. No chapter gives them a meaning at another type, so there they are
+  unsupported, and so is a call with one operand. `equal` counts by its own
+  spelling as `sub` does: an import that renames it changes neither
+  comparison, it stays free as a name, and alone it is a scope error.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
