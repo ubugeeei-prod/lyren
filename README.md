@@ -60,7 +60,7 @@ dev profile, reusing unchanged products. Preview labels with
 
 `./x check` runs lint and tests. After lint primes the manifest cache, the
 launcher runs independent checks concurrently and prints their output in
-plan order. `./x check --explain` shows dependencies from [`.config.lr`](.config.lr).
+plan order. `./x check --explain` shows dependencies from [`.config.lyr`](.config.lyr).
 A different plan or an explicit `LR` uses the driver's serial scheduler.
 On a terminal the launcher draws each step as a string of a lyre. A thin
 string waits, a vibrating one runs, a solid one is done and a broken one has
@@ -85,4 +85,4 @@ track [coverage](.x/coverage.md), resource use and [source languages](.x/languag
 - Japanese design book ([PDF](lyren/.x/book/language-design.pdf) · [HTML](lyren/.x/book/language-design.html), download and open locally)
 
 Lyren combines *lyre* with the end of *seven*. Its seven starting points
-were Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit and Go. Source files use `.lr`.
+were Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit and Go. Source files use `.lyr`.

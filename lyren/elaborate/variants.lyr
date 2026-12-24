@@ -1,0 +1,106 @@
+// Patterns on declared sums, see sums.lyr. Their coverage is in coverage.lyr.
+
+// The constructor that a pattern's head names, counted from one, or zero.
+// A local of the same name wins, as the group filter reads it.
+let constructor_named :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let declared := match node_kind b head = tree_name with
+      | true  -> match find_local b e head with
+        | 0 -> find_declaration b e head
+        | _ -> 0
+      | false -> 0;
+    match declared with
+      | 0 -> 0
+      | _ when declaration_kind e (declared - 1) = kind_constructor -> declared
+      | _                                                           -> 0
+  )
+
+// The type of a subject still unknown is the constructor's sum.
+let subject_sum :=
+  | (e : bytes) (index subject at : u32) : u32 -> (
+    let s := resolve e subject;
+    match type_kind e s with
+      | 11 -> (
+        let argument := match type_first e (declaration_type e index) with
+          | 0 -> 0
+          | _ -> fresh_meta e at;
+        let sum := new_type e type_sum argument index 0 at;
+        let _   := unify e s sum;
+        sum
+      )
+      | _  -> s
+  )
+
+// Check a pattern headed by a constructor against its subject and bind the
+// names in it. As for an option, no chapter says how a constructor matches
+// through a loan, and a payload that the pattern leaves out or adds is not
+// read here.
+let sum_pattern :=
+  | (b e : bytes) (head argument subject at : u32) : u32 -> (
+    let constructor := constructor_named b e head - 1;
+    let _           := defer b e (names_constructor head) (constructor + 1);
+    let _           := check_declaration b e constructor;
+    let index       := constructor_sum e constructor;
+    let s           := match verdict e with
+      | 0 -> subject_sum e index subject at
+      | _ -> 0;
+    let kind    := type_kind e s;
+    let matches := match kind with
+      | 43 -> type_second e s = index
+      | _  -> false;
+    let payload := match kind with
+      | _ when matches -> payload_type e constructor s at
+      | _              -> 0;
+    match true with
+      | _ when elaborate_failed e          -> 0
+      | _ when kind - 8 < 2                -> unsupported e missing_pattern at
+      | _ when opposite matches            -> reject_rule e rule_type at
+      | _ when payload + argument = 0      -> 0
+      | _ when payload = 0                 -> unsupported e missing_pattern at
+      | _ when argument = 0                -> unsupported e missing_pattern at
+      | _ when 0 < next_sibling b argument -> unsupported e missing_pattern at
+      | _ when type_kind e payload = type_pair ->
+        pair_pattern b e argument payload at
+      | _ when elaborate_step e at -> check_pattern b e argument payload
+      | _                          -> 0
+  )
+
+// A pattern (x, y) binds both parts, and _ neither. A product has no type
+// here, so a name for the whole pair is unsupported, and so is a name that
+// one pattern binds twice, which no chapter gives a meaning.
+let pair_pattern :=
+  | (b e : bytes) (node pair at : u32) : u32 -> (
+    let (left, right) := pair_parts b node;
+    let whole := unwrapped b node;
+    let mark  := binding_count e;
+    match left with
+      | 0 when node_kind b whole = tree_name -> match wildcard b whole with
+        | true  -> 0
+        | false -> unsupported e missing_pattern (node_start b whole)
+      | 0 -> unsupported e missing_pattern (node_start b node)
+      | _ when opposite (descend e at) -> 0
+      | _ -> (
+        let _ := check_pattern b e left  (type_first  e pair);
+        let _ := check_pattern b e right (type_second e pair);
+        let _ := bound_once b e mark (binding_count e);
+        ascend e 0
+      )
+  )
+
+// Whether the names of bindings in [mark, i) all differ.
+let bound_once :=
+  | (b e : bytes) (mark i : u32) : u32 -> match i = mark with
+    | true  -> 0
+    | false -> (
+      let name := binding_name e (i - 1);
+      match bound_among b e name mark (i - 1) with
+        | true  -> unsupported e missing_pattern (node_start b name)
+        | false -> bound_once b e mark (i - 1)
+    )
+
+let bound_among :=
+  | (b e : bytes) (name mark i : u32) : bool -> match i = mark with
+    | true  -> false
+    | false -> match same_name b name (binding_name e (i - 1)) with
+      | true  -> true
+      | false -> bound_among b e name mark (i - 1)

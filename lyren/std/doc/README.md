@@ -1,6 +1,6 @@
 # Static documents in Lyren
 
-[The introduction](../../.x/examples/intro.lr) is a complete Japanese
+[The introduction](../../.x/examples/intro.lyr) is a complete Japanese
 document. Open its [expected HTML](../../../tests/compiler/doc/intro.html)
 offline. The page has no script, network request or runtime dependency.
 
@@ -22,16 +22,16 @@ tabs and line feeds. Other ASCII controls are rejected.
 
 ## Compile with C0
 
-Build a separate source filter from `lyren/std/text/utf8.lr` followed by
-`lyren/std/doc/source.lr`. It has its own `main`.
+Build a separate source filter from `lyren/std/text/utf8.lyr` followed by
+`lyren/std/doc/source.lyr`. It has its own `main`.
 
 Concatenate the following files in order, keeping their final newlines.
 
-1. `lyren/std/text/utf8.lr`
-2. `lyren/std/doc/document.lr`
-3. `lyren/std/doc/check.lr`
-4. `lyren/std/doc/html.lr`
-5. `lyren/.x/examples/intro.lr` or another document with a `main`
+1. `lyren/std/text/utf8.lyr`
+2. `lyren/std/doc/document.lyr`
+3. `lyren/std/doc/check.lyr`
+4. `lyren/std/doc/html.lyr`
+5. `lyren/.x/examples/intro.lyr` or another document with a `main`
 
 Run the filter on this unit. Pass its stdout to C0 only on success.
 Compile and link normally, then capture the program's stdout as HTML.
@@ -63,19 +63,19 @@ exact positive, negative and resource expectations.
 
 ## Run the examples readers see
 
-The [letters guide](../../.x/examples/letters.lr) uses a
-[typed template](../../.x/examples/letter_template.lr) to vary the
+The [letters guide](../../.x/examples/letters.lyr) uses a
+[typed template](../../.x/examples/letter_template.lyr) to vary the
 number in a short program. Its two chapters share one source of code
 for the page and the native test.
 
 1. Put the template first, then the same four library files as above,
-   [samples.lr](samples.lr) and the letters guide.
+   [samples.lyr](samples.lyr) and the letters guide.
 2. Pass the unit through the UTF-8 filter and then the
    [template expander](../../compiler/macros/). Stop on either failure.
-3. Append [page.lr](page.lr) to the checked output. Compile and run it
+3. Append [page.lyr](page.lyr) to the checked output. Compile and run it
    to get the [offline page](../../../tests/compiler/doc/letters.html).
 
-The [test entry](../../../tests/compiler/doc/extract.lr) replaces the page
+The [test entry](../../../tests/compiler/doc/extract.lyr) replaces the page
 entry during replay. After validation, `sample_at` selects a code block
 by zero-based position across chapters. It returns the original bytes
 before HTML escaping, or the remaining index if the block is absent.

@@ -15,9 +15,9 @@ application/json
 1 行目を `GET /health` に変えると、本文に関係なく
 `200 ok` が返ります。
 
-[振り分け](route.lr) はパス、メソッド、本文のバイト数、
+[振り分け](route.lyr) はパス、メソッド、本文のバイト数、
 メディア型の順に調べます。本文は 65,536 バイトまでです。
-JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
+JSON に誤りがある場合、[応答](reply.lyr) に表示する位置は
 本文の先頭を 0 としたバイト数です。`["あ",]` では
 `]` が位置 7 にあります。
 
@@ -26,12 +26,12 @@ JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
 次の順に連結して C0 でコンパイルし、実行します。
 成功すると `H` が出力されます。
 
-1. `lyren/std/text/utf8.lr`
-2. `lyren/.x/examples/json/scalars.lr` と `collections.lr`
-3. `tests/compiler/json/expect.lr`
-4. `lyren/std/doc/buffer.lr` と [エラーの表示](../json/diagnostic.lr)
-5. `lyren/.x/examples/request/route.lr` と `reply.lr`
-6. [検査用の入力と期待値](../../../../tests/compiler/json/request.lr)
+1. `lyren/std/text/utf8.lyr`
+2. `lyren/.x/examples/json/scalars.lyr` と `collections.lyr`
+3. `tests/compiler/json/expect.lyr`
+4. `lyren/std/doc/buffer.lyr` と [エラーの表示](../json/diagnostic.lyr)
+5. `lyren/.x/examples/request/route.lyr` と `reply.lyr`
+6. [検査用の入力と期待値](../../../../tests/compiler/json/request.lyr)
 
 ## 実行とリセット
 
@@ -40,9 +40,9 @@ JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
 から操作を選びます。共通の前置きには上の 1 と 2 を使います。
 クライアントは次の順に連結します。
 
-1. `lyren/std/web/` の `text.lr`、`frame.lr`、`lab_target.lr`
-2. `lyren/std/doc/buffer.lr` と [エラーの表示](../json/diagnostic.lr)
-3. [route.lr](route.lr)、[reply.lr](reply.lr)、[event.lr](event.lr)
+1. `lyren/std/web/` の `text.lyr`、`frame.lyr`、`lab_target.lyr`
+2. `lyren/std/doc/buffer.lyr` と [エラーの表示](../json/diagnostic.lyr)
+3. [route.lyr](route.lyr)、[reply.lyr](reply.lyr)、[event.lyr](event.lyr)
 
 最終結果を C0 でコンパイルし、定数畳み込みを行ってから
 ネイティブまたは Wasm に変換します。

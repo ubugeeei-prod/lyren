@@ -1,0 +1,154 @@
+// The entry trace helpers that suites 42 and 50 share: instrumented
+// builds and runs, a split of a run apart from the report, and the
+// profiler's tools.
+
+// The instrumented image and its sidecar for a build.
+let traced :=
+  | (dir profile leaf image sidecar : bytes) : (bytes, bytes) -> (
+    let image_path   := scratch dir (append_bytes leaf ".traced.b0");
+    let sidecar_path := scratch dir (append_bytes leaf ".traced.sidecar");
+    let for_image    := inline_input dir "i" sidecar image;
+    let _            := run dir profile for_image image_path false 0;
+    let for_sidecar  := inline_input dir "s" sidecar image;
+    let _            := run dir profile for_sidecar sidecar_path false 0;
+    (load image_path 16384, load sidecar_path 4096)
+  )
+
+// Count one entry of function k in the halfword at 2 * k.
+let count_halfword :=
+  | (counts : bytes) (k : u32) : u32 -> (
+    let low     := get (counts, 2 * k) + 1;
+    let high_at := 2 * k + 1;
+    let _       := put (counts, 2 * k, low % 256);
+    put (counts, high_at, get (counts, high_at) + low / 256)
+  )
+
+let halfword :=
+  | (counts : bytes) (k : u32) : u32 -> (
+    let high := get (counts, 2 * k + 1);
+    get (counts, 2 * k) + high * 256
+  )
+
+// Split a run as codes.lyr defines it, apart from the report: a byte below
+// 128 is the program's own, 128 to 254 enter function byte - 128, and 255
+// with a byte below 128 is the own byte 128 + y, or with y from 128 up and
+// z it enters function 127 + (y - 128) * 128 + z.
+let split_trace :=
+  | (output own counts : bytes) (i n : u32) : u32 -> match size output - i with
+    | 0 -> n
+    | _ -> (
+      let x := get (output, i);
+      match true with
+        | _ when x < 128 -> (
+          let _ := put (own, n, x);
+          split_trace output own counts (i + 1) (n + 1)
+        )
+        | _ when x < 255 -> (
+          let _ := count_halfword counts (x - 128);
+          split_trace output own counts (i + 1) n
+        )
+        | _ when get (output, i + 1) < 128 -> (
+          let _ := put (own, n, 128 + get (output, i + 1));
+          split_trace output own counts (i + 2) (n + 1)
+        )
+        | _ -> (
+          let y := get (output, i + 1) - 128;
+          let _ := count_halfword counts (127 + y * 128 + get (output, i + 2));
+          split_trace output own counts (i + 3) n
+        )
+    )
+
+// entry K COUNT for every function the run entered.
+let say_counts :=
+  | (fd : u32) (counts : bytes) (k : u32) : u32 -> match size counts - 2 * k with
+    | 0 -> 0
+    | _ -> (
+      let count := halfword counts k;
+      let _     := match count with
+        | 0 -> 0
+        | _ -> (
+          let entry := append_bytes "entry " (digits k);
+          write_text fd (append_bytes entry (line_of " " count))
+        );
+      say_counts fd counts (k + 1)
+    )
+
+// Run a program on input and return all it wrote.
+let output_of :=
+  | (dir program input : bytes) : bytes -> (
+    let output := scratch dir "traced.out";
+    let _      := run dir program input output false 0;
+    load output 16384
+  )
+
+let empty_input :=
+  | (dir : bytes) : bytes -> (
+    let input := scratch dir "empty";
+    let _     := save input (alloc 0);
+    input
+  )
+
+// Build and run an instrumented program with empty input. Returns all it
+// wrote, trace codes included.
+let traced_output :=
+  | (dir leaf : bytes) : bytes -> (
+    let image   := scratch dir (append_bytes leaf ".traced.b0");
+    let program := scratch dir "traced";
+    let _       := build dir (append_bytes dir "lower3") image program;
+    output_of dir program (empty_input dir)
+  )
+
+// What a program prints: text, which the listing keeps, or other bytes.
+let prints := (
+  | readable bytes
+  | octets bytes
+)
+
+let expect_prints :=
+  | (fd : u32) (kept : bytes) (expected : prints) : u32 -> match expected with
+    | octets wrote   -> expect_answer kept wrote
+    | readable wrote -> (
+      let _ := expect_answer kept wrote;
+      write_text fd kept
+    )
+
+// The program's own bytes must be what the C0 build prints. The listing
+// names the run, then the entries of each function.
+let traced_run :=
+  | (place : bench) (leaf : bytes) (expected : prints) : bytes -> (
+    let bench (dir, _, fd) := place;
+    let raw     := traced_output dir leaf;
+    let own     := alloc (size raw);
+    let counts  := alloc 512;
+    let kept    := span own 0 (split_trace raw own counts 0 0);
+    let heading := append_bytes "case run " leaf;
+    let _       := write_text fd (append_bytes heading ".traced\n");
+    let _       := expect_prints fd kept expected;
+    let _       := say_counts fd counts 0;
+    let _       := write_text fd "exit 0\n";
+    counts
+  )
+
+let profile_refused :=
+  | (place : bench) (profile name input verdict : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    refused (observe_case dir profile input name fd 1) verdict
+  )
+
+let report_input :=
+  | (dir request sidecar image written : bytes) : bytes -> (
+    let path := scratch dir "report.in";
+    let pair := append_bytes sidecar (append_bytes image written);
+    let _    := save path (append_bytes request pair);
+    path
+  )
+
+// The profiling pass and its report. Both take the trace codes from
+// codes.lyr.
+let build_profiler :=
+  | (dir : bytes) : (bytes, bytes) -> (
+    let buffer  := alloc 32768;
+    let passes  := "functions emit codes";
+    let profile := build_reader dir buffer passes "profile.lyr" "profile";
+    (profile, build_reader dir buffer "functions codes" "report.lyr" "report")
+  )

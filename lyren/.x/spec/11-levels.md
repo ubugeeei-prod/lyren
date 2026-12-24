@@ -10,7 +10,7 @@ telescope. Never store, return, inspect or dispatch on such a level at
 runtime. A first-class function obtained from a schema has instantiated
 levels. Higher-rank type quantification still works at checked levels.
 
-```lr
+```lyren
 let id : {u : level} -> {a : type u} -> a -> a :=
   | x -> x
 

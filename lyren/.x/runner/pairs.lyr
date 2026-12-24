@@ -1,0 +1,527 @@
+// Pair the cases of a shard with what adapters observe of their sources.
+// cases.lyr comes first and checks every case before any request here.
+// Request S writes the source of a check case for the next-dialect
+// checkers, the reference evaluator and the generator, and request O
+// pairs it with the lines they print. Request W writes the source of a
+// case that the dependent checker observes, and request D pairs that case
+// with the checker's reply. A check that passes must hold of the checker
+// that it names, and only of that one.
+
+// A number of a request, ended by LF.
+let case_number :=
+  | (n : u32) : u32 -> (
+    let c := read 0;
+    match c = 10 with
+      | true  -> n
+      | false -> (
+        let _ := case_require "request" (both (47 < c) (c < 58)) "expected a number";
+        let _ := case_require "request" (n < 65536) "number too large";
+        case_number ((10 * n) + (c - 48))
+      )
+  )
+
+// Request S counts the cases that claim a check. Request W counts those
+// and the recovered sources, which the dependent checker must reject as
+// syntax errors. Neither checker reads a source of the draft dialect or
+// has the environment that a source names.
+let counted_by :=
+  | (request : u32) (dialect environment : bytes) (parsed : syntax_claim)
+    (checked : check_claim) : bool ->
+    match either (present dialect) (present environment) with
+      | true  -> false
+      | false -> match request with
+        | 87 -> either (claims_check checked) (recovered_tree parsed)
+        | _  -> claims_check checked
+
+let source_written := 4294967295
+
+// Count the wanted case down and write its source when it comes.
+let pick_source :=
+  | (request wanted : u32)
+    (fixture (
+      id, legacy, dialect, environment, source, parsed, checked, ran, edited, model
+    ) : fixture)
+    : u32 -> match counted_by request dialect environment parsed checked with
+    | false -> wanted
+    | true  -> match wanted with
+      | 0 -> (
+        let _ := check_put source;
+        source_written
+      )
+      | _ -> wanted - 1
+
+// Request S or W, a case number and LF, then a shard writes the source of
+// that case, counted from 0, and nothing past the last one.
+let source_of :=
+  | (r : case_reader) (request wanted : u32) : u32 -> match at_end r with
+    | true  -> 0
+    | false -> match wanted = source_written with
+      | true  -> 0
+      | false -> source_of r request (pick_source request wanted (read_case r))
+
+// Request O, four observation lines per check case and an empty line,
+// then a shard pairs each check case with its lines: what the group
+// filter, the checker, the evaluator and the native program that the
+// generator wrote printed for the source of request S. An offset after
+// the last @ of a line reads as a line and column of that source, from 1.
+// Every buffer comes from the arena that already holds the lexed shard.
+// As in suite_input, a message is spelled only when a byte fails, since
+// each string literal that runs allocates.
+let observation_limit := 16384
+
+let read_observations :=
+  | (b : bytes) (i : u32) (fresh : bool) : u32 -> (
+    let c := read 0;
+    let _ := match c < 256 with
+      | true  -> 0
+      | false -> case_fail "observations" "cut short";
+    let _ := match i < (size b) with
+      | true  -> 0
+      | false -> case_fail "observations" "too large";
+    match c = 10 with
+      | true  -> match fresh with
+        | true  -> i
+        | false -> (
+          let _ := put (b, i, c);
+          read_observations b (i + 1) true
+        )
+      | false -> (
+        let _ := put (b, i, c);
+        read_observations b (i + 1) false
+      )
+  )
+
+// The last @ from s to e, or e.
+let last_at :=
+  | (b : bytes) (s i e : u32) : u32 -> match i = s with
+    | true  -> e
+    | false -> match get (b, i - 1) with
+      | 64 -> i - 1
+      | _  -> last_at b s (i - 1) e
+
+let digits_from :=
+  | (b : bytes) (i e : u32) : bool -> match i = e with
+    | true  -> true
+    | false -> (
+      let c := get (b, i);
+      match both (47 < c) (c < 58) with
+        | true  -> digits_from b (i + 1) e
+        | false -> false
+    )
+
+// Whether the bytes from i to e are one to five decimal digits.
+let offset_digits :=
+  | (b : bytes) (i e : u32) : bool -> match both (i < e) ((e - i) < 6) with
+    | true  -> digits_from b i e
+    | false -> false
+
+let decimal_from :=
+  | (b : bytes) (i e n : u32) : u32 -> match i = e with
+    | true  -> n
+    | false -> (
+      let digit := (get (b, i)) - 48;
+      decimal_from b (i + 1) e ((10 * n) + digit)
+    )
+
+let put_position :=
+  | (source : bytes) (i offset line begin : u32) : u32 -> match i < offset with
+    | true  -> match get (source, i) with
+      | 10 -> put_position source (i + 1) offset (line + 1) (i + 1)
+      | _  -> put_position source (i + 1) offset line begin
+    | false -> (
+      let _ := put_decimal line;
+      let _ := write 58;
+      put_decimal ((offset - begin) + 1)
+    )
+
+// The observed line, with a trailing @offset of the source read as a
+// position. Anything else is shown as the adapter wrote it.
+let put_observation :=
+  | (source b : bytes) (s e : u32) : u32 -> (
+    let at     := last_at b s e e;
+    let offset := match both (at < e) (offset_digits b (at + 1) e) with
+      | true  -> decimal_from b (at + 1) e 0
+      | false -> source_written;
+    match offset < ((size source) + 1) with
+      | true  -> (
+        let _ := check_span b s at;
+        let _ := check_put " at ";
+        put_position source 0 offset 1 0
+      )
+      | false -> check_span b s e
+  )
+
+let line_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i < n with
+    | false -> i
+    | true  -> match get (b, i) with
+      | 10 -> i
+      | _  -> line_end b (i + 1) n
+
+// Where the code and offset of a rejection end: at the space before its
+// message, or at the end of its line.
+let reply_head :=
+  | (b : bytes) (i n : u32) : u32 -> match i < n with
+    | false -> i
+    | true  -> match get (b, i) with
+      | 32 -> i
+      | 10 -> i
+      | _  -> reply_head b (i + 1) n
+
+// Whether offset lies in the text that a valid location names.
+let inside_finding :=
+  | (source : bytes) (at : location) (offset : u32) : bool -> (
+    let location (line, text) := at;
+    let end := located_end source at;
+    both ((end - (size text)) < (offset + 1)) (offset < end)
+  )
+
+// Whether the checker's line from s to e accepts the unit.
+let accepted_line :=
+  | (b : bytes) (s e : u32) : bool -> both ((e - s) = 8) (occurs_at b "accepted" s 0)
+
+// What a check that names the next-dialect checker claims of the line from
+// s to e that the checker printed: accepted, or rejected with the word of
+// its rule at an offset within its finding, as in rejected scope@13.
+let next_required :=
+  | (id source : bytes) (check_claim (_, _, _, verdict, _, _, _, refused) : check_claim)
+    (b : bytes) (s e : u32) : bytes -> match check_same verdict "accept" 0 with
+    | true  -> (
+      let accepted := accepted_line b s e;
+      let _        := case_require id accepted "the next checker does not accept it";
+      ", check pass"
+    )
+    | false -> (
+      let finding (rule, at) := refused;
+      let head   := check_join "rejected " (check_join (next_word rule) "@");
+      let start  := s + (size head);
+      let shaped := both (occurs_at b head s 0) (offset_digits b start e);
+      let _ := case_require id shaped "the next checker does not reject it by its rule";
+      let offset := decimal_from b start e 0;
+      let inside := inside_finding source at offset;
+      let _      := case_require id inside "the next finding is elsewhere";
+      ", check pass"
+    )
+
+// Pair a check case with its four observation lines from s: the group
+// filter's, the checker's, the evaluator's and the native run's. A check
+// that names the next-dialect checker must hold of the checker's line,
+// and a run that passes of the evaluator's or the native run's, before
+// any line is shown. Give where the next case's lines start.
+let observe_lines :=
+  | (id source : bytes) (checked : check_claim) (ran : run_claim) (b : bytes)
+    (s n : u32) : u32 -> (
+    let _           := case_require id (s < n) "no observation";
+    let grouped     := line_end b s n;
+    let _           := case_require id ((grouped + 1) < n) "one observation";
+    let checked_end := line_end b (grouped + 1) n;
+    let _           := case_require id ((checked_end + 1) < n) "two observations";
+    let accepted    := accepted_line b (grouped + 1) checked_end;
+    let (run_end, native_end) := run_ends id accepted b (checked_end + 1) n;
+    let claim := match check_same (checker_of checked) "next" 0 with
+      | true  -> next_required id source checked b (grouped + 1) checked_end
+      | false -> "";
+    let run    := run_required id ran b (checked_end + 1) run_end;
+    let native := native_required id ran b (run_end + 1) native_end;
+    let _      := check_put id;
+    let _      := check_put " observed groups ";
+    let _      := put_observation source b s grouped;
+    let _      := check_put ", check ";
+    let _      := put_observation source b (grouped + 1) checked_end;
+    let _      := check_put claim;
+    let _      := match accepted with
+      | true  -> put_runs source b (checked_end + 1) run_end native_end run native
+      | false -> 0;
+    let _ := write 10;
+    native_end + 1
+  )
+
+// A whole case fills most of a frame, so the lines have a helper.
+let observe_case :=
+  | (b : bytes) (s n : u32)
+    (fixture (
+      id, legacy, dialect, environment, source, parsed, checked, ran, edited, model
+    ) : fixture)
+    : u32 -> match counted_by 83 dialect environment parsed checked with
+    | false -> s
+    | true  -> observe_lines id source checked ran b s n
+
+let observe_all :=
+  | (r : case_reader) (b : bytes) (s n : u32) : u32 -> match at_end r with
+    | true  -> case_require "observations" (s = n) "left over"
+    | false -> observe_all r b (observe_case b s n (read_case r)) n
+
+// Request D, a case number, the dependent checker's exit status and its
+// reply to its own request X for the source that request W wrote, an
+// empty line, then a shard. X checks in the dependent grammar. The checker
+// accepts with D and the expanded types of the names that the source
+// binds, inferred quantities included, one line each, or it rejects with
+// one line: E, the code, @ and the offset of the source where it fails,
+// then for some codes a space and a message, as in E38@20 Expected type 0,
+// found type 1.
+let rejection_shape :=
+  | (b : bytes) (n : u32) : bool -> (
+    let head     := reply_head b 0 n;
+    let at       := last_at b 0 head head;
+    let code     := both ((get (b, 0)) = 69) (offset_digits b 1 at);
+    let one_line := both (at < head) (((line_end b 0 n) + 1) = n);
+    both (both code one_line) (offset_digits b (at + 1) head)
+  )
+
+// 0 for an acceptance, 1 for a rejection and 2 for any other exit or reply.
+let reply_kind :=
+  | (b : bytes) (n status : u32) : u32 -> match status with
+    | 0 -> match both (0 < n) ((get (b, 0)) = 68) with
+      | true  -> 0
+      | false -> 2
+    | 1 -> match rejection_shape b n with
+      | true  -> 1
+      | false -> 2
+    | _ -> 2
+
+// The checker writes the sign of forall before each binder of a function
+// type. Drop its three bytes and the space after it where a type or a
+// domain begins, so the type reads as the next dialect writes it.
+let forall_at :=
+  | (text : bytes) (i : u32) : bool -> match occurs_at text "\xe2\x88\x80 " i 0 with
+    | false -> false
+    | true  -> match i with
+      | 0 -> true
+      | _ -> either (byte_is text (i - 1) 32 32) (byte_is text (i - 1) 40 40)
+
+let without_forall :=
+  | (text out : bytes) (i n : u32) : u32 -> match i < (size text) with
+    | false -> n
+    | true  -> match forall_at text i with
+      | true  -> without_forall text out (i + 4) n
+      | false -> (
+        let _ := put (out, n, get (text, i));
+        without_forall text out (i + 1) (n + 1)
+      )
+
+// The printed type of the first fact named target in an accepted reply, or
+// empty text when there is no such fact.
+let target_printed :=
+  | (b : bytes) (n : u32) : bytes -> (
+    let reply := slice_text b 0 n;
+    let name  := find_text reply "\ttarget\t" 0;
+    match name < n with
+      | false -> ""
+      | true  -> slice_text reply (name + 8) (line_end reply (name + 8) n)
+  )
+
+// A printed type as the next dialect writes it.
+let next_notation :=
+  | (printed : bytes) : bytes -> (
+    let out := alloc (size printed);
+    slice_text out 0 (without_forall printed out 0 0)
+  )
+
+// The end of the name at i, at the space after it.
+let name_from :=
+  | (ty : bytes) (i : u32) : u32 -> match byte_is ty i 33 255 with
+    | true  -> name_from ty (i + 1)
+    | false -> i
+
+// The bracket that closes, at depth 0, the binder whose name starts at i.
+let binder_close :=
+  | (ty : bytes) (i depth : u32) : u32 -> match i < (size ty) with
+    | false -> i
+    | true  -> match get (ty, i) with
+      | 40  -> binder_close ty (i + 1) (depth + 1)
+      | 123 -> binder_close ty (i + 1) (depth + 1)
+      | 41  -> match depth with
+        | 0 -> i
+        | _ -> binder_close ty (i + 1) (depth - 1)
+      | 125 -> match depth with
+        | 0 -> i
+        | _ -> binder_close ty (i + 1) (depth - 1)
+      | _   -> binder_close ty (i + 1) depth
+
+// The erased inputs of the outer telescope of a printed type such as
+// forall (n @ 0 : nat) -> forall {h @ 0 : i < n} -> u8, as (n, h). A
+// quantity inside a domain belongs to a nested function, not to target.
+let zero_list :=
+  | (ty : bytes) (i : u32) (names : bytes) : bytes ->
+    match occurs_at ty "\xe2\x88\x80 " i 0 with
+      | false -> check_join names ")"
+      | true  -> (
+        let start  := i + 5;
+        let stop   := name_from ty start;
+        let name   := slice_text ty start stop;
+        let listed := match occurs_at ty " @ 0 :" stop 0 with
+          | false -> names
+          | true  -> match size names with
+            | 1 -> check_join names name
+            | _ -> check_join (check_join names ", ") name;
+        zero_list ty ((binder_close ty start 0) + 5) listed
+      )
+
+// Whether only spaces and tabs of the source lie from i up to offset.
+let blank_until :=
+  | (source : bytes) (i offset : u32) : bool -> match i < offset with
+    | false -> i = offset
+    | true  -> match byte_is source i 32 32 with
+      | true  -> blank_until source (i + 1) offset
+      | false -> match byte_is source i 9 9 with
+        | true  -> blank_until source (i + 1) offset
+        | false -> false
+
+// A syntax error lies at its finding when its offset is in the finding's
+// text or past it after spaces and tabs, where a missing node would be.
+// The filter checks modules, so a fragment fails at its first byte.
+let syntax_error_note :=
+  | (source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
+    (b : bytes) (n : u32) : bytes -> (
+    let finding (rule, at) := recovered;
+    let offset := decimal_from b 4 (reply_head b 0 n) 0;
+    let after  := blank_until source (located_end source at) offset;
+    match either (inside_finding source at offset) after with
+      | true  -> ", syntax error at its finding"
+      | false -> ", syntax error elsewhere"
+  )
+
+let put_reply :=
+  | (source b : bytes) (n status kind : u32) : u32 -> match kind with
+    | 0 -> (
+      let printed := target_printed b n;
+      let _       := check_put "accepted";
+      let _       := put_phase ", target : " (next_notation printed);
+      match size printed with
+        | 0 -> 0
+        | _ -> put_phase ", zero " (zero_list printed 0 "(")
+    )
+    | 1 -> put_observation source b 0 (reply_head b 0 n)
+    | _ -> (
+      let _ := check_put "exit ";
+      put_decimal status
+    )
+
+// What a rejection claims of the reply: the code of its rule at an offset
+// within its finding.
+let rejected_as :=
+  | (id source : bytes) (refused : finding) (b : bytes) (n kind : u32) : u32 -> (
+    let finding (rule, at) := refused;
+    let _    := case_require id (kind = 1) "the dependent checker does not reject it";
+    let code := dependent_code rule;
+    let head := reply_head b 0 n;
+    let at_sign   := last_at b 0 head head;
+    let same_code := both ((size code) = at_sign) (occurs_at b code 0 0);
+    let _ := case_require id same_code "the dependent checker reports another code";
+    let offset := decimal_from b (at_sign + 1) head 0;
+    let inside := inside_finding source at offset;
+    case_require id inside "the dependent finding is elsewhere"
+  )
+
+// What an acceptance claims of the reply: the inferred type and the zero
+// list of target when the case gives them.
+let accepted_as :=
+  | (id : bytes) (check_claim (_, _, _, _, inferred, erased, _, _) : check_claim)
+    (b : bytes) (n kind : u32) : u32 -> (
+    let _ := case_require id (kind = 0) "the dependent checker does not accept it";
+    let printed := target_printed b n;
+    let shown   := next_notation printed;
+    let typed   := either (left_out inferred) (check_same shown inferred 0);
+    let _       := case_require id typed (check_join "target has type " shown);
+    let zeros   := zero_list printed 0 "(";
+    let listed  := either (left_out erased) (check_same zeros erased 0);
+    case_require id listed (check_join "target erases " zeros)
+  )
+
+// A check that names the dependent checker accepts, with the inferred type
+// and the zero list of target when the case gives them, or rejects with
+// the code of its rule within its finding. A pending check, or one that
+// names the next-dialect checker, claims nothing of the reply.
+let check_required :=
+  | (id source : bytes) (checked : check_claim) (b : bytes) (n kind : u32) : bytes -> (
+    let check_claim (status, checker, _, verdict, _, _, _, refused) := checked;
+    match true with
+      | _ when check_same status "pending" 0 -> ", check pending"
+      | _ when check_same checker "next" 0   -> ""
+      | _ when check_same verdict "accept" 0 -> (
+        let _ := accepted_as id checked b n kind;
+        ", check pass"
+      )
+      | _ -> (
+        let _ := rejected_as id source refused b n kind;
+        ", check pass"
+      )
+  )
+
+// Require what a passing claim states of the reply and name that claim. A
+// recovered source is a syntax error, E31.
+let required_of :=
+  | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
+    (b : bytes) (n kind : u32) : bytes -> match recovered_tree parsed with
+    | true  -> (
+      let parse_error := both (kind = 1) (occurs_at b "E31@" 0 0);
+      let _ := case_require id parse_error "no syntax error from the dependent checker";
+      syntax_error_note source parsed b n
+    )
+    | false -> check_required id source checked b n kind
+
+// Check the reply first, then show it with the claim that it satisfies.
+let pair_reply :=
+  | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
+    (status : u32) (b : bytes) (n : u32) : u32 -> (
+    let kind  := reply_kind b n status;
+    let claim := required_of id source parsed checked b n kind;
+    let _     := check_put id;
+    let _     := check_put " dependent ";
+    let _     := put_reply source b n status kind;
+    let _     := check_put claim;
+    write 10
+  )
+
+// Pair the wanted case with the reply once it comes.
+let dependent_case :=
+  | (wanted status : u32) (b : bytes) (n : u32)
+    (fixture (
+      id, legacy, dialect, environment, source, parsed, checked, ran, edited, model
+    ) : fixture)
+    : u32 -> match counted_by 87 dialect environment parsed checked with
+    | false -> wanted
+    | true  -> match wanted with
+      | 0 -> (
+        let _ := pair_reply id source parsed checked status b n;
+        source_written
+      )
+      | _ -> wanted - 1
+
+// The case arrives as an argument of a self tail call, as in source_of, so
+// a shard of any length runs in constant depth.
+let dependent_all :=
+  | (r : case_reader) (wanted status : u32) (b : bytes) (n : u32) : u32 ->
+    match wanted = source_written with
+      | true  -> 0
+      | false -> match at_end r with
+        | true  -> case_fail "dependent" "no such case"
+        | false ->
+          dependent_all r (dependent_case wanted status b n (read_case r)) status b n
+
+let main :=
+  | (_ : u32) -> match read 0 with
+    | 84 -> list_shard 84
+    | 82 -> list_shard 82
+    | 85 -> unique_ids 0
+    | 83 -> (
+      let wanted := case_number 0;
+      source_of (shard_reader 86) 83 wanted
+    )
+    | 87 -> (
+      let wanted := case_number 0;
+      source_of (shard_reader 86) 87 wanted
+    )
+    | 79 -> (
+      let b := alloc observation_limit;
+      let n := read_observations b 0 true;
+      observe_all (shard_reader 86) b 0 n
+    )
+    | 68 -> (
+      let wanted := case_number 0;
+      let status := case_number 0;
+      let b      := alloc observation_limit;
+      let n      := read_observations b 0 true;
+      dependent_all (shard_reader 86) wanted status b n
+    )
+    | _  -> case_fail "request" "expected T, R, U, S, O, W or D"

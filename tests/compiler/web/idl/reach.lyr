@@ -1,0 +1,189 @@
+let search_names :=
+  | (_ : u32) -> (
+    let text     := "dom_node_get_text_content\ndom_node_set_text_content\n";
+    let controls := "dom_html_element_set_hidden\ndom_input_get_value\n";
+    append_bytes text controls
+  )
+
+let lab_names :=
+  | (_ : u32) -> (
+    let text     := "dom_element_set_text_content\ndom_element_set_class_name\n";
+    let edits    := "dom_text_area_get_value\ndom_text_area_set_value\n";
+    let original := "dom_text_area_get_default_value\n";
+    append_bytes text (append_bytes edits original)
+  )
+
+let live_bindings :=
+  | (root dir compiler lower : bytes) : u32 -> (
+    let core     := core_path root;
+    let source   := append_bytes dir "reach.lyr";
+    let entry    := implementation "idl_reach.lyr";
+    let _        := join (alloc 32768) source core "" entry;
+    let tool     := build_filter dir compiler lower source "reach";
+    let search   := append_bytes dir "search-unit.lyr";
+    let lab      := append_bytes dir "lab-unit.lyr";
+    let _        := observe_file dir tool search 0 (search_names 0);
+    let _        := observe_file dir tool lab    0 (lab_names    0);
+    let toggle   := append_bytes dir "toggle-unit.lyr";
+    let names    := "dom_input_get_checked\ndom_input_set_checked\n";
+    let _        := observe_file dir tool toggle 0 names;
+    let expected := "dom_overload\ndom_repeat\n";
+    let _        := observe_file dir tool (fixture "calls.lyr") 0 expected;
+    let _        := observe dir tool "let main := | (x : u32) -> x" 0 "";
+    let live     := "let dom_live := | (x : u32) -> x\n";
+    let start    := "let main := | (x : u32) -> dom_live x\n";
+    let invalid  := "let unused := | (_ : u32) -> dom_live true\n";
+    let bad      := append_bytes live (append_bytes start invalid);
+    observe dir tool bad 1 "E11@114\n"
+  )
+
+// Discover from the full declarations. No explicit selection or host
+// calls are needed to decide which accesses to include.
+let project_client :=
+  | (dir tool client idl expected : bytes) -> (
+    let buf        := alloc 4096;
+    let probe      := append_bytes dir "probe";
+    let signatures := append_bytes dir "signatures.lyr";
+    let _          := run dir probe (fixture idl) signatures false 0;
+    let source     := append_bytes dir "probe-client.lyr";
+    let _          := join buf source signatures "" (fixture client);
+    let reach      := append_bytes dir "reach";
+    let manifest   := append_bytes dir "live.names";
+    let input      := append_bytes dir "live.input";
+    let actual     := append_bytes dir "live.lyr";
+    let _          := run dir reach source manifest false 0;
+    let _          := join buf input manifest "" (fixture idl);
+    let _          := run dir tool input actual false 0;
+    identical (append_bytes dir expected) actual
+  )
+
+let build_probe :=
+  | (dir compiler lower : bytes) -> (
+    let core       := append_bytes dir "reader.lyr";
+    let unit       := append_bytes dir "probe.lyr";
+    let entry      := implementation "idl_probe.lyr";
+    let _          := join (alloc 32768) unit core "" entry;
+    let probe      := build_filter dir compiler lower unit "probe";
+    let signatures := append_bytes dir "signatures.lyr";
+    let _          := run dir probe (fixture "ui.webidl") signatures false 0;
+    let buf        := alloc 4096;
+    let invalid    := append_bytes dir "wrong-probe.lyr";
+    let _          := join buf invalid signatures "" (fixture "wrong_receiver.lyr");
+    let reach      := append_bytes dir "reach";
+    let _          := observe_file dir reach invalid 1 "E11@1370\n";
+    let client     := append_bytes dir "trap.lyr";
+    let _          := join buf client signatures "" (fixture "operations_app.lyr");
+    let trap       := build_filter dir compiler lower client "trap";
+    observe dir trap "" 1 ""
+  )
+
+let reject_manifest :=
+  | (dir tool : bytes) -> (
+    let idl := "\ninterface HTMLInputElement { readonly attribute DOMString value; };";
+    let getter_name := "dom_input_get_value\n";
+    let bad         := append_bytes getter_name "dom_input_get_valuex\n";
+    let unknown     := "IDL manifest line 2: unknown member\n";
+    let _           := observe dir tool (append_bytes bad idl) 1 unknown;
+    let owner       := "IDL manifest line 1: unknown receiver\n";
+    let typo        := append_bytes "dom_inputs_get_value\n" idl;
+    let _           := observe dir tool typo 1 owner;
+    let setter_name := "dom_input_set_value\n";
+    let readonly    := "IDL selection: HTMLInputElement.value: readonly attribute\n";
+    let _           := observe dir tool (append_bytes setter_name idl) 1 readonly;
+    let short       := "IDL manifest line 2: expected empty line\n";
+    let _           := observe dir tool getter_name 1 short;
+    let long        := "IDL manifest line 1: name too long\n";
+    let _           := observe dir tool (pad_spaces (alloc 64) 0) 1 long;
+    observe dir tool idl 0 ""
+  )
+
+let double_names :=
+  | (names : bytes) (times : u32) : bytes -> match times with
+    | 0 -> names
+    | _ -> double_names (append_bytes names names) (times - 1)
+
+let repeated_access :=
+  | (dir tool : bytes) -> (
+    let idl         := "\ninterface HTMLInputElement { attribute DOMString value; };";
+    let getter_name := "dom_input_get_value\n";
+    let repeated    := double_names getter_name 6;
+    let once        := append_bytes dir "once.lyr";
+    let input       := append_bytes dir "live.input";
+    let _           := save input (append_bytes getter_name idl);
+    let _           := run dir tool input once false 0;
+    let full        := append_bytes dir "full-selection.lyr";
+    let _           := save input (append_bytes repeated idl);
+    let _           := run dir tool input full false 0;
+    let _           := identical once full;
+    let over        := append_bytes repeated getter_name;
+    let reason      := "IDL manifest line 65: too many names\n";
+    observe dir tool (append_bytes over idl) 1 reason
+  )
+
+let manifest_tool :=
+  | (dir compiler lower entry name : bytes) -> (
+    let unit     := append_bytes dir "manifest-tool.lyr";
+    let manifest := implementation "idl_manifest.lyr";
+    let _        := join (alloc 4096) unit manifest "" (implementation entry);
+    build_selector dir compiler lower unit name
+  )
+
+// The unused helper needs a setter, getter and operation. Keep all three
+// signatures through checking, then require the same live names and B0
+// as the program that never declared the helper.
+let unused_helper :=
+  | (dir compiler lower : bytes) -> (
+    let tool       := manifest_tool dir compiler lower "idl_client.lyr" "client";
+    let buf        := alloc 4096;
+    let idl        := fixture "search.webidl";
+    let signatures := append_bytes dir "signatures.lyr";
+    let _          := run dir (append_bytes dir "probe") idl signatures false 0;
+    let draft      := append_bytes dir "unused-probe.lyr";
+    let helper     := fixture "unused.lyr";
+    let client     := fixture "search_app.lyr";
+    let _          := join buf draft signatures helper client;
+    let reach      := append_bytes dir "reach";
+    let names      := append_bytes dir "unused.names";
+    let _          := run dir reach draft names false 0;
+    let _          := expect reach names (search_names 0);
+    let request    := append_bytes dir "unused.input";
+    let _          := join buf request names "" idl;
+    let bindings   := append_bytes dir "unused-bindings.lyr";
+    let _          := run dir tool request bindings false 0;
+    let unit       := append_bytes dir "unused-client.lyr";
+    let _          := join buf unit bindings helper client;
+    let final      := append_bytes dir "final.names";
+    let _          := run dir reach unit final false 0;
+    let _          := identical names final;
+    let baseline   := append_bytes dir "search-unit.lyr";
+    let original   := append_bytes dir "baseline.b0";
+    let _          := run dir compiler baseline original false 0;
+    let image      := append_bytes dir "unused.b0";
+    let _          := run dir compiler unit image false 0;
+    let _          := identical original image;
+
+    // A stale manifest omits the query getter. The final check must
+    // catch the live probe before any program can be emitted.
+    let node       := "dom_node_get_text_content\ndom_node_set_text_content\n";
+    let _          := save names (append_bytes node "dom_html_element_set_hidden\n");
+    let _          := join buf request names "" idl;
+    let _          := run dir tool request bindings false 0;
+    let _          := join buf unit bindings helper client;
+    let _          := run dir reach unit final false 0;
+    let _          := expect reach final (search_names 0);
+    let difference := checked (compare_files names final) final;
+    require (0 < difference) "Stale selection went undetected"
+  )
+
+let project_live :=
+  | (dir compiler lower : bytes) : u32 -> (
+    let tool := manifest_tool dir compiler lower "idl_live.lyr" "live";
+    let _    := build_probe dir compiler lower;
+    let _    := project_client dir tool "search_app.lyr" "search.webidl" "search.lyr";
+    let _    := project_client dir tool "lab_app.lyr"    "lab.webidl"    "lab.lyr";
+    let _    := project_client dir tool "toggle_app.lyr" "toggle.webidl" "toggle.lyr";
+    let _ := project_client dir tool "operations_app.lyr" "ui.webidl" "operations.lyr";
+    let _ := unused_helper dir compiler lower;
+    let _ := reject_manifest dir tool;
+    repeated_access dir tool
+  )

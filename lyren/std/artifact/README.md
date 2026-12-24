@@ -5,7 +5,7 @@ artifacts.
 
 ## Development containers
 
-[container.lr](container.lr) reads the framing of
+[container.lyr](container.lyr) reads the framing of
 [Container 1.0](../../.x/spec/34-artifacts.md#container-10) from one region
 holding the whole artifact. `read_container artifact target` takes the
 32-byte target identity and returns `framed` with the interface section,
@@ -44,7 +44,7 @@ width or any other field gives `not_canonical`, so a caller cannot hash
 two spellings of one target. `fault_name` gives each fault its
 constructor's name for reports.
 
-The [std suite](../spec.lr) builds containers in memory: each fault, both
+The [std suite](../spec.lyr) builds containers in memory: each fault, both
 sides of the count and section limits, an empty optional section, a
 higher minor with an unknown optional kind and 4,096 entries. Its digests
 are stand-in bytes, so it checks the comparison, not SHA-256. It also

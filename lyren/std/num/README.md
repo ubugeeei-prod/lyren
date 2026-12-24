@@ -6,13 +6,13 @@ fixed-width integers by checked evidence.
 
 ## Integer division
 
-[division.lr](division.lr) implements the
+[division.lyr](division.lyr) implements the
 [division contract](../../.x/spec/16-division.md) for fixed-width integers
 held in a word. `int w` and `uint w` make a format for widths 1 through
 32. A value keeps its two's complement bits in the low `w` bits and zero
 above them. Bind a format once, since making it doubles a weight per bit.
 
-```lr
+```lyren
 let main :=
   | (_ : u32) -> (
     let byte := int 8;

@@ -6,17 +6,18 @@ the repository root with the two executables on PATH as `compiler` and
 
 ```console
 mkdir -p .work/width
-cp lyren/lint/lint.lr tests/tooling/width.lr .work/width/
+cp lyren/lint/lint.lyr tests/tooling/width.lyr .work/width/
 for part in std/text/utf8 fmt/table fmt/align fmt/fmt; do
-  cat "lyren/$part.lr"; echo
-done > .work/width/fmt.lr
-cat lyren/lsp/common.lr lyren/build/messages.lr lyren/build/diagnostics.lr \
-  > .work/width/diag.lr
-{ cat lyren/lsp/common.lr; echo; cat tests/tooling/packet.lr; } > .work/width/packet.lr
+  cat "lyren/$part.lyr"; echo
+done > .work/width/fmt.lyr
+cat lyren/lsp/common.lyr lyren/build/messages.lyr lyren/build/diagnostics.lyr \
+  > .work/width/diag.lyr
+{ cat lyren/lsp/common.lyr; echo; cat tests/tooling/packet.lyr; } \
+  > .work/width/packet.lyr
 cd .work/width
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 for unit in lint fmt width packet diag; do
-  compiler < "$unit.lr" > "$unit.b0" &&
+  compiler < "$unit.lyr" > "$unit.b0" &&
   lower < "$unit.b0" > "$unit.o" &&
   /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$unit" "$unit.o" || break
@@ -32,12 +33,12 @@ succeed.
 ```console
 fixtures=../../tests/tooling
 printf A | cmp - <(./width)
-./lint < width.lr > findings
+./lint < width.lyr > findings
 cmp findings "$fixtures/width.expected"
-./lint < width.lr | cmp - findings
-awk '{printf "%s\r\n", $0}' width.lr | ./lint | cmp - findings
-tail -n +2 width.lr | ./lint | cmp - /dev/null
-./fmt < width.lr | cmp - width.lr
+./lint < width.lyr | cmp - findings
+awk '{printf "%s\r\n", $0}' width.lyr | ./lint | cmp - findings
+tail -n +2 width.lyr | ./lint | cmp - /dev/null
+./fmt < width.lyr | cmp - width.lyr
 ./lint < "$fixtures/width-recovery.input" | cmp - "$fixtures/width-recovery.expected"
 ./fmt < "$fixtures/width-recovery.input" | cmp - "$fixtures/width-recovery.input"
 ```
@@ -51,8 +52,8 @@ including the byte offset, clipped excerpt, caret and suggestion.
 for mode in H J; do
   {
     printf %s "$mode"
-    printf width.lr | ./packet
-    ./packet < width.lr
+    printf width.lyr | ./packet
+    ./packet < width.lyr
     ./packet < findings
   } | ./diag > "render.$mode"
 done
@@ -66,8 +67,8 @@ renderer escapes that byte before writing the source excerpt.
 ```console
 {
   printf H
-  printf argument.lr | ./packet
-  ./packet < ../../tests/dependent/reject/argument.lr
+  printf argument.lyr | ./packet
+  ./packet < ../../tests/dependent/reject/argument.lyr
   printf 'E37@78 Expected u32, found bool.\n' | ./packet
 } | ./diag | cmp - "$fixtures/argument.human"
 ```

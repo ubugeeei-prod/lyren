@@ -1,0 +1,285 @@
+// Start with the native binder and process linker in a private directory.
+// Build the buffered compiler and lowerer first. Only the final symlink
+// exposes a complete workspace package.
+// The packaging host uses TAB between arguments. Reject control bytes
+// before appending a directory to a command, including the SDK response.
+let check_directory :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ when get (b, i) < 32 -> fail "Control byte in directory.\n"
+    | _                      -> check_directory b (i + 1)
+
+let absolute_directory :=
+  | (path : u32) -> (
+    let b := buffer path;
+    let _ := ensure (get (b, 0) = 47) "Expected an absolute directory.\n";
+    let n := check_directory b 1;
+    let _ := ensure (1 < n) "Missing private directory.\n";
+    let _ := ensure (n = length path) "NUL in directory.\n";
+    path
+  )
+
+let apple_sdk :=
+  | (_ : u32) -> (
+    let query := literal "/usr/bin/xcrun\t--sdk\tmacosx\t--show-sdk-path";
+    let row   := must_run query 0 0;
+    let b     := buffer row;
+    let _     := ensure (1 < length row) "Missing macOS SDK.\n";
+    let end   := length row - 1;
+    let _     := ensure (get (b, end) = 10) "Incomplete SDK path.\n";
+    absolute_directory (slice row 0 end)
+  )
+
+// The launcher names another linker in LYREN_LD.
+let apple_linker :=
+  | (_ : u32) -> match capture_in (literal "/usr/bin/printenv\tLYREN_LD") 0 0 with
+    | 0 -> (
+      let row := stream 1;
+      match length row < 2 with
+        | true  -> literal "/usr/bin/ld"
+        | false -> absolute_directory (slice row 0 (length row - 1))
+    )
+    | _ -> literal "/usr/bin/ld"
+
+let link_object :=
+  | (dir : u32) (name : bytes) (sdk object : u32) -> (
+    let path   := under dir name;
+    let input  := append path (literal ".o");
+    let _      := save input object;
+    let host   := literal "\t-arch\tarm64\t-platform_version\tmacos\t13.0\t13.0";
+    let ld     := cat (apple_linker 0) host (literal "\t-syslibroot\t");
+    let flags  := append ld sdk;
+    let output := cat flags (literal "\t-lSystem\t-o\t") path;
+    let _      := must_run (cat output (literal "\t") input) 0 0;
+    let _      := log (cat (literal "Linked ") (literal name) (lf 0));
+    let _      := system_call "/bin/rm\t" input;
+    path
+  )
+
+let building :=
+  | (name : bytes) -> log (cat (literal "Building ") (literal name) (lf 0))
+
+// Keep the actual bound input, including generated declarations and
+// imports. The launcher checks the previous toolchain and output hashes.
+let reuse_process :=
+  | (dir : u32) (name : bytes) (unit : u32) -> (
+    let path := under (under (arg 1) "units") name;
+    let _    := save path unit;
+    match argc 0 with
+      | 3 -> (
+        let previous := arg 2;
+        let old      := under (under previous "units") name;
+        let compare  := cat (literal "/usr/bin/cmp\t-s\t") old (literal "\t");
+        match capture_in (append compare path) 0 0 with
+          | 0 -> (
+            let source := under (under previous "workspace-tools") name;
+            let target := under dir name;
+            let _      := system_call "/bin/cp\t" (cat source (literal "\t") target);
+            let _      := log (cat (literal "Reusing ") (literal name) (lf 0));
+            true
+          )
+          | _ -> false
+      )
+      | _ -> false
+  )
+
+let apple_process :=
+  | (work dir : u32) (name : bytes) (sdk unit : u32) ->
+    apple_bound work dir name sdk unit "bind"
+
+// bind_wide is the binder with the limits of layout_wide.lyr.
+let apple_bound :=
+  | (work dir : u32) (name : bytes) (sdk unit : u32) (binder : bytes) : u32 -> (
+    match reuse_process dir name unit with
+      | true  -> under dir name
+      | false -> (
+        let _      := building name;
+        let table  := run_filter (under work binder) unit;
+        let object := run_filter (under work "link") table;
+        link_object dir name sdk object
+      )
+  )
+
+let bootstrap_pair :=
+  | (work dir sdk : u32) -> (
+    let imports  := literal "lyren/compiler/backends/native/process.lyr\t";
+    let core     := cat (core_inputs 0) (literal "\t") (core_file "b0_entry.lyr");
+    let compiler := system_call "cat\t" (append imports core);
+    let c0       := apple_process work dir "c0" sdk compiler;
+    let source   := system_call "cat\t" (append imports (darwin_sources 0));
+    let lower    := apple_process work dir "darwin_arm64" sdk source;
+    let actual   := run_filter c0 (system_call "cat\t" core);
+    let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
+    let _        := ensure (same actual expected) "Compiler fixed point failed.\n";
+    let _        := identify c0;
+    identify lower
+  )
+
+let identify :=
+  | (path : u32) : u32 -> (
+    let hash := literal "/usr/bin/openssl\tdgst\t-sha256";
+    let row  := must_run hash path 0;
+    let _    := ensure (length row = 65) "Unexpected SHA-256 format.\n";
+    save (append path (literal ".id")) (slice row 0 64)
+  )
+
+// Bind each filter as a buffered LRP1 process, as the Linux filter emitter
+// buffers its streams. Plain lowering spends one system call per byte of
+// input and output. The five process imports stay unused.
+let apple_filter :=
+  | (work dir : u32) (name : bytes) (sdk paths : u32) ->
+    apple_bound_filter work dir name sdk paths "bind"
+
+// The next dialect's filters check much and emit little.
+let apple_wide_filter :=
+  | (work dir : u32) (name : bytes) (sdk paths : u32) ->
+    apple_bound_filter work dir name sdk paths "bind_wide"
+
+let apple_bound_filter :=
+  | (work dir : u32) (name : bytes) (sdk paths : u32) (binder : bytes) : u32 -> (
+    let imports := literal "lyren/compiler/backends/native/process.lyr\t";
+    let source  := system_call "cat\t" (append imports paths);
+    let unit    := run_filter (under dir "trim") source;
+    identify (apple_bound work dir name sdk unit binder)
+  )
+
+// Stride across independent outputs. Only the parent installs lr-tools,
+// which reads check.id, after every worker has exited.
+let worker_count := 4
+
+let apple_filters :=
+  | (work dir sdk i : u32) : u32 -> match i < filter_count with
+    | false -> 0
+    | true  -> (
+      let (name, paths) := filter_spec i;
+      let _ := apple_filter work dir name sdk paths;
+      apple_filters work dir sdk (i + worker_count)
+    )
+
+let apple_next_editor :=
+  | (work dir sdk i : u32) : u32 ->
+    match i < next_editor_count with
+      | false -> 0
+      | true  -> (
+        let (name, paths) := next_editor_spec i;
+        let _ := apple_wide_filter work dir name sdk paths;
+        apple_next_editor work dir sdk (i + worker_count)
+      )
+
+// The binder finds the process imports in the last module, so they follow
+// the modules of an inspection tool.
+let apple_inspectors :=
+  | (work dir sdk i : u32) : u32 -> match i < inspector_count with
+    | false -> 0
+    | true  -> (
+      let (name, source) := inspector i;
+      let imports := file (literal "lyren/compiler/backends/native/process.lyr");
+      let unit    := run_filter (under dir "trim") (append source imports);
+      let _       := identify (apple_bound work dir name sdk unit "bind");
+      apple_inspectors work dir sdk (i + worker_count)
+    )
+
+let apple_unit :=
+  | (paths : u32) -> system_call "cat\t" (append (process_sources 0) paths)
+
+let apple_generator :=
+  | (work dir : u32) (name : bytes) (sdk source : u32) -> (
+    let _      := building name;
+    let image  := run_filter (under dir "c0") source;
+    let object := run_filter (under dir "darwin_arm64") image;
+    link_object work name sdk object
+  )
+
+// The input filter keeps bound units within C0's source limit. Build it
+// once, before the first unit that needs it. lr build uses it beside c0.
+let input_filter :=
+  | (work dir sdk : u32) -> (
+    let trim := file (literal "lyren/build/native/bind_input.lyr");
+    identify (apple_generator dir dir "trim" sdk trim)
+  )
+
+let apple_driver :=
+  | (work dir sdk : u32) -> (
+    let paths  := driver_inputs false "native/darwin.lyr\t";
+    let source := run_filter (under dir "trim") (apple_unit paths);
+    apple_process work dir "lr" sdk source
+  )
+
+// Reuse the same emitter prefix that built the process linker. The
+// shim has its own entry and calls execv directly on a selected candidate.
+let apple_tools :=
+  | (work dir sdk : u32) -> (
+    let emitter   := file (under work "arm64.lyr");
+    let entry     := file (tool_module "darwin_sys.lyr");
+    let source    := append emitter entry;
+    let generator := apple_generator work dir "shim" sdk source;
+    let _         := link_object dir "lr-sys" sdk (run_filter generator 0);
+    let helper    := tool_source dir "darwin.lyr\t";
+    apple_process work dir "lr-tools" sdk helper
+  )
+
+// A fork inherits the record file and its seek position. Give each
+// worker its own file before constructing any handles in that worker.
+let build_partition :=
+  | (index : u32) -> (
+    let _    := initialize_driver 0;
+    let work := absolute_directory (arg 1);
+    let dir  := under work "workspace-tools";
+    let sdk  := apple_sdk 0;
+    let _    := apple_filters     work dir sdk index;
+    let _    := apple_next_editor work dir sdk index;
+    let _    := apple_inspectors  work dir sdk index;
+    match index with
+      | 0 -> apple_process work dir "editor" sdk (apple_unit (editor_sources 0))
+      | 1 -> apple_process work dir "lsp"    sdk (apple_unit (lsp_sources    0))
+      | 2 -> apple_wide_filter work dir "fmt_next" sdk (next_formatter 0)
+      | _ -> (
+        let elf   := literal "lyren/compiler/backends/native/linux_x64.lyr\t";
+        let entry := literal "lyren/compiler/backends/native/lower_entry.lyr";
+        apple_filter work dir "lower" sdk (append elf entry)
+      )
+  )
+
+// Unwind through every wait even if a sibling failed. The launcher can
+// remove the private directory as soon as the parent returns.
+let build_partitions :=
+  | (index : u32) : bool -> match index = worker_count with
+    | true  -> true
+    | false -> (
+      let pid := host_fork 0;
+      match pid with
+        | 0 -> (
+          let _ := build_partition index;
+          let _ := process_exit 0;
+          false
+        )
+        | _ when 2147483647 < pid -> false
+        | _ -> (
+          let siblings := build_partitions (index + 1);
+          match host_wait pid with
+            | 0 -> siblings
+            | _ -> false
+        )
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let _ := match argc 0 with
+      | 2 -> 0
+      | 3 -> absolute_directory (arg 2)
+      | _ -> fail "Expected a private directory and optional prior build.\n";
+    let work   := absolute_directory (arg 1);
+    let dir    := under work "workspace-tools";
+    let sdk    := apple_sdk 0;
+    let _      := system_call "/bin/mkdir\t-m\t700\t" dir;
+    let _      := system_call "/bin/mkdir\t-m\t700\t" (under work "units");
+    let _      := bootstrap_pair work dir sdk;
+    let _      := input_filter work dir sdk;
+    let _      := log (literal "Parallel build x4\n");
+    let _      := ensure (build_partitions 0) "Workspace build failed.\n";
+    let _      := install_texts dir;
+    let _      := apple_tools  work dir sdk;
+    let driver := apple_driver work dir sdk;
+    system_call "/bin/ln\t-s\t" (cat driver (literal "\t") (under work "lr"))
+  )

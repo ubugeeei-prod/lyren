@@ -1,0 +1,349 @@
+// Reuse the third-generation compiler and lowerer from native bootstrap.
+let evidence_file :=
+  | (leaf : bytes) -> append_bytes "tests/compiler/evidence/" leaf
+
+let build_filter :=
+  | (dir buffer name first middle last : bytes) -> (
+    let unit := append_bytes dir "evidence-unit.lyr";
+    let _    := join buffer unit first middle last;
+    compile dir unit (append_bytes "evidence-" name)
+  )
+
+let replay_kernel :=
+  | (dir exe : bytes) (id : u32) : u32 -> match id with
+    | 142 -> 0
+    | _   -> (
+      let input := alloc 1;
+      let _     := put (input, 0, id);
+      let (status, answer) := match id with
+        | 12              -> (1, "E39@37\n")
+        | 13              -> (0, "K")
+        | 14              -> (1, "E38@39\n")
+        | 15              -> (0, "K")
+        | 17              -> (1, "E38@18\n")
+        | 20              -> (0, "K")
+        | 23              -> (0, "K")
+        | 24              -> (1, "E38@18\n")
+        | 25              -> (0, "K")
+        | 28              -> (0, "K")
+        | 30              -> (0, "K")
+        | 33              -> (0, "K")
+        | 37              -> (0, "K")
+        | 38              -> (0, "K")
+        | 40              -> (0, "K")
+        | 43              -> (0, "K")
+        | 48              -> (1, "E39@13\n")
+        | 49              -> (0, "K")
+        | 54              -> (0, "K")
+        | 56              -> (0, "K")
+        | 59              -> (0, "K")
+        | 61              -> (1, "E38@30\n")
+        | 62              -> (1, "E38@30\n")
+        | 63              -> (1, "E38@30\n")
+        | 64              -> (0, "K")
+        | 66              -> (1, "E38@18\n")
+        | 72              -> (1, "E38@30\n")
+        | 74              -> (1, "E38@0\n")
+        | 75              -> (0, "K")
+        | 77              -> (0, "K")
+        | 78              -> (0, "K")
+        | 80              -> (0, "K")
+        | 83              -> (0, "K")
+        | 88              -> (0, "K")
+        | 90              -> (0, "K")
+        | 93              -> (0, "K")
+        | 101             -> (0, "K")
+        | 103             -> (0, "K")
+        | 107             -> (0, "K")
+        | 112             -> (0, "K")
+        | 117             -> (0, "K")
+        | 119             -> (0, "K")
+        | 122             -> (0, "K")
+        | 129             -> (0, "K")
+        | 131             -> (0, "K")
+        | 138             -> (1, "E38@0\n")
+        | 140             -> (0, "K")
+        | _ when id < 3   -> (0, "K")
+        | _ when id < 104 -> (1, "E38@4\n")
+        | _ when id < 107 -> (1, "E38@32\n")
+        | _ when id < 120 -> (1, "E38@4\n")
+        | _ when id < 122 -> (1, "E38@37\n")
+        | _ when id < 131 -> (1, "E38@49\n")
+        | _ when id < 140 -> (1, "E38@4\n")
+        | _ when 140 < id -> (1, "E38@33\n")
+        | _               -> (1, "E38@4\n");
+      let _ := observe dir exe input status answer;
+      replay_kernel dir exe (id + 1)
+    )
+
+// Each byte is one run of the face test, which needs the budget of a
+// process for one face. The rows of kernel.jsonl also give their number.
+let replay_faces :=
+  | (dir exe : bytes) (face : u32) : u32 -> match face with
+    | 48 -> (
+      let rows := "kernel_meet\nkernel_cover\nkernel_subsume\nkernel_neg\n48\n";
+      observe_file dir exe "lyren/.x/tests/kernel.jsonl" 0 rows
+    )
+    | _  -> (
+      let input := alloc 1;
+      let _     := put (input, 0, face);
+      let _     := observe dir exe input 0 "K";
+      replay_faces dir exe (face + 1)
+    )
+
+let prepare_filters :=
+  | (dir : bytes) -> (
+    let buffer := alloc 65536;
+    let core   := dependent_core dir buffer;
+    let _      := build_filter dir buffer "check" core "" (dependent_file "main.lyr");
+    let _      := compile_renderer dir buffer core "evidence-render";
+    let types  := append_bytes dir "kernel-types.lyr";
+    let _      := join
+      buffer types (evidence_file "pairs.lyr") "" (evidence_file "sums.lyr");
+    let kernel := build_filter
+      dir buffer "kernel" core types (evidence_file "kernel.lyr");
+    let _     := replay_kernel dir kernel 0;
+    let arena := dependent_file "arena.lyr";
+    let faces := build_filter
+      dir buffer "faces" arena (dependent_file "faces.lyr") (evidence_file "faces.lyr");
+    let _    := replay_faces dir faces 0;
+    let pass := dependent_file "specialize.lyr";
+    let _    := build_filter
+      dir buffer "stage" core pass (dependent_file "specialize_main.lyr");
+    let cli     := append_bytes dir "cli-entry.lyr";
+    let _       := join buffer cli pass "" (dependent_file "executable.lyr");
+    let dialect := dependent_file "dialect.lyr";
+    let _       := build_filter dir buffer "cli" dialect core cli;
+    let library := "tests/dependent/specialize/function_entry.lyr";
+    let _       := build_filter dir buffer "function" core pass library;
+    build_filter dir buffer "rejection" core pass (evidence_file "rejection.lyr")
+  )
+
+// observe leaves the verified function's actual stdout on disk. Join that
+// file before the next child can overwrite it. Never compile the golden text.
+let execute_residual :=
+  | (dir driver answer : bytes) -> (
+    let body := append_bytes dir "stdout";
+    let unit := append_bytes dir "evidence-program.lyr";
+    let _    := join (alloc 4096) unit (evidence_file driver) "" body;
+    let exe  := compile dir unit "evidence-program";
+    observe dir exe "" 0 answer
+  )
+
+let verify_observation :=
+  | (dir : bytes) (test : observation) -> match test with
+    | execute_with (driver, answer)     -> execute_residual dir driver answer
+    | invoke (name, data, code, answer) -> (
+      let exe := surround dir "evidence-" name;
+
+      observe dir exe data code answer
+    )
+
+let verify_all :=
+  | (dir source : bytes) (result : verdict) (index : u32) : u32 -> (
+    let test := observation_for index source result;
+    let _    := verify_observation dir test;
+    match index with
+      | 8 -> 0
+      | _ -> verify_all dir source result (index + 1)
+  )
+
+// Fork before generating a fixture so its allocations and instruction
+// cost stay in the child. Reap it before reusing the shared paths.
+let replay_cases :=
+  | (dir : bytes) (id : u32) : u32 -> match id = case_count 0 with
+    | true  -> (
+      let message := "Dependent checking and specialization passed.\n";
+      let written := show message;
+      require (written = size message) "stderr"
+    )
+    | false -> (
+      let pid := checked (host_fork 0) "evidence fork";
+      match pid with
+        | 0 -> (
+          let (source, result) := fixture id;
+          let _ := verify_all dir source result 0;
+          process_exit 0
+        )
+        | _ -> (
+          let label := append_bytes "evidence case " (digits id);
+          let _     := expect_exit pid 0 label;
+          replay_cases dir (id + 1)
+        )
+    )
+
+let tree_source :=
+  | (dir suffix : bytes) -> (
+    let root   := "tests/dependent/specialize/";
+    let prefix := append_bytes root "tree.lyr";
+    let input  := append_bytes dir  "tree-input.lyr";
+    let _      := join (alloc 1024) input prefix "" (append_bytes root suffix);
+    input
+  )
+
+let verify_tree :=
+  | (dir stage suffix selector : bytes) -> (
+    let input := tree_source dir suffix;
+    let body  := append_bytes dir "tree-body.lyr";
+    let _     := run dir stage input body false 0;
+
+    let source  := append_bytes dir "tree-program.lyr";
+    let driver  := "tests/dependent/specialize/tree_check.lyr";
+    let _       := join (alloc 4096) source body "" driver;
+    let program := compile dir source "tree-program";
+    observe dir program selector 0 ""
+  )
+
+let verify_trees :=
+  | (dir : bytes) -> (
+    let stage := append_bytes dir "evidence-function";
+    let _     := verify_tree dir stage "repeated.lyr" "r";
+    let _     := verify_tree dir stage "distinct.lyr" "d";
+    let _     := verify_tree dir stage "dead.lyr"     "u";
+    let _     := verify_tree dir stage "large.lyr"    "l";
+    let _     := verify_tree dir stage "scope.lyr"    "s";
+
+    // The slot limit points at main. The join between the two source files
+    // contributes one extra LF before it.
+    let limit := tree_source dir "limit.lyr";
+    observe_file dir stage limit 1 "E39@521\n"
+  )
+
+let specialize_fixture :=
+  | (leaf : bytes) -> append_bytes "tests/dependent/specialize/" leaf
+
+// Run the function stage on a fixture and require its exact S0.
+let emit_fixture :=
+  | (dir input golden : bytes) -> (
+    let stage := append_bytes dir "evidence-function";
+    let body  := append_bytes dir "fixture-body.lyr";
+    let _     := run dir stage (specialize_fixture input) body false 0;
+    let _     := identical (specialize_fixture golden) body;
+    body
+  )
+
+let fixture_program :=
+  | (dir body driver name : bytes) -> (
+    let source := append_bytes dir "fixture-program.lyr";
+    let _      := join (alloc 4096) source body "" (specialize_fixture driver);
+    compile dir source name
+  )
+
+// Levels, types, proofs and function arguments leave nothing behind here,
+// so each program returns its input.
+let erased_fixture :=
+  | 0 -> "paths.lyr"
+  | 1 -> "induction.lyr"
+  | 2 -> "universes.lyr"
+  | 3 -> "constructors.lyr"
+  | 4 -> "pairs.lyr"
+  | 5 -> "sums.lyr"
+  | _ -> "polymorphic.lyr"
+
+let verify_erased :=
+  | (dir : bytes) (i : u32) : u32 -> match i with
+    | 7 -> 0
+    | _ -> (
+      let _ := emit_fixture dir (erased_fixture i) "input_s0.lyr";
+      verify_erased dir (i + 1)
+    )
+
+// The shared fan is first reached one call deep, which puts the arguments
+// of k 12 calls below the top. Its local starts a fresh expression, so one
+// local suffices. Check the S0, every byte value and the order of calls.
+let verify_placement :=
+  | (dir : bytes) -> (
+    let body := emit_fixture dir "placement.lyr" "placement_s0.lyr";
+
+    let values := fixture_program dir body "placement_check.lyr" "placement-check";
+    let _      := observe dir values "" 0 "";
+
+    let order := fixture_program dir body "placement_trace.lyr" "placement-trace";
+    observe dir order "" 0 "fffkfffffffffffk<"
+  )
+
+// The prefix of k and the root reach 12 nested calls yet print in place.
+// The 24-call argument becomes two locals of exactly 12 calls. C0 must
+// accept that depth and the program must keep every call.
+let verify_nesting :=
+  | (dir : bytes) -> (
+    let body    := emit_fixture dir "nesting.lyr" "nesting_s0.lyr";
+    let program := fixture_program dir body "nesting_check.lyr" "nesting-check";
+    observe dir program "" 0 ""
+  )
+
+// Locals run before the body. The 12 calls of f cut for depth therefore
+// run before g on their left, and each call still follows its arguments.
+let verify_hoisted :=
+  | (dir : bytes) -> (
+    let body    := emit_fixture dir "hoisted.lyr" "hoisted_s0.lyr";
+    let program := fixture_program dir body "hoisted_trace.lyr" "hoisted-trace";
+    observe dir program "" 0 "ffffffffffffgfkM"
+  )
+
+// A shared index is checked before the specializer erases its type.
+// Both tools must emit only the diagnostic for a rejected index.
+let verify_indices :=
+  | (dir : bytes) -> (
+    let checker := append_bytes dir "evidence-check";
+    let stage   := append_bytes dir "evidence-function";
+    let valid   := tree_source dir "equal_indices.lyr";
+    let _       := observe_file dir checker valid 0 "";
+    let (status, expected) := residual (identity_entry 0) true;
+    let _ := observe_file dir stage valid status expected;
+
+    let mismatch := tree_source dir "unequal_indices.lyr";
+    let _        := observe_file dir checker mismatch 1 "E38@716\n";
+    let _        := observe_file dir stage   mismatch 1 "E38@716\n";
+
+    let deep := tree_source dir "deep_indices.lyr";
+    let _    := observe_file dir checker deep 1 "E39@649\n";
+    observe_file dir stage deep 1 "E39@649\n"
+  )
+
+let verify_arguments :=
+  | (dir : bytes) -> (
+    let stage   := append_bytes dir "evidence-function";
+    let first   := "let f := | (x y : u32) -> x let main := f false missing";
+    let ignored := "let f := | (x y : u32) -> x let main := f 1 missing";
+    let _       := observe dir stage first   1 "E37@42\n";
+    let _       := observe dir stage ignored 1 "E32@44\n";
+
+    let family := "let family := | (p : u32 -> type 0) (n : u32) -> p n ";
+    let bad    := "let bad := | (p : u32 -> type 0) (x : family p 0) : family p 1 -> x";
+    observe dir stage (append_bytes family bad) 1 "E38@119\n"
+  )
+
+let verify_programs :=
+  | (dir : bytes) -> (
+    let _ := prepare_filters dir;
+    let _ := verify_arguments dir;
+    let _ := verify_indices   dir;
+    let _ := verify_trees     dir;
+    let _ := verify_erased dir 0;
+    let _ := verify_placement dir;
+    let _ := verify_nesting   dir;
+    verify_hoisted dir
+  )
+
+// A child starts with the fuel that its parent has left. Building the
+// filters takes more of it as the checker grows, so build them in a child
+// too, and leave the parent's fuel to the 64 KiB cases.
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+
+    let _ := require (argc 0 = 3) "usage: evidence LOWER0 DIR";
+
+    let dir := append_bytes (path_arg 2) "/";
+    let pid := checked (host_fork 0) "programs fork";
+    match pid with
+      | 0 -> (
+        let _ := verify_programs dir;
+        process_exit 0
+      )
+      | _ -> (
+        let _ := expect_exit pid 0 "evidence programs";
+        replay_cases dir 0
+      )
+  )

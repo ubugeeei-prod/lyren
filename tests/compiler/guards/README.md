@@ -3,11 +3,11 @@
 Suite 38 checks and runs the
 [guard scenarios](../../../lyren/.x/tests/guards.jsonl) as a user would,
 with the [next-dialect checker](../../../lyren/elaborate/) and the
-[reference evaluator](../../../lyren/interpret/). [replay.lr](replay.lr)
+[reference evaluator](../../../lyren/interpret/). [replay.lyr](replay.lyr)
 builds five programs: the parse filter, the checker's two filters, the
 evaluator's filter and a comparator made of the parser,
-[rows.lr](rows.lr) and [check.lr](check.lr). Only the parse filter and
-the comparator carry the parser. Each unit goes through `bind_input.lr`,
+[rows.lyr](rows.lyr) and [check.lyr](check.lyr). Only the parse filter and
+the comparator carry the parser. Each unit goes through `bind_input.lyr`,
 which drops indentation and whole-line comments.
 
 For every [scenario program](../../../lyren/.x/tests/guards/) and
@@ -50,37 +50,37 @@ Each case changes one thing next to a scenario row.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
-| [body_effects](cases/body_effects.lr) | log | A body may log after its guard. |
-| [body_move](cases/body_move.lr) | move | A body may take the payload by value. |
-| [body_unique](cases/body_unique.lr) | unique | A body may lend the payload exclusively, then move it. |
-| [copy](cases/copy.lr) | capture | A guard may copy a copyable input and lend the payload. |
-| [retry](cases/retry.lr) | fallback | Two guards fail in order, and the next arm still owns the payload. |
-| [first](cases/first.lr) | commit | A guard that holds stops the arms, so a later guard is never entered. |
-| [keep](cases/keep.lr) | fallback | No arm takes the payload, so the match drops it once in `select`. |
-| [twice](cases/twice.lr) | commit | A body cannot move the payload twice. |
-| [resubject](cases/resubject.lr) | fallback | A match owns its subject, so a second match cannot. |
-| [numeric](cases/numeric.lr) | commit | A guard must be Boolean. |
-| [uncovered](cases/uncovered.lr) | commit | A guarded arm covers no case. |
-| [second](cases/second.lr) | dead | The guard of every arm is checked. |
-| [declared](cases/declared.lr) | log | A declared log effect still rejects the guard. |
-| [untyped](cases/untyped.lr) | poly | An untyped input is unsupported, not rejected. |
-| [forward](cases/forward.lr) | skip | Eight nested checks of later declarations are accepted. |
-| [nesting](cases/nesting.lr) | skip | A ninth ends with `limit nesting` instead of a native trap. |
-| [pure_closure](cases/pure_closure.lr) | hidden | A pure clause handed to `apply` keeps the guard pure and runs. |
-| [impure_argument](cases/impure_argument.lr) | poly | A logging predicate cannot stand where an input expects a pure one. |
-| [bound_variable](cases/bound_variable.lr) | open | An effect variable does not fit a declared `log` bound. |
-| [signature](cases/signature.lr) | commit | A probe with a written pure signature over a pure body runs. |
-| [hidden_signature](cases/hidden_signature.lr) | log | A written pure signature cannot hide the log of its body. |
-| [contravariant](cases/contravariant.lr) | hidden | A caller that needs a pure test cannot stand for a caller of a logging one. |
-| [body_failure](cases/body_failure.lr) | failure | A body may fail, and this run never reaches it. |
-| [total_recursion](cases/total_recursion.lr) | partial | A recursion cannot claim a total signature, since nothing certifies its termination. |
-| [unannotated_recursion](cases/unannotated_recursion.lr) | partial | A recursion without a written signature is unsupported, not rejected. |
-| [body_diverge](cases/body_diverge.lr) | partial | A body may call a recursion that might not end, and this one ends. |
-| [unawaited](cases/unawaited.lr) | suspend | Making a future does not run it, so a guard may make a logging one and drop it. |
-| [body_await](cases/body_await.lr) | suspend | A body may await, and the future gives its value. |
-| [latent_await](cases/latent_await.lr) | suspend | Awaiting runs the future's `log` too, which a body bound to `async` rejects. |
-| [body_cell](cases/body_cell.lr) | cell | A body may write through the cell. The write drops the old handle in `use`, and the new one goes when `use` drops the cell. |
-| [global_cell](cases/global_cell.lr) | cell | A top-level cell would need `sync`, so it is unsupported, not accepted. |
+| [body_effects](cases/body_effects.lyr) | log | A body may log after its guard. |
+| [body_move](cases/body_move.lyr) | move | A body may take the payload by value. |
+| [body_unique](cases/body_unique.lyr) | unique | A body may lend the payload exclusively, then move it. |
+| [copy](cases/copy.lyr) | capture | A guard may copy a copyable input and lend the payload. |
+| [retry](cases/retry.lyr) | fallback | Two guards fail in order, and the next arm still owns the payload. |
+| [first](cases/first.lyr) | commit | A guard that holds stops the arms, so a later guard is never entered. |
+| [keep](cases/keep.lyr) | fallback | No arm takes the payload, so the match drops it once in `select`. |
+| [twice](cases/twice.lyr) | commit | A body cannot move the payload twice. |
+| [resubject](cases/resubject.lyr) | fallback | A match owns its subject, so a second match cannot. |
+| [numeric](cases/numeric.lyr) | commit | A guard must be Boolean. |
+| [uncovered](cases/uncovered.lyr) | commit | A guarded arm covers no case. |
+| [second](cases/second.lyr) | dead | The guard of every arm is checked. |
+| [declared](cases/declared.lyr) | log | A declared log effect still rejects the guard. |
+| [untyped](cases/untyped.lyr) | poly | An untyped input is unsupported, not rejected. |
+| [forward](cases/forward.lyr) | skip | Eight nested checks of later declarations are accepted. |
+| [nesting](cases/nesting.lyr) | skip | A ninth ends with `limit nesting` instead of a native trap. |
+| [pure_closure](cases/pure_closure.lyr) | hidden | A pure clause handed to `apply` keeps the guard pure and runs. |
+| [impure_argument](cases/impure_argument.lyr) | poly | A logging predicate cannot stand where an input expects a pure one. |
+| [bound_variable](cases/bound_variable.lyr) | open | An effect variable does not fit a declared `log` bound. |
+| [signature](cases/signature.lyr) | commit | A probe with a written pure signature over a pure body runs. |
+| [hidden_signature](cases/hidden_signature.lyr) | log | A written pure signature cannot hide the log of its body. |
+| [contravariant](cases/contravariant.lyr) | hidden | A caller that needs a pure test cannot stand for a caller of a logging one. |
+| [body_failure](cases/body_failure.lyr) | failure | A body may fail, and this run never reaches it. |
+| [total_recursion](cases/total_recursion.lyr) | partial | A recursion cannot claim a total signature, since nothing certifies its termination. |
+| [unannotated_recursion](cases/unannotated_recursion.lyr) | partial | A recursion without a written signature is unsupported, not rejected. |
+| [body_diverge](cases/body_diverge.lyr) | partial | A body may call a recursion that might not end, and this one ends. |
+| [unawaited](cases/unawaited.lyr) | suspend | Making a future does not run it, so a guard may make a logging one and drop it. |
+| [body_await](cases/body_await.lyr) | suspend | A body may await, and the future gives its value. |
+| [latent_await](cases/latent_await.lyr) | suspend | Awaiting runs the future's `log` too, which a body bound to `async` rejects. |
+| [body_cell](cases/body_cell.lyr) | cell | A body may write through the cell. The write drops the old handle in `use`, and the new one goes when `use` drops the cell. |
+| [global_cell](cases/global_cell.lyr) | cell | A top-level cell would need `sync`, so it is unsupported, not accepted. |
 
 ## Controls
 
@@ -126,7 +126,7 @@ on one program.
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-printf I | cat - lyren/.x/tests/guards/fallback.lr | "$t/lsp_parse" > image
+printf I | cat - lyren/.x/tests/guards/fallback.lyr | "$t/lsp_parse" > image
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
 printf R | cat - image | "$t/next_run" | "$t/next_observe"

@@ -2,10 +2,10 @@
 
 Suite 40 runs the [provenance scenarios](../../../lyren/.x/tests/provenance.jsonl)
 through the [pointer library](../../../lyren/std/ptr/).
-[replay.lr](replay.lr) joins `origin.lr`, `loan.lr`, `foreign.lr` and
-`device.lr` into one library file. For each row with a
+[replay.lyr](replay.lyr) joins `origin.lyr`, `loan.lyr`, `foreign.lyr` and
+`device.lyr` into one library file. For each row with a
 [program](../../../lyren/.x/tests/provenance/), it joins that library,
-`io.lr` and the program, compiles the unit with the suite's C0 and runs
+`io.lyr` and the program, compiles the unit with the suite's C0 and runs
 it with empty stdin. The program must exit 0 with an empty stderr. The
 first word it prints must be `allowed` when the row allows the access
 and `refused` when it does not.
@@ -26,6 +26,6 @@ cross-check. The whole listing must match [rows.txt](rows.txt).
 
 On Darwin, build the runner as CI does, with the binder and the Darwin
 process linker, and replace `build` in a private copy of
-`tests/compiler/native/run.lr` so that it lowers to a Mach-O object and
+`tests/compiler/native/run.lyr` so that it lowers to a Mach-O object and
 calls `/usr/bin/ld`. Put `c3` and `lower3` in the directory you pass as
 the second argument.

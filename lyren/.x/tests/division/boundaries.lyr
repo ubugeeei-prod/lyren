@@ -1,0 +1,195 @@
+// Check div, mod, quot and rem at the boundary words of int w and uint w
+// for each width from 9 through 32. exhaustive.lyr covers every word up
+// to width 8. The expectations are closed forms of 16-division.md over
+// M, the weight of the top bit: the minimum is -M, the maximum M - 1 and
+// the largest unsigned word U = 2M - 1. At width 32, 2M wraps to zero
+// in these forms just as in the words they describe. Compile it after
+// the library and io.lyr.
+
+// The word of -magnitude, for a magnitude from 1 to M.
+let negated :=
+  | (top magnitude : u32) : u32 -> (top * 2) - magnitude
+
+let boundary_name :=
+  | 0 -> bytes "div"
+  | 1 -> bytes "mod"
+  | 2 -> bytes "quot"
+  | 3 -> bytes "rem"
+  | _ -> bytes "check_divisor"
+
+let print_kind :=
+  | (format : integer) : u32 -> match format with
+    | signed_top top   -> (
+      let _ := print_text (bytes "int with top bit ") 0;
+      print_decimal top
+    )
+    | unsigned_top top -> (
+      let _ := print_text (bytes "uint with top bit ") 0;
+      print_decimal top
+    )
+
+// Print the disagreement and trap, so no summary follows it.
+let boundary_mismatch :=
+  | (format : integer) (x y operation expected : u32) : u32 -> (
+    let _ := print_kind format;
+    let _ := print_text (bytes ": x = ") 0;
+    let _ := print_decimal x;
+    let _ := print_text (bytes ", y = ") 0;
+    let _ := print_decimal y;
+    let _ := print_text (bytes ", ") 0;
+    let _ := print_text (boundary_name operation) 0;
+    let _ := print_text (bytes " should give the word ") 0;
+    let _ := print_decimal expected;
+    write 256
+  )
+
+let unequal :=
+  | (word expected : u32) : bool -> match word = expected with
+    | true  -> false
+    | false -> true
+
+let boundary_words :=
+  | (format : integer) (x y : u32) (evidence : divisor)
+    (expected : (u32, u32, u32, u32)) : u32 -> (
+    let (d, m, q, r) := expected;
+    match true with
+      | _ when unequal (div format x evidence) d  -> boundary_mismatch format x y 0 d
+      | _ when unequal (mod format x evidence) m  -> boundary_mismatch format x y 1 m
+      | _ when unequal (quot format x evidence) q -> boundary_mismatch format x y 2 q
+      | _ when unequal (rem format x evidence) r  -> boundary_mismatch format x y 3 r
+      | _                                         -> 0
+  )
+
+// One pair of nonzero words and its expected (div, mod, quot, rem).
+// Each check passes on the count so far, plus this pair.
+let boundary :=
+  | (count : u32) (format : integer) (x y : u32) (expected : (u32, u32, u32, u32))
+    : u32 -> match check_divisor y with
+      | zero_divisor     -> boundary_mismatch format x y 4 y
+      | nonzero evidence -> (
+        let _ := boundary_words format x y evidence expected;
+        count + 1
+      )
+
+// Signed pairs around -M, -2, -1, 0, 1, 2 and M - 1. The minimum over -1
+// wraps to the minimum, and the maximum over the minimum floors to -1
+// with mod -1. half is M / 2.
+let signed_boundaries :=
+  | (format : integer) (top half : u32) : u32 -> (
+    let minimum   := top;
+    let maximum   := top - 1;
+    let minus_one := negated top 1;
+    let minus_two := negated top 2;
+    let opposite  := negated top maximum;
+    let lower     := negated top half;
+    let toward    := negated top (half - 1);
+    let a         := boundary 0 format minimum minus_one (minimum,  0, minimum,  0);
+    let b         := boundary a format minimum 1         (minimum,  0, minimum,  0);
+    let c         := boundary b format maximum minus_one (opposite, 0, opposite, 0);
+    let d := boundary c format maximum   minimum   (minus_one, minus_one, 0, maximum);
+    let e := boundary d format 1         minimum   (minus_one, opposite,  0, 1);
+    let f := boundary e format minus_one minimum   (0,         minus_one, 0, minus_one);
+    let g := boundary f format maximum   maximum   (1,         0,         1, 0);
+    let h := boundary g format minimum   minimum   (1,         0,         1, 0);
+    let i := boundary h format 0         minus_one (0,         0,         0, 0);
+    let j := boundary i format minimum maximum
+      (minus_two, maximum - 1, minus_one, minus_one);
+    let k := boundary j format minimum 2 (lower, 0, lower, 0);
+    let l := boundary k format maximum 2 (half - 1, 1, half - 1, 1);
+    let n := boundary l format opposite 2 (lower, 1, toward, minus_one);
+    boundary n format minimum minus_two (half, 0, half, 0)
+  )
+
+// Unsigned pairs around 0, 1, 2, M - 1, M and U.
+let unsigned_boundaries :=
+  | (format : integer) (top : u32) : u32 -> (
+    let largest := (top * 2) - 1;
+    let below   := largest - 1;
+    let a       := boundary 0 format largest 1       (largest, 0,     largest, 0);
+    let b       := boundary a format largest largest (1,       0,     1,       0);
+    let c       := boundary b format below   largest (0,       below, 0,       below);
+    let d       := boundary c format largest 2 (top - 1, 1, top - 1, 1);
+    let e       := boundary d format 0   largest (0, 0, 0, 0);
+    let f       := boundary e format top top     (1, 0, 1, 0);
+    boundary f format largest top (1, top - 1, 1, top - 1)
+  )
+
+let literal_mismatch :=
+  | (format : integer) (negative : bool) (magnitude : u32) : u32 -> (
+    let _ := print_kind format;
+    let _ := print_text (bytes ": literal ") 0;
+    let _ := match negative with
+      | true  -> write 45
+      | false -> 0;
+    let _ := print_decimal magnitude;
+    let _ := print_text (bytes " elaborated wrongly") 0;
+    write 256
+  )
+
+// A literal in range must give its word. Any other must be refused,
+// never wrapped. Each check passes on the count so far, plus this one.
+let fits :=
+  | (count : u32) (format : integer) (negative : bool) (magnitude word : u32) : u32 ->
+    match literal_word format negative magnitude with
+      | in_range actual -> match actual = word with
+        | true  -> count + 1
+        | false -> literal_mismatch format negative magnitude
+      | out_of_range    -> literal_mismatch format negative magnitude
+
+let refused :=
+  | (count : u32) (format : integer) (negative : bool) (magnitude : u32) : u32 ->
+    match literal_word format negative magnitude with
+      | in_range _   -> literal_mismatch format negative magnitude
+      | out_of_range -> count + 1
+
+// -M and M - 1 fit, M and -(M + 1) do not. U fits, -1 and U + 1 do not,
+// though U + 1 has no word at width 32.
+let literal_boundaries :=
+  | (format : integer) (signed : bool) (top : u32) : u32 -> match signed with
+    | true  -> (
+      let a := fits 0 format true top top;
+      let b := refused a format false top;
+      let c := fits b format false (top - 1) (top - 1);
+      refused c format true (top + 1)
+    )
+    | false -> (
+      let largest := (top * 2) - 1;
+      let a       := fits 0 format false largest largest;
+      let b       := refused a format true 1;
+      match top with
+        | 2147483648 -> b
+        | _          -> refused b format false (largest + 1)
+    )
+
+// Returns the pairs and literals checked from this width to 32.
+let check_boundaries :=
+  | (signed : bool) (width top half pairs literals : u32) : (u32, u32) ->
+    match width with
+      | 33 -> (pairs, literals)
+      | _  -> (
+        let format := match signed with
+          | true  -> int width
+          | false -> uint width;
+        let checked := match signed with
+          | true  -> signed_boundaries format top half
+          | false -> unsigned_boundaries format top;
+        let elaborated := literal_boundaries format signed top;
+        let total      := pairs + checked;
+        check_boundaries signed (width + 1) (top * 2) top total (literals + elaborated)
+      )
+
+let boundary_report :=
+  | (label : bytes) (signed : bool) : u32 -> (
+    let (pairs, literals) := check_boundaries signed 9 256 128 0 0;
+    let _ := print_text label 0;
+    let _ := print_decimal pairs;
+    let _ := print_text (bytes " boundary pairs and ") 0;
+    let _ := print_decimal literals;
+    print_text (bytes " literals\n") 0
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := boundary_report (bytes "int 9 to 32: ") true;
+    boundary_report (bytes "uint 9 to 32: ") false
+  )

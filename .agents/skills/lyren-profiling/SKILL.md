@@ -10,7 +10,7 @@ and the measurement rules in [performance](../lyren-performance/SKILL.md).
 
 This workflow measures whole processes from outside. It does not count C0
 instructions or tokens of a unit. Those are build limits, checked by the
-[resource guards](../../../.x/resources.lr).
+[resource guards](../../../.x/resources.lyr).
 
 ## Know what can be attributed
 
@@ -102,27 +102,28 @@ and one check through it. Keep `$PROFILE_DIR` outside tracked paths.
 seed=lyren/bootstrap/b0/mlir/linux0.static s=lyren/syntax e=lyren/elaborate
 n=lyren/compiler/backends/native in="$PROFILE_DIR/inputs"
 mkdir -p "$in"
-"$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
+"$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 c=lyren/bootstrap/c0/core
-cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  "$c/b0_entry.lr" | "$work/c0" > "$in/c0_wide.b0"
+cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$c/b0_entry.lyr" | "$work/c0" > "$in/c0_wide.b0"
 "$seed" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
-cat "$s/arena.lr" "$e"/{tree,arena,words,print,types,nodes,masks,unify,candidates}.lr \
-  "$e"/{literals,scope,ownership,effects,expressions,operators,bits,guards,forms}.lr \
-  "$e"/{declarations,records,sums,variants,main}.lr > "$in/check.lr"
-"$work/trim" < "$in/check.lr" > "$in/check-trimmed.lr"
-"$work/c0_wide" < "$in/check-trimmed.lr" > "$in/check.b0"
+cat "$s/arena.lyr" \
+  "$e"/{tree,arena,words,print,types,nodes,masks,unify,candidates}.lyr \
+  "$e"/{literals,scope,ownership,effects,expressions,operators,bits,guards,forms}.lyr \
+  "$e"/{declarations,records,sums,variants,main}.lyr > "$in/check.lyr"
+"$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
+"$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"
-cat "$s"/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr "$e"/{link,parse}.lr |
+cat "$s"/{arena,tokens,lexer,expressions,groups,clauses,integers}.lyr "$e"/{link,parse}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
-(printf I; cat tests/compiler/defaults/cases/identity.lr) > "$in/parse-request"
+(printf I; cat tests/compiler/defaults/cases/identity.lyr) > "$in/parse-request"
 "$work/parse" < "$in/parse-request" > "$in/image"
 (printf C; cat "$in/image") > "$in/check-request"
-cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
-  lyren/lsp/{common,json}.lr tests/corpus/compiler.lr > "$in/adapter.lr"
-"$work/bind" < "$in/adapter.lr" > "$in/adapter.lrp"
+cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
+  lyren/lsp/{common,json}.lyr tests/corpus/compiler.lyr > "$in/adapter.lyr"
+"$work/bind" < "$in/adapter.lyr" > "$in/adapter.lrp"
 ```
 
 On Apple silicon run the commands above under QEMU and switch to Rosetta
@@ -130,12 +131,12 @@ for the profile below.
 
 ```bash
 printf 'label\tbytes\texit\tdigest\tIr\tpeak_KiB\trss_KiB\twall_ms\n'
-profile trim "$work/trim" "$in/check.lr"
-profile c0_wide "$work/c0_wide" "$in/check-trimmed.lr"
+profile trim "$work/trim" "$in/check.lyr"
+profile c0_wide "$work/c0_wide" "$in/check-trimmed.lyr"
 profile seed "$seed" "$in/check.b0"
 profile parse "$work/parse" "$in/parse-request"
 profile check "$work/check" "$in/check-request"
-profile bind "$work/bind" "$in/adapter.lr"
+profile bind "$work/bind" "$in/adapter.lyr"
 profile link "$work/link" "$in/adapter.lrp"
 ```
 
@@ -175,7 +176,7 @@ attribute() {
     sort -t "$(printf '\t')" -k2,2nr
 }
 valgrind --tool=callgrind --dump-instr=yes --callgrind-out-file="$PROFILE_DIR/c0.cl" \
-  "$work/c0_wide" < "$in/check-trimmed.lr" > /dev/null
+  "$work/c0_wide" < "$in/check-trimmed.lyr" > /dev/null
 attribute "$in/c0_wide.b0" "$PROFILE_DIR/c0.cl" | head
 ```
 

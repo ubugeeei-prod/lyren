@@ -21,14 +21,14 @@ Their columns distinguish launch order only. OS caches stayed live.
 
 | Arguments to `lr192` | First (s) | Repeat (s) | First RSS (KiB) | Repeat RSS (KiB) |
 | --- | ---: | ---: | ---: | ---: |
-| `check lyren/bootstrap/c0/core/compiler.lr` | 3.208 | 3.212 | 5,152 | 5,152 |
+| `check lyren/bootstrap/c0/core/compiler.lyr` | 3.208 | 3.212 | 5,152 | 5,152 |
 | `--ai build //bootstrap:compiler` | 8.386 | 4.427 | 7,296 | 8,320 |
 | `--ai test //std:spec` | 2.367 | 1.161 | 9,088 | 8,272 |
-| `exec .x/bench/mix.lr` | 1.839 | 1.841 | 5,584 | 5,584 |
+| `exec .x/bench/mix.lyr` | 1.839 | 1.841 | 5,584 | 5,584 |
 
 All 48 launches succeeded. `.work/dev/bootstrap/compiler.b0` matched
 [the pinned image](../../lyren/bootstrap/c0/core/compiler.b0) byte for byte.
-All four [UTF-8 and arithmetic cases](../../lyren/std/spec.lr) passed each time.
+All four [UTF-8 and arithmetic cases](../../lyren/std/spec.lyr) passed each time.
 For exec, redirect stdin from a one-byte file containing `00` hex and stdout
 to a file. The million updates always returned hex `48 51 fe 73`.
 Timing includes compilation and VM execution.
@@ -47,16 +47,16 @@ Lyren's instruction budget differ across tools. One loop cannot rank languages.
 
 The [workflow](../../.github/workflows/resources.yml) archives `index.md` and raw
 samples in `lyren-resources-<run>-<attempt>` for 30 days.
-[Resource guards](../resources.lr) cover compiler RSS, tool and example
+[Resource guards](../resources.lyr) cover compiler RSS, tool and example
 sizes and allocated storage including four example profiles. The
-[comparison driver](../compare.lr) records verified native timings and RSS.
+[comparison driver](../compare.lyr) records verified native timings and RSS.
 Only scheduled and manual runs add Hyperfine compiler
 miss/hit timings and [synthetic graphs](scale.md).
 
 ## Proof checking
 
 **0 of 4** [corpus](../../tests/cases.jsonl) entries with `observe == "prove"`
-have kernel evidence. Running `lr192 --ai check tests/cases/ID.lr` gave E13
+have kernel evidence. Running `lr192 --ai check tests/cases/ID.lyr` gave E13
 for R036, R058 and R114, and E10 for R064. These are frontend diagnostics.
 R114 also needs scenario context. [Adapter matches](../coverage.md)
 and passing assertions give no proof credit.

@@ -1,0 +1,227 @@
+// Create projects with lr new and lr init, then run their check task.
+// Every case uses its own directory. A rejected request creates nothing.
+// Answers that lr new reads from stdin select the same template as the
+// matching options.
+
+// Run lr with the tab-led arguments in dir. Stdin comes from the file at
+// answers, or is empty when answers is 0. Return the exit status, stdout
+// and stderr, read before another command replaces them.
+let lr_session :=
+  | (driver dir answers : u32) (args : bytes) : (u32, u32, u32) -> (
+    let status  := capture_in (append driver (literal args)) answers dir;
+    let printed := stream 1;
+    (status, printed, stream 2)
+  )
+
+// Return the first offset of s in b from i on, or size b when absent.
+let text_offset :=
+  | (b s : bytes) (i : u32) : u32 -> match true with
+    | _ when size b < i + size s          -> size b
+    | _ when equal_chunk b i s 0 (size s) -> i
+    | _                                   -> text_offset b s (i + 1)
+
+let shows :=
+  | (h : u32) (s : bytes) -> (
+    let b := buffer h;
+    match text_offset b s 0 < size b with
+      | true  -> 0
+      | false -> (
+        let _ := log h;
+        let _ := log (cat (literal "Expected: ") (literal s) (lf 0));
+        fail "Unexpected lr output.\n"
+      )
+  )
+
+// Expect lr to exit with status and to print stdout exactly. Return stderr.
+let lr_result :=
+  | ((status, data, err) : (u32, u32, u32)) (expected : u32)
+    (printed : bytes) : u32 -> (
+    let _ := match status = expected with
+      | true  -> 0
+      | false -> (
+        let _ := log err;
+        fail "Unexpected lr status.\n"
+      );
+    let _ := match is data printed with
+      | true  -> 0
+      | false -> (
+        let _ := log data;
+        fail "Unexpected lr stdout.\n"
+      );
+    err
+  )
+
+let absent :=
+  | (path : u32) (message : bytes) -> ensure (optional path = 0) message
+
+let fresh_dir :=
+  | (work : u32) (leaf : bytes) : u32 -> (
+    let dir := under work leaf;
+    let _   := system_call "mkdir\t" dir;
+    dir
+  )
+
+// lr prints the project directory, and its check task lints, builds and
+// passes the generated suite.
+let project_created :=
+  | (driver dir : u32) (args : bytes) (project : u32) : u32 -> (
+    let made   := must_run (append driver (literal args)) 0 dir;
+    let _      := ensure (same made (append project (lf 0))) "Wrong project path.\n";
+    let check  := lr_session driver project 0 "\trun\tcheck";
+    let _      := lr_result check 0 "ok adds two numbers\n1 passed\n";
+    let ignore := file (under project ".gitignore");
+    ensure (is ignore ".work/\n") "Missing build directory exclusion.\n"
+  )
+
+// Both projects must answer args with status 0 and the same stdout.
+let same_output :=
+  | (driver app small : u32) (args : bytes) : u32 -> (
+    let (status, expected, _) := lr_session driver app 0 args;
+    let (typed_status, printed, err) := lr_session driver small 0 args;
+    let _ := match status + typed_status with
+      | 0 -> 0
+      | _ -> (
+        let _ := log err;
+        fail "A template failed to plan.\n"
+      );
+    match same expected printed with
+      | true  -> printed
+      | false -> (
+        let _ := log (cat expected (literal "---\n") printed);
+        fail "The templates plan check differently.\n"
+      )
+  )
+
+// lr checks the root and the app module of the minimal template without
+// running them. lr tasks lists the root's tasks in its order, and the
+// check task explains and plans exactly like the app template's.
+let typed_minimal :=
+  | (driver app small : u32) -> (
+    let listed := lr_session driver small 0 "\ttasks";
+    let _      := lr_result listed 0 "check\nlint\nbuild\ntest\n";
+    let _      := same_output driver app small "\trun\tcheck\t--explain";
+    let _      := same_output driver app small "\trun\tcheck\t--dry-run";
+    let root   := lr_session driver small 0 "\tcheck\t.config.lyr";
+    let _      := ensure (length (lr_result root 0 "") = 0) "The root check spoke.\n";
+    let member := lr_session driver small 0 "\tcheck\tapp/.config.lyr";
+    let _      := ensure (length (lr_result member 0 "") = 0) "The app check spoke.\n";
+    lr_result (lr_session driver small 0 "\ttest\t//app:main") 0 "Hello, small!\n"
+  )
+
+// Both templates, a native test of the app, and every rejection before a
+// file exists: an unknown template, a missing name with --ai, an existing
+// project, an invalid name, extra lr init arguments and a conflicting
+// README in the directory that lr init fills.
+let option_cases :=
+  | (driver work : u32) -> (
+    let dir     := fresh_dir work "scaffold tests";
+    let project := under dir "first-app";
+    let _       := project_created driver dir "\tnew\tfirst-app" project;
+    let app     := lr_session driver project 0 "\ttest\t//app:main";
+
+    let _       := lr_result app 0 "Hello, first-app!\n";
+    let small   := under dir "small";
+    let _       := project_created driver dir "\tnew\tsmall\t--template\tminimal" small;
+    let _       := typed_minimal driver project small;
+    let other   := lr_session driver dir 0 "\tnew\tbad\t--template\tother";
+    let _       := shows (lr_result other 1 "") "Expected app or minimal.";
+    let _       := absent (under dir "bad") "Created a project with a bad template.\n";
+    let unnamed := lr_session driver dir 0 "\t--ai\tnew";
+    let _       := shows (lr_result unnamed 1 "") "\"Expected lr new NAME.\"";
+    let again   := lr_session driver dir 0 "\t--ai\tnew\tfirst-app";
+    let _       := shows (lr_result again 1 "") "already exists";
+    let invalid := lr_session driver dir 0 "\tnew\t../bad";
+    let _       := shows (lr_result invalid 1 "") "lowercase";
+    let extra   := lr_session driver dir 0 "\tinit\tdemo\textra";
+    let _       := shows (lr_result extra 1 "") "Unexpected project option.";
+    let empty   := fresh_dir dir "second";
+    let _       := project_created driver empty "\tinit" empty;
+    let readme  := under dir "README.md";
+    let _       := save readme (literal "original");
+    let conflict := lr_session driver dir 0 "\tinit\tdemo";
+    let _        := shows (lr_result conflict 1 "") "overwrite";
+    let _        := ensure (is (file readme) "original") "Replaced the README.\n";
+    absent (under dir ".config.lyr") "Created a partial project.\n"
+  )
+
+// Run lr new in a fresh directory with these answers on stdin.
+let answered :=
+  | (driver work : u32) (leaf : bytes) (answers : u32) : (u32, u32, u32) -> (
+    let dir   := fresh_dir work leaf;
+    let input := under dir "answers";
+    let _     := save input answers;
+    lr_session driver dir input "\tnew"
+  )
+
+// The root that lr writes for these arguments in a fresh
+// directory.
+let template_root :=
+  | (driver work : u32) (leaf : bytes) (args : bytes) : u32 -> (
+    let dir := fresh_dir work leaf;
+    let _   := must_run (append driver (literal args)) 0 dir;
+    file (under dir "demo/.config.lyr")
+  )
+
+// Without a name lr new asks for one and for the template on stderr and
+// reads each answer through LF. The answers demo and minimal write the
+// same root .config.lyr as lr new demo --template minimal. An empty template
+// answer selects app.
+let prompt_cases :=
+  | (driver work : u32) -> (
+    let answers := literal "demo\nminimal\n";
+    let (status, made, err) := answered driver work "asked" answers;
+    let project   := under work "asked/demo";
+    let _         := ensure (status = 0) "lr new refused the answers.\n";
+    let _         := ensure (same made (append project (lf 0))) "Wrong project path.\n";
+    let questions := literal "Project name: Template (app or minimal) [app]: ";
+    let prompts   := append questions (literal "Next: cd demo && lr run check\n");
+    let _         := ensure (same err prompts) "Wrong prompts.\n";
+    let asked     := file (under project ".config.lyr");
+    let options   := "\tnew\tdemo\t--template\tminimal";
+    let minimal   := template_root driver work "options" options;
+    let _ := ensure (same asked minimal) "The answers chose another template.\n";
+    let (finished, _, _) := answered driver work "unanswered" (literal "demo\n\n");
+    let _         := ensure (finished = 0) "lr new refused an empty template answer.\n";
+    let app       := file (under work "unanswered/demo/.config.lyr");
+    let reference := template_root driver work "reference" "\tnew\tdemo";
+    ensure (same app reference) "An empty answer did not select app.\n"
+  )
+
+// A closed stdin, an empty name, an unknown template and an overlong
+// answer each stop lr new before it creates the project directory.
+let refused :=
+  | (driver work : u32) (leaf : bytes) (answers : u32) (reason : bytes) -> (
+    let session := answered driver work leaf answers;
+    let _       := shows (lr_result session 1 "") reason;
+    absent (join (under work leaf) (literal "demo")) "Created demo.\n"
+  )
+
+// Fill b with the name byte d. 65 bytes are one more than an answer holds.
+let long_answer :=
+  | (b : bytes) (i : u32) : bytes -> match i = size b with
+    | true  -> b
+    | false -> (
+      let _ := put (b, i, 100);
+      long_answer b (i + 1)
+    )
+
+let refused_answers :=
+  | (driver work : u32) -> (
+    let _ := refused driver work "closed"  (literal "")   "Project creation cancelled.";
+    let _ := refused driver work "unnamed" (literal "\n") "Expected a project name.";
+    let unknown  := literal "demo\nother\n";
+    let _        := refused driver work "unknown" unknown "Expected app or minimal.";
+    let overlong := append (literal (long_answer (alloc 65) 0)) (literal "\n");
+    refused driver work "overlong" overlong "Answer too long."
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lr";
+    let work   := arg 2;
+    let _      := option_cases driver work;
+    let _      := prompt_cases driver work;
+    let _      := refused_answers driver work;
+    out (literal "Project creation checks passed.\n")
+  )

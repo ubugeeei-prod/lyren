@@ -16,11 +16,11 @@ curry-replay LOWER0 DIR
   cleanup. Keep descriptors 0, 1 and 2 open.
 * Success exits 0 and writes `curry replay passed` and LF to stdout.
   Failure exits 1. Look on stderr for the step or zero-based case ID.
-  Inspect DIR/case.lr, DIR/stdout and DIR/stderr after a case failure.
+  Inspect DIR/case.lyr, DIR/stdout and DIR/stderr after a case failure.
   Files are reused only after the previous worker has exited.
 
 The runner lowers lyren/bootstrap/c0/core/compiler.b0 to DIR/c0. It
-joins the compiler core source and lyren/compiler/types.lr with one extra
+joins the compiler core source and lyren/compiler/types.lyr with one extra
 LF, compiles that unit with c0 and lowers the image to DIR/types. All test
 inputs and expected bytes are embedded in the runner. An accepted program
 goes through c0, LOWER0 and native execution. A rejection stops at c0.
@@ -31,8 +31,8 @@ or silent trap cannot satisfy an expected diagnostic.
 ## Assemble the sources
 
 Use these terminal commands from the root. H selects the LRP2 host library.
-Its replay.lr has its own main. Only the three runtime sources listed
-below belong in common.lr. Stop on a failed build command.
+Its replay.lyr has its own main. Only the three runtime sources listed
+below belong in common.lyr. Stop on a failed build command.
 
 ```sh
 C=lyren/bootstrap/c0/core
@@ -41,11 +41,11 @@ H=lyren/build/native
 T=tests/compiler/curry
 D=.work/curry
 mkdir -p "$D"
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
-cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
-    "$T/cases.lr" "$T/boundaries.lr" "$T/assertions.lr" > "$D/common.lr"
-cat "$D/common.lr" "$T/main.lr" > "$D/curry.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+    "$T/cases.lyr" "$T/boundaries.lyr" "$T/assertions.lyr" > "$D/common.lyr"
+cat "$D/common.lyr" "$T/main.lyr" > "$D/curry.lyr"
 ```
 
 ## Linux build and test
@@ -56,12 +56,12 @@ indices. The linker replaces the import traps with native process calls.
 ```sh
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
-"$D/c0" < "$D/bind.lr" > "$D/bind.b0"
-"$D/c0" < "$D/link.lr" > "$D/link.b0"
+"$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
+"$D/c0" < "$D/link.lyr" > "$D/link.b0"
 "$LOWER0" < "$D/bind.b0" > "$D/bind"
 "$LOWER0" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
-"$D/bind" < "$D/curry.lr" > "$D/curry.lrp"
+"$D/bind" < "$D/curry.lyr" > "$D/curry.lrp"
 "$D/link" < "$D/curry.lrp" > "$D/curry-replay"
 chmod 700 "$D/curry-replay"
 "$D/curry-replay" "$LOWER0" "$DIR"
@@ -101,16 +101,16 @@ sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 "$M/lower" < "$C/compiler.b0" > "$D/c0.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$D/c0" "$D/c0.o"
-cat "$D/common.lr" "$T/probe.lr" > "$D/probe.lr"
-{ cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr; printf '\n'; cat lyren/compiler/types.lr; } > "$D/types.lr"
-cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/linux.lr"
+cat "$D/common.lyr" "$T/probe.lyr" > "$D/probe.lyr"
+{ cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; printf '\n'; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
+cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/linux.lyr"
 ```
 
 Run the following for each name in `probe types bind link linux`.
 
 ```sh
 name=probe
-"$D/c0" < "$D/$name.lr" > "$D/$name.b0"
+"$D/c0" < "$D/$name.lyr" > "$D/$name.b0"
 "$M/lower" < "$D/$name.b0" > "$D/$name.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$D/$name" "$D/$name.o"
@@ -121,7 +121,7 @@ also accepts each program's B0 on stdin. Linux is required to exercise
 the linked host calls.
 
 ```sh
-"$D/bind" < "$D/curry.lr" > "$D/curry.lrp"
+"$D/bind" < "$D/curry.lyr" > "$D/curry.lrp"
 "$D/link" < "$D/curry.lrp" > "$D/curry-replay"
 chmod 700 "$D/curry-replay"
 file "$D/curry-replay"
@@ -135,18 +135,18 @@ For each two-digit ID from 00 through 45, generate source with S.
 
 ```sh
 i=05
-printf 'S%s' "$i" | "$D/probe" > "$D/$i.lr"
+printf 'S%s' "$i" | "$D/probe" > "$D/$i.lyr"
 ```
 
 Choose the consumer for that ID.
 
-* For 27 and 45 set `tool="$D/types"` and `input="$D/$i.lr"`.
+* For 27 and 45 set `tool="$D/types"` and `input="$D/$i.lyr"`.
 * For 00, 01, 02, 05, 06, 07, 08, 11, 28, 30, 32, 33, 34, 35, 36,
   37, 38 and 41 run the program build below. I emits its binary stdin.
-* For all remaining IDs set `tool="$D/c0"` and `input="$D/$i.lr"`.
+* For all remaining IDs set `tool="$D/c0"` and `input="$D/$i.lyr"`.
 
 ```sh
-"$D/c0" < "$D/$i.lr" > "$D/$i.b0"
+"$D/c0" < "$D/$i.lyr" > "$D/$i.b0"
 "$M/lower" < "$D/$i.b0" > "$D/$i.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$D/$i" "$D/$i.o"

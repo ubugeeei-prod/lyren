@@ -1,0 +1,118 @@
+let profile_arg :=
+  | (flag index : u32) : u32 -> (
+    let _ := ensure (matches flag "--profile") "Expected --profile NAME.\n";
+    name (option index)
+  )
+
+// Only lint, docs, tasks and build run without an argument.
+let validate :=
+  | (cmd path : u32) : u32 -> match true with
+    | _ when matches cmd "lint"  -> path
+    | _ when matches cmd "docs"  -> path
+    | _ when matches cmd "tasks" -> path
+    | _ when matches cmd "build" -> path
+    | _ when path = 0 ->
+      fail "Missing argument or unknown command. Try lr help COMMAND."
+    | _               -> path
+
+let usage_request :=
+  | (h : u32) : bool -> match matches h "--help" with
+    | true  -> true
+    | false -> matches h "-h"
+
+// The editor programs live beside the driver and read their own
+// arguments. The server starts with an empty environment. Setup reads
+// HOME, so it keeps the inherited environment, and neither sees the
+// workspace.
+let cli_main :=
+  | (_ : u32) : u32 -> (
+    let cmd  := option 1;
+    let path := option 2;
+    match true with
+      | _ when cmd = 0              -> command_help 0
+      | _ when matches cmd "help"   -> command_help path
+      | _ when usage_request cmd    -> command_help path
+      | _ when usage_request path   -> command_help cmd
+      | _ when matches cmd "lsp"    -> serve_editor 0
+      | _ when matches cmd "editor" -> delegate (sibling_path cmd)
+      | _ when matches cmd "new"    -> new_project 0
+      | _ when matches cmd "init"   -> new_project 0
+      | _ when matches cmd "plan"   -> workspace cmd path 3
+      | _                           -> dispatch cmd (validate cmd path)
+  )
+
+let dispatch :=
+  | (cmd path : u32) : u32 -> match true with
+    | _ when matches cmd "docs"    -> docs_command path
+    | _ when matches cmd "fmt"     -> fmt_command path
+    | _ when matches cmd "fuzz"    -> fuzz_command path
+    | _ when matches cmd "check"   -> check_command path
+    | _ when matches cmd "types"   -> source_types path
+    | _ when matches cmd "exec"    -> exec_command path
+    | _ when matches cmd "profile" -> profile_command path
+    | _ when matches cmd "test"    -> test_command 0
+    | _ when matches cmd "lint"    -> match path with
+      | 0 -> workspace cmd path 3
+      | _ -> lint_args 2 0
+    | _ when matches cmd "toolchain" -> (
+      let _ := ensure (option 3 = 0) "Unexpected toolchain option.";
+      toolchain path
+    )
+    | _ when matches cmd "pkg"   -> workspace cmd path 3
+    | _ when matches cmd "tasks" -> workspace cmd path 3
+    // lr run -r NAME selects NAME in every member, which the task reader
+    // spells #NAME.
+    | _ when matches cmd "run"   -> match matches path "-r" with
+      | true  -> workspace cmd (append (literal "#") (option 3)) 4
+      | false -> workspace cmd path 3
+    | _ when matches cmd "build" -> workspace cmd path 3
+    | _                          -> fail "Unknown command. Try lr --help."
+
+// The help filter reads a mode byte, 1 under lr --ai, before the command
+// name. An empty reply means no such command.
+let command_help :=
+  | (cmd : u32) : u32 -> (
+    let mode := match ai 0 with
+      | true  -> literal "1"
+      | false -> literal "0";
+    let reply := execute ("help", append mode cmd);
+    match length reply with
+      | 0 -> fail "Unknown command. Try lr --help."
+      | _ -> out reply
+  )
+
+let check_command :=
+  | (path : u32) : u32 -> match true with
+    | _ when matches path "--dependent" -> check_dependent (option 3)
+    | _ when matches path "--next"      -> check_next (option 3)
+    | _ -> (
+      let usage := "Expected lr check [--dependent|--next] FILE.";
+      let _     := ensure (option 3 = 0) usage;
+      check_source path "A"
+    )
+
+let exec_command :=
+  | (path : u32) : u32 -> match true with
+    | _ when matches path "--next" -> exec_next (option 3)
+    | _ -> (
+      let program := analyze "c0" path (program_source path);
+      out (execute_image program (read_stdin 0))
+    )
+
+// The S0 source of a program, which for a dependent one is what main needs.
+let program_source :=
+  | (path : u32) : u32 -> (
+    let source  := source_file path;
+    let request := append (literal "\n") source;
+    checked_source (invoke ("specialize", request, path, source)) source
+  )
+
+let check_dependent :=
+  | (path : u32) : u32 -> (
+    let _ := ensure (0 < path) "Expected a source file after --dependent.";
+    let _ := ensure (option 4 = 0) "Expected lr check --dependent FILE.";
+    let _ := match is (basename path) ".config.lyr" with
+      | true  -> fail "Use lr check .config.lyr for a workspace manifest."
+      | false -> 0;
+    check_source path "D"
+  )

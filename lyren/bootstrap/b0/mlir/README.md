@@ -28,9 +28,9 @@ cat runtime.mlir > "$work/c0.mlir"
 "$llvm/mlir-translate" --mlir-to-llvmir "$work/c0.mlir" -o "$work/c0.ll"
 /usr/bin/clang -Wno-override-module -O1 "$work/c0.ll" -o "$work/c0"
 
-cat "$native"/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lr \
-  > "$work/lower.lr"
-PATH= "$work/c0" < "$work/lower.lr" > "$work/lower.b0"
+cat "$native"/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr \
+  > "$work/lower.lyr"
+PATH= "$work/c0" < "$work/lower.lyr" > "$work/lower.b0"
 cat runtime.mlir > "$work/lower0.mlir"
 "$work/seed" < "$work/lower.b0" >> "$work/lower0.mlir"
 "$llvm/mlir-translate" --mlir-to-llvmir "$work/lower0.mlir" -o "$work/lower0.ll"
@@ -56,10 +56,10 @@ Recompile both sources and lower both fresh images. Compare the relocatable
 objects before linking because linker metadata can vary.
 
 ```
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  "$core/b0_entry.lr" > "$work/compiler.lr"
-PATH= "$work/compiler" < "$work/compiler.lr" > "$work/rebuilt.b0"
-PATH= "$work/compiler" < "$work/lower.lr" > "$work/rebuilt-lower.b0"
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$core/b0_entry.lyr" > "$work/compiler.lyr"
+PATH= "$work/compiler" < "$work/compiler.lyr" > "$work/rebuilt.b0"
+PATH= "$work/compiler" < "$work/lower.lyr" > "$work/rebuilt-lower.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 cmp "$work/lower.b0" "$work/rebuilt-lower.b0"
 PATH= "$work/lower" < "$work/rebuilt.b0" > "$work/rebuilt.o"
@@ -67,7 +67,7 @@ PATH= "$work/lower" < "$work/rebuilt-lower.b0" > "$work/rebuilt-lower.o"
 cmp "$work/compiler.o" "$work/rebuilt.o"
 cmp "$work/lower.o" "$work/rebuilt-lower.o"
 
-PATH= "$work/compiler" < ../../../compiler/examples/example.lr > "$work/example.b0"
+PATH= "$work/compiler" < ../../../compiler/examples/example.lyr > "$work/example.b0"
 PATH= "$work/lower" < "$work/example.b0" > "$work/example.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/example" "$work/example.o"
@@ -75,11 +75,11 @@ printf 'A\n' > "$work/expected"
 PATH= "$work/example" > "$work/actual"
 cmp "$work/expected" "$work/actual"
 
-printf 'let main : u32 -> u32 = | _ -> false' > "$work/error.lr"
+printf 'let main : u32 -> u32 = | _ -> false' > "$work/error.lyr"
 printf 'E11@36\n' > "$work/expected"
 for tool in c0 compiler; do
   rc=0
-  PATH= "$work/$tool" < "$work/error.lr" > "$work/detail" || rc=$?
+  PATH= "$work/$tool" < "$work/error.lyr" > "$work/detail" || rc=$?
   test "$rc" = 1
   cmp "$work/expected" "$work/detail"
 done
@@ -131,8 +131,8 @@ clang, skipping the SDK lookup. For a cross build on Mac, reuse the same
 `seed`, `c0` and generated IR. Build the Linux backend from its two source files.
 
 ```
-{ cat "$native/linux_x64.lr"; cat "$native/lower_entry.lr"; } > "$work/linux.lr"
-PATH= "$work/c0" < "$work/linux.lr" > "$work/linux.b0"
+{ cat "$native/linux_x64.lyr"; cat "$native/lower_entry.lyr"; } > "$work/linux.lyr"
+PATH= "$work/c0" < "$work/linux.lyr" > "$work/linux.b0"
 cat runtime.mlir > "$work/linux0.mlir"
 "$work/seed" < "$work/linux.b0" >> "$work/linux0.mlir"
 "$llvm/mlir-translate" --mlir-to-llvmir "$work/linux0.mlir" -o "$work/linux0.ll"
@@ -177,14 +177,14 @@ core=../../c0/core
 native=../../../compiler/backends/native
 ./linux0.static < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-cat "$native/linux_x64.lr" "$native/lower_entry.lr" > "$work/linux.lr"
-"$work/c0" < "$work/linux.lr" > "$work/linux.b0"
+cat "$native/linux_x64.lyr" "$native/lower_entry.lyr" > "$work/linux.lyr"
+"$work/c0" < "$work/linux.lyr" > "$work/linux.b0"
 cmp ../../../../tests/bootstrap/lower.b0 "$work/linux.b0"
 ./linux0.static < "$work/linux.b0" > "$work/lower"
 chmod 700 "$work/lower"
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  "$core/b0_entry.lr" > "$work/compiler.lr"
-"$work/c0" < "$work/compiler.lr" > "$work/rebuilt.b0"
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$core/b0_entry.lyr" > "$work/compiler.lyr"
+"$work/c0" < "$work/compiler.lyr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 "$work/lower" < "$work/rebuilt.b0" > "$work/c0.next"
 "$work/lower" < "$work/linux.b0" > "$work/lower.next"
@@ -192,5 +192,5 @@ cmp "$work/c0" "$work/c0.next"
 cmp "$work/lower" "$work/lower.next"
 ```
 
-The [standalone build](../../../../.x/standalone.lr) checks the same
+The [standalone build](../../../../.x/standalone.lyr) checks the same
 fixed point before building the single-file driver and process replay.

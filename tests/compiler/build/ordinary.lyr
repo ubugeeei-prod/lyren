@@ -1,0 +1,178 @@
+// Ordinary configuration modules for lyren/.x/tests/build.jsonl. Each module
+// is joined after env.std.build and the comptime host. The configure front
+// end selects the root by type, then the unit runs as an ordinary program.
+let module_data :=
+  | (name : bytes) : bytes -> (
+    let folder := "tests/compiler/build/modules/";
+    fixture (append_bytes folder name)
+  )
+
+let unit_size :=
+  | (path : bytes) : u32 -> checked (read_file path (alloc 32768)) path
+
+let evaluated :=
+  | (dir module : bytes) (code : u32) : bytes -> (
+    let program := evaluation_program dir module;
+    pinned_run dir program "demo\tarm64\tarm64\n" code
+  )
+
+let evaluated_rows :=
+  | (dir module : bytes) : bytes -> evaluated dir module 0
+
+// The rows of a library and of the binary that depends on it.
+let literal_rows : bytes := concat
+  "package\tdemo\ts0_7\n"
+  "library\tcore\tcore.lyr\n"
+  "binary\tapp\tmain.lyr\ndepends\tapp\t//demo:core\n"
+
+// The planner reads a package's rows after those of the root that lists it.
+let planned :=
+  | (dir rows : bytes) : bytes -> (
+    let root    := "//demo:app\nworkspace\nmember\tdemo\tapp\n";
+    let request := append_bytes root rows;
+    tool_result dir (append_bytes dir "plan") request
+  )
+
+let same_rows :=
+  | (actual expected label : bytes) : u32 -> (
+    let _ := require (size actual = size expected) label;
+    require (equal_prefix actual expected (size actual)) label
+  )
+
+let rejection :=
+  | (code : bytes) (offset : u32) : bytes -> concat code (digits offset) "\n"
+
+// ordinary and root_name produce the literal graph.
+let ordinary_modules :=
+  | (dir : bytes) : u32 -> (
+    let expected := literal_rows;
+    let literal  := evaluated_rows dir (module_data "literal.lyr");
+    let _        := same_rows literal expected "literal package";
+    let mapped   := module_data "mapped.lyr";
+    let _        := same_rows (evaluated_rows dir mapped) expected "ordinary";
+    let renamed  := replace mapped "project" "something_else";
+    let _        := same_rows (evaluated_rows dir renamed) expected "root_name";
+    let paths    := "app/core.lyr\napp/main.lyr\n";
+    same_rows (planned dir literal) paths "planned package"
+  )
+
+// no_root and two_roots stop in the front end before anything is compiled
+// for evaluation. Each group runs in its own process because C0 never
+// frees the test's arena, and every compiled unit keeps its buffers.
+let root_cases :=
+  | (dir : bytes) : u32 -> (
+    let mapped := module_data "mapped.lyr";
+    let _      := root_errors dir mapped;
+    export_rules dir mapped literal_rows
+  )
+
+let value_cases :=
+  | (dir : bytes) : u32 -> value_errors dir (module_data "literal.lyr")
+
+let second_root :=
+  | (exported : bytes) : bytes ->
+    append_bytes exported "other_project := package ()\n"
+
+let root_errors :=
+  | (dir mapped : bytes) : u32 -> (
+    let unit      := append_bytes dir "configured.lyr";
+    let cut       := locate_bytes mapped "let {public} project" 0;
+    let helpers   := field (alloc cut) mapped 0 0;
+    let missing   := configure_output dir helpers 1;
+    let _         := same_rows missing (rejection "C12@" (unit_size unit)) "no_root";
+    let both      := append_bytes mapped (second_root "\nlet {public} ");
+    let ambiguous := configure_output dir both 1;
+    let start     := unit_size unit - size both;
+    let at        := start + locate_bytes both "other_project" 0;
+    same_rows ambiguous (rejection "C13@" at) "two_roots"
+  )
+
+// Only let {public} exports a root. A private function of the root type is
+// an ordinary helper, and let {super} keeps the name inside the package.
+let export_rules :=
+  | (dir mapped expected : bytes) : u32 -> (
+    let unit    := append_bytes dir "configured.lyr";
+    let private := replace mapped "let {public} project" "let project";
+    let hidden  := configure_output dir private 1;
+    let _       := same_rows hidden (rejection "C12@" (unit_size unit)) "private root";
+    let scoped  := replace mapped "let {public} project" "let {super} project";
+    let inner   := configure_output dir scoped 1;
+    let _       := same_rows inner (rejection "C12@" (unit_size unit)) "scoped root";
+    let helper  := append_bytes mapped (second_root "\nlet ");
+    same_rows (evaluated_rows dir helper) expected "private helper"
+  )
+
+// A helper that writes stops the module before it is compiled, even though
+// its result is ordinary. A path with a space fails publication with no
+// rows, because the host checks every field first.
+let value_errors :=
+  | (dir literal : bytes) : u32 -> (
+    let unit    := append_bytes dir "configured.lyr";
+    let helper  := "\nlet loud_name :=\n  | (_ : u32) : bytes -> (\n";
+    let body    := "    let _ := write 65;\n    \"core\"\n  )\n";
+    let loud    := replace literal ":= \"core\"," ":= loud_name 0,";
+    let writes  := concat loud helper body;
+    let reached := configure_output dir writes 1;
+    let start   := unit_size unit - size writes;
+    let at      := start + locate_bytes writes "loud_name" 0;
+    let _       := same_rows reached (rejection "C14@" at) "stream write";
+    let spaced  := replace literal "\"core.lyr\"" "\"core lib.lyr\"";
+    let _       := same_rows (evaluated dir spaced 1) "C5@0\n" "invalid path";
+    let _       := import_errors dir literal;
+    dependency_errors dir literal
+  )
+
+// A module names what it uses. Without its import `lib` is unknown, which
+// C0 reports at the token after its first use. A function that the library
+// keeps to itself cannot be imported, and types of the module's own never
+// make a root, whatever their names.
+let import_errors :=
+  | (dir literal : bytes) : u32 -> (
+    let unit    := append_bytes dir "configured.lyr";
+    let silent  := replace literal "(binary, lib, " "(binary, ";
+    let printed := configure_output dir silent 1;
+    let start   := unit_size unit - size silent;
+    let at      := start + locate_bytes silent "(name" 0;
+    let _       := same_rows printed (rejection "E19@" at) "missing import";
+    let types   := "let arch := new u32\n\nlet package := new u32\n\n";
+    let root    := "let {public} project := | (_ : arch) -> package 1\n";
+    let forged  := configure_output dir (append_bytes types root) 1;
+    same_rows forged (rejection "C12@" (unit_size unit)) "own types"
+  )
+
+// A depends row names a library only by label, so the dependency must be
+// the library value that the package lists under that name. Each mutation
+// changes only app's dependency or core's kind, and each prints just C8.
+let dependency_errors :=
+  | (dir literal : bytes) : u32 -> (
+    let uses     := "deps := [core]";
+    let other    := "deps := [lib (name := \"core\", source := \"other.lyr\")]";
+    let changed  := replace literal uses other;
+    let _        := same_rows (evaluated dir changed 1) "C8@0\n" "different core";
+    let util     := "deps := [lib (name := \"util\", source := \"util.lyr\")]";
+    let unlisted := replace literal uses util;
+    let _        := same_rows (evaluated dir unlisted 1) "C8@0\n" "unlisted library";
+    let program  := replace literal "lib (name" "binary (name";
+    same_rows (evaluated dir program 1) "C8@0\n" "binary dependency"
+  )
+
+// The rows of a package with one start binary.
+let start_rows :=
+  | (source : bytes) : bytes ->
+    concat "package\tdemo\ts0_7\nbinary\tapp\t" source "\n"
+
+// host_target: evaluated on x86_64 for arm64, the module selects only the
+// arm64 source. The same program selects the other arm when the pair is
+// reversed, so the choice follows the target and not the evaluating host.
+let host_targets :=
+  | (dir : bytes) : u32 -> (
+    let program := evaluation_program dir (module_data "target.lyr");
+    let arm     := start_rows "start_arm64.lyr";
+    let on_x86  := pinned_run dir program "demo\tx86_64\tarm64\n" 0;
+    let _       := same_rows on_x86 arm "host_target";
+    let x86     := start_rows "start_x86_64.lyr";
+    let on_arm  := pinned_run dir program "demo\tarm64\tx86_64\n" 0;
+    let _       := same_rows on_arm x86 "reversed target";
+    let unknown := pinned_run dir program "demo\tx86_64\triscv64\n" 1;
+    same_rows unknown "C1@0\n" "unknown target"
+  )

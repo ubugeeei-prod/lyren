@@ -1,0 +1,196 @@
+let case_data :=
+  | (name : bytes) : bytes -> (
+    let root := "tests/compiler/workspace/data/";
+    fixture (append_bytes root (append_bytes name ".txt"))
+  )
+
+let concat :=
+  | (a b c : bytes) : bytes -> append_bytes a (append_bytes b c)
+
+// Some mutations change a declaration and every use in one operation.
+let substitute :=
+  | (src dst from to : bytes) (i at : u32) : bytes -> match i = size src with
+    | true  -> field (alloc at) dst 0 0
+    | false -> (
+      let same := match size src < i + size from with
+        | true  -> false
+        | false -> has_at src from i 0;
+      match same with
+        | true  -> (
+          let next := copy_into dst at to 0;
+          substitute src dst from to (i + size from) next
+        )
+        | false -> (
+          let _ := put (dst, at, get (src, i));
+          substitute src dst from to (i + 1) (at + 1)
+        )
+    )
+
+let replace :=
+  | (src from to : bytes) : bytes -> (
+    let _ := require (0 < size from) "empty mutation";
+    let _ := locate_bytes src from 0;
+    substitute src (alloc (size src * 2)) from to 0 0
+  )
+
+let tool_result :=
+  | (dir tool src : bytes) : bytes -> (
+    let input  := append_bytes dir "request";
+    let output := append_bytes dir "response";
+    let _      := save input src;
+    let _      := run dir tool input output false 0;
+    fixture output
+  )
+
+let config_tool :=
+  | (dir entry name : bytes) : u32 -> (
+    let manifest := "lyren/build/manifest.lyr";
+    let config   := "lyren/build/config.lyr";
+    let unit     := append_bytes dir "config.lyr";
+    let _        := join (alloc 32768) unit manifest config entry;
+    let _        := compile dir unit name;
+    0
+  )
+
+let prepare :=
+  | (dir : bytes) : u32 -> (
+    let _      := config_tool dir "lyren/build/config_entry.lyr" "config";
+    let _      := config_tool dir "lyren/build/tasks.lyr" "tasks";
+    let _      := compile dir "lyren/build/plan.lyr" "plan";
+    let core   := core_path dir;
+    let native := "lyren/compiler/backends/native/linux_x64.lyr";
+    let whole  := append_bytes dir "builder-full.lyr";
+    let unit   := append_bytes dir "builder.lyr";
+    let entry  := "lyren/build/build_entry.lyr";
+    let _      := join (alloc 32768) whole core native entry;
+    let _      := trim_unit dir whole unit;
+    let _      := compile dir unit "builder";
+    prepare_configure dir
+  )
+
+// A change replaces its first text with the second and expects the third
+// as the rejection.
+let mutation :=
+  | (dir tool unit : bytes) (change : (bytes, bytes, bytes)) : u32 -> (
+    let (from, to, diagnostic) := change;
+    observe dir tool (replace unit from to) 1 diagnostic
+  )
+
+let schema_cases :=
+  | (dir config demo valid : bytes) (i : u32) : u32 ->
+    match i with
+      | 21 -> 0
+      | _  -> (
+        let unit := match i - 5 < 13 with
+          | true  -> valid
+          | false -> demo;
+        let _ := mutation dir config unit (bad_case i);
+        schema_cases dir config demo valid (i + 1)
+      )
+
+let schema :=
+  | (dir : bytes) : u32 -> (
+    let config   := append_bytes dir "config";
+    let demo     := case_data "demo";
+    let valid    := case_data "valid";
+    let expected := "workspace\tlyren\tlyr\torg/lyren\nprofile\tdev\tb0\n";
+    let _        := observe dir config demo 0 expected;
+    let _        := observe dir config valid 0 (case_data "records");
+    // A first-boot manifest with a suite, as lyren/std declared one before
+    // it became a package module.
+    let spec := case_data "suite";
+    let _    := mutation dir config spec (specs_case 0);
+    let _    := mutation dir config spec (specs_case 1);
+    schema_cases dir config demo valid 0
+  )
+
+let task_errors :=
+  | (dir config src : bytes) (i : u32) : u32 -> match i with
+    | 10 -> 0
+    | _  -> (
+      let _ := mutation dir config src (tasks_case i);
+      task_errors dir config src (i + 1)
+    )
+
+// The task cases read the repository's last first-boot root manifest. The
+// root itself is an ordinary module now, which root_rows evaluates.
+let task_types :=
+  | (dir : bytes) : u32 -> (
+    let config := append_bytes dir "config";
+    let root   := case_data "root";
+    let full   := concat root "\n" (case_data "external");
+    let _      := observe dir config full 0 (tool_result dir config root);
+    task_errors dir config full 0
+  )
+
+let task_order :=
+  | (dir : bytes) : u32 -> (
+    let tasks    := append_bytes dir "tasks";
+    let root     := case_data "root";
+    let plan     := append_bytes "check\n" root;
+    let expected := case_data "dependencies";
+    let _        := observe dir tasks plan 0 expected;
+    let explain  := append_bytes "?" plan;
+    let _        := observe dir tasks explain 0 (case_data "explain");
+    let _        := observe dir tasks plan 0 expected;
+    let names    := append_bytes check_steps "check\n";
+    let _        := observe dir tasks (append_bytes "\n" root) 0 names;
+    let cycle    := replace plan "deps = [stage]" "deps = [check]";
+    let _        := observe dir tasks cycle 1 "C10@1771\n";
+    let _        := observe dir tasks (append_bytes "?" cycle) 1 "C10@1771\n";
+
+    // A lint task with a rule passes the rule's path to the driver.
+    let external := append_bytes "\n" (case_data "external");
+    let linted   := concat "spaces\n" root external;
+    let _        := observe dir tasks linted 0 "spaces\tlint\t.x/lint/spaces.lyr\n";
+    let src      := concat "show\n" root (append_bytes "\n" (case_data "argv"));
+    let out      := "show\texec\tprintf\t%s\tone argument\t$HOME\t\n";
+    let _        := observe dir tasks src 0 out;
+    let query    := append_bytes "?" src;
+    observe dir tasks query 0 (case_data "explain_argv")
+  )
+
+// The tasks that check waits for, in the order that lr tasks lists them.
+let check_steps : bytes := concat
+  "lint\nlint_code_width\nlint_file_length\n"
+  "stage\nsmoke\n"
+  "assertions\nstd_tests\n"
+
+let profile :=
+  | (target : bytes, flags : bytes) : bytes -> (
+    let head := "let env.workspace.schema.(workspace, profile, backend)\n\n";
+    let demo := "let demo : workspace = ";
+    let root := append_bytes demo "(repository = \"me/demo\", extension = \"lyr\")\n\n";
+    let first := concat head root "let safe : profile = (features = (";
+    let last  := concat "), backend = backend." target ",)";
+    concat first flags last
+  )
+
+let feature_cases :=
+  | (dir config : bytes) (i : u32) : u32 -> match i with
+    | 10 -> 0
+    | _  -> (
+      let (target, flags, diagnostic) := wasm_case i;
+      let _ := observe dir config (profile (target, flags)) 1 diagnostic;
+      feature_cases dir config (i + 1)
+    )
+
+let accepted_profile :=
+  | (dir config name : bytes) : u32 -> (
+    let flags  := "threads = false, simd = false, tail_call = true,";
+    let out    := tool_result dir config (profile (name, flags));
+    let first  := "\t-simd,-relaxed-simd,-threads,tail-call,";
+    let last   := "-shared-everything-threads,-acquire-release-atomics\n";
+    let suffix := append_bytes first last;
+    require (has_at out suffix (size out - size suffix) 0) name
+  )
+
+let features :=
+  | (dir : bytes) : u32 -> (
+    let config := append_bytes dir "config";
+    let _      := accepted_profile dir config "wasm1";
+    let _      := accepted_profile dir config "wasip1";
+    let _      := accepted_profile dir config "wasip2";
+    let _      := accepted_profile dir config "wasip3";
+    feature_cases dir config 0
+  )

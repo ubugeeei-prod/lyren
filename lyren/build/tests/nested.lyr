@@ -1,0 +1,133 @@
+// Check packages below packages through lr. Each case copies the fixture
+// lyren/build/tests/nested, whose workspace lists app and kit. kit names
+// its child num, which names deep, so the graph also holds the packages
+// kit/num and kit/num/deep.
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lr";
+    let work   := arg 2;
+    let _      := graph_cases driver work;
+    let _      := name_cases driver work;
+    let _      := scope_cases driver work;
+    let _      := broken_cases driver work;
+    out (literal "Nested package checks passed.\n")
+  )
+
+let copy_fixture :=
+  | (work : u32) (name : bytes) : u32 -> (
+    let dir := under work name;
+    let _   := system_call "/bin/cp\t-R\tlyren/build/tests/nested\t" dir;
+    dir
+  )
+
+// Run lr with the tab-led arguments in dir. Return its stdout and stderr,
+// read before another command replaces them.
+let answered :=
+  | (driver dir : u32) (args : bytes) (expected : u32) : (u32, u32) -> (
+    let status  := capture_in (append driver (literal args)) 0 dir;
+    let printed := stream 1;
+    let err     := stream 2;
+    match status with
+      | _ when status = expected -> (printed, err)
+      | _ -> (
+        let _ := log printed;
+        let _ := log err;
+        let _ := fail "Unexpected status of a nested package command.\n";
+        (printed, err)
+      )
+  )
+
+let prints :=
+  | (driver dir : u32) (args expected : bytes) : u32 -> (
+    let (printed, _) := answered driver dir args 0;
+    match printed with
+      | _ when is printed expected -> 0
+      | _ -> (
+        let _ := log printed;
+        fail "Unexpected output of a nested package command.\n"
+      )
+  )
+
+let refuses :=
+  | (driver dir : u32) (args reason : bytes) : u32 -> (
+    let (_, err) := answered driver dir args 1;
+    reports err reason
+  )
+
+let reports :=
+  | (h : u32) (text : bytes) : u32 -> match text_at (buffer h) text 0 < length h with
+    | true  -> 0
+    | false -> (
+      let _ := log h;
+      let _ := log (cat (literal "Expected: ") (literal text) (lf 0));
+      fail "Unexpected diagnostics of a nested package command.\n"
+    )
+
+// The first offset of text in b from i on, or size b without one.
+let text_at :=
+  | (b text : bytes) (i : u32) : u32 -> match i with
+    | _ when size b < i + size text             -> size b
+    | _ when equal_chunk b i text 0 (size text) -> i
+    | _                                         -> text_at b text (i + 1)
+
+// Replace the only occurrence of old in one file of dir.
+let edit :=
+  | (dir : u32) (leaf old new : bytes) : u32 -> (
+    let path := under dir leaf;
+    let h    := file path;
+    let at   := text_at (buffer h) old 0;
+    let _    := ensure (at < length h) "Missing fixture text.\n";
+    let rest := slice h (at + size old) (length h);
+    save path (cat (slice h 0 at) (literal new) rest)
+  )
+
+// The lock lists every package, and each builds by its label. A second
+// build of a target reuses its product.
+let graph_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir := copy_fixture work "nested graph";
+    let _   := prints driver dir "\ttest\t//app:run" "B";
+    let (_, warm) := answered driver dir "\tbuild\t//app:run" 0;
+    let _ := reports warm "Reused";
+    let _ := prints driver dir "\tbuild\t//kit/num/deep:deep" "";
+    let (_, _) := answered driver dir "\tpkg\tlock" 0;
+    let _      := prints driver dir "\tpkg\tverify" "";
+    let locked := file (under dir "lyren.lock");
+    let _      := reports locked "member\tkit/num\tkit/num\n";
+    let _      := reports locked "member\tkit/num/deep\tkit/num/deep\n";
+    let _      := reports locked "depends\tkit\t//kit/num:num\n";
+    prints driver dir "\tlint" ""
+  )
+
+// A child is one name of a label (C5), listed once (C6), with its own
+// configuration.
+let name_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir := copy_fixture work "nested names";
+    let _   := edit dir "kit/.config.lyr" "[\"num\"]" "[\"Num\"]";
+    let _   := refuses driver dir "\t--ai\tplan" "\"code\":\"C5\"";
+    let _   := edit dir "kit/.config.lyr" "[\"Num\"]" "[\"num\", \"num\"]";
+    let _   := refuses driver dir "\t--ai\tplan" "\"code\":\"C6\"";
+    let _   := edit dir "kit/.config.lyr" "[\"num\", \"num\"]" "[\"num\", \"text\"]";
+    refuses driver dir "\t--ai\tplan" "kit/text/.config.lyr"
+  )
+
+// {super} reaches the packages of the same outermost one. app is outside
+// kit, so it cannot use a {super} name of num.
+let scope_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir := copy_fixture work "nested scopes";
+    let _   := edit dir "app/run.lyr" "seven" "added 1";
+    let why := "E26 run.lyr:3:34 added is not visible here";
+    refuses driver dir "\t--ai\tbuild\t//app:run" why
+  )
+
+// A dependency on a package that no other one names fails the plan.
+let broken_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir := copy_fixture work "nested edges";
+    let _   := edit dir "kit/.config.lyr" "  packages := [\"num\"],\n" "";
+    refuses driver dir "\t--ai\tbuild\t//app:run" "\"message\":\"E2\""
+  )

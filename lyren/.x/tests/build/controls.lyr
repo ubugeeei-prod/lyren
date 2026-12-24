@@ -1,0 +1,82 @@
+// Check every observer on a project the current driver accepts, before any
+// scenario relies on it. These are cold, warm, evicted and edited product
+// requests through the same tools. A failed control stops the replay.
+let control_build :=
+  | (_ : u32) : bytes -> "build\t//app:main\t--profile\tb0"
+
+// Keep the product tree, delete every product and build again. Each
+// product must come back with the same bytes.
+let evicted :=
+  | (tools dir : u32) : bool -> (
+    let listing := products dir;
+    let kept    := append dir (literal ".first");
+    let _       := must_run (append (literal "cp\t-R\t.work\t") kept) 0 dir;
+    let _       := must_run (product_find (literal "-delete")) 0 dir;
+    let again   := request tools dir (control_build 0);
+    match accepted again with
+      | false -> false
+      | true  -> same_products dir kept listing (buffer listing) 0
+  )
+
+// A missing target is a planning rejection with a structured code and no
+// new product.
+let refused :=
+  | (tools dir : u32) : u32 -> (
+    let before  := product_count dir;
+    let missing := request tools dir "--ai\tbuild\t//app:absent\t--profile\tb0";
+    let code    := rejection_code missing;
+    let _       := ensure (0 < code) "Control rejection had no error code.\n";
+    let _       := ensure (before = product_count dir) "Control rejection built.\n";
+    code
+  )
+
+// The private tool store passes the driver's own pin checks.
+let stored :=
+  | (tools root : u32) : bool -> (
+    let listed := request_with_store tools root (tool_store root) "toolchain\tlist";
+    match accepted listed with
+      | false -> false
+      | true  -> 0 < (mentions (run_output listed) "touch")
+  )
+
+// A driver that never opens .x still builds while .x denies all access.
+let locked :=
+  | (tools dir : u32) : bool -> (
+    let _      := must_run (literal "mkdir\t-m\t000\t.x") 0 dir;
+    let result := request tools dir (control_build 0);
+    let _      := must_run (literal "chmod\t700\t.x") 0 dir;
+    accepted result
+  )
+
+let controls :=
+  | (tools root : u32) : u32 -> (
+    let created := request tools root "new\tcontrol";
+    let _       := ensure (accepted created) "Control project was not created.\n";
+    let dir     := under root "control";
+    let cold    := request tools dir (control_build 0);
+    let _       := ensure (accepted cold) "Control cold build failed.\n";
+    let built   := product_count dir;
+    let _       := ensure (0 < built) "Control build listed no product.\n";
+    let mark    := sentinel dir;
+    let _       := backdate dir mark;
+    let warm    := request tools dir (control_build 0);
+    let reused  := rewritten dir mark;
+    let _       := ensure (accepted warm) "Control warm build failed.\n";
+    let _       := ensure (length reused = 0) "Control warm build rewrote.\n";
+    let _       := ensure (evicted tools dir) "Control eviction changed bytes.\n";
+    let _       := backdate dir mark;
+    let source  := literal "let main :=\n  | (_ : u32) -> write 66\n";
+    let _       := save (under dir "app/main.lyr") source;
+    let edited  := request tools dir (control_build 0);
+    let rebuilt := rewritten dir mark;
+    let _       := ensure (accepted edited) "Control edited build failed.\n";
+    let _       := ensure (0 < length rebuilt) "Control edit was not rebuilt.\n";
+    let code    := refused tools dir;
+    let _       := ensure (locked tools dir)  "Control build read the locked .x.\n";
+    let _       := ensure (stored tools root) "Control tool store was refused.\n";
+    let counts  := cat (digits built) (literal " products, ") (digits (plan_rows cold));
+    let observed := cat counts (literal " cold #plan rows, rejection ") code;
+    let rebuilds := literal "; warm reused, evicted identical, edit rebuilt";
+    let rest     := literal ", .x locked, tool store listed\n";
+    out (cat (literal "control\tpass\t") observed (append rebuilds rest))
+  )

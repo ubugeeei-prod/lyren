@@ -1,4 +1,4 @@
-// Translate the C0 image layout in compiler.lr (runtime and function bodies).
+// Translate the C0 image layout in compiler.lyr (runtime and function bodies).
 // Input and output are streams. Only this build tool sees instruction records.
 llvm.func @read(i32, !llvm.ptr, i64) -> i64
 llvm.func @memcmp(!llvm.ptr, !llvm.ptr, i64) -> i32

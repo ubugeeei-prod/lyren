@@ -34,7 +34,7 @@ the bootstrap chain. No general-purpose TLS stack, certificate store,
 credential helper or signing library comes with this exception. Any
 further primitive requires a separate reviewed change to this allowlist.
 No subprocess per hash in the target design. Existing host commands in
-[Linux](../../build/native/tools/query.lr) and [macOS](../../build/native/tools/darwin.lr)
+[Linux](../../build/native/tools/query.lyr) and [macOS](../../build/native/tools/darwin.lyr)
 are transitional adapters.
 
 Before admitting a provider, pin upstream source, release, exact revision,
@@ -125,7 +125,7 @@ Use the same revision, resolved binder identity and inferred domain as
 the signature onto the clause in application order. Descend into products
 by checked projection. Instantiate dependencies with the actual binders.
 
-```lr
+```lyren
 let length : (n : nat) -> array u8 n -> nat :=
   | size xs -> size
 ```

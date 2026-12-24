@@ -8,13 +8,13 @@ for the images C0 emits, one declared function at a time.
 
 | Tool | Standard input | Standard output |
 | --- | --- | --- |
-| [origins.lr](origins.lr) | an S0 unit | the sidecar of the image C0 emits for it |
-| [inline.lr](inline.lr) | a request, a sidecar and its image | the inlined image or its sidecar |
-| [lookup.lr](lookup.lr) | a query, a sidecar and an image | one subject's records, or one refusal |
-| [size.lr](size.lr) | roots, a sidecar and an image | the ranges each root retains, counted once |
-| [profile.lr](profile.lr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
-| [report.lr](report.lr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
-| [session.lr](session.lr) | the program's input; arguments name the tools, a source and an output file | the profile of one run and its exit status |
+| [origins.lyr](origins.lyr) | an S0 unit | the sidecar of the image C0 emits for it |
+| [inline.lyr](inline.lyr) | a request, a sidecar and its image | the inlined image or its sidecar |
+| [lookup.lyr](lookup.lyr) | a query, a sidecar and an image | one subject's records, or one refusal |
+| [size.lyr](size.lyr) | roots, a sidecar and an image | the ranges each root retains, counted once |
+| [profile.lyr](profile.lyr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
+| [report.lyr](report.lyr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
+| [session.lyr](session.lyr) | the program's input; arguments name the tools, a source and an output file | the profile of one run and its exit status |
 
 The image itself comes from C0 or the pass, and the sidecar never
 changes it. A stripped image runs as before. Its sidecar can be kept,
@@ -22,7 +22,7 @@ shipped or dropped separately.
 
 ## Example
 
-C0 compiles [scale.lr](../../../tests/compiler/inspection/scale.lr) to a
+C0 compiles [scale.lyr](../../../tests/compiler/inspection/scale.lyr) to a
 1,344-byte image. `double` is called twice from `main` and `unused`
 never. `origins` writes this sidecar for the same unit.
 
@@ -155,7 +155,7 @@ own records.
 Both requests check everything and plan every site before the first
 output byte, and both write through one emitter. Request `s` runs it into
 the Adler-32 sums, so its identity is that of the image `i` writes. For
-`scale.lr` the pass writes 1,424 bytes, and a breakpoint on `double`'s
+`scale.lyr` the pass writes 1,424 bytes, and a breakpoint on `double`'s
 one clause line answers
 
 ```text
@@ -197,7 +197,7 @@ The runtime counts as one range: its call of `main` starts the program
 and retains nothing for a root. Retention follows the image, so after
 inlining a copy belongs to the function that holds it.
 
-For [shared.lr](../../../tests/compiler/inspection/shared.lr), `left`
+For [shared.lyr](../../../tests/compiler/inspection/shared.lyr), `left`
 and `right` both call `step`. With both as roots:
 
 ```text
@@ -227,8 +227,8 @@ offset with `malformed roots@N`.
 ## Entry traces
 
 The profiling pass takes the same input as the inlining pass and writes
-through the same emitter ([emit.lr](emit.lr)). B0 has one output stream,
-so the trace shares it with the program's own bytes. [codes.lr](codes.lr)
+through the same emitter ([emit.lyr](emit.lyr)). B0 has one output stream,
+so the trace shares it with the program's own bytes. [codes.lyr](codes.lyr)
 divides the byte values between them, so that any run splits into the
 program's bytes and the function entries, whatever the program writes.
 
@@ -246,7 +246,7 @@ reaches the routine's plain `Write` and traps there, as the program's own
 code in front of its first record, a `Const` and a `Write` for each byte.
 Every call and branch to that record now reaches the code first, so each
 entry writes it once and then runs the function as before.
-[escape.lr](../../../tests/compiler/inspection/escape.lr) writes 127,
+[escape.lyr](../../../tests/compiler/inspection/escape.lyr) writes 127,
 128, 200, 255 and LF through `emit`, function 0. Instrumented, it writes
 `main`'s 129, then `emit`'s 128 before each of its bytes:
 
@@ -257,7 +257,7 @@ entry writes it once and then runs the function as before.
 An entry is a call of the function or a branch to its first record. C0
 compiles a self call in tail position as a jump past the first record,
 so a loop counts one entry however many steps it takes. In
-[fib.lr](../../../tests/compiler/inspection/fib.lr), `fib 10` enters
+[fib.lyr](../../../tests/compiler/inspection/fib.lyr), `fib 10` enters
 `fib` 177 times, as `2 * fib 11 - 1` predicts, and `count_down 5` enters
 `count_down` once.
 
@@ -278,7 +278,7 @@ image bytes it names and then everything a run wrote. Request `p` writes
 the profile and `o` the program's own bytes. Before it reads the run, it
 checks the pair and that the image holds the escape routine and every
 entry code, with no other `Write` and no branch into them. Every byte of
-the run then belongs to one code. For `scale.lr`:
+the run then belongs to one code. For `scale.lyr`:
 
 ```text
 image 1444 598067
@@ -328,7 +328,7 @@ as many functions would count the same way.
 ### Profile C0
 
 [Suite 50](../../../tests/compiler/profile/) profiles C0 while it
-compiles `scale.lr`. C0 has 166 functions, so its last 39 enter with long
+compiles `scale.lyr`. C0 has 166 functions, so its last 39 enter with long
 codes, and its output is a B0 image full of bytes from 128 up. Request
 `o` gives back exactly the 1,344 bytes the plain C0 writes, and the
 profile counts 6,388 entries:
@@ -365,14 +365,14 @@ machine and set no performance claim.
 ### Session
 
 `lr profile FILE [OUTPUT]` counts the entries of one program that reads
-standard input. [Its driver module](../../lr/profile.lr) runs the steps
+standard input. [Its driver module](../../lr/profile.lyr) runs the steps
 below with packaged builds of `origins`, `profile` and `report`, so it
 needs neither tools of your own nor a directory for them. It prints the
 report of request `p` and then `run completed` or `run trapped`. OUTPUT
 receives the program's own bytes.
 
 ```text
-$ lr profile tests/compiler/inspection/fib.lr < /dev/null
+$ lr profile tests/compiler/inspection/fib.lyr < /dev/null
 image 2019 1781605083
 unit entries
 entries 179
@@ -388,7 +388,7 @@ A dependent program is counted after its
 [specialization](../dependent/specialize.md), so its offsets are those of
 the specialized source.
 
-[session.lr](session.lr) runs every step for one program and its input:
+[session.lyr](session.lyr) runs every step for one program and its input:
 
 ```text
 session TOOLS FILE OUTPUT < input > profile
@@ -406,7 +406,7 @@ program's own output goes to OUTPUT, the profile to standard output and
 then the run's status:
 
 ```text
-$ session tools tests/compiler/inspection/fib.lr fib.out < /dev/null
+$ session tools tests/compiler/inspection/fib.lyr fib.out < /dev/null
 image 1759 3525846976
 unit entries
 entries 179
@@ -419,7 +419,7 @@ exit 0
 ```
 
 `fib.out` then holds `55` and LF. A program that traps is a result, not
-a failure: [trap.lr](../../../tests/compiler/inspection/trap.lr) writes `A`
+a failure: [trap.lyr](../../../tests/compiler/inspection/trap.lyr) writes `A`
 before it divides by zero, and its profile ends with `exit 1`. A step
 that fails stops the session with exit 1 before OUTPUT or the profile is
 written. Its standard error names the step and shows what it wrote, such
@@ -430,25 +430,25 @@ Build each tool once, as the [Build](#build) table lists for the three
 inspection tools. `c0` is the checked-in
 [compiler.b0](../../bootstrap/c0/core/compiler.b0) lowered by the seed.
 `lower` is the [native backend](../backends/native/) for the host:
-`linux_x64.lr` and `lower_entry.lr` on Linux, `darwin_macho.lr` and
-`darwin_arm64.lr` on Darwin. The session itself is a process program:
-bind `process.lr`, `host_process.lr`, `lyren/build/native/host.lr` and
-`session.lr` and link the table with the host's process linker, as the
+`linux_x64.lyr` and `lower_entry.lyr` on Linux, `darwin_macho.lyr` and
+`darwin_arm64.lyr` on Darwin. The session itself is a process program:
+bind `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr` and
+`session.lyr` and link the table with the host's process linker, as the
 [native replay](../../../.github/workflows/check.yml) does for its
 runner. [Suite 50](../../../tests/compiler/profile/) builds all of
 them this way and runs sessions on Linux, and on Apple silicon with the
 Darwin process linker.
 
-On Apple silicon one session of C0 compiling `scale.lr` took 2.9 s,
+On Apple silicon one session of C0 compiling `scale.lyr` took 2.9 s,
 including the first run of each new executable, and its OUTPUT matched
 the plain C0's image byte for byte. A session of the
-[lint filter](../../lint/lint.lr) on this directory's `report.lr` counted
+[lint filter](../../lint/lint.lyr) on this directory's `report.lyr` counted
 16,088 entries, 9,255 of them in `name_part`, and wrote the same empty
 OUTPUT as the plain filter.
 
 ## Bounded traces
 
-[trace.lr](trace.lr) records events into storage the caller provides,
+[trace.lyr](trace.lyr) records events into storage the caller provides,
 for code that must neither allocate nor block while it records, such as
 an interrupt handler. The storage holds the capacity, the stored count
 and the lost count, then one word per event, so its size fixes the
@@ -480,7 +480,7 @@ computes the checksum once.
 
 `origins` accepts every unit C0 accepts for an executable, within C0's
 own limits and these: 512 functions and 4,096 bytes of names. Like
-[cost.lr](../cost.lr) it gives C0 962,000 bytes of arena, so a unit whose
+[cost.lyr](../cost.lyr) it gives C0 962,000 bytes of arena, so a unit whose
 clause groups need more of C0's arena fails here with C0's E56.
 Its own failures print one line starting with `origins:` before any
 sidecar byte.
@@ -503,14 +503,14 @@ last.
 
 | Tool | Modules | Files after them |
 | --- | --- | --- |
-| `origins` | `identity` | `origins.lr`, the C0 core |
+| `origins` | `identity` | `origins.lyr`, the C0 core |
 | a traced program | `trace` | the program |
-| `inline` | the reader, `functions emit inline` | `inline_main.lr` |
-| `lookup` | the reader | `lookup.lr` |
-| `size` | the reader, `functions` | `size.lr` |
-| `profile` | the reader, `functions emit codes` | `profile.lr` |
-| `report` | the reader, `functions codes` | `report.lr` |
-| `session` | | `process.lr`, `host_process.lr`, `lyren/build/native/host.lr`, `session.lr`, bound and linked |
+| `inline` | the reader, `functions emit inline` | `inline_main.lyr` |
+| `lookup` | the reader | `lookup.lyr` |
+| `size` | the reader, `functions` | `size.lyr` |
+| `profile` | the reader, `functions emit codes` | `profile.lyr` |
+| `report` | the reader, `functions codes` | `report.lyr` |
+| `session` | | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr`, bound and linked |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and
 replays the [inspection scenarios](../../.x/tests/inspection.jsonl).

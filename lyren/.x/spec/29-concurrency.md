@@ -55,7 +55,7 @@ A consumed handle cannot be polled, submitted or used in another slot.
   vector. Charge retained slots, registration, scheduling and any explicit
   overflow storage under the [resource contract](31-cost.md).
 
-```lr
+```lyren
 let collect :=
   | (x : result u8 u16) (y : result u8 u32) ->
     (join (future (with attempt (x?)), future (with attempt (y?)))).await

@@ -1,0 +1,68 @@
+// Keep the same router and renderer as the native workspace. In particular,
+// the document version and UTF-16 ranges must come from the real renderer.
+let editor_filters :=
+  | (dir buf : bytes) -> (
+    let common  := reply_sources dir buf (dependent_file "dialect.lyr");
+    let replies := append_bytes dir "template-replies.lyr";
+    let _       := join buf replies common "lyren/lsp/json.lyr" "lyren/lsp/docs.lyr";
+    // join reads each part whole into the 64 KiB buffer.
+    let tools    := append_bytes dir "template-tools.lyr";
+    let hints    := "lyren/lsp/hints.lyr";
+    let requests := "lyren/lsp/next.lyr";
+    let _        := join buf tools "lyren/lsp/tool_reply.lyr" hints requests;
+    let full     := append_bytes dir "template-router-full.lyr";
+    let _        := join buf full replies tools "lyren/lsp/server.lyr";
+    let core     := dependent_core dir buf;
+
+    // The router exceeds the 81,919 bytes C0 once read. Trim it with the
+    // filter that dependent_core built, as the workspace builder does.
+    let router := append_bytes dir "template-router.lyr";
+    let trim   := append_bytes dir "dependent-trim";
+    let _      := run dir trim full router false 0;
+    let _      := compile dir router "lsp_server";
+    let _      := compile_renderer dir buf core "lsp_render";
+    compile dir (append_bytes dir "check.lyr") "check"
+  )
+
+let editor_tools :=
+  | (dir buf : bytes) -> (
+    let prefix    := process_prefix dir buf;
+    let framing   := "lyren/lsp/native/framing.lyr";
+    let documents := "lyren/lsp/native/documents.lyr";
+    let filters   := "lyren/lsp/native/filters.lyr";
+    let library   := append_bytes dir "template-protocol.lyr";
+    let _         := join buf library framing documents filters;
+    let render    := "lyren/lsp/native/render.lyr";
+    let session   := "lyren/lsp/native/session.lyr";
+    let body      := append_bytes dir "template-session.lyr";
+    let _         := join buf body render "" session;
+    let _         := link_process dir buf prefix library body "lsp";
+    let pipe      := "tests/compiler/lsp/client.lyr";
+    let edits     := "tests/compiler/lsp/documents.lyr";
+    let hover     := "tests/compiler/lsp/hover.lyr";
+    let requests  := append_bytes dir "template-requests.lyr";
+    let _         := join buf requests pipe edits hover;
+    let test      := "tests/compiler/lsp/templates.lyr";
+    let client    := append_bytes dir "template-client.lyr";
+    let _         := join buf client requests "" test;
+    link_process dir buf prefix "" client "template-tests"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _      := select_output 2;
+    let root   := path_arg 2;
+    let dir    := append_bytes root "/";
+    let buf    := alloc 32768;
+    let _      := editor_filters dir buf;
+    let exe    := editor_tools   dir buf;
+    let args   := arg (exe, arg (root, no_args));
+    let input  := append_bytes dir "template-empty";
+    let _      := save input "";
+    let output := append_bytes dir "template-stdout";
+    let error  := append_bytes dir "template-stderr";
+    let pid    := spawn args input output error false;
+    let _      := expect_exit pid 0 exe;
+    let _      := expect exe output "";
+    expect exe error ""
+  )

@@ -1,0 +1,113 @@
+// The page generator reads the compiler, backend and locator
+// modules, then one program per example in catalog order. A frame is a
+// decimal byte count, LF and exactly that many bytes, even if they
+// contain LF. Every frame is checked before the page writes its first
+// byte.
+let decimal_digit :=
+  | (octet : u32) -> match octet - 48 < 10 with
+    | true  -> octet - 48
+    | false -> write 256
+
+// The first digit is already consumed. Reject a count above the limit
+// before allocating its buffer.
+let frame_length :=
+  | (limit n digits : u32) : u32 -> (
+    let octet := read 0;
+    let digit := octet - 48;
+    match true with
+      | _ when limit < n  -> write 256
+      | _ when octet = 10 -> n
+      | _ when digits = 7 -> write 256
+      | _ when digit < 10 -> frame_length limit (n * 10 + digit) (digits + 1)
+      | _                 -> write 256
+  )
+
+let frame_bytes :=
+  | (buf : bytes) (i : u32) : u32 -> match i = size buf with
+    | true  -> i
+    | false -> (
+      let octet := read 0;
+      let _     := match octet with
+        | 4294967295 -> write 256
+        | _          -> put (buf, i, octet);
+      frame_bytes buf (i + 1)
+    )
+
+let read_frame :=
+  | (limit : u32) -> (
+    let n   := frame_length limit (decimal_digit (read 0)) 1;
+    let buf := alloc n;
+    let _   := frame_bytes buf 0;
+    buf
+  )
+
+// The browser needs the wasm1 envelope: byte I/O imports, one run export
+// and fixed memory. The engine still validates each instruction.
+let read_module :=
+  | (limit : u32) -> (
+    let buf := read_frame limit;
+    let _   := checked_module buf (size buf);
+    buf
+  )
+
+// The page shows the program as text, so it must be UTF-8. C0 itself
+// accepts only ASCII and reports any other byte as E2.
+let read_program :=
+  | (limit : u32) -> (
+    let program := read_frame limit;
+    let valid   := utf8_valid_prefix program;
+    let _       := match valid = size program with
+      | true  -> 0
+      | false -> write 256;
+    program
+  )
+
+// A script frame from worker_main.lyr or scripts.lyr: one script element in
+// ASCII text. Check the framing so a truncated or misplaced file cannot
+// end the page.
+let script_bytes :=
+  | (scripts : bytes) (i : u32) : u32 -> match i = size scripts with
+    | true  -> i
+    | false -> (
+      let x := get (scripts, i);
+      match true with
+        | _ when x = 10      -> script_bytes scripts (i + 1)
+        | _ when x - 32 < 95 -> script_bytes scripts (i + 1)
+        | _                  -> write 256
+    )
+
+let expect_prefix :=
+  | (subject pattern : bytes) (at j : u32) : u32 -> match j = size pattern with
+    | true  -> at + j
+    | false -> match get (subject, at + j) = get (pattern, j) with
+      | true  -> expect_prefix subject pattern at (j + 1)
+      | false -> write 256
+
+let read_script :=
+  | (limit : u32) (opening : bytes) -> (
+    let script  := read_frame limit;
+    let closing := "</script>\n";
+    let _       := script_bytes script 0;
+    let _       := expect_prefix script opening 0 0;
+    let _       := expect_prefix script closing (size script - size closing) 0;
+    script
+  )
+
+let examples := (
+  | no_examples
+  | example (bytes, examples)
+)
+
+// Read the programs in order. Each must fit C0's source limit.
+let read_examples :=
+  | (i : u32) : examples -> match i = example_count with
+    | true  -> no_examples
+    | false -> (
+      let program := read_program program_limit;
+      example (program, read_examples (i + 1))
+    )
+
+let expect_end :=
+  | (_ : u32) -> match read 0 with
+    | 4294967295 -> 0
+    | _          -> write 256

@@ -1,0 +1,102 @@
+// The lexer and lyren/syntax/numerals.lyr read the numeral grammar apart,
+// one to end a number token and one to read its value, so they must agree:
+// a number token has bits, and an error token that starts with a digit, a
+// suffixed or cut numeral such as 1e, 1x or 0x1p, has none. A ZX81
+// generator draws sources from digits, a point, the exponent marks, signs,
+// x, p, an underscore and a space. Digits up to 2 in sources of up to five
+// bytes keep every exponent within the bound of 380. Then sources after 0x
+// draw from digits and hex digits of either case, a point, both binary
+// exponent marks, signs, x, an underscore and a space.
+let agree_draw :=
+  | (b alphabet : bytes) (i length state : u32) : u32 -> match i < length with
+    | false -> state
+    | true  -> (
+      let next  := (state * 75 + 74) % 65537;
+      let drawn := get (alphabet, next % size alphabet);
+      let _     := put (b, syntax_source_base + i, drawn);
+      agree_draw b alphabet (i + 1) length next
+    )
+
+// Return the number tokens and the error tokens from a digit seen.
+// Messages appear only on the failing path, since string literals allocate
+// when they are evaluated.
+let agree_rounds :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (prefix alphabet : bytes) (count state numbers errors : u32) : (u32, u32) ->
+    match count with
+    | 0 -> (numbers, errors)
+    | _ -> (
+      let fixed  := size prefix;
+      let length := fixed + 1 + state % 5;
+      let _      := agree_prefix b prefix 0 fixed;
+      let next   := agree_draw b alphabet fixed length state;
+      let _      := syntax_reset b length;
+      let _      := lex_tokens b 0 length;
+      let kind   := token_kind  b 0;
+      let start  := token_start b 0;
+      let end    := token_end   b 0;
+      let (found, _) := numeral_bits b out work start end 64 numeral_nearest_even;
+      let digit  := source_byte b start - 48 < 10;
+      let agreed := match true with
+        | _ when kind = token_number -> found
+        | _ when kind = token_error  -> match digit with
+          | true  -> match found with
+            | true  -> false
+            | false -> true
+          | false -> true
+        | _                          -> true;
+      let _ := match agreed with
+        | true  -> 0
+        | false -> agree_fail b length;
+      let more := match kind = token_number with
+        | true  -> numbers + 1
+        | false -> numbers;
+      let refused := match kind = token_error with
+        | true  -> match digit with
+          | true  -> errors + 1
+          | false -> errors
+        | false -> errors;
+      agree_rounds b out work prefix alphabet (count - 1) next more refused
+    )
+
+let agree_prefix :=
+  | (b prefix : bytes) (i fixed : u32) : u32 -> match i < fixed with
+    | false -> i
+    | true  -> (
+      let _ := put (b, syntax_source_base + i, get (prefix, i));
+      agree_prefix b prefix (i + 1) fixed
+    )
+
+let agree_fail :=
+  | (b : bytes) (length : u32) : u32 -> (
+    let _ := check_span b syntax_source_base (syntax_source_base + length);
+    let _ := write 10;
+    check_fail "agree" "the lexer and numerals.lyr disagree"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b    := alloc syntax_arena_size;
+    let out  := alloc 64;
+    let work := numeral_work 0;
+    let (numbers, errors) := agree_rounds b out work "" "012.eE+-x_p " 2000 1 0 0;
+    let _   := check_put "agree: 2000 drawn sources, ";
+    let _   := agree_count out numbers;
+    let _   := check_put " number tokens with bits, ";
+    let _   := agree_count out errors;
+    let _   := check_put " suffixed numerals without\n";
+    let hex := "019aF.pP+-x_ ";
+    let (more, refused) := agree_rounds b out work "0x" hex 1000 1 0 0;
+    let _ := check_put "agree: 1000 drawn after 0x, ";
+    let _ := agree_count out more;
+    let _ := check_put " hex number tokens with bits, ";
+    let _ := agree_count out refused;
+    check_put " without\n"
+  )
+
+let agree_count :=
+  | (out : bytes) (n : u32) : u32 -> (
+    let _ := reset_output out;
+    let _ := emit_decimal out n;
+    check_span out output_start (load_word out 0)
+  )

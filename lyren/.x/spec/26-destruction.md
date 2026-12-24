@@ -13,7 +13,7 @@ Consider a file_stream with two owned fields. Its destructor closes file and
 the compiler separately drops buffer if still live. The following
 examples assume a visible, noncopyable buffer and a move permission for it.
 
-```lr
+```lyren
 let detach :=
   | (stream : file_stream) -> stream.buffer
 ```
@@ -61,7 +61,7 @@ Check [a named path](02-language.md#projections-and-pipelines) and its
 fresh clause by the same place judgment. For example, given a noncopyable
 name and a copyable flag,
 
-```lr
+```lyren
 let person := (name : box u8, active : bool)
 
 let take : person -> box u8 :=
@@ -124,9 +124,9 @@ extend a loan or change traversal mode to satisfy a sink. Fusion preserves
 pull order, early stop, remaining drops and all observable effects.
 The projection itself requires no heap storage or dynamic dispatch.
 
-See [equivalent clauses](../tests/ownership/projections/receivers.lr),
-[place and call boundaries](../tests/ownership/projections/places.lr),
-and [inferred results](../tests/ownership/projections/defaults.lr).
+See [equivalent clauses](../tests/ownership/projections/receivers.lyr),
+[place and call boundaries](../tests/ownership/projections/places.lyr),
+and [inferred results](../tests/ownership/projections/defaults.lyr).
 
 ## Initialization and loans
 
@@ -233,7 +233,7 @@ connects a place at a program point to the value a legal load would return.
 Track that connection only while justified. A mutable place cannot occur
 as a live index in a type.
 
-```lr
+```lyren
 let select :=
   | (xs : ref (array u8 4)) (flag : bool) -> (
     let i := mut (nat 2);
@@ -386,7 +386,7 @@ The [scenario ledger](../tests/destruction.jsonl) distinguishes pending
 Given a writable point declared with independent fields x then y, both
 statements below are legal. Either statement can also stand alone.
 
-```lr
+```lyren
 p.y := 42;
 p.x := p.y + 1;
 ```
@@ -441,9 +441,9 @@ optimization level. Never promise free conditional cleanup.
 
 [Scenarios](../tests/destruction.jsonl) start from the file example unless
 specified. Each is independent. Check semantic observations and rejection
-reasons, not diagnostic strings. The [finite model](../tests/drop_model.lr)
+reasons, not diagnostic strings. The [finite model](../tests/drop_model.lyr)
 checks the core two-field permission rule. It does not check the compiler.
 
-Run `lr exec lyren/.x/tests/drop_model.lr` from the repository root. The
+Run `lr exec lyren/.x/tests/drop_model.lyr` from the repository root. The
 S0 model writes 1 if all sixteen combinations agree with the oracle and
 0 on the first mismatch. Check both the exit status and the output.

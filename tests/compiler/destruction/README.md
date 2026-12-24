@@ -3,12 +3,12 @@
 Suite 48 checks the
 [destruction scenarios](../../../lyren/.x/tests/destruction.jsonl) of
 [partial moves and destruction](../../../lyren/.x/spec/26-destruction.md)
-as a user would. [replay.lr](replay.lr) builds the parse filter, the
+as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 [next-dialect checker](../../../lyren/elaborate/README.md)'s two filters, the
 [reference evaluator](../../../lyren/interpret/)'s filter and a
 comparator made of the parser, the shared row reading of
-[rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each unit goes
-through `bind_input.lr`, which drops indentation and whole-line comments.
+[rows.lyr](../guards/rows.lyr) and [check.lyr](check.lyr). Each unit goes
+through `bind_input.lyr`, which drops indentation and whole-line comments.
 
 For every [scenario program](../../../lyren/.x/tests/destruction/) and
 [adjacent program](cases/), the suite writes its tree image with request
@@ -123,69 +123,69 @@ a new owner.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
-| [readers](cases/readers.lr) | overlap | Two `ref` inputs of one call share the stream. |
-| [writers](cases/writers.lr) | overlap | Two `mut` inputs of one call conflict at the second. Run anyway, `swap` never starts: invalid 6. |
-| [reader_first](cases/reader_first.lr) | overlap | A `mut` input after a `ref` one conflicts too. Run anyway: invalid 6. |
-| [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. Run anyway: invalid 6. |
-| [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, the second `stream` moves while the first one's loan is pending: invalid 6 there. |
-| [cell_while_lent](cases/cell_while_lent.lr) | borrow | Nor can a cell. Run anyway: invalid 6 at the second `c`. |
-| [option_while_lent](cases/option_while_lent.lr) | borrow | Nor can an option. Run anyway: invalid 6 at the second `o`. |
-| [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. Run anyway, `refill` never starts: invalid 6. |
-| [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. Run anyway, `close stream` takes it while `reserve`'s loan is pending: invalid 6 at that `stream`. |
-| [idle_reserve](cases/idle_reserve.lr) | nested_move | `reserve h (close h)` where `reserve` never uses its loan. Run anyway: invalid 6 at the inner `h`. Before moves asked for pending loans, the run completed with `value 8`. |
-| [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
-| [sequenced](cases/sequenced.lr) | reserve | After `size stream` returns, `close stream` may take the stream. |
-| [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. Run anyway: invalid 6 at the inner `stream`. |
-| [reborrowed_reader](cases/reborrowed_reader.lr) | reserve | `grow` holds the stream exclusively, and `size stream` reborrows it for reading. |
-| [read_then_write](cases/read_then_write.lr) | reserve | After that reader returns, `append stream` takes the exclusive loan on. |
-| [reborrowed_overlap](cases/reborrowed_overlap.lr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. Run anyway: invalid 6. |
-| [strengthened](cases/strengthened.lr) | overlap | A shared loan given to a `mut` input is a type error. |
-| [whole_loan](cases/whole_loan.lr) | overlap | `inspect`'s input `ref (mut file_stream)` takes `grow`'s exclusive loan as it is. |
-| [wide_readers](cases/wide_readers.lr) | reserve | Eight nested checks of calls of 21 arguments end with a verdict. Before the walk was a tail call, the checker trapped without one. |
-| [three_places](cases/three_places.lr) | reserve | `swap a b c` lends three handles, and after it returns `close` may take each one. |
-| [mixed_arguments](cases/mixed_arguments.lr) | reserve | `look stream 1 count stream` lends the stream, then passes a numeral, a copied count and the stream lent already, and `close stream` may take it after the call. |
-| [middle_writer](cases/middle_writer.lr) | overlap | `merge other stream stream` lends another stream, then the stream exclusively and for reading: rejected at the last `stream`. Run anyway: invalid 6. |
-| [implicit_writer](cases/implicit_writer.lr) | middle_writer | `merge stream other stream` after an implicit `{e : effect}`, which takes no argument: rejected and invalid 6 the same way. |
-| [lent_partial](cases/lent_partial.lr) | nested_writer | `ignore (measure stream)` drops a partial application that lends the stream, and `read` destroys the stream once. |
-| [added_reader](cases/added_reader.lr) | reserve | `measure h (size h + 1)`: the group `size` reads `h` and ends before `measure` starts, and its octet 255 plus 1 is 0. |
-| [added_move](cases/added_move.lr) | added_reader | `measure h (take h + 1)`, where the set `take` takes `h`. Run anyway: invalid 6 at the inner `h`. Before set results had a width the run stopped as unsupported 1 at the addition, and then completed, since `measure` never reads `h`. |
-| [returned_loan](cases/returned_loan.lr) | lent_partial | `size (same h)`: `same` returns its input, a view once it started, so the result is a loan and only `checked` destroys `h`. |
-| [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
-| [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
-| [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
-| [dropped_option](cases/dropped_option.lr) | order | `keep (some (file_handle 1)) (byte_buffer 2)` destroys the buffer, then the handle in the option. |
-| [parenthesized_readers](cases/parenthesized_readers.lr) | overlap | `compare (stream) stream` runs and destroys the stream once. |
-| [retained_buffer](cases/retained_buffer.lr) | conditional | The arm that keeps the buffer leaves it to the frame, which destroys the later file first: `file_handle,byte_buffer`. |
-| [consumed_buffer](cases/consumed_buffer.lr) | conditional | The arm that consumes the buffer destroys it in `consume`, and the frame destroys only the file: `byte_buffer,file_handle`. |
-| [nested_join](cases/nested_join.lr) | join | An inner arm consumed the buffer, so consuming it after both matches is rejected. Run anyway down that arm: invalid 1. |
-| [nested_paths](cases/nested_paths.lr) | join | Every path through both matches consumes the buffer once. |
-| [released_snapshots](cases/released_snapshots.lr) | join | Forty matches in a row, each saving 128 bytes of moved states, fit the 4,096 bytes of snapshots one at a time. |
-| [reused_snapshot](cases/reused_snapshot.lr) | join | The second inner match reuses the snapshot bytes in which the first one's arm moved `a`, and `b`, bound at the same place, is still live after it. |
-| [failing_initializer](cases/failing_initializer.lr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
-| [published_failure](cases/published_failure.lr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
-| [failing_third](cases/failing_third.lr) | partial | Two fields are made before the third fails: they are released from the last one made, `second,first`, and no `triple` is destroyed. |
-| [replaced_contents](cases/replaced_contents.lr) | restore | `cell.set` destroys the old handle in `swap`, where it runs, and the cell destroys the new one with `own`: drops `swap,own`. |
-| [failed_replacement](cases/failed_replacement.lr) | restore | New contents that fail leave the old handle in the cell, which `own`'s frame destroys as the failure unwinds: `first,reason`. |
-| [lent_subject](cases/lent_subject.lr) | borrow | A match in an argument takes the stream lent to the call. Run anyway: invalid 6 at the subject. |
-| [moved_subject](cases/moved_subject.lr) | lent_subject | Without the call around it, the match takes `h` and its binder moves it on to `close`, while the match's own binding still names `h`. |
-| [declared_move](cases/declared_move.lr) | borrow | A declared handle cannot move into `consume`. |
-| [declared_exclusive](cases/declared_exclusive.lr) | overlap | Nor can it be lent to a `mut` input. |
-| [future_move](cases/future_move.lr) | cancel | `future (close h)` takes `h` when it is made, though never awaited, so `size h` after it is rejected. |
-| [closure_move](cases/closure_move.lr) | cancel | A clause value whose body closes `h` takes it when it is made, though never called. |
-| [captured_move](cases/captured_move.lr) | closure_move | Made inside the argument of `reserve h`, such a clause value takes `h` while `reserve`'s loan is pending. Run anyway: invalid 6 where it is made. Before the capture asked for pending loans, the run completed with `value 8`. |
-| [cancelled_part](cases/cancelled_part.lr) | cancel | The cancelled future destroys the file it took at `;`, before the frame destroys the buffer acquired later: `file_handle,byte_buffer`. |
-| [cancelled_owners](cases/cancelled_owners.lr) | cancelled_part | A cancelled future that took the file and then the buffer, in the order its body first uses them, releases them in reverse: `byte_buffer,file_handle`. Before several owners could move in: `unsupported 5`. |
-| [abandoned_owners](cases/abandoned_owners.lr) | cancel | So does a clause value that never runs, by its body's first uses even against its maker's bindings: `shut buffer file` after `(file) (buffer)` builds the buffer first and releases `file_handle,byte_buffer` where `discard`'s frame drops it. Before owned captures followed first uses: `unsupported 5`. |
-| [awaited_owner](cases/awaited_owner.lr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
-| [cancelled_view](cases/cancelled_view.lr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
-| [binding_order](cases/binding_order.lr) | order | Locals `x` then `y` drop `y`'s value, then `x`'s. |
-| [binding_shadow](cases/binding_shadow.lr) | binding_order | A hidden `x` still lives until the sequence ends and drops after the `x` that hides it. |
-| [binding_moved](cases/binding_moved.lr) | binding_order | `let z := x;` makes `z` the last owner, so x's value drops before `y`'s. |
-| [binding_discarded](cases/binding_discarded.lr) | binding_order | `let _ := x;` drops the value before `y` is made. |
-| [binding_reused](cases/binding_reused.lr) | binding_moved | A use of `x` after `let z := x;` is rejected. Run anyway: invalid 1 at that `x`. |
-| [binding_reserved](cases/binding_reserved.lr) | idle_reserve | `reserve h (let k := h; u32 1)` moves the reserved `h` into a local: rejected. Run anyway: invalid 6 at the inner `h`. |
-| [binding_unwound](cases/binding_unwound.lr) | binding_order | A failure inside `with attempt` drops the locals of its sequence, then the scope's payload, and the outer local last. |
-| [binding_captured](cases/binding_captured.lr) | binding_order | A local clause value that consumes `x` but never runs drops it in its own turn, before `y`. |
+| [readers](cases/readers.lyr) | overlap | Two `ref` inputs of one call share the stream. |
+| [writers](cases/writers.lyr) | overlap | Two `mut` inputs of one call conflict at the second. Run anyway, `swap` never starts: invalid 6. |
+| [reader_first](cases/reader_first.lyr) | overlap | A `mut` input after a `ref` one conflicts too. Run anyway: invalid 6. |
+| [parenthesized](cases/parenthesized.lyr) | overlap | `(stream)` lends the same place as `stream`. Run anyway: invalid 6. |
+| [moved_while_lent](cases/moved_while_lent.lyr) | borrow | The stream cannot move into the call it is lent to. Run anyway, the second `stream` moves while the first one's loan is pending: invalid 6 there. |
+| [cell_while_lent](cases/cell_while_lent.lyr) | borrow | Nor can a cell. Run anyway: invalid 6 at the second `c`. |
+| [option_while_lent](cases/option_while_lent.lyr) | borrow | Nor can an option. Run anyway: invalid 6 at the second `o`. |
+| [nested_writer](cases/nested_writer.lyr) | reserve | An argument's own call may not lend the reserved stream exclusively. Run anyway, `refill` never starts: invalid 6. |
+| [nested_move](cases/nested_move.lyr) | reserve | Nor may it take the stream. Run anyway, `close stream` takes it while `reserve`'s loan is pending: invalid 6 at that `stream`. |
+| [idle_reserve](cases/idle_reserve.lyr) | nested_move | `reserve h (close h)` where `reserve` never uses its loan. Run anyway: invalid 6 at the inner `h`. Before moves asked for pending loans, the run completed with `value 8`. |
+| [copied_count](cases/copied_count.lyr) | reserve | Copying a reserved `u32` only reads it. |
+| [sequenced](cases/sequenced.lyr) | reserve | After `size stream` returns, `close stream` may take the stream. |
+| [outer_reader](cases/outer_reader.lyr) | reserve | A stream lent to `measure` cannot move inside its argument. Run anyway: invalid 6 at the inner `stream`. |
+| [reborrowed_reader](cases/reborrowed_reader.lyr) | reserve | `grow` holds the stream exclusively, and `size stream` reborrows it for reading. |
+| [read_then_write](cases/read_then_write.lyr) | reserve | After that reader returns, `append stream` takes the exclusive loan on. |
+| [reborrowed_overlap](cases/reborrowed_overlap.lyr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. Run anyway: invalid 6. |
+| [strengthened](cases/strengthened.lyr) | overlap | A shared loan given to a `mut` input is a type error. |
+| [whole_loan](cases/whole_loan.lyr) | overlap | `inspect`'s input `ref (mut file_stream)` takes `grow`'s exclusive loan as it is. |
+| [wide_readers](cases/wide_readers.lyr) | reserve | Eight nested checks of calls of 21 arguments end with a verdict. Before the walk was a tail call, the checker trapped without one. |
+| [three_places](cases/three_places.lyr) | reserve | `swap a b c` lends three handles, and after it returns `close` may take each one. |
+| [mixed_arguments](cases/mixed_arguments.lyr) | reserve | `look stream 1 count stream` lends the stream, then passes a numeral, a copied count and the stream lent already, and `close stream` may take it after the call. |
+| [middle_writer](cases/middle_writer.lyr) | overlap | `merge other stream stream` lends another stream, then the stream exclusively and for reading: rejected at the last `stream`. Run anyway: invalid 6. |
+| [implicit_writer](cases/implicit_writer.lyr) | middle_writer | `merge stream other stream` after an implicit `{e : effect}`, which takes no argument: rejected and invalid 6 the same way. |
+| [lent_partial](cases/lent_partial.lyr) | nested_writer | `ignore (measure stream)` drops a partial application that lends the stream, and `read` destroys the stream once. |
+| [added_reader](cases/added_reader.lyr) | reserve | `measure h (size h + 1)`: the group `size` reads `h` and ends before `measure` starts, and its octet 255 plus 1 is 0. |
+| [added_move](cases/added_move.lyr) | added_reader | `measure h (take h + 1)`, where the set `take` takes `h`. Run anyway: invalid 6 at the inner `h`. Before set results had a width the run stopped as unsupported 1 at the addition, and then completed, since `measure` never reads `h`. |
+| [returned_loan](cases/returned_loan.lyr) | lent_partial | `size (same h)`: `same` returns its input, a view once it started, so the result is a loan and only `checked` destroys `h`. |
+| [field_order](cases/field_order.lyr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
+| [nested_fields](cases/nested_fields.lyr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
+| [inputs_order](cases/inputs_order.lyr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
+| [dropped_option](cases/dropped_option.lyr) | order | `keep (some (file_handle 1)) (byte_buffer 2)` destroys the buffer, then the handle in the option. |
+| [parenthesized_readers](cases/parenthesized_readers.lyr) | overlap | `compare (stream) stream` runs and destroys the stream once. |
+| [retained_buffer](cases/retained_buffer.lyr) | conditional | The arm that keeps the buffer leaves it to the frame, which destroys the later file first: `file_handle,byte_buffer`. |
+| [consumed_buffer](cases/consumed_buffer.lyr) | conditional | The arm that consumes the buffer destroys it in `consume`, and the frame destroys only the file: `byte_buffer,file_handle`. |
+| [nested_join](cases/nested_join.lyr) | join | An inner arm consumed the buffer, so consuming it after both matches is rejected. Run anyway down that arm: invalid 1. |
+| [nested_paths](cases/nested_paths.lyr) | join | Every path through both matches consumes the buffer once. |
+| [released_snapshots](cases/released_snapshots.lyr) | join | Forty matches in a row, each saving 128 bytes of moved states, fit the 4,096 bytes of snapshots one at a time. |
+| [reused_snapshot](cases/reused_snapshot.lyr) | join | The second inner match reuses the snapshot bytes in which the first one's arm moved `a`, and `b`, bound at the same place, is still live after it. |
+| [failing_initializer](cases/failing_initializer.lyr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
+| [published_failure](cases/published_failure.lyr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
+| [failing_third](cases/failing_third.lyr) | partial | Two fields are made before the third fails: they are released from the last one made, `second,first`, and no `triple` is destroyed. |
+| [replaced_contents](cases/replaced_contents.lyr) | restore | `cell.set` destroys the old handle in `swap`, where it runs, and the cell destroys the new one with `own`: drops `swap,own`. |
+| [failed_replacement](cases/failed_replacement.lyr) | restore | New contents that fail leave the old handle in the cell, which `own`'s frame destroys as the failure unwinds: `first,reason`. |
+| [lent_subject](cases/lent_subject.lyr) | borrow | A match in an argument takes the stream lent to the call. Run anyway: invalid 6 at the subject. |
+| [moved_subject](cases/moved_subject.lyr) | lent_subject | Without the call around it, the match takes `h` and its binder moves it on to `close`, while the match's own binding still names `h`. |
+| [declared_move](cases/declared_move.lyr) | borrow | A declared handle cannot move into `consume`. |
+| [declared_exclusive](cases/declared_exclusive.lyr) | overlap | Nor can it be lent to a `mut` input. |
+| [future_move](cases/future_move.lyr) | cancel | `future (close h)` takes `h` when it is made, though never awaited, so `size h` after it is rejected. |
+| [closure_move](cases/closure_move.lyr) | cancel | A clause value whose body closes `h` takes it when it is made, though never called. |
+| [captured_move](cases/captured_move.lyr) | closure_move | Made inside the argument of `reserve h`, such a clause value takes `h` while `reserve`'s loan is pending. Run anyway: invalid 6 where it is made. Before the capture asked for pending loans, the run completed with `value 8`. |
+| [cancelled_part](cases/cancelled_part.lyr) | cancel | The cancelled future destroys the file it took at `;`, before the frame destroys the buffer acquired later: `file_handle,byte_buffer`. |
+| [cancelled_owners](cases/cancelled_owners.lyr) | cancelled_part | A cancelled future that took the file and then the buffer, in the order its body first uses them, releases them in reverse: `byte_buffer,file_handle`. Before several owners could move in: `unsupported 5`. |
+| [abandoned_owners](cases/abandoned_owners.lyr) | cancel | So does a clause value that never runs, by its body's first uses even against its maker's bindings: `shut buffer file` after `(file) (buffer)` builds the buffer first and releases `file_handle,byte_buffer` where `discard`'s frame drops it. Before owned captures followed first uses: `unsupported 5`. |
+| [awaited_owner](cases/awaited_owner.lyr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
+| [cancelled_view](cases/cancelled_view.lyr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
+| [binding_order](cases/binding_order.lyr) | order | Locals `x` then `y` drop `y`'s value, then `x`'s. |
+| [binding_shadow](cases/binding_shadow.lyr) | binding_order | A hidden `x` still lives until the sequence ends and drops after the `x` that hides it. |
+| [binding_moved](cases/binding_moved.lyr) | binding_order | `let z := x;` makes `z` the last owner, so x's value drops before `y`'s. |
+| [binding_discarded](cases/binding_discarded.lyr) | binding_order | `let _ := x;` drops the value before `y` is made. |
+| [binding_reused](cases/binding_reused.lyr) | binding_moved | A use of `x` after `let z := x;` is rejected. Run anyway: invalid 1 at that `x`. |
+| [binding_reserved](cases/binding_reserved.lyr) | idle_reserve | `reserve h (let k := h; u32 1)` moves the reserved `h` into a local: rejected. Run anyway: invalid 6 at the inner `h`. |
+| [binding_unwound](cases/binding_unwound.lyr) | binding_order | A failure inside `with attempt` drops the locals of its sequence, then the scope's payload, and the outer local last. |
+| [binding_captured](cases/binding_captured.lyr) | binding_order | A local clause value that consumes `x` but never runs drops it in its own turn, before `y`. |
 
 ## Coverage boundary
 
@@ -193,7 +193,7 @@ The [borrow contract](../../../lyren/.x/spec/26-destruction.md#borrow-checking)
 requires non-lexical regions and checks through storage release. Rows with
 `nll_` and `storage_` prefixes record pending expectations. Promote each
 by adding a program, checking its observation and updating the listing.
-[nll_reserved_move](../../../lyren/.x/tests/destruction/nll_reserved_move.lr)
+[nll_reserved_move](../../../lyren/.x/tests/destruction/nll_reserved_move.lyr)
 is the first: `reserve stream (close stream)` moves the stream while
 `reserve`'s exclusive reservation is pending, which the checker rejects
 at the inner `stream`, and its witness stops there with invalid 6.
@@ -202,15 +202,15 @@ inside its argument, nll_reborrow and nll_parent a parent's use after a
 child reborrow, and inside its argument. Each loan of these lives as
 long as its call, which every loan of the fragment does, so none of
 them tests a region that ends between two calls.
-[storage_double](../../../lyren/.x/tests/destruction/storage_double.lr) and
-[storage_raw](../../../lyren/.x/tests/destruction/storage_raw.lr) are the
+[storage_double](../../../lyren/.x/tests/destruction/storage_double.lyr) and
+[storage_raw](../../../lyren/.x/tests/destruction/storage_raw.lyr) are the
 first two `storage_` rows: a box moves into the call that releases it, so
 a second release is rejected, and a copied address is no box. A single
 release is MEM.ALLOC.004 of the
-[storage shard](../../../lyren/.x/tests/ownership/allocation/storage.lr),
+[storage shard](../../../lyren/.x/tests/ownership/allocation/storage.lyr),
 since the evaluator cannot run a box here yet.
-The [writers case](cases/writers.lr) already rejects two exclusive inputs
-to one call. Compare [readers](cases/readers.lr) and [reservation](../../../lyren/.x/tests/destruction/destruction_reserve.lr).
+The [writers case](cases/writers.lyr) already rejects two exclusive inputs
+to one call. Compare [readers](cases/readers.lyr) and [reservation](../../../lyren/.x/tests/destruction/destruction_reserve.lyr).
 A passing call matrix alone does not verify region solving or reclamation.
 
 ## Location-sensitive model
@@ -219,7 +219,7 @@ A passing call matrix alone does not verify region solving or reclamation.
 motivates conditional return, loop and signature cases. The normative
 reference is the [Lyren contract](../../../lyren/.x/spec/26-destruction.md#location-sensitive-loans-and-non-lexical-regions).
 
-Suite 48 also compiles [origins.lr](origins.lr). Each bit of
+Suite 48 also compiles [origins.lyr](origins.lyr). Each bit of
 [origins.txt](origins.txt) answers whether a conflicting loan reaches
 a write. The graph starts with one issued loan. In order, check a miss
 after conditional return (0), a retained reader (1), an early transfer
@@ -232,7 +232,7 @@ full checker correct.
 
 ## Loan matrix
 
-The rows and cases are single examples. [loans.lr](loans.lr) checks the
+The rows and cases are single examples. [loans.lyr](loans.lyr) checks the
 loan rules over every program that lends one handle `h` to a call of one
 or two arguments, each `h` for a `ref`, a `mut` or an owned input, or
 `(peek h)`, `(bump h)` or `(close h)`, whose own call reads, writes or
@@ -382,7 +382,7 @@ on one program.
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-printf I | cat - lyren/.x/tests/destruction/destruction_overlap.lr | "$t/lsp_parse" > image
+printf I | cat - lyren/.x/tests/destruction/destruction_overlap.lyr | "$t/lsp_parse" > image
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
 printf D | cat - image | "$t/next_run" | "$t/next_observe"
@@ -396,6 +396,6 @@ the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
 
 The comparator reads at most 65,536 bytes, the limit of the shared
-[row reading](../guards/rows.lr), and the filters' lines, the rows and
+[row reading](../guards/rows.lyr), and the filters' lines, the rows and
 the whole programs take 62,321 of them. Keep a new case's program
 short, as idle_reserve's handle in place of nested_move's stream.

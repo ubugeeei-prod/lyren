@@ -9,42 +9,42 @@ next-dialect filters only after a client chooses that dialect.
 
 ## Stage the tools
 
-The [native workspace builder](../../../.x/workspace.lr) stages the host
+The [native workspace builder](../../../.x/workspace.lyr) stages the host
 and its fourteen filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. Both editor
-filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
-only, insert `compiler/dependent/dialect.lr` between those files. The
+filters start with `lsp/common.lyr` and `lsp/response.lyr`. For the router
+only, insert `compiler/dependent/dialect.lyr` between those files. The
 next-dialect filters stay out of the tool archive, as the host does, and
-`fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lr).
+`fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
 in the order of its README. The builders compile these filters with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 | Executable | Concatenation order |
 | --- | --- |
-| `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/hints.lr`, `lsp/next.lr`, `lsp/server.lr` |
-| `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
-| `lsp_parse` | `syntax/arena.lr`, `syntax/tokens.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `syntax/integers.lr`, `elaborate/link.lr`, `elaborate/parse.lr` |
-| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr` |
-| `lsp_hover` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `syntax/text.lr`, `syntax/integers.lr`, `syntax/numerals.lr`, `syntax/decimal.lr`, `lsp/literals.lr` |
-| `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then the files up to `main.lr` in the [checker's order](../../elaborate/README.md) |
-| `lsp_settle` | the same up to `masks.lr`, then the files up to `settle.lr` in that order |
-| `next_groups` | `syntax/arena.lr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lr check --next` alone |
+| `lsp_server` | router prefix, `lsp/json.lyr`, `lsp/docs.lyr`, `lsp/tool_reply.lyr`, `lsp/hints.lyr`, `lsp/next.lyr`, `lsp/server.lyr` |
+| `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lyr` |
+| `lsp_parse` | `syntax/arena.lyr`, `syntax/tokens.lyr`, `syntax/lexer.lyr`, `syntax/expressions.lyr`, `syntax/groups.lyr`, `syntax/clauses.lyr`, `syntax/integers.lyr`, `elaborate/link.lyr`, `elaborate/parse.lyr` |
+| `lsp_syntax` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `lsp/syntax.lyr`, `lsp/verdicts.lyr`, `lsp/outline.lyr`, `lsp/fixes.lyr` |
+| `lsp_hover` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `syntax/text.lyr`, `syntax/integers.lyr`, `syntax/numerals.lyr`, `syntax/decimal.lyr`, `lsp/literals.lyr` |
+| `lsp_check` | `syntax/arena.lyr`, `elaborate/tree.lyr`, then the files up to `main.lyr` in the [checker's order](../../elaborate/README.md) |
+| `lsp_settle` | the same up to `masks.lyr`, then the files up to `settle.lyr` in that order |
+| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lr check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lr exec --next` alone |
-| `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lr`, `fmt/width.lr`, `fmt/next.lr` |
-| `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
-| `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
-| `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |
-| `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lr` |
-| `lint` | `lint/lint.lr` |
-| `fmt` | `std/text/utf8.lr`, `fmt/table.lr`, `fmt/align.lr`, `fmt/fmt.lr` |
+| `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr`, `fmt/next.lyr` |
+| `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
+| `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
+| `config` | `build/manifest.lyr`, `build/config.lyr`, `build/config_entry.lyr` |
+| `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
+| `lint` | `lint/lint.lyr` |
+| `fmt` | `std/text/utf8.lyr`, `fmt/table.lyr`, `fmt/align.lyr`, `fmt/fmt.lyr` |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 
-`config` reads a first-boot manifest. Any other `.config.lr` is an ordinary
-module, and the host sends `configure` the packaged `configure.lr`, which
-joins `std/build/build.lr`, `compiler/build/host.lr` and
-`compiler/build/workspace.lr`, followed by the snapshot, as the
+`config` reads a first-boot manifest. Any other `.config.lyr` is an ordinary
+module, and the host sends `configure` the packaged `configure.lyr`, which
+joins `std/build/build.lyr`, `compiler/build/host.lyr` and
+`compiler/build/workspace.lyr`, followed by the snapshot, as the
 [configuration service](../../compiler/build/#in-the-workspace-driver) does
 for `lr check`. Nothing in the module runs.
 
@@ -53,39 +53,39 @@ process units. Both use `stage_process` to bind, link and install the
 executable with mode 0700. Each unit starts with the same four files.
 
 ```text
-lyren/compiler/backends/native/process.lr
-lyren/compiler/backends/native/host_process.lr
-lyren/compiler/backends/native/report_process.lr
-lyren/build/native/records.lr
+lyren/compiler/backends/native/process.lyr
+lyren/compiler/backends/native/host_process.lyr
+lyren/compiler/backends/native/report_process.lyr
+lyren/build/native/records.lyr
 ```
 
 Append the following files for `lsp`.
 
 ```text
-lyren/lsp/native/framing.lr
-lyren/lsp/native/documents.lr
-lyren/lsp/native/filters.lr
-lyren/lsp/native/render.lr
-lyren/lsp/native/session.lr
+lyren/lsp/native/framing.lyr
+lyren/lsp/native/documents.lyr
+lyren/lsp/native/filters.lyr
+lyren/lsp/native/render.lyr
+lyren/lsp/native/session.lyr
 ```
 
 For `lsp_tests`, append these files to a fresh copy of the four-file prefix.
 
 ```text
-tests/compiler/lsp/client.lr
-tests/compiler/lsp/documents.lr
-tests/compiler/lsp/hover.lr
-tests/compiler/lsp/transport.lr
-tests/compiler/lsp/facts.lr
-tests/compiler/lsp/hints.lr
-tests/compiler/lsp/main.lr
+tests/compiler/lsp/client.lyr
+tests/compiler/lsp/documents.lyr
+tests/compiler/lsp/hover.lyr
+tests/compiler/lsp/transport.lyr
+tests/compiler/lsp/facts.lyr
+tests/compiler/lsp/hints.lyr
+tests/compiler/lsp/main.lyr
 ```
 
-For `lsp_next_tests`, append `client.lr`, `documents.lr`, the session
-helpers in [next_client.lr](../../../tests/compiler/lsp/next_client.lr),
-the checker cases in [next_checks.lr](../../../tests/compiler/lsp/next_checks.lr),
-the quick fixes in [next_fixes.lr](../../../tests/compiler/lsp/next_fixes.lr)
-and [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory
+For `lsp_next_tests`, append `client.lyr`, `documents.lyr`, the session
+helpers in [next_client.lyr](../../../tests/compiler/lsp/next_client.lyr),
+the checker cases in [next_checks.lyr](../../../tests/compiler/lsp/next_checks.lyr),
+the quick fixes in [next_fixes.lyr](../../../tests/compiler/lsp/next_fixes.lyr)
+and [next.lyr](../../../tests/compiler/lsp/next.lyr) from the same directory
 to another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored
 brace whose selection and symbols match a fresh parse, checker verdicts
@@ -95,18 +95,18 @@ queries, formatting, document symbols, folding ranges, selection ranges
 and quick fixes. It also feeds `lsp_syntax` verdict lines directly,
 malformed ones included.
 
-For `lsp_config_tests`, append `client.lr`, `documents.lr` and
-[configs.lr](../../../tests/compiler/lsp/configs.lr) to another copy of the
+For `lsp_config_tests`, append `client.lyr`, `documents.lyr` and
+[configs.lyr](../../../tests/compiler/lsp/configs.lyr) to another copy of the
 prefix. It opens a typed module, a broken module, a broken manifest, a
 module without a public root and one whose root reaches the prelude's
 writes, and compares each notification with what `lr check` reports.
 `lsp_tests` itself sits at C0's instruction limit.
 
 The hover cases are a program of their own, `lsp_hover_tests`, since both
-together passed C0's instruction limit. Append `client.lr`, `documents.lr`,
-`next_client.lr`, the cases in
-[next_hover.lr](../../../tests/compiler/lsp/next_hover.lr) and the entry
-[hovers.lr](../../../tests/compiler/lsp/hovers.lr) to a third copy of the
+together passed C0's instruction limit. Append `client.lyr`, `documents.lyr`,
+`next_client.lyr`, the cases in
+[next_hover.lyr](../../../tests/compiler/lsp/next_hover.lyr) and the entry
+[hovers.lyr](../../../tests/compiler/lsp/hovers.lyr) to a third copy of the
 prefix. It covers string, byte and numeral hover, the counts of bytes and
 scalars, IEEE bits, fixed integer widths and the kept tree of a snapshot
 across compaction and closing.
@@ -114,16 +114,16 @@ across compaction and closing.
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
 binder from [the core sources](../../bootstrap/c0/core/) followed by
-`lyren/compiler/backends/native/process_entry.lr`. Build the process linker
-from `linux_x64.lr` followed by `linux_process.lr` in the same backend.
+`lyren/compiler/backends/native/process_entry.lyr`. Build the process linker
+from `linux_x64.lyr` followed by `linux_process.lyr` in the same backend.
 Both build tools are ordinary native C0 programs. For each concatenated
-source, run `bind < unit.lr > unit.lrp` then `link < unit.lrp > executable`.
+source, run `bind < unit.lyr > unit.lrp` then `link < unit.lrp > executable`.
 Check both statuses before installing the executable.
 
 ## Launch and test
 
 The CLI dispatches `lr lsp` to operation 16. The
-[workspace host](../../build/native/workspace_host.lr) replaces the launcher
+[workspace host](../../build/native/workspace_host.lyr) replaces the launcher
 process and preserves descriptors 0, 1 and 2. A successful exec never returns.
 
 Launch with a normalized absolute path. The host checks the spelling of
@@ -150,8 +150,8 @@ printf 'Content-Length: 46\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"initialize"}
 
 Expect one framed capabilities response and exit zero at EOF.
 
-For a small portable framing check, concatenate `framing.lr` with
-`tests/compiler/lsp/frame_probe.lr` and compile with C0 and the ordinary
+For a small portable framing check, concatenate `framing.lyr` with
+`tests/compiler/lsp/frame_probe.lyr` and compile with C0 and the ordinary
 native lowerer. The probe prints one decimal size and LF per valid frame,
 `?` for malformed UTF-8 and exits 1 on malformed framing. Its byte-at-a-time
 input shares one instruction budget. Use the Linux process tests for the
@@ -161,7 +161,7 @@ input shares one instruction budget. Use the Linux process tests for the
 
 In a private build, stage the [template checker](../../build/templates/),
 its three S0 helpers, `macro-facts`, `macro-stage` and the packaged
-[checker entry](../../compiler/dependent/executable.lr) named
+[checker entry](../../compiler/dependent/executable.lyr) named
 `dependent-cli`. Start the host directly
 with its absolute path and one argument, `--template-diagnostics`.
 The standard workspace launcher keeps its ordinary checkers.
@@ -185,7 +185,7 @@ a valid Boolean clears the error on the next document version. Use
 scalar results in dependent terms.
 
 Hover over the identifier in a template declaration or call. For example,
-`status!(ready)` in [labels.lr](../../../tests/compiler/macros/labels.lr)
+`status!(ready)` in [labels.lyr](../../../tests/compiler/macros/labels.lyr)
 shows `status : (bool) -> bytes (template at byte 4)`. The highlight
 ends before the bang. The host checks the current snapshot on every
 request. A rejected expansion has no hover until the error is fixed.
@@ -196,9 +196,9 @@ the template signatures. Ordinary bindings in that unit have no hover.
 Documents without templates keep their usual S0 or dependent hover,
 even with a bang in a comment or string.
 
-For the [session test](../../../tests/compiler/lsp/templates.lr), use
-the four-file prefix followed by `client.lr`, `documents.lr`, `hover.lr`
-and `templates.lr` from `tests/compiler/lsp/`.
+For the [session test](../../../tests/compiler/lsp/templates.lyr), use
+the four-file prefix followed by `client.lyr`, `documents.lyr`, `hover.lyr`
+and `templates.lyr` from `tests/compiler/lsp/`.
 Pass the absolute tool directory as the only argument. The client
 checks the default and opt-in sessions over pipes, including diagnostics
 and recovery after incremental edits.
@@ -212,7 +212,7 @@ and forks a validator per window, retaining any partial scalar. Invalid
 UTF-8 takes precedence over the router's size error. A failed phase-one
 edit discards the whole batch.
 
-The [record store](../../build/native/records.lr) holds packets in an anonymous
+The [record store](../../build/native/records.lyr) holds packets in an anonymous
 file. The dense index retains three offsets per open document: its URI, its
 snapshot and, for a next-dialect snapshot that parsed, the tree image that
 `lsp_parse` wrote for its diagnostics. Outline, selection and quick fix

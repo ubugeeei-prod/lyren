@@ -10,19 +10,19 @@ and decides whether each group of functions terminates or, when it
 returns a stream, is productive. It checks the
 [binding scopes](README.md#binding-scopes) first. A unit goes on
 to the checker only once the filter accepts it. Concatenate
-`lyren/syntax/arena.lr`, `tree.lr`, `words.lr`, `print.lr`, `arena.lr`,
-`scope.lr` and `report.lr`, which give it the checker's declaration
+`lyren/syntax/arena.lyr`, `tree.lyr`, `words.lyr`, `print.lyr`, `arena.lyr`,
+`scope.lyr` and `report.lyr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
-files and [recursion.lr](recursion.lr) for the filter. The checker's
+files and [recursion.lyr](recursion.lyr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
 so this unit does not carry them. Trimmed, it takes 74,537 bytes and
 20,516 tokens of the 36,998 that the wide compiler reads.
 
-1. [groups.lr](groups.lr) holds the filter's arena and reads what each
+1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
    the unit, a record, a nominal type, a transparent alias of a type, a
    function or another value.
-2. [references.lr](references.lr) records which declarations each one
+2. [references.lyr](references.lyr) records which declarations each one
    names in its signature and value. Clause inputs, arm patterns, local
    bindings and record fields shadow declarations, since a local wins
    over a declaration, and a constructor stands for its sum. A label
@@ -30,16 +30,16 @@ so this unit does not carry them. Trimmed, it takes 74,537 bytes and
    no declaration, and in the pattern `node (left := l, right := r)` only
    `l` and `r` are bound, so a function may share a label's name. The
    same walk reads the interface of each public binding, whose
-   [binding scopes](README.md#binding-scopes) recursion.lr checks before
+   [binding scopes](README.md#binding-scopes) recursion.lyr checks before
    any group.
-3. [components.lr](components.lr) finds the strongly connected
+3. [components.lyr](components.lyr) finds the strongly connected
    components of these references with Tarjan's search, which keeps its
    own stack, since B0 code has only 255 native frames. A component is a
    recursive group when a member names a member, itself included. It
    also closes a group's size-change graphs under composition.
-4. [positivity.lr](positivity.lr) checks each group that holds a sum, a
+4. [positivity.lyr](positivity.lyr) checks each group that holds a sum, a
    record or a nominal type.
-5. [termination.lr](termination.lr) reads the calls of each group of
+5. [termination.lyr](termination.lyr) reads the calls of each group of
    functions as size-change graphs, has them closed and decides from
    their loops.
 
@@ -47,10 +47,10 @@ Request `G` prints `accepted` followed by each decided group, as in
 `accepted inductive nat total even,odd` or `accepted coinductive stream
 productive ones`, or the verdict with its detail and source offset. With
 the source of TYP.REC.003 in
-[fields.lr](../.x/tests/types/recursion/fields.lr) saved as negative.lr:
+[fields.lyr](../.x/tests/types/recursion/fields.lyr) saved as negative.lyr:
 
 ```text
-$ printf I | cat - negative.lr | parse > negative.image
+$ printf I | cat - negative.lyr | parse > negative.image
 $ printf G | cat - negative.image | groups
 rejected positivity@142
 ```

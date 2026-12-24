@@ -2,7 +2,7 @@
 
 These programs exercise rows of [cost.jsonl](../cost.jsonl) on the
 invocation arena of C0 in two independent ways. The
-[CLI suite](../../../build/tests/executable.lr) builds each one with
+[CLI suite](../../../build/tests/executable.lyr) builds each one with
 `--profile release` as the `app` member of an `lr new` project and
 measures it. It also builds the
 [cost query](../../../compiler/README.md#effects-and-arena-cost) from
@@ -10,9 +10,9 @@ the checkout and checks the row it prints for the scenario.
 
 | ID | Program | Measured peak | `scenario` row |
 | --- | --- | ---: | --- |
-| cost_retained | [retained.lr](retained.lr) | 80 | `{alloc}`, 2 requests, 80 bytes |
-| cost_move | [moved.lr](moved.lr) | 80 | `{alloc}`, 2 requests, 80 bytes |
-| cost_callback | [callback.lr](callback.lr) | 8 | `{alloc}`, 8 requests, unknown bytes |
+| cost_retained | [retained.lyr](retained.lyr) | 80 | `{alloc}`, 2 requests, 80 bytes |
+| cost_move | [moved.lyr](moved.lyr) | 80 | `{alloc}`, 2 requests, 80 bytes |
+| cost_callback | [callback.lyr](callback.lyr) | 8 | `{alloc}`, 8 requests, unknown bytes |
 
 In `cost_retained` the parent holds 32 bytes across a child that
 reserves 48. In `cost_move` the child returns its 48 bytes and the
@@ -36,7 +36,7 @@ hold for every run of the function. `cost_callback` bounds the eight
 requests, but each size reaches `requests` as an argument, so the query
 leaves its bytes unknown. The measurement still observes eight bytes.
 
-[bounds.lr](bounds.lr) holds the cases beside these rows. `choice` gets
+[bounds.lyr](bounds.lyr) holds the cases beside these rows. `choice` gets
 2 requests and 7 bytes from different arms. `picked` passes 9 or 5
 through a branch straight into the allocator, `filled` allocates in a
 loop and `nested` in a recursive call, so all three are unknown.

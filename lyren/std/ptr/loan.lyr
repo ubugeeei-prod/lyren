@@ -1,0 +1,323 @@
+// Loans of the raw access model in lyren/.x/spec/18-interfaces.md, after
+// origin.lyr. A view or a shared loan is a child of the origin it was made
+// from, with at most that origin's rights, recorded in the pool's loan
+// table. An origin is live only while its own loan and every loan above
+// it are. Ending a loan therefore ends everything made from it, while its
+// parent keeps the rights it still has, and no operation revives it.
+
+// A loan table record has nine words: its generation, its state, the
+// parent loan (0 for the owner, otherwise its index + 1) and the parent's
+// generation, the reservation's slot and generation, the lowest address,
+// the end of the range and the kind, 1 shared or 2 exclusive.
+let loan_record :=
+  | (index : u32) : u32 -> index * 36
+
+let loan_total :=
+  | (loans : bytes) : u32 -> size loans / 36
+
+// A view aligns to the largest power of two that divides its element
+// width, up to eight bytes. That is the alignment of every scalar. It may
+// be stricter than a record of smaller scalars needs, never weaker.
+let natural_alignment :=
+  | (width : u32) : u32 -> match true with
+    | _ when width = 0     -> 1
+    | _ when width % 8 = 0 -> 8
+    | _ when width % 4 = 0 -> 4
+    | _ when width % 2 = 0 -> 2
+    | _                    -> 1
+
+// A loan keeps the permission it was made from, except that ownership
+// stays with the owner.
+let lent :=
+  | (right : permission) : permission -> match right with
+    | shared    -> shared
+    | exclusive -> exclusive
+    | owned     -> exclusive
+
+let loan_kind :=
+  | (right : permission) : u32 -> match right with
+    | shared    -> 1
+    | exclusive -> 2
+    | owned     -> 2
+
+// Whether the record is live at the generation an origin recorded, for
+// the reservation in slot at generation.
+let loan_matches :=
+  | (loans : bytes) (record lent_at slot generation : u32) : bool -> (
+    let state       := pool_word loans (record + 4);
+    let recorded    := pool_word loans record;
+    let loan_slot   := pool_word loans (record + 16);
+    let reserved_at := pool_word loans (record + 20);
+    match true with
+      | _ when differs state slot_live  -> false
+      | _ when differs recorded lent_at -> false
+      | _ when differs loan_slot slot   -> false
+      | _                               -> reserved_at = generation
+  )
+
+// Walk from a loan up to the owner. Each step moves to the parent, and
+// the walk gives up after one step per record, so even a forged chain
+// ends.
+let chain_from :=
+  | (loans : bytes) (loan lent_at slot generation steps : u32) : bool ->
+    match true with
+      | _ when loan = 0  -> true
+      | _ when steps = 0 -> false
+      | _ when opposite (loan - 1 < loan_total loans) -> false
+      | _ -> (
+        let record    := loan_record (loan - 1);
+        let parent    := pool_word loans (record + 8);
+        let parent_at := pool_word loans (record + 12);
+        match loan_matches loans record lent_at slot generation with
+          | false -> false
+          | true  -> chain_from loans parent parent_at slot generation (steps - 1)
+      )
+
+// Whether a loan, at the generation an origin recorded, and every loan
+// above it are live for the reservation in slot at generation. The owner
+// is loan 0 and always passes here.
+let loan_chain_live :=
+  | (loans : bytes) (loan lent_at slot generation : u32) : bool ->
+    chain_from loans loan lent_at slot generation (loan_total loans)
+
+// Free one record under its next generation, or retire it at the largest.
+let end_loan_record :=
+  | (loans : bytes) (record : u32) : u32 -> (
+    let generation := pool_word loans record;
+    match generation = largest_word with
+      | true  -> pool_store_word loans (record + 4) slot_retired
+      | false -> (
+        let _ := pool_store_word loans record (generation + 1);
+        pool_store_word loans (record + 4) slot_free
+      )
+  )
+
+// Whether a record's parent is the owner or a record still live at the
+// generation the record names.
+let parent_live :=
+  | (loans : bytes) (record : u32) : bool -> (
+    let parent    := pool_word loans (record + 8);
+    let parent_at := pool_word loans (record + 12);
+    match true with
+      | _ when parent = 0 -> true
+      | _ when opposite (parent - 1 < loan_total loans) -> false
+      | _ -> (
+        let above := loan_record (parent - 1);
+        match pool_word loans (above + 4) = slot_live with
+          | true  -> pool_word loans above = parent_at
+          | false -> false
+      )
+  )
+
+// One pass over the table that ends each live loan whose parent has ended.
+// Returns how many loans it ended.
+let sweep_pass :=
+  | (loans : bytes) (index ended : u32) : u32 -> match index < loan_total loans with
+    | false -> ended
+    | true  -> (
+      let record := loan_record index;
+      let orphan := match pool_word loans (record + 4) = slot_live with
+        | true  -> opposite (parent_live loans record)
+        | false -> false;
+      match orphan with
+        | true  -> (
+          let _ := end_loan_record loans record;
+          sweep_pass loans (index + 1) (ended + 1)
+        )
+        | false -> sweep_pass loans (index + 1) ended
+    )
+
+// Repeat passes until one ends nothing, so every descendant of an ended
+// loan ends too and frees its record. A pass that continues has ended at
+// least one record, so at most one pass per record runs.
+let sweep_orphans :=
+  | (loans : bytes) (passes : u32) : u32 -> match passes with
+    | 0 -> 0
+    | _ -> match sweep_pass loans 0 0 with
+      | 0 -> 0
+      | _ -> sweep_orphans loans (passes - 1)
+
+// End every live loan of the reservation in slot, when the reservation
+// itself ends, so the table never fills with loans of dead reservations.
+let end_slot_loans :=
+  | (loans : bytes) (slot index : u32) : u32 -> match index < loan_total loans with
+    | false -> 0
+    | true  -> (
+      let record := loan_record index;
+      let live   := pool_word loans (record + 4) = slot_live;
+      let _      := match live with
+        | true  -> match pool_word loans (record + 16) = slot with
+          | true  -> end_loan_record loans record
+          | false -> 0
+        | false -> 0;
+      end_slot_loans loans slot (index + 1)
+    )
+
+// The lowest free record, or the record total when every one is in use.
+let loan_free :=
+  | (loans : bytes) (index total : u32) : u32 -> match index < total with
+    | false -> total
+    | true  -> match pool_word loans (loan_record index + 4) = slot_free with
+      | true  -> index
+      | false -> loan_free loans (index + 1) total
+
+// Fill a free record with a loan of the range from low to high, made from
+// the origin from.
+let record_loan :=
+  | (loans : bytes) (record : u32)
+    (origin (_, slot, generation, _, _, _, parent, parent_at) : origin)
+    (low high kind : u32) : u32 -> (
+    let _ := pool_store_word loans (record + 4)  slot_live;
+    let _ := pool_store_word loans (record + 8)  parent;
+    let _ := pool_store_word loans (record + 12) parent_at;
+    let _ := pool_store_word loans (record + 16) slot;
+    let _ := pool_store_word loans (record + 20) generation;
+    let _ := pool_store_word loans (record + 24) low;
+    let _ := pool_store_word loans (record + 28) high;
+    pool_store_word loans (record + 32) kind
+  )
+
+// Record a loan of the range from low to high with a permission, as a
+// child of the live origin from, and point it at location. A full table
+// refuses the loan.
+let lend :=
+  | (pool (_, _, _, loans, _, _, _) : pool) (from : origin) (low high location : u32)
+    (right : permission) : derivation -> (
+    let origin (owner, slot, generation, _, _, _, _, _) := from;
+    let index := loan_free loans 0 (loan_total loans);
+    match index = loan_total loans with
+      | true  -> derive_refused loans_exhausted
+      | false -> (
+        let record  := loan_record index;
+        let lent_at := pool_word loans record;
+        let _       := record_loan loans record from low high (loan_kind right);
+        let child   := origin (
+          owner, slot, generation, low, high, right, index + 1, lent_at
+        );
+        derived (pointer (child, location))
+      )
+  )
+
+// Whether a loan is the origin's own or one above it. The chain is live,
+// as origin_check found, and the walk stops after one step per record.
+let on_chain :=
+  | (loans : bytes) (target loan steps : u32) : bool -> match true with
+    | _ when loan = 0      -> false
+    | _ when loan = target -> true
+    | _ when steps = 0     -> false
+    | _ -> (
+      let parent := pool_word loans (loan_record (loan - 1) + 8);
+      on_chain loans target parent (steps - 1)
+    )
+
+// How the record at index bears on an access of the range from low to
+// high through a loan of slot: 0 not at all, 1 an exclusive loan off the
+// accessor's chain suspends it, 2 a shared loan off the chain freezes a
+// write. Only a live loan of the same reservation over a common byte
+// counts.
+let loan_blocks :=
+  | (loans : bytes) (index slot loan low high : u32) (writing : bool) : u32 -> (
+    let record  := loan_record index;
+    let live    := pool_word loans (record + 4)  = slot_live;
+    let same    := pool_word loans (record + 16) = slot;
+    let overlap := match low < pool_word loans (record + 28) with
+      | true  -> pool_word loans (record + 24) < high
+      | false -> false;
+    let exclusive_loan := pool_word loans (record + 32) = 2;
+    match true with
+      | _ when opposite live    -> 0
+      | _ when opposite same    -> 0
+      | _ when opposite overlap -> 0
+      | _ when on_chain loans (index + 1) loan (loan_total loans) -> 0
+      | _ when exclusive_loan -> 1
+      | _ when writing        -> 2
+      | _                     -> 0
+  )
+
+let conflict_from :=
+  | (loans : bytes) (index slot loan low high : u32) (writing : bool) : access ->
+    match index < loan_total loans with
+      | false -> permitted
+      | true  -> match loan_blocks loans index slot loan low high writing with
+        | 0 -> conflict_from loans (index + 1) slot loan low high writing
+        | 1 -> denied suspended
+        | _ -> denied frozen
+
+// The raw access model's conflicts for an access of the range from low to
+// high through the origin from. An active exclusive loan suspends every
+// overlapping access through its ancestors and siblings, and an active
+// shared loan freezes their overlapping writes. Loans on the origin's own
+// chain never conflict with it, and ending a loan lifts its conflicts.
+let loan_conflict :=
+  | (pool (_, _, _, loans, _, _, _) : pool)
+    (origin (_, slot, _, _, _, _, loan, _) : origin) (low high : u32) (writing : bool)
+    : access ->
+    conflict_from loans 0 slot loan low high writing
+
+let lends_exclusively :=
+  | (right : permission) : bool -> match right with
+    | shared    -> false
+    | exclusive -> true
+    | owned     -> true
+
+// Lend once the other live loans allow it: an exclusive loan forms like a
+// write over its range and a shared one like a read.
+let lend_checked :=
+  | (heap : pool) (from : origin) (low high location : u32) (right : permission)
+    : derivation -> (
+    let writing := lends_exclusively right;
+    match loan_conflict heap from low high writing with
+      | denied reason -> derive_refused reason
+      | permitted     -> lend heap from low high location right
+  )
+
+// A typed view of count elements of width bytes at p: a loan of exactly
+// those bytes, which can read and write as p could but never release.
+// Forming it touches no storage, but even an empty view needs a live
+// origin, and its start is aligned like a reference to the element.
+let view :=
+  | (heap : pool) (pointer (from, location) : pointer) (count width : u32)
+    : derivation -> (
+    let origin (_, _, _, _, _, right, _, _) := from;
+    let length    := count * width;
+    let alignment := natural_alignment width;
+    let placed    := match product_fits count width with
+      | false -> denied wrapping_range
+      | true  -> placement_check from location length alignment false;
+    let finish := location + length;
+    match origin_check heap from with
+      | denied reason -> derive_refused reason
+      | permitted     -> match placed with
+        | denied reason -> derive_refused reason
+        | permitted     -> lend_checked heap from location finish location (lent right)
+  )
+
+// Lend p for reading only, over the same range and at the same address.
+// Equal addresses do not give equal permissions: the loan never writes,
+// and every pointer or view made from it stays shared.
+let share :=
+  | (heap : pool) (pointer (from, location) : pointer) : derivation -> (
+    let origin (_, _, _, low, high, _, _, _) := from;
+    match origin_check heap from with
+      | denied reason -> derive_refused reason
+      | permitted     -> lend_checked heap from low high location shared
+  )
+
+// End the loan p belongs to and, with it, every loan made from it, which
+// frees their records and lifts their conflicts. The owner and the other
+// loans keep their rights. The owner is no loan, and a dead loan cannot
+// end twice.
+let end_loan :=
+  | (heap : pool) (pointer (from, _) : pointer) : release_result -> (
+    let pool (_, _, _, loans, _, _, _) := heap;
+    let origin (_, _, _, _, _, _, loan, _) := from;
+    match origin_check heap from with
+      | denied reason -> release_refused reason
+      | permitted     -> match loan with
+        | 0 -> release_refused not_loan
+        | _ -> (
+          let _ := end_loan_record loans (loan_record (loan - 1));
+          let _ := sweep_orphans loans (loan_total loans);
+          released
+        )
+  )

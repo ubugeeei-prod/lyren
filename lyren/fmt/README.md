@@ -10,26 +10,26 @@ does not exist fails before any filter runs, with status 1, nothing on
 stdout and its path on stderr. An empty file formats to nothing.
 
 ```text
-$ lr fmt --next sample.lr
+$ lr fmt --next sample.lyr
 let combine :=
   | x y -> (x | y)
-$ lr fmt --next missing.lr
-lr: Missing source file missing.lr
+$ lr fmt --next missing.lyr
+lr: Missing source file missing.lyr
 ```
 
 A directory or a file without read permission gives
 `lr: Cannot read source file` and its path.
 
 Each command runs a filter installed beside `lr`. The
-[workspace builder](../../.x/workspace.lr) lists `fmt` with the shared
+[workspace builder](../../.x/workspace.lyr) lists `fmt` with the shared
 filters and builds `fmt_next` beside the editor's next-dialect filters,
 which stay out of the tool archive. [The formatter
 tests](../../tests/compiler/fmt/) run both through `lr`.
 
 ## S0
 
-[utf8.lr](../std/text/utf8.lr), [table.lr](table.lr), [align.lr](align.lr) and
-[fmt.lr](fmt.lr) in this order are a standalone Lyren program. Follow the
+[utf8.lyr](../std/text/utf8.lyr), [table.lyr](table.lyr), [align.lyr](align.lyr) and
+[fmt.lyr](fmt.lyr) in this order are a standalone Lyren program. Follow the
 [native build instructions](../../.x/checks.md) through
 `probes pack`. The resulting `workspace-tools/fmt` filter takes a source
 file on stdin and writes the formatted bytes to stdout.
@@ -44,7 +44,7 @@ declaration move two spaces in with it, up to a line that starts a
 sibling clause: a bar outside parentheses while no match is open there.
 A comment right before the next declaration stays at the margin. So
 `let body := | (index : u32) -> (` keeps its locals one level inside the
-clause, as [bodies.lr](../../tests/compiler/fmt/bodies.lr) shows. A
+clause, as [bodies.lyr](../../tests/compiler/fmt/bodies.lyr) shows. A
 leading comment block stays with its declaration. Each inline match arm
 starts on a fresh line.
 Operators of related lines [line up](#alignment). Local bindings keep
@@ -84,7 +84,7 @@ Only lines that read as a table align. A new column starts at a line that
 - is an arm without `->` on the line of its bar.
 
 A character takes one column, and two from U+3000 on, where Japanese,
-Chinese and Korean text starts. The [width rule](../../.x/lint/code_width.lr)
+Chinese and Korean text starts. The [width rule](../../.x/lint/code_width.lyr)
 counts in the same way.
 
 A last arm `| _` with its body on the same line joins the guards above it
@@ -126,8 +126,8 @@ and 1,104 range replacements.
 ## Next dialect
 
 The `fmt_next` filter is the [syntax library](../syntax/), without the
-tree printer of observe.lr, followed by the width pass of
-[width.lr](width.lr) and by [next.lr](next.lr). It parses the source
+tree printer of observe.lyr, followed by the width pass of
+[width.lyr](width.lyr) and by [next.lyr](next.lyr). It parses the source
 and writes its
 [layout](../syntax/README.md#layout), which changes
 only whitespace between tokens, once the [clause inputs](#clause-inputs)
@@ -145,7 +145,7 @@ asks. After the first element of a sequence, an element whose source
 has a blank line before it, ahead of any comment, keeps one blank line
 there, and any number of blank lines become one. Every other blank line
 inside a declaration goes, as in the layout. So in
-[locals.lr](../../tests/compiler/fmt/locals.lr)
+[locals.lyr](../../tests/compiler/fmt/locals.lyr)
 
 ```text
 let total :=
@@ -168,7 +168,7 @@ The formatter never rewrites text that it could not parse. A top-level
 declaration with a missing or error node comes back byte for byte, with
 the whitespace and comments before it, and with the rest of the file when
 it is the last one. The complete declarations around it are laid out,
-exit 0. So in [recovered.lr](../../tests/compiler/fmt/recovered.lr)
+exit 0. So in [recovered.lyr](../../tests/compiler/fmt/recovered.lyr)
 
 ```text
 let combine:=| x y->(x|y)
@@ -207,7 +207,7 @@ the filter before it writes any layout. `lr` then prints one line and
 exits with status 1:
 
 ```text
-$ lr fmt --next deep.lr
+$ lr fmt --next deep.lyr
 lr: Next-dialect depth limit at byte 16
 ```
 
@@ -226,7 +226,7 @@ spells the inputs of a clause the way an application spells its
 arguments, so the formatter omits a group in parentheses that holds one
 name and nothing else, as an input of a clause: a declaration's clause,
 a match arm or a callback. In
-[inputs.lr](../../tests/compiler/fmt/inputs.lr)
+[inputs.lyr](../../tests/compiler/fmt/inputs.lyr)
 `let first : u8 -> u8 -> u8 := | (x) (y) -> x` becomes
 
 ```text
@@ -269,7 +269,7 @@ moving all of its lines together keeps its value. The filter does that
 whenever the line that opens one moves: the closing quotes go one level
 past the indentation of that line, and every other nonblank line keeps
 its place relative to them. In
-[strings.lr](../../tests/compiler/fmt/strings.lr) a record field
+[strings.lyr](../../tests/compiler/fmt/strings.lyr) a record field
 
 ```text
 let case := (
@@ -315,8 +315,8 @@ deciding that layout and writing it, the filter visits the tree outside
 in and breaks each line that passes 88 columns where the tree offers a
 break. It counts columns as arrow alignment does, two for a wide
 character such as kana or Han, as in
-[columns.lr](../../tests/compiler/fmt/columns.lr). A trailing comment
-does not count, as in the [width rule](../../.x/lint/code_width.lr). A
+[columns.lyr](../../tests/compiler/fmt/columns.lyr). A trailing comment
+does not count, as in the [width rule](../../.x/lint/code_width.lyr). A
 line ends wherever the layout writes a break, also before a string that
 follows the name `raw`, which the layout keeps on a line of its own.
 
@@ -340,9 +340,9 @@ follows the name `raw`, which the layout keeps on a line of its own.
   ends at its first line break and the line that closes one starts after
   its last, where its [closing quotes](#multiline-strings) will be, and
   each passes the limit on its own, as in
-  [strings.lr](../../tests/compiler/fmt/strings.lr).
+  [strings.lyr](../../tests/compiler/fmt/strings.lyr).
 
-For example, [wide.lr](../../tests/compiler/fmt/wide.lr) holds
+For example, [wide.lyr](../../tests/compiler/fmt/wide.lyr) holds
 
 ```text
 let hangs := | (value : u32) -> combine value (value + 1) (value + 2) (value + 3) (value + 4) value1
@@ -393,7 +393,7 @@ declaration spells start a line each, whatever its width. A record here
 is a group of two or more labeled components, each a field with its
 type, as in `port : u32`, or a field with a value or a default, as in
 `retries : u32 := 3`, either the whole value or the one argument of
-`new`. [records.lr](../../tests/compiler/fmt/records.lr) holds
+`new`. [records.lyr](../../tests/compiler/fmt/records.lyr) holds
 `let settings := new (port : u32, retries : u32 := 3,)`, which
 `lr fmt --next` prints as
 
@@ -411,8 +411,8 @@ above. Representative sources write their records this way: with the
 rule, 486 of them already equal their layout instead of 449.
 
 On Apple silicon the packaged filter took 0.095 s for
-[lexer.lr](../syntax/lexer.lr), 22,657 bytes, and 0.23 s for it joined
-with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
+[lexer.lyr](../syntax/lexer.lyr), 22,657 bytes, and 0.23 s for it joined
+with expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
 Its trimmed unit is 77,361 of the 143,359 bytes that the
@@ -421,14 +421,14 @@ the spaces that separate no two tokens. Measured as each landed, the
 width pass took 7,204 bytes, the record rule 2,250, the local groups
 1,049, the step budget 1,009, wide columns in the layout 350, the
 clause inputs 1,829, the groups inside patterns 771 and the lines that
-open a multiline string 1,130, which also took lexer.lr and
-expressions.lr, 43,304 bytes, from 0.185 s to 0.19 s. Omitting 3,000
+open a multiline string 1,130, which also took lexer.lyr and
+expressions.lyr, 43,304 bytes, from 0.185 s to 0.19 s. Omitting 3,000
 groups from 1,000 declarations in 28 KB took 0.30 s instead of 0.24 s,
 the second parse included, and a source without such a group costs no
 second parse. Moving multiline strings took 420 bytes and no token, as
 the change also reused the lexer's line ends and byte search, compared
 new and raw as packed words and dropped each clause's alignment as it
-breaks. Its second read and write took lexer.lr and expressions.lr,
+breaks. Its second read and write took lexer.lyr and expressions.lyr,
 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
 take 0.17 s. The unit binds 21,910 of 36,998 tokens, its process
 prefix included. Before the wide compiler C0's 21,998 bound what it could

@@ -5,12 +5,12 @@ CLI, then checks the example and all 47 cases below. The expectations
 use literal diagnostics, hand-encoded sections and the checked-in
 polynomial. They share no instruction encoders with the compiler.
 The same job runs the [session checks](../../../coda/native/session.md)
-in session_bounds.lr, session_capacity.lr, session_limits.lr and
-session_probe.lr. The lifecycle checks in session.lr and
-session_reuse.lr follow the shared lifecycle_fixtures.lr. The edit
-checks in session_edits.lr, session_shifts.lr and session_bodies.lr
-follow edit_fixtures.lr and edit_paths.lr. session_moves.lr follows
-edit_fixtures.lr alone.
+in session_bounds.lyr, session_capacity.lyr, session_limits.lyr and
+session_probe.lyr. The lifecycle checks in session.lyr and
+session_reuse.lyr follow the shared lifecycle_fixtures.lyr. The edit
+checks in session_edits.lyr, session_shifts.lyr and session_bodies.lyr
+follow edit_fixtures.lyr and edit_paths.lyr. session_moves.lyr follows
+edit_fixtures.lyr alone.
 It also replays the Wire inputs of these cases and the 94 verifier cases
 through the session probe and compares each result with the compiler.
 
@@ -23,13 +23,13 @@ directory D. Assemble these units from the repository root.
 N=lyren/compiler/backends/native
 V=tests/compiler/coda
 Q=tests/compiler/coda-native
-cat "$N"/{process,host_process}.lr lyren/build/native/host.lr \
-  "$V"/{fixtures,limits,cases}.lr "$Q/cases.lr" > "$D/common.lr"
-cat "$D/common.lr" "$V/probe_io.lr" "$Q/probe.lr" > "$D/checker.lr"
-cat "$D/common.lr" tests/compiler/native/{run,elf}.lr \
-  "$Q/replay.lr" > "$D/replay.lr"
-cat "$Q/polynomial.lr" > "$D/polynomial.lr"
-cat coda/wire.lr "$Q/stress.lr" > "$D/stress.lr"
+cat "$N"/{process,host_process}.lyr lyren/build/native/host.lyr \
+  "$V"/{fixtures,limits,cases}.lyr "$Q/cases.lyr" > "$D/common.lyr"
+cat "$D/common.lyr" "$V/probe_io.lyr" "$Q/probe.lyr" > "$D/checker.lyr"
+cat "$D/common.lyr" tests/compiler/native/{run,elf}.lyr \
+  "$Q/replay.lyr" > "$D/replay.lyr"
+cat "$Q/polynomial.lyr" > "$D/polynomial.lyr"
+cat coda/wire.lyr "$Q/stress.lyr" > "$D/stress.lyr"
 ```
 
 Build checker, polynomial and stress as ordinary native units. Only
@@ -78,13 +78,13 @@ Check the first four bytes before linking. No report imports are needed.
 
 ```
 C=lyren/bootstrap/c0/core
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  "$N/process_entry.lr" > "$D/bind.lr"
-cat "$N"/{linux_x64,linux_process}.lr > "$D/link.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$N/process_entry.lyr" > "$D/bind.lyr"
+cat "$N"/{linux_x64,linux_process}.lyr > "$D/link.lyr"
 ```
 
 ```
-"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+"$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 test "$(head -c 4 "$D/replay.lrp")" = LRP2
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 chmod 700 "$D/replay"
@@ -97,7 +97,7 @@ DIR/stdin, DIR/stdout and DIR/stderr after a failed generated case.
 
 ## Execute the generated Wasm
 
-The [WASI runner](../../../.x/wasi_tests.lr) builds both front ends in a
+The [WASI runner](../../../.x/wasi_tests.lyr) builds both front ends in a
 clean workspace. It validates their outputs with wasm-tools and runs the
 caller on Wasmtime. The negative control compiles a different polynomial
 and must trap at the comparison.

@@ -6,7 +6,7 @@ For records that cross a C boundary, see [C boundary records](abi/README.md).
 
 ## Linux x86-64 lowering
 
-[linux_x64.lr](linux_x64.lr) translates validated B0 v1 records to machine
+[linux_x64.lyr](linux_x64.lyr) translates validated B0 v1 records to machine
 code. Pass a B0 image on standard input. A malformed image stops before
 the first output byte. Always check the process result before using output.
 This is a Linux x86-64 prototype with the same input limits as the seed.
@@ -33,11 +33,11 @@ work=$(mktemp -d)
 seed=../../../bootstrap/b0/mlir/linux0.static
 "$seed" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-cat linux_x64.lr lower_entry.lr > "$work/lower.lr"
-"$work/c0" < "$work/lower.lr" > "$work/backend.b0"
+cat linux_x64.lyr lower_entry.lyr > "$work/lower.lyr"
+"$work/c0" < "$work/lower.lyr" > "$work/backend.b0"
 "$seed" < "$work/backend.b0" > "$work/lower"
 chmod 700 "$work/lower"
-"$work/c0" < ../../examples/tree.lr > "$work/tree.b0"
+"$work/c0" < ../../examples/tree.lyr > "$work/tree.b0"
 "$work/lower" < "$work/tree.b0" > "$work/tree"
 chmod 700 "$work/tree"
 "$work/tree"
@@ -58,20 +58,20 @@ The frontend and backend can share the instruction buffer in a single C0
 program. Source concatenation simply joins complete declarations, including
 exactly one entry point. The combined program takes Lyren source on stdin
 and emits an executable directly on stdout. Its comments and indentation
-exceed C0's source limit, so the [input filter](../../../build/native/bind_input.lr)
+exceed C0's source limit, so the [input filter](../../../build/native/bind_input.lyr)
 drops them first.
 
 ```
-"$work/c0" < ../../../build/native/bind_input.lr | "$work/lower" > "$work/trim"
+"$work/c0" < ../../../build/native/bind_input.lyr | "$work/lower" > "$work/trim"
 chmod 700 "$work/trim"
-cat ../../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  linux_x64.lr compile_entry.lr | "$work/trim" > "$work/native.lr"
-"$work/c0" < "$work/native.lr" > "$work/native.b0"
+cat ../../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  linux_x64.lyr compile_entry.lyr | "$work/trim" > "$work/native.lyr"
+"$work/c0" < "$work/native.lyr" > "$work/native.b0"
 "$work/lower" < "$work/native.b0" > "$work/native"
 chmod 700 "$work/native"
-"$work/native" < "$work/native.lr" > "$work/native-again"
+"$work/native" < "$work/native.lyr" > "$work/native-again"
 cmp "$work/native" "$work/native-again"
-"$work/native" < ../../examples/tree.lr > "$work/tree-again"
+"$work/native" < ../../examples/tree.lyr > "$work/tree-again"
 cmp "$work/tree" "$work/tree-again"
 ```
 
@@ -82,7 +82,7 @@ programs from trusted sources and check the exit status before using output.
 
 ## Compact Linux process images
 
-The [process linker](linux_process.lr) and the file filters below share
+The [process linker](linux_process.lyr) and the file filters below share
 a layout pass. It builds an address table from the exact encoded lengths,
 including fuel checks. Both emitters verify each length before moving
 to the next instruction. Only the suffix containing host helpers needs
@@ -98,9 +98,9 @@ when the code ends partway through a block.
 
 ## File filters on Linux x86-64
 
-[filter_entry.lr](filter_entry.lr) is an opt-in entry point for tools that
+[filter_entry.lyr](filter_entry.lyr) is an opt-in entry point for tools that
 receive a complete input file and write a separate output file. The
-[workspace fixture builder](../../../../.x/workspace.lr) uses it for its
+[workspace fixture builder](../../../../.x/workspace.lyr) uses it for its
 private tool directory. The ordinary lowerer still performs one operation
 per byte. Use that lowerer when another process observes read progress,
 shares a file offset or needs output before providing more input.
@@ -115,7 +115,7 @@ exit. A failed drain exits directly to avoid repeating a partial write.
 The continuation address lives in R9 so buffering leaves the B0 return
 stack and fuel counts intact.
 
-[The copy fixture](../../../build/tests/filter_io.lr) checks empty, partial,
+[The copy fixture](../../../build/tests/filter_io.lyr) checks empty, partial,
 exact and multi-page output, including failure after the final byte.
 Its timings include startup, input and output. Each of seven alternating
 pairs runs the same 64 KiB payload, then checks the bytes outside the

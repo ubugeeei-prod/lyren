@@ -1,0 +1,254 @@
+let template_source :=
+  | (_ : u32) -> (
+    let head := literal "let label! :=\\n  | (level : u32) : bytes -> (level)\\n\\n";
+    let body := literal "let f :=\\n  | (_ : u32) -> label!(1)";
+    append head body
+  )
+
+let ordinary_session :=
+  | (dir : u32) -> (
+    let c := initialized (tool (dir, "lsp"));
+    let _ := open_document c "ordinary.lyr" "1" (template_source 0);
+    let _ := contains (receive c) "\"severity\":1";
+    let _ := open_document c "proof.lyr" "1" (proof_source 0);
+    let _ := contains (receive c) "\"code\":\"E30\"";
+    finish c 0
+  )
+
+let label_hover :=
+  | (c : client) -> (
+    let value := "label : (u32) -> bytes (template at byte 4)";
+    let _     := expect_hover c 0 4  value 4  9;
+    let _     := expect_hover c 4 21 value 17 22;
+    exact (ask_hover c 4 22) (no_hover 0)
+  )
+
+// The second call occurs after a contracting expansion. Its error must
+// point at the original name, with the definition in the diagnostic text.
+let adjacent_calls :=
+  | (c : client) (uri : bytes) -> (
+    let at     := point (4, 26);
+    let _      := change c uri 2 (patch at at " label!(2)");
+    let result := receive c;
+    let _      := contains result "\"version\":2";
+    let _      := contains result "\"start\":{\"line\":4,\"character\":27}";
+    let _      := contains result "\"code\":\"E10\"";
+    let _      := contains result "Byte E10@88 (template at byte 4)";
+    let _      := exact (ask_hover c 0 4) (no_hover 0);
+    let _      := change c uri 3 (patch at (point (4, 36)) "");
+    let _      := contains (receive c) "\"version\":3,\"diagnostics\":[]";
+    label_hover c
+  )
+
+let invalid_argument :=
+  | (c : client) (uri : bytes) -> (
+    let wrong  := patch (point (4, 24)) (point (4, 25)) "true";
+    let _      := change c uri 4 wrong;
+    let result := receive c;
+    let _      := contains result "\"start\":{\"line\":4,\"character\":24}";
+    let _      := contains result "\"code\":\"E11\"";
+    let _      := contains result "Template type mismatch";
+    let fixed  := patch (point (4, 24)) (point (4, 28)) "1";
+    let _      := change c uri 5 fixed;
+    contains (receive c) "\"version\":5,\"diagnostics\":[]"
+  )
+
+let missing_template :=
+  | (c : client) (uri : bytes) -> (
+    let rename  := patch (point (4, 17)) (point (4, 22)) "other";
+    let _       := change c uri 6 rename;
+    let result  := receive c;
+    let _       := contains result "\"code\":\"E63\"";
+    let _       := contains result "\"start\":{\"line\":4,\"character\":17}";
+    let _       := contains result "Unknown template 'other!'";
+    let restore := patch (point (4, 17)) (point (4, 22)) "label";
+    let _       := change c uri 7 restore;
+    contains (receive c) "\"version\":7,\"diagnostics\":[]"
+  )
+
+// Removing the only template leaves no declaration prefix. The call
+// still needs an original location and must regain hover on repair.
+let missing_prefix :=
+  | (c : client) (uri : bytes) -> (
+    let orphan := replacement "let f :=\\n  | (_ : u32) -> label!(1)";
+    let _      := change c uri 10 orphan;
+    let result := receive c;
+    let _      := contains result "\"version\":10";
+    let _      := contains result "\"start\":{\"line\":1,\"character\":17}";
+    let _      := contains result "Byte E63@26 Unknown template 'label!'";
+    let _      := exact (ask_hover c 1 17) (no_hover 0);
+    let start  := point (0, 0);
+    let head   := "let label! :=\\n  | (level : u32) : bytes -> (level)\\n\\n";
+    let _      := change c uri 11 (patch start start head);
+    let _      := contains (receive c) "\"version\":11,\"diagnostics\":[]";
+    label_hover c
+  )
+
+let captured_name :=
+  | (c : client) (uri : bytes) -> (
+    let shadow  := patch (point (3, 4)) (point (3, 5)) "level";
+    let _       := change c uri 8 shadow;
+    let result  := receive c;
+    let _       := contains result "\"start\":{\"line\":3,\"character\":4}";
+    let _       := contains result "\"code\":\"E17\"";
+    let _       := contains result "Choose a distinct template or parameter name";
+    let restore := patch (point (3, 4)) (point (3, 9)) "f";
+    let _       := change c uri 9 restore;
+    contains (receive c) "\"version\":9,\"diagnostics\":[]"
+  )
+
+let label_source :=
+  | (_ : u32) -> (
+    let head := literal "let label! :=\\n  | (ok : bool) : bytes -> (\\n";
+    let test := literal "    match ok with\\n      | true  -> \\\"yes\\\"\\n";
+    let rest := literal "      | false -> \\\"no\\\"\\n  )\\n\\nlet show :=\\n";
+    let body := literal "  | (ready : bool) (ok : u32) -> label!(ready)";
+    append (append head test) (append rest body)
+  )
+
+// The template parameter and caller's integer share a spelling. Replacing
+// the Boolean with that integer must fail at the call in the editor.
+let label_edits :=
+  | (c : client) -> (
+    let uri     := "file:///label.lyr";
+    let _       := open_document c uri "1" (label_source 0);
+    let _       := contains (receive c) "\"version\":1,\"diagnostics\":[]";
+    let start   := point (8, 40);
+    let _       := change c uri 2 (patch start (point (8, 45)) "ok");
+    let wrong   := receive c;
+    let _       := contains wrong "\"version\":2";
+    let _       := contains wrong "\"start\":{\"line\":8,\"character\":33}";
+    let _       := contains wrong "Byte E18@156 (template at byte 4)";
+    let _       := contains wrong "For a label, pass a Boolean name or literal.";
+    let _       := change c uri 3 (patch start (point (8, 42)) "lost");
+    let missing := receive c;
+    let _       := contains missing "\"version\":3";
+    let _       := contains missing "Byte E19@156 (template at byte 4)";
+    let _       := change c uri 4 (patch start (point (8, 44)) "ready");
+    let _       := contains (receive c) "\"version\":4,\"diagnostics\":[]";
+    close_document c uri
+  )
+
+let proof_source :=
+  | (_ : u32) : u32 -> (
+    let head := literal "let m! :=\\n  | (a : bool) : u32 -> (\\n    match a with\\n";
+    let arms := literal "      | true  -> 1\\n      | false -> 0\\n  )\\n\\n";
+    let signature := literal "let proof :=\\n  | (p : u32 -> type 0) (w : p 1) ";
+    let result    := literal ": p m!(true) -> w";
+    append (append head arms) (append signature result)
+  )
+
+// The result is indexed by the selected scalar. First change the index,
+// then use that scalar as a type. The first error points at the witness,
+// the next at the call itself. A fragment has no main to specialize.
+let proof_edits :=
+  | (c : client) -> (
+    let uri      := "x";
+    let _        := open_document c uri "1" (proof_source 0);
+    let _        := contains (receive c) "\"version\":1,\"diagnostics\":[]";
+    let value    := "m : (bool) -> u32 (template at byte 4)";
+    let _        := expect_hover c 8 38 value 38 39;
+    let wrong    := patch (point (8, 41)) (point (8, 45)) "false";
+    let _        := change c uri 2 wrong;
+    let mismatch := receive c;
+    let _        := contains mismatch "\"start\":{\"line\":8,\"character\":51}";
+    let _        := contains mismatch "Byte E38@160 Declared result mismatch.";
+    let _        := contains mismatch "Expected (p 0), found (p 1).";
+    let _        := exact (ask_hover c 8 38) (no_hover 0);
+    let repair   := patch (point (8, 41)) (point (8, 46)) "true";
+    let _        := change c uri 3 repair;
+    let _        := contains (receive c) "\"version\":3,\"diagnostics\":[]";
+    let _        := expect_hover c 8 38 value 38 39;
+    let remove   := patch (point (8, 36)) (point (8, 38)) "";
+    let _        := change c uri 4 remove;
+    let call     := receive c;
+    let _        := contains call "\"start\":{\"line\":8,\"character\":36}";
+    let _        := contains call "Byte E35@145 (template at byte 4)";
+    let at       := point (8, 36);
+    let _        := change c uri 5 (patch at at "p ");
+    let _        := contains (receive c) "\"version\":5,\"diagnostics\":[]";
+    close_document c uri
+  )
+
+// The template has literal patterns. After expansion only typed rows
+// remain, so the ordinary dialect scanner selects dependent checking.
+let overload_edits :=
+  | (c : client) -> (
+    let uri      := "x";
+    let head     := literal "let pick! :=\\n  | (flag : bool) : u32 -> (\\n";
+    let test     := literal "    match flag with\\n      | true  -> 1\\n";
+    let arms     := literal "      | false -> 0\\n  )\\n\\nlet choose :=\\n";
+    let first    := literal "  | (x : u32) : u32 -> x\\n";
+    let second   := literal "  | (b : bool) : u32 -> pick!(true)\\n\\n";
+    let result   := literal "let answer : u32 := choose true\\n";
+    let source   := append (cat head test arms) (cat first second result);
+    let _        := open_document c uri "1" source;
+    let _        := contains (receive c) "\"version\":1,\"diagnostics\":[]";
+    let value    := "pick : (bool) -> u32 (template at byte 4)";
+    let _        := expect_hover c 9 24 value 24 28;
+    let start    := point (11, 13);
+    let _        := change c uri 2 (patch start (point (11, 16)) "bool");
+    let wrong    := receive c;
+    let _        := contains wrong "\"start\":{\"line\":11,\"character\":21}";
+    let _        := contains wrong "Byte E38@202 Declared result mismatch.";
+    let _        := contains wrong "Expected bool, found u32.";
+    let _        := exact (ask_hover c 9 24) (no_hover 0);
+    let _        := change c uri 3 (patch start (point (11, 17)) "u32");
+    let _        := contains (receive c) "\"version\":3,\"diagnostics\":[]";
+    let _        := expect_hover c 9 24 value 24 28;
+    let argument := point (11, 27);
+    let _        := change c uri 4 (patch argument (point (11, 31)) "u32");
+    let missing  := receive c;
+    let _        := contains missing "Byte E43@208 No matching overload at input 1.";
+    let _        := contains missing "Candidates are \xe2\x88\x80 (x : u32) -> u32";
+    let _        := contains missing "\xe2\x88\x80 (b : bool) -> u32. Found type 0.";
+    let _        := exact (ask_hover c 9 24) (no_hover 0);
+    let _        := change c uri 5 (patch argument (point (11, 30)) "true");
+    let _        := contains (receive c) "\"version\":5,\"diagnostics\":[]";
+    let _        := expect_hover c 9 24 value 24 28;
+    close_document c uri
+  )
+
+let ordinary_fragments :=
+  | (c : client) -> (
+    let uri      := "x";
+    let plain    := literal "// m!(false)\\nlet t : type 0 := u32";
+    let _        := open_document c uri "1" plain;
+    let _        := contains (receive c) "\"version\":1,\"diagnostics\":[]";
+    let _        := expect_hover c 1 4 "t : type 0" 4 5;
+    let bad      := replacement "// m!(false)\\nlet t : type 0 := true";
+    let _        := change c uri 2 bad;
+    let mismatch := receive c;
+    let _        := contains mismatch "\"code\":\"E38\"";
+    let _        := contains mismatch "Expected type 0, found bool.";
+    let _        := change c uri 3 (replacement "env.test (\\n)");
+    let _        := contains (receive c) "\"version\":3,\"diagnostics\":[]";
+    close_document c uri
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _   := initialize_driver 0;
+    let dir := arg 1;
+    let _   := ordinary_session dir;
+    let _   := finish (launch (tool (dir, "lsp\x00--unknown"))) 1;
+    let c   := initialized (tool (dir, "lsp\x00--template-diagnostics"));
+    let uri := "x";
+    let _   := open_document c uri "1" (template_source 0);
+    let _   := contains (receive c) "\"version\":1,\"diagnostics\":[]";
+    let _   := label_hover c;
+    let _   := adjacent_calls c uri;
+    let _   := invalid_argument c uri;
+    let _   := missing_template c uri;
+    let _   := captured_name c uri;
+    let _   := missing_prefix c uri;
+    let _   := close_document c uri;
+    let _   := label_edits c;
+    let _   := proof_edits c;
+    let _   := overload_edits c;
+    let _   := ordinary_fragments c;
+    let _   := open_document c uri "1" (literal "let zero := 0");
+    let _   := contains (receive c) "\"version\":1,\"diagnostics\":[]";
+    let _   := expect_hover c 0 4 "zero : u32" 4 8;
+    finish c 0
+  )

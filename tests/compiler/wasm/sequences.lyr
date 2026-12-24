@@ -1,0 +1,114 @@
+// C0's slot helpers and frame steps, record by record: the execution
+// cases in executions.lyr place them and the reader in module.lyr finds
+// where they start. Each record is its opcode and operand.
+
+// The helpers are built from the pieces that C0's calling convention
+// names. The frame address is Const 0, Load, Const 256, Mul, Add.
+let frame_record :=
+  | (k : u32) : (u32, u32) -> match k with
+    | 0 -> (1,  0)
+    | 1 -> (16, 0)
+    | 2 -> (1, 256)
+    | 3 -> (7, 0)
+    | _ -> (5, 0)
+
+// A little-endian halfword replaces its address on the stack.
+let half_record :=
+  | (k : u32) : (u32, u32) -> match k with
+    | 0 -> (3,  0)
+    | 1 -> (16, 0)
+    | 2 -> (4,  0)
+    | 3 -> (1, 1)
+    | 4 -> (5,  0)
+    | 5 -> (16, 0)
+    | 6 -> (1, 256)
+    | 7 -> (7, 0)
+    | _ -> (5, 0)
+
+// The word load: the frame address plus the offset, the high half at
+// address + 2, then the low half, 31 records ending in Return.
+let reader_record :=
+  | (k : u32) : (u32, u32) -> match true with
+    | _ when k < 5  -> frame_record k
+    | _ when k = 5  -> (3, 0)
+    | _ when k = 6  -> (1, 2)
+    | _ when k = 7  -> (5, 0)
+    | _ when k < 17 -> half_record (k - 8)
+    | _ when k = 17 -> (1, 65536)
+    | _ when k = 18 -> (7, 0)
+    | _ when k = 19 -> (4, 0)
+    | _ when k < 29 -> half_record (k - 20)
+    | _ when k = 29 -> (5,  0)
+    | _             -> (15, 0)
+
+// Byte i of a store goes to byte 1's offset plus the frame address,
+// plus i after the first. That takes 7 records, or 9.
+let byte_address :=
+  | (i k : u32) : (u32, u32) -> match true with
+    | _ when k = 0 -> (1, 1)
+    | _ when k = 1 -> (16, 0)
+    | _ when k < 7 -> frame_record (k - 2)
+    | _ when k = 7 -> (1, i)
+    | _            -> (5, 0)
+
+let address_length :=
+  | (i : u32) : u32 -> match i with
+    | 0 -> 7
+    | _ -> 9
+
+// Bytes 0 to 2: Dup, the address, Swap, Const 256, Rem, Store, Const 256
+// and Div.
+let byte_store :=
+  | (i k : u32) : (u32, u32) -> (
+    let a := address_length i;
+    match true with
+      | _ when k = 0     -> (3, 0)
+      | _ when k < a + 1 -> byte_address i (k - 1)
+      | _ when k = a + 1 -> (4, 0)
+      | _ when k = a + 2 -> (1, 256)
+      | _ when k = a + 3 -> (9,  0)
+      | _ when k = a + 4 -> (17, 0)
+      | _ when k = a + 5 -> (1, 256)
+      | _                -> (8, 0)
+  )
+
+// Byte 3 stores what is left: the address, Swap and Store.
+let last_store :=
+  | (k : u32) : (u32, u32) -> match true with
+    | _ when k < 9 -> byte_address 3 k
+    | _ when k = 9 -> (4,  0)
+    | _            -> (17, 0)
+
+// The word store: Const 1, Swap, Store put the offset in byte 1, then
+// four byte stores of 14, 16, 16 and 11 records and Return, 61 in all.
+let writer_record :=
+  | (k : u32) : (u32, u32) -> match true with
+    | _ when k = 0  -> (1, 1)
+    | _ when k = 1  -> (4,  0)
+    | _ when k = 2  -> (17, 0)
+    | _ when k < 17 -> byte_store 0 (k - 3)
+    | _ when k < 33 -> byte_store 1 (k - 17)
+    | _ when k < 49 -> byte_store 2 (k - 33)
+    | _ when k < 60 -> last_store (k - 49)
+    | _             -> (15, 0)
+
+// A function enters its frame with Const 0, Dup, Load, Const 1, Add and
+// Store on byte 0. It leaves with Sub in place of Add, then returns.
+let step_record :=
+  | (change k : u32) : (u32, u32) -> match k with
+    | 0 -> (1,  0)
+    | 1 -> (3,  0)
+    | 2 -> (16, 0)
+    | 3 -> (1, 1)
+    | 4 -> (change, 0)
+    | 5 -> (17,     0)
+    | _ -> (15,     0)
+
+// 1 the word load of 31 records, 2 the word store of 61, 3 the enter of
+// six and 4 the leave and Return of seven.
+let helper_record :=
+  | (which k : u32) : (u32, u32) -> match which with
+    | 1 -> reader_record k
+    | 2 -> writer_record k
+    | 3 -> step_record 5 k
+    | _ -> step_record 6 k

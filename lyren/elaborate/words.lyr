@@ -1,0 +1,175 @@
+// The spelling of names, shared by the checker and the reference
+// evaluator. A name node whose spelling is one of the prelude words below
+// has a built-in meaning unless the unit declares that name itself.
+//
+// A word's code counts the words of install_prelude in parse.lyr from one.
+// The parse filter writes it into the tree image: 1 some, 2 none, 3 true,
+// 4 false, 5 bool, 6 u32, 7 string, 8 option, 9 ref, 10 mut, 11 new,
+// 12 log, 13 state, 14 async, 15 fail, 16 diverge, 17 random, 18 u8,
+// 19 effect, 20 future, 21 await, 22 cell, 23 set, 24 env, 25 std,
+// 26 default, 27 str, 28 u64, 29 bytes, 30 nat, 31 array, 32 type, 33 i8,
+// 34 i16, 35 u16, 36 i32, 37 i64, 38 i128, 39 u128,
+// 40 attempt, 41 alloc, 42 layout, 43 packed, 44 slice, 45 box, 46 vec,
+// 47 provider, 48 arena, 49 ptr, 50 unsafe, 51 read, 52 write,
+// 53 from_ref, 54 from_mut, 55 ptr_mut, 56 fin, 57 float, 58 f32,
+// 59 f64, 60 checked, 61 overflowing, 62 saturating and 63 add. A match arm names a code by its number, so a reader names only
+// the codes it compares with: those of the checker are here, the group
+// filter keeps two of its own in positivity.lyr and termination.lyr, and the
+// reference evaluator in lyren/interpret/arena.lyr.
+let word_new    := 11
+
+let word_state  := 13
+
+let word_effect := 19
+
+let word_future := 20
+
+let word_cell   := 22
+
+// Words of the one library path a unit may import, env.std.default. No
+// prelude value has these names.
+let word_env     := 24
+
+let word_std     := 25
+
+let word_default := 26
+
+// From bytes to type the words name what this fragment lacks: byte literals,
+// the type nat, arrays and the sorts of types. Naming one is unsupported,
+// never an unknown name, so let n : nat := 1 is no scope error.
+let word_bytes := 29
+
+// The integer types added after them, i8 to u128.
+let word_i8 := 33
+
+// The handlers of chapter 28: attempt handles failure and alloc selects a
+// provider for a scope.
+let word_attempt := 40
+
+let word_alloc   := 41
+
+// The explicit layout form, layout packed t. No prelude value has either
+// name; the checker reads them only as the head and modifier of a type.
+let word_layout := 42
+
+let word_packed := 43
+
+// The slice type, slice A, which borrows a contiguous initialized range.
+let word_slice := 44
+
+// The storage forms: box owns one allocation, vec owns its elements, a
+// provider grants slots and arena makes one.
+let word_box      := 45
+
+let word_provider := 47
+
+let word_arena    := 48
+
+// The raw pointer forms: ptr a only reads and ptr_mut a also writes. The
+// members of the ptr namespace follow unsafe, which names the effect of an
+// unchecked access and the boundary that discharges it.
+let word_ptr    := 49
+
+let word_unsafe := 50
+
+// The first of four words that only name members of ptr.
+let word_read := 51
+
+// The checked forms of addition, as in checked.add.
+let word_checked     := 60
+
+let word_overflowing := 61
+
+let word_saturating  := 62
+
+let word_add         := 63
+
+// Four source bytes of a name from offset on as one little-endian word.
+// A reader that knows the length of the word it looks for checks the
+// name's length, then compares these words with packed ones, never with
+// a string literal, which would allocate on every call.
+let spelled_word :=
+  | (b : bytes) (node offset : u32) : u32 ->
+    load_word b (syntax_source_base + node_start b node + offset)
+
+// The code of the prelude word that a name spells, or zero. The parse
+// filter compared the spellings and left the code as the name's fact.
+let word_code :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node = tree_name with
+    | true  -> node_fact b node
+    | false -> 0
+
+let same_spelling :=
+  | (b : bytes) (left right length i : u32) : bool -> match i = length with
+    | true  -> true
+    | false -> match source_byte b (left + i) = source_byte b (right + i) with
+      | true  -> same_spelling b left right length (i + 1)
+      | false -> false
+
+let same_name :=
+  | (b : bytes) (first second : u32) : bool -> (
+    let length := node_end b first - node_start b first;
+    match length = node_end b second - node_start b second with
+      | false -> false
+      | true  -> same_spelling b (node_start b first) (node_start b second) length 0
+  )
+
+// Whether two names of the unit scope are one: they have one spelling and
+// one module.
+let same_global :=
+  | (b : bytes) (first second : u32) : bool ->
+    match name_module b first = name_module b second with
+      | true  -> same_name b first second
+      | false -> false
+
+// The one byte that a name of one byte spells, or zero.
+let lone_byte :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    match node_end b node - start with
+      | 1 -> source_byte b start
+      | _ -> 0
+  )
+
+// A lone underscore binds nothing.
+let wildcard :=
+  | (b : bytes) (node : u32) : bool -> lone_byte b node = 95
+
+// What an infix operator does: +, - and * give a number, <, >, <= and >=
+// order two numbers, = states that two values are equal, and || and &&
+// join two truth values or two statements. &, | and ^ join the bits of two
+// numbers, and << and >> move those of one. The lexer gives the mathematical
+// symbols the same codes. The checker and the evaluator read the operators
+// here, so neither takes one that the other lacks. Neither reads an
+// operator that is foreign.
+let operation := (
+  | arithmetic
+  | ordering
+  | equality
+  | connective
+  | bitwise
+  | shifting
+  | foreign
+)
+
+let operator_and := 17
+
+// The operation of the token code that an infix node keeps.
+let operation_of :=
+  | (operator : u32) : operation -> match operator with
+    | 43  -> arithmetic
+    | 45  -> arithmetic
+    | 42  -> arithmetic
+    | 60  -> ordering
+    | 62  -> ordering
+    | 15  -> ordering
+    | 16  -> ordering
+    | 61  -> equality
+    | 11  -> connective
+    | 17  -> connective
+    | 38  -> bitwise
+    | 124 -> bitwise
+    | 94  -> bitwise
+    | 20  -> shifting
+    | 21  -> shifting
+    | _   -> foreign

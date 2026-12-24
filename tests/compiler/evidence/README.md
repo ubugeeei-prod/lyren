@@ -1,6 +1,6 @@
 # Dependent checking through native execution
 
-[One corpus](corpus.lr) supplies 20 sources and independent expectations.
+[One corpus](corpus.lyr) supplies 20 sources and independent expectations.
 Each case runs nine observations in order. The native harness checks the exit
 status, empty stderr and exact stdout through EOF. A trap alone cannot pass.
 
@@ -16,40 +16,41 @@ status, empty stderr and exact stdout through EOF. A trap alone cannot pass.
 The checker accepts 8 sources. The scalar stage accepts 5 and the function
 stage accepts 6. Missing main (E45) and unsupported signatures (E46) are
 stage errors. All 12 checker failures keep the same code and byte offset.
-[The embedded entry](rejection.lr) requires a recorded failure, no first fact
+[The embedded entry](rejection.lyr) requires a recorded failure, no first fact
 and empty stdout for all 14 function rejections.
 
-For each successful function the runner joins [scalar.lr](scalar.lr) or
-[binary.lr](binary.lr) with the actual emitted S0, then compiles and runs it.
+For each successful function the runner joins [scalar.lyr](scalar.lyr) or
+[binary.lyr](binary.lyr) with the actual emitted S0, then compiles and runs it.
 The scalar driver exposes four full words. The binary driver checks
 `8*x - 3*y` on all 65,536 byte pairs and two full-width pairs.
 
 ## Native replay
 
-The [suite registry](../suites.lr) runs [replay.lr](replay.lr) under `--all`
+The [suite registry](../suites.lyr) runs [replay.lyr](replay.lyr) under `--all`
 with the third-generation compiler and lowerer. The editor tests share the
-[same assembly](../native/dependent.lr) of the dependent checker and renderer.
+[same assembly](../native/dependent.lyr) of the dependent checker and renderer.
 Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
-consists of `arena.lr`, `syntax.lr`, `terms.lr`, `substitution.lr`,
-`kernel.lr`, `kernel_sums.lr`, `paths.lr`, `pairs.lr`, `sums.lr`, `check.lr`,
-`facts.lr` and `display.lr` in that order. The CLI filter exceeds C0's
+consists of `arena.lyr`, `syntax.lyr`, `terms.lyr`, `substitution.lyr`,
+`kernel.lyr`, `kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `check.lyr`,
+`facts.lyr` and `display.lyr` in that order. The CLI filter exceeds C0's
 former 81,919 source bytes, so the joined core drops indentation and
-whole-line comments through [bind_input.lr](../../../lyren/build/native/bind_input.lr).
-The compiled image is the same. The pass adds `specialize.lr`.
+whole-line comments through
+[bind_input.lyr](../../../lyren/build/native/bind_input.lyr). The compiled image is the
+same. The pass adds `specialize.lyr`.
 
 | Filter | Files in order |
 | --- | --- |
-| check | core, `main.lr` |
-| stage | pass, `specialize_main.lr` |
-| function | pass, `tests/dependent/specialize/function_entry.lr` |
-| rejection | pass, `tests/compiler/evidence/rejection.lr` |
-| cli | `dialect.lr`, pass, `executable.lr` |
-| render | editor prefix, core, `lyren/lsp/render.lr` |
+| check | core, `main.lyr` |
+| stage | pass, `specialize_main.lyr` |
+| function | pass, `tests/dependent/specialize/function_entry.lyr` |
+| rejection | pass, `tests/compiler/evidence/rejection.lyr` |
+| cli | `dialect.lyr`, pass, `executable.lyr` |
+| render | editor prefix, core, `lyren/lsp/render.lyr` |
 
-The editor prefix joins `lyren/lsp/common.lr` and `lyren/lsp/response.lr`.
+The editor prefix joins `lyren/lsp/common.lyr` and `lyren/lsp/response.lyr`.
 
 For a stream probe, compile the host, native run and ELF helpers followed by
-`corpus.lr`, `editor.lr`, `observations.lr` and `probe.lr` with C0.
+`corpus.lyr`, `editor.lyr`, `observations.lyr` and `probe.lyr` with C0.
 Send three raw bytes for case (0–19), observation and direction. Direction 0
 returns stdin, or the driver filename for execution. Direction 1 returns
 the expected decimal exit status, LF and all expected stdout bytes.
@@ -65,19 +66,19 @@ operations must be pure.
 ## Usage annotations
 
 The acceptance rows run as suite 35, apart from the corpus, which fills
-C0's instruction budget. [rows.lr](rows.lr) builds the same CLI filter
+C0's instruction budget. [rows.lyr](rows.lyr) builds the same CLI filter
 with the bootstrap toolchain. The binder rows are the cases TYP.USAGE.001
 to 019 of the [usage shards](../../../lyren/.x/tests/types/usage/), which
 keep their former IDs as `legacy`. The
 [conformance runner](../../../lyren/.x/tests/README.md#the-dependent-checker)
 sends each one to the same filter, so they no longer run here.
 
-[binders.lr](binders.lr) keeps ten adjacent sources, which check the code
+[binders.lyr](binders.lyr) keeps ten adjacent sources, which check the code
 of each rejection: calls into erased and ordinary inputs, a linear input
 used twice or at `q`, an unused linear input in an overload arm, usage in
 conversion, a positional implicit argument, an implicit split, a level or
 global name after `@` and the literal 2. The
-[usage fixture](../../dependent/usage.lr) must check and print braces and
+[usage fixture](../../dependent/usage.lyr) must check and print braces and
 each written usage in its interface.
 
 ## Erasure
@@ -92,7 +93,7 @@ sends each one to the CLI filter with its request X and compares the
 their own: the client against the previous target, the frozen one and
 the regressed one, which reports E49.
 
-[erasure.lr](erasure.lr) keeps the adjacent checks. The expanded preview
+[erasure.lyr](erasure.lyr) keeps the adjacent checks. The expanded preview
 must print `f : ∀ (k @ 0 : nat) -> u32` when
 `f` only forwards `k` to an unannotated `i` that ignores its input, while
 T prints `i : ∀ (n : nat) -> u32`. Six adjacent sources check the
@@ -117,14 +118,14 @@ the other type.
 Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/README.md#goals-at-a-cursor)
 from the same core as the acceptance rows and trims the whole unit,
 including the grammar scan and the reporter, to fit C0's former 81,919 bytes.
-Then [goals.lr](goals.lr) sends every row of
+Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
 must exit 0 with empty stderr. All 29 rows must pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
-[reports.lr](reports.lr) runs them in a unit of their own, with the row
-helpers of [binders.lr](binders.lr).
+[reports.lyr](reports.lyr) runs them in a unit of their own, with the row
+helpers of [binders.lyr](binders.lyr).
 
 | Rows | What they pin |
 | --- | --- |
@@ -158,7 +159,7 @@ and without the arena rule the arena part. Without any recovery,
 
 ## The VS Code companion
 
-Then [companion.lr](companion.lr) builds the
+Then [companion.lyr](companion.lyr) builds the
 [companion](../../../lyren/goals/) from this checkout. The suite's
 C0 compiles the reporter, and the shared wasm1 emitter lowers it twice
 to the same `goals.wasm`. The module must start with the wasm1 header and
@@ -173,7 +174,7 @@ The manifest must name `extension.js`, the `lyrenGoals.view` view and the
 contribute no setting, language, grammar or command under `lyren.`.
 Neither script may mention a webview, `innerHTML`, `child_process`, `fs`,
 `http`, `net`, `fetch`, settings or evaluated code. `extension.js` must
-carry the source, output and time limits from `limits.lr`, the worker
+carry the source, output and time limits from `limits.lyr`, the worker
 heap cap, the byte-stream import check, the checker's E38 title and the
 ticket test that keeps an old reply out of the view. Its reveal command
 must check that the offset is a natural number and that the editor
@@ -183,9 +184,9 @@ declarations get a branch of their own and that error follows it.
 Appending one `innerHTML` assignment makes the check fail, and so does
 the tree from before recovery or before that error was shown.
 
-Finally [vsix.lr](vsix.lr) packs those files as a VSIX twice with
-identical bytes. A CRC tool built from the packager's `crc.lr` and
-[crc_main.lr](crc_main.lr) must first print the published CRC-32 of
+Finally [vsix.lyr](vsix.lyr) packs those files as a VSIX twice with
+identical bytes. A CRC tool built from the packager's `crc.lyr` and
+[crc_main.lyr](crc_main.lyr) must first print the published CRC-32 of
 `123456789`, the empty input, `a` and the quick brown fox. It reads up to
 the 512 KiB module budget into one buffer without copying it. A ZIP reader
 of the test's own then walks back from the end record: six stored
@@ -201,11 +202,11 @@ companion's README lists the steps to try it in an editor.
 
 ## Proofs about paths
 
-[library.lr](library.lr) puts [lyren/std/proof/path.lr](../../../lyren/std/proof/path.lr)
+[library.lyr](library.lyr) puts [lyren/std/proof/path.lyr](../../../lyren/std/proof/path.lyr)
 and one LF before each source of [tests/dependent/path](../../dependent/path/)
 and checks it with request D. The sources of
 [tests/dependent/algebra](../../dependent/algebra/) follow
-[lyren/std/algebra/algebra.lr](../../../lyren/std/algebra/algebra.lr) too. `carry`, `regroup`
+[lyren/std/algebra/algebra.lyr](../../../lyren/std/algebra/algebra.lyr) too. `carry`, `regroup`
 and `undo` must check. The specialized S0 of the first two must equal the
 file with `_s0` in its name, where no proof is left. The other sources must
 fail at the place that is wrong:
@@ -222,10 +223,10 @@ fail at the place that is wrong:
 
 ## Memory rows
 
-[memory.lr](memory.lr) replays the
+[memory.lyr](memory.lyr) replays the
 [memory scenarios](../../../lyren/.x/tests/memory.jsonl) through the same
 CLI filter with request byte D. The fragment has no imports, so each
-source follows the [atomic interface](../../../lyren/std/sync/atomic.lr)
+source follows the [atomic interface](../../../lyren/std/sync/atomic.lyr)
 and one LF. A row runs when [tests/dependent/atomic](../../dependent/atomic/)
 holds a source named by its id. An accepted row must return D with status
 0. A rejected row must exit 1 with E37 at the evidence `trivial`, so no
@@ -243,7 +244,7 @@ choosing seq_cst checks, and the one choosing release reports E37 at its
 `trivial`.
 
 The replay then compiles and runs the independent
-[order model](../../../lyren/.x/tests/orders.lr) and checks all 45 of its
+[order model](../../../lyren/.x/tests/orders.lyr) and checks all 45 of its
 combinations: load, store, the type shared by every read-modify-write,
 fence, and each success order of a comparison against every failure
 order. Each forbidden combination is a unit of its own and must report
@@ -266,9 +267,9 @@ The other 21 rows stay pending.
 
 ## Rechecking closed evidence
 
-[The kernel probe](kernel.lr) takes a single raw byte. Compile the core
+[The kernel probe](kernel.lyr) takes a single raw byte. Compile the core
 followed by the probe. First the source must elaborate and pass
-[the rechecker](../../../lyren/compiler/dependent/kernel.lr). Then the probe
+[the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
 
@@ -394,12 +395,12 @@ check of the motive case 94 gives K, and without that of the method cases
 97 and 102. In cases 104 to 106 the result `true` hides the change, which
 the retained call still holds.
 
-[pairs.lr](pairs.lr) holds the changes 107 to 121. Without the check that the
+[pairs.lyr](pairs.lyr) holds the changes 107 to 121. Without the check that the
 pair's type is well formed case 118 gives K, without that of the first
 component case 121 and without that of the second 108, 110 and 120.
 Without labels in conversion case 116 does.
 
-[sums.lr](sums.lr) holds the changes 122 to 141. Case 130 gives K without
+[sums.lyr](sums.lyr) holds the changes 122 to 141. Case 130 gives K without
 the check of the motive's type, case 123 without that of a method and case
 125 without that of their number. Case 141 does without the search in the
 sum's own list. Without the check of the payload's universe, of strict
@@ -454,9 +455,9 @@ that every source call was recorded, or check effects or ownership.
 
 ## The face lattice
 
-[faces.lr](faces.lr) tests the
+[faces.lyr](faces.lyr) tests the
 [library of the same name](../../../lyren/compiler/dependent/faces.md) in suite
-20. It joins only `arena.lr` and the library. Stdin decides what a run does:
+20. It joins only `arena.lyr` and the library. Stdin decides what a run does:
 
 | Input | Output |
 | --- | --- |

@@ -7,7 +7,7 @@ its own delimiter depth for the next clause. Apply the same rule to
 match arms, functions and anonymous callbacks. Neither a newline nor
 indentation closes a clause. S0 keeps its own parser.
 
-```lr
+```lyren
 let combine :=
   | x y -> (x | y)
 
@@ -41,7 +41,7 @@ let mask :=
    A sum in a clause body also needs grouping. Leading bars in constructor
    lists use the existing declaration grammar.
 
-```lr
+```lyren
 let select :=
   | x y -> match x with
     | some a -> (

@@ -93,7 +93,7 @@ value. Status 1 means it failed and already dropped what it held.
   so it copies, and it takes no variable: a literal stands for
   `(text_of m N "hey")`, which copies the text the first time under the
   literal's node `N` and finds it there after. The text is what the
-  collect filter decoded with [fragments.lr](../syntax/fragments.lr):
+  collect filter decoded with [fragments.lyr](../syntax/fragments.lyr):
   escapes read, a multiline literal's framing line breaks and closing
   indentation gone and a raw literal's bytes kept. The S0 literal spells
   a quote, a backslash and every byte outside printable ASCII as `\xHH`,

@@ -128,7 +128,7 @@ B frames.
 
 ## Wire checks
 
-[wire.lr](wire.lr) links the solver library directly, without the process
+[wire.lyr](wire.lyr) links the solver library directly, without the process
 entry. Each case keeps its command words beside the exact output words:
 an ill-typed sum, an unknown opcode, a certificate with the right and the
 wrong multiplier, a header without nodes, a pop without a push, a repeated

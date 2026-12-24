@@ -44,7 +44,7 @@ verifier can recheck.
 | If wrong | A store hits storage that someone still reads, or a slot is freed twice. |
 | Prior work | [Perceus][perceus], [Counting Immutable Beans][beans], [FP²][fp2] |
 
-```lr
+```lyren
 let tree :=
   | a -> (
     | leaf a
@@ -78,7 +78,7 @@ unsupported today, because it reads no storage under a pure signature.
 | If wrong | A stale value is read, or a store is lost. |
 | Prior work | [Stacked Borrows][stacked], which gives such optimizations a dynamic meaning for Rust |
 
-```lr
+```lyren
 let slot := (value : u32, limit : u32,)
 
 let publish :=
@@ -105,7 +105,7 @@ turning it into a promise about a whole function, which is what `noalias` is.
 | If wrong | A value that is needed is missing, and the module does not verify. |
 | Prior work | [Quantitative type theory][qtt] |
 
-```lr
+```lyren
 let pick :=
   | (a : type 0) (n @ 0 : nat) (x : a) : a -> x
 
@@ -128,7 +128,7 @@ a sortedness proof and a permission cost nothing at run time in the same way.
 | If wrong | A load outside the allocation. This is the worst case on this page, so a certificate that fails puts the check back. |
 | Prior work | [Dependent types for bounds checks][xi], [proof-carrying code][pcc], [ABCD][abcd] without proofs |
 
-```lr
+```lyren
 let byte_at :=
   | {n @ 0 : nat} (xs : ref (array u8 n)) (i : fin n) : u8 -> xs[i]
 ```
@@ -149,7 +149,7 @@ effect `fail bounds`.
 | If wrong | A carry is lost, and the program continues with the wrong number. |
 | Prior work | [ABCD][abcd] |
 
-```lr
+```lyren
 let next_page :=
   | (n : u32) : option u32 -> match n with
     | _ when n < 1000 -> checked.add n 1
@@ -172,7 +172,7 @@ intervals choose 32-bit registers for indices and 8-bit lanes for vectors.
 | If wrong | Output is lost, doubled or out of order. |
 | Prior work | [Effect-dependent optimisations][effects] |
 
-```lr
+```lyren
 let square :=
   | (n : u32) : u32 -> n * n
 
@@ -205,7 +205,7 @@ Each use needs its own part of the row:
 | If wrong | A data race, or a result that depends on timing. |
 | Prior work | [Effect-dependent optimisations][effects] for the reordering |
 
-```lr
+```lyren
 let square :=
   | (n : u32) : u32 -> n * n
 
@@ -232,7 +232,7 @@ stays inside one thread: scheduling (G6) and vector lanes (V1, V2).
 | If wrong | A valid payload reads as `none`. |
 | Prior work | [Bit-Stealing Made Legal][bits], the [representation][option] of `Option` in Rust |
 
-```lr
+```lyren
 let index := new (fin 200)
 
 let find :=
@@ -257,7 +257,7 @@ on a profile or on the time that the compiler had.
 | If wrong | The method of another type runs. |
 | Prior work | [Compile-time parameters in Zig][zig] |
 
-```lr
+```lyren
 let twice :=
   | (f : a -> a) (x : a) : a -> f (f x)
 
@@ -285,7 +285,7 @@ operations, cleanup, effects and identity
 | If wrong | An item is skipped, doubled or taken in another order. |
 | Prior work | [Stream fusion][stream], [Stream fusion, to completeness][complete] |
 
-```lr
+```lyren
 let compose :=
   | (f g : nat -> nat) (x : nat) : nat -> f (g x)
 
@@ -309,7 +309,7 @@ equation without a proof changes nothing.
 | If wrong | A wrong result, only for some inputs. |
 | Prior work | [egg][egg] for the search among equal forms |
 
-```lr
+```lyren
 let associative :=
   | (f : u32 -> u32 -> u32) : type 0 ->
     ∀ (a b c : u32) -> f (f a b) c = f a (f b c)
@@ -335,7 +335,7 @@ time (F3). With it a reduction may run as a balanced tree, in vector lanes
 | If wrong | A use after release, or storage that is never released. |
 | Prior work | [Region-based memory management][regions] |
 
-```lr
+```lyren
 let tree :=
   | a -> (
     | leaf a
@@ -364,7 +364,7 @@ the example. Whether a request may disappear is [Q9](order.md#questions).
 | If wrong | A wrong constant, or a build that depends on the machine. |
 | Prior work | [Compile-time evaluation in Zig][zig] |
 
-```lr
+```lyren
 let area :=
   | (width : u32) (height : u32) : u32 -> width * height
 
@@ -387,7 +387,7 @@ checker accepts the example.
 | If wrong | Cleanup is skipped or runs twice. |
 | Prior work | [Generalized evidence passing][evidence] |
 
-```lr
+```lyren
 let positive :=
   | (n : u32) : u32 / fail -> match n with
     | 0 -> fail "zero"
@@ -415,7 +415,7 @@ and no closure is made. The next checker accepts the example.
 | If wrong | A jump outside the table. For this reason bytes from outside are [decoded and checked](../../lyren/compiler/layout/README.md) before they become a sum. |
 | Prior work | – |
 
-```lr
+```lyren
 let port  := new u16
 
 let state := (

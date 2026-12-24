@@ -1,18 +1,18 @@
 # Numeral tests
 
 Three programs of the [syntax tests](README.md) check
-[numerals.lr](../../../lyren/syntax/numerals.lr), which reads a numeral
+[numerals.lyr](../../../lyren/syntax/numerals.lyr), which reads a numeral
 token's exact value into IEEE bits in an explicit rounding mode, and
-[decimal.lr](../../../lyren/syntax/decimal.lr), which reads it into a
+[decimal.lyr](../../../lyren/syntax/decimal.lyr), which reads it into a
 fixed decimal coefficient. None of them parses, so the
-[document runner](../document/runner.lr) builds them from the arena, the
-lexer, the output buffer and [checks.lr](checks.lr) alone.
+[document runner](../document/runner.lyr) builds them from the arena, the
+lexer, the output buffer and [checks.lyr](checks.lyr) alone.
 
 ## Bits
 
-[bits.lr](bits.lr) replays the 11
+[bits.lyr](bits.lyr) replays the 11
 [literal vectors](../../../lyren/.x/tests/bits.jsonl) through
-[numerals.lr](../../../lyren/syntax/numerals.lr). It reads each row's
+[numerals.lyr](../../../lyren/syntax/numerals.lyr). It reads each row's
 width, literal and expected hex, and uses the id only to name a failure.
 Then 12 more cases cover a binary16 tie that rounds to infinity, 1 in
 binary64, exponents up and down with both signs, a zero, and five
@@ -20,7 +20,7 @@ numerals without bits: an
 exponent past the bound, `1.2.3`, a bare `1e`, width 24 and `1e-380` in
 binary128, past the precision. Each of those must leave the output
 empty, and binary128 `0.1` after them must still read
-`3ffb999999999999999999999999999a`. A copy of numerals.lr that rounded
+`3ffb999999999999999999999999999a`. A copy of numerals.lyr that rounded
 ties away from zero failed `bits_tie` with `3f800001`, and one that
 wrote two hex digits before refusing `1e-380` failed `precision`. Each
 case also names its flags: the tie to infinity overflows inexactly and
@@ -36,7 +36,7 @@ literal can carry a typo. 2^-126 - 2^-152 and the tie 2^-126 - 2^-151
 round to 2^-126 even with an unbounded exponent and are only inexact,
 2^-126 - 3·2^-152 reaches 2^-126 only through the subnormal step, twice
 as wide, and underflows, and 2^-126 - 5·2^-152 rounds down and
-underflows. Copies of numerals.lr that tested tininess before rounding,
+underflows. Copies of numerals.lyr that tested tininess before rounding,
 never called a normal result tiny, raised underflow for an exact
 subnormal or counted the three-quarter tie as tiny failed
 `rounds_normal`, `tiny_normal`, `numeric_tiny` and `tie_normal`.
@@ -65,12 +65,12 @@ underflows, `-0x1p-24` the negative smallest binary16 subnormal, and
 `0x1.fffffffffffff8p+1023` ties between the largest binary64 and 2^1024
 and overflows. `0x1p+1259` overflows binary16, while `0x1p+1264` lies
 past the bound of the integers here and, like `0X1p0`, a bare `0x` and
-`0x1p`, gets no bits. The main numerals.lr read no hex and failed
+`0x1p`, gets no bits. The main numerals.lyr read no hex and failed
 `hex_point`, and a copy that took three binary places per hex digit
 after the point read `4018000000000000`, 6, for it.
 
 Two oracles of the program's own then compute binary32 bits and flags
-with u32 arithmetic, apart from numerals.lr. 2^-k for k from 1 to 151,
+with u32 arithmetic, apart from numerals.lyr. 2^-k for k from 1 to 151,
 spelled `0.` and 5^k padded to k digits, is exact down to the smallest
 subnormal 2^-149, ties to the even zero at 2^-150 and rounds to zero at
 2^-151, both underflowing. 1,000 integers from the ZX81 generator are
@@ -86,9 +86,9 @@ spare bytes failed `bits_half` with `1fff`. The runner checks
 
 ## Agreement
 
-[agree.lr](agree.lr) holds the lexer and numerals.lr to one numeral
+[agree.lyr](agree.lyr) holds the lexer and numerals.lyr to one numeral
 grammar, since each reads it on its own: the lexer ends a number token,
-numerals.lr reads its value. A ZX81 generator draws 2,000 sources of up
+numerals.lyr reads its value. A ZX81 generator draws 2,000 sources of up
 to five bytes from `0`, `1`, `2`, a point, `e`, `E`, both signs, `x`, `p`,
 an underscore and a space, so every exponent stays within the bound of
 380. Each number token must have binary64 bits, and each error token that
@@ -103,7 +103,7 @@ and `agree: 1000 drawn after 0x, 249 hex number tokens with bits, 751 without`.
 
 ## Decimals
 
-[decimals.lr](decimals.lr) reads numerals into the fixed decimal form
+[decimals.lyr](decimals.lyr) reads numerals into the fixed decimal form
 `decimal p s` through `numeral_decimal`. Its 28 cases begin with
 `numeric_decimal` of [numeric.jsonl](../../../lyren/.x/tests/numeric.jsonl):
 9.995 at `decimal 3 2` rounds to the even 1000 and overflows, so nothing
@@ -122,15 +122,15 @@ gives -999, toward negative infinity -9.991 overflows, away from zero
 gives 0 without a minus, 1.25 stays exact, and a sixth mode gives
 nothing. Then a ZX81 generator draws 1,000 numerals of up to six digits
 with up to three after the point, a sign, a mode, p up to 6 and s up to
-p, and an oracle of u32 arithmetic, apart from numerals.lr, rounds each
-in its mode and calls it overflowed at 10^p. Copies of decimal.lr that
+p, and an oracle of u32 arithmetic, apart from numerals.lyr, rounds each
+in its mode and calls it overflowed at 10^p. Copies of decimal.lyr that
 truncated, admitted 10^p itself, wrote `-0` or sized the division by n
 alone, which read `1e-380` as 2, failed `numeric_decimal` twice,
 `unsigned_zero` and `tiny`, and the drawn numerals alone catch copies of
-numerals.lr that never round a direction up or ignore the sign.
+numerals.lyr that never round a direction up or ignore the sign.
 
 The same program then reads integers at fixed widths through
-`numeral_integer` of [integers.lr](../../../lyren/syntax/integers.lr). Its 40 cases begin with R192: -128 is in range at a
+`numeral_integer` of [integers.lyr](../../../lyren/syntax/integers.lyr). Its 40 cases begin with R192: -128 is in range at a
 signed width of 8, and 128 and -129 are not. `numeric_signed`'s signed
 width 1 holds -1 and 0 and neither 1 nor -2. An unsigned width takes no
 negative value but `-0`, 2.0 and 100e-2 are integers while 1.5 and 1e-1

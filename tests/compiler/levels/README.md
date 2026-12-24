@@ -3,23 +3,23 @@
 Suite 46 checks the [level cases](../../../lyren/.x/tests/types/levels/README.md)
 of [universe schemas and conversion](../../../lyren/.x/spec/11-levels.md)
 with the [dependent checker](../../../lyren/compiler/dependent/).
-[replay.lr](replay.lr) builds the same CLI filter as the
+[replay.lyr](replay.lyr) builds the same CLI filter as the
 [acceptance rows](../evidence/README.md#usage-annotations): the grammar
-scan, the checker core trimmed by `bind_input.lr`, the specializer and
-the CLI entry. [binders.lr](../evidence/binders.lr) supplies the helpers
+scan, the checker core trimmed by `bind_input.lyr`, the specializer and
+the CLI entry. [binders.lyr](../evidence/binders.lyr) supplies the helpers
 that run it.
 
-[reader.lr](reader.lr) reads each shard as data and runs nothing. It
+[reader.lyr](reader.lyr) reads each shard as data and runs nothing. It
 takes line comments and products of the family's shape, token by token.
 It decodes a plain string without escapes, holes or line breaks, which may
 hold symbols such as `∀`, and a raw multiline string of printable ASCII
 without quotes as
-[lyren/syntax/text.lr](../../../lyren/syntax/text.lr) does. Anything else
+[lyren/syntax/text.lyr](../../../lyren/syntax/text.lyr) does. Anything else
 stops the replay with the shard, the line and the reason. So does a case
 whose fields disagree with its phase or source: a pending case with a
 source or a finding, an accepted one without a type, or a context other
 than the type that the last declaration is written with. The shared
-[case reader](../../../lyren/.x/runner/cases.lr) admits no claim of a
+[case reader](../../../lyren/.x/runner/cases.lyr) admits no claim of a
 checked phase yet, so this adapter keeps its own reader for the family.
 
 The replay sends each source to the filter with request byte T and
@@ -71,14 +71,14 @@ Each of these changes made the replay fail as shown.
 | A second legacy id self_typed | `TYP.LEVEL.023 repeats a legacy id` |
 | An adjacent case named as a neighbor | `TYP.LEVEL.022 stands next to no earlier scenario` |
 | TYP.LEVEL.063 in place of TYP.LEVEL.062 | `no case has serial 62` |
-| The last case of boundary.lr left out | `the level family has another count` |
-| A shard name without its file | `lyren/.x/tests/types/levels/universe.lr errno 2` |
-| `status := pass` for a pending case | `formation.lr:58: expected inferred` |
-| An empty context for levels_successor | `universes.lr:21: context is the type of the last declaration` |
-| `\n` in a message | `universes.lr:38: a plain string has no escape, hole or line break` |
-| A raw line indented by 2 under a closing indentation of 4 | `universes.lr:14: a raw line starts with the closing indentation` |
-| The comma after a legacy id left out | `universes.lr:9: expected ,` |
-| An inferred type for pending levels_reflect | `constraints.lr:19: expected )` |
+| The last case of boundary.lyr left out | `the level family has another count` |
+| A shard name without its file | `lyren/.x/tests/types/levels/universe.lyr errno 2` |
+| `status := pass` for a pending case | `formation.lyr:58: expected inferred` |
+| An empty context for levels_successor | `universes.lyr:21: context is the type of the last declaration` |
+| `\n` in a message | `universes.lyr:38: a plain string has no escape, hole or line break` |
+| A raw line indented by 2 under a closing indentation of 4 | `universes.lyr:14: a raw line starts with the closing indentation` |
+| The comma after a legacy id left out | `universes.lyr:9: expected ,` |
+| An inferred type for pending levels_reflect | `constraints.lyr:19: expected )` |
 | No level parameter for an eligible name | TYP.LEVEL.073 rejected E32 at u instead of accepted |
 | No name reserved by a binder of the signature | TYP.LEVEL.077 rejected E38 at the clause instead of E32 at u |
 | Checking a binder's reserved name before its own domain | TYP.LEVEL.078 rejected E38 at the clause instead of E32 at u |
@@ -97,10 +97,10 @@ Build the CLI filter like any C0 unit after trimming it, then send a
 source after its request byte.
 
 ```text
-cat lyren/compiler/dependent/{dialect,arena,syntax,terms,substitution}.lr \
-  lyren/compiler/dependent/{kernel,kernel_sums,paths,pairs}.lr \
-  lyren/compiler/dependent/{sums,check,facts,display}.lr \
-  lyren/compiler/dependent/{specialize,executable}.lr | trim > cli.lr
+cat lyren/compiler/dependent/{dialect,arena,syntax,terms,substitution}.lyr \
+  lyren/compiler/dependent/{kernel,kernel_sums,paths,pairs}.lyr \
+  lyren/compiler/dependent/{sums,check,facts,display}.lyr \
+  lyren/compiler/dependent/{specialize,executable}.lyr | trim > cli.lyr
 # c0, lower and ld the unit, then:
 printf 'Tlet observed : type 1 := type 0' | ./cli
 ```

@@ -1,0 +1,139 @@
+let join :=
+  | (dir path : u32) -> cat dir (literal "/") path
+
+let fail : bytes -> u32 :=
+  | message -> io_fail message
+
+let ensure :=
+  | (ok : bool) (message : bytes) : u32 -> io_ensure ok message
+
+let save :=
+  | (path h : u32) : u32 -> write_file path h
+
+// Use argv directly, including empty fields. env handles PATH resolution
+// and an optional working directory. No command text goes through a shell.
+let delimit :=
+  | (b : bytes) (i : u32) : bytes -> match i = size b - 1 with
+    | true  -> b
+    | false -> (
+      let _ := match get (b, i) with
+        | 9 -> put (b, i, 0)
+        | 0 -> fail "NUL in command argument.\n"
+        | _ -> 0;
+      delimit b (i + 1)
+    )
+
+let arguments :=
+  | (argv dir : u32) : bytes -> (
+    let cd := match dir with
+      | 0 -> 0
+      | _ -> cat (literal "-C\t") dir (literal "\t");
+    let cmd := cat (literal "/usr/bin/env\t") cd argv;
+    delimit (buffer cmd) 0
+  )
+
+let redirect :=
+  | (fd target : u32) : u32 -> io_result (host_dup (fd, target))
+
+let spawn :=
+  | (src dst err : u32) (args : bytes) : u32 -> (
+    let _ := redirect src 0;
+    let _ := redirect dst 1;
+    let _ := redirect err 2;
+    let _ := host_command args;
+    process_exit 127
+  )
+
+let replace_fd :=
+  | (i fd : u32) : u32 -> (
+    let b   := scratch 0;
+    let old := load_word b i;
+    let _   := match old with
+      | 0 -> 0
+      | _ -> io_result (host_close old);
+    store_word b i fd
+  )
+
+let capture_in :=
+  | (argv input dir : u32) : u32 -> (
+    let path := match input with
+      | 0 -> "/dev/null\x00"
+      | _ -> buffer input;
+    let src := io_result (host_open (0, 0, path));
+    capture_fd argv src dir
+  )
+
+// Transfer ownership of the input descriptor. A linker child can consume
+// stdin directly, including a pipe, without seeking or copying its image.
+let capture_fd :=
+  | (argv src dir : u32) : u32 -> (
+    let dst := io_result (host_memfd "out\x00");
+    let err := io_result (host_memfd "err\x00");
+    let _   := replace_fd 4 dst;
+    let _   := replace_fd 8 err;
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> spawn src dst err (arguments argv dir)
+      | _ -> (
+        let _      := io_result (host_close src);
+        let status := io_result (host_wait  pid);
+        match status % 128 with
+          | 0 -> status / 256
+          | _ -> 255
+      )
+  )
+
+let stream : u32 -> u32 :=
+  | index -> (
+    let i  := index * 4;
+    let b  := scratch 0;
+    let fd := load_word b i;
+    let _  := store_word b i 0;
+    match fd with
+      | 0 -> 0
+      | _ -> read_fd fd
+  )
+
+// Spell the core directory once. Each byte of a literal costs instructions
+// in every program that links this host.
+let core_file :=
+  | (leaf : bytes) -> append (literal "lyren/bootstrap/c0/core/") (literal leaf)
+
+let core_pair :=
+  | (first second : bytes) -> append (core_file first) (core_file second)
+
+// Keep the order of //bootstrap:core. The seed compiles one closed unit.
+// The layout named first sets the unit limits of the compiler it builds.
+let core_laid :=
+  | (layout : bytes) -> (
+    let state := core_pair layout "lexer.lyr\t";
+    let units := core_pair "modules.lyr\t"    "image.lyr\t";
+    let types := core_pair "signatures.lyr\t" "expressions.lyr\t";
+    let body  := core_pair "variants.lyr\t"   "emit.lyr\t";
+    append (cat state units types) (append body (core_file "clauses.lyr"))
+  )
+
+let core_inputs :=
+  | (_ : u32) -> core_laid "layout.lyr\t"
+
+// The editor and the standalone specializer both build //compiler:dependent_core.
+let dependent_path :=
+  | (leaf : bytes) -> join (literal "lyren/compiler/dependent") (literal leaf)
+
+let dependent_inputs :=
+  | (_ : u32) -> (
+    let arena         := dependent_path "arena.lyr\t";
+    let parser        := dependent_path "syntax.lyr\t";
+    let terms         := dependent_path "terms.lyr\t";
+    let substitution  := dependent_path "substitution.lyr\t";
+    let kernel        := dependent_path "kernel.lyr\t";
+    let kernel_sums   := dependent_path "kernel_sums.lyr\t";
+    let paths         := dependent_path "paths.lyr\t";
+    let pairs         := dependent_path "pairs.lyr\t";
+    let sums          := dependent_path "sums.lyr\t";
+    let checking      := dependent_path "check.lyr\t";
+    let facts         := dependent_path "facts.lyr";
+    let parser_inputs := cat (append arena parser) terms substitution;
+    let trusted       := append kernel kernel_sums;
+    cat (append parser_inputs trusted) (cat paths pairs sums) (append checking facts)
+  )

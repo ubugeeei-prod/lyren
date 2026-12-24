@@ -9,25 +9,25 @@ with the same linker.
 
 ## Bind and link
 
-The common prefix ends at `host_process.lr`. The clock fixture supplies
+The common prefix ends at `host_process.lyr`. The clock fixture supplies
 only the LRP3 extension. The report fixture uses the full LRP4 signatures
 and the shared workspace record store.
 
 ```
 cases=tests/compiler/darwin
 shared=lyren/build/native
-cat "$native"/{process,host_process}.lr > "$work/imports.lr"
-cat "$work/imports.lr" "$shared/host.lr" "$cases/host.lr" > "$work/host.lr"
-cat "$work/imports.lr" "$cases/clock.lr" > "$work/clock.lr"
-cat "$work/imports.lr" "$native/report_process.lr" "$shared/records.lr" \
-  "$cases/report.lr" > "$work/report.lr"
+cat "$native"/{process,host_process}.lyr > "$work/imports.lyr"
+cat "$work/imports.lyr" "$shared/host.lyr" "$cases/host.lyr" > "$work/host.lyr"
+cat "$work/imports.lyr" "$cases/clock.lyr" > "$work/clock.lyr"
+cat "$work/imports.lyr" "$native/report_process.lyr" "$shared/records.lyr" \
+  "$cases/report.lyr" > "$work/report.lyr"
 ```
 
 Repeat with `unit=host`, `unit=clock` and `unit=report`. Expect tags
 `LRP2`, `LRP3` and `LRP4` respectively.
 
 ```
-"$work/bind" < "$work/$unit.lr" > "$work/$unit.lrp"
+"$work/bind" < "$work/$unit.lyr" > "$work/$unit.lrp"
 head -c 4 "$work/$unit.lrp"
 "$work/link" < "$work/$unit.lrp" > "$work/$unit.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -35,7 +35,7 @@ head -c 4 "$work/$unit.lrp"
 ```
 
 The same tables can go through a native cross-linker built from
-`linux_x64.lr` followed by `linux_process.lr`. Its output is Linux x86-64
+`linux_x64.lyr` followed by `linux_process.lyr`. Its output is Linux x86-64
 ELF. The host fixture checks Darwin-specific errno and flags.
 
 ## Run the native programs
@@ -90,15 +90,15 @@ test ! -s "$work/err"
 
 ## Worker threads
 
-[threads.lr](threads.lr) exercises the [LRP5 workers](../../../lyren/build/native_darwin.md#worker-threads).
+[threads.lyr](threads.lyr) exercises the [LRP5 workers](../../../lyren/build/native_darwin.md#worker-threads).
 Append it to the full report prefix, the thread imports and the shared
 host library. Expect tag `LRP5`, then link as above with `unit=threads`.
 The Linux cross-linker must reject the same table with exit 1 and no
 output.
 
 ```
-cat "$work/imports.lr" "$native"/{report_process,thread_process}.lr \
-  "$shared/host.lr" "$cases/threads.lr" > "$work/threads.lr"
+cat "$work/imports.lyr" "$native"/{report_process,thread_process}.lyr \
+  "$shared/host.lyr" "$cases/threads.lyr" > "$work/threads.lyr"
 ```
 
 Run each mode from an empty directory. Every run should exit 0 with
@@ -133,11 +133,11 @@ process ends while its worker is still running.
 
 ## Check malformed images and runtime guards
 
-Build [images.lr](images.lr) as a plain native generator. The selector
+Build [images.lyr](images.lyr) as a plain native generator. The selector
 is one ASCII byte. The generator itself must always succeed for A–N.
 
 ```
-"$tools/compiler" < "$cases/images.lr" > "$work/images.b0"
+"$tools/compiler" < "$cases/images.lyr" > "$work/images.b0"
 "$tools/lower" < "$work/images.b0" > "$work/images.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/images" "$work/images.o"
@@ -171,7 +171,7 @@ read as indices.
 
 ## Word reader leaf
 
-Compile [words.lr](words.lr) alone with the native compiler, lower it
+Compile [words.lyr](words.lyr) alone with the native compiler, lower it
 with `darwin_arm64` and link it as above. Each input is a depth and an
 offset. The depth adds one frame and one operand per level.
 
@@ -199,9 +199,9 @@ use its B0 to ELF lowerer. Use a fresh directory for each suite.
 ```bash
 for unit in "check cli" "linker wasi"; do
   set -- $unit
-  cat "$package/api.lr" .x/test_shell.lr "lyren/build/tests/$1.lr" \
-    ".x/$2_tests.lr" > "$package/$2.lr"
-  "$package/bind" < "$package/$2.lr" > "$package/$2.lrp"
+  cat "$package/api.lyr" .x/test_shell.lyr "lyren/build/tests/$1.lyr" \
+    ".x/$2_tests.lyr" > "$package/$2.lyr"
+  "$package/bind" < "$package/$2.lyr" > "$package/$2.lrp"
   "$package/link" < "$package/$2.lrp" > "$package/$2.o"
   /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$package/$2" "$package/$2.o"

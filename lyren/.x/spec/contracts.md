@@ -30,7 +30,7 @@ import contract. No stable compiler release exists.
 | Bootstrap | [Stages](../../bootstrap/), [B0](../../bootstrap/b0/), [S0](s0/), [C0](../../bootstrap/c0/core/) | B0 executes images. S0 revision 7 is the compiler-writing dialect. The [early probes](../../../tests/bootstrap/c0/) preserve hand translations. |
 | Binding, application, grouping and formatting | pp. 7–13, 25–31, 285; R139–R188 | Shared syntax is a design goal. S0 has one argument per call, typed inputs, inferred or declared results and restricted patterns. |
 | Ownership, allocation, destruction and concurrency | pp. 50–94, 286–289; R001–R025, R061, R069–R095 | No required tracing collector. The S0 invocation arena cannot establish full-language borrow safety. |
-| Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](core.lr), [contracts](contracts.lr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
+| Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](core.lyr), [contracts](contracts.lyr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
 | Visibility, nominal identity and standard library | pp. 102–116, 130–199 | Book examples and design proposals. No complete executable module or standard library contract. |
 | Numbers, text, precedence and syntax extensions | pp. 290–294; R096–R138, R189–R269 | S0 accepts ASCII only. Its named types and reserved words are local to that dialect. |
 | Coda, editor, ABI, packages and builds | pp. 295–320; [architecture](00-design.md), [IR](../../../coda/), [models](../../../tests/) | Standalone Wasm emitter and restricted document prototype. Native ABI, editions and incremental builds are not implemented end to end. |
@@ -38,7 +38,7 @@ import contract. No stable compiler release exists.
 ## Differences to keep visible
 
 - S0 revision 7 accepts unsigned integer slash and traps on division by
-  zero. [decimal.lr](../../../tests/bootstrap/c0/decimal.lr) uses this operation.
+  zero. [decimal.lyr](../../../tests/bootstrap/c0/decimal.lyr) uses this operation.
   Full-language [R127](index.json) rejects slash on resolved
   integers. Treat S0 slash as an explicit dialect exception until a versioned
   migration to an integer quotient is specified. Do not infer general
@@ -58,7 +58,7 @@ import contract. No stable compiler release exists.
 ## Coverage
 
 The [rule index](index.json) links to a finite [test corpus](../../../tests/).
-The [audit](../../../.x/audit.lr) checks identities and data shape, not semantic
+The [audit](../../../.x/audit.lyr) checks identities and data shape, not semantic
 equivalence between prose and tests. [Issue 22](https://github.com/ubugeeei-prod/lyren/issues/22)
 tracks independent positive and negative evidence. The book contains proposals
 that have no rule ID. No artifact claims to reconstruct every historical vote.

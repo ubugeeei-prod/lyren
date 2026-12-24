@@ -7,12 +7,12 @@ WebAssembly and runs them in a worker.
 | Module | Source | Role |
 | --- | --- | --- |
 | compiler | [compiler.b0](../bootstrap/c0/core/compiler.b0) itself | Check, and Run: S0 to B0 |
-| backend | [lower.lr and wasm1.lr](../compiler/backends/wasm/) | Run: B0 to a wasm1 module |
-| locate | [locate.lr](locate.lr) | Place a rejection in the editor |
-| inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
-| share | [share.lr](share.lr) | Encode and decode a shared address |
-| lint | [lint.lr](../lint/lint.lr) itself | Lint: the source lint's L1 to L6 |
-| format | [utf8.lr](../std/text/utf8.lr), [table.lr](../fmt/table.lr), [align.lr](../fmt/align.lr), then [fmt.lr](../fmt/fmt.lr) | Format: the S0 formatter |
+| backend | [lower.lyr and wasm1.lyr](../compiler/backends/wasm/) | Run: B0 to a wasm1 module |
+| locate | [locate.lyr](locate.lyr) | Place a rejection in the editor |
+| inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
+| share | [share.lyr](share.lyr) | Encode and decode a shared address |
+| lint | [lint.lyr](../lint/lint.lyr) itself | Lint: the source lint's L1 to L6 |
+| format | [utf8.lyr](../std/text/utf8.lyr), [table.lyr](../fmt/table.lyr), [align.lyr](../fmt/align.lyr), then [fmt.lyr](../fmt/fmt.lyr) | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -45,56 +45,56 @@ page=lyren/playground
 doc=lyren/std/doc
 "$seed" < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-{ cat "$wasm/lower.lr"; echo; cat "$wasm/wasm1.lr"; } > "$work/backend.lr"
-"$work/c0" < "$work/backend.lr" > "$work/backend.b0"
+{ cat "$wasm/lower.lyr"; echo; cat "$wasm/wasm1.lyr"; } > "$work/backend.lyr"
+"$work/c0" < "$work/backend.lyr" > "$work/backend.b0"
 "$seed" < "$work/backend.b0" > "$work/wasm1"
 chmod 700 "$work/wasm1"
-{ cat lyren/std/text/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/locate.lr"; } \
-  > "$work/locate.lr"
-"$work/c0" < "$work/locate.lr" > "$work/locate.b0"
+{ cat lyren/std/text/utf8.lyr; echo; cat "$doc/buffer.lyr"; echo; cat "$page/locate.lyr"; } \
+  > "$work/locate.lyr"
+"$work/c0" < "$work/locate.lyr" > "$work/locate.b0"
 "$work/wasm1" < "$core/compiler.b0" > "$work/compiler.wasm"
 "$work/wasm1" < "$work/backend.b0" > "$work/backend.wasm"
 "$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
-"$work/c0" < "$page/inspect.lr" > "$work/inspect.b0"
+"$work/c0" < "$page/inspect.lyr" > "$work/inspect.b0"
 "$work/wasm1" < "$work/inspect.b0" > "$work/inspect.wasm"
-{ cat lyren/std/text/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/share.lr"; } \
-  > "$work/share.lr"
-"$work/c0" < "$work/share.lr" > "$work/share.b0"
+{ cat lyren/std/text/utf8.lyr; echo; cat "$doc/buffer.lyr"; echo; cat "$page/share.lyr"; } \
+  > "$work/share.lyr"
+"$work/c0" < "$work/share.lyr" > "$work/share.b0"
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
-"$work/c0" < lyren/lint/lint.lr > "$work/lint.b0"
+"$work/c0" < lyren/lint/lint.lyr > "$work/lint.b0"
 "$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
-for f in lyren/std/text/utf8.lr lyren/fmt/{table,align,fmt}.lr
-do cat "$f"; echo; done > "$work/format.lr"
-"$work/c0" < "$work/format.lr" > "$work/format.b0"
+for f in lyren/std/text/utf8.lyr lyren/fmt/{table,align,fmt}.lyr
+do cat "$f"; echo; done > "$work/format.lyr"
+"$work/c0" < "$work/format.lyr" > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
-for f in lyren/lsp/common.lr lyren/build/messages.lr "$page/codes.lr"
-do cat "$f"; echo; done > "$work/codes.lr"
-"$work/c0" < "$work/codes.lr" > "$work/codes.b0"
+for f in lyren/lsp/common.lyr lyren/build/messages.lyr "$page/codes.lyr"
+do cat "$f"; echo; done > "$work/codes.lyr"
+"$work/c0" < "$work/codes.lyr" > "$work/codes.b0"
 "$seed" < "$work/codes.b0" > "$work/codes"
 chmod 700 "$work/codes"
 "$work/codes" > "$work/codes.txt"
-for f in "$page"/{limits,emit,worker,worker_main}.lr
-do cat "$f"; echo; done > "$work/worker.lr"
-"$work/c0" < "$work/worker.lr" > "$work/worker.b0"
+for f in "$page"/{limits,emit,worker,worker_main}.lyr
+do cat "$f"; echo; done > "$work/worker.lyr"
+"$work/c0" < "$work/worker.lyr" > "$work/worker.b0"
 "$seed" < "$work/worker.b0" > "$work/worker"
 chmod 700 "$work/worker"
 "$work/worker" > "$work/worker.html"
-for f in "$page"/{limits,emit,sharing,script,scripts}.lr
-do cat "$f"; echo; done > "$work/script.lr"
-"$work/c0" < "$work/script.lr" > "$work/script.b0"
+for f in "$page"/{limits,emit,sharing,script,scripts}.lyr
+do cat "$f"; echo; done > "$work/script.lyr"
+"$work/c0" < "$work/script.lyr" > "$work/script.b0"
 "$seed" < "$work/script.b0" > "$work/script"
 chmod 700 "$work/script"
 "$work/script" > "$work/script.html"
-for f in lyren/std/text/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
-  lyren/book/module.lr "$page"/{catalog,inputs,reference,page}.lr
-do cat "$f"; echo; done > "$work/page.lr"
-"$work/c0" < "$work/page.lr" > "$work/page.b0"
+for f in lyren/std/text/utf8.lyr "$doc"/{document,check,html}.lyr "$page/limits.lyr" \
+  lyren/book/module.lyr "$page"/{catalog,inputs,reference,page}.lyr
+do cat "$f"; echo; done > "$work/page.lyr"
+"$work/c0" < "$work/page.lyr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
 for f in "$work"/{compiler,backend,locate,inspect,share,lint,format}.wasm \
   "$work"/{codes.txt,worker.html,script.html} \
-  "$page"/examples/{uppercase,count,frames,clauses,identifiers,postfix}.lr \
-  lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
+  "$page"/examples/{uppercase,count,frames,clauses,identifiers,postfix}.lyr \
+  lyren/compiler/examples/{tree,example}.lyr "$page/examples/unknown.lyr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
 "$work/page" < "$work/frames" > "$work/playground.html"
 ```
@@ -106,14 +106,14 @@ running the seed on it.
 
 The generator reads the compiler, backend, locate, inspect,
 share, lint and format modules, the code table that
-[codes.lr](codes.lr) prints, the worker script that
-[worker_main.lr](worker_main.lr) writes, the page script that
-[scripts.lr](scripts.lr) writes, then one program per example in the
-order of [catalog.lr](catalog.lr). A frame is a decimal byte
+[codes.lyr](codes.lyr) prints, the worker script that
+[worker_main.lyr](worker_main.lyr) writes, the page script that
+[scripts.lyr](scripts.lyr) writes, then one program per example in the
+order of [catalog.lyr](catalog.lyr). A frame is a decimal byte
 count, LF and exactly that many bytes. The generator checks every frame
 before it writes the first byte of HTML. Each program must be UTF-8 and
 at most 81,919 bytes. Each module must have the wasm1 envelope that the
-[book packager](../book/module.lr) checks: the byte I/O imports, one
+[book packager](../book/module.lyr) checks: the byte I/O imports, one
 `run` export and fixed memory. The engine still validates instructions.
 Each table row is E or L with one or two digits, TAB, a title, TAB, a
 hint and LF, in printable ASCII. Each script must be ASCII and start and
@@ -123,7 +123,7 @@ byte exits with status 1 and no output.
 The page and its two scripts are separate units because C0 compiles
 every literal byte to about five instructions and counts them against
 one 65,536-instruction limit per unit. The script units write only fixed
-text, so they use the small writer in [emit.lr](emit.lr) instead of the
+text, so they use the small writer in [emit.lyr](emit.lyr) instead of the
 document library.
 
 ## Examples
@@ -133,15 +133,15 @@ comes with it. Its order is the menu order and the frame order.
 
 | Example | File | Output on its input |
 | --- | --- | --- |
-| Uppercase standard input | [examples/uppercase.lr](examples/uppercase.lr) | `HELLO, PLAYGROUND` |
-| Count lines, words and bytes | [examples/count.lr](examples/count.lr) | `2 3 14` |
-| Parse length-prefixed frames | [examples/frames.lr](examples/frames.lr) | `hello`, `lyren`, then an error at byte 20 |
-| Overloaded clauses | [examples/clauses.lr](examples/clauses.lr) | `zero` and `some bytes` |
-| Typed identifiers | [examples/identifiers.lr](examples/identifiers.lr) | `post 42 by user 7` |
-| Evaluate postfix arithmetic | [examples/postfix.lr](examples/postfix.lr) | `14`, `2`, then three refused lines |
-| Shared subtree | [tree.lr](../compiler/examples/tree.lr) | `A` |
-| Choose a letter | [example.lr](../compiler/examples/example.lr) | `A` and LF |
-| A rejected program | [examples/unknown.lr](examples/unknown.lr) | E19 at line 7, column 25 |
+| Uppercase standard input | [examples/uppercase.lyr](examples/uppercase.lyr) | `HELLO, PLAYGROUND` |
+| Count lines, words and bytes | [examples/count.lyr](examples/count.lyr) | `2 3 14` |
+| Parse length-prefixed frames | [examples/frames.lyr](examples/frames.lyr) | `hello`, `lyren`, then an error at byte 20 |
+| Overloaded clauses | [examples/clauses.lyr](examples/clauses.lyr) | `zero` and `some bytes` |
+| Typed identifiers | [examples/identifiers.lyr](examples/identifiers.lyr) | `post 42 by user 7` |
+| Evaluate postfix arithmetic | [examples/postfix.lyr](examples/postfix.lyr) | `14`, `2`, then three refused lines |
+| Shared subtree | [tree.lyr](../compiler/examples/tree.lyr) | `A` |
+| Choose a letter | [example.lyr](../compiler/examples/example.lyr) | `A` and LF |
+| A rejected program | [examples/unknown.lyr](examples/unknown.lyr) | E19 at line 7, column 25 |
 
 The frames example is a small instance of Lyren's motivating parser: it
 borrows one input buffer, and an ordered guard compares each offset with

@@ -1,0 +1,605 @@
+// Make values, resources and captures, in the value records of arena.lyr.
+
+// Whether a future has run, as .await marks it in its record.
+let future_ran :=
+  | (v : bytes) (future : u32) : bool -> get (v, future + 1) = 1
+
+// What a loan lends, or the value itself.
+let lent_value :=
+  | (v : bytes) (value : u32) : u32 -> match value_kind v value with
+    | 19 -> value_first v value
+    | _  -> value
+
+let new_value :=
+  | (v : bytes) (kind first second third at : u32) : u32 -> (
+    let value := load_word v 12;
+    let last  := run_value_base + run_value_limit * 16;
+    match true with
+      | _ when run_halted v      -> 0
+      | _ when last < value + 16 -> exceeded v exceeded_values at
+      | _ -> (
+        let _ := store_word v 12 (value + 16);
+        let _ := store_word v value kind;
+        let _ := store_word v (value + 4)  first;
+        let _ := store_word v (value + 8)  second;
+        let _ := store_word v (value + 12) third;
+        value
+      )
+  )
+
+let plain_value :=
+  | (v : bytes) (kind first at : u32) : u32 -> new_value v kind first 0 0 at
+
+// Values that never change and hold nothing exist once per run, ahead of
+// the records that evaluation makes, and every use shares them: unit,
+// false, true, none and the value of each prelude word, so a call or a
+// discarded result takes no record.
+let shared_unit  := 0
+
+let shared_false := 1
+
+let shared_true  := 2
+
+let shared_none  := 3
+
+// The prelude words count from 1 to 23 and take slots 5 to 27.
+let shared_words := 4
+
+let shared_count := 28
+
+let shared_value :=
+  | (slot : u32) : u32 -> run_value_base + slot * 16
+
+let shared_prelude :=
+  | (word : u32) : u32 -> shared_value (shared_words + word)
+
+let make_shared :=
+  | (v : bytes) (slot kind first : u32) : u32 -> (
+    let value := shared_value slot;
+    let _     := store_word v value kind;
+    let _     := store_word v (value + 4) first;
+    let _     := store_word v (value + 8) 0;
+    store_word v (value + 12) 0
+  )
+
+let make_prelude_values :=
+  | (v : bytes) (word : u32) : u32 -> match shared_words + word = shared_count with
+    | true  -> 0
+    | false -> (
+      let _ := make_shared v (shared_words + word) value_prelude word;
+      make_prelude_values v (word + 1)
+    )
+
+// Make the shared values, and the records of a run follow them.
+let prepare_values :=
+  | (v : bytes) : u32 -> (
+    let _ := make_shared v shared_unit  value_unit 0;
+    let _ := make_shared v shared_false value_bool 0;
+    let _ := make_shared v shared_true  value_bool 1;
+    let _ := make_shared v shared_none  value_none 0;
+    let _ := make_prelude_values v 0;
+    store_word v 12 (shared_value shared_count)
+  )
+
+// Only a cell and a value that holds a resource move. Every other value
+// is shared by all of its uses, so it needs no copy.
+let bears_resource :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 5  -> true
+    | 7  -> bears_resource v (value_first v value)
+    | 11 -> owns_capture v (value_second v value) (value_third v value)
+    | 12 -> owns_capture v (value_second v value) (value_third v value)
+    | 13 -> true
+    | 17 -> owns_supplied v (value_second v value)
+    | 22 -> bears_resource v (value_second v value)
+    | 23 -> match bears_resource v (value_first v value) with
+      | true  -> true
+      | false -> bears_resource v (value_second v value)
+    | _  -> false
+
+// Whether a partial application's supplied arguments still own a value:
+// a resource or a future that an owner or a lent temporary supplied.
+let owns_supplied :=
+  | (v : bytes) (supplied : u32) : bool -> match true with
+    | _ when supplied = 0 -> false
+    | _ when value_third v supplied = held_view ->
+      owns_supplied v (value_second v supplied)
+    | _ when unshareable v held_owner (value_first v supplied) -> true
+    | _ -> owns_supplied v (value_second v supplied)
+
+// Whether the captures a clause value or a future took itself, from
+// capture up to its maker's own, still own a value. Such a value then
+// moves, like a resource, and dropping it drops what they own.
+let owns_capture :=
+  | (v : bytes) (capture stop : u32) : bool -> match true with
+    | _ when capture = stop -> false
+    | _ when capture = 0    -> false
+    | _ when value_kind v capture = value_owned ->
+      opposite (value_second v capture = 0)
+    | _ -> owns_capture v (value_third v capture) stop
+
+// Whether a value is a future, which .await consumes, or an option or a
+// sum that holds one.
+let holds_future :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 7  -> holds_future v (value_first v value)
+    | 12 -> true
+    | 22 -> holds_future v (value_second v value)
+    | 23 -> match holds_future v (value_first v value) with
+      | true  -> true
+      | false -> holds_future v (value_second v value)
+    | _  -> false
+
+// Whether a capture or a partial application, which shares what it keeps,
+// cannot keep a place in this state that holds this value: a future, or
+// an owner of a resource. A view only lends its resource, and nothing can
+// consume what it lends, so sharing it is sound. The input of a lent
+// temporary only lends it too, while its call's frame drops it.
+let unshareable :=
+  | (v : bytes) (state value : u32) : bool -> match true with
+    | _ when holds_future v value -> true
+    | _ when state = held_view    -> false
+    | _ when state = held_lent    -> false
+    | _                           -> bears_resource v value
+
+// A clause value or a future captures each named binding that its maker's
+// frame sees, newest first, ahead of the captures that frame sees itself.
+// A capture shares the place's value, and a moved place gives none. An
+// owner that the body consumes moves into an owned capture instead, see
+// own_in_order. Any other owner's resource stays with its place, since
+// the body only lends it or never names it, and a view's capture lends
+// what the view lends.
+let capture_frame :=
+  | (v : bytes) (index captures at : u32) : u32 ->
+    match index = run_binding_count v with
+      | true  -> captures
+      | false -> (
+        let name   := run_binding_name  v index;
+        let state  := run_binding_state v index;
+        let shared := match state with
+          | 3 -> 0
+          | _ -> run_binding_value v index;
+        let newer := match true with
+          | _ when name = 0            -> captures
+          | _ when state = held_moving -> captures
+          | _ -> new_value v value_capture name shared captures at;
+        capture_frame v (index + 1) newer at
+      )
+
+// The binding, plus one, that moves into the value at node and that its
+// body uses first, from index on, or best, first used at used, when none
+// from index on is used before it. A use lies inside the body, so a search
+// starts with the body's end as used.
+let first_moving :=
+  | (b v : bytes) (node index best used : u32) : u32 ->
+    match index = run_binding_count v with
+      | true  -> best
+      | false -> (
+        let first := match run_binding_state v index = held_moving with
+          | true  -> first_use b v node (run_binding_name v index)
+          | false -> used;
+        match first < used with
+          | true  -> first_moving b v node (index + 1) (index + 1) first
+          | false -> first_moving b v node (index + 1) best used
+      )
+
+// Move each owner that moves into the value at node into an owned capture
+// ahead of captures, in the order of the body's first uses, the order in
+// which 28-computation builds them. The newest then holds the one used
+// last, and drop_owned, newest first, releases them in reverse. No newer
+// binding takes such an owner's name, see hidden_by_newer, so a lookup
+// that meets it first still finds the binding a use names. Each search
+// scans the body for every owner left, so a run out of steps ends here
+// with its limit, before an owner is left half moved.
+let own_in_order :=
+  | (b v : bytes) (node captures at : u32) : u32 -> (
+    let found := match run_step_limit < load_word v 24 with
+      | true  -> exceeded v exceeded_steps at
+      | false -> first_moving b v node (load_word v 20) 0 (node_end b node);
+    match found with
+      | 0 -> captures
+      | _ -> (
+        let name := run_binding_name  v (found - 1);
+        let held := run_binding_value v (found - 1);
+        let _    := set_held v (found - 1) held_moved;
+        own_in_order b v node (new_value v value_owned name held captures at) at
+      )
+  )
+
+// A byte that can continue a name: an ASCII letter, digit or underscore,
+// or any byte of a multibyte character.
+let name_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when 127 < c     -> true
+    | _ when c = 95      -> true
+    | _ when c - 48 < 10 -> true
+    | _ when c - 65 < 26 -> true
+    | _                  -> c - 97 < 26
+
+let word_at :=
+  | (b : bytes) (name i : u32) : bool -> (
+    let length := node_end b name - node_start b name;
+    let before := match i with
+      | 0 -> false
+      | _ -> name_byte (source_byte b (i - 1));
+    let after := name_byte (source_byte b (i + length));
+    match true with
+      | _ when before -> false
+      | _ when after  -> false
+      | _             -> same_spelling b (node_start b name) i length 0
+  )
+
+// Where the spelling of name first occurs as a whole word in [i, stop),
+// or stop.
+let first_spelled :=
+  | (b : bytes) (name i stop : u32) : u32 -> match true with
+    | _ when stop < i + (node_end b name - node_start b name) -> stop
+    | _ when word_at b name i -> i
+    | _                       -> first_spelled b name (i + 1) stop
+
+// Whether the spelling of name occurs as a whole word in [i, stop).
+let spelled_in :=
+  | (b : bytes) (name i stop : u32) : bool -> first_spelled b name i stop < stop
+
+// The checker moves into a clause value or a future, where it is made,
+// each owner that its body consumes, and only lends one that its body
+// only lends. A walk of the body finds each use of an owner where it can:
+// an argument of a declared function of one clause, which a ref or mut
+// input lends and any other input consumes, or an argument of cell.set,
+// which lends the cell and consumes the contents. That callee must be the
+// same at run time: no local or capture of the maker and no input of the
+// clause value spells it. The walk stops, as at a use it cannot place, at
+// any pattern inside the body, which could bind the callee's name, and
+// beyond five nested expressions, parentheses aside, so that a clause
+// value made at the depth limit stays within B0's native frames. It
+// takes a step per node. A use is 1 when it lends, 2 when it consumes
+// and 0 when the walk cannot tell.
+let lend_depth := 5
+
+// The use of a whole, from the uses of two parts: any use the walk cannot
+// tell, then any consuming one, decides.
+let joined_use :=
+  | (first second : u32) : u32 -> match true with
+    | _ when first = 0  -> 0
+    | _ when second = 0 -> 0
+    | _ when first = 2  -> 2
+    | _                 -> second
+
+// The word that heads an input's type, as ref in (x : ref t), or zero.
+let input_word :=
+  | (b : bytes) (pattern : u32) : u32 -> (
+    let inner := first_child b pattern;
+    let typed := match inner with
+      | 0 -> false
+      | _ -> node_kind b inner = tree_ascription;
+    let ty      := next_sibling b (first_child b inner);
+    let applied := match typed with
+      | true  -> node_kind b ty = tree_apply
+      | false -> false;
+    match applied with
+      | true  -> word_code b (first_child b ty)
+      | false -> 0
+  )
+
+// The pattern that the argument at position k meets, skipping implicit
+// inputs, or zero.
+let input_at :=
+  | (b : bytes) (pattern k : u32) : u32 -> match true with
+    | _ when pattern = 0      -> 0
+    | _ when braced b pattern -> input_at b (next_sibling b pattern) k
+    | _ when k = 0            -> pattern
+    | _                       -> input_at b (next_sibling b pattern) (k - 1)
+
+// How the input at position k of the function that head names, in node
+// and at run time alike, takes its argument, when it is a declared
+// function whose clauses take it alike, as one clause does.
+let input_use :=
+  | (b v : bytes) (head k node : u32) : u32 -> (
+    let found := lookup_declaration b v head;
+    let value := match found with
+      | 0 -> 0
+      | _ -> run_declaration_value v (found - 1);
+    let clause := first_clause b value;
+    let input  := match clause with
+      | 0 -> 0
+      | _ -> input_at b (first_input b clause) k;
+    match true with
+      | _ when input = 0 -> 0
+      | _ when opposite (takes_alike b clause) -> 0
+      | _ when local_place b v head            -> 0
+      | _ when binds_name b node head          -> 0
+      | _ when input_mode b input = take_loan  -> 1
+      | _                                      -> 2
+  )
+
+// Whether head is the prelude's cell.set, whose first argument is lent.
+let prelude_set :=
+  | (b v : bytes) (head node : u32) : bool -> (
+    let atom := first_child b head;
+    match true with
+      | _ when opposite (word_code b atom = word_cell)                 -> false
+      | _ when opposite (word_code b (next_sibling b atom) = word_set) -> false
+      | _ when local_place b v atom            -> false
+      | _ when 0 < lookup_declaration b v atom -> false
+      | _                                      -> opposite (binds_name b node atom)
+  )
+
+let position_use :=
+  | (b v : bytes) (head k node : u32) : u32 -> match true with
+    | _ when node_kind b head = tree_name              -> input_use b v head k node
+    | _ when opposite (node_kind b head = tree_select) -> 0
+    | _ when opposite (prelude_set b v head node)      -> 0
+    | _ when k = 0 -> 1
+    | _ when k = 1 -> 2
+    | _            -> 0
+
+// Whether the node awaits the name itself, as name.await does, which
+// consumes the future the name holds.
+let awaits_name :=
+  | (b : bytes) (name node : u32) : bool -> (
+    let atom := first_child b node;
+    match true with
+      | _ when opposite (node_kind b node = tree_select) -> false
+      | _ when opposite (node_kind b atom = tree_name)   -> false
+      | _ when opposite (same_name b name atom)          -> false
+      | _ -> word_code b (next_sibling b atom) = word_await
+  )
+
+// A use of the name is placed only as an argument: k counts the children
+// of the application whose head is head, so the head itself is child 0.
+let use_here :=
+  | (b v : bytes) (head k node : u32) : u32 -> match true with
+    | _ when head = 0 -> 0
+    | _ when k = 0    -> 0
+    | _               -> position_use b v head (k - 1) node
+
+// The use of the name among the nodes from at on, joined to the use seen
+// so far. Each level of nesting takes one native frame, and the siblings
+// none. When head is an application's head, each argument may be in
+// parentheses. A pattern, kind 14, stops the walk.
+let use_walk :=
+  | (b v : bytes) (at name node head k depth seen : u32) : u32 -> (
+    let _        := take_steps v 1;
+    let argument := match head with
+      | 0 -> false
+      | _ -> 0 < k;
+    let place := match argument with
+      | true  -> inside_parentheses b at
+      | false -> at;
+    let inner := walked_child b v name place;
+    let found := match true with
+      | _ when at = 0                 -> 1
+      | _ when node_kind b place = 14 -> 0
+      | _ when node_kind b place = tree_name -> match same_name b name place with
+        | false -> 1
+        | true  -> use_here b v head k node
+      | _ when inner = 0                -> 1
+      | _ when awaits_name b name place -> 2
+      | _ when depth = lend_depth       -> 0
+      | _ when node_kind b place = tree_apply ->
+        use_walk b v inner name node inner 0 (depth + 1) 1
+      | _ -> use_walk b v inner name node 0 0 (depth + 1) 1;
+    let joined := joined_use seen found;
+    match true with
+      | _ when at = 0     -> seen
+      | _ when joined = 0 -> 0
+      | _ -> use_walk b v (next_sibling b at) name node head (k + 1) depth joined
+  )
+
+// The use of the name inside the clause value or future at node. A
+// clause's inputs bind nothing of its surroundings, so the walk starts
+// after them.
+let use_inside :=
+  | (b v : bytes) (node name : u32) : u32 ->
+    match node_kind b node = tree_clauses with
+      | true  -> use_clauses b v (first_child b node) name node 1
+      | false -> use_walk b v node name node 0 0 0 1
+
+let use_clauses :=
+  | (b v : bytes) (clause name node seen : u32) : u32 -> match clause with
+    | 0 -> seen
+    | _ -> (
+      let after  := next_sibling b (first_child b clause);
+      let joined := joined_use seen (use_walk b v after name node 0 0 1 1);
+      match joined with
+        | 0 -> 0
+        | _ -> use_clauses b v (next_sibling b clause) name node joined
+    )
+
+// Where the body at node first spells a name, which takes a step per byte
+// of the body, as a capture check does.
+let first_use :=
+  | (b v : bytes) (node name : u32) : u32 -> (
+    let start := node_start b node;
+    let stop  := node_end   b node;
+    let _     := take_steps v (stop - start);
+    first_spelled b name start stop
+  )
+
+// Whether an owner of a resource that the body names stops the value from
+// being made, when the walk cannot tell its use. An owner it consumes
+// moves into it where the value is made, unless a loan of it is pending
+// for a call that has not started: invalid 6 there, as for any move.
+let owner_named :=
+  | (b v : bytes) (node name index : u32) : bool -> match use_inside b v node name with
+    | 0 -> true
+    | 1 -> false
+    | _ -> match true with
+      | _ when lent_pending b v index -> (
+        let _ := broken v broken_conflict (node_start b node);
+        true
+      )
+      | _ -> (
+        let _ := set_held v index held_moving;
+        false
+      )
+
+// Whether a newer binding of the frame takes the name of the binding at
+// index. A use of a name finds the newest binding, so the expression can
+// never name a binding hidden this way, as an arm's binder h hides the
+// input h of its clause.
+let hidden_by_newer :=
+  | (b v : bytes) (name index : u32) : bool ->
+    opposite (lookup_binding b v name (run_binding_count v) = index + 1)
+
+// Whether the expression at node names a place of the running frame that
+// no capture can keep: an owner of a resource or a future as owner_named
+// finds, or a view or lent input of a future, named anywhere in the
+// expression's source, even in a text, which takes a step per byte. A
+// hidden place stays where it is, and so does one whose name an input of
+// every clause binds, see inputs_hide, as (| (f : u32) -> count f) hides
+// a handle f. An input that spells the name otherwise, in one clause of
+// several or in a type, leaves uses that the walk cannot tell from uses
+// of the place, so the value is not made.
+let names_owned :=
+  | (b v : bytes) (node index : u32) : bool ->
+    match index = run_binding_count v with
+      | true  -> false
+      | false -> (
+        let name  := run_binding_name  v index;
+        let state := run_binding_state v index;
+        let value := run_binding_value v index;
+        let named := match true with
+          | _ when name = 0  -> false
+          | _ when state = 3 -> false
+          | _ when opposite (unshareable v state value) -> false
+          | _ when hidden_by_newer b v name index       -> false
+          | _ when inputs_hide b node name              -> false
+          | _ when binds_name b node name               -> true
+          | _ when state = held_owner -> owner_named b v node name index
+          | _                         -> first_use b v node name < node_end b node;
+        match named with
+          | true  -> true
+          | false -> names_owned b v node (index + 1)
+      )
+
+// Make a clause value or a future with its captures, unless its body
+// names an owner of a resource or a future of its surroundings.
+let made_with_captures :=
+  | (b v : bytes) (kind node at : u32) : u32 ->
+    match names_owned b v node (load_word v 20) with
+      | true  -> lacking v lacking_capture at
+      | false -> (
+        let outer    := load_word v 64;
+        let shared   := capture_frame v (load_word v 20) outer at;
+        let captures := own_in_order b v node shared at;
+        new_value v kind node captures outer at
+      )
+
+// The capture of a name, newest first, or zero. Each capture a lookup
+// passes takes a step, as each declaration a lookup scans does.
+let lookup_capture :=
+  | (b v : bytes) (name capture : u32) : u32 -> match capture with
+    | 0 -> 0
+    | _ -> (
+      let _ := take_steps v 1;
+      match same_name b name (value_first v capture) with
+        | true  -> capture
+        | false -> lookup_capture b v name (value_third v capture)
+    )
+
+// The value of the digits of [i, stop) in base 10 or 16 as its high and
+// low words, and whether they hold it: the checker also accepts i128 and
+// u128 numerals that no two words do, and hex ones with a point or an
+// exponent, which are not read here. Each digit multiplies the low word by
+// the base in 16-bit halves, whose products fit a word, and carries what
+// passes 2^32 into the high word.
+let digits_value :=
+  | (b : bytes) (i stop base high low : u32) : (bool, u32, u32) -> match i < stop with
+    | false -> (true, high, low)
+    | true  -> (
+      let byte  := source_byte b i;
+      let digit := match byte < 58 with
+        | true  -> byte - 48
+        | false -> byte % 32 + 9;
+      let top    := low / 65536 * base;
+      let bottom := low_half low * base + digit;
+      let carry  := (top + bottom / 65536) / 65536;
+      let next   := low_half top * 65536 + bottom;
+      match true with
+        | _ when base - 1 < digit -> (false, 0, 0)
+        | _ when (4294967295 - carry) / base < high -> (false, 0, 0)
+        | _ -> digits_value b (i + 1) stop base (high * base + carry) next
+    )
+
+// A numeral in two words, see value_u32, and one that needs more is
+// unsupported. A minus right before a number belongs to the numeral, as
+// the checker reads it, so -128 is the two's complement of 128, which the
+// checker accepted only at a signed scalar that holds it.
+let number_value :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let negative := node_kind b node = tree_prefix;
+    let number   := match negative with
+      | true  -> first_child b node
+      | false -> node;
+    let start := node_start b number;
+    let (first, base) := match source_byte b (start + 1) with
+      | 120 -> (start + 2, 16)
+      | _   -> (start, 10);
+    let (held, high, low) := digits_value b first (node_end b number) base 0 0;
+    let borrow := match low with
+      | 0 -> 0
+      | _ -> 1;
+    match true with
+      | _ when opposite held -> lacking v lacking_expression start
+      | _ when negative ->
+        negated v
+          (new_value v value_u32 (0 - low) 0 (0 - high - borrow) (node_start b node))
+      | _               -> new_value v value_u32 low 0 high start
+  )
+
+// A number that a constructor gives knows its scalar, in its record's
+// second word, which is zero for a numeral alone. The checker typed the
+// argument with the constructor's scalar, and a record is used at one
+// type only, so writing the scalar never contradicts another use.
+let sized :=
+  | (v : bytes) (value scalar : u32) : u32 -> (
+    let _ := store_word v (value + 8) scalar;
+    value
+  )
+
+// The binder of the local or capture that a name reads at run time, or
+// zero for a declaration or the prelude.
+let binder_of :=
+  | (b v : bytes) (name : u32) : u32 -> (
+    let found    := lookup_binding b v name (run_binding_count v);
+    let captured := match found with
+      | 0 -> lookup_capture b v name (load_word v 64)
+      | _ -> 0;
+    match true with
+      | _ when 0 < found    -> run_binding_name v (found - 1)
+      | _ when 0 < captured -> value_first v captured
+      | _                   -> 0
+  )
+
+// A text holds its literal and the value of each hole, in source order,
+// which the observer renders between the literal's fragments. Each hole
+// runs once, left to right, and reads its places through shared loans, as
+// chapter 14 infers a hole's expression like any other.
+let string_value :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let holes := hole_values b v (first_child b node) 0 0;
+    match run_halted v with
+      | true  -> 0
+      | false -> new_value v value_string node holes 0 (node_start b node)
+  )
+
+// The values of the holes from hole on, each in a record that holds it and
+// the next one, appended after last to the chain that starts at first. The
+// loop calls only itself, so a literal of many holes takes no native frame
+// for each.
+let hole_values :=
+  | (b v : bytes) (hole first last : u32) : u32 -> match true with
+    | _ when hole = 0     -> first
+    | _ when run_halted v -> 0
+    | _ -> (
+      let value := lent_value v (evaluate b v (first_child b hole) take_loan);
+      let link  := new_value v value_hole value 0 0 (node_start b hole);
+      let _     := match last with
+        | 0 -> 0
+        | _ -> store_word v (last + 8) link;
+      let head := match first with
+        | 0 -> link
+        | _ -> first;
+      hole_values b v (next_sibling b hole) head link
+    )

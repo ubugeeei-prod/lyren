@@ -9,9 +9,9 @@ From the repository root with the [native C0 compiler](../bootstrap/c0/core/)
 and the Linux x86-64 seed, use a fresh output directory.
 
 ```
-cat lyren/lsp/common.lr lyren/lsp/json.lr lyren/std/text/utf8.lr \
-  lyren/book/catalog.lr lyren/book/rules.lr > "$work/rules.lr"
-"$work/c0" < "$work/rules.lr" > "$work/rules.b0"
+cat lyren/lsp/common.lyr lyren/lsp/json.lyr lyren/std/text/utf8.lyr \
+  lyren/book/catalog.lyr lyren/book/rules.lyr > "$work/rules.lyr"
+"$work/c0" < "$work/rules.lyr" > "$work/rules.b0"
 lyren/bootstrap/b0/mlir/linux0.static < "$work/rules.b0" > "$work/rules"
 chmod 700 "$work/rules"
 cp lyren/.x/book/language-design.html "$work/"
@@ -31,13 +31,13 @@ on the draft's double-quoted ID spelling. It does not parse arbitrary HTML.
 
 ### Rule items in the next dialect
 
-[next/rule_item.lr](next/rule_item.lr) writes the same list item in the
+[next/rule_item.lyr](next/rule_item.lyr) writes the same list item in the
 next dialect: a rule record and a multiline literal whose holes read its
 fields. A unit is that file and a `main` that logs `item` of a rule. Run
 it through the parse filter and the checker of
 [lyren/elaborate](../elaborate/), then request `L` of the run filter and
 the observer of [lyren/interpret](../interpret/).
-[tests/compiler/book/items.lr](../../tests/compiler/book/items.lr), part
+[tests/compiler/book/items.lyr](../../tests/compiler/book/items.lyr), part
 of suite 23, builds those four tools, logs the item of every rule of the
 index and requires the observer's line to spell exactly the 269 items of
 `rules.html`. It splits the rules into two mains of 135 and 134, since a
@@ -71,10 +71,10 @@ Build the [document library and source filter](../std/doc/) first.
 Use the four library files from those instructions and replace the
 example entry with these files in order.
 
-1. `reader/input.lr`
-2. `reader/parse.lr`
-3. `reader/render.lr`
-4. `reader/static.lr`
+1. `reader/input.lyr`
+2. `reader/parse.lyr`
+3. `reader/render.lyr`
+4. `reader/static.lyr`
 
 Apply the filter, compile and link as above. Run the resulting program
 with `lyren/.x/book/language-design.html` on stdin and capture stdout as
@@ -95,7 +95,7 @@ material and interactive labs remain in the full book.
 ## Browser module checks
 
 Use the trusted [wasm1 backend](../compiler/backends/wasm/) for every
-interactive page. The [packager](module.lr) checks up to 262,144 bytes
+interactive page. The [packager](module.lyr) checks up to 262,144 bytes
 before writing any HTML. It expects the backend's section order, type
 signatures, `env.read` and `env.write` imports, fixed 17-page memory,
 globals and sole `run` export. It checks the dispatch table against the
@@ -109,7 +109,7 @@ alone cannot distinguish the search protocol from the queue protocol.
 ## Optional offline rule search
 
 Build the [search handler](../std/web/search_target.md) as Wasm.
-Run the [template expander](../compiler/macros/) on `reader/control.lr`
+Run the [template expander](../compiler/macros/) on `reader/control.lyr`
 alone. This keeps the control library within the 32,768-byte expansion
 limit even when the full reader grows.
 
@@ -117,7 +117,7 @@ Build another native reader from the following sources in order.
 
 1. The expanded control library
 2. The four document library files and the first three reader files above
-3. `module.lr`, `connection.lr` and `reader/search.lr`
+3. `module.lyr`, `connection.lyr` and `reader/search.lyr`
 
 Run the document source filter before compiling the whole unit with C0.
 The template inserts a numeric input limit. The renderer generates
@@ -150,9 +150,9 @@ draft code, including type hints. These are language design examples.
 Some use features outside the bootstrap compiler.
 
 Start with the four document library files and
-[`buffer.lr`](../std/doc/buffer.lr). Append `reader/input.lr`,
-`module.lr`, `labs/text.lr`, `labs/table.lr`, `labs/parse.lr` and
-`labs/render.lr` in order. Use the same source filter and native build
+[`buffer.lyr`](../std/doc/buffer.lyr). Append `reader/input.lyr`,
+`module.lyr`, `labs/text.lyr`, `labs/table.lyr`, `labs/parse.lyr` and
+`labs/render.lyr` in order. Use the same source filter and native build
 as the static reader. Pass the full draft HTML on stdin. Save stdout
 as `labs.html` only on success. Open the result offline, pick a lab
 from the list and expand ソースを読む to inspect a file before
@@ -165,7 +165,7 @@ adjacent draft.
 
 The importer expects the 76 consecutive sections starting at
 `partA1`. It retains up to 327,680 bytes after the first ID and up to
-65,536 bytes of decoded source. [The lab table](labs/table.lr) gives
+65,536 bytes of decoded source. [The lab table](labs/table.lyr) gives
 each lab's stem, first anchor, section count and implementation block
 count. The importer checks those anchors, the chapter letters, visible
 numbers, the 実習 title in each first running header, save buttons and
@@ -181,15 +181,15 @@ as Wasm. The native packager uses the same queue model to print a
 complete initial trace. It leaves the controls disabled until the first
 Wasm invocation succeeds.
 
-Combine `lab/area.lr`, [status.lr](../.x/examples/queue/status.lr)
-and `queue/control.lr` in order. Expand the three files as a single
+Combine `lab/area.lyr`, [status.lyr](../.x/examples/queue/status.lyr)
+and `queue/control.lyr` in order. Expand the three files as a single
 library. Concatenate these sources in order.
 
 1. The expanded queue controls
-2. The four document library files and `lyren/std/doc/buffer.lr`
-3. `model.lr`, `input.lr` and `trace.lr` from `lyren/.x/examples/queue/`
-4. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
-5. `queue/render.lr`
+2. The four document library files and `lyren/std/doc/buffer.lyr`
+3. `model.lyr`, `input.lyr` and `trace.lyr` from `lyren/.x/examples/queue/`
+4. `module.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
+5. `queue/render.lyr`
 
 Apply the document filter, then compile the whole unit with C0
 and link natively. Send the trusted event module alone on stdin (up to
@@ -212,17 +212,17 @@ On a trap the controls are disabled and the last result stays visible.
 ## Offline parser lab
 
 Build the [Lab A handler](../.x/examples/json/) as Wasm. Expand
-`lab/area.lr` followed by `parser/control.lr` as a single library.
+`lab/area.lyr` followed by `parser/control.lyr` as a single library.
 Concatenate these sources in order.
 
 1. The expanded parser controls
 2. The four document library files
-3. `scalars.lr` and `collections.lr` from `lyren/.x/examples/json/`
-4. `lyren/std/doc/buffer.lr`
-5. `diagnostic.lr`, `quoted.lr`, `display.lr` and `reply.lr` from
+3. `scalars.lyr` and `collections.lyr` from `lyren/.x/examples/json/`
+4. `lyren/std/doc/buffer.lyr`
+5. `diagnostic.lyr`, `quoted.lyr`, `display.lyr` and `reply.lyr` from
    `lyren/.x/examples/json/`
-6. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
-7. `parser/render.lr`
+6. `module.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
+7. `parser/render.lyr`
 
 Apply the document filter, compile with C0 and link natively. Feed the
 Lab A module on stdin. Save stdout as `parser.html` next to the original
@@ -239,16 +239,16 @@ for several seconds.
 
 Build the [Lab H handler](../.x/examples/request/) as Wasm.
 The page simulates a request in the browser. It opens no connection.
-Expand `lab/area.lr` followed by `request/control.lr` as a single library.
+Expand `lab/area.lyr` followed by `request/control.lyr` as a single library.
 Concatenate these sources in order.
 
 1. The expanded request controls
 2. The four document library files
-3. `scalars.lr` and `collections.lr` from `lyren/.x/examples/json/`
-4. `lyren/std/doc/buffer.lr` and `lyren/.x/examples/json/diagnostic.lr`,
-   then `route.lr` and `reply.lr` from `lyren/.x/examples/request/`
-5. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
-6. `request/render.lr`
+3. `scalars.lyr` and `collections.lyr` from `lyren/.x/examples/json/`
+4. `lyren/std/doc/buffer.lyr` and `lyren/.x/examples/json/diagnostic.lyr`,
+   then `route.lyr` and `reply.lyr` from `lyren/.x/examples/request/`
+5. `module.lyr`, `connection.lyr`, `lab/connect.lyr` and `lab/render.lyr`
+6. `request/render.lyr`
 
 Apply the document filter, compile with C0 and link natively. Feed
 the Lab H module on stdin. Save stdout as `request.html` next to the
@@ -268,9 +268,9 @@ Generate a script-free companion to the picker in chapter 14. The list
 describes the draft design. It includes experimental entries and
 unsafe operations. It does not describe installed packages.
 
-Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
-`lyren/.x/examples/imports/paths.lr`, `directory/input.lr`,
-`directory/render.lr` and `directory/standalone.lr`. Apply the document source filter,
+Concatenate `lyren/lsp/common.lyr`, `lyren/lsp/json.lyr`, `data.lyr`,
+`lyren/.x/examples/imports/paths.lyr`, `directory/input.lyr`,
+`directory/render.lyr` and `directory/standalone.lyr`. Apply the document source filter,
 compile and link natively. Pass `lyren/.x/book/language-design.html` on stdin
 and save stdout as `directory.html` only on success.
 
@@ -289,9 +289,9 @@ The JSON value may occupy up to 262,144 bytes.
 
 ### Expand selected imports
 
-Build the directory sources through `directory/input.lr`. Append
-`lyren/std/doc/buffer.lr`, `lyren/.x/examples/imports/names.lr`,
-`directory/selection.lr` and `directory/definitions.lr` in that order.
+Build the directory sources through `directory/input.lyr`. Append
+`lyren/std/doc/buffer.lyr`, `lyren/.x/examples/imports/names.lyr`,
+`directory/selection.lyr` and `directory/definitions.lyr` in that order.
 Compile and link natively.
 
 On stdin, supply a root (`std` or `env`), one full directory key per
@@ -323,9 +323,9 @@ Keep stdout only on success.
 
 ### Group selected imports
 
-Use the same sources through `directory/selection.lr`. Append
-`lyren/.x/examples/imports/tree.lr`, `lyren/.x/examples/imports/layout.lr`
-and `directory/grouped.lr`. Compile and supply the same input as above.
+Use the same sources through `directory/selection.lyr`. Append
+`lyren/.x/examples/imports/tree.lyr`, `lyren/.x/examples/imports/layout.lyr`
+and `directory/grouped.lyr`. Compile and supply the same input as above.
 The two map operations now share one statement.
 
 ~~~text
@@ -348,12 +348,12 @@ unfinished statement.
 
 ### Update the picker
 
-Start with `lyren/std/doc/buffer.lr`. Append these files in order from
+Start with `lyren/std/doc/buffer.lyr`. Append these files in order from
 `lyren/.x/examples/imports/`.
 
-1. `paths.lr` and `names.lr` define the key grammar and name allocation.
-2. `tree.lr` and `layout.lr` render the nested statement.
-3. `state.lr` and `view.lr` apply an edit and return both forms.
+1. `paths.lyr` and `names.lyr` define the key grammar and name allocation.
+2. `tree.lyr` and `layout.lyr` render the nested statement.
+3. `state.lyr` and `view.lyr` apply an edit and return both forms.
 
 `update_imports` takes the previous comma-separated keys, the desired
 root and a single edit. Start with an empty string. Use `select_key`
@@ -370,12 +370,12 @@ them. Discard the whole update on failure.
 
 Use [web-link](../build/web/) with `--wasm` and these inputs in order.
 
-1. Prepend `lyren/std/text/utf8.lr` to the picker model above.
+1. Prepend `lyren/std/text/utf8.lyr` to the picker model above.
 2. Use `tests/compiler/web/idl/picker.webidl` for the declarations.
-3. Join `lyren/std/web/{text,frame,picker_target}.lr` and
-   `lyren/.x/examples/imports/event.lr` for the client.
+3. Join `lyren/std/web/{text,frame,picker_target}.lyr` and
+   `lyren/.x/examples/imports/event.lyr` for the client.
 4. Generate the reviewed surface from the same declarations with
-   [the selector](../std/web/idl.md) and `picker_bindings.lr`.
+   [the selector](../std/web/idl.md) and `picker_bindings.lyr`.
 
 Send the saved order, the root checkbox state, the changed key and
 its checkbox state. Each string starts with its byte count as a
@@ -396,9 +396,9 @@ with the root frame. An empty order clears it. The reply is the same.
 The filter narrows the list to entries whose text contains the query.
 It reuses the reviewed search surface, so link it like the
 [rule search](../std/web/search_target.md) with `search.webidl`
-and `search_bindings.lr`. Use the same first step as the prefix.
-For the client, join `lyren/std/web/{text,frame,filter_target,count}.lr`
-and `lyren/.x/examples/imports/filter.lr`.
+and `search_bindings.lyr`. Use the same first step as the prefix.
+For the client, join `lyren/std/web/{text,frame,filter_target,count}.lyr`
+and `lyren/.x/examples/imports/filter.lyr`.
 
 Each event sends the query, the entry count and the text of every
 entry in DOM order. Counts and lengths are two-byte little-endian
@@ -411,11 +411,11 @@ traps before any flag.
 
 ### Build the offline picker
 
-Expand `directory/control.lr` alone with the [template filter](../compiler/macros/).
+Expand `directory/control.lyr` alone with the [template filter](../compiler/macros/).
 The two output regions use fixed labels and keyboard tab stops. Join
 the expanded library with the directory sources up to and including
-`directory/render.lr`. Append `module.lr`, `connection.lr` and
-`directory/picker.lr`. Filter the UTF-8 source and compile it natively.
+`directory/render.lyr`. Append `module.lyr`, `connection.lyr` and
+`directory/picker.lyr`. Filter the UTF-8 source and compile it natively.
 
 Pass the following bytes on stdin in order.
 
@@ -461,8 +461,8 @@ The Japanese labels follow the selector order. Each key is an anchor,
 such as `mini.html#closure`. Follow the link to C.2 to change
 the input, infer types and evaluate in the adjacent original draft.
 
-Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
-`lyren/std/text/utf8.lr`, `catalog.lr` and `mini.lr`. Apply the document source
+Concatenate `lyren/lsp/common.lyr`, `lyren/lsp/json.lyr`, `data.lyr`,
+`lyren/std/text/utf8.lyr`, `catalog.lyr` and `mini.lyr`. Apply the document source
 filter, compile and link natively. Feed the draft on stdin and save
 stdout as `mini.html` only on success.
 
@@ -478,9 +478,9 @@ Find a heading or a section number across all 394 pages, including the
 cover and the unnumbered headings. Open `contents.html` locally beside
 `language-design.html`. Each row leads to the original section.
 
-Concatenate the four document library files, `reader/input.lr`,
-`lyren/std/doc/buffer.lr`, `pages/input.lr`, `pages/links.lr` and
-`pages/render.lr`.
+Concatenate the four document library files, `reader/input.lyr`,
+`lyren/std/doc/buffer.lyr`, `pages/input.lyr`, `pages/links.lyr` and
+`pages/render.lyr`.
 Apply the document filter, compile and link natively. Read the draft on
 stdin and save stdout as `contents.html` on success.
 
@@ -502,18 +502,18 @@ link opens the print edition. The controls are disabled in this view.
 On each page with controls, 設計草案で操作する opens the same page in
 the interactive draft. External references still need a connection.
 
-Build from the table of contents sources through `pages/links.lr`.
+Build from the table of contents sources through `pages/links.lyr`.
 Append these files in order, then apply the document source filter
 and compile and link natively.
 
-1. `pages/markup.lr` and `pages/section.lr`
-2. `references.lr` and `topics.lr` from `lyren/.x/book/chapters/`
-3. `pages/bibliography.lr`, `pages/topics.lr`, `labs/table.lr` and
-   `pages/static.lr`
-4. One entry point, either `pages/standalone.lr` or `pages/companions.lr`
+1. `pages/markup.lyr` and `pages/section.lyr`
+2. `references.lyr` and `topics.lyr` from `lyren/.x/book/chapters/`
+3. `pages/bibliography.lyr`, `pages/topics.lyr`, `labs/table.lyr` and
+   `pages/static.lyr`
+4. One entry point, either `pages/standalone.lyr` or `pages/companions.lyr`
 
-Use `standalone.lr` when distributing only the reader, draft and PDF.
-Choose `companions.lr` when the seven generated pages below are in the
+Use `standalone.lyr` when distributing only the reader, draft and PDF.
+Choose `companions.lyr` when the seven generated pages below are in the
 same directory. Both editions keep the reader itself free of scripts.
 
 | Reader link | Companion file | Destination |
@@ -571,8 +571,8 @@ the original byte for byte, allowing only the inserted LF between pages.
 
 ### Check local destinations
 
-Start with the table of contents sources through `pages/links.lr`.
-Append `pages/anchors.lr` and `pages/references.lr`, apply the document
+Start with the table of contents sources through `pages/links.lyr`.
+Append `pages/anchors.lyr` and `pages/references.lyr`, apply the document
 filter and compile as above. Pass the generated `static.html` on stdin.
 Success is silent. Duplicate IDs and missing targets report the name
 on stdout and exit with status 1.

@@ -1,6 +1,6 @@
 # Native workspace tools on Linux x86-64
 
-[toolchain.lr](../../toolchain.lr) selects the version and establishes
+[toolchain.lyr](../../toolchain.lyr) selects the version and establishes
 trust before activation. The driver reads the current manifest with the
 pins filter on every invocation. No binding survives the process. Only
 the trusted driver may call these operations. Never expose them to a
@@ -11,29 +11,29 @@ workspace filter or compiled project.
 Use the current process binder. Check the first four bytes of each
 process table for `LRP4` before linking. The binder is the concatenation
 of [the ordered core sources](../../../bootstrap/c0/core/) and
-`lyren/compiler/backends/native/process_entry.lr`. The linker uses
-`linux_x64.lr` followed by `linux_process.lr` from that backend.
+`lyren/compiler/backends/native/process_entry.lyr`. The linker uses
+`linux_x64.lyr` followed by `linux_process.lyr` from that backend.
 
 The common prefix for each LRP4 process is the following ordered list.
 
-1. `lyren/compiler/backends/native/process.lr`
-2. `lyren/compiler/backends/native/host_process.lr`
-3. `lyren/compiler/backends/native/report_process.lr`
-4. `lyren/build/native/records.lr`
+1. `lyren/compiler/backends/native/process.lyr`
+2. `lyren/compiler/backends/native/host_process.lyr`
+3. `lyren/compiler/backends/native/report_process.lyr`
+4. `lyren/build/native/records.lyr`
 
 For the driver append these sources in order, relative to `lyren/build/`.
 
-1. `native/paths.lr`
-2. `native/tools/argv.lr`, `native/tools/fields.lr`, `native/tools/bridge.lr`
-3. `native/linux.lr`, `native/workspace_host.lr`
-4. `tests/trace.lr` for the fixture driver or `native/quiet.lr` for packaging
-5. `component.lr`, `workspace_graph.lr`, `workspace.lr`
-6. `packages.lr`, `toolchain.lr`, `lr/runtime.lr`, `lr/next.lr`, `lr/lanes.lr`,
-   `lr/profile.lr`, the lint, fmt, docs and fuzz command modules,
-   `build/new.lr`, `build/commands.lr` and `lr/main.lr`
+1. `native/paths.lyr`
+2. `native/tools/argv.lyr`, `native/tools/fields.lyr`, `native/tools/bridge.lyr`
+3. `native/linux.lyr`, `native/workspace_host.lyr`
+4. `tests/trace.lyr` for the fixture driver or `native/quiet.lyr` for packaging
+5. `component.lyr`, `workspace_graph.lyr`, `workspace.lyr`
+6. `packages.lyr`, `toolchain.lyr`, `lr/runtime.lyr`, `lr/next.lyr`, `lr/lanes.lyr`,
+   `lr/profile.lyr`, the lint, fmt, docs and fuzz command modules,
+   `build/new.lyr`, `build/commands.lyr` and `lr/main.lyr`
 
 The combined listing exceeds the C0 input limit. Before binding, run the
-concatenation through [bind_input.lr](../bind_input.lr). It drops leading
+concatenation through [bind_input.lyr](../bind_input.lyr). It drops leading
 spaces, whole-line comments and spaces that separate no two tokens from
 the staged input. Diagnostics retain the same line numbers
 but byte offsets refer to that intermediate file.
@@ -47,27 +47,27 @@ path and the selected child bindings locally.
 
 ## Stage trusted siblings
 
-The [workspace builder](../../../../.x/workspace.lr) runs `install_tool_host`
+The [workspace builder](../../../../.x/workspace.lyr) runs `install_tool_host`
 once per package after staging C0 and the filter lowerer. It keeps the
 generator in the private work area and installs two siblings alongside lr.
 
-For `lr-sys`, compile the native backend's `linux_x64.lr` followed by
-`sys.lr` with C0. Lower the result with the filter lowerer. Run that
+For `lr-sys`, compile the native backend's `linux_x64.lyr` followed by
+`sys.lyr` with C0. Lower the result with the filter lowerer. Run that
 generator with empty input and save its 771-byte stdout as mode 0700.
 
 For `lr-tools`, use `tool_source` to combine the common prefix,
-`lyren/std/text/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`,
-`query.lr`, `output.lr`, `command.lr`, `checker.lr`, `store.lr`,
-`module.lr`, the driver's `native/paths.lr`, `select.lr`, `project.lr` and
-`main.lr` in order.
+`lyren/std/text/utf8.lyr`, the generated checker binding, `argv.lyr`, `policy.lyr`,
+`query.lyr`, `output.lyr`, `command.lyr`, `checker.lyr`, `store.lyr`,
+`module.lyr`, the driver's `native/paths.lyr`, `select.lyr`, `project.lyr` and
+`main.lyr` in order.
 
 The builder hard-links `check` as `lyren-check` and embeds the final
 executable's SHA-256 digest in `lr-tools`. For an S0 check the driver
 validates the directory and file metadata, then the helper hashes the
 executable and checks its exit status and streams. The checker runs
 with an empty environment. A manifest or dependent check does not need
-that executable. On Darwin the builder selects `darwin.lr` in place
-of `query.lr` and builds the Mach-O shim from `darwin_sys.lr`.
+that executable. On Darwin the builder selects `darwin.lyr` in place
+of `query.lyr` and builds the Mach-O shim from `darwin_sys.lyr`.
 
 The driver never searches PATH for these siblings. Treat the complete
 installation and its parent directories as trusted, just like the other
@@ -99,7 +99,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 45 | Link PROGRAM.o for the active SDK between two Mach-O checks, then publish. |
 | 46 | Link a lowered Darwin program privately, run it and remove it. |
 | 47 | Print the active SDK path and the linker path that operation 45 uses. |
-| 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
+| 48 | Check an ordinary `.config.lyr` and compile its evaluation program. |
 | 49 | Run `lr new` or `lr init` with inherited streams. |
 | 50 | Resolve the manifest's tool pins, or list the store and bundled lr. |
 | 51 | List, lock or verify the package inputs for `lr pkg` and `--frozen`. |
@@ -144,7 +144,7 @@ A link failure reaches the driver on fd 3. A failing program is a result
 the driver flags, as for a failing filter. Linux helpers refuse it.
 
 Operation 48 reads an ordinary configuration module on stdin and prefixes
-the packaged `configure.lr` prelude. It runs the sibling `configure` front
+the packaged `configure.lyr` prelude. It runs the sibling `configure` front
 end on that unit and then `c0` on the unit and the printed entry, and
 writes the B0 program to stdout. Both siblings get an empty environment
 and must leave stderr empty. A rejection exits 1 with one `C` or `E`

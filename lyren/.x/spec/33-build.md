@@ -4,16 +4,16 @@
 
 **Accepted target, pre-alpha.** The [workspace driver](../../build/)
 evaluates ordinary C0 package and workspace modules with a public root.
-The [driver package](../../build/.config.lr) uses this form. The
-[dedicated reader](../../build/config.lr) handles first-boot manifests.
+The [driver package](../../build/.config.lyr) uses this form. The
+[dedicated reader](../../build/config.lyr) handles first-boot manifests.
 The examples below use the target language, including labeled dependency
 products beyond the current [build library](../../std/build/).
 See [acceptance scenarios](../tests/build.jsonl).
 
 ## One language
 
-A .config.lr file is an ordinary Lyren module. Parse, resolve, infer,
-check, format and inspect it with the same services used for other .lr
+A .config.lyr file is an ordinary Lyren module. Parse, resolve, infer,
+check, format and inspect it with the same services used for other .lyr
 files. A driver requests the module's designated build value at comptime.
 Use one exported root of the expected build type per module. Its local
 name is immaterial. Missing or competing roots fail before execution.
@@ -24,7 +24,7 @@ Nothing is imported implicitly. No function name has special syntax.
 The repository root composes independent projects. For example, after
 the planned component renames the workspace can look like this.
 
-```lr
+```lyren
 let env.std.build.(workspace, member)
 
 let {public} root := workspace (
@@ -38,13 +38,13 @@ let {public} root := workspace (
 
 A project owns its targets. Here is a minimal package with a local edge.
 
-```lr
+```lyren
 let env.std.build.(package, lib, binary)
 
-let core := lib (source := "core.lr",)
+let core := lib (source := "core.lyr",)
 
 let app  := binary (
-  source := "main.lr",
+  source := "main.lyr",
   deps   := (core := core,),
 )
 
@@ -91,7 +91,7 @@ Reject cycles through helper compilation as well as target cycles.
 
 ## Development scopes
 
-A component can own a nested .x/.config.lr using the same language and
+A component can own a nested .x/.config.lyr using the same language and
 library. Tests, documentation and benchmarks may depend on the product.
 Production planning must not discover, parse, hash or evaluate .x trees,
 even via a recursive source selector. Reject explicit and indirect edges
@@ -107,7 +107,7 @@ independent of the full evaluator. Pin a minimal ordered input list for
 the first driver and its build library. Never request that driver to
 evaluate the plan needed to construct itself.
 
-Use the first capable driver to evaluate its own .config.lr and rebuild
+Use the first capable driver to evaluate its own .config.lyr and rebuild
 the compiler, driver and build library. Run the resulting driver again
 in a clean checkout with the same pinned inputs, without the seed reader
 or a warm cache. Compare normalized plans, interfaces, output bytes and

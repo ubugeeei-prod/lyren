@@ -117,7 +117,7 @@ a stable interface.
 Prefer clause patterns when they can express the cases directly.
 Binding the input just to match it again hides the rule.
 
-```lr
+```lyren
 let is_empty :=
   | (0 : u32)        -> true
   | (_ : u32)        -> false
@@ -146,7 +146,7 @@ bindings that merely pass a result along.
 
 - Keep each file at **666 lines or fewer**. Count blank lines, comments
   and a final line without a newline. This repository's own
-  [lint rule](../.x/lint/lines.lr) reports L7 in `lr run check`, and the
+  [lint rule](../.x/lint/lines.lyr) reports L7 in `lr run check`, and the
   native tooling suite checks every tracked file. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
@@ -164,7 +164,7 @@ bindings that merely pass a result along.
   at increasing indentation (L2).
 - Aim for **88 columns** of code. Break long calls at argument boundaries.
   Keep a line intact when wrapping would change exact bytes in a fixture.
-- The workspace task `lint_code_width` runs the [width rule](../.x/lint/code_width.lr).
+- The workspace task `lint_code_width` runs the [width rule](../.x/lint/code_width.lyr).
   No source directive is needed. Keep new files free of lint headers.
 
 ## Read what ships
@@ -189,7 +189,7 @@ restriction at the point where it matters.
 Treat Lyren source as an example readers can copy. Revisit the standard
 library, examples, documentation and generated projects when a new
 construct makes their intent clearer. For example, the
-[line limit rule](../.x/lint/lines.lr) uses typed clauses so callers can
+[line limit rule](../.x/lint/lines.lyr) uses typed clauses so callers can
 emit text and numbers without managing a byte offset. Run each example
 with the compiler stage its readers use. Preserve fixtures that exercise
 older syntax or intentionally invalid input.

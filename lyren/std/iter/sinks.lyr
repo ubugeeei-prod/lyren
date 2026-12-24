@@ -1,0 +1,575 @@
+// Consumers of traversals. Each one pulls until the traversal is done,
+// fails, or the consumer has what it needs, and never pulls again after
+// that. Words live four bytes each, least significant byte first.
+
+// The first count words of a region.
+let words := new (bytes, u32)
+
+let word_count :=
+  | (words (_, count) : words) : u32 -> count
+
+let word_at :=
+  | (words (region, _) : words) (index : u32) : u32 -> read_word region index
+
+// Why a consumer stopped early: a transform overflowed on the word, a
+// sink could not add the word, or a fixed region was full of the given
+// number of words when another arrived.
+let traversal_failure := (
+  | item_overflow u32
+  | sink_overflow u32
+  | region_full u32
+)
+
+let gathered := (
+  | collected words
+  | collect_failed traversal_failure
+)
+
+// A dynamic collection doubles its region when it fills. A fixed one
+// stays in the caller's region.
+let room := (
+  | growing
+  | fixed
+)
+
+let copy_words :=
+  | (from into : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let index := count - 1;
+      let _     := write_word into index (read_word from index);
+      copy_words from into index
+    )
+
+let doubled_region :=
+  | (region : bytes) (count : u32) : bytes -> (
+    let wider := alloc (size region * 2);
+    let _     := copy_words region wider count;
+    wider
+  )
+
+// The region to store word count in: region itself while it has room, a
+// doubled copy when a growing one is full, and the full fixed one, which
+// gather then reports. Doubling once is enough, since a region starts at
+// 16 bytes. A growing region fails by trapping when the arena is exhausted.
+let room_for :=
+  | (policy : room) (region : bytes) (count : u32) : bytes ->
+    match count < size region / 4 with
+      | true  -> region
+      | false -> match policy with
+        | fixed   -> region
+        | growing -> doubled_region region count
+
+// Every item recurs in tail position of gather alone: S0 runs only self
+// tail calls in constant depth, and a loop through a second function
+// trapped once a collection passed a few hundred items.
+let gather :=
+  | (policy : room) (region : bytes) (count : u32) (source : traversal)
+    : gathered -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> collected (words (region, count))
+      | skipped    -> gather policy region count rest
+      | overflowed -> collect_failed (item_overflow word)
+      | emitted -> (
+        let target := room_for policy region count;
+        match count < size target / 4 with
+          | false -> collect_failed (region_full count)
+          | true  -> (
+            let _ := write_word target count word;
+            gather policy target (count + 1) rest
+          )
+      )
+  )
+
+// iter.collect: every item in a new region that grows as needed.
+let collect :=
+  | (source : traversal) : gathered -> gather growing (alloc 16) 0 source
+
+// iter.collect_in: every item in the caller's region, which is never
+// replaced. A region holds size / 4 words.
+let collect_in :=
+  | (region : bytes) (source : traversal) : gathered -> gather fixed region 0 source
+
+// The first-order form of a sink dictionary for iter.collect_as. Both
+// sinks check their arithmetic: the empty sum is 0, the empty product 1.
+let sink := (
+  | sum_sink
+  | product_sink
+)
+
+let folded := (
+  | sunk u32
+  | sink_failed traversal_failure
+)
+
+let absorbed :=
+  | (target : sink) (total word : u32) : checked_u32 -> match target with
+    | sum_sink     -> checked_add total word
+    | product_sink -> checked_mul total word
+
+let fold_from :=
+  | (target : sink) (total : u32) (source : traversal) : folded -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> sunk total
+      | skipped -> fold_from target total rest
+      | emitted -> match absorbed target total word with
+        | exact updated -> fold_from target updated rest
+        | overflow      -> sink_failed (sink_overflow word)
+      | overflowed -> sink_failed (item_overflow word)
+  )
+
+// math.sum: start at the given identity and absorb each item with the
+// operation of target, left to right in emission order. The identity is
+// the caller's: nothing checks that it is one.
+let math_sum :=
+  | (target : sink) (identity : u32) (source : traversal) : folded ->
+    fold_from target identity source
+
+// iter.collect_as: math.sum from the sink's own identity.
+let collect_as :=
+  | (target : sink) (source : traversal) : folded -> match target with
+    | sum_sink     -> math_sum target 0 source
+    | product_sink -> math_sum target 1 source
+
+// What iter.fill_into initialized. `filled` stops at capacity without
+// pulling, so its residual may still be empty. `drained` saw the end.
+// `fill_failed` keeps the initialized prefix length beside the failure.
+let fill := (
+  | filled (u32, traversal)
+  | drained u32
+  | fill_failed (u32, traversal_failure)
+)
+
+let fill_from :=
+  | (slots : bytes) (count : u32) (source : traversal)
+    : fill -> match count < size slots / 4 with
+    | false -> filled (count, source)
+    | true  -> (
+      let step (kind, word, rest) := next source;
+      match kind with
+        | done    -> drained count
+        | skipped -> fill_from slots count rest
+        | emitted -> (
+          let _ := write_word slots count word;
+          fill_from slots (count + 1) rest
+        )
+        | overflowed -> fill_failed (count, item_overflow word)
+    )
+
+// iter.fill_into: store items into the size / 4 word slots of the
+// caller's region, from the first. Zero slots return before any pull.
+let fill_into :=
+  | (slots : bytes) (source : traversal) : fill -> fill_from slots 0 source
+
+// What iter.count saw: the number of items, or why it stopped.
+let item_count := (
+  | tallied u32
+  | count_failed traversal_failure
+)
+
+let count_from :=
+  | (total : u32) (source : traversal) : item_count -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> tallied total
+      | skipped -> count_from total rest
+      | emitted -> match checked_add total 1 with
+        | exact more -> count_from more rest
+        | overflow   -> count_failed (sink_overflow word)
+      | overflowed -> count_failed (item_overflow word)
+  )
+
+// iter.count pulls every item. A span knows its length, but counting it
+// still runs every pull, stage effect and failure of the source.
+let count_items :=
+  | (source : traversal) : item_count -> count_from 0 source
+
+// A fold step of traversal.lyr that leaves u32 fails as sink_overflow.
+let fold_left_from :=
+  | (step_kind : word_fold) (total : u32) (source : traversal) : folded -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> sunk total
+      | skipped -> fold_left_from step_kind total rest
+      | emitted -> match fold_step step_kind total word with
+        | exact updated -> fold_left_from step_kind updated rest
+        | overflow      -> sink_failed (sink_overflow word)
+      | overflowed -> sink_failed (item_overflow word)
+  )
+
+// iter.fold: start at initial and apply the step to each item in emission
+// order, so the fold is left associative.
+let fold_left :=
+  | (step_kind : word_fold) (initial : u32) (source : traversal) : folded ->
+    fold_left_from step_kind initial source
+
+// What iter.find saw: the first item that passed, the end, or why the
+// source stopped first.
+let search := (
+  | first_match u32
+  | no_match
+  | search_failed traversal_failure
+)
+
+// iter.find: pull until an item passes test and stop there, so the items
+// after it are never pulled.
+let find_item :=
+  | (test : word_test) (source : traversal) : search -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> no_match
+      | skipped -> find_item test rest
+      | emitted -> match passes test word with
+        | true  -> first_match word
+        | false -> find_item test rest
+      | overflowed -> search_failed (item_overflow word)
+  )
+
+// iter.find_map: the transform of the first item whose transform stays
+// in u32, read as `u32 -> option u32` like filter_map's. An item whose
+// transform leaves u32 is passed over, and nothing after the match is
+// pulled. An overflow of a stage below fails the search.
+let find_map :=
+  | (change : word_map) (source : traversal) : search -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> no_match
+      | skipped -> find_map change rest
+      | emitted -> match transformed change word with
+        | exact value -> first_match value
+        | overflow    -> find_map change rest
+      | overflowed -> search_failed (item_overflow word)
+  )
+
+let any_result := (
+  | answered bool
+  | answer_failed traversal_failure
+)
+
+// iter.any: whether some item passes, with the pulls of find_item.
+let any_item :=
+  | (test : word_test) (source : traversal) : any_result -> (
+    let outcome := find_item test source;
+    match outcome with
+      | first_match _         -> answered true
+      | no_match              -> answered false
+      | search_failed failure -> answer_failed failure
+  )
+
+// What a consumer that returns one item found: the item, none, or why
+// the source stopped first.
+let item_result := (
+  | some_item u32
+  | no_item
+  | item_failed traversal_failure
+)
+
+// The item kept so far, if seen, as an item_result at the end.
+let kept_item :=
+  | (seen : bool) (word : u32) : item_result -> match seen with
+    | true  -> some_item word
+    | false -> no_item
+
+let last_from :=
+  | (seen : bool) (latest : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> kept_item seen latest
+      | skipped    -> last_from seen latest rest
+      | emitted    -> last_from true word   rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+// iter.last pulls every item, as count does, and keeps the last one.
+let last_item :=
+  | (source : traversal) : item_result -> last_from false 0 source
+
+// iter.nth: pass over n items and return the next one, pulling nothing
+// after it. A filter's skip is not an item.
+let nth_item :=
+  | (n : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> no_item
+      | skipped -> nth_item n rest
+      | emitted -> match n with
+        | 0 -> some_item word
+        | _ -> nth_item (n - 1) rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+let position_from :=
+  | (test : word_test) (index : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> no_item
+      | skipped -> position_from test index rest
+      | emitted -> match passes test word with
+        | true  -> some_item index
+        | false -> position_from test (index + 1) rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+// iter.position: the index among the items of the first one that passes
+// test, stopping there like find_item. The index is a word.
+let position_of :=
+  | (test : word_test) (source : traversal) : item_result ->
+    position_from test 0 source
+
+// iter.all: whether every item passes test. It stops at the first item
+// that fails, and an empty traversal answers true.
+let all_items :=
+  | (test : word_test) (source : traversal) : any_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> answered true
+      | skipped -> all_items test rest
+      | emitted -> match passes test word with
+        | true  -> all_items test rest
+        | false -> answered false
+      | overflowed -> answer_failed (item_overflow word)
+  )
+
+// Keep the larger word when largest holds, else the smaller.
+let extreme :=
+  | (largest : bool) (best word : u32) : u32 -> match largest with
+    | true  -> match best < word with
+      | true  -> word
+      | false -> best
+    | false -> match word < best with
+      | true  -> word
+      | false -> best
+
+let extreme_from :=
+  | (largest seen : bool) (best : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> kept_item seen best
+      | skipped -> extreme_from largest seen best rest
+      | emitted -> match seen with
+        | false -> extreme_from largest true word rest
+        | true  -> extreme_from largest true (extreme largest best word) rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+// iter.max and iter.min pull every item. Equal words cannot be told
+// apart, so which of them is kept does not matter.
+let max_item :=
+  | (source : traversal) : item_result -> extreme_from true false 0 source
+
+let min_item :=
+  | (source : traversal) : item_result -> extreme_from false false 0 source
+
+// Whether an item whose key is value replaces the one kept with best_key.
+// The first item always does. When looking for the largest key an equal
+// key replaces too, so the last of them wins; when looking for the
+// smallest only a smaller one does, so the first of them wins.
+let takes_key :=
+  | (largest seen : bool) (best_key value : u32) : bool -> match seen with
+    | false -> true
+    | true  -> match largest with
+      | true  -> match value < best_key with
+        | true  -> false
+        | false -> true
+      | false -> value < best_key
+
+let keyed_from :=
+  | (largest seen : bool) (key : word_map) (best best_key : u32) (source : traversal)
+    : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done    -> kept_item seen best
+      | skipped -> keyed_from largest seen key best best_key rest
+      | emitted -> match transformed key word with
+        | overflow    -> item_failed (item_overflow word)
+        | exact value -> match takes_key largest seen best_key value with
+          | true  -> keyed_from largest true key word value    rest
+          | false -> keyed_from largest true key best best_key rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+// iter.max_by_key and min_by_key pull every item and keep the one whose
+// key, the word_map transform of the item, is largest or smallest. As in
+// Rust, max_by_key keeps the last of equal keys and min_by_key the first.
+// A key that leaves u32 fails at its item, since it cannot be compared.
+let max_by_key :=
+  | (key : word_map) (source : traversal) : item_result ->
+    keyed_from true false key 0 0 source
+
+let min_by_key :=
+  | (key : word_map) (source : traversal) : item_result ->
+    keyed_from false false key 0 0 source
+
+// iter.cmp's result: how the items of a traversal order against another's.
+let ordering := (
+  | less
+  | equal
+  | greater
+)
+
+let compared := (
+  | ordered ordering
+  | compare_failed traversal_failure
+)
+
+// The next step of source that is not a skip.
+let next_item :=
+  | (source : traversal) : step -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | skipped    -> next_item rest
+      | emitted    -> step (kind, word, rest)
+      | done       -> step (kind, word, rest)
+      | overflowed -> step (kind, word, rest)
+  )
+
+// iter.cmp: compare the items of source, the pipeline input, with those
+// of other in order, pulling source first in each round. The first pair
+// that differs decides; a traversal that ends first is less. Nothing is
+// pulled after the decision. Equal pairs recurse in tail position of this
+// function alone, so a long comparison runs in constant depth.
+let compare_items :=
+  | (other source : traversal) : compared -> (
+    let step (kind, mine, rest) := next_item source;
+    match kind with
+      | overflowed -> compare_failed (item_overflow mine)
+      | skipped    -> compare_items other rest
+      | done    -> (
+        let step (theirs_kind, theirs, _) := next_item other;
+        match theirs_kind with
+          | done       -> ordered equal
+          | emitted    -> ordered less
+          | skipped    -> ordered less
+          | overflowed -> compare_failed (item_overflow theirs)
+      )
+      | emitted -> (
+        let step (theirs_kind, theirs, after) := next_item other;
+        match theirs_kind with
+          | done       -> ordered greater
+          | skipped    -> ordered greater
+          | overflowed -> compare_failed (item_overflow theirs)
+          | emitted -> match true with
+            | _ when mine < theirs -> ordered less
+            | _ when theirs < mine -> ordered greater
+            | _                    -> compare_items after rest
+      )
+  )
+
+// Whether a comparison came out one of the accepted ways. Words are
+// totally ordered, so iter.partial_cmp is compare_items itself, and each
+// relation below answers from one comparison, with its pulls.
+let ordered_in :=
+  | (less_ok equal_ok greater_ok : bool) (result : compared) : any_result ->
+    match result with
+      | ordered order -> match order with
+        | less    -> answered less_ok
+        | equal   -> answered equal_ok
+        | greater -> answered greater_ok
+      | compare_failed failure -> answer_failed failure
+
+// iter.eq: whether both traversals hold the same items.
+let equal_items :=
+  | (other source : traversal) : any_result ->
+    ordered_in false true false (compare_items other source)
+
+// iter.ne, lt, le, gt and ge of source against other.
+let unequal_items :=
+  | (other source : traversal) : any_result ->
+    ordered_in true false true (compare_items other source)
+
+let less_items :=
+  | (other source : traversal) : any_result ->
+    ordered_in true false false (compare_items other source)
+
+let less_or_equal_items :=
+  | (other source : traversal) : any_result ->
+    ordered_in true true false (compare_items other source)
+
+let greater_items :=
+  | (other source : traversal) : any_result ->
+    ordered_in false false true (compare_items other source)
+
+let greater_or_equal_items :=
+  | (other source : traversal) : any_result ->
+    ordered_in false true true (compare_items other source)
+
+let sorted_from :=
+  | (seen : bool) (previous : u32) (source : traversal) : any_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> answered true
+      | skipped    -> sorted_from seen previous rest
+      | overflowed -> answer_failed (item_overflow word)
+      | emitted -> match seen with
+        | false -> sorted_from true word rest
+        | true  -> match word < previous with
+          | true  -> answered false
+          | false -> sorted_from true word rest
+  )
+
+// iter.is_sorted: whether no item is smaller than the one before it. It
+// stops at the first that is.
+let is_sorted :=
+  | (source : traversal) : any_result -> sorted_from false 0 source
+
+// iter.is_sorted_by_key: is_sorted of the items' keys, as Rust's is the
+// is_sorted of the map by key. A key that leaves u32 fails at its item.
+let is_sorted_by_key :=
+  | (key : word_map) (source : traversal) : any_result -> is_sorted (map key source)
+
+let reduce_from :=
+  | (step_kind : word_fold) (seen : bool) (total : u32) (source : traversal)
+    : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> kept_item seen total
+      | skipped    -> reduce_from step_kind seen total rest
+      | overflowed -> item_failed (item_overflow word)
+      | emitted -> match seen with
+        | false -> reduce_from step_kind true word rest
+        | true  -> match fold_step step_kind total word with
+          | exact updated -> reduce_from step_kind true updated rest
+          | overflow      -> item_failed (sink_overflow word)
+  )
+
+// iter.reduce: fold the items with step from the first one, which is the
+// initial total, so an empty traversal has no result.
+let reduce_items :=
+  | (step_kind : word_fold) (source : traversal) : item_result ->
+    reduce_from step_kind false 0 source
+
+// What iter.partition gathered: the items that passed the test and those
+// that did not, each in emission order, or why it stopped.
+let parted := (
+  | partitioned (words, words)
+  | partition_failed traversal_failure
+)
+
+let partition_from :=
+  | (test : word_test) (yes no : bytes) (yes_count no_count : u32) (source : traversal)
+    : parted -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> partitioned (words (yes, yes_count), words (no, no_count))
+      | skipped    -> partition_from test yes no yes_count no_count rest
+      | overflowed -> partition_failed (item_overflow word)
+      | emitted -> match passes test word with
+        | true  -> (
+          let target := room_for growing yes yes_count;
+          let _      := write_word target yes_count word;
+          partition_from test target no (yes_count + 1) no_count rest
+        )
+        | false -> (
+          let target := room_for growing no no_count;
+          let _      := write_word target no_count word;
+          partition_from test yes target yes_count (no_count + 1) rest
+        )
+  )
+
+// iter.partition: every item in one of two new regions that grow as
+// needed, by whether it passes test. It loops in one function, as gather.
+let partition :=
+  | (test : word_test) (source : traversal) : parted ->
+    partition_from test (alloc 16) (alloc 16) 0 0 source

@@ -1,0 +1,73 @@
+let reader_tools :=
+  | (dir : bytes) -> (
+    let buf      := alloc 32768;
+    let library  := append_bytes dir "doc-library.lyr";
+    let input    := "lyren/book/reader/input.lyr";
+    let prefix   := append_bytes dir "reader-prefix.lyr";
+    let _        := join buf prefix library "" input;
+    let unit     := append_bytes dir "reader.lyr";
+    let _        := join buf unit prefix "" "tests/compiler/book/pages.lyr";
+    let pages    := compile dir unit "page-range";
+    let parser   := "lyren/book/reader/parse.lyr";
+    let renderer := "lyren/book/reader/render.lyr";
+    let base     := append_bytes dir "reader-base.lyr";
+    let _        := join buf base prefix parser renderer;
+    let _        := join buf unit base "" "lyren/book/reader/static.lyr";
+    let source   := append_bytes dir "reader-ascii.lyr";
+    let filter   := append_bytes dir "doc-filter";
+    let _        := run dir filter unit source false 0;
+    (pages, compile dir source "rule-reader")
+  )
+
+let tag_break :=
+  | (buf : bytes) (pos : u32) -> match pos with
+    | 0 -> false
+    | _ when get (buf, pos) = 10 -> prefix_at buf ">\n<" (pos - 1) 0
+    | _                          -> false
+
+let empty_class :=
+  | (buf : bytes) (pos : u32) -> match get (buf, pos) with
+    | 60 -> prefix_at buf "<article class=\"\">" pos 0
+    | _  -> false
+
+// Compare every byte including whitespace in code and multiline outcomes.
+// The renderer drops an empty article class and adds LF between block tags.
+let compare_pages :=
+  | (draft result : bytes) (i j : u32) : u32 -> match true with
+    | _ when i = size draft     -> require (j = size result) "Trailing data"
+    | _ when j = size result    -> fail "Incomplete pages"
+    | _ when tag_break result j ->
+      compare_pages draft result i (j + 1)
+    | _ when empty_class draft i -> (
+      let _    := require (prefix_at result "<article>" j 0) "Article tag";
+      let next := i + size "<article class=\"\">";
+      compare_pages draft result next (j + size "<article>")
+    )
+    | _ when get (draft, i) = get (result, j) ->
+      compare_pages draft result (i + 1) (j + 1)
+    | _ -> unexpected "Rule reader" " differs from draft at " i
+
+let main :=
+  | (_ : u32) -> (
+    let _   := select_output 2;
+    let dir := append_bytes (path_arg 2) "/";
+    let (pages, reader) := reader_tools dir;
+    let book   := "lyren/.x/book/language-design.html";
+    let draft  := retained_pages dir pages book;
+    let output := append_bytes dir "reader.html";
+    let _      := run dir reader book output false 0;
+    let result := retained_pages dir pages output;
+    let _      := compare_pages draft result 0 0;
+    let second := append_bytes dir "repeat.html";
+    let _      := run dir reader book second false 0;
+    let _      := identical output second;
+    let last   := find_text draft "R269" 0;
+    let _      := reject_change dir reader draft (last + 3) 56;
+    let law    := find_text draft "<p>" last + 3;
+    let _      := reject_change dir reader draft law 255;
+    let sample := find_text draft "<pre>" last + 5;
+    let _      := reject_change dir reader draft sample 60;
+    let _      := reject_change dir reader draft sample 38;
+    let _      := reject_change dir reader draft (size draft - 1) 0;
+    check_search dir result
+  )

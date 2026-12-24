@@ -1,0 +1,575 @@
+// The only reader of case data. Every request first checks that each case
+// of a shard is well formed: its ID is DOMAIN.FAMILY.NNN in the family of
+// the shard, each finding lies on the line it names and each claim fits
+// its phase. Request T then lists the cases, one line each that begins
+// with the ID, and request R writes what replay.lyr must observe of them.
+// No request parses a source, so the unit takes the lexer without the
+// parser. lists.lyr follows with request U, which reads the lists of all
+// shards, and pairs.lyr with the requests that pair cases with
+// observations.
+let byte_is :=
+  | (text : bytes) (i first last : u32) : bool -> match i < (size text) with
+    | false -> false
+    | true  -> (
+      let c := get (text, i);
+      both (first < (c + 1)) (c < (last + 1))
+    )
+
+// The end of a run of capital letters from i.
+let capitals :=
+  | (id : bytes) (i : u32) : u32 -> match byte_is id i 65 90 with
+    | true  -> capitals id (i + 1)
+    | false -> i
+
+// The offset of the serial in DOMAIN.FAMILY.NNN, after the family prefix,
+// or 0 when the ID has another shape.
+let serial_start :=
+  | (id : bytes) : u32 -> (
+    let domain := capitals id 0;
+    let family := capitals id (domain + 1);
+    let words  := both (1 < domain) ((domain + 1) < family);
+    let dots   := both (byte_is id domain 46 46) (byte_is id family 46 46);
+    let serial := family + 1;
+    let first  := both (byte_is id serial 48 57) (byte_is id (serial + 1) 48 57);
+    let digits := both first (byte_is id (serial + 2) 48 57);
+    let shaped := both (both words dots) (both digits ((size id) = (serial + 3)));
+    match shaped with
+      | true  -> serial
+      | false -> 0
+  )
+
+let well_formed :=
+  | (id : bytes) : u32 ->
+    case_require id (0 < (serial_start id)) "ID is not DOMAIN.FAMILY.NNN"
+
+let occurs_at :=
+  | (source text : bytes) (i j : u32) : bool -> match j < (size text) with
+    | false -> true
+    | true  -> (
+      let c := get (text, j);
+      match byte_is source (i + j) c c with
+        | true  -> occurs_at source text i (j + 1)
+        | false -> false
+    )
+
+// The first offset from i at which text occurs, or the size of the source.
+let find_text :=
+  | (source text : bytes) (i : u32) : u32 ->
+    match (i + (size text)) < ((size source) + 1) with
+      | false -> size source
+      | true  -> match occurs_at source text i 0 with
+        | true  -> i
+        | false -> find_text source text (i + 1)
+
+// Lines count from 1. A line ends before its LF.
+let line_start :=
+  | (source : bytes) (line i : u32) : u32 -> match line < 2 with
+    | true  -> i
+    | false -> match i < (size source) with
+      | false -> i
+      | true  -> match get (source, i) with
+        | 10 -> line_start source (line - 1) (i + 1)
+        | _  -> line_start source line (i + 1)
+
+let located :=
+  | (id source : bytes) (location (line, text) : location) : u32 -> (
+    let start  := line_start source line 0;
+    let inside := both (0 < line) (start < (size source));
+    let _      := case_require id inside "location outside the source";
+    let _      := case_require id (0 < (size text)) "empty location";
+    let end    := find_text source "\n" start;
+    let found  := find_text source text start;
+    case_require id ((found + (size text)) < (end + 1)) "location text not on its line"
+  )
+
+// The offset just after the text that a valid location names.
+let located_end :=
+  | (source : bytes) (location (line, text) : location) : u32 ->
+    (find_text source text (line_start source line 0)) + (size text)
+
+// A finding lies on the line that it names. The reader already required
+// its message.
+let valid_finding :=
+  | (id source : bytes) (finding (rule, at) : finding) : u32 -> located id source at
+
+// The code that the dependent checker reports for a failed obligation, or
+// empty text for one that it cannot tell apart. Its README lists them. A
+// name that no scope resolves, which includes a later binder's name, is
+// E32 at that name, as for a quantity. An argument whose type is not the
+// domain is E37 at it. A value whose type, or universe, is not the
+// declared one is E38, the code of a type that does not convert, at it,
+// and so are refl for a path whose endpoints do not convert and a path
+// type where a value of another type belongs.
+let dependent_code :=
+  | (rule : bytes) : bytes -> match true with
+    | _ when check_same rule "unbound_quantity" 0  -> "E32"
+    | _ when check_same rule "unbound_name" 0      -> "E32"
+    | _ when check_same rule "forward_reference" 0 -> "E32"
+    | _ when check_same rule "input_mismatch" 0    -> "E37"
+    | _ when check_same rule "result_mismatch" 0   -> "E38"
+    | _ when check_same rule "type_mismatch" 0     -> "E38"
+    | _ when check_same rule "level_mismatch" 0    -> "E38"
+    | _ when check_same rule "endpoint_mismatch" 0 -> "E38"
+    | _ when check_same rule "quantity_kind" 0     -> "E48"
+    | _ when check_same rule "positivity" 0        -> "E58"
+    | _ when check_same rule "erased_use" 0        -> "E49"
+    | _ when check_same rule "unused_linear" 0     -> "E49"
+    | _                                            -> ""
+
+// The word that the next-dialect checker of lyren/elaborate prints for a
+// failed obligation, or empty text for one that it cannot tell apart. Its
+// report.lyr names every word. A name that neither the unit nor the prelude
+// gives a meaning is scope, and so are one that its module keeps private,
+// the second binding of a name or a module and an import that follows a
+// declaration. A name of a value where a type belongs is
+// type, the only kind it checks, and so is a value of one type where
+// another belongs, at that value, whether an argument, a result or what
+// .await takes. A label that a record does not declare and a record
+// pattern by position are type at the label or the pattern. A use of a
+// place that an earlier use moved, and a loan that overlaps an exclusive
+// loan of the same call, are ownership at that use, and so is a failure
+// payload that keeps a loan of its frame, at the payload. A field of an
+// external binding that chapter 35 does not admit is type at its value,
+// and so is a second binding of a symbol, at the symbol. A use that
+// leaves more than one candidate of an overload set is ambiguous. A match
+// whose arms leave a value of its subject uncovered is coverage, at the
+// match. A value that outlives its storage is region. A guard that states an
+// equality with no decision procedure is decision, at the equality, and an
+// operator that the dialect does not have is operator, at the operator.
+let next_word :=
+  | (rule : bytes) : bytes -> match true with
+    | _ when check_same rule "unbound_name" 0      -> "scope"
+    | _ when check_same rule "private_name" 0      -> "scope"
+    | _ when check_same rule "duplicate_name" 0    -> "scope"
+    | _ when check_same rule "misplaced_import" 0  -> "scope"
+    | _ when check_same rule "kind_mismatch" 0     -> "type"
+    | _ when check_same rule "type_mismatch" 0     -> "type"
+    | _ when check_same rule "input_mismatch" 0    -> "type"
+    | _ when check_same rule "result_mismatch" 0   -> "type"
+    | _ when check_same rule "missing_awaitable" 0 -> "type"
+    | _ when check_same rule "missing_field" 0     -> "type"
+    | _ when check_same rule "pattern_labels" 0    -> "type"
+    | _ when check_same rule "abi_symbol" 0        -> "type"
+    | _ when check_same rule "abi_direction" 0     -> "type"
+    | _ when check_same rule "abi_target" 0        -> "type"
+    | _ when check_same rule "abi_convention" 0    -> "type"
+    | _ when check_same rule "abi_failure" 0       -> "type"
+    | _ when check_same rule "abi_subject" 0       -> "type"
+    | _ when check_same rule "abi_signature" 0     -> "type"
+    | _ when check_same rule "abi_duplicate" 0     -> "type"
+    | _ when check_same rule "use_after_move" 0    -> "ownership"
+    | _ when check_same rule "overlapping_loans" 0 -> "ownership"
+    | _ when check_same rule "escaping_loan" 0     -> "ownership"
+    | _ when check_same rule "effect" 0            -> "effect"
+    | _ when check_same rule "ambiguous_input" 0   -> "ambiguous"
+    | _ when check_same rule "missing_case" 0      -> "coverage"
+    | _ when check_same rule "region" 0            -> "region"
+    | _ when check_same rule "undecidable_guard" 0 -> "decision"
+    | _ when check_same rule "unbound_operator" 0  -> "operator"
+    | _                                            -> ""
+
+// What the checker that a passing check names reports for a rule.
+let checker_word :=
+  | (checker rule : bytes) : bytes -> match check_same checker "next" 0 with
+    | true  -> next_word rule
+    | false -> dependent_code rule
+
+// The parser, the checkers, the reference evaluator and the native run of
+// generated code have adapters so far. Any other phase that a case claims
+// stays pending.
+let pending_only :=
+  | (id status : bytes) : u32 -> match present status with
+    | false -> 0
+    | true  -> case_require id (check_same status "pending" 0) "unsupported phase claim"
+
+let check_accepts :=
+  | (check_claim (_, _, _, verdict, _, _, _, _) : check_claim) : bool ->
+    check_same verdict "accept" 0
+
+// Whether the next-dialect checker observes the acceptance of an entire
+// unit: a check that passes there, accepts and has no target.
+let accepts_unit :=
+  | (check_claim (status, checker, context, verdict, _, _, _, _) : check_claim)
+    : bool -> (
+    let check_scope (targeted, _) := context;
+    let by_next := both (check_same status "pass" 0) (check_same checker "next" 0);
+    let whole   := match targeted with
+      | true  -> false
+      | false -> check_same verdict "accept" 0;
+    both by_next whole
+  )
+
+// Whether a claim of the status may pass, given whether an adapter can
+// observe it.
+let observable_if :=
+  | (status : bytes) (observed : bool) : bool -> match check_same status "pass" 0 with
+    | true  -> observed
+    | false -> true
+
+// The reference evaluator of lyren/interpret runs main of a unit that the
+// next-dialect checker accepts and prints main's value and its log
+// entries, and so does the program that lyren/generate writes for that
+// unit, run natively. So a run or a native run passes only after a check
+// of the entire unit that passes there, for a value or a trace of log
+// entries.
+let validate_run :=
+  | (id : bytes) (checked : check_claim)
+    (run_claim (status, _, native) : run_claim) : u32 -> (
+    let whole    := accepts_unit checked;
+    let observed := both (observable_if status whole) (observable_if native whole);
+    case_require id observed "no adapter observes this run"
+  )
+
+// A run or an editor preview follows an accepted check. The reader already
+// required the run's value or trace, the preview and the message, and the
+// preview's location on its line.
+let validate_follow :=
+  | (id : bytes) (checked : check_claim) (ran : run_claim) (edit : bytes) : u32 -> (
+    let run_claim (run, _, _) := ran;
+    let alone   := both (left_out run) (left_out edit);
+    let allowed := either (check_accepts checked) alone;
+    let _       := case_require id allowed "needs an accepted check";
+    let _       := validate_run id checked ran;
+    pending_only id edit
+  )
+
+// The parser has an adapter, so a tree claims pass. A recovered source
+// names the finding that its missing node stands for.
+let validate_tree :=
+  | (id source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
+    : u32 -> (
+    let finding (rule, at) := recovered;
+    let _ := case_require id (check_same status "pass" 0) "syntax claims pass";
+    let _ := case_require id (0 < (size tree)) "missing tree";
+    match present rule with
+      | false -> 0
+      | true  -> valid_finding id source recovered
+  )
+
+// A check passes through the checker that it names. Both report the
+// verdict and, for the rules that they tell apart, a word or code at an
+// offset. Only the dependent checker prints the type of target. The
+// next-dialect checker gives a declaration with a signature exactly that
+// type, so its acceptance shows an inferred type that is the context
+// itself, and nothing else: a check of next claims no other type and no
+// zero list. A reject whose rule its checker cannot tell apart stays
+// pending. A check of the entire unit has no target to give a type or
+// zero list.
+let validate_check :=
+  | (id source : bytes)
+    (check_claim (status, checker, context, verdict, inferred, erased, _, refused)
+      : check_claim)
+    : u32 -> (
+    let _     := case_require id (present status) "missing expectation";
+    let named := match check_same status "pass" 0 with
+      | true  -> present checker
+      | false -> left_out checker;
+    let _ := case_require id named "a check names its checker exactly when it passes";
+    let check_scope (targeted, declared) := context;
+    let untyped     := both (left_out inferred) (left_out erased);
+    let _           := case_require id (either targeted untyped) "a unit has no target";
+    let as_declared := either (left_out inferred) (check_same inferred declared 0);
+    let typed       := match check_same checker "next" 0 with
+      | true  -> both (left_out erased) as_declared
+      | false -> true;
+    let _ := case_require id typed "the next checker shows only the declared type";
+    match check_same verdict "accept" 0 with
+      | true  -> 0
+      | false -> (
+        let finding (rule, at) := refused;
+        let _        := valid_finding id source refused;
+        let told     := present (checker_word checker rule);
+        let observed := either (check_same status "pending" 0) told;
+        case_require id observed "no adapter tells this rule apart"
+      )
+  )
+
+let claims_check :=
+  | (check_claim (status, _, _, _, _, _, _, _) : check_claim) : bool -> present status
+
+// The checker that a passing check names, or empty text.
+let checker_of :=
+  | (check_claim (_, checker, _, _, _, _, _, _) : check_claim) : bytes -> checker
+
+// The identity that an accepted check claims, as user_id fresh, or empty
+// text.
+let identity_of :=
+  | (check_claim (_, _, _, _, _, _, identity, _) : check_claim) : bytes -> identity
+
+let recovered_tree :=
+  | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> (
+    let finding (rule, at) := recovered;
+    present rule
+  )
+
+let checks_target :=
+  | (check_claim (_, _, context, _, _, _, _, _) : check_claim) : bool -> (
+    let check_scope (targeted, declared) := context;
+    targeted
+  )
+
+// A complete tree may come with a check of its entire unit, which the
+// replay's parse of that tree serves. Any other check needs a case of its
+// own, since a recovered source cannot be checked and target needs the
+// replay of its context.
+let validate_paired :=
+  | (id source : bytes) (parsed : syntax_claim) (checked : check_claim) : u32 ->
+    match claims_check checked with
+      | false -> 0
+      | true  -> (
+        let shared := match true with
+          | _ when recovered_tree parsed -> false
+          | _ when checks_target checked -> false
+          | _                            -> true;
+        let _ := case_require id shared "a tree comes only with a check of its unit";
+        validate_check id source checked
+      )
+
+// A case observes a tree, which the replay compares, a check, or both. No
+// adapter observes the identity of a declaration yet.
+let validate :=
+  | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
+    (ran : run_claim) (edited : bytes) : u32 -> (
+    let _       := validate_follow id checked ran edited;
+    let pending := left_out (checker_of checked);
+    let unseen  := either (left_out (identity_of checked)) pending;
+    let _       := case_require id unseen "no adapter observes identity";
+    match claims_tree parsed with
+      | true  -> (
+        let _ := validate_tree id source parsed;
+        validate_paired id source parsed checked
+      )
+      | false -> validate_check id source checked
+  )
+
+let put_phase :=
+  | (phase status : bytes) : u32 -> match present status with
+    | false -> 0
+    | true  -> (
+      let _ := check_put phase;
+      check_put status
+    )
+
+let put_syntax :=
+  | (syntax_claim (status, tree, recovered) : syntax_claim) : u32 -> (
+    let finding (rule, at) := recovered;
+    let _ := put_phase " syntax " status;
+    put_phase " recovered " rule
+  )
+
+let put_check :=
+  | (check_claim (status, checker, _, verdict, _, _, identity, refused) : check_claim)
+    : u32 -> (
+    let finding (rule, at) := refused;
+    let _ := put_phase " check " status;
+    let _ := put_phase " by "    checker;
+    let _ := put_phase " "       verdict;
+    let _ := put_phase " identity " identity;
+    put_phase " " rule
+  )
+
+// The ID of a case and the older ID that it replaces, if any.
+let put_identity :=
+  | (id legacy : bytes) : u32 -> (
+    let _ := check_put id;
+    put_phase " legacy " legacy
+  )
+
+// The claims of a case, as in INF.APP.010 check pending reject
+// ambiguous_input, then the phases that follow them.
+let put_claims :=
+  | (id legacy dialect environment : bytes) (parsed : syntax_claim)
+    (checked : check_claim) (run_claim (run, _, native) : run_claim) (edit : bytes)
+    : u32 -> (
+    let _ := put_identity id legacy;
+    let _ := put_phase " dialect "     dialect;
+    let _ := put_phase " environment " environment;
+    let _ := put_syntax parsed;
+    let _ := put_check checked;
+    let _ := put_phase "; execute " run;
+    let _ := put_phase " native "   native;
+    let _ := put_phase "; editor "  edit;
+    write 10
+  )
+
+let copy_span :=
+  | (part text : bytes) (start i : u32) : u32 -> match i < (size part) with
+    | false -> i
+    | true  -> (
+      let _ := put (part, i, get (text, start + i));
+      copy_span part text start (i + 1)
+    )
+
+let slice_text :=
+  | (text : bytes) (start end : u32) : bytes -> (
+    let part := alloc (end - start);
+    let _    := copy_span part text start 0;
+    part
+  )
+
+// A number of the replay's requests in two bytes, low first. The reader
+// keeps every text within 8,184 bytes, so its length and offsets fit.
+let put_number :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    write (n / 256)
+  )
+
+let put_text :=
+  | (text : bytes) : u32 -> (
+    let _ := put_number (size text);
+    check_put text
+  )
+
+// What the replay must observe of a case: a kind byte, then its ID, its
+// source and the tree or the context that the parser must give, each a
+// length and its bytes. Kind t is a complete tree and c the declared type
+// of target. Kind u checks the entire unit and gives an empty context.
+// Kind r is a recovered tree, then the offset just after the text where
+// its finding lies.
+let put_request :=
+  | (id source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
+    (checked : check_claim) : u32 -> (
+    let finding (rule, at) := recovered;
+    let check_scope (targeted, context) := check_context checked;
+    let kind := match true with
+      | _ when present rule   -> 114
+      | _ when present status -> 116
+      | _ when targeted       -> 99
+      | _                     -> 117;
+    let _ := write kind;
+    let _ := put_text id;
+    let _ := put_text source;
+    match present status with
+      | false -> put_text context
+      | true  -> (
+        let _ := put_text tree;
+        match present rule with
+          | false -> 0
+          | true  -> put_number (located_end source at)
+      )
+  )
+
+let model_only :=
+  | (syntax_claim (syn, tree, recovered) : syntax_claim)
+    (check_claim (status, _, _, _, _, _, _, _) : check_claim) : bool ->
+    both (left_out syn) (left_out status)
+
+// A model case claims nothing else. List it for T or write its model for R.
+let list_model :=
+  | (request : u32) (id legacy source model : bytes) (parsed : syntax_claim)
+    (checked : check_claim) (ran : run_claim) (edited : bytes) : u32 -> (
+    let _ := case_require id (model_only parsed checked) "model with other claim";
+    let _ := validate_follow id checked ran edited;
+    match request with
+      | 82 -> (
+        let _ := write 109;
+        let _ := put_text id;
+        let _ := put_text source;
+        put_text model
+      )
+      | 84 -> (let _ := put_identity id legacy; check_put " model pass\n")
+      | _  -> 0
+  )
+
+// A case that claims a check which no adapter can observe keeps it
+// pending.
+let pending_check :=
+  | (id : bytes) (checked : check_claim) (why : bytes) : u32 -> (
+    let check_claim (status, _, _, _, _, _, _, _) := checked;
+    case_require id (check_same status "pending" 0) why
+  )
+
+// No adapter reads a source of the draft dialect, so its case claims no
+// tree, and its check stays pending.
+let validate_draft :=
+  | (id : bytes) (parsed : syntax_claim) (checked : check_claim) : u32 -> (
+    let _ := match claims_tree parsed with
+      | true  -> case_fail id "a draft source has no tree here"
+      | false -> 0;
+    pending_check id checked "no adapter reads the draft dialect"
+  )
+
+// Check the claims of any other case, then list them for T or write what
+// the replay must observe for R, which reads the next dialect alone. The
+// parser needs no environment, but no adapter supplies one to a checker.
+let list_claims :=
+  | (request : u32) (id legacy dialect environment source : bytes)
+    (parsed : syntax_claim) (checked : check_claim) (ran : run_claim)
+    (edited : bytes) : u32 -> (
+    let _    := validate id source parsed checked ran edited;
+    let next := left_out dialect;
+    let _    := match next with
+      | true  -> 0
+      | false -> validate_draft id parsed checked;
+    let _ := match present environment with
+      | true  -> pending_check id checked "no adapter supplies an environment"
+      | false -> 0;
+    match request with
+      | 82 -> match next with
+        | true  -> put_request id source parsed checked
+        | false -> 0
+      | 84 -> put_claims id legacy dialect environment parsed checked ran edited
+      | _  -> 0
+  )
+
+// Check one case, then list its claims for request T or write its replay
+// request for R. Every case of a shard shares the family prefix of the
+// first one, which this returns. The cases of each kind have a helper,
+// since a whole case fills most of a frame. A model reads no source of the
+// draft dialect and needs no environment.
+let list_case :=
+  | (request : u32) (family : bytes) (n : u32)
+    (fixture (
+      id, legacy, dialect, environment, source, parsed, checked, ran, edited, model
+    ) : fixture)
+    : bytes -> (
+    let _      := well_formed id;
+    let serial := serial_start id;
+    let prefix := match n with
+      | 0 -> slice_text id 0 serial
+      | _ -> family;
+    let same  := both ((size prefix) = serial) (occurs_at id prefix 0 0);
+    let _     := case_require id same "family differs from the shard";
+    let plain := both (left_out dialect) (left_out environment);
+    let _     := match present model with
+      | true  -> (
+        let _ := case_require id plain "a model of a draft source or an environment";
+        list_model request id legacy source model parsed checked ran edited
+      )
+      | false -> list_claims request id legacy dialect environment source
+        parsed checked ran edited;
+    prefix
+  )
+
+let list_all :=
+  | (r : case_reader) (request : u32) (family : bytes) (n : u32) : u32 ->
+    match at_end r with
+      | true  -> case_require "suite" (0 < n) "no cases"
+      | false -> (
+        let prefix := list_case request family n (read_case r);
+        list_all r request prefix (n + 1)
+      )
+
+// Read the shard after the request and check every case, for request V
+// without a word, then start again at its first case.
+let shard_reader :=
+  | (request : u32) : case_reader -> (
+    let b      := alloc syntax_arena_size;
+    let length := suite_input b 0;
+    let _      := syntax_reset b length;
+    let _      := lex_tokens b 0 length;
+    let _      := case_require "suite" ((syntax_failure b) = 0) "invalid input";
+    let pos    := alloc 4;
+    let _      := store_word pos 0 0;
+    let r      := case_reader (b, pos, alloc 8192);
+    let _      := list_all r request "" 0;
+    let _      := store_word pos 0 0;
+    r
+  )
+
+let list_shard :=
+  | (request : u32) : u32 -> (
+    let _ := shard_reader request;
+    0
+  )

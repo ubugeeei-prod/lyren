@@ -11,7 +11,7 @@ hold sources that a program joins before its own code.
 | --- | --- |
 | [algebra](algebra/README.md) | Operations with laws, for the dependent checker |
 | [artifact](artifact/README.md) | Compiled containers and their admission |
-| [build](build/README.md) | The values of a `.config.lr` |
+| [build](build/README.md) | The values of a `.config.lyr` |
 | [collections](collections/README.md) | Vectors, slices, deques, maps and sets of words |
 | [doc](doc/README.md) | Document trees, search and HTML |
 | [io](io/README.md) | Exact transfers and a buffered writer |
@@ -59,5 +59,5 @@ duplicate top-level name (E15) and a local or input named like any
 top-level one (E17). Any of them must join with any other, so a new
 name has to be checked against all of them, not only against the files
 its own tests join. The CLI suite builds the transfer programs with
-io.lr and random.lr joined, since a type of io.lr once shared its name
-with a local of random.lr.
+io.lyr and random.lyr joined, since a type of io.lyr once shared its name
+with a local of random.lyr.

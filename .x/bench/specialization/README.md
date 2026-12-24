@@ -1,6 +1,6 @@
 # Specialization at scale
 
-Run the [checked pass](../../../lyren/compiler/dependent/specialize.lr) as a
+Run the [checked pass](../../../lyren/compiler/dependent/specialize.lyr) as a
 native process. Each request is one letter, a depth digit and LF. Depths
 3, 5 and 8 select sizes 8, 32 and 256. Tree cases spell out both halves of
 a balanced tree, even when the halves are identical. The pass counts uses
@@ -19,7 +19,7 @@ concrete operation directly. The control `u` has no idle declarations.
 All cases must emit one function. Compare the complete S0 with its twin.
 Use distinct filename prefixes such as `mono-r3` and `R3` on macOS.
 
-The [verifier](verify.lr) counts fixed fragments of the input and output
+The [verifier](verify.lyr) counts fixed fragments of the input and output
 printers. Update those checks when deliberately changing printer syntax.
 It also runs the emitted function on all byte values, 2^31 and 2^32 − 1.
 For a leaf with key k the value is 17x + k. Each join triples the left
@@ -31,14 +31,14 @@ add n²(n − 1)/4 to the repeated result. All arithmetic wraps at 32 bits.
 
 Use a fresh private directory for artifacts. Paths below refer to the directory
 of benchmark sources except for the pass, which uses repository paths.
-`body.lr` is the exact stdout from the pass.
+`body.lyr` is the exact stdout from the pass.
 
 | Executable | Sources, in order |
 |---|---|
-| generate | `case.lr`, `generate.lr` |
+| generate | `case.lyr`, `generate.lyr` |
 | pass | Dependent checker, specializer and function entry as shown below |
-| program | `operations.lr`, `body.lr`, `entry.lr` |
-| checked | `case.lr`, `operations.lr`, `body.lr`, `verify.lr` |
+| program | `operations.lyr`, `body.lyr`, `entry.lyr` |
+| checked | `case.lyr`, `operations.lyr`, `body.lyr`, `verify.lyr` |
 
 On Darwin arm64 use the native C0 and lowerer from the local bootstrap.
 From the repository root set `T` to their parent directory. Run each command
@@ -49,10 +49,10 @@ w=$(mktemp -d /private/tmp/lyren-scale.XXXXXXXX)
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 b=.x/bench/specialization
 d=lyren/compiler/dependent
-cat "$b"/{case,generate}.lr > "$w/generate.lr"
-cat "$d"/{arena,syntax,terms,substitution,kernel,kernel_sums}.lr \
-  "$d"/{paths,pairs,sums,check,facts,specialize}.lr \
-    tests/dependent/specialize/function_entry.lr > "$w/pass.lr"
+cat "$b"/{case,generate}.lyr > "$w/generate.lyr"
+cat "$d"/{arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
+  "$d"/{paths,pairs,sums,check,facts,specialize}.lyr \
+    tests/dependent/specialize/function_entry.lyr > "$w/pass.lyr"
 ```
 
 Compile each named unit with these commands, starting with `generate` and
@@ -60,7 +60,7 @@ Compile each named unit with these commands, starting with `generate` and
 
 ```
 name=generate
-"$T/clauses/c0" < "$w/$name.lr" > "$w/$name.b0"
+"$T/clauses/c0" < "$w/$name.lyr" > "$w/$name.b0"
 "$T/seed/lower" < "$w/$name.b0" > "$w/$name.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$w/$name" "$w/$name.o"
@@ -73,12 +73,12 @@ and maximum process RSS. Check each exit status and every byte.
 ```
 TIMEFMT='%*E elapsed %M peak KiB'
 printf 'O8\n' > "$w/case.in"
-time "$w/generate" < "$w/case.in" > "$w/source.lr"
-"$w/pass" < "$w/source.lr" > "$w/body.lr"
-time "$w/pass" < "$w/source.lr" > "$w/sample"
-cmp "$w/body.lr" "$w/sample"
-cat "$b/operations.lr" "$w/body.lr" "$b/entry.lr" > "$w/program.lr"
-cat "$b"/{case,operations}.lr "$w/body.lr" "$b/verify.lr" > "$w/checked.lr"
+time "$w/generate" < "$w/case.in" > "$w/source.lyr"
+"$w/pass" < "$w/source.lyr" > "$w/body.lyr"
+time "$w/pass" < "$w/source.lyr" > "$w/sample"
+cmp "$w/body.lyr" "$w/sample"
+cat "$b/operations.lyr" "$w/body.lyr" "$b/entry.lyr" > "$w/program.lyr"
+cat "$b"/{case,operations}.lyr "$w/body.lyr" "$b/verify.lyr" > "$w/checked.lyr"
 ```
 
 After compiling both units, give the tiny program one zero byte. Feed the
@@ -89,15 +89,15 @@ current printer. The columns are n, roots, steps, joins, locals and S0 bytes.
 ```
 printf '\0' > "$w/zero"
 "$w/program" < "$w/zero" > "$w/result"
-cat "$w"/{case.in,result,source.lr,zero,body.lr} > "$w/check.in"
+cat "$w"/{case.in,result,source.lyr,zero,body.lyr} > "$w/check.in"
 "$w/checked" < "$w/check.in"
-wc -c "$w"/{source.lr,body.lr,program}
-du -k "$w"/{source.lr,body.lr,program}
+wc -c "$w"/{source.lyr,body.lyr,program}
+du -k "$w"/{source.lyr,body.lyr,program}
 ```
 
 ## Linux report
 
-The [probe driver](../../probes.lr) links [report.lr](report.lr) as a separate
+The [probe driver](../../probes.lyr) links [report.lyr](report.lyr) as a separate
 LRP4 process. It builds the standalone compiler once and shares it between
 the native comparison and specialization cases.
 

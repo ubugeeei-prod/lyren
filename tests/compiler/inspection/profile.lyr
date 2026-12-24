@@ -1,0 +1,92 @@
+// Suite 42's cases for the entry trace in lyren/compiler/inspect.
+
+// inspection_identity: the trace changes the code, so the instrumented
+// image is another artifact. The C0 build's sidecar refuses it and its own
+// sidecar names it. The escape routine of 16 records follows the runtime,
+// and double gains its two records of entry code. In scale.lyr function 0
+// is double and 1 is main.
+let identity_case :=
+  | (place : bench) (origins profile : bytes) : u32 -> (
+    let source := load (fixture "scale.lyr") 8192;
+    let bench (dir, _, _) := place;
+    let (image, sidecar) := compiled dir origins "scale.lyr";
+    let (traced_image, traced_sidecar) := traced dir profile "scale.lyr" image sidecar;
+    let double_at := declared_at source "double";
+    let foreign   := lookup_input dir double_at sidecar traced_image;
+    let _    := refused_case place "inspection_identity" foreign "rejected identity";
+    let name := "traced double";
+    let own  := lookup_case place name traced_sidecar traced_image double_at 0;
+    let (start, stop) := body_of sidecar "double" double_at;
+    let extent := append_bytes (digits (start + 16)) (line_of " " (stop + 18));
+    let grown  := append_bytes "\nbody " extent;
+    let _      := require (contains own grown) "inspection: trace range";
+    let counts := traced_run place "scale.lyr" (readable "@\n");
+    let _      := require (halfword counts 0 = 2) "inspection: double entries";
+    require (halfword counts 1 = 1) "inspection: main entries"
+  )
+
+// clamp's branches keep their targets after the entries move. The trace
+// counts clamp twice and main once.
+let traced_clamp :=
+  | (place : bench) (origins profile : bytes) : u32 -> (
+    let bench (dir, _, _) := place;
+    let (image, sidecar) := compiled dir origins "clamp.lyr";
+    let _      := traced dir profile "clamp.lyr" image sidecar;
+    let counts := traced_run place "clamp.lyr" (readable "94\n");
+    let _      := require (halfword counts 0 = 2) "inspection: clamp entries";
+    require (halfword counts 1 = 1) "inspection: clamp's main entries"
+  )
+
+// The pass refuses an unknown request, a foreign image and a sidecar the
+// inlining pass wrote.
+let profile_refusals :=
+  | (place : bench) (origins inline profile : bytes) : u32 -> (
+    let bench (dir, _, _) := place;
+    let (image, sidecar) := compiled dir origins "scale.lyr";
+    let (edited, _) := compiled dir origins "scale_edit.lyr";
+    let (pass_image, pass_sidecar) := inlined dir inline "scale.lyr" image sidecar;
+    let unknown   := inline_input dir "x" sidecar image;
+    let malformed := "malformed request@0";
+    let _         := profile_refused place profile "trace_request" unknown malformed;
+    let foreign   := inline_input dir "i" sidecar edited;
+    let _ := profile_refused place profile "trace_mismatch" foreign "rejected identity";
+    let after := inline_input dir "i" pass_sidecar pass_image;
+    profile_refused place profile "trace_inlined" after "unsupported sidecar"
+  )
+
+// The profile of the instrumented scale run: three entries, double twice
+// and main once, unused removed rather than entered zero times, and the
+// program's own two bytes. The C0 build carries no entries, a cut image is
+// malformed, a request is p or o and a code past the functions names none
+// of them.
+let report_cases :=
+  | (place : bench) (origins profile report : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    let (image, sidecar) := compiled dir origins "scale.lyr";
+    let (traced_image, traced_sidecar) := traced dir profile "scale.lyr" image sidecar;
+    let written := traced_output dir "scale.lyr";
+    let input   := report_input dir "p" traced_sidecar traced_image written;
+    let answer  := observe_case dir report input "profile report" fd 0;
+    let _     := require (contains answer "\nentries 3\nown 2\n") "inspection: entries";
+    let _     := require (contains answer "\nentered 2 of 3\n")   "inspection: double";
+    let _     := require (contains answer "\nentered 1 of 3\n")   "inspection: main";
+    let _     := require (count_text answer "\nremoved\n" 0 0 = 1) "inspection: unused";
+    let plain := report_input dir "p" sidecar image written;
+    let _     := profile_refused place report "report_plain" plain "not instrumented";
+    let cut   := span traced_image 0 (size traced_image / 2);
+    let short := report_input dir "p" traced_sidecar cut (alloc 0);
+    let _     := profile_refused place report "report_short" short "malformed image";
+    let unknown   := report_input dir "x" traced_sidecar traced_image written;
+    let malformed := "malformed request@0";
+    let _         := profile_refused place report "report_request" unknown malformed;
+    let foreign   := report_input dir "p" traced_sidecar traced_image "\x82";
+    profile_refused place report "report_foreign" foreign "unexpected trace@0"
+  )
+
+let profile_cases :=
+  | (place : bench) (origins inline profile report : bytes) : u32 -> (
+    let _ := identity_case place origins profile;
+    let _ := traced_clamp place origins profile;
+    let _ := report_cases place origins profile report;
+    profile_refusals place origins inline profile
+  )

@@ -17,7 +17,7 @@ coda-replay LOWER0 DIR
   the zero-based case ID and DIR/input.json, DIR/stdout and DIR/stderr.
 
 The runner lowers lyren/bootstrap/c0/core/compiler.b0 to DIR/c0, joins
-wire.lr, verify.lr and verify_entry.lr from coda in DIR/verify.lr,
+wire.lyr, verify.lyr and verify_entry.lyr from coda in DIR/verify.lyr,
 compiles DIR/verify.b0, then lowers it to DIR/verify. Each case sends the
 original JSON bytes to a fresh verifier process. All builds and cases
 require empty stderr. Acceptance requires exit 0 and empty stdout.
@@ -27,7 +27,7 @@ including a single LF. A signal, an exec error or a silent trap fails.
 ## Assemble sources
 
 Run these terminal commands from the root. H selects the native LRP2
-host. Its replay.lr has a separate entry point and is not linked.
+host. Its replay.lyr has a separate entry point and is not linked.
 D holds build products. Check each command before using its output.
 
 ```sh
@@ -37,11 +37,12 @@ H=lyren/build/native
 T=tests/compiler/coda
 D=.work/coda
 mkdir -p "$D"
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
-cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
-    "$T/fixtures.lr" "$T/limits.lr" "$T/cases.lr" "$T/assertions.lr" > "$D/common.lr"
-cat "$D/common.lr" "$T/main.lr" > "$D/coda.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" \
+    "$T/fixtures.lyr" "$T/limits.lyr" "$T/cases.lyr" "$T/assertions.lyr" \
+      > "$D/common.lyr"
+cat "$D/common.lyr" "$T/main.lyr" > "$D/coda.lyr"
 ```
 
 ## Linux build and run
@@ -49,17 +50,17 @@ cat "$D/common.lr" "$T/main.lr" > "$D/coda.lr"
 Set LOWER0 and DIR as above. The ordinary compiler builds the binder
 and linker. The binder retains all fifteen imports in an LRP2 table.
 The linker resolves the process calls in the runner. Compiling
-coda.lr directly with c0 would leave the import traps in place.
+coda.lyr directly with c0 would leave the import traps in place.
 
 ```sh
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
-"$D/c0" < "$D/bind.lr" > "$D/bind.b0"
-"$D/c0" < "$D/link.lr" > "$D/link.b0"
+"$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
+"$D/c0" < "$D/link.lyr" > "$D/link.b0"
 "$LOWER0" < "$D/bind.b0" > "$D/bind"
 "$LOWER0" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
-"$D/bind" < "$D/coda.lr" > "$D/coda.lrp"
+"$D/bind" < "$D/coda.lyr" > "$D/coda.lrp"
 "$D/link" < "$D/coda.lrp" > "$D/coda-replay"
 chmod 700 "$D/coda-replay"
 "$D/coda-replay" "$LOWER0" "$DIR"
@@ -72,9 +73,9 @@ the native Mac compiler and lowerer. Create the two portable programs
 and the optional plain Linux lowerer.
 
 ```sh
-cat "$D/common.lr" "$T/probe_io.lr" "$T/probe.lr" > "$D/probe.lr"
-cat coda/{wire,verify,verify_entry}.lr > "$D/verify.lr"
-cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/linux.lr"
+cat "$D/common.lyr" "$T/probe_io.lyr" "$T/probe.lyr" > "$D/probe.lyr"
+cat coda/{wire,verify,verify_entry}.lyr > "$D/verify.lyr"
+cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/linux.lyr"
 ```
 
 Run the following commands for each of probe, verify, bind, link and
@@ -82,7 +83,7 @@ linux, setting name to the program being built.
 
 ```sh
 name=probe
-"$M/compiler" < "$D/$name.lr" > "$D/$name.b0"
+"$M/compiler" < "$D/$name.lyr" > "$D/$name.b0"
 "$M/lower" < "$D/$name.b0" > "$D/$name.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \
@@ -93,7 +94,7 @@ The Mac binder and linker can cross-generate the Linux runner. The plain
 Linux lowerer can also produce a standalone verifier for inspection.
 
 ```sh
-"$D/bind" < "$D/coda.lr" > "$D/coda.lrp"
+"$D/bind" < "$D/coda.lyr" > "$D/coda.lrp"
 "$D/link" < "$D/coda.lrp" > "$D/coda-replay"
 chmod 700 "$D/coda-replay"
 "$D/linux" < "$D/verify.b0" > "$D/verify.elf"

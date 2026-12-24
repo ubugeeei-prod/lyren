@@ -22,12 +22,12 @@ The self-test requires these files, with the exact names shown.
 
 | File | Contents in concatenation order |
 | --- | --- |
-| `bind.lr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lr` |
-| `link.lr` | `linux_x64.lr`, `linux_process.lr` |
-| `single file.lr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lr`, `process.lr`, `lyren/build/native.lr` |
-| `lr` | LRP1 executable built from `single file.lr` |
-| `replay.lr` | `process.lr`, `host_process.lr`, `lyren/build/native/host.lr`, `lyren/build/native/replay.lr` |
-| `replay` | LRP2 executable built from `replay.lr` |
+| `bind.lyr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lyr` |
+| `link.lyr` | `linux_x64.lyr`, `linux_process.lyr` |
+| `single file.lyr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
+| `lr` | LRP1 executable built from `single file.lyr` |
+| `replay.lyr` | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `lyren/build/native/replay.lyr` |
+| `replay` | LRP2 executable built from `replay.lyr` |
 
 Keep `replay-missing` absent. The test creates or truncates other
 `replay*` scratch files in that directory. It checks binary stdin through
@@ -48,7 +48,7 @@ chunks at a time. As with lr, runtime traps can also exit 1.
 ## Prepare the source units
 
 Start from the repository root. Run each command only after the previous
-one succeeds. The [input filter](bind_input.lr) removes indentation,
+one succeeds. The [input filter](bind_input.lyr) removes indentation,
 whole-line comments and spaces that separate no two tokens from the
 driver before binding. Replay uses the same
 filtered file to reproduce the executable.
@@ -58,12 +58,13 @@ dir=$(mktemp -d)
 n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/build/native
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" > "$dir/bind.lr"
-cat "$n/linux_x64.lr" "$n/linux_process.lr" > "$dir/link.lr"
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  "$n"/{linux_x64,process}.lr lyren/build/native.lr > "$dir/driver.lr"
-cp "$h/bind_input.lr" "$dir/trim.lr"
-cat "$n/process.lr" "$n/host_process.lr" "$h/host.lr" "$h/replay.lr" > "$dir/replay.lr"
+cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
+cat "$n/linux_x64.lyr" "$n/linux_process.lyr" > "$dir/link.lyr"
+cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/driver.lyr"
+cp "$h/bind_input.lyr" "$dir/trim.lyr"
+cat "$n/process.lyr" "$n/host_process.lyr" "$h/host.lyr" "$h/replay.lyr" \
+  > "$dir/replay.lyr"
 ```
 
 ### Build the tools on Linux
@@ -72,9 +73,9 @@ With `lr` set to the path of an existing native single-file driver, build
 the binder, linker and private input filter directly.
 
 ```
-"$lr" build "$dir/bind.lr" > "$dir/bind"
-"$lr" build "$dir/link.lr" > "$dir/link"
-"$lr" build "$dir/trim.lr" > "$dir/trim"
+"$lr" build "$dir/bind.lyr" > "$dir/bind"
+"$lr" build "$dir/link.lyr" > "$dir/link"
+"$lr" build "$dir/trim.lyr" > "$dir/trim"
 chmod 700 "$dir/bind" "$dir/link" "$dir/trim"
 ```
 
@@ -86,7 +87,7 @@ Set `mac` to their directory, containing `compiler` and `lower`.
 Run the following for `tool=bind`, `tool=link` and `tool=trim`.
 
 ```
-"$mac/compiler" < "$dir/$tool.lr" > "$dir/$tool.b0"
+"$mac/compiler" < "$dir/$tool.lyr" > "$dir/$tool.b0"
 "$mac/lower" < "$dir/$tool.b0" > "$dir/$tool.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" -lSystem -o "$dir/$tool" "$dir/$tool.o"
 ```
@@ -98,10 +99,10 @@ after these commands, preserving execute permission on lr and replay.
 The final header inspection is optional.
 
 ```
-"$dir/trim" < "$dir/driver.lr" > "$dir/single file.lr"
-"$dir/bind" < "$dir/single file.lr" > "$dir/driver.lrp"
+"$dir/trim" < "$dir/driver.lyr" > "$dir/single file.lyr"
+"$dir/bind" < "$dir/single file.lyr" > "$dir/driver.lrp"
 "$dir/link" < "$dir/driver.lrp" > "$dir/lr"
-"$dir/bind" < "$dir/replay.lr" > "$dir/host.lrp"
+"$dir/bind" < "$dir/replay.lyr" > "$dir/host.lrp"
 "$dir/link" < "$dir/host.lrp" > "$dir/replay"
 chmod 700 "$dir/lr" "$dir/replay"
 objdump -p "$dir/replay"
@@ -134,10 +135,10 @@ shell expansion, PATH search or implicit argument splitting. Paths allow
 accepts embedded NUL. C0's arena, frame and instruction limits apply.
 Buffers and argument lists live until exit. Reuse buffers for large files.
 
-The [binder](../../compiler/backends/native/process_entry.lr) selects LRP2
+The [binder](../../compiler/backends/native/process_entry.lyr) selects LRP2
 when it finds a top-level `host_arg` declaration. It checks all five
-[LRP1 signatures](../../compiler/backends/native/process.lr) plus the ten
-[host signatures](../../compiler/backends/native/host_process.lr) before
+[LRP1 signatures](../../compiler/backends/native/process.lyr) plus the ten
+[host signatures](../../compiler/backends/native/host_process.lyr) before
 tree shaking. The private format is ASCII `LRP2`, fifteen relocated
 little-endian u32 instruction indices in declaration order across those
 two files, then executable B0. The linker validates records and import
@@ -151,6 +152,6 @@ The Linux binder accepts an additional declaration
 Its presence selects LRP3 with one more index after host_wait.
 Pass zero. The implementation calls clock_gettime with CLOCK_MONOTONIC,
 returning seconds modulo 2^32 and nanoseconds. A failed read traps.
-The [fold benchmark](../../../tests/compiler/fold/measure.lr) measures
+The [fold benchmark](../../../tests/compiler/fold/measure.lyr) measures
 intervals shorter than an hour. Units without this declaration retain
 the LRP1 or LRP2 format and original routine layout.

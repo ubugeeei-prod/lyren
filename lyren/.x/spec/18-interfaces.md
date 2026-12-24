@@ -9,7 +9,7 @@ Omission fixes it to `self`. No type inference, dictionary search, caller,
 build profile or use site can widen it. A scope belongs to the binding.
 It adds no parameter to the bound function, its type, closure or ABI.
 
-```lr
+```lyren
 let normalize := | input -> trim input
 let {super} scan := | input -> tokenize (normalize input)
 let {public} parse := | input -> build_tree (scan input)
@@ -60,7 +60,7 @@ and [executable fixtures](../../../tests/compiler/visibility/README.md).
 
 The pinned package target lists source roots and a single root module.
 A root source maps to `env.package`. Map other declared relative paths
-`a/b.lr` to `env.package.a.b`. Directories form namespaces.
+`a/b.lyr` to `env.package.a.b`. Directories form namespaces.
 
 Use the same basename for a module file and its child directory. For
 example, with source root `src/` and a separately declared package root,
@@ -68,18 +68,18 @@ the following declared files coexist.
 
 | Source | Module |
 | --- | --- |
-| `src/json.lr` | `env.package.json` |
-| `src/json/parser.lr` | `env.package.json.parser` |
-| `src/json/parser/token.lr` | `env.package.json.parser.token` |
+| `src/json.lyr` | `env.package.json` |
+| `src/json/parser.lyr` | `env.package.json.parser` |
+| `src/json/parser/token.lyr` | `env.package.json.parser.token` |
 
 Adding the first child leaves the parent's file, path and declaration
 identities unchanged. The parent file owns its declarations and can
-selectively re-export public child bindings. For example, in `json.lr`,
+selectively re-export public child bindings. For example, in `json.lyr`,
 `let {public} env.package.json.parser.parse` exposes `json.parse` without
 also exposing the `json.parser` path. Adding a file alone grants no access
 and creates no public binding. A directory without a corresponding file
 contributes only a namespace. Never probe for a directory entry file.
-The basename `mod` has no special role. A declared `json/mod.lr` denotes
+The basename `mod` has no special role. A declared `json/mod.lyr` denotes
 `env.package.json.mod`, never an alternate source for `env.package.json`.
 
 Use [identifier normalization](03-syntax.md) per component. Reject duplicate normalized names, collisions of fields
@@ -132,7 +132,7 @@ records describe exported declarations by resolved identity. They cannot
 amend an imported declaration. The following values illustrate the fields
 of one entry. Names on the right denote checked library values.
 
-```lr
+```lyren
 let stream_contract := (
   subject := stream,
   moves := ["buffer"],

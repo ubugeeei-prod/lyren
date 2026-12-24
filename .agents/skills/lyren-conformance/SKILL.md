@@ -29,8 +29,8 @@ increase coverage authorizes this loop within the requested scope.
    residual space. Cover every pair and higher-order interactions named
    by the rule. Keep seeds and minimized counterexamples reproducible.
 4. Write data in Lyren in the [family directory](../../../lyren/.x/tests/README.md#finding-work).
-   Use the [reader](../../../lyren/.x/runner/ir.lr), check each shard
-   with [cases.lr](../../../lyren/.x/runner/cases.lr) and append its
+   Use the [reader](../../../lyren/.x/runner/ir.lyr), check each shard
+   with [cases.lyr](../../../lyren/.x/runner/cases.lyr) and append its
    path to [the shard list](../../../lyren/.x/runner/shards.txt) of the
    document runner. Keep an old ID as the case's `legacy` and
    existing readers until equivalent coverage is demonstrated. Never

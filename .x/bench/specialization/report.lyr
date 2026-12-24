@@ -1,0 +1,252 @@
+// Measure construction, source generation and specialization separately.
+let scale_source :=
+  | (name : bytes) -> file (join (literal ".x/bench/specialization") (literal name))
+
+// Trim only the private checker, with the trim that the standalone build
+// staged, so the unit stays within C0's input limit as its rules grow.
+// Keep the measured pass and its entry byte for byte.
+let scale_pass :=
+  | (tmp : u32) -> (
+    let dir    := join tmp (literal "native-lr");
+    let raw    := command (append (literal "cat\t") (dependent_inputs 0));
+    let source := stage_file dir "scale-checker.lyr" raw;
+    let trim   := append (literal "env\t-i\tPATH=\t") (join dir (literal "trim"));
+    let core   := run trim source;
+    let pass   := file (dependent_path "specialize.lyr");
+    cat core pass (specialize_file "function_entry.lyr")
+  )
+
+let scale_disk :=
+  | (path : u32) -> (
+    let data := run (append (literal "du\t-sk\t") path) 0;
+    number (buffer data) 0 0
+  )
+
+// The first build of each tool and the generation of each input run once.
+// Include GNU time and process startup here. Stop before saving the output.
+let scale_construct :=
+  | (label cmd input dest permissions : u32) -> (
+    let rss  := probe_path "scale.rss";
+    let argv := rss_command rss (append (literal "\t") cmd);
+    let (start, ns) := host_monotonic 0;
+    let data := run argv input;
+    let (stop, end) := host_monotonic 0;
+    let _       := ensure (stop - start < 3600) "Invalid construction time.\n";
+    let later   := (stop - start) * 1000000 + end / 1000;
+    let us      := later - ns / 1000;
+    let peak    := number (buffer (file rss)) 0 0;
+    let _       := save_mode dest data permissions;
+    let row     := cat label (csv_cell us) (peak_cell peak);
+    let storage := append (csv_cell (length data)) (csv_cell (scale_disk dest));
+    let _       := extend "specialization-setup.csv" (cat row storage (lf 0));
+    dest
+  )
+
+let scale_tool :=
+  | (dir build : u32) (name : bytes) (source : u32) -> (
+    let src  := stage_file dir "build.lyr" source;
+    let dest := join dir (literal name);
+    scale_construct (literal name) (append build src) 0 dest 448
+  )
+
+// Measure the executable with only a byte adapter. Compile the full
+// verifier separately so its source checks never count against code size.
+let scale_program :=
+  | (dir build body : u32) -> (
+    let ops        := scale_source "operations.lyr";
+    let unit       := cat ops body (scale_source "entry.lyr");
+    let exe        := build_from build dir "program" unit;
+    let bytes_used := bytes_at exe;
+    let limit      := 32768 + 20 * length body;
+    let _          := ensure (bytes_used < limit + 1) "Native size regression.\n";
+    let input      := stage_file dir "zero" (literal "\x00");
+    let sample     := run exe input;
+    let _          := ensure (length sample = 1) "Expected one output byte.\n";
+    let storage    := append (csv_cell bytes_used) (csv_cell (scale_disk exe));
+    (sample, storage)
+  )
+
+let scale_verifier :=
+  | (dir build body : u32) -> (
+    let head := append (scale_source "case.lyr") (scale_source "operations.lyr");
+    let unit := cat head body (scale_source "verify.lyr");
+    build_from build dir "checked" unit
+  )
+
+let scale_payload :=
+  | (request sample source body : u32) -> (
+    let prefix := cat request sample source;
+    cat prefix (literal "\x00") body
+  )
+
+let scale_check :=
+  | (dir build request source body : u32) -> (
+    let (sample, storage) := scale_program dir build body;
+    let exe    := scale_verifier dir build body;
+    let data   := scale_payload request sample source body;
+    let input  := stage_file dir "check.in" data;
+    let result := run exe input;
+    let end    := line_end (buffer result) 0;
+    let _      := ensure (end + 1 = length result) "Missing verifier row.\n";
+    append (slice result 0 end) storage
+  )
+
+let scale_reject :=
+  | (dir exe data expected : u32) -> (
+    let path   := stage_file dir "reject.in" data;
+    let status := capture exe path;
+    let _      := ensure (status = 1) "Expected a specialization rejection.\n";
+    let _      := ensure (same (stream 1) expected) "Unexpected rejection output.\n";
+    ensure (length (stream 2) = 0) "Unexpected rejection diagnostic.\n"
+  )
+
+let scale_failures :=
+  | (dir build gen pass : u32) -> (
+    let _        := scale_reject dir gen (literal "R9\n") 0;
+    let request  := literal "U8\n";
+    let selector := stage_file dir "case.in" request;
+    let source   := run gen selector;
+    // A bad, unused declaration must still fail after the reachable root.
+    let prefix  := append source (literal "let bad : u32 := ");
+    let invalid := append prefix (literal "false\n");
+    let offset  := digits (length prefix);
+    let error   := cat (literal "E38@") offset (lf 0);
+    let _       := scale_reject dir pass invalid error;
+    // The right counts and size do not excuse a different leaf key.
+    let wrong := literal "let specialized :=\n  | (x2 : u32) : u32 -> op0 x2 2\n";
+    let exe   := scale_verifier dir build wrong;
+    let data  := scale_payload request (literal "\x01") source wrong;
+    scale_reject dir exe data 0
+  )
+
+// One table row has a spare word, peak KiB and five sorted times. Use a
+// distinct Hyperfine export index for every case and repetition.
+let scale_samples :=
+  | (t : bytes) (pass input body base i : u32) : u32 -> match i with
+    | 5 -> 0
+    | _ -> (
+      let ns := timed_run pass input body (base + i);
+      let _  := insert_time t 8 (8 + 4 * i) ns;
+      let _  := record_peak t 0 pass input body;
+      scale_samples t pass input body base (i + 1)
+    )
+
+let scale_measure :=
+  | (pass input body : u32) (mode depth : bytes) -> (
+    let code   := 10 * get (mode, 0) + (get (depth, 0) - 48);
+    let t      := alloc 28;
+    let _      := scale_samples t pass input body (10 * code) 0;
+    let peak   := load_word t 4;
+    let _      := ensure (peak < 16385) "Specializer peak exceeded 16 MiB.\n";
+    let median := csv_cell (load_word t 16);
+    let low    := csv_cell (load_word t 8);
+    let high   := csv_cell (load_word t 24);
+    append (cat median low high) (peak_cell peak)
+  )
+
+let scale_case :=
+  | (dir build gen pass : u32) (mode depth : bytes) (twin : u32) -> (
+    let id       := append (literal mode) (literal depth);
+    let request  := append id (lf 0);
+    let _        := out request;
+    let selector := stage_file dir "case.in" request;
+    let src      := join dir (literal "source.lyr");
+    let input    := scale_construct id gen selector src 384;
+    let body     := run pass input;
+    let _        := match twin with
+      | 0 -> 0
+      | _ -> ensure (same body twin) "Specialization differs from twin.\n";
+    let output  := stage_file dir "body.lyr" body;
+    let stats   := scale_check dir build request (file input) body;
+    let disk    := scale_disk output;
+    let _       := ensure (disk < 65) "Emitted S0 exceeded 64 KiB on disk.\n";
+    let samples := scale_measure pass input body mode depth;
+    let prefix  := cat id     (literal  ",")  stats;
+    let row     := cat prefix (csv_cell disk) samples;
+    let _       := extend "specialization.csv" (append row (lf 0));
+    body
+  )
+
+// A process has a fixed instruction budget and a fork keeps what is left of
+// it. So each heavy part runs in a child of a process that spends little.
+// The children append to the record store that they share.
+let finish_part :=
+  | (pid : u32) (message : bytes) : u32 ->
+    ensure (io_result (host_wait pid) = 0) message
+
+let scale_depth :=
+  | (dir build gen pass : u32) (depth : bytes) -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := scale_modes dir build gen pass depth;
+        process_exit 0
+      )
+      | _ -> finish_part pid "Specialization cases failed.\n"
+  )
+
+let scale_modes :=
+  | (dir build gen pass : u32) (depth : bytes) : u32 -> (
+    let repeated := scale_case dir build gen pass "r" depth 0;
+    let _        := scale_case dir build gen pass "R" depth repeated;
+    let distinct := scale_case dir build gen pass "d" depth 0;
+    let _        := scale_case dir build gen pass "D" depth distinct;
+    let _        := scale_case dir build gen pass "O" depth distinct;
+    let fixed    := scale_case dir build gen pass "u" depth 0;
+    scale_case dir build gen pass "U" depth fixed
+  )
+
+let specialization_scale :=
+  | (lr tmp : u32) : u32 -> (
+    let dir       := join tmp (literal "specialization");
+    let _         := run (append (literal "mkdir\t") dir) 0;
+    let setup     := literal "case,wall_us,peak_kib,bytes,disk_kib\n";
+    let _         := record ("specialization-setup.csv", setup);
+    let counts    := literal "case,n,roots,steps,joins,locals,";
+    let sizes     := literal "s0_bytes,elf_bytes,elf_disk_kib,s0_disk_kib,";
+    let times     := literal "median_ns,min_ns,max_ns,peak_kib\n";
+    let _         := record ("specialization.csv", cat counts sizes times);
+    let build     := append lr (literal "\tbuild\t");
+    let generator := append (scale_source "case.lyr") (scale_source "generate.lyr");
+    let gen       := scale_tool dir build "generate" generator;
+    let pass      := scale_tool dir build "scale-pass" (scale_pass tmp);
+    let _         := scale_failures dir build gen pass;
+    let _         := scale_depth dir build gen pass "3";
+    let _         := scale_depth dir build gen pass "5";
+    let _         := scale_depth dir build gen pass "8";
+    out (file (probe_path "specialization.csv"))
+  )
+
+// Building the native driver and comparing it with other languages each take
+// a large share of the budget.
+let build_part :=
+  | (tmp : u32) : u32 -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := standalone tmp;
+        process_exit 0
+      )
+      | _ -> finish_part pid "Native driver failed.\n"
+  )
+
+let native_part :=
+  | (lr tmp : u32) : u32 -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := native lr tmp;
+        process_exit 0
+      )
+      | _ -> finish_part pid "Native probes failed.\n"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _    := initialize_driver 0;
+    let tmp  := arg 1;
+    let _    := build_part tmp;
+    let path := join tmp (literal "native-lr/lr");
+    let _    := native_part path tmp;
+    specialization_scale (append (literal "env\t-i\tPATH=\t") path) tmp
+  )

@@ -1,0 +1,221 @@
+// Replay lyren/.x/tests/bars.jsonl, read on standard input, through the
+// next-dialect parser in lyren/syntax. Each tree below was written from the
+// rules in lyren/.x/spec/05-bars.md, independently of the parser, which
+// never sees an id. Missing nodes carry the offset where they sit.
+//
+// A parse row needs a complete tree and a recover row a recovered one. The
+// same tree must come back after token-aware rewrites: spaces outside
+// literals and comments become LF, CRLF or a comment line, every token
+// boundary gains a line break, and renamed operands keep the same shape.
+// layouts.lyr checks the layout of every row in a process of its own, so
+// neither unit outgrows C0's input.
+
+// Index and located tree of each row, written from the rules alone.
+let bars_expected :=
+  | (id : bytes) : (u32, bytes) -> match true with
+    | _ when check_same id "plain" 0    -> (0, "(| x y)")
+    | _ when check_same id "body" 0     -> (1, "(clauses (clause (x) (group (| x y))))")
+    | _ when check_same id "arms" 0     ->
+      (2, "(match x (clauses (clause (a) 0) (clause (b) 1)))")
+    | _ when check_same id "tight" 0    ->
+      (3, "(match x (clauses (clause (a) 0) (clause (b) 1)))")
+    | _ when check_same id "subject" 0  ->
+      (4, "(match (| a b) (clauses (clause (x) x)))")
+    | _ when check_same id "guard" 0    ->
+      (5, "(clauses (clause (x) (when (| (app f x) y)) z))")
+    | _ when check_same id "pipe" 0     ->
+      (6, "(clauses (clause (x) (|> x f)) (clause (y) y))")
+    | _ when check_same id "logical" 0  ->
+      (7, "(clauses (clause (x) (|| a b)) (clause (y) y))")
+    | _ when check_same id "nested" 0   -> (8, check_join
+      "(match a (clauses (clause (x) "
+      "(match b (clauses (clause (y) 0) (clause (z) 1))))))")
+    | _ when check_same id "resume" 0   -> (9, check_join
+      "(match a (clauses (clause (x) (group (match b (clauses (clause (y) 0)))))"
+      " (clause (z) 1)))")
+    | _ when check_same id "callback" 0 -> (10, check_join
+      "(clauses (clause (x) (group (clauses (clause (y) (group (| x y))))))"
+      " (clause (z) f))")
+    | _ when check_same id "precedence" 0 ->
+      (11, "(clauses (clause (x) (+ (app f x) n)) (clause (y) 2))")
+    | _ when check_same id "nullary" 0    ->
+      (12, "(clauses (clause () (group (| a b))))")
+    | _ when check_same id "string" 0     ->
+      (13, "(clauses (clause (x) \"|\") (clause (y) \"||\"))")
+    | _ when check_same id "sum" 0 -> (14, "(clauses (clause (a) (group (| a b))))")
+    | _ when check_same id "sequence" 0 ->
+      (15, "(group (seq (match a (clauses (clause (x) (app f x)))) (app g y)))")
+    | _ when check_same id "partial" 0  -> (16, check_join
+      "(clauses (clause (x) x)"
+      " (clause (y) (missing arrow@12) (missing body@12)))")
+    | _ when check_same id "trailing" 0 -> (17, check_join
+      "(match x (clauses (clause (a) n) (clause (missing header@23)"
+      " (missing arrow@23) (missing body@23))))")
+    | _ when check_same id "operand" 0  -> (18, check_join
+      "(clauses (clause (x) (group (| x (missing operand@11))))"
+      " (clause (y) 0))")
+    | _ when check_same id "empty" 0    ->
+      (19, "(clauses (clause (x) (missing body@6)) (clause (y) 1))")
+    | _ when check_same id "next" 0     -> (20, check_join
+      "(unit (let f (clauses (clause (x) x) (clause (y) (missing arrow@21)"
+      " (missing body@21)))) (let g 0))")
+    | _                                 -> (21, "")
+
+// Drop each @offset, which the rewritten sources move.
+let bars_unlocated :=
+  | (text target : bytes) (i at : u32) (skipping : bool) : u32 ->
+    match i < size text with
+      | false -> at
+      | true  -> (
+        let c     := get (text, i);
+        let digit := c - 48 < 10;
+        match true with
+          | _ when c = 64 -> bars_unlocated text target (i + 1) at true
+          | _ when digit  -> match skipping with
+            | true  -> bars_unlocated text target (i + 1) at true
+            | false -> (
+              let _ := put (target, at, c);
+              bars_unlocated text target (i + 1) (at + 1) false
+            )
+          | _ -> (
+            let _ := put (target, at, c);
+            bars_unlocated text target (i + 1) (at + 1) false
+          )
+      )
+
+let bars_plain :=
+  | (located : bytes) : bytes -> (
+    let target := alloc (size located);
+    let length := bars_unlocated located target 0 0 false;
+    rewrite_exact target length
+  )
+
+// The observation sits after the buffer's eight-byte header.
+let bars_observed :=
+  | (out want : bytes) (i : u32) : bool -> match i = size want with
+    | true  -> output_length out = i
+    | false -> match i < output_length out with
+      | false -> false
+      | true  -> match get (out, output_start + i) = get (want, i) with
+        | true  -> bars_observed out want (i + 1)
+        | false -> false
+
+let bars_show :=
+  | (id out want : bytes) : u32 -> (
+    let _ := check_put "syntax FAIL ";
+    let _ := check_put id;
+    let _ := check_put "\n  actual   ";
+    let _ := check_span out output_start (load_word out 0);
+    let _ := check_put "\n  expected ";
+    let _ := check_put want;
+    let _ := write 10;
+    write 256
+  )
+
+let bars_parse :=
+  | (id b source : bytes) : u32 -> (
+    let root := syntax_parse_text b source;
+    let _    := check_require id (0 < root) "parse failed";
+    root
+  )
+
+// A complete tree is required exactly when the row expects a parse.
+let bars_status :=
+  | (id b : bytes) (complete : bool) : u32 -> match syntax_complete b with
+    | true  -> check_require id complete "complete tree in a recover row"
+    | false -> check_require id (opposite complete) "recovered tree in a parse row"
+
+let bars_check :=
+  | (id b out source : bytes) (complete : bool) (mode : u32) (want : bytes) : u32 -> (
+    let root := bars_parse  id b source;
+    let _    := bars_status id b complete;
+    let _    := syntax_observe b out mode root;
+    let _ := check_require id (opposite (output_overflowed out)) "observation too long";
+    match bars_observed out want 0 with
+      | true  -> 0
+      | false -> bars_show id out want
+  )
+
+// The shape of a source, copied out of the buffer before the next parse.
+let bars_shape :=
+  | (id b out source : bytes) (complete : bool) : bytes -> (
+    let root   := bars_parse  id b source;
+    let _      := bars_status id b complete;
+    let _      := syntax_observe b out observe_shape root;
+    let length := output_length out;
+    let shape  := alloc length;
+    let _      := rewrite_span out shape output_start (output_start + length) 0;
+    shape
+  )
+
+// Run every rewrite of one source. The line-break rewrite reads the token
+// table, so it is built while the original parse is still in the arena.
+let bars_rewrites :=
+  | (id b out source : bytes) (complete : bool) (want : bytes) : u32 -> (
+    let _      := bars_check id b out source complete observe_located want;
+    let broken := broken_lines b source;
+    let plain  := bars_plain want;
+    let _      := bars_check id b out broken complete observe_spelled plain;
+    let lines  := respaced source "\n";
+    let _      := bars_check id b out lines complete observe_spelled plain;
+    let crlf   := respaced source "\r\n";
+    let _      := bars_check id b out crlf complete observe_spelled plain;
+    let noted  := respaced source "\n// | x -> y\n";
+    let _      := bars_check id b out noted complete observe_spelled plain;
+    let shape  := bars_shape id b out source complete;
+    let other  := bars_shape id b out (renamed source) complete;
+    check_require id (check_same shape other 0) "renaming changed the shape"
+  )
+
+let bars_complete :=
+  | (id status : bytes) : bool -> match true with
+    | _ when check_same status "parse" 0   -> true
+    | _ when check_same status "recover" 0 -> false
+    | _ -> (
+      let _ := check_fail id "unknown status";
+      false
+    )
+
+let bars_bit :=
+  | (index bit : u32) : u32 -> match index with
+    | 0 -> bit
+    | _ -> bars_bit (index - 1) (bit * 2)
+
+let bars_row :=
+  | (rows b out : bytes) (start end : u32) : u32 -> (
+    let id       := row_field rows "\"id\""     start end;
+    let source   := row_field rows "\"source\"" start end;
+    let complete := bars_complete id (row_field rows "\"status\"" start end);
+    let (index, want) := bars_expected id;
+    let _ := check_require id (index < 21) "no independent tree";
+    let _ := bars_rewrites id b out source complete want;
+    bars_bit index 1
+  )
+
+let bars_rows :=
+  | (rows b out : bytes) (i seen count : u32) : (u32, u32) ->
+    match i < size rows with
+      | false -> (seen, count)
+      | true  -> (
+        let end := row_line_end rows i;
+        match end = i with
+          | true  -> bars_rows rows b out (end + 1) seen count
+          | false -> (
+            let bit   := bars_row rows b out i end;
+            let fresh := seen / bit % 2 = 0;
+            let _     := check_require "rows" fresh "duplicate id";
+            bars_rows rows b out (end + 1) (seen + bit) (count + 1)
+          )
+      )
+
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 16384;
+    let rows   := rewrite_exact buffer (row_read buffer 0);
+    let b      := alloc syntax_arena_size;
+    let out    := alloc 4096;
+    let (seen, count) := bars_rows rows b out 0 0 0;
+    let _ := check_require "rows" (count = 21) "expected 21 rows";
+    let _ := check_require "rows" (seen = 2097151) "expected every id once";
+    check_put "bars: 21 rows, 5 rewrites each\n"
+  )

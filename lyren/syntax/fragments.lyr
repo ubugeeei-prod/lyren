@@ -1,0 +1,189 @@
+// The text fragments of a string literal, after lyren/syntax/text.lyr. The
+// holes of a literal split its text, so k holes leave k + 1 fragments, some
+// of them empty, in source order. The tree keeps each hole as a child of
+// its string with the span from ${ to just after its closing brace, so
+// fragment i runs from the end of hole i - 1, or the start of the literal,
+// to the start of hole i, or the end of the literal.
+//
+// A fragment decodes by the rules of text.lyr: escapes, valid UTF-8 and, in
+// a multiline string, the framing line breaks and the closing indentation,
+// which every line that starts in the fragment loses. A line that holds a
+// hole is never blank, and the text after a hole continues its line.
+//
+// syntax_fragment appends the text to out, whose first word holds its write
+// position and whose second is set once the text no longer fits, as in
+// text.lyr, so a writer can render each hole into the same bounded buffer
+// between two fragments. A fragment that fails leaves out as it was.
+
+// Why a fragment has no text, and where: malformed source at its first
+// byte, an escape that the text rules reject at its backslash, a nonblank
+// line short of the closing indentation at its start, a hole between the
+// bounds at its $, and text that out cannot hold, or bounds that leave the
+// literal, at the start of the fragment.
+let fragment_decoded   := 0
+
+let fragment_malformed := 1
+
+let fragment_escape    := 2
+
+let fragment_indent    := 3
+
+let fragment_hole      := 4
+
+let fragment_full      := 5
+
+let fragment_bounds    := 6
+
+// Decode the text from i to stop, which holds no line break of a multiline
+// string. Each step is one of text.lyr, in the order of contents_text, and
+// returns the offset after what it read or zero, so the loop calls only
+// itself and runs in constant call depth.
+let fragment_text :=
+  | (b out : bytes) (i stop mode : u32) : (u32, u32) -> match i < stop with
+    | false -> (fragment_decoded, stop)
+    | true  -> (
+      let c := source_byte b i;
+      let (reason, next) := match c with
+        | _ when 127 < c             -> (fragment_malformed, contents_source b   out i)
+        | _ when mode = contents_raw -> (fragment_decoded,   contents_byte   out c   i)
+        | 36 when source_byte b (i + 1) = 123 -> (fragment_hole, 0)
+        | 92 -> (fragment_escape, contents_escape b out i mode)
+        | _  -> (fragment_decoded, contents_byte out c i);
+      match next with
+        | 0 -> (reason, i)
+        | _ -> fragment_text b out next stop mode
+    )
+
+// The first line feed from i before stop, or stop.
+let fragment_break :=
+  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match source_byte b i with
+      | 10 -> i
+      | _  -> fragment_break b (i + 1) stop
+
+// The line break at lf stays in the text, as CRLF when crlf is set, unless
+// it ends the last content line before the closing line at close.
+let fragment_ending :=
+  | (out : bytes) (lf close : u32) (crlf : bool) : u32 -> match true with
+    | _ when lf + 1 = close -> 0
+    | _ when crlf -> (
+      let _ := contents_put out 13;
+      contents_put out 10
+    )
+    | _           -> contents_put out 10
+
+// Decode the lines of a multiline string from at to stop, the start of a
+// hole or the closing line at close, whose indentation is width bytes. A
+// line starts at at when line is set. It is blank when only spaces and tabs
+// come before its line break, and it then reads empty. Any other line, one
+// with a hole among them, must start with the closing indentation, which it
+// loses. Text after a hole goes on with its line as it stands.
+let fragment_lines :=
+  | (b out : bytes) (at stop close width mode : u32) (line : bool) : (u32, u32) ->
+    match at < stop with
+      | false -> (fragment_decoded, stop)
+      | true  -> (
+        let lf   := fragment_break b at stop;
+        let crlf := match true with
+          | _ when lf = stop -> false
+          | _ when lf = at   -> false
+          | _                -> source_byte b (lf - 1) = 13;
+        let last := match crlf with
+          | true  -> lf - 1
+          | false -> lf;
+        let blank := match true with
+          | _ when lf = stop -> false
+          | _ when line      -> contents_blank b at last
+          | _                -> false;
+        let indented := match true with
+          | _ when blank -> true
+          | _ when line  -> contents_prefixed b at close width
+          | _            -> true;
+        let first := match true with
+          | _ when blank -> last
+          | _ when line  -> at + width
+          | _            -> at;
+        let (reason, failed) := match indented with
+          | true  -> fragment_text b out first last mode
+          | false -> (fragment_indent, at);
+        match true with
+          | _ when 0 < reason -> (reason, failed)
+          | _ when lf = stop  -> (fragment_decoded, stop)
+          | _ -> (
+            let _ := fragment_ending out lf close crlf;
+            fragment_lines b out (lf + 1) stop close width mode true
+          )
+      )
+
+// The fragment of a multiline string with its opening run at quote, width
+// quotes long, from from to stop. The first fragment starts after the
+// opening line break, on a line of its own, and the last one stops at the
+// closing line.
+let fragment_block :=
+  | (b out : bytes) (start end quote width from stop mode : u32) : (u32, u32) -> (
+    let opening := quote + width;
+    let body    := match source_byte b opening with
+      | 13 -> opening + 2
+      | _  -> opening + 1;
+    let run   := end - width;
+    let close := contents_close b run;
+    let at    := match from = start with
+      | true  -> body
+      | false -> from;
+    let until := match stop = end with
+      | true  -> close
+      | false -> stop;
+    fragment_lines b out at until close (run - close) mode (from = start)
+  )
+
+// The fragment of an ordinary string from from to stop, inside its quotes.
+let fragment_quoted :=
+  | (b out : bytes) (start end quote from stop mode : u32) : (u32, u32) -> (
+    let at := match from = start with
+      | true  -> quote + 1
+      | false -> from;
+    let until := match stop = end with
+      | true  -> end - 1
+      | false -> stop;
+    fragment_text b out at until mode
+  )
+
+// Append the text of the fragment from from to stop of the string token
+// from start to end to out: from is start or the end of a hole, and stop is
+// the start of the next hole or end. Return fragment_decoded and stop, or
+// why and where the fragment failed, with out as it was. A raw string has
+// no holes, so its one fragment is the whole literal.
+let syntax_fragment :=
+  | (b out : bytes) (start end from stop : u32) : (u32, u32) -> (
+    let kept := load_word out 0;
+    let mode := match source_byte b start with
+      | 114 -> contents_raw
+      | _   -> contents_textual;
+    let quote := match mode = contents_raw with
+      | true  -> contents_after_prefix b (start + 3)
+      | false -> start;
+    let width  := contents_run b quote - quote;
+    let inside := match true with
+      | _ when from < start -> false
+      | _ when stop < from  -> false
+      | _ when end < stop   -> false
+      | _                   -> end < source_length b + 1;
+    let (reason, at) := match inside with
+      | false -> (fragment_bounds, from)
+      | true  -> match width < 3 with
+        | true  -> fragment_quoted b out start end quote from stop mode
+        | false -> fragment_block b out start end quote width from stop mode;
+    let full := 0 < load_word out 4;
+    match true with
+      | _ when 0 < reason -> fragment_kept out kept reason at
+      | _ when full       -> fragment_kept out kept fragment_full from
+      | _                 -> (fragment_decoded, stop)
+  )
+
+// Put out's write position back to kept and report the failure.
+let fragment_kept :=
+  | (out : bytes) (kept reason at : u32) : (u32, u32) -> (
+    let _ := store_word out 0 kept;
+    (reason, at)
+  )

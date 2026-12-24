@@ -1,0 +1,239 @@
+// git ls-tree -rlz HEAD separates the header from the raw path with one tab.
+let header :=
+  | (data : bytes) (i : u32) : u32 -> (
+    let byte := read 0;
+    match byte with
+      | 4294967295 when i = 0 -> 0
+      | 4294967295            -> write 256
+      | 0            -> write 256
+      | 9 when i = 0 -> write 256
+      | 9            -> i
+      | _ -> (
+        let _ := put (data, i, byte);
+        header data (i + 1)
+      )
+  )
+
+// Keep just the last 32 bytes. Short paths still fit in full for exact matches.
+let path_length :=
+  | (path : bytes) (i : u32) : u32 -> (
+    let byte := read 0;
+    match byte with
+      | 0 when i = 0 -> write 256
+      | 0            -> i
+      | 4294967295   -> write 256
+      | _ -> (
+        let _ := put (path, i % size path, byte);
+        path_length path (i + 1)
+      )
+  )
+
+let matches :=
+  | (data : bytes) (start : u32) (word : bytes) (i : u32) : bool ->
+    match i = size word with
+      | true  -> true
+      | false -> (
+        let at := (start + i) % size data;
+        match get (data, at) = get (word, i) with
+          | true  -> matches data start word (i + 1)
+          | false -> false
+      )
+
+let suffix :=
+  | (path : bytes) (end : u32) (word : bytes) ->
+    match end < size word with
+      | true  -> false
+      | false -> matches path (end - size word) word 0
+
+// The suffix already matched. Exclude only the exact benchmark path.
+let except_mix :=
+  | (path : bytes) (end : u32) (stem extension : bytes) (id : u32) ->
+    match end = size stem + size extension with
+      | false -> id
+      | true  -> match matches path 0 stem 0 with
+        | true  -> 0
+        | false -> id
+
+let language :=
+  | (path : bytes) (end : u32) (stem lr mlir rs mjs js py sh go zig : bytes) -> (
+    let ends       := suffix path end;
+    let unless_mix := except_mix path end stem;
+    match true with
+      | _ when ends lr   -> 1
+      | _ when ends mlir -> 2
+      | _ when ends rs   -> unless_mix rs 3
+      | _ when ends mjs  -> 4
+      | _ when ends js   -> 4
+      | _ when ends py   -> 5
+      | _ when ends sh   -> 6
+      | _ when ends go   -> unless_mix go  7
+      | _ when ends zig  -> unless_mix zig 8
+      | _                -> 0
+  )
+
+let label :=
+  | 1 -> "Lyren"
+  | 2 -> "MLIR"
+  | 3 -> "Rust"
+  | 4 -> "JavaScript"
+  | 5 -> "Python"
+  | 6 -> "Shell"
+  | 7 -> "Go"
+  | 8 -> "Zig"
+  | _ -> ""
+
+// Find the final field independently of object ID width and size padding.
+let size_start :=
+  | (data : bytes) (i : u32) : u32 -> match get (data, i - 1) with
+    | 32 -> i
+    | _  -> size_start data (i - 1)
+
+let blob_size :=
+  | (data : bytes) (i end n : u32) : u32 -> match i = end with
+    | true  -> n
+    | false -> (
+      let digit := get (data, i) - 48;
+      let limit := (4294967295 - digit) / 10;
+      match true with
+        | _ when 9 < digit -> write 256
+        | _ when limit < n -> write 256
+        | _                -> blob_size data (i + 1) end (n * 10 + digit)
+    )
+
+// Row zero means ignored. Each language has file and byte counts, both u32.
+let row_count := 9
+
+let row_width := 8
+
+let word_at :=
+  | (table : bytes) (at : u32) -> (
+    let low  := get (table, at) + 256 * get (table, at + 1);
+    let high := get (table, at + 2) + 256 * get (table, at + 3);
+    low + 65536 * high
+  )
+
+let add :=
+  | (table : bytes) (at delta : u32) -> (
+    let n := word_at table at + delta;
+    let _ := put (table, at, n % 256);
+    let _ := put (table, at + 1, n / 256   % 256);
+    let _ := put (table, at + 2, n / 65536 % 256);
+    put (table, at + 3, n / 16777216)
+  )
+
+let record :=
+  | (table data : bytes) (end row total : u32) -> (
+    let start  := size_start data end;
+    let length := blob_size data start end 0;
+    let sum    := total + length;
+    match true with
+      | _ when start = end -> write 256
+      | _ when sum < total -> write 256
+      | _ -> (
+        let at := row * row_width;
+        let _  := add table at 1;
+        let _  := add table (at + 4) length;
+        sum
+      )
+  )
+
+let regular_blob :=
+  | (data : bytes) (end : u32) (regular executable : bytes) ->
+    match true with
+      | _ when end < size regular       -> false
+      | _ when matches data 0 regular 0 -> true
+      | _                               -> matches data 0 executable 0
+
+// Allocate the literals just once. C0 keeps byte regions until process exit.
+let collect :=
+  | (table data path regular executable stem : bytes)
+    (lr mlir rs mjs js py sh go zig : bytes) (total : u32) : u32 -> (
+    let end := header data 0;
+    match end with
+      | 0 -> total
+      | _ -> (
+        let path_end := path_length path 0;
+        let row      := match regular_blob data end regular executable with
+          | true  -> language path path_end stem lr mlir rs mjs js py sh go zig
+          | false -> 0;
+        let next := match row with
+          | 0 -> total
+          | _ -> record table data end row total;
+        collect table data path regular executable stem
+          lr mlir rs mjs js py sh go zig next
+      )
+  )
+
+let text :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (s, i));
+      text s (i + 1)
+    )
+
+let print :=
+  | (s : bytes)     -> text s 0
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> print (n / 10);
+    write (48 + n % 10)
+  )
+
+// Multiply by 100 using quotient and remainder, without overflowing u32.
+let hundred :=
+  | (part total left whole rest : u32) : (u32, u32) ->
+    match left with
+      | 0 -> (whole, rest)
+      | _ when rest < total - part ->
+        hundred part total (left - 1) whole (rest + part)
+      | _ ->
+        hundred part total (left - 1) (whole + 1) (rest - (total - part))
+
+let percentage :=
+  | (part total : u32) -> (
+    let (whole, rest) := hundred part total 100 0 0;
+    // Half the denominator rounds to nearest. A fraction of 100 carries.
+    let (fraction, _) := hundred rest total 100 0 (total / 2);
+    let _ := print (whole + fraction / 100);
+    let _ := write 46;
+    let _ := write (48 + fraction / 10 % 10);
+    write (48 + fraction % 10)
+  )
+
+let row_text :=
+  | (id files length total : u32) -> (
+    let _ := print "| ";
+    let _ := print (label id);
+    let _ := print " | ";
+    let _ := print files;
+    let _ := print " | ";
+    let _ := print length;
+    let _ := print " | ";
+    let _ := percentage length total;
+    print "% |\n"
+  )
+
+let rows :=
+  | (table : bytes) (id total : u32) : u32 -> match id = row_count with
+    | true  -> 0
+    | false -> (
+      let at     := id * row_width;
+      let length := word_at table (at + 4);
+      let _      := match length with
+        | 0 -> 0
+        | _ -> row_text id (word_at table at) length total;
+      rows table (id + 1) total
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let table := alloc (row_count * row_width);
+    let total := collect table (alloc 128) (alloc 32)
+      "100644 blob " "100755 blob " "tests/bench/mix"
+      ".lyr" ".mlir" ".rs" ".mjs" ".js" ".py" ".sh" ".go" ".zig" 0;
+    let _ := print "| Language | Files | Bytes | Share |\n";
+    let _ := print "| --- | ---: | ---: | ---: |\n";
+    rows table 1 total
+  )

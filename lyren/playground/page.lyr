@@ -1,0 +1,177 @@
+// Write the offline S0 playground as one HTML file. The page embeds the
+// real compiler and Wasm backend as wasm1 modules and runs them
+// in a worker. Only text produced here and the checked scripts frame from
+// scripts.lyr become markup. Programs are escaped as element text and the
+// modules are base64 data.
+let page_intro :=
+  | (_ : u32) -> (
+    let _ := html_metadata english "Lyren S0 playground";
+    let _ := markup "</head>\n<body>\n<header>\n<h1>Lyren S0 playground</h1>\n";
+    let _ := markup "<p>Check or run one program with C0, the bootstrap compiler.\n";
+    let _ := markup "C0, its WebAssembly backend and your program run in this page.\n";
+    let _ := markup "The page sends nothing over the network and runs your program\n";
+    let _ := markup "only when you choose Run.</p>\n";
+    let _ := markup "<noscript><p>The playground needs JavaScript and WebAssembly.";
+    markup "</p></noscript>\n</header>\n<main>\n"
+  )
+
+let page_dialect :=
+  | (_ : u32) -> (
+    let _ := markup "<h2>Supported dialect</h2>\n";
+    let _ := markup "<p>S0 revision 7 as C0 accepts it: ASCII source with u32, bool\n";
+    let _ := markup "and bytes, products, nominal sums and wrappers, typed clauses,\n";
+    let _ := markup "matches with guards and local bindings. Run needs main of type\n";
+    let _ := markup "u32 -&gt; u32. Check also accepts declarations without main.\n";
+    let _ := markup "This is not the full Lyren language. Modules, the standard\n";
+    markup "library, dependent types and proofs are unavailable.</p>\n"
+  )
+
+let text_area :=
+  | (id rows : bytes) -> (
+    let _ := html_element "<p><textarea id=\"" id "\" rows=\"";
+    let _ := markup rows;
+    let _ := markup "\" cols=\"80\" spellcheck=\"false\" autocapitalize=\"off\"";
+    markup " autocomplete=\"off\">\n"
+  )
+
+let example_menu :=
+  | (i : u32) : u32 -> match i = example_count with
+    | true  -> 0
+    | false -> (
+      let _ := markup "<option value=\"";
+      let _ := decimal i;
+      let _ := html_element "\">" (example_label i) "</option>\n";
+      example_menu (i + 1)
+    )
+
+// The parser drops one LF right after the start tag, so the extra LF
+// keeps a program that starts with a blank line intact.
+let page_editor :=
+  | (program : bytes) -> (
+    let _ := markup "<p><label for=\"example\">Example</label>\n";
+    let _ := markup "<select id=\"example\">\n";
+    let _ := example_menu 0;
+    let _ := markup "<option value=\"shared\" disabled>Shared program</option>\n";
+    let _ := markup "</select>\n";
+    let _ := markup "<button type=\"button\" id=\"reset\">Reset</button>\n";
+    let _ := markup "<button type=\"button\" id=\"share\" disabled>";
+    let _ := markup "Share</button></p>\n";
+    let _ := markup "<p id=\"share-area\" hidden><label for=\"share-link\">";
+    let _ := markup "Address of this program</label>\n";
+    let _ := markup "<input id=\"share-link\" readonly size=\"80\"></p>\n";
+    let _ := markup "<p><label for=\"source\">Program</label></p>\n";
+    let _ := text_area "source" "20";
+    let _ := html_element "" program "</textarea></p>\n";
+    let _ := markup "<p><label for=\"stdin\">Standard input</label></p>\n";
+    let _ := text_area "stdin" "4";
+    let _ := html_element "" (example_input 0) "</textarea></p>\n";
+    let _ := markup "<p><button type=\"button\" id=\"check\" disabled>Check</button>\n";
+    let _ := markup "<button type=\"button\" id=\"lint\" disabled>Lint</button>\n";
+    let _ := markup "<button type=\"button\" id=\"format\" disabled>Format</button>\n";
+    let _ := markup "<button type=\"button\" id=\"undo\" hidden>Undo format</button>\n";
+    let _ := markup "<button type=\"button\" id=\"run\" disabled>Run</button>\n";
+    markup "<button type=\"button\" id=\"stop\" disabled>Stop</button></p>\n"
+  )
+
+let page_result :=
+  | (_ : u32) -> (
+    let _ := markup "<h2>Result</h2>\n";
+    let _ := markup "<p id=\"status\" role=\"status\">Loading the compiler.</p>\n";
+    let _ := markup "<pre id=\"warnings\"></pre>\n";
+    let _ := markup "<p><button type=\"button\" id=\"goto\" hidden>";
+    let _ := markup "Go to the location</button></p>\n";
+    let _ := markup "<h3>Standard output</h3>\n";
+    let _ := markup "<pre id=\"output\"></pre>\n";
+    let _ := markup "<h3>Generated code</h3>\n<pre id=\"inspection\"></pre>\n";
+    let _ := markup "<p><a id=\"image-file\" download=\"program.b0\" hidden>";
+    let _ := markup "Download the B0 image</a>\n";
+    let _ := markup "<a id=\"module-file\" download=\"program.wasm\" hidden>";
+    markup "Download the WebAssembly module</a></p>\n"
+  )
+
+let page_limits :=
+  | (_ : u32) -> (
+    let _ := markup "<h2>Limits</h2>\n<ul>\n<li>Program: ";
+    let _ := decimal program_limit;
+    let _ := markup " bytes, 33097 tokens and 51136 B0 instructions";
+    let _ := markup "</li>\n<li>Each module run: 5000000000 B0 steps, two stacks of";
+    let _ := markup " 4096 words and 1 MiB of memory</li>\n<li>Standard output: ";
+    let _ := decimal output_limit;
+    let _ := markup " bytes. Each action: ";
+    let _ := decimal (time_limit / 1000);
+    let _ := markup " seconds</li>\n<li>Formatted program: ";
+    let _ := decimal layout_limit;
+    markup " bytes</li>\n</ul>\n"
+  )
+
+// Template text is parsed like element text, so escaping keeps every
+// program and input exactly as written.
+let template :=
+  | (i : u32) (part content : bytes) -> (
+    let _ := markup "<template id=\"example-";
+    let _ := decimal i;
+    let _ := html_element "-" part "\">";
+    html_element "" content "</template>\n"
+  )
+
+let example_templates :=
+  | (list : examples) (i : u32) : u32 -> match list with
+    | no_examples -> 0
+    | example (program, rest) -> (
+      let _ := template i "program" program;
+      let _ := template i "input" (example_input i);
+      example_templates rest (i + 1)
+    )
+
+// The catalog is never empty, so the editor starts with its first program.
+let first_program :=
+  | (list : examples) -> match list with
+    | example (program, _) -> program
+    | no_examples -> (
+      let _ := write 256;
+      ""
+    )
+
+let embed :=
+  | (name : bytes) (module : bytes) -> (
+    let block := "<script type=\"application/octet-stream\" id=\"wasm-";
+    let _     := html_element block name "\">";
+    let _     := base64 module 0 (size module);
+    markup "</script>\n"
+  )
+
+// Read and check every frame before the first byte of HTML.
+let main :=
+  | (_ : u32) -> (
+    let compiler       := read_module compiler_limit;
+    let backend        := read_module backend_limit;
+    let locator        := read_module helper_limit;
+    let inspector      := read_module helper_limit;
+    let sharer         := read_module helper_limit;
+    let linter         := read_module helper_limit;
+    let formatter      := read_module formatter_limit;
+    let codes          := read_codes codes_limit;
+    let worker_opening := "<script type=\"text/plain\" id=\"worker\">\n";
+    let worker         := read_script script_limit worker_opening;
+    let script         := read_script script_limit "<script type=\"module\">\n";
+    let programs       := read_examples 0;
+    let _              := expect_end 0;
+    let _              := page_intro   0;
+    let _              := page_dialect 0;
+    let _              := page_editor (first_program programs);
+    let _              := page_result 0;
+    let _              := page_limits 0;
+    let _              := page_reference codes;
+    let _              := markup "</main>\n";
+    let _              := example_templates programs 0;
+    let _              := embed "compiler" compiler;
+    let _              := embed "backend"  backend;
+    let _              := embed "locate"   locator;
+    let _              := embed "inspect"  inspector;
+    let _              := embed "share"    sharer;
+    let _              := embed "lint"     linter;
+    let _              := embed "format"   formatter;
+    let _              := markup worker;
+    let _              := markup script;
+    markup "</body>\n</html>\n"
+  )

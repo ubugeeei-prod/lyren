@@ -1,0 +1,77 @@
+// Session builds replace verify.lyr, which traps on rejection, with a
+// recoverable reader. Each check or benchmark appends one entry file.
+// Only the session suite and the native report include these lists.
+// Keep them out of native_host.lyr. The workspace fixtures driver
+// already sits close to the C0 limit of 65,536 instructions.
+let coda_part :=
+  | (leaf : bytes) -> cat (literal "coda/native/") (literal leaf) (literal "\t")
+
+// Both compilers share the indexer, sorter and encoder after the reader.
+let coda_backend :=
+  | (_ : u32) -> (
+    let index   := append (coda_part "index.lyr") (coda_part "order.lyr");
+    let encoder := append (coda_part "instructions.lyr") (coda_part "module.lyr");
+    append index encoder
+  )
+
+let coda_session_inputs :=
+  | (_ : u32) -> (
+    let wire    := append (literal "coda/wire.lyr\t") (coda_part "session_wire.lyr");
+    let reader  := coda_part "session_verify.lyr";
+    let cache   := coda_part "session_cache.lyr";
+    let writer  := coda_part "session_module.lyr";
+    let session := cat cache writer (coda_part "session.lyr");
+    let edits   := append session (coda_part "session_edit.lyr");
+    cat wire (append (coda_backend 0) reader) edits
+  )
+
+// The session checks also replace functions by name. The benchmark
+// never does, which keeps it within C0's former 81,919-byte source limit.
+let coda_check_inputs :=
+  | (_ : u32) -> append (coda_session_inputs 0) (coda_part "session_replace.lyr")
+
+// The one-shot compiler is the oracle for the session probe.
+let coda_compiler_inputs :=
+  | (_ : u32) -> (
+    let wire := literal "coda/wire.lyr\tcoda/verify.lyr\t";
+    cat wire (coda_backend 0) (literal "coda/native/main.lyr")
+  )
+
+// The timed benchmark and its untimed check share one generated workload.
+let coda_bench_inputs :=
+  | (_ : u32) -> (
+    let workload := literal ".x/bench/coda_workload.lyr\t";
+    let report   := literal ".x/bench/coda_report.lyr\t";
+    cat (coda_session_inputs 0) workload report
+  )
+
+let wire_test :=
+  | (leaf : bytes) -> (
+    let dir := literal "tests/compiler/coda/";
+    cat dir (literal leaf) (literal "\t")
+  )
+
+// Both case generators are ordinary C0 units. Gnn only reads stdin and
+// writes one input, so the process imports in the prefix stay unused.
+let coda_case_prefix :=
+  | (_ : u32) -> (
+    let api      := literal "lyren/compiler/backends/native/process.lyr\t";
+    let host     := literal "lyren/compiler/backends/native/host_process.lyr\t";
+    let imports  := cat api host (literal "lyren/build/native/host.lyr\t");
+    let fixtures := append (wire_test "fixtures.lyr") (wire_test "limits.lyr");
+    cat imports fixtures (wire_test "cases.lyr")
+  )
+
+let wire_case_inputs :=
+  | (_ : u32) -> (
+    let checks := append (wire_test "assertions.lyr") (wire_test "probe_io.lyr");
+    let entry  := literal "tests/compiler/coda/probe.lyr";
+    cat (coda_case_prefix 0) checks entry
+  )
+
+let native_case_inputs :=
+  | (_ : u32) -> (
+    let cases := literal "tests/compiler/coda-native/cases.lyr\t";
+    let entry := literal "tests/compiler/coda-native/probe.lyr";
+    cat (coda_case_prefix 0) (append cases (wire_test "probe_io.lyr")) entry
+  )

@@ -13,14 +13,14 @@ Check the actual reader and supported typed-root cases before using
 proposed build-library examples. Keep the bootstrap package in the
 module dialect that the evaluator supports.
 
-1. Trace one request through the root .config.lr, member, target,
+1. Trace one request through the root .config.lyr, member, target,
    plan, interface filter, build key and output. Keep host and target
    separate. Use `./x check --explain` for workspace task dependencies.
    Inspect the booted driver's help and the owning test before changing CLI forms.
 2. For names test same module, child, sibling, package root and external
    consumer. Check [binding visibility](../../../lyren/.x/spec/18-interfaces.md)
    and the [workspace fixtures](../../../tests/compiler/visibility/link/).
-   Keep module file and child directory names aligned. No special mod.lr.
+   Keep module file and child directory names aligned. No special mod.lyr.
    Preserve original identity through aliases. Reject wider re-exports.
 3. For resolution compare a fresh solve, frozen lock, missing input and
    failed update. Preserve the last complete state. Test disabled providers,

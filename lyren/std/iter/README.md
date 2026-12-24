@@ -1,15 +1,15 @@
 # Traversals
 
-[traversal.lr](traversal.lr), [stateful.lr](stateful.lr) and
-[sinks.lr](sinks.lr) implement the traversal part of the
+[traversal.lyr](traversal.lyr), [stateful.lyr](stateful.lyr) and
+[sinks.lyr](sinks.lyr) implement the traversal part of the
 [required operation contracts](../../.x/spec/19-services.md#required-operation-contracts)
 for words. They are plain S0 that C0 compiles after
-[arithmetic.lr](../num/arithmetic.lr), whose checked operations they share.
-traversal.lr holds the pipeline, its sources, the stages without state
-and the pull that dispatches every stage; stateful.lr builds and pulls
+[arithmetic.lyr](../num/arithmetic.lyr), whose checked operations they share.
+traversal.lyr holds the pipeline, its sources, the stages without state
+and the pull that dispatches every stage; stateful.lyr builds and pulls
 the stages that keep state and always joins right after it.
 
-```lr
+```lyren
 let main :=
   | (_ : u32) -> (
     let evens := filter (multiple_of 2) (span 2 7);
@@ -33,7 +33,7 @@ skip, so each pull does a bounded amount of work.
 | --- | --- | --- |
 | `span low high` | iter.from of the words low up to but excluding high | empty when high does not exceed low |
 | `each_word region` | iter.from over the whole words of region, first to last | empty below four bytes |
-| `text_chars text` | text.chars in [chars.lr](chars.lr): the Unicode scalars of a `text_view`, first to last | one pull per scalar, the cursor a byte offset |
+| `text_chars text` | text.chars in [chars.lyr](chars.lyr): the Unicode scalars of a `text_view`, first to last | one pull per scalar, the cursor a byte offset |
 | `filter test t` | iter.filter, dropping items that fail test | lazy |
 | `map change t` | iter.map; a result past u32 stops the traversal | lazy |
 | `filter_map change t` | iter.filter_map: the transformed items, each one whose result passes u32 dropped as a skip | lazy |
@@ -46,7 +46,7 @@ skip, so each pull does a bounded amount of work.
 | `scan step initial t` | iter.scan: the running result of a fold step after each item, ending when it leaves u32 | lazy |
 | `step_by n t` | iter.step_by: the first item and every nth after it | `striding` with a traversal, or `zero_stride` for n = 0 |
 | `cycle t` | iter.cycle: the items of t over and over from the cursor it has; an empty t stays empty | `cycling_over` with a traversal, or `not_cyclable` for a stage that keeps state |
-| `fuse t` | iter.fuse in [stateful.lr](stateful.lr): t itself, since every traversal stays done once a pull found its end | the same traversal |
+| `fuse t` | iter.fuse in [stateful.lyr](stateful.lyr): t itself, since every traversal stays done once a pull found its end | the same traversal |
 | `flat_map expansion t` | iter.flat_map: the words of each item's expansion in order, `up_to` for the words 0 up to the item, the book's `\| n -> iter.range 0 n`, `down_from` for the same words from the largest, or `repeated k` for the item k times | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
@@ -62,18 +62,18 @@ skip, so each pull does a bounded amount of work.
 | `is_sorted t`, `is_sorted_by_key key t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is; is_sorted_by_key: the same of the items' `word_map` keys | `answered`, `answer_failed` |
 | `reduce_items step t` | iter.reduce: the fold of the items with `minus_item` or `append_digit` from the first item | `some_item`, `no_item` for an empty traversal, `item_failed` |
 | `partition test t` | iter.partition: the items that pass and those that do not, in two regions that grow | `partitioned (yes, no)`, `partition_failed` |
-| `unzip pairs` | iter.unzip of a zip in [zip.lr](zip.lr): the left and the right items in two regions that grow | `unzipped_into (lefts, rights)`, `unzip_failed` |
-| `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
-| `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
-| `size_hint t`, `zip_hint z`, `enumerate_hint e`, `peeked_hint p` | iter.size_hint in [hint.lr](hint.lr): at least and at most how many items a traversal, a zip, an enumeration or a peekable has left, without pulling | `hint (lower, upper)` with `bounded n` or `unbounded` |
+| `unzip pairs` | iter.unzip of a zip in [zip.lyr](zip.lyr): the left and the right items in two regions that grow | `unzipped_into (lefts, rights)`, `unzip_failed` |
+| `zip right left` | iter.zip in [zip.lyr](zip.lyr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
+| `exact_remaining t` | the exact-length evidence of t in [exact.lyr](exact.lyr), without pulling | `exactly n`, `not_exact` |
+| `size_hint t`, `zip_hint z`, `enumerate_hint e`, `peeked_hint p` | iter.size_hint in [hint.lyr](hint.lyr): at least and at most how many items a traversal, a zip, an enumeration or a peekable has left, without pulling | `hint (lower, upper)` with `bounded n` or `unbounded` |
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
-| `peekable_of t` | iter.peekable in [peek.lr](peek.lr): `peek` looks at the next item and holds it, `next_peeked` takes it, `next_if test` takes it only when it passes | a `peek_step` with the kind, the word and the peekable after it; next_if gives `skipped` for an item it leaves held |
-| `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
-| `reverse t` | iter.reverse in [reverse.lr](reverse.lr): the remaining items, last first | `reversed` with a traversal, or `not_double_ended` |
-| `double_ended t` | both ends of the remaining items in [ends.lr](ends.lr); `next_front` and `next_back` pull them | `ends_ready` with the `ends`, or `ends_refused`; a pull gives an `end_step` |
+| `peekable_of t` | iter.peekable in [peek.lyr](peek.lyr): `peek` looks at the next item and holds it, `next_peeked` takes it, `next_if test` takes it only when it passes | a `peek_step` with the kind, the word and the peekable after it; next_if gives `skipped` for an item it leaves held |
+| `enumerate t` | iter.enumerate in [enumerate.lyr](enumerate.lyr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
+| `reverse t` | iter.reverse in [reverse.lyr](reverse.lyr): the remaining items, last first | `reversed` with a traversal, or `not_double_ended` |
+| `double_ended t` | both ends of the remaining items in [ends.lyr](ends.lyr); `next_front` and `next_back` pull them | `ends_ready` with the `ends`, or `ends_refused`; a pull gives an `end_step` |
 | `rfind_item test e`, `nth_back n e` | rfind and nth_back: from the back, the first item that passes, or the item after n others | `found_back` with the item and the ends left, `none_back`, `back_failed` |
 | `rfold step initial e` | rfold: the fold of the items from the back, the last one first | `sunk`, `sink_failed` |
-| `rposition_of test t` | iter.rposition in [rposition.lr](rposition.lr): the index, counted from the front, of the last item that passes, searched from the back | `searched` with an `item_result`, or `not_searchable` without a pull |
+| `rposition_of test t` | iter.rposition in [rposition.lyr](rposition.lyr): the index, counted from the front, of the last item that passes, searched from the back | `searched` with an `item_result`, or `not_searchable` without a pull |
 | `remaining e` | the items left between the ends as a traversal from the front | a traversal |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
@@ -158,8 +158,8 @@ right skip keeps the left item for the next pull, which pulls only
 stops at the first end: `pair_done` when `left` ends, without polling
 `right`, and `pair_unmatched` with the left item that `right` had no
 partner for. Words need no release, so reporting that item is all that
-releasing it means here. [zip.lr](zip.lr) joins after traversal.lr and
-sinks.lr, whose regions `unzip` fills.
+releasing it means here. [zip.lyr](zip.lyr) joins after traversal.lyr and
+sinks.lyr, whose regions `unzip` fills.
 
 `exact_remaining t` reads the exact-length evidence of 43-operations.md
 from the pipeline, without pulling it: how many items `t` emits before
@@ -184,7 +184,7 @@ otherwise, since it never ends.
 `zip_exact right left` compares both counts first and returns
 `lengths_differ` or `length_unknown` without pulling either side, so a
 zip it returns never ends with `pair_unmatched` unless a transform
-overflows. [exact.lr](exact.lr) joins after traversal.lr and zip.lr.
+overflows. [exact.lyr](exact.lyr) joins after traversal.lyr and zip.lyr.
 
 `size_hint t` reads the bounds of Rust's size_hint from the same
 pipeline, again without pulling it. A span or listing has its count as
@@ -209,8 +209,8 @@ holds while the right side skips counted on the left, and an upper
 bound on either side bounds it, as Rust takes the smaller of both
 hints. An enumeration has its traversal's bounds, capped by the
 indices it has left, and a peekable one more for a held item and none
-after a held end. [hint.lr](hint.lr) joins after traversal.lr, zip.lr,
-peek.lr and enumerate.lr, as exact.lr joins after zip.lr for
+after a held end. [hint.lyr](hint.lyr) joins after traversal.lyr, zip.lyr,
+peek.lyr and enumerate.lyr, as exact.lyr joins after zip.lyr for
 zip_exact.
 
 `peekable_of t` wraps `t` with room for one held step. `peek` pulls the
@@ -221,7 +221,7 @@ otherwise leaves it held, answering `skipped`. A peekable is a value like
 a traversal, so peeking a state does not change it. A run-length
 encoding takes each word with `next_peeked` and its repeats with
 `next_if (equal_to word)`, which never pulls a word twice.
-[peek.lr](peek.lr) joins after traversal.lr and sinks.lr.
+[peek.lyr](peek.lyr) joins after traversal.lyr and sinks.lyr.
 
 `enumerate t` numbers the items of `t` from zero. Its state is the
 traversal and the index of its next item, so the index costs one word in
@@ -230,10 +230,10 @@ numbers its item as before. A pull pulls `t` once; a skip keeps the
 index and only an emission takes one. The index is a word, so an
 enumeration numbers at most 4294967295 items, indices 0 to 4294967294,
 and the pull after that stops with `index_exhausted` without polling
-`t`. [enumerate.lr](enumerate.lr) joins after traversal.lr.
+`t`. [enumerate.lyr](enumerate.lyr) joins after traversal.lyr.
 
 `text_chars text` reads the scalars of a view that
-[text.lr](../text/text.lr) checked, so every leading byte starts a sequence
+[text.lyr](../text/text.lyr) checked, so every leading byte starts a sequence
 of one to four bytes that ends inside the view. Each pull decodes one
 scalar from the byte offset in its cursor and moves the cursor past the
 sequence, so it copies nothing and composes with every stage and
@@ -241,8 +241,8 @@ consumer: "héllo" has six bytes and `count_items` counts five scalars.
 The source trusts the check and does not validate again. A view built by
 hand around bytes that are not UTF-8 yields wrong scalars, though a
 sequence that would pass the view's end ends the traversal instead of
-reading on. [chars.lr](chars.lr) joins after utf8.lr, text.lr and
-traversal.lr.
+reading on. [chars.lyr](chars.lyr) joins after utf8.lyr, text.lyr and
+traversal.lyr.
 
 `reverse t` returns `reversed` with the items of `t` not yet pulled,
 last first, or `not_double_ended`. A span or listing counts down from
@@ -307,7 +307,7 @@ flat_map its own state of two words, and the rest of an expansion a
 chain of it; pulls allocate nothing. Collecting a reversal spends that
 state, as any pull of a stage that keeps state does, so a reversal
 reversed again after it was collected gives its items out of order.
-[reverse.lr](reverse.lr) joins after traversal.lr and stateful.lr.
+[reverse.lyr](reverse.lyr) joins after traversal.lyr and stateful.lyr.
 
 `double_ended t` holds the pipeline of `t` with both ends of what it
 has left: the cursor it reached and the bound of its source. A pull from
@@ -328,7 +328,7 @@ filter's skips are not items.
 `ends` is not a traversal, so the other stages and consumers take
 `remaining e`, which moves the source's bound to the back end and places
 one constructor per stage in the arena, as `reverse` does.
-[ends.lr](ends.lr) joins after traversal.lr, sinks.lr and reverse.lr.
+[ends.lyr](ends.lyr) joins after traversal.lyr, sinks.lyr and reverse.lyr.
 
 `rposition_of test t` needs what Rust's rposition asks for, an exact
 length and a back end: `exact_remaining` counts the items left and
@@ -342,7 +342,7 @@ back pulls, and a chain of exact parts from other back into the input.
 A filter is not exact, and a cycle and the other stages that keep
 state have no ends, so for them the search answers `not_searchable`
 before any pull.
-[rposition.lr](rposition.lr) joins after exact.lr and ends.lr.
+[rposition.lyr](rposition.lyr) joins after exact.lyr and ends.lyr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
@@ -381,4 +381,4 @@ and spans release nothing, so source release on early exit is not
 observable. S0 runs only self tail calls in constant depth, so every
 consumer loops in one function: a collection whose loop passed through
 a second function per item trapped at 400 words, and
-[long.lr](../../.x/tests/services/long.lr) now collects 20000.
+[long.lyr](../../.x/tests/services/long.lyr) now collects 20000.

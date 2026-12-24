@@ -8,8 +8,8 @@ lyre= late=0 strung=0 told=() panel=() heard=0 rows=14 left=44
 # The painter as one unit, in the order that C0 reads it.
 lyre_unit() {
     local n=lyren/compiler/backends/native
-    cat $n/{process,host_process,report_process,thread_process}.lr \
-        .x/lyre/{strings,picture,painter,main}.lr
+    cat $n/{process,host_process,report_process,thread_process}.lyr \
+        .x/lyre/{strings,picture,painter,main}.lyr
 }
 
 # Tell whether the window, the strings and the locale have room for it.
@@ -50,7 +50,7 @@ lyre_start() {
 
 # Hand over to the painter if it is current and has room.
 lyre_try() {
-    if [[ -z $lyre ]] && lyre_fits && lyre_unit | cmp -s - .work/lyre.lr; then
+    if [[ -z $lyre ]] && lyre_fits && lyre_unit | cmp -s - .work/lyre.lyr; then
         lyre_start
     fi
 }

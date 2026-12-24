@@ -37,7 +37,7 @@ link_mach() {
 link_mach "$w/seed" "$seed/darwin-arm64.o"
 "$w/seed" < lyren/bootstrap/c0/core/compiler.b0 > "$w/c0.o"
 link_mach "$w/c0" "$w/c0.o"
-cat lyren/compiler/backends/native/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lr |
+cat lyren/compiler/backends/native/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr |
     "$w/c0" | "$w/seed" > "$w/rebuilt.o"
 cmp "$seed/darwin-arm64.o" "$w/rebuilt.o"
 ```
@@ -72,8 +72,9 @@ on Windows. At the bootstrap revision, concatenate the sources in
 byte with `compiler.b0` after checking the exit status.
 
 ```bash
-cat layout.lr lexer.lr modules.lr image.lr signatures.lr expressions.lr variants.lr \
-    emit.lr clauses.lr b0_entry.lr > "$w/core.lr"
-"$w/c0" < "$w/core.lr" > "$w/rebuilt.b0"
+cat layout.lyr lexer.lyr modules.lyr image.lyr signatures.lyr expressions.lyr \
+  variants.lyr \
+    emit.lyr clauses.lyr b0_entry.lyr > "$w/core.lyr"
+"$w/c0" < "$w/core.lyr" > "$w/rebuilt.b0"
 cmp compiler.b0 "$w/rebuilt.b0"
 ```

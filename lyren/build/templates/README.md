@@ -4,10 +4,10 @@ Build this optional CLI in a private native tool directory. Pass one
 complete ASCII unit on stdin. Always start it by its absolute path.
 
 ~~~text
-/absolute/path/macro-check --check < tests/compiler/macros/page.lr
-/absolute/path/macro-check --check < tests/compiler/macros/overload.lr
-/absolute/path/macro-check --expand < tests/compiler/macros/page.lr
-/absolute/path/macro-check --expand < tests/compiler/macros/labels.lr
+/absolute/path/macro-check --check < tests/compiler/macros/page.lyr
+/absolute/path/macro-check --check < tests/compiler/macros/overload.lyr
+/absolute/path/macro-check --expand < tests/compiler/macros/page.lyr
+/absolute/path/macro-check --expand < tests/compiler/macros/labels.lyr
 ~~~
 
 Checking succeeds silently for S0 and dependent declarations. Use
@@ -17,7 +17,7 @@ Discard stdout on any failure. The driver never executes the input.
 
 For example, the second call below begins at byte 85.
 
-~~~lr
+~~~lyren
 let box! := | (x : bytes) : bytes -> ("[", x, "]")
 let f := | (_ : u32) -> box!("x") box!("y")
 ~~~
@@ -51,22 +51,22 @@ Stage these native executables in the same trusted directory.
 
 * Build `macro-filter` and `macro-origin` as described in
   [Typed templates for literals and labels](../../compiler/macros/).
-* For `lyren-check`, append `lyren/compiler/check_entry.lr` to the same
+* For `lyren-check`, append `lyren/compiler/check_entry.lyr` to the same
   nine C0 source files and compile and lower that unit.
 * For `--check`, signatures and editor diagnostics, build `macro-stage`
   like `macro-filter`, replacing its last file with
-  [stage.lr](../../compiler/macros/stage.lr). Build `dependent-cli` from
-  the [packaged CLI entry](../../compiler/dependent/executable.lr).
-  Prepend `dialect.lr`, the [checker sources](../../compiler/dependent/)
-  and `specialize.lr`, in that order. The separate name distinguishes
+  [stage.lyr](../../compiler/macros/stage.lyr). Build `dependent-cli` from
+  the [packaged CLI entry](../../compiler/dependent/executable.lyr).
+  Prepend `dialect.lyr`, the [checker sources](../../compiler/dependent/)
+  and `specialize.lyr`, in that order. The separate name distinguishes
   its request protocol from the standalone `specialize` tool below.
 
 Concatenate the following files in order, relative to `lyren/`.
 
-1. `compiler/backends/native/{process,host_process,report_process}.lr`
-2. `build/native/records.lr`
-3. `lsp/common.lr`, `compiler/dependent/dialect.lr` and `build/messages.lr`
-4. `build/templates/{stage,driver,diagnostic,program}.lr`
+1. `compiler/backends/native/{process,host_process,report_process}.lyr`
+2. `build/native/records.lyr`
+3. `lsp/common.lyr`, `compiler/dependent/dialect.lyr` and `build/messages.lyr`
+4. `build/templates/{stage,driver,diagnostic,program}.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
 Expect LRP4. Name the executable `macro-check`. The driver trusts the
@@ -79,7 +79,7 @@ runs `macro-stage` before the dialect scanner. The C0 input limit of
 122,879 bytes applies even to a plain dependent unit. The private stage
 checks templates but cannot establish that their output is well typed.
 
-In [overload.lr](../../../tests/compiler/macros/overload.lr) the literal
+In [overload.lyr](../../../tests/compiler/macros/overload.lyr) the literal
 patterns belong to the template. After expansion only typed overloads
 remain. The driver sends the same automatic request as `lr check`.
 The packaged checker selects the dependent grammar for those rows.
@@ -102,10 +102,10 @@ checker error. Unexpected replies fail the command.
 ## Inspect template signatures
 
 Build `macro-facts` like `macro-filter`, replacing its entry file with
-[facts.lr](../../compiler/macros/facts.lr).
+[facts.lyr](../../compiler/macros/facts.lyr).
 
 ~~~text
-/absolute/path/macro-check --template-types < tests/compiler/macros/labels.lr
+/absolute/path/macro-check --template-types < tests/compiler/macros/labels.lyr
 ~~~
 
 The driver uses the editor dialect scanner, checks the complete expansion
@@ -124,17 +124,17 @@ up to 122,879 bytes of facts. Discard stdout on failure.
 
 Use `--emit-b0` for a complete unit with a `u32 -> u32` entry point.
 In addition to the check tools above, install the native C0 compiler
-as `c0` and the [constant folder](../../compiler/opt/fold.lr) as `fold`.
+as `c0` and the [constant folder](../../compiler/opt/fold.lyr) as `fold`.
 For the compiler, use the nine C0 sources followed by
-[b0_entry.lr](../../bootstrap/c0/core/b0_entry.lr).
+[b0_entry.lyr](../../bootstrap/c0/core/b0_entry.lyr).
 
 ~~~text
-/absolute/path/macro-check --emit-b0 < tests/compiler/macros/labels.lr > labels.b0
+/absolute/path/macro-check --emit-b0 < tests/compiler/macros/labels.lyr > labels.b0
 ~~~
 
 Keep the binary output only on success. Lower it with the
 [native or Wasm backend](../../compiler/). Running this example writes
-`YN`. The [witness example](../../../tests/compiler/macros/witness.lr)
+`YN`. The [witness example](../../../tests/compiler/macros/witness.lyr)
 works with the same command and runs silently.
 
 The driver expands the templates and sends the executable request to
@@ -154,19 +154,19 @@ The 327,684-byte image limit is independent of the source limit.
 The optional `--specialize` mode accepts one complete
 [dependent unit](../../compiler/dependent/) with a `u32 -> u32` main.
 Install [specialize](../../compiler/dependent/specialize.md) beside
-the tools above with `specialize_main.lr` as the final file.
+the tools above with `specialize_main.lyr` as the final file.
 
 ~~~text
-/absolute/path/macro-check --specialize < tests/compiler/macros/witness.lr
+/absolute/path/macro-check --specialize < tests/compiler/macros/witness.lyr
 ~~~
 
-The [example](../../../tests/compiler/macros/witness.lr) uses a template
+The [example](../../../tests/compiler/macros/witness.lyr) uses a template
 in a type and a value. The function takes a witness of `p 1` and returns
 it at `p (1)`. After checking every declaration the specializer reduces
 the call with a constant type family. The driver passes the result to
 the ordinary S0 checker before publishing this program.
 
-~~~lr
+~~~lyren
 let main :=
   | (x0 : u32) : u32 -> 1
 ~~~
@@ -190,16 +190,16 @@ can check dependent fragments with templates without specializing.
 Use `--function` when the caller supplies runtime inputs. Build a sibling
 named `specialize-function` using the same dependent core and pass as
 `specialize`. Replace only the entry with the existing
-[function entry](../../../tests/dependent/specialize/function_entry.lr).
+[function entry](../../../tests/dependent/specialize/function_entry.lyr).
 Both routes check all declarations after expansion. The
-[kernel](../../compiler/dependent/kernel.lr) rechecks the resulting normal
+[kernel](../../compiler/dependent/kernel.lyr) rechecks the resulting normal
 values before the specializer selects the root.
 
 ~~~text
-/absolute/path/macro-check --function < tests/compiler/macros/lanes.lr
+/absolute/path/macro-check --function < tests/compiler/macros/lanes.lyr
 ~~~
 
-In [lanes.lr](../../../tests/compiler/macros/lanes.lr), `lane!(true)`
+In [lanes.lyr](../../../tests/compiler/macros/lanes.lyr), `lane!(true)`
 selects the index 1. The two inputs to `select_lane` have types `p 0`
 and `p 1`. Only the second input supplies the declared result for every
 family `p`. Changing the call to `lane!(false)` leaves the body returning
@@ -207,12 +207,12 @@ the wrong witness. Expect E38 at that use of `second` and no output.
 
 The original example specializes to this S0 declaration.
 
-~~~lr
+~~~lyren
 let specialized :=
   | (x0 : u32) (x1 : u32) : u32 -> x1
 ~~~
 
-Append the [two-byte caller](../../../tests/dependent/specialize/wrapper.lr)
+Append the [two-byte caller](../../../tests/dependent/specialize/wrapper.lyr)
 and compile the combined source with C0. With input `AB` it writes `B`.
 The caller owns both reads and the write. Reserve `specialized` and the
 generated parameter names when composing the source.

@@ -9,7 +9,7 @@ The workspace CLI and editor are outside this milestone.
 ## Package with the workspace CLI
 
 Use a packed workspace `lr` from the current revision on PATH. The
-[task](.config.lr) builds the existing `//compiler:native` and
+[task](.config.lyr) builds the existing `//compiler:native` and
 `//compiler:check` targets with the root Linux release profile. It
 requires a fresh destination and does not invoke rustc. It works on
 Apple silicon for cross-compilation. Run the outputs on Linux x86-64.
@@ -31,15 +31,15 @@ rebuilt checker from an empty directory.
 Native C0 must reproduce both starting images. The direct compiler must
 then reproduce its own ELF and the checker's ELF byte for byte. The test
 also checks a fragment, a type error, the example and [a byte stream
-probe](../../../tests/bootstrap/probe.lr) with both input and EOF.
+probe](../../../tests/bootstrap/probe.lyr) with both input and EOF.
 
 ## Use the exported tools
 
 Set `work=.work` after `lr run package_tools`, or keep `work` from the seed sequence.
 
 ```
-PATH= "$work/bin/lyren-check" < ../examples/example.lr
-PATH= "$work/bin/lyrenc" < ../examples/example.lr > "$work/example" &&
+PATH= "$work/bin/lyren-check" < ../examples/example.lyr
+PATH= "$work/bin/lyrenc" < ../examples/example.lyr > "$work/example" &&
   chmod 700 "$work/example" &&
   PATH= "$work/example"
 ```
@@ -70,38 +70,39 @@ the native tools against the direct compiler's output.
 set -e
 work=$(mktemp -d)
 native=../backends/native
-{ cat "$native/linux_x64.lr"; echo; cat "$native/lower_entry.lr"; } > "$work/lower.lr"
+{ cat "$native/linux_x64.lyr"; echo; cat "$native/lower_entry.lyr"; } \
+  > "$work/lower.lyr"
 seed=../../bootstrap/b0/mlir/linux0.static
 "$seed" < ../../bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-"$work/c0" < "$work/lower.lr" > "$work/seed-lower.b0"
+"$work/c0" < "$work/lower.lyr" > "$work/seed-lower.b0"
 "$seed" < "$work/seed-lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-{ cat ../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr; echo; cat ../../bootstrap/c0/core/b0_entry.lr; } > "$work/c0.lr"
-"$work/c0" < "$work/c0.lr" > "$work/compiler.b0"
+{ cat ../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat ../../bootstrap/c0/core/b0_entry.lyr; } > "$work/c0.lyr"
+"$work/c0" < "$work/c0.lyr" > "$work/compiler.b0"
 cmp ../../bootstrap/c0/core/compiler.b0 "$work/compiler.b0"
-"$work/c0" < "$work/lower.lr" > "$work/lower.b0"
+"$work/c0" < "$work/lower.lyr" > "$work/lower.b0"
 cmp "$work/seed-lower.b0" "$work/lower.b0"
-"$work/c0" < ../../build/native/bind_input.lr | "$work/lower" > "$work/trim"
+"$work/c0" < ../../build/native/bind_input.lyr | "$work/lower" > "$work/trim"
 chmod 700 "$work/trim"
 {
-  cat ../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr
+  cat ../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr
   echo
-  cat "$native/linux_x64.lr"
+  cat "$native/linux_x64.lyr"
   echo
-  cat "$native/compile_entry.lr"
-} | "$work/trim" > "$work/lyrenc.lr"
-"$work/c0" < "$work/lyrenc.lr" > "$work/lyrenc.b0"
+  cat "$native/compile_entry.lyr"
+} | "$work/trim" > "$work/lyrenc.lyr"
+"$work/c0" < "$work/lyrenc.lyr" > "$work/lyrenc.b0"
 mkdir "$work/bin"
 "$work/lower" < "$work/lyrenc.b0" > "$work/bin/lyrenc"
 chmod 700 "$work/bin/lyrenc"
-"$work/bin/lyrenc" < "$work/lyrenc.lr" > "$work/rebuilt"
+"$work/bin/lyrenc" < "$work/lyrenc.lyr" > "$work/rebuilt"
 cmp "$work/bin/lyrenc" "$work/rebuilt"
-{ cat ../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr; echo; cat ../check_entry.lr; } > "$work/check.lr"
-"$work/c0" < "$work/check.lr" > "$work/check.b0"
+{ cat ../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat ../check_entry.lyr; } > "$work/check.lyr"
+"$work/c0" < "$work/check.lyr" > "$work/check.b0"
 "$work/lower" < "$work/check.b0" > "$work/bin/lyren-check"
 chmod 700 "$work/bin/lyren-check"
-"$work/bin/lyrenc" < "$work/check.lr" > "$work/rebuilt-check"
+"$work/bin/lyrenc" < "$work/check.lyr" > "$work/rebuilt-check"
 cmp "$work/bin/lyren-check" "$work/rebuilt-check"
 ```
 

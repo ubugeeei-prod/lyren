@@ -1,14 +1,14 @@
 # Workspace visibility fixtures
 
-Build the interface filter from `lyren/build/interfaces/input.lr`, a blank
-line, then `lyren/build/interfaces.lr`. The input helper can also be a library
-dependency of the interfaces binary. Build `fixtures.lr` on its own.
+Build the interface filter from `lyren/build/interfaces/input.lyr`, a blank
+line, then `lyren/build/interfaces.lyr`. The input helper can also be a library
+dependency of the interfaces binary. Build `fixtures.lyr` on its own.
 
 Keep the mode byte and pass the plan rows in dependency order. After
 removing the workspace filename, each row starts with the unit ID and
 package ID. Direct edges and explicit exports come next. The final field
 is a TAB and a percent sign followed by the validated package-relative
-source path, for example `%c0/core/image.lr`. Keep the metadata LF, decimal
+source path, for example `%c0/core/image.lyr`. Keep the metadata LF, decimal
 source byte count, LF and source bytes. Older rows without a path use the
 package root. Use the metadata plan for all workspace
 builds, including single-file binaries with no manifest exports.
@@ -26,17 +26,17 @@ From the repository root, set `T` to the native tool directory and `D` to
 a private temporary directory. Prepare the two inputs.
 
 ```sh
-{ cat lyren/build/interfaces/input.lr; printf '\n'; cat lyren/build/interfaces.lr; } \
-  > "$D/interfaces.lr"
-cat tests/compiler/visibility/link/fixtures.lr > "$D/fixtures.lr"
+{ cat lyren/build/interfaces/input.lyr; printf '\n'; cat lyren/build/interfaces.lyr; } \
+  > "$D/interfaces.lyr"
+cat tests/compiler/visibility/link/fixtures.lyr > "$D/fixtures.lyr"
 ```
 
 On arm64 macOS run these commands with `name=interfaces` and again with
 `name=fixtures`. Check that lint emits nothing.
 
 ```sh
-"$T/readability/lint" < "$D/$name.lr"
-"$T/clauses/c0" < "$D/$name.lr" > "$D/$name.b0"
+"$T/readability/lint" < "$D/$name.lyr"
+"$T/clauses/c0" < "$D/$name.lyr" > "$D/$name.b0"
 "$T/seed/lower" < "$D/$name.b0" > "$D/$name.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \

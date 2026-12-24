@@ -8,7 +8,7 @@ A fragment declares its syntax, well-formed contexts, definitional
 equalities, typing rules, operational observations, erasure and permitted
 external hypotheses. Pin dependencies by semantic revision. An extension
 must discharge its interactions with every imported rule before inheriting
-a theorem. The legacy [F1–F4](core.lr) and [F5–F8](contracts.lr) files
+a theorem. The legacy [F1–F4](core.lyr) and [F5–F8](contracts.lyr) files
 are mathematical fragments using historical spelling. Their examples do
 not change the [binding rules](10-elaboration.md).
 
@@ -62,7 +62,7 @@ root step preserves the sort, as does replacement in either context.
 Each step strictly decreases the number of constructors, so evaluation
 terminates with eval's result. This paper argument assumes total natural
 arithmetic and the stated octet rules. It covers neither arbitrary recursion
-nor effects. [The finite Lyren model](../tests/judgments.lr) checks the
+nor effects. [The finite Lyren model](../tests/judgments.lyr) checks the
 local rules. Machine-checked structural induction remains a separate gate.
 
 ## Certification

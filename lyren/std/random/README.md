@@ -4,15 +4,15 @@ Generators with a seed, and the protocol of secure entropy.
 
 ## Secure entropy
 
-[entropy.lr](entropy.lr) implements random.entropy of
+[entropy.lyr](entropy.lyr) implements random.entropy of
 [library profile 1](../../.x/spec/19-services.md#cryptographic-services)
-on top of the exact transfers of io.lr, joined after it. A target
+on top of the exact transfers of io.lyr, joined after it. A target
 declares `live_entropy`, an OS, hardware or platform service that the
 caller holds and reads, or `no_entropy`. `entropy service region` is the
 read_exact transfer of the whole region that the caller finishes with
 its service, or `entropy_unavailable` without a service. A seeded
 generator, a clock or a constant cannot stand in: the states and streams
-of random.lr have other types, and C0 rejects `entropy (source_of s)
+of random.lyr have other types, and C0 rejects `entropy (source_of s)
 region` with E11. `entropy_bytes request region` then hands out
 `secure_bytes region` only when every byte came from the service; a
 short, failed or overreported read is `entropy_incomplete` with the
@@ -24,7 +24,7 @@ scripted.
 
 ## Deterministic generators
 
-[random.lr](random.lr) implements random.seed, random.step,
+[random.lyr](random.lyr) implements random.seed, random.step,
 random.rng.fill_bytes and random.distribution.sample of
 [library profile 1](../../.x/spec/19-services.md#required-operation-contracts)
 for one pinned generator, as plain S0 outside the manifest. There is no
@@ -49,7 +49,7 @@ and then 5 bytes from seed `ff ff ff ff` give `ff ff ff` and then
 values: reading one stream twice gives the same bytes. A deterministic
 stream cannot fail, so fill_bytes returns its successor rather than a
 result. `generator_step` is random.step under another name, because
-traversal.lr already declares `step`. The
+traversal.lyr already declares `step`. The
 [counter program](../../.x/tests/services/README.md) checks
 services_counter.
 

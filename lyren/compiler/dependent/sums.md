@@ -3,9 +3,9 @@
 A top-level declaration can introduce a sum with named alternatives and use
 it in its own payloads. `elim` proves and computes by induction over it.
 [Chapter 12](../../.x/spec/12-kernel.md#declared-sums) gives the contract
-that [sums.lr](sums.lr) and the [kernel](kernel_sums.lr) implement.
+that [sums.lyr](sums.lyr) and the [kernel](kernel_sums.lyr) implement.
 
-```lr
+```lyren
 let num : type 0 := (
   | zero
   | succ num
@@ -48,7 +48,7 @@ and its second one takes it from `x` to `succ x`.
   kernel reduces it by the same rule when it replays a call.
 - **Large elimination.** A motive can give a universe, as in
   `| (x : num) -> type 0`. So `succ m = zero` leads to `true = false`, see
-  [PRF.SUM.013](../../.x/tests/evidence/sums/induction.lr).
+  [PRF.SUM.013](../../.x/tests/evidence/sums/induction.lyr).
 - **Usage.** An induction may run a method any number of times, so neither a
   method nor the element can be an `@ 1` input (E49).
 - **Code.** The [specializer](specialize.md) takes no declared sum as input or
@@ -60,4 +60,4 @@ A sum and its constructors are records that conversion compares by identity.
 partial application works as for any other function. [The
 mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
 122 to 141 break each premise of the kernel's rules. The
-[cases](../../.x/tests/evidence/sums/declared.lr) pin what the checker accepts.
+[cases](../../.x/tests/evidence/sums/declared.lyr) pin what the checker accepts.

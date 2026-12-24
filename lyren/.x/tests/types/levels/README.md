@@ -8,18 +8,18 @@ Each shard groups the cases that share a rule.
 
 | Shard | Rule |
 | --- | --- |
-| [universes.lr](universes.lr) | A universe lives in its successor, never in itself or in a larger universe. |
-| [formation.lr](formation.lr) | The universe of a dependent function, pair or path type. |
-| [maxima.lr](maxima.lr) | Maxima compare by their canonical form, also in the function types formed in them. |
-| [constraints.lr](constraints.lr) | Level unknowns and their constraints. |
-| [eligible.lr](eligible.lr) | An unbound one-letter name in a level of a signature or clause input is a level parameter. |
-| [instances.lr](instances.lr) | Each use of a schema instantiates it afresh. |
-| [implicit.lr](implicit.lr) | An implicit input takes its type and level from the next argument. |
-| [named.lr](named.lr) | A named argument fills an implicit input or a level. |
-| [runtime.lr](runtime.lr) | No level is a runtime value. |
-| [prefix.lr](prefix.lr) | Level binders form a prefix. |
-| [boundary.lr](boundary.lr) | A check that a limit stops is blocked, never rejected. |
-| [reflexivity.lr](reflexivity.lr) | `refl` inhabits a path exactly when its endpoints convert. |
+| [universes.lyr](universes.lyr) | A universe lives in its successor, never in itself or in a larger universe. |
+| [formation.lyr](formation.lyr) | The universe of a dependent function, pair or path type. |
+| [maxima.lyr](maxima.lyr) | Maxima compare by their canonical form, also in the function types formed in them. |
+| [constraints.lyr](constraints.lyr) | Level unknowns and their constraints. |
+| [eligible.lyr](eligible.lyr) | An unbound one-letter name in a level of a signature or clause input is a level parameter. |
+| [instances.lyr](instances.lyr) | Each use of a schema instantiates it afresh. |
+| [implicit.lyr](implicit.lyr) | An implicit input takes its type and level from the next argument. |
+| [named.lyr](named.lyr) | A named argument fills an implicit input or a level. |
+| [runtime.lyr](runtime.lyr) | No level is a runtime value. |
+| [prefix.lyr](prefix.lyr) | Level binders form a prefix. |
+| [boundary.lyr](boundary.lyr) | A check that a limit stops is blocked, never rejected. |
+| [reflexivity.lyr](reflexivity.lyr) | `refl` inhabits a path exactly when its endpoints convert. |
 
 ## Reading a case
 
@@ -65,5 +65,5 @@ comment above it names what the dependent fragment still lacks.
 
 Take the next unused serial, TYP.LEVEL.114 at this revision. Put the
 case after the scenario that it stands next to, in the shard of its rule.
-Raise `level_count` in the [replay](../../../../../tests/compiler/levels/replay.lr),
+Raise `level_count` in the [replay](../../../../../tests/compiler/levels/replay.lyr),
 and list a new shard in `level_shard`.

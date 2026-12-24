@@ -1,0 +1,68 @@
+let env.std.build.(member, profile, task, tool, workspace)
+
+let env.std.build.(build, lint, lint_rule, test)
+
+let env.std.build.(b0, forbid, linux_x64, llvm_ir, wasip1, wasip2, wasip3, wasm1)
+
+let dev    := profile (name := "dev", backend := b0)
+
+let scalar := [forbid "simd", forbid "threads"]
+
+// lint applies the built-in rules, and the next two tasks the repository's
+// own. stage builds the bootstrap compiler, and smoke tests the example
+// after it. check waits for all of them in this order.
+let compiler := build (target := "//bootstrap:compiler", profile := dev)
+
+let stage    := task (name := "stage", action := compiler)
+
+let example  := test "//compiler:example"
+
+// Each package of std has a suite of its own.
+let std_suites := [
+  task (name := "collections", action := test "//std/collections:spec"),
+  task (name := "io",          action := test "//std/io:spec"),
+  task (name := "std",         action := test "//std:spec"),
+]
+
+let steps := [
+  task (name := "lint",             action := lint),
+  task (name := "lint_code_width",  action := lint_rule ".x/lint/code_width.lyr"),
+  task (name := "lint_file_length", action := lint_rule ".x/lint/lines.lyr"),
+  stage,
+  task (name := "smoke",      action := example, after := [stage]),
+  task (name := "assertions", action := test "tests/example-suite.lyr"),
+  task (name := "std_tests",  after := std_suites),
+]
+
+let check := task (name := "check", after := steps)
+
+// The Lyren repository: its packages, the pinned driver, the build profiles
+// and the tasks that lr run can start.
+let {public} lyren := workspace (
+  members := [
+    member (name := "bootstrap",     path := "lyren/bootstrap"),
+    member (name := "compiler",      path := "lyren/compiler"),
+    member (name := "formatter",     path := "lyren/fmt"),
+    member (name := "linter",        path := "lyren/lint"),
+    member (name := "test",          path := "lyren/test"),
+    member (name := "documentation", path := "lyren/docs"),
+    member (name := "coda",          path := "coda"),
+    member (name := "driver",        path := "lyren/build"),
+    member (name := "editor",        path := "lyren/lsp"),
+    member (name := "std",           path := "lyren/std", tasks := std_suites),
+  ],
+  tools := [tool (name := "lr", version := "s0_7")],
+
+  // release builds standalone Linux x86-64 executables. The wasip1 modules
+  // stay scalar and single-threaded.
+  profiles := [
+    dev,
+    profile (name := "release", backend := linux_x64 ()),
+    profile (name := "wasm1",   backend := wasm1 ()),
+    profile (name := "wasip1",  backend := wasip1 (features := scalar)),
+    profile (name := "wasip2",  backend := wasip2 ()),
+    profile (name := "wasip3",  backend := wasip3 ()),
+    profile (name := "llvm_ir", backend := llvm_ir),
+  ],
+  tasks := [check, ..steps],
+)

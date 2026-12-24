@@ -49,7 +49,7 @@ type, so a function can ask for it as an input.
 
 **Checked**
 
-```lr
+```lyren
 let associative :=
   | {u : level} {a : type u} (f : a -> a -> a) : type u ->
     ∀ (x y z : a) -> f (f x y) z = f x (f y z)
@@ -70,7 +70,7 @@ has one unit at most. A left unit `e` and a right unit `i` are the same.
 
 **Checked**
 
-```lr
+```lyren
 let units_agree :=
   | {u : level} {a : type u} {f : a -> a -> a} {e : a} (left : left_unit f e) {i : a}
     (right : right_unit f i) : e = i ->
@@ -88,7 +88,7 @@ is the induction hypothesis.
 
 **Target**
 
-```lr
+```lyren
 let list :=
   | a -> (
     | nil
@@ -115,7 +115,7 @@ A structure is a record of operations together with proofs of their laws.
 
 **Target**
 
-```lr
+```lyren
 let semigroup :=
   | (a : type) -> (combine : a -> a -> a, assoc : associative combine,)
 
@@ -146,7 +146,7 @@ lives in the module of its type, and a caller writes it down.
 
 **Target**
 
-```lr
+```lyren
 let env.std.fold.gather
 
 let env.std.nat
@@ -177,7 +177,7 @@ a semigroup whose law is true by computation.
 
 **Checked**
 
-```lr
+```lyren
 let semigroup :=
   | {u : level} (a : type u) : type u -> (f : a -> a -> a, associative f)
 
@@ -195,7 +195,7 @@ carries its evidence.
 
 **Target**
 
-```lr
+```lyren
 let ranked :=
   | (before : a -> a -> prop) (x y : a) -> (
     | first (before x y)
@@ -227,7 +227,7 @@ Rankings combine like values, since they are values:
 
 **Target**
 
-```lr
+```lyren
 let roster :=
   | people -> (
     let by_age := by .age nat.ranking |> then (by .name text.ranking);
@@ -246,7 +246,7 @@ It is `foldMap`, and it works for every effect `e` of the callback.
 
 **Target**
 
-```lr
+```lyren
 let gather : monoid b -> (a -> b / e) -> list a -> b / e :=
   | m f nil              -> m.empty
   | m f (cons (x, rest)) -> m.combine (f x) (gather m f rest)
@@ -257,7 +257,7 @@ folds run side by side in one pass, and the caller sees no pair of states.
 
 **Target**
 
-```lr
+```lyren
 let fold :=
   | (a b : type) -> (
     state : type,
@@ -293,7 +293,7 @@ constructor by name.
 
 **Target**
 
-```lr
+```lyren
 let expr := (
   | number nat
   | add (expr, expr)
@@ -332,7 +332,7 @@ change a part, and it changes the whole.
 
 **Target**
 
-```lr
+```lyren
 let focus :=
   | (s a : type) -> ∀ {e : effect} -> (a -> a / e) -> s -> s / e
 
@@ -388,7 +388,7 @@ are the ones of a functor:
 
 **Target**
 
-```lr
+```lyren
 let container :=
   | (f : type -> type) -> (
     map : ∀ {a b : type} {e : effect} -> (a -> b / e) -> f a -> f b / e,
@@ -405,7 +405,7 @@ and count. The counter is local, so the function is pure from outside.
 
 **Target**
 
-```lr
+```lyren
 let numbered : tree a -> tree (nat, a) :=
   | t -> (
     let next := mut (nat 0);
@@ -425,7 +425,7 @@ cannot be copied, such as an open file.
 
 **Target**
 
-```lr
+```lyren
 let lens :=
   | (s a : type) -> s -> (part : a, close : a -> s)
 
@@ -460,7 +460,7 @@ A parser is a function that reads from a cursor and may fail. Choice is
 
 **Target**
 
-```lr
+```lyren
 let env.std.parser.(chain, number, parse, parser, peek, symbol, within)
 
 let atom : parser nat :=
@@ -489,7 +489,7 @@ shrunk value still satisfies whatever the generator guarantees.
 
 **Target**
 
-```lr
+```lyren
 let outcome :=
   | (claim : a -> prop) -> (
     | held nat
@@ -523,7 +523,7 @@ and it already does what conduit, streaming, fs2 and ZIO streams are for.
 
 **Target**
 
-```lr
+```lyren
 let first_errors : fs.path -> () / fs.read, log, fail io_error :=
   | path ->
     fs.open path
@@ -547,7 +547,7 @@ items, and `flat` makes any two proofs of one such equality equal.
 
 **Target**
 
-```lr
+```lyren
 let bag :=
   | (a : type) -> (
     | empty

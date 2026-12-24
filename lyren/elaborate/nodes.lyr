@@ -1,0 +1,139 @@
+// What trees of the kinds that both the checker and the settling filter read
+// look like: numerals, patterns, pairs and records. No type is needed.
+
+// The value of the decimal digits from i on, which fit a word.
+let digits_value :=
+  | (b : bytes) (i end value : u32) : u32 -> match i < end with
+    | false -> value
+    | true  -> (
+      let digit := source_byte b i - 48;
+      digits_value b (i + 1) end (value * 10 + digit)
+    )
+
+// A hex digit's value, or 16 for any other byte.
+let hex_value :=
+  | (c : u32) : u32 -> match true with
+    | _ when c - 48 < 10 -> c - 48
+    | _ when c - 97 < 6  -> c - 87
+    | _ when c - 65 < 6  -> c - 55
+    | _                  -> 16
+
+// A numeral is a number or a minus right before one. Full Lyren reads the
+// sign as part of the literal, so -128 is an i8 although 128 is not. A
+// minus a space apart is an operator, as the editor's hover reads it too.
+let numeral_node :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 2 -> true
+    | 27 when node_detail b node = 45 -> (
+      let number := first_child b node;
+      match node_start b number = node_start b node + 1 with
+        | true  -> node_kind b number = tree_number
+        | false -> false
+    )
+    | _                               -> false
+
+// The bits that the value of a number has up to its highest one, zero for
+// zero. Two codes end the range: 65534 for an integer whose bits
+// lyren/syntax/integers.lyr does not count, or of that many, which passes
+// every width up to 256 and is undecided at a wider one, and 65535 for a
+// value with a fraction, which no integer type holds. A number has no detail
+// in a tree image: that byte is the high one.
+let number_size :=
+  | (b : bytes) (node : u32) : u32 -> node_detail b node * 256 + node_fact b node
+
+// The number of a numeral, past its minus if it has one.
+let unsigned_number :=
+  | (b : bytes) (numeral : u32) : u32 -> match node_kind b numeral = tree_prefix with
+    | true  -> first_child b numeral
+    | false -> numeral
+
+// The expression inside parentheses, or the node itself. A sequence in
+// parentheses is the sequence node, which, like its group, is no name,
+// literal or match that a caller looks for.
+let unwrapped :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    match true with
+      | _ when opposite (node_with b node tree_group 40) -> node
+      | _ when inner = 0                -> node
+      | _ when 0 < next_sibling b inner -> node
+      | _                               -> unwrapped b inner
+  )
+
+// A pattern is a name, which binds what it matches unless it is _, one of
+// the constructors none, true and false, some with one pattern for the
+// payload, as in some (some n), or a record pattern of fields, see
+// check_fields, or an integer numeral, see check_numeral, and parentheses
+// change none of them. Return its head and the pattern of the payload, or
+// zero. The patterns of an arm, as some x, and a payload pattern some n
+// read like applications.
+let pattern_parts :=
+  | (b : bytes) (node : u32) : (u32, u32) -> (
+    let inner    := unwrapped b node;
+    let head     := first_child b inner;
+    let argument := next_sibling b head;
+    match node_kind b inner with
+      | 14 when argument = 0 -> pattern_parts b head
+      | 14 -> (head, argument)
+      | 7  -> (head, argument)
+      | _  -> (inner, 0)
+  )
+
+// The two parts of (a, b), or zero for any other node.
+let pair_parts :=
+  | (b : bytes) (node : u32) : (u32, u32) -> (
+    let tuple := unwrapped b node;
+    let left  := first_child b tuple;
+    let right := next_sibling b left;
+    match true with
+      | _ when opposite (node_kind b tuple = tree_tuple) -> (0, 0)
+      | _ when left = 0                 -> (0, 0)
+      | _ when right = 0                -> (0, 0)
+      | _ when 0 < next_sibling b right -> (0, 0)
+      | _                               -> (left, right)
+  )
+
+// A field is `name : type`, `name : type := value` or `name := value`.
+// Return its name node, or zero for any other element. An element that is
+// neither an assignment nor an ascription is its own name and no field.
+let field_name :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let place := match node_kind b element = tree_assignment with
+      | true  -> first_child b element
+      | false -> element;
+    let name := match node_kind b place = tree_ascription with
+      | true  -> first_child b place
+      | false -> place;
+    match true with
+      | _ when name = element               -> 0
+      | _ when node_kind b name = tree_name -> name
+      | _                                   -> 0
+  )
+
+let field_initializer :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let assigned := node_kind b element = tree_assignment;
+    match assigned with
+      | true  -> next_sibling b (first_child b element)
+      | false -> 0
+  )
+
+// The fields of a parenthesized product with a comma, or zero when the
+// value declares no record.
+let record_elements :=
+  | (b : bytes) (value : u32) : u32 -> (
+    let inner   := first_child b value;
+    let product := match node_kind b value = tree_group with
+      | true  -> node_kind b inner = tree_tuple
+      | false -> false;
+    let first := match product with
+      | true  -> first_child b inner
+      | false -> 0;
+    match true with
+      | _ when first = 0              -> 0
+      | _ when field_name b first = 0 -> 0
+      | _                             -> first
+  )
+
+let record_value :=
+  | (b : bytes) (value : u32) : bool -> 0 < record_elements b value

@@ -1,6 +1,6 @@
 # Plan targets
 
-[plan.lr](plan.lr) is the workspace planner, a C0 filter without
+[plan.lyr](plan.lyr) is the workspace planner, a C0 filter without
 filesystem access. Its input begins with one request line, then the
 records from the root and each member manifest in declaration order.
 Discard output on any trap.
@@ -11,17 +11,17 @@ A request line holds a label. For example, the source plan for
 //compiler:native is
 
 ```
-lyren/bootstrap/c0/core/layout.lr
-lyren/bootstrap/c0/core/lexer.lr
-lyren/bootstrap/c0/core/modules.lr
-lyren/bootstrap/c0/core/image.lr
-lyren/bootstrap/c0/core/signatures.lr
-lyren/bootstrap/c0/core/expressions.lr
-lyren/bootstrap/c0/core/variants.lr
-lyren/bootstrap/c0/core/emit.lr
-lyren/bootstrap/c0/core/clauses.lr
-lyren/compiler/backends/native/linux_x64.lr
-lyren/compiler/backends/native/compile_entry.lr
+lyren/bootstrap/c0/core/layout.lyr
+lyren/bootstrap/c0/core/lexer.lyr
+lyren/bootstrap/c0/core/modules.lyr
+lyren/bootstrap/c0/core/image.lyr
+lyren/bootstrap/c0/core/signatures.lyr
+lyren/bootstrap/c0/core/expressions.lyr
+lyren/bootstrap/c0/core/variants.lyr
+lyren/bootstrap/c0/core/emit.lyr
+lyren/bootstrap/c0/core/clauses.lyr
+lyren/compiler/backends/native/linux_x64.lyr
+lyren/compiler/backends/native/compile_entry.lyr
 ```
 
 The planner resolves edges before walking the requested subgraph.
@@ -47,7 +47,7 @@ scope never reads a manifest there. A workspace inside a `.x` directory
 is therefore not found from within it.
 
 Only an explicit request reads a development configuration. `lr test .x`
-or `lr test SCOPE/.x` checks `.x/.config.lr` and reports a broken one like
+or `lr test SCOPE/.x` checks `.x/.config.lyr` and reports a broken one like
 any manifest, without planning or building anything. As for a member, a
 first-boot manifest goes to the manifest reader. An ordinary module is
 checked and evaluated by the configuration service for a package named
@@ -67,8 +67,8 @@ the workspace or standalone package, dependencies first. For the package
 example of the [build replay](../.x/tests/build/) it prints
 
 ```
-library	//package:core	core.lr
-binary	//package:app	main.lr
+library	//package:core	core.lyr
+binary	//package:app	main.lyr
 ```
 
 A row holds the kind, the label and the path in its package, separated by

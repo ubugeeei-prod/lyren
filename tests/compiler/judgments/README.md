@@ -4,10 +4,10 @@ Suite 45 checks the [judgment scenarios](../../../lyren/.x/tests/judgments.jsonl
 of [formal judgments and evidence](../../../lyren/.x/spec/41-semantics.md)
 as a user would, with the [next-dialect checker](../../../lyren/elaborate/)
 and the [reference evaluator](../../../lyren/interpret/).
-[replay.lr](replay.lr) builds the parse filter, the checker's two filters, the
+[replay.lyr](replay.lyr) builds the parse filter, the checker's two filters, the
 evaluator's filter and a comparator made of the parser, the shared row
-reading of [rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each
-unit goes through `bind_input.lr`, which drops indentation and
+reading of [rows.lyr](../guards/rows.lyr) and [check.lyr](check.lyr). Each
+unit goes through `bind_input.lyr`, which drops indentation and
 whole-line comments.
 
 For every [scenario program](../../../lyren/.x/tests/judgments/) and
@@ -63,119 +63,119 @@ changes once the evaluator can run it.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
-| [zero](cases/zero.lr) | judgments_max | The smallest octet checks and runs. |
-| [word](cases/word.lr) | judgments_max | 4294967295 checks as a `u32` and runs. |
-| [grouped](cases/grouped.lr) | judgments_max | `(255)` checks as an octet and runs: parentheses leave the numeral as it is. |
-| [untyped_word](cases/untyped_word.lr) | judgments_max | Without an expected type 4294967295 is still a `u32` and runs. |
-| [returned](cases/returned.lr) | judgments_max | `\| () : u8 -> 255` checks its body as an octet, since the result annotation types the body first, and runs to 255. |
-| [long_word](cases/long_word.lr) | judgments_max | 18446744073709551615, the largest `u64`, checks and runs whole. |
-| [hex](cases/hex.lr) | judgments_max | `0xfF` checks as an octet and runs to 255. |
-| [hex_long](cases/hex_long.lr) | judgments_max | `0xffffffffffffffff` is the largest `u64` and runs whole. |
-| [hex_untyped](cases/hex_untyped.lr) | judgments_max | Without an expected type `0x100` is a `u32` and runs to 256. |
-| [hex_exponent](cases/hex_exponent.lr) | judgments_max | `0x1.8p+1` is 3, so an octet holds it. The run is unsupported, since the evaluator reads no point or exponent. |
-| [hex_power](cases/hex_power.lr) | judgments_max | `0x1p7` is 128. The run is unsupported and never reads the `p` as a digit. |
-| [longer_word](cases/longer_word.lr) | judgments_max | A `u128` holds 18446744073709551616, but the evaluator keeps 64 bits: the run is unsupported, never truncated to 0. |
-| [signed_argument](cases/signed_argument.lr) | judgments_max | An `i8` input takes `(-128)`, and the run returns -128, the least `i8`, with its sign. |
-| [argument](cases/argument.lr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
-| [beyond](cases/beyond.lr) | judgments_range | No `u32` holds 4294967296: rejected, never truncated. |
-| [grouped_range](cases/grouped_range.lr) | judgments_range | No octet holds `(256)` either. |
-| [grouped_choice](cases/grouped_choice.lr) | judgments_range | `(256)` is still a numeral, so it selects neither the `u8` nor the `u32` candidate: ambiguous. |
-| [half](cases/half.lr) | judgments_range | No integer type holds 1.5, and nothing rounds it. |
-| [returned_range](cases/returned_range.lr) | judgments_range | No octet holds 256 as the body of `\| () : u8 -> 256`: rejected at the numeral. |
-| [hex_range](cases/hex_range.lr) | judgments_range | No octet holds `0x100`, 256. |
-| [hex_fraction](cases/hex_fraction.lr) | judgments_range | No integer type holds `0x1.8`, one and a half. |
-| [decimal_point](cases/decimal_point.lr) | judgments_max | `2.0` is 2, so an octet holds it. The run is unsupported, since the evaluator reads no decimal point. |
-| [decimal_exponent](cases/decimal_exponent.lr) | judgments_max | `1e2` is 100, so an octet holds it. The run is unsupported, since the evaluator reads no decimal exponent. |
-| [decimal_exponent_fraction](cases/decimal_exponent_fraction.lr) | judgments_max | `1.5e1` is 15, so an octet holds it. The run is unsupported, since the evaluator reads no decimal point or exponent. |
-| [decimal_exponent_range](cases/decimal_exponent_range.lr) | judgments_range | `3e2` is 300, which no octet holds. |
-| [decimal_exponent_small](cases/decimal_exponent_small.lr) | judgments_range | `1e-1` is one tenth, which no integer type holds. |
-| [decimal_negative](cases/decimal_negative.lr) | judgments_max | `-128.0` is the least `i8`. The run is unsupported, since the evaluator reads no decimal point. |
-| [decimal_negative_unsigned](cases/decimal_negative_unsigned.lr) | judgments_range | `-1.0` is negative, which no octet holds. |
-| [decimal_zero_exponent](cases/decimal_zero_exponent.lr) | judgments_max | Zero stays zero under a huge exponent. The run is unsupported, since the evaluator reads no decimal exponent. |
-| [decimal_exponent_huge](cases/decimal_exponent_huge.lr) | judgments_range | A nonzero value with a huge exponent is out of range. |
-| [negative](cases/negative.lr) | judgments_range | No octet holds `-1`: a type error, never wrapped to 255. |
-| [signed_range](cases/signed_range.lr) | judgments_range | No `i8` holds 128, although it holds -128. |
-| [negative_untyped](cases/negative_untyped.lr) | judgments_range | Without an expected type `-1` is unsupported, where full Lyren keeps the exact integer. |
-| [minus_apart](cases/minus_apart.lr) | judgments_range | In `- 128` the minus stands a space apart, so it is an operator: unsupported, where `-128` is an `i8`. |
-| [negated](cases/negated.lr) | judgments_range | `-one` negates a value, which is an operation and no numeral: unsupported. |
-| [untyped_beyond](cases/untyped_beyond.lr) | judgments_range | Without an expected type 4294967296 is unsupported, where full Lyren keeps the exact integer: the run never starts, so nothing truncates it. |
-| [untyped_half](cases/untyped_half.lr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
-| [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` checks as an octet, and the run gives 3. |
-| [plus_truth](cases/plus_truth.lr) | judgments_bad_add | `u8 1 + true` is a type error at `true`: a truth value cannot be added on either side. |
-| [plus_widths](cases/plus_widths.lr) | judgments_bad_add | `u8 1 + u32 2` is a type error at `u32`: both operands have one type. |
-| [plus_numerals](cases/plus_numerals.lr) | judgments_bad_add | `4294967295 + 1` is unsupported: full Lyren keeps the exact sum, so it never wraps as a `u32` here. |
-| [plus_numeral_first](cases/plus_numeral_first.lr) | judgments_bad_add | In `1 + u8 255` the numeral takes the type of the right operand, and the octet sum wraps to 0. |
-| [difference](cases/difference.lr) | judgments_bad_add | `u8 2 - u8 1` runs to 1. |
-| [holed](cases/holed.lr) | judgments_bad_add | The expression in a hole of a string is checked like any other: `"sum=${true + 2}"` is a type error at `true`. |
-| [plus_effects](cases/plus_effects.lr) | judgments_bad_add | The effects of an operand join the addition: a top-level `u8` that adds a logging call is an effect error at the call. |
-| [plus_numeral](cases/plus_numeral.lr) | judgments_wrap | `let wrapped : u8 := u8 255 + 1` checks, the numeral as an octet, and the run wraps to 0. |
-| [plus_range](cases/plus_range.lr) | judgments_wrap | `u8 255 + 256` is a type error at the numeral: no octet holds 256. |
-| [plus_word](cases/plus_word.lr) | judgments_wrap | A `u32` input adds a numeral as a `u32`: the run of 4294967295 + 1 wraps to 0. |
-| [less](cases/less.lr) | judgments_bad_add | `u8 2 < u8 1` is a truth value and runs to `false`. |
-| [less_truth](cases/less_truth.lr) | less | An octet is not compared with a truth value: a type error at `true`. |
-| [less_equal](cases/less_equal.lr) | less | `==` belongs to the first dialect, so `u8 2 == u8 2` is an operator error at it. |
-| [minus_truth](cases/minus_truth.lr) | judgments_bad_add | No arithmetic takes a truth value: a type error at `true`. |
-| [minus_truth_right](cases/minus_truth_right.lr) | minus_truth | So on the right of a numeral. |
-| [both](cases/both.lr) | judgments_select | `false && (log "right"; true)` gives `false` and logs nothing. |
-| [both_number](cases/both_number.lr) | both | After a truth value the right operand of `&&` must be one too. |
-| [not_number](cases/not_number.lr) | both | `!` takes no octet. |
-| [minus_numerals](cases/minus_numerals.lr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
-| [divided](cases/divided.lr) | difference | Division is unsupported. |
-| [less_chain](cases/less_chain.lr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
-| [unequal](cases/unequal.lr) | less_equal | `!=` is an operator error like `==`. |
-| [less_truths](cases/less_truths.lr) | less | No chapter orders truth values, so `false < true` is unsupported. |
-| [both_unknown](cases/both_unknown.lr) | both | `fail "stop"` on the left leaves the reading of `&&` open: unsupported. |
-| [shift_dynamic](cases/shift_dynamic.lr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
-| [shift_signed](cases/shift_signed.lr) | difference | No chapter says whether `>>` copies the sign bit of a signed number. |
-| [shift_signed_width](cases/shift_signed_width.lr) | shift_signed | A count of the whole width is a type error on a signed number too. |
-| [shift_fraction](cases/shift_fraction.lr) | shift_signed_width | No integer count is 1.5. |
-| [shift_numerals](cases/shift_numerals.lr) | minus_numerals | The type of `1` comes from what surrounds the shift, which this fragment does not solve. |
-| [bits_numerals](cases/bits_numerals.lr) | minus_numerals | Two numerals, as for a difference. |
-| [bits_truth](cases/bits_truth.lr) | less_truths | No chapter gives a strict operator on truth values. |
-| [flip_truth](cases/flip_truth.lr) | bits_truth | Nor does one give `~`: `!true` is the other truth value. |
-| [bits_sum](cases/bits_sum.lr) | bits_truth | A bar after a name that nothing binds may join constructors, which [chapter 05](../../../lyren/.x/spec/05-bars.md) gives the tree of an or, so the name is not out of scope. |
-| [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
-| [chosen](cases/chosen.lr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
-| [chosen_value](cases/chosen_value.lr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
-| [chosen_argument](cases/chosen_argument.lr) | judgments_guard | So does the octet input of `keep (match false with ...)`: the run returns 2. |
-| [chosen_range](cases/chosen_range.lr) | judgments_range | Under `: u8` a branch of 256 is rejected at the numeral, not at the match. |
-| [chosen_payload](cases/chosen_payload.lr) | judgments_guard | Under `: u8` the arm that binds an option's payload returns it, and the arm of `none` checks 0 as an octet: the run returns 7. |
-| [chosen_payload_word](cases/chosen_payload_word.lr) | judgments_sort | A `u32` payload under `: u8` is a type error at the arm that returns it. |
-| [later_octet](cases/later_octet.lr) | judgments_sort | After a branch of `u8 1` the numeral 2 checks as an octet, so the branches share their sort and the run returns 2. |
-| [later_range](cases/later_range.lr) | judgments_sort | After a branch of `u8 1`, 256 fits no branch: rejected at the numeral. |
-| [later_effects](cases/later_effects.lr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
-| [later_joined](cases/later_joined.lr) | judgments_sort | A first branch that logs fixes a function that may log, and a pure one fits there: the run logs `noisy` once and returns 3. |
-| [pattern_first](cases/pattern_first.lr) | judgments_guard | `0` matches the arm of 0 and the run returns 7, as the generated code does. |
-| [pattern_rest](cases/pattern_rest.lr) | judgments_guard | 5 matches no numeral, so the final `_` runs: 9. |
-| [pattern_hex](cases/pattern_hex.lr) | judgments_guard | `0xff` names 255, however the subject spells it: 1. |
-| [pattern_signed](cases/pattern_signed.lr) | judgments_guard | The minus belongs to the numeral, so `5` and `(-5)` are two patterns: 2. |
-| [pattern_wide](cases/pattern_wide.lr) | judgments_guard | 4294967296 and 0 agree in their low 32 bits and still differ at `u64`: 2. |
-| [pattern_payload](cases/pattern_payload.lr) | judgments_guard | A numeral under `some` matches the payload: 2. |
-| [pattern_guard](cases/pattern_guard.lr) | judgments_guard | The guard of the first `0` fails, so the second `0` runs: 2. |
-| [pattern_all](cases/pattern_all.lr) | judgments_guard | 0 and 1 are every value of a `u1`, so the match is exhaustive without a name: 3. |
-| [pattern_i128](cases/pattern_i128.lr) | judgments_guard | -1 and 18446744073709551615 share their low 64 bits, all that the evaluator keeps, and still differ: 2. |
-| [pattern_exponent](cases/pattern_exponent.lr) | judgments_guard | `1e2` is 100, a pattern of a `u8`. The run is unsupported, since the evaluator reads no exponent, and never skips the arm. |
-| [pattern_range](cases/pattern_range.lr) | judgments_guard | No octet is 256: a type error at the pattern, never truncated to 0. |
-| [pattern_negative](cases/pattern_negative.lr) | judgments_guard | No `u32` is `-1`: a type error at the pattern. |
-| [pattern_truth](cases/pattern_truth.lr) | judgments_guard | A truth value is no number: a type error at `0`. |
-| [pattern_uncovered](cases/pattern_uncovered.lr) | judgments_guard | 0 and 1 leave out every other `u32`: a coverage error at the match. |
-| [pattern_guarded](cases/pattern_guarded.lr) | judgments_guard | A guarded `some 0` covers nothing, so `some 1` and `none` leave 0 out. |
-| [pattern_payload_rest](cases/pattern_payload_rest.lr) | judgments_guard | `some 3` leaves out every other payload. |
-| [pattern_repeated](cases/pattern_repeated.lr) | judgments_guard | 16 and `1.6e1` are one value, so the second arm never runs. No chapter says whether that is an error. |
-| [pattern_after](cases/pattern_after.lr) | judgments_guard | The name takes every value, so the arm of 0 after it never runs: open in the same way. |
-| [pattern_loan](cases/pattern_loan.lr) | judgments_guard | No chapter says how a numeral matches through a `ref` loan. |
-| [pattern_floating](cases/pattern_floating.lr) | judgments_guard | No chapter says what a numeral matches at a floating type, to which it rounds. |
-| [pattern_fin](cases/pattern_fin.lr) | judgments_guard | No chapter speaks of patterns of a `fin`. |
-| [left](cases/left.lr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
-| [untaken](cases/untaken.lr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
-| [taken](cases/taken.lr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
-| [sum_unreached](cases/sum_unreached.lr) | judgments_sort | An arm on a sum that earlier arms cover is unsupported: no chapter says whether it is an error. |
-| [sum_loan](cases/sum_loan.lr) | judgments_sort | A constructor pattern against a loan of a sum is unsupported, as for an option. |
-| [sum_pair_name](cases/sum_pair_name.lr) | judgments_sort | One name for a whole pair payload is unsupported, since a pair is no type here. |
-| [sum_name_twice](cases/sum_name_twice.lr) | judgments_sort | One name bound twice in a pattern is unsupported. |
-| [sum_copy](cases/sum_copy.lr) | judgments_sort | A second use of a sum that owns nothing is unsupported: whether it copies is open. |
-| [sum_failed](cases/sum_failed.lr) | judgments_select | The second part of a pair fails, so the run drops the first and ends with the failure. |
-| [sum_numeral_twice](cases/sum_numeral_twice.lr) | judgments_sort | `leaf 0x10` after `leaf 16` names the same value, so no value reaches it: unsupported. |
+| [zero](cases/zero.lyr) | judgments_max | The smallest octet checks and runs. |
+| [word](cases/word.lyr) | judgments_max | 4294967295 checks as a `u32` and runs. |
+| [grouped](cases/grouped.lyr) | judgments_max | `(255)` checks as an octet and runs: parentheses leave the numeral as it is. |
+| [untyped_word](cases/untyped_word.lyr) | judgments_max | Without an expected type 4294967295 is still a `u32` and runs. |
+| [returned](cases/returned.lyr) | judgments_max | `\| () : u8 -> 255` checks its body as an octet, since the result annotation types the body first, and runs to 255. |
+| [long_word](cases/long_word.lyr) | judgments_max | 18446744073709551615, the largest `u64`, checks and runs whole. |
+| [hex](cases/hex.lyr) | judgments_max | `0xfF` checks as an octet and runs to 255. |
+| [hex_long](cases/hex_long.lyr) | judgments_max | `0xffffffffffffffff` is the largest `u64` and runs whole. |
+| [hex_untyped](cases/hex_untyped.lyr) | judgments_max | Without an expected type `0x100` is a `u32` and runs to 256. |
+| [hex_exponent](cases/hex_exponent.lyr) | judgments_max | `0x1.8p+1` is 3, so an octet holds it. The run is unsupported, since the evaluator reads no point or exponent. |
+| [hex_power](cases/hex_power.lyr) | judgments_max | `0x1p7` is 128. The run is unsupported and never reads the `p` as a digit. |
+| [longer_word](cases/longer_word.lyr) | judgments_max | A `u128` holds 18446744073709551616, but the evaluator keeps 64 bits: the run is unsupported, never truncated to 0. |
+| [signed_argument](cases/signed_argument.lyr) | judgments_max | An `i8` input takes `(-128)`, and the run returns -128, the least `i8`, with its sign. |
+| [argument](cases/argument.lyr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
+| [beyond](cases/beyond.lyr) | judgments_range | No `u32` holds 4294967296: rejected, never truncated. |
+| [grouped_range](cases/grouped_range.lyr) | judgments_range | No octet holds `(256)` either. |
+| [grouped_choice](cases/grouped_choice.lyr) | judgments_range | `(256)` is still a numeral, so it selects neither the `u8` nor the `u32` candidate: ambiguous. |
+| [half](cases/half.lyr) | judgments_range | No integer type holds 1.5, and nothing rounds it. |
+| [returned_range](cases/returned_range.lyr) | judgments_range | No octet holds 256 as the body of `\| () : u8 -> 256`: rejected at the numeral. |
+| [hex_range](cases/hex_range.lyr) | judgments_range | No octet holds `0x100`, 256. |
+| [hex_fraction](cases/hex_fraction.lyr) | judgments_range | No integer type holds `0x1.8`, one and a half. |
+| [decimal_point](cases/decimal_point.lyr) | judgments_max | `2.0` is 2, so an octet holds it. The run is unsupported, since the evaluator reads no decimal point. |
+| [decimal_exponent](cases/decimal_exponent.lyr) | judgments_max | `1e2` is 100, so an octet holds it. The run is unsupported, since the evaluator reads no decimal exponent. |
+| [decimal_exponent_fraction](cases/decimal_exponent_fraction.lyr) | judgments_max | `1.5e1` is 15, so an octet holds it. The run is unsupported, since the evaluator reads no decimal point or exponent. |
+| [decimal_exponent_range](cases/decimal_exponent_range.lyr) | judgments_range | `3e2` is 300, which no octet holds. |
+| [decimal_exponent_small](cases/decimal_exponent_small.lyr) | judgments_range | `1e-1` is one tenth, which no integer type holds. |
+| [decimal_negative](cases/decimal_negative.lyr) | judgments_max | `-128.0` is the least `i8`. The run is unsupported, since the evaluator reads no decimal point. |
+| [decimal_negative_unsigned](cases/decimal_negative_unsigned.lyr) | judgments_range | `-1.0` is negative, which no octet holds. |
+| [decimal_zero_exponent](cases/decimal_zero_exponent.lyr) | judgments_max | Zero stays zero under a huge exponent. The run is unsupported, since the evaluator reads no decimal exponent. |
+| [decimal_exponent_huge](cases/decimal_exponent_huge.lyr) | judgments_range | A nonzero value with a huge exponent is out of range. |
+| [negative](cases/negative.lyr) | judgments_range | No octet holds `-1`: a type error, never wrapped to 255. |
+| [signed_range](cases/signed_range.lyr) | judgments_range | No `i8` holds 128, although it holds -128. |
+| [negative_untyped](cases/negative_untyped.lyr) | judgments_range | Without an expected type `-1` is unsupported, where full Lyren keeps the exact integer. |
+| [minus_apart](cases/minus_apart.lyr) | judgments_range | In `- 128` the minus stands a space apart, so it is an operator: unsupported, where `-128` is an `i8`. |
+| [negated](cases/negated.lyr) | judgments_range | `-one` negates a value, which is an operation and no numeral: unsupported. |
+| [untyped_beyond](cases/untyped_beyond.lyr) | judgments_range | Without an expected type 4294967296 is unsupported, where full Lyren keeps the exact integer: the run never starts, so nothing truncates it. |
+| [untyped_half](cases/untyped_half.lyr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
+| [plus](cases/plus.lyr) | judgments_bad_add | `u8 1 + u8 2` checks as an octet, and the run gives 3. |
+| [plus_truth](cases/plus_truth.lyr) | judgments_bad_add | `u8 1 + true` is a type error at `true`: a truth value cannot be added on either side. |
+| [plus_widths](cases/plus_widths.lyr) | judgments_bad_add | `u8 1 + u32 2` is a type error at `u32`: both operands have one type. |
+| [plus_numerals](cases/plus_numerals.lyr) | judgments_bad_add | `4294967295 + 1` is unsupported: full Lyren keeps the exact sum, so it never wraps as a `u32` here. |
+| [plus_numeral_first](cases/plus_numeral_first.lyr) | judgments_bad_add | In `1 + u8 255` the numeral takes the type of the right operand, and the octet sum wraps to 0. |
+| [difference](cases/difference.lyr) | judgments_bad_add | `u8 2 - u8 1` runs to 1. |
+| [holed](cases/holed.lyr) | judgments_bad_add | The expression in a hole of a string is checked like any other: `"sum=${true + 2}"` is a type error at `true`. |
+| [plus_effects](cases/plus_effects.lyr) | judgments_bad_add | The effects of an operand join the addition: a top-level `u8` that adds a logging call is an effect error at the call. |
+| [plus_numeral](cases/plus_numeral.lyr) | judgments_wrap | `let wrapped : u8 := u8 255 + 1` checks, the numeral as an octet, and the run wraps to 0. |
+| [plus_range](cases/plus_range.lyr) | judgments_wrap | `u8 255 + 256` is a type error at the numeral: no octet holds 256. |
+| [plus_word](cases/plus_word.lyr) | judgments_wrap | A `u32` input adds a numeral as a `u32`: the run of 4294967295 + 1 wraps to 0. |
+| [less](cases/less.lyr) | judgments_bad_add | `u8 2 < u8 1` is a truth value and runs to `false`. |
+| [less_truth](cases/less_truth.lyr) | less | An octet is not compared with a truth value: a type error at `true`. |
+| [less_equal](cases/less_equal.lyr) | less | `==` belongs to the first dialect, so `u8 2 == u8 2` is an operator error at it. |
+| [minus_truth](cases/minus_truth.lyr) | judgments_bad_add | No arithmetic takes a truth value: a type error at `true`. |
+| [minus_truth_right](cases/minus_truth_right.lyr) | minus_truth | So on the right of a numeral. |
+| [both](cases/both.lyr) | judgments_select | `false && (log "right"; true)` gives `false` and logs nothing. |
+| [both_number](cases/both_number.lyr) | both | After a truth value the right operand of `&&` must be one too. |
+| [not_number](cases/not_number.lyr) | both | `!` takes no octet. |
+| [minus_numerals](cases/minus_numerals.lyr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
+| [divided](cases/divided.lyr) | difference | Division is unsupported. |
+| [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
+| [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
+| [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
+| [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `&&` open: unsupported. |
+| [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
+| [shift_signed](cases/shift_signed.lyr) | difference | No chapter says whether `>>` copies the sign bit of a signed number. |
+| [shift_signed_width](cases/shift_signed_width.lyr) | shift_signed | A count of the whole width is a type error on a signed number too. |
+| [shift_fraction](cases/shift_fraction.lyr) | shift_signed_width | No integer count is 1.5. |
+| [shift_numerals](cases/shift_numerals.lyr) | minus_numerals | The type of `1` comes from what surrounds the shift, which this fragment does not solve. |
+| [bits_numerals](cases/bits_numerals.lyr) | minus_numerals | Two numerals, as for a difference. |
+| [bits_truth](cases/bits_truth.lyr) | less_truths | No chapter gives a strict operator on truth values. |
+| [flip_truth](cases/flip_truth.lyr) | bits_truth | Nor does one give `~`: `!true` is the other truth value. |
+| [bits_sum](cases/bits_sum.lyr) | bits_truth | A bar after a name that nothing binds may join constructors, which [chapter 05](../../../lyren/.x/spec/05-bars.md) gives the tree of an or, so the name is not out of scope. |
+| [truth](cases/truth.lyr) | judgments_guard | A truth value chooses between two octets. |
+| [chosen](cases/chosen.lyr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
+| [chosen_value](cases/chosen_value.lyr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
+| [chosen_argument](cases/chosen_argument.lyr) | judgments_guard | So does the octet input of `keep (match false with ...)`: the run returns 2. |
+| [chosen_range](cases/chosen_range.lyr) | judgments_range | Under `: u8` a branch of 256 is rejected at the numeral, not at the match. |
+| [chosen_payload](cases/chosen_payload.lyr) | judgments_guard | Under `: u8` the arm that binds an option's payload returns it, and the arm of `none` checks 0 as an octet: the run returns 7. |
+| [chosen_payload_word](cases/chosen_payload_word.lyr) | judgments_sort | A `u32` payload under `: u8` is a type error at the arm that returns it. |
+| [later_octet](cases/later_octet.lyr) | judgments_sort | After a branch of `u8 1` the numeral 2 checks as an octet, so the branches share their sort and the run returns 2. |
+| [later_range](cases/later_range.lyr) | judgments_sort | After a branch of `u8 1`, 256 fits no branch: rejected at the numeral. |
+| [later_effects](cases/later_effects.lyr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
+| [later_joined](cases/later_joined.lyr) | judgments_sort | A first branch that logs fixes a function that may log, and a pure one fits there: the run logs `noisy` once and returns 3. |
+| [pattern_first](cases/pattern_first.lyr) | judgments_guard | `0` matches the arm of 0 and the run returns 7, as the generated code does. |
+| [pattern_rest](cases/pattern_rest.lyr) | judgments_guard | 5 matches no numeral, so the final `_` runs: 9. |
+| [pattern_hex](cases/pattern_hex.lyr) | judgments_guard | `0xff` names 255, however the subject spells it: 1. |
+| [pattern_signed](cases/pattern_signed.lyr) | judgments_guard | The minus belongs to the numeral, so `5` and `(-5)` are two patterns: 2. |
+| [pattern_wide](cases/pattern_wide.lyr) | judgments_guard | 4294967296 and 0 agree in their low 32 bits and still differ at `u64`: 2. |
+| [pattern_payload](cases/pattern_payload.lyr) | judgments_guard | A numeral under `some` matches the payload: 2. |
+| [pattern_guard](cases/pattern_guard.lyr) | judgments_guard | The guard of the first `0` fails, so the second `0` runs: 2. |
+| [pattern_all](cases/pattern_all.lyr) | judgments_guard | 0 and 1 are every value of a `u1`, so the match is exhaustive without a name: 3. |
+| [pattern_i128](cases/pattern_i128.lyr) | judgments_guard | -1 and 18446744073709551615 share their low 64 bits, all that the evaluator keeps, and still differ: 2. |
+| [pattern_exponent](cases/pattern_exponent.lyr) | judgments_guard | `1e2` is 100, a pattern of a `u8`. The run is unsupported, since the evaluator reads no exponent, and never skips the arm. |
+| [pattern_range](cases/pattern_range.lyr) | judgments_guard | No octet is 256: a type error at the pattern, never truncated to 0. |
+| [pattern_negative](cases/pattern_negative.lyr) | judgments_guard | No `u32` is `-1`: a type error at the pattern. |
+| [pattern_truth](cases/pattern_truth.lyr) | judgments_guard | A truth value is no number: a type error at `0`. |
+| [pattern_uncovered](cases/pattern_uncovered.lyr) | judgments_guard | 0 and 1 leave out every other `u32`: a coverage error at the match. |
+| [pattern_guarded](cases/pattern_guarded.lyr) | judgments_guard | A guarded `some 0` covers nothing, so `some 1` and `none` leave 0 out. |
+| [pattern_payload_rest](cases/pattern_payload_rest.lyr) | judgments_guard | `some 3` leaves out every other payload. |
+| [pattern_repeated](cases/pattern_repeated.lyr) | judgments_guard | 16 and `1.6e1` are one value, so the second arm never runs. No chapter says whether that is an error. |
+| [pattern_after](cases/pattern_after.lyr) | judgments_guard | The name takes every value, so the arm of 0 after it never runs: open in the same way. |
+| [pattern_loan](cases/pattern_loan.lyr) | judgments_guard | No chapter says how a numeral matches through a `ref` loan. |
+| [pattern_floating](cases/pattern_floating.lyr) | judgments_guard | No chapter says what a numeral matches at a floating type, to which it rounds. |
+| [pattern_fin](cases/pattern_fin.lyr) | judgments_guard | No chapter speaks of patterns of a `fin`. |
+| [left](cases/left.lyr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
+| [untaken](cases/untaken.lyr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
+| [taken](cases/taken.lyr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
+| [sum_unreached](cases/sum_unreached.lyr) | judgments_sort | An arm on a sum that earlier arms cover is unsupported: no chapter says whether it is an error. |
+| [sum_loan](cases/sum_loan.lyr) | judgments_sort | A constructor pattern against a loan of a sum is unsupported, as for an option. |
+| [sum_pair_name](cases/sum_pair_name.lyr) | judgments_sort | One name for a whole pair payload is unsupported, since a pair is no type here. |
+| [sum_name_twice](cases/sum_name_twice.lyr) | judgments_sort | One name bound twice in a pattern is unsupported. |
+| [sum_copy](cases/sum_copy.lyr) | judgments_sort | A second use of a sum that owns nothing is unsupported: whether it copies is open. |
+| [sum_failed](cases/sum_failed.lyr) | judgments_select | The second part of a pair fails, so the run drops the first and ends with the failure. |
+| [sum_numeral_twice](cases/sum_numeral_twice.lyr) | judgments_sort | `leaf 0x10` after `leaf 16` names the same value, so no value reaches it: unsupported. |
 
 ## Numeral matrix
 
@@ -185,7 +185,7 @@ Before the rows, the suite checks 37 spellings of numerals at `u8`, at
 whose result annotation gives the type, as in `let n := | () : u8 ->
 0255`, and the right operand of an addition whose left operand gives
 it, as in `let n := u8 0 + 0255`. These are 444 programs. A model in
-[numerals.lr](numerals.lr), written from the literal rules of
+[numerals.lyr](numerals.lyr), written from the literal rules of
 [chapter 14](../../../lyren/.x/spec/14-data.md) and not from the
 checker, compares digit strings and never computes a value. An integer
 fits when its digits without leading zeros are fewer than those of the
@@ -210,7 +210,7 @@ Then each of the ten integer types, `u8` to `u128` and `i8` to `i128`,
 checks four numerals, each as a value and as a clause's body: its
 largest value, one more, its least value, `-0` for an unsigned type, and
 one less. The first and the third are accepted and the others are type
-errors. The numerals are powers of two written out in numerals.lr, so
+errors. The numerals are powers of two written out in numerals.lyr, so
 they repeat no comparison of the checker's. The same edges follow in hex,
 as `0xff`, `0x100`, `-0x0` and `-0x1` at `u8`. Then 22 hex forms at `u8`
 alternate between a value that it holds and one that it does not, with
@@ -395,7 +395,7 @@ longer than the fuel lasts.
 
 The scopes of temporary arenas follow, whose accepted and rejected forms
 are MEM.ALLOC.025 to MEM.ALLOC.033 of the
-[conformance suite](../../../lyren/.x/tests/ownership/allocation/storage.lr):
+[conformance suite](../../../lyren/.x/tests/ownership/allocation/storage.lyr):
 
 ```text
 a value of unknown region out of an arena's scope is unsupported
@@ -452,7 +452,7 @@ on one program.
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-printf I | cat - lyren/.x/tests/judgments/judgments_select.lr | "$t/lsp_parse" > image
+printf I | cat - lyren/.x/tests/judgments/judgments_select.lyr | "$t/lsp_parse" > image
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
 printf L | cat - image | "$t/next_run" | "$t/next_observe"

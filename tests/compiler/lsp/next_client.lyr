@@ -1,0 +1,155 @@
+// Helpers for next-dialect sessions over the wire. The client records the
+// dialect in initializationOptions, so the server never guesses it from a
+// source. Join the four-file process prefix, client.lyr, documents.lyr,
+// this file and next.lyr, and pass the absolute tool directory.
+let next_session_with :=
+  | (c : client) (capabilities options : bytes) -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
+    let caps :=
+      append (literal ",\"params\":{\"capabilities\":") (literal capabilities);
+    let params := append caps (literal ",\"initializationOptions\":");
+    let _      := submit c (cat head params (append (literal options) (literal "}}")));
+    receive c
+  )
+
+// The session of a client that accepts related information in its
+// diagnostics, as editors declare it.
+let next_initialize :=
+  | (c : client) (options : bytes) -> (
+    let published := literal "{\"publishDiagnostics\":{\"relatedInformation\":true}}";
+    let capabilities := cat (literal "{\"textDocument\":") published (literal "}");
+    next_session_with c (next_bytes capabilities) options
+  )
+
+let next_client :=
+  | (path : bytes) -> (
+    let c     := launch path;
+    let reply := next_initialize c "{\"dialect\":\"next\"}";
+    let _     := contains reply "\"positionEncoding\":\"utf-16\"";
+    c
+  )
+
+// One item of a next-dialect source over a range, with its severity.
+let next_graded :=
+  | (range : u32) (severity code message : bytes) -> (
+    let source := literal ",\"source\":\"lr\",\"severity\":";
+    let fields := cat source (literal severity) (literal ",\"code\":\"N");
+    let head   := cat (literal "{\"range\":") range fields;
+    let tail   := cat (literal code) (literal "\",\"message\":\"") (literal message);
+    cat head tail (literal "\"}")
+  )
+
+// One error item of a next-dialect source over a range.
+let next_spanned :=
+  | (range : u32) (code message : bytes) ->
+    next_graded range "1" code message
+
+// One error item within a line.
+let next_item :=
+  | (line start end : u32) (code message : bytes) ->
+    next_spanned (span (point (line, start), point (line, end))) code message
+
+// The item of a checker verdict within a line: N30 with severity 1 for a
+// rejection, N31 with 4 for an unsupported unit, N32 and N33 with 2 for a
+// limit and no verdict.
+let next_verdict :=
+  | (line start end : u32) (severity code message : bytes) ->
+    next_graded (span (point (line, start), point (line, end))) severity code message
+
+// The error of a run of three quotes that no line break follows.
+let next_run_message :=
+  | (_ : u32) : bytes ->
+    "Three or more quotes open a multiline string only before a line break"
+
+// A missing close at a line and character points back to the opening
+// token of its group in document uri: (, [ or {, as the byte open.
+let next_unclosed :=
+  | (uri : bytes) (line at opened opening open : u32) -> (
+    let (closer, opens) := match open with
+      | 123 -> ("Expected } to close the braces", "The braces open here")
+      | 91  -> ("Expected ] to close the brackets", "The brackets open here")
+      | _   -> ("Expected ) to close the group", "The group opens here");
+    let item    := next_item line at at "5" closer;
+    let head    := slice item 0 (length item - 1);
+    let related := literal ",\"relatedInformation\":[{\"location\":{\"uri\":\"";
+    let token   := span (point (opened, opening), point (opened, opening + 1));
+    let place   := cat (literal uri) (literal "\",\"range\":") token;
+    let note    := cat (literal "},\"message\":\"") (literal opens) (literal "\"}]}");
+    cat (append head related) place note
+  )
+
+let next_arrow :=
+  | (line at : u32) ->
+    next_item line at at "2" "Expected -> after the clause header"
+
+let next_body :=
+  | (line at : u32) ->
+    next_item line at at "3" "Expected a clause body after ->"
+
+// A header without an arrow keeps a missing arrow and a missing body.
+let next_clause_end :=
+  | (line at : u32) ->
+    cat (next_arrow line at) (literal ",") (next_body line at)
+
+let next_published :=
+  | (uri : bytes) (version items : u32) -> (
+    let rpc    := literal "{\"jsonrpc\":\"2.0\",";
+    let head   := append rpc (literal "\"method\":\"textDocument/publishDiagnostics\"");
+    let named  := cat (literal ",\"params\":{\"uri\":\"") (literal uri) (literal "\"");
+    let params := append named (literal ",\"version\":");
+    let list   := cat (number version) (literal ",\"diagnostics\":[") items;
+    cat head params (append list (literal "]}}"))
+  )
+
+let next_matches :=
+  | (b key : bytes) (i j : u32) : bool -> match j = size key with
+    | true  -> true
+    | false -> match get (b, i + j) = get (key, j) with
+      | true  -> next_matches b key i (j + 1)
+      | false -> false
+
+let next_occurrences :=
+  | (b key : bytes) (i n : u32) : u32 ->
+    match size b < i + size key with
+      | true  -> n
+      | false -> match next_matches b key i 0 with
+        | true  -> next_occurrences b key (i + 1) (n + 1)
+        | false -> next_occurrences b key (i + 1) n
+
+// The bytes of a record. buffer adds a NUL for paths, which a search key
+// must not have.
+let next_bytes :=
+  | (h : u32) : bytes -> (
+    let b := alloc (length h);
+    let _ := read_all (data_fd 0) b 0 (size b);
+    b
+  )
+
+// The syntax items lead the list. Lint warnings may follow with severity
+// 2, so the count of errors pins the items down.
+let next_errors :=
+  | (reply items count : u32) -> (
+    let _ := contains reply (next_bytes (append (literal "\"diagnostics\":[") items));
+    let errors := next_occurrences (buffer reply) "\"severity\":1" 0 0;
+    io_ensure (errors = count) "Wrong number of next-dialect errors.\n"
+  )
+
+let next_open :=
+  | (c : client) (uri text : bytes) -> (
+    let _ := open_document c uri "1" (literal text);
+    receive c
+  )
+
+let next_repeat :=
+  | (part : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let half := next_repeat part (n / 2);
+      let pair := append half half;
+      match n % 2 with
+        | 0 -> pair
+        | _ -> append pair (literal part)
+    )
+
+let next_text :=
+  | (text : u32) -> cat (literal "{\"text\":\"") text (literal "\"}")

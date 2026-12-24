@@ -45,14 +45,14 @@ when they were not found.
 ## What works after setup
 
 The Vim and Neovim packages contain `ftdetect/lyren.vim`,
-`ftplugin/lyren.vim` and `syntax/lyren.vim`. They give `.lr` files the
+`ftplugin/lyren.vim` and `syntax/lyren.vim`. They give `.lyr` files the
 `lyren` filetype, `//` comments for commenting commands, two-space
 indentation and highlighting for reserved words, numerals, one-line
 strings and comments.
 
 The Neovim package adds `lsp/lyren.lua` and `plugin/lyren.lua`. Neovim 0.11
 and later start `lr lsp` for every Lyren buffer, with the nearest
-`.config.lr` or `.git` directory as root. The server publishes diagnostics,
+`.config.lyr` or `.git` directory as root. The server publishes diagnostics,
 answers hover requests (`K`), completes math mnemonics such as `\forall`
 and formats a whole document (`:lua vim.lsp.buf.format()`). The plugin
 turns on Neovim's built-in LSP completion with `autotrigger` for the
@@ -66,22 +66,22 @@ configuration.
 Vim has no built-in LSP client. Setup installs no client plugin, so Vim
 gets the filetype, comment settings and highlighting only.
 
-The Helix block declares the `lyren` language for `.lr` files with `//`
-comments, two-space indentation, `.config.lr` as root marker and `lr lsp`
+The Helix block declares the `lyren` language for `.lyr` files with `//`
+comments, two-space indentation, `.config.lyr` as root marker and `lr lsp`
 as its language server. Helix 23.10 and later read this form. Helix
 highlights only with a tree-sitter grammar, and there is no Lyren grammar,
 so Lyren text stays unhighlighted in Helix.
 
 The Emacs file defines `lyren-mode` with `//` comments, two-space
 indentation and highlighting for reserved words and numerals, and selects
-it for `.lr` files. With Emacs 29 or later it registers `lr lsp` with the
+it for `.lyr` files. With Emacs 29 or later it registers `lr lsp` with the
 built-in Eglot client and starts Eglot in every Lyren buffer. Earlier
 releases keep the mode without the server. The init block loads the mode
 file by absolute path.
 
 VS Code, VSCodium, Cursor and Windsurf share one declarative extension,
 `lyren.lyren` version 0.1.0, in `lyren.lyren-0.1.0` below the editor's
-extensions directory. It contributes the `lyren` language for `.lr` files,
+extensions directory. It contributes the `lyren` language for `.lyr` files,
 `//` comments, bracket matching and auto-closing pairs, and a TextMate
 grammar for reserved words, numerals, strings and comments. These editors
 start a language server only from extension code, and this repository
@@ -163,7 +163,7 @@ exactly the editors above.
 - **Idempotence.** Running setup again reports each target as unchanged and
   writes nothing.
 - **Order of writes.** Setup first creates the missing directories with
-  `/bin/mkdir -p`. It then writes each file completely to `NAME.lr-new`
+  `/bin/mkdir -p`. It then writes each file completely to `NAME.lyr-new`
   without following a link and renames it over the target with
   `/bin/mv -f`. If a write fails after an earlier rename, the rows already
   printed list every changed file.
@@ -217,22 +217,22 @@ directory through the tool helper, which preserves the inherited
 environment and the exit status. The packagers build that program from the
 LRP4 process prefix and these files:
 
-- [vim.lr](vim.lr) generates the Vim and Neovim files.
-- [targets.lr](targets.lr) reads the environment, finds editors, names each
+- [vim.lyr](vim.lyr) generates the Vim and Neovim files.
+- [targets.lyr](targets.lyr) reads the environment, finds editors, names each
   target and observes it without following links.
-- [blocks.lr](blocks.lr) places a block in a user's file and an entry in an
+- [blocks.lyr](blocks.lyr) places a block in a user's file and an entry in an
   extension registry.
-- [helix.lr](helix.lr), [emacs.lr](emacs.lr), [vscode.lr](vscode.lr) and
-  [sublime.lr](sublime.lr) generate their text.
-- [setup.lr](setup.lr) parses arguments, plans every target, reports
+- [helix.lyr](helix.lyr), [emacs.lyr](emacs.lyr), [vscode.lyr](vscode.lyr) and
+  [sublime.lyr](sublime.lyr) generate their text.
+- [setup.lyr](setup.lyr) parses arguments, plans every target, reports
   conflicts and writes.
-- [remove.lr](remove.lr) plans and applies the removal.
+- [remove.lyr](remove.lyr) plans and applies the removal.
 
-The [native workspace fixture](../build/tests/workspace.lr) runs two
-programs that share the helpers in [editor.lr](../build/tests/editor.lr):
-[editor_setup.lr](../build/tests/editor_setup.lr) with the setup cases, and
-[editor_bundles.lr](../build/tests/editor_bundles.lr) with
-[editor_remove.lr](../build/tests/editor_remove.lr) for the bundle and
+The [native workspace fixture](../build/tests/workspace.lyr) runs two
+programs that share the helpers in [editor.lyr](../build/tests/editor.lyr):
+[editor_setup.lyr](../build/tests/editor_setup.lyr) with the setup cases, and
+[editor_bundles.lyr](../build/tests/editor_bundles.lyr) with
+[editor_remove.lyr](../build/tests/editor_remove.lyr) for the bundle and
 removal cases. Both run against the packaged `lr` in private homes below
 their work directory. Each case starts `lr` through `env -i` with
 an explicit `HOME`, compares the exit status and both streams, and reads
@@ -246,6 +246,6 @@ and without entries, a missing registry, another `lyren.lyren`, a
 registry that is not an array, Sublime Text with both directory layouts,
 the JetBrains bundle, and removal: a dry run, byte-identical user files
 afterwards, pruned directories, a second run, a kept user file and an
-incomplete block. [editor_matcher.lr](../build/tests/editor_matcher.lr)
+incomplete block. [editor_matcher.lyr](../build/tests/editor_matcher.lyr)
 runs as a program of its own and holds `lr check` to the first line that
 `$lyren` reads.

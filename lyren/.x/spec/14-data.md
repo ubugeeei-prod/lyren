@@ -38,7 +38,7 @@ Use `&`, `|`, `^` and `~` for strict bit operations and `**` for power. Keep log
 
 Round literals directly to their destination. Strict binary32 and binary64 round after each operation, with nearest ties to even. Thus 16777217 rounds to 16777216 at `f32`. Preserve the sign of zero even in constant pools. Reciprocals can observe it. IEEE comparison with NaN differs from path reflexivity. A finite float converted back to a rational yields its stored binary value.
 
-```lr
+```lyren
 let x = f32 4097
 
 let separate = x * x - 16785408
@@ -66,7 +66,7 @@ time, constant folding and editor previews. Profile 1 pins Unicode
 17.0.0. The profile participates in table, artifact and proof identity.
 Do not inherit host locale or operating system segmentation.
 
-```lr
+```lyren
 let env.std.text.(byte_len, chars, graphemes, slice, cut)
 let env.std.iter.(count)
 
@@ -205,7 +205,7 @@ alphabet and makes no claim of complete Unicode conformance.
 
 Decode `\u{1f600}` as a scalar and `\xff` in bytes as one octet. Reject unknown ordinary escapes. Empty quotes produce empty text. `raw` preserves backslashes and interpolation markers. Multiline quotes preserve interior line breaks and strip the closing delimiter's indentation, retaining relative indentation. Four quotes can enclose three consecutive quotes. Retain source spans through decoding.
 
-```lr
+```lyren
 let price = "x=${1.5 |> fixed 2}"
 
 let query = sql "select ${id}"

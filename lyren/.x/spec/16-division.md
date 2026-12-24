@@ -65,7 +65,7 @@ relied on a trap, retain an explicit failure boundary or prove nonzero.
 Resolve names hygienically and preserve operand grouping, evaluation
 order and source spans. Do not rewrite comments, strings, effect rows
 or full-language fractions. A textual replacement is insufficient.
-Compare [decimal emission](../../../tests/bootstrap/c0/decimal.lr) byte
+Compare [decimal emission](../../../tests/bootstrap/c0/decimal.lyr) byte
 for byte before replacing a bootstrap input.
 
 ## Acceptance

@@ -1,0 +1,93 @@
+// The first driver reads each first-boot manifest with the dedicated reader
+// in lyren/build/config.lyr. .x/workspace.lyr packages that reader as the
+// config, manifests, pins and tasks tools. A self-host generation must run
+// without it, so reusing the seed reader can never count as self-hosting.
+let reader_tool :=
+  | (i : u32) : bytes -> match i with
+    | 0 -> "config"
+    | 1 -> "manifests"
+    | 2 -> "pins"
+    | _ -> "tasks"
+
+let reader_tool_count := 4
+
+// A clean root holds the repository configuration and its product
+// members, with no cache.
+let clean_root :=
+  | (root : u32) (name : bytes) : u32 -> (
+    let dir   := under root name;
+    let _     := system_call "mkdir\t" dir;
+    let files := literal "cp\t-R\t.config.lyr\tlyren\tcoda\t";
+    let _     := must_run (append files dir) 0 0;
+    dir
+  )
+
+// Rebuild the compiler with no cache, so a hit cannot hide a missing reader.
+let cold_compiler :=
+  | (tools dir : u32) : run -> (
+    let _ := must_run (literal "rm\t-rf\t.work") 0 dir;
+    request tools dir "--ai\tbuild\t//bootstrap:compiler"
+  )
+
+let hidden :=
+  | (tools : u32) (name : bytes) : u32 ->
+    append (under tools name) (literal ".hidden")
+
+let hide :=
+  | (tools : u32) (name : bytes) : u32 ->
+    system_call "mv\t" (cat (under tools name) (literal "\t") (hidden tools name))
+
+let restore :=
+  | (tools : u32) (name : bytes) : u32 ->
+    system_call "mv\t" (cat (hidden tools name) (literal "\t") (under tools name))
+
+// Hide one reader tool at a time and rebuild the compiler. Return the names
+// of the tools the build could not do without, each after a space.
+let needed_readers :=
+  | (tools dir : u32) (i needed : u32) : u32 -> match i = reader_tool_count with
+    | true  -> needed
+    | false -> (
+      let name  := reader_tool i;
+      let _     := hide tools name;
+      let built := cold_compiler tools dir;
+      let _     := restore tools name;
+      let next  := match accepted built with
+        | true  -> needed
+        | false -> cat needed (literal " ") (literal name);
+      needed_readers tools dir (i + 1) next
+    )
+
+let hide_readers :=
+  | (tools : u32) (i : u32) : u32 -> match i = reader_tool_count with
+    | true  -> 0
+    | false -> (
+      let _ := hide tools (reader_tool i);
+      hide_readers tools (i + 1)
+    )
+
+// The adjacent valid case rebuilds the compiler with the pinned first
+// driver. A copy of its tools then rebuilds it without each reader tool and
+// without all of them. Two clean self-builds can only follow a driver that
+// completes the last build.
+let self_host :=
+  | (state : replay) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let dir     := clean_root root "self_host";
+    let built   := cold_compiler tools dir;
+    let without := under root "self_host.tools";
+    let copy    := cat (literal "cp\t-R\t") tools (append (literal "\t") without);
+    let _       := must_run copy 0 0;
+    let needed  := needed_readers without dir 0 0;
+    let _       := hide_readers without 0;
+    let unread  := cold_compiler without dir;
+    let readers := match needed with
+      | 0 -> literal "; no single reader tool is required"
+      | _ -> append (literal "; it needs") needed;
+    let missing := summary "compiler without the dedicated reader" unread;
+    let pending := literal "two clean self-builds are not replayed yet";
+    match true with
+      | _ when not_accepted built  ->
+        undecided (summary "first driver compiler build" built) unread
+      | _ when not_accepted unread -> unsupported (append missing readers)
+      | _                          -> unsupported pending
+  )

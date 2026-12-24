@@ -15,10 +15,10 @@ Rebuild the CLI after editing a packed tool. Check both formatting passes.
 ```bash
 lr=$(cat .work/boot-path)
 work=$(mktemp -d)
-"$lr" fmt --next tests/compiler/fmt/sample.lr > "$work/once.lr"
-cmp "$work/once.lr" tests/compiler/fmt/sample.out
-"$lr" fmt --next "$work/once.lr" > "$work/twice.lr"
-cmp "$work/once.lr" "$work/twice.lr"
+"$lr" fmt --next tests/compiler/fmt/sample.lyr > "$work/once.lyr"
+cmp "$work/once.lyr" tests/compiler/fmt/sample.out
+"$lr" fmt --next "$work/once.lyr" > "$work/twice.lyr"
+cmp "$work/once.lyr" "$work/twice.lyr"
 ```
 
 - Default fmt is S0. Put --next before the path. Never redirect onto the

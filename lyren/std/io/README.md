@@ -6,7 +6,7 @@ package is `//std/io` and has one library, `io`. Run `lr test
 
 ## Exact transfers
 
-[io.lr](io.lr) implements the progress rules of io.read,
+[io.lyr](io.lyr) implements the progress rules of io.read,
 io.read_exact and io.writer.write_all of
 [library profile 1](../../.x/spec/19-services.md#required-operation-contracts).
 S0 passes no functions, so the library cannot call a reader or writer. It keeps the protocol instead, and the

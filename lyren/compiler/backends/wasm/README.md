@@ -1,11 +1,11 @@
 # B0 to WebAssembly
 
-Compile [lower.lr](lower.lr) followed by LF and exactly one entry file
-([wasm1.lr](wasm1.lr) or [wasi1.lr](wasi1.lr)) with C0. The result consumes one B0 v1 image from
+Compile [lower.lyr](lower.lyr) followed by LF and exactly one entry file
+([wasm1.lyr](wasm1.lyr) or [wasi1.lyr](wasi1.lyr)) with C0. The result consumes one B0 v1 image from
 standard input and writes a WebAssembly binary. Check the process status
 before using the output. The reader validates all records before emission,
 including unreachable instructions. The limit is 65,536 instructions.
-lower.lr holds the validation and the lowering both targets share. Each
+lower.lyr holds the validation and the lowering both targets share. Each
 entry file holds its target's types, imports, memory and exports, its
 Read and Write bodies and its generator, so neither emitter carries the
 other target's code.
@@ -18,11 +18,11 @@ work=$(mktemp -d)
 seed=../../../bootstrap/b0/mlir/linux0.static
 "$seed" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-{ cat lower.lr; echo; cat wasm1.lr; } > "$work/lower.lr"
-"$work/c0" < "$work/lower.lr" > "$work/lower.b0"
+{ cat lower.lyr; echo; cat wasm1.lyr; } > "$work/lower.lyr"
+"$work/c0" < "$work/lower.lyr" > "$work/lower.b0"
 "$seed" < "$work/lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-"$work/c0" < ../../examples/tree.lr > "$work/tree.b0"
+"$work/c0" < ../../examples/tree.lyr > "$work/tree.b0"
 "$work/lower" < "$work/tree.b0" > "$work/tree.wasm"
 ```
 
@@ -42,7 +42,7 @@ The module exposes only byte I/O. Halt discards any remaining operands.
 
 ## WASI Preview 1 command
 
-Select `wasi1.lr` in the first command above. The core module exports
+Select `wasi1.lyr` in the first command above. The core module exports
 `_start: () → ()` and `memory`. It imports only `fd_read` and `fd_write`
 from `wasi_snapshot_preview1`, both with four i32 parameters and one i32
 errno result. Run a fresh instance with a Preview 1 command host.
@@ -120,7 +120,7 @@ after a trap are not part of the result.
 
 The templates of the shared functions, both helpers, both frame steps
 and both direct calls are packed four bytes to a word in
-[lower.lr](lower.lr). C0 compiles each literal byte to about five
+[lower.lyr](lower.lyr). C0 compiles each literal byte to about five
 instructions, and the tool archive and the playground's backend module
 both pay for them.
 
@@ -136,6 +136,6 @@ modules in a reference engine, and require the same status and output.
 Engine runs with a few units of fuel check every charge above. Include
 ignored tests to cover the maximum table size.
 For an engine-level check, use the [C0 core](../../../bootstrap/c0/core/) files.
-Lower `compiler.b0`, run that module with [the core sources](../../../bootstrap/c0/core/), LF and `b0_entry.lr`
+Lower `compiler.b0`, run that module with [the core sources](../../../bootstrap/c0/core/), LF and `b0_entry.lyr`
 as input, and compare the output bytes to `compiler.b0`. Use an engine supporting at least 65,547 defined and
 imported functions when testing the largest valid B0 image.

@@ -5,20 +5,20 @@
 The [C0 core](../bootstrap/c0/core/) implements a subset of
 [S0 revision 7](../.x/spec/s0/).
 Its library (`//bootstrap:core`) and self-build entry (`//bootstrap:compiler`)
-stay in [bootstrap](../bootstrap/). The [compiler manifest](.config.lr)
+stay in [bootstrap](../bootstrap/). The [compiler manifest](.config.lyr)
 defines the following tools. From the repository root, `lr build //compiler:lower`
 builds the Linux emitter as a B0 program. To compile the example straight
 to ELF, use `lr build //compiler:example --profile release`.
 
 | Target | Input and output |
 | --- | --- |
-| `//compiler:example` | [Example program](examples/example.lr) that writes A and LF |
-| `//compiler:check` | [Check declarations](check_entry.lr) without requiring `main` |
-| `//compiler:lib` | [Compile exports](library_entry.lr) to entry indices and B0 |
+| `//compiler:example` | [Example program](examples/example.lyr) that writes A and LF |
+| `//compiler:check` | [Check declarations](check_entry.lyr) without requiring `main` |
+| `//compiler:lib` | [Compile exports](library_entry.lyr) to entry indices and B0 |
 | `//compiler:dependent` | [Check dependent terms and universe levels](dependent/) |
-| `//compiler:types` | [Report checked occurrences](types.lr) in a source fragment |
+| `//compiler:types` | [Report checked occurrences](types.lyr) in a source fragment |
 | `//compiler:cost` | [Report effects and arena bounds](#effects-and-arena-cost) of each function |
-| `//compiler:fold` | [Fold constant expressions](opt/fold.lr) in B0 |
+| `//compiler:fold` | [Fold constant expressions](opt/fold.lyr) in B0 |
 | `//compiler:lower` | [Lower B0][lower] to static Linux x86-64 ELF |
 | `//compiler:native` | [Compile source][native] to the same ELF format |
 | `//compiler:darwin_arm64` | [Lower B0][darwin] to Mach-O for the macOS linker |
@@ -26,8 +26,8 @@ to ELF, use `lr build //compiler:example --profile release`.
 | `//compiler:wasi` | [Lower B0](backends/wasm/) to a WASI Preview 1 command |
 | `//compiler:llvm` | [Emit textual LLVM IR](backends/llvm/) from B0 |
 
-[lower]: backends/native/lower_entry.lr
-[native]: backends/native/compile_entry.lr
+[lower]: backends/native/lower_entry.lyr
+[native]: backends/native/compile_entry.lyr
 [darwin]: backends/native/darwin_arm64.md
 
 The [native replay](backends/native/#native-bootstrap-check) compares successive
@@ -35,14 +35,14 @@ compiler and backend generations. The [standalone build](standalone/) first
 compiles the Linux backend from source, then runs the resulting B0 image
 on itself to produce a native backend. The [saved image](../../tests/bootstrap/lower.b0)
 serves as a comparison fixture. The compiler tests use
-[native suites](../../tests/compiler/suites.lr), which `--all N` runs
-[N at a time](../../tests/compiler/schedule.lr) in the order their needs allow. The [workspace driver](../build/#run-lr)
+[native suites](../../tests/compiler/suites.lyr), which `--all N` runs
+[N at a time](../../tests/compiler/schedule.lyr) in the order their needs allow. The [workspace driver](../build/#run-lr)
 runs native filters. The [archive tests](../build/#embedded-tool-archive)
 exercise `//driver:pack` independently.
 
 ## Checked S0 occurrences
 
-`types.lr` reuses C0's fragment analysis. Run `lr types FILE` to inspect a
+`types.lyr` reuses C0's fragment analysis. Run `lr types FILE` to inspect a
 single file without requiring a `main` function or running any user code.
 Analysis must succeed for the whole fragment before any facts are emitted.
 
@@ -69,7 +69,7 @@ converts byte offsets to UTF-16 positions. C0 currently accepts at most
 
 ## Effects and arena cost
 
-[cost.lr](cost.lr) also follows C0's analysis, then reads the B0 code
+[cost.lyr](cost.lyr) also follows C0's analysis, then reads the B0 code
 C0 emitted for each function. It prints nothing unless the whole
 fragment checks. Each LF-terminated row has five tab-separated fields in
 declaration order: the byte offset of the declared name, the name, the
@@ -98,13 +98,13 @@ Effects do not list traps. At most 512 functions fit.
 On Linux x86-64, `lr build //compiler:cost --profile release` at the
 root writes `.work/release/compiler/cost`, which reads one source on
 stdin. On Apple silicon, compile the nine core sources, LF and
-`cost.lr` with the native C0, then lower and link the image with the
+`cost.lyr` with the native C0, then lower and link the image with the
 [Darwin backend][darwin].
 
 ## Optional constant folding
 
-Compile [opt/fold.lr](opt/fold.lr) alone with C0. Its input and output are B0 v1 images.
-The pass validates all records before emitting a byte. Invalid images
+Compile [opt/fold.lyr](opt/fold.lyr) alone with C0. Its input and output are B0 v1
+images. The pass validates all records before emitting a byte. Invalid images
 trap. The pass tracks known words at the top of the stack through Const,
 Dup and Drop. Combining two known operands writes the result at the first
 push, replaces the second push with Dup and replaces the operator with Drop.
@@ -118,7 +118,7 @@ in place and Drop consumes it.
 Both rewrites preserve PCs, fuel and the stack depth at every instruction.
 Tracking stops at control transfers, their targets, side effects, untracked
 stack operations and division or remainder by zero. The
-[scalar cases](../../tests/compiler/folding/cases.lr) specify exact images,
+[scalar cases](../../tests/compiler/folding/cases.lyr) specify exact images,
 input, exit status and output for the native replay.
 
 ### Measurement
@@ -128,7 +128,7 @@ The [native fold suite](../../tests/compiler/fold/) runs under the
 65,536-record limit and compares the output, four memory bytes and unread
 input at every fuel budget from 0 through 14 using a test-only lowerer.
 
-The [measurement](../../tests/compiler/fold/measure.lr) alternates 21
+The [measurement](../../tests/compiler/fold/measure.lyr) alternates 21
 process pairs and checks each output. It includes process launch and file
 I/O. Pass time covers folding and image transfer. It excludes compiling the
 optimizer and lowering the two programs. Before scalar chain folding, one
@@ -141,7 +141,7 @@ microseconds.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 8,192 division and remainder trees | 16,384 | 245,769 | 1,026 | 1,007 | 218,791 |
 | 20,000 countdown steps | 2 | 1,364 | 649 | 638 | 1,429 |
-| C0 compiling digit.lr and decimal.lr | 0 | 75,919 | 5,437 | 5,472 | 55,794 |
+| C0 compiling digit.lyr and decimal.lyr | 0 | 75,919 | 5,437 | 5,472 | 55,794 |
 
 The differences are small relative to the cost of the pass. Keep folding
 opt-in. Shared-worker measurements set no performance thresholds.

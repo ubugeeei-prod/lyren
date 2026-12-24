@@ -1,0 +1,156 @@
+// Linux LRP2 entry. Reserve stdout for the success line.
+let stop :=
+  | (message : bytes) (code : u32) : u32 -> (
+    let text    := send (message, 0);
+    let newline := write 10;
+    process_exit code
+  )
+
+let require :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> stop message 1
+
+let parameter :=
+  | (index : u32) : bytes -> (
+    let (n, value) := argument index;
+    let copied  := require (n = size value) "cannot read argument";
+    let present := require (0 < n) "empty path";
+    value
+  )
+
+let report_error :=
+  | (name reason : bytes) (n : u32) : u32 ->
+    stop (join name reason (decimal n)) 1
+
+let exit_code :=
+  | (result : process_result) (name : bytes) : u32 -> match result with
+    | exited code  -> code
+    | signaled sig -> report_error name " signal " sig
+    | failed errno -> report_error name " errno "  errno
+
+let invoke :=
+  | (
+    dir        : bytes,
+    exe        : bytes,
+    input      : bytes,
+    output     : bytes,
+    executable : bool
+  ) : u32 -> (
+    let error := append_bytes dir "/tool.err";
+    let pid   := spawn (arg (exe, no_args)) input output error executable;
+    let code  := exit_code (wait_process pid) exe;
+
+    // A zero-capacity read_file rejects even one byte on stderr.
+    let quiet := require (read_file error (alloc 0) = 0) error;
+    code
+  )
+
+let build_step :=
+  | (dir exe input output : bytes) (executable : bool) : u32 -> (
+    let code := invoke (dir, exe, input, output, executable);
+    match code with
+      | 0 -> 0
+      | _ -> report_error exe " exited " code
+  )
+
+let save :=
+  | (path data : bytes) : u32 ->
+    require (write_file path data = size data) path
+
+let copy_prefix :=
+  | (src dst : bytes) (n : u32) : bytes -> match n with
+    | 0 -> dst
+    | _ -> (
+      let saved := put (dst, n - 1, get (src, n - 1));
+      copy_prefix src dst (n - 1)
+    )
+
+let load :=
+  | (path buffer : bytes) : bytes -> (
+    let n  := read_file path buffer;
+    let ok := require (n < size buffer + 1) path;
+    copy_prefix buffer (alloc n) n
+  )
+
+let types_source :=
+  | (dir : bytes) : bytes -> (
+    let buffer := alloc 122880;
+    let core   := load (core_path dir) buffer;
+    let entry  := load "lyren/compiler/types.lyr" buffer;
+    join core "\n" entry
+  )
+
+// Only the seed consumes B0. Its two stdout files need execute permission.
+let build :=
+  | (lower dir : bytes) : bytes -> (
+    let image    := "lyren/bootstrap/c0/core/compiler.b0";
+    let compiler := append_bytes dir "/c0";
+    let unit     := append_bytes dir "/types.lyr";
+    let data     := append_bytes dir "/types.b0";
+    let tool     := append_bytes dir "/types";
+    let ready    := build_step dir lower image compiler true;
+    let saved    := save unit (types_source dir);
+    let compiled := build_step dir compiler unit data false;
+    let lowered  := build_step dir lower    data tool true;
+    tool
+  )
+
+let check_case :=
+  | (dir tool : bytes) (id : u32) : u32 -> (
+    let (source, test) := fixture id;
+    let input  := append_bytes dir "/fragment.lyr";
+    let output := append_bytes dir "/types.out";
+    let saved  := save input source;
+    let code   := invoke (dir, tool, input, output, false);
+    let opened := require (redirect output 0 0 = 0) output;
+    verify test code
+  )
+
+let worker_error :=
+  | (id : u32) (reason : bytes) (n : u32) : u32 -> (
+    let name := join "case " (decimal id) " worker";
+    report_error name reason n
+  )
+
+let check_worker :=
+  | (result : process_result) (id : u32) : u32 -> match result with
+    | exited code  -> match code with
+      | 0 -> 0
+      | _ -> worker_error id " exited " code
+    | signaled sig -> worker_error id " signal " sig
+    | failed errno -> worker_error id " errno "  errno
+
+// Each worker owns its redirected stdin and fixture arena. Reap it before
+// reusing the scratch paths so the first failure leaves its input intact.
+let suite :=
+  | (dir : bytes, tool : bytes, id : u32) : u32 -> match case_count 0 < id with
+    | true  -> (
+      let message := "native type facts passed\n";
+      let sent    := transfer false 1 message 0;
+      require (sent = size message) "stdout"
+    )
+    | false -> (
+      let pid := host_fork 0;
+      match pid with
+        | 0 -> (
+          let checked := check_case dir tool id;
+          process_exit 0
+        )
+        | _ -> (
+          let checked := check_worker (wait_process pid) id;
+          suite (dir, tool, id + 1)
+        )
+    )
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let stderr := select_output 2;
+    match argc 0 with
+      | 3 -> (
+        let lower := parameter 1;
+        let dir   := parameter 2;
+        suite (dir, build lower dir, 1)
+      )
+      | _ -> stop "usage: replay LOWER0 DIR" 2
+  )

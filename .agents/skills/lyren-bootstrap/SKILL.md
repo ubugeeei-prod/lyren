@@ -31,11 +31,11 @@ only after verification. Keep the seed unchanged unless explicitly in scope.
 
 For a trap inspect compiler, binder and linker output separately with
 pipefail. Check C0's 122,879-byte limit after the documented
-[input filter](../../../lyren/build/native/bind_input.lr). Watch token, arena and
+[input filter](../../../lyren/build/native/bind_input.lyr). Watch token, arena and
 frame limits independently. Split units by responsibility when needed.
 
 Use the native job in [CI](../../../.github/workflows/check.yml) in a clean,
-disposable checkout. Look up the suite in [suites.lr](../../../tests/compiler/suites.lr).
+disposable checkout. Look up the suite in [suites.lyr](../../../tests/compiler/suites.lyr).
 Check exit code, stderr, output bytes and retained image structure.
 For ABI changes validate target conventions against [external boundaries](../../../lyren/.x/spec/35-abi.md).
 Inspect link inputs as well as dynamic entries. A fixed point demonstrates

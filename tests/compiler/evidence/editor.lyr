@@ -1,0 +1,131 @@
+// Exercise the renderer directly. A snapshot packet starts with version 1.
+// The editor supplies no S0 rows, external diagnostics or lint findings.
+let little_endian :=
+  | (value : u32) -> (
+    let data := alloc 4;
+    let _    := put (data, 0, value % 256);
+    let _    := put (data, 1, value / 256   % 256);
+    let _    := put (data, 2, value / 65536 % 256);
+    let _    := put (data, 3, value / 16777216);
+    data
+  )
+
+let snapshot :=
+  | (header : bytes, source : bytes, packets : u32) -> (
+    let length  := little_endian (size source + 4);
+    let start   := surround header length (little_endian 1);
+    let total   := size start + size source + 4 * packets;
+    let request := alloc total;
+    let offset  := copy_into request 0 start 0;
+    let _       := copy_into request offset source 0;
+    request
+  )
+
+// A hover request carries the cursor and the snapshot. The router, not
+// the renderer, owns the request ID and the JSON reply.
+let hover_request :=
+  | (source : bytes) (result : verdict) -> (
+    // Probe the first declaration on failure to catch leaked prefix facts.
+    let cursor := match result with
+      | accepted (_, _, hovered (occurrence (offset, _, _), _)) -> offset
+      | rejected _ -> 4;
+    snapshot (append_bytes "\x0d" (little_endian cursor), source, 0)
+  )
+
+let diagnostic_request :=
+  | (source : bytes) -> (
+    let header := surround "\x08" (little_endian 5) "a.lyr";
+    snapshot (header, source, 2)
+  )
+
+// All fixtures use ASCII and LF. Count bytes from the last line break
+// independently of the renderer, using the pinned checker offset.
+let line_column :=
+  | (source : bytes) (stop i line start : u32) : (u32, u32) -> match true with
+    | _ when i = stop -> (line, i - start)
+    | _ when get (source, i) = 10 ->
+      line_column source stop (i + 1) (line + 1) (i + 1)
+    | _                           -> line_column source stop (i + 1) line start
+
+let point :=
+  | (line : u32, column : u32) -> (
+    let fields := surround (digits line) ",\"character\":" (digits column);
+    surround "{\"line\":" fields "}"
+  )
+
+let span :=
+  | (source : bytes, offset : u32, width : u32) -> (
+    let (line, col) := line_column source offset 0 0 0;
+    let ends := surround (point (line, col)) ",\"end\":" (point (line, col + width));
+    surround "{\"start\":" ends "}"
+  )
+
+// The renderer answers with the hovered occurrence's fields of lr types
+// and its two binding columns. A rejected snapshot has no row, not even
+// for an occurrence before the error.
+let hover_response :=
+  | (result : verdict) -> match result with
+    | accepted (_, _, hovered (found, columns)) ->
+      surround (row_fields found) columns "\n"
+    | rejected _ -> ""
+
+let advice :=
+  | 32 -> ("Unknown name.", "Check the spelling and declare the name before using it.")
+  | 34 -> (
+    "Invalid universe level.",
+    "Use a level literal or a declared level parameter before the ordinary inputs."
+  )
+  | 36 -> (
+    "Too many arguments.",
+    "Check which inputs remain after partial application."
+  )
+  | 37 -> (
+    "Argument type mismatch.",
+    "Check the argument against the domain after substituting earlier inputs."
+  )
+  | 38 -> (
+    "Declared result mismatch.",
+    "Check the body against its result type. The universe of type u is type (u + 1)."
+  )
+  | 39 -> (
+    "Dependent checker capacity exceeded.",
+    "Reduce nesting or input size. This is a checker limit."
+  )
+  | 40 -> (
+    "Overlapping variable clauses.",
+    append_bytes
+      "Keep one clause per input. Aliases and different result types "
+      "cannot distinguish clauses."
+  )
+  | 42 -> (
+    "Unresolved overload",
+    "Supply the distinguishing input or annotate the function, for example bool -> u32."
+  )
+  | 43 -> (
+    "No matching overload",
+    append_bytes
+      "Provide a statically known u32 or bool input. "
+      "A result annotation cannot select a clause."
+  )
+  | _  -> (alloc (write 256), "")
+
+let diagnostic :=
+  | (source : bytes) (code offset : u32) (detail : bytes) -> (
+    let location := span (source, offset, 0);
+    let fields   := ",\"source\":\"lr\",\"severity\":1,\"code\":\"E";
+    let prefix   := surround "{\"range\":" location fields;
+    let label    := surround prefix (digits code) "\",\"message\":\"";
+    let (title, hint) := advice code;
+    let message := surround title detail (append_bytes " " hint);
+    surround label message "\"}"
+  )
+
+let publication :=
+  | (source : bytes) (result : verdict) -> (
+    let rpc := "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",";
+    let params := "\"params\":{\"uri\":\"a.lyr\",\"version\":1,\"diagnostics\":[";
+    let items  := match result with
+      | accepted _ -> ""
+      | rejected (code, offset, detail) -> diagnostic source code offset detail;
+    surround (append_bytes rpc params) items "]}}"
+  )

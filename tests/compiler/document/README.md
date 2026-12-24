@@ -1,6 +1,6 @@
 # Native document replay
 
-The Linux bootstrap job runs [runner.lr](runner.lr) with the staged workspace
+The Linux bootstrap job runs [runner.lyr](runner.lyr) with the staged workspace
 tools. It reuses a single executable slot across seven programs. Each run
 gets a fresh arena. The [library guide](../../../lyren/document/)
 describes the snapshot API and Unicode limitations.
@@ -8,23 +8,23 @@ describes the snapshot API and Unicode limitations.
 To reproduce on Apple silicon, use the [Darwin compiler and lowerer](../../../lyren/compiler/backends/native/darwin_arm64.md).
 Concatenate the six library sources in the order given in the guide.
 Append the inputs below, compile each unit and link a separate executable.
-In this table, runtime means [test_runtime.lr](../../../lyren/test/test_runtime.lr)
-and model means [model.lr](../../../lyren/test/model.lr).
+In this table, runtime means [test_runtime.lyr](../../../lyren/test/test_runtime.lyr)
+and model means [model.lyr](../../../lyren/test/model.lyr).
 
 | Program | Additional sources in order | Standard input |
 | --- | --- | --- |
-| Matrix | runtime, compare.lr, matrix.lr | Empty |
-| Ranges | runtime, compare.lr, ranges.lr | One byte per run, `e` or `r` |
-| Formatted ranges | runtime, compare.lr, formats.lr | Empty |
-| Direct cases | runtime, checks.lr, cases.lr | Empty |
-| Recorded lines | model, runtime, checks.lr, lines.lr | lines.jsonl |
-| Limits | runtime, checks.lr, compare.lr, limits.lr | One byte per run, `c`, `d`, `e`, `l`, `p` or `s` |
-| Formatter | filter.lr | UTF-8 document |
+| Matrix | runtime, compare.lyr, matrix.lyr | Empty |
+| Ranges | runtime, compare.lyr, ranges.lyr | One byte per run, `e` or `r` |
+| Formatted ranges | runtime, compare.lyr, formats.lyr | Empty |
+| Direct cases | runtime, checks.lyr, cases.lyr | Empty |
+| Recorded lines | model, runtime, checks.lyr, lines.lyr | lines.jsonl |
+| Limits | runtime, checks.lyr, compare.lyr, limits.lyr | One byte per run, `c`, `d`, `e`, `l`, `p` or `s` |
+| Formatter | filter.lyr | UTF-8 document |
 
 Each invocation must exit zero. A suite comparison failure prints a diagnostic
 and traps. The runner then builds the [next-dialect syntax tests](../syntax/)
 from the same slot. The matrix uses the five inputs and eight insertions in
-[matrix.lr](matrix.lr). The counts are pinned per input.
+[matrix.lyr](matrix.lyr). The counts are pinned per input.
 
 | Fixture | UTF-16 units | Valid boundaries | Edits |
 | --- | ---: | ---: | ---: |
@@ -57,8 +57,8 @@ fresh, every later one is fresh, and a fresh one leaves no replaced old line
 with its bytes unadopted. The last rule holds only within the library's
 adoption limit, which no fixture here reaches.
 
-* [cases.lr](cases.lr) has fourteen groups covering the prototype assertions,
-  the [hover range](../lsp/facts.lr), editor line addresses, stale and
+* [cases.lyr](cases.lyr) has fourteen groups covering the prototype assertions,
+  the [hover range](../lsp/facts.lyr), editor line addresses, stale and
   invalid edits, nine malformed UTF-8 inputs on open and edit, version
   overflow, duplicate lines, no-op edits, alias rejection, reloads, binding
   keys, recovery and conservative formatting. One group pairs failures so
@@ -68,10 +68,10 @@ adoption limit, which no fixture here reaches.
   lines around a reloaded block and two kinds that share a hash bucket.
   Another group reloads texts that differ only in a CR or an LF of a line
   break, which no edit can address.
-* [lines.lr](lines.lr) uses the existing model reader to check 16 explicit
+* [lines.lyr](lines.lyr) uses the existing model reader to check 16 explicit
   [records](lines.jsonl). Changing a token boundary, formatted byte, hole
   label or record count should fail.
-* [limits.lr](limits.lr) uses separate processes to stay within the Mac
+* [limits.lyr](limits.lyr) uses separate processes to stay within the Mac
   backend's instruction budget. Mode `d` exercises 65,535 pending closers,
   `l` exercises 4,096 lines and overflow recovery, and `s` alternates
   4,096 edits between two small slots and checks collisions and ID overflow.
@@ -94,7 +94,7 @@ adoption limit, which no fixture here reaches.
 
 ## Range replacements
 
-In mode `e`, [ranges.lr](ranges.lr) tries every start and end offset from
+In mode `e`, [ranges.lyr](ranges.lyr) tries every start and end offset from
 zero through one past EOF with six replacements. A slot has one hash bucket
 per line of capacity. The edited or reloaded slot holds 13 lines and the
 others 8, so lookups always cross bucket tables of different sizes. A
@@ -149,13 +149,13 @@ fifth text failed the order rule.
 
 ## Formatter replay
 
-The [formatter probe](filter.lr) accepts up to 65,535 bytes and 24,576
+The [formatter probe](filter.lyr) accepts up to 65,535 bytes and 24,576
 lines. Invalid UTF-8 and capacity overflow must fail with empty stdout.
 The runner checks all five existing [layout outputs](../tooling/layout/)
 byte for byte and formats two assignments around a broken line.
 The separate S0 layout tests still check the original input/output pairs.
 
-[formats.lr](formats.lr) formats the result of every accepted range edit
+[formats.lyr](formats.lyr) formats the result of every accepted range edit
 in three more fixtures. Six replacements can complete or break a binding,
 and add a block comment opener or triple quote. A text with either
 protector must come back unchanged. Each output must have as many lines,

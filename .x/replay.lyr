@@ -1,0 +1,89 @@
+
+let cleanup :=
+  | (tmp : u32) -> command (append (literal "/bin/rm\t-rf\t") tmp)
+
+let replay_command :=
+  | (tmp dir env args : u32) : u32 -> (
+    let argv   := append env args;
+    let status := capture_in argv 0 dir;
+    let _      := log (stream 2);
+    let data   := stream 1;
+    match status with
+      | 0 -> data
+      | _ -> (
+        let _ := log (append argv (lf 0));
+        let _ := log data;
+        let _ := cleanup tmp;
+        fail "Replay command failed.\n"
+      )
+  )
+
+let from_tree :=
+  | (dir env : u32) (args : bytes) : u32 -> (
+    let argv   := append env (literal args);
+    let status := capture_in argv 0 dir;
+    let _      := log (stream 2);
+    let _      := ensure (status = 0) args;
+    stream 1
+  )
+
+let document_part :=
+  | (leaf : bytes) -> (
+    let dir := literal "lyren/document/";
+    cat dir (literal leaf) (literal "\t")
+  )
+
+// Exercise the same edit matrix in both working directories.
+let replay_edits :=
+  | (tmp dir env : u32) -> (
+    let utf8    := literal "cat\tlyren/std/text/utf8.lyr\t";
+    let lexer   := cat utf8 (document_part "snapshot.lyr") (document_part "tokens.lyr");
+    let parser  := append (document_part "recovery.lyr") (document_part "document.lyr");
+    let source  := cat lexer parser (document_part "format.lyr");
+    let runtime := literal "lyren/test/test_runtime.lyr\t";
+    let compare := literal "tests/compiler/document/compare.lyr\t";
+    let tests   := append compare (literal "tests/compiler/document/matrix.lyr");
+    let body    := replay_command tmp dir env (cat source runtime tests);
+    let _       := seed_program tmp (corpus_c0 tmp) "edits" body;
+    replay_command tmp dir env (join tmp (literal "edits"))
+  )
+
+// The bootstrap job checks native Coda and its sessions. Those runs
+// need the workspace tools and stay out of this driver's budget.
+let trial :=
+  | (tmp dir env : u32) : u32 -> (
+    let audit    := audit_corpus tmp dir env;
+    let models   := verify_models tmp dir;
+    let literals := verify_adapter tmp dir env;
+    append (cat audit models literals) (replay_edits tmp dir env)
+  )
+
+let replay_again :=
+  | (tmp original : u32) : u32 -> (
+    let dir   := join tmp (literal "work tree");
+    let _     := replay_command tmp 0 0 (append (literal "mkdir\t") dir);
+    let files := literal "cp\t-R\t.config.lyr\t.x\ttests\tlyren\tcoda\t";
+    let _     := replay_command tmp 0 0 (append files dir);
+    let env   := literal "env\tTZ=Asia/Tokyo\t";
+    let other := trial tmp dir env;
+    match same original other with
+      | true  -> 0
+      | false -> (
+        let _ := log other;
+        let _ := cleanup tmp;
+        fail "Replay output changed in the second directory.\n"
+      )
+  )
+
+let replay :=
+  | (twice : bool) : u32 -> (
+    let row      := command "/usr/bin/mktemp\t-d\t/tmp/lyren-replay.XXXXXXXX";
+    let tmp      := slice row 0 (length row - 1);
+    let env      := literal "env\tTZ=UTC\t";
+    let original := trial tmp 0 env;
+    let _        := out original;
+    let _        := match twice with
+      | true  -> replay_again tmp original
+      | false -> 0;
+    cleanup tmp
+  )

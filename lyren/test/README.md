@@ -1,13 +1,13 @@
 # Tests
 
-[example-suite.lr](../../tests/example-suite.lr) shows a complete suite.
+[example-suite.lyr](../../tests/example-suite.lyr) shows a complete suite.
 Put ordinary S0 helpers before one env.test block. Keep the explicit
 comparison import immediately after the opening line. Start each case
 with a nonempty quoted ASCII title of at most 255 bytes without escapes.
 Give it one or more assertion lines. Blank lines and whole-line comments
 between cases and assertions are allowed.
 
-```lr
+```lyren
 env.test (
   let env.test.(expect, to_be);
 
@@ -30,18 +30,18 @@ one ok line. A failing case prints FAIL and its title once, then a line
 for each failed expectation: the file, the one-based line and column of
 its expect, the expected value and the actual value. The totals come
 last. With `(2 + 3) to_be 4` on line 6 and a second case named wraps,
-`lr test sum.lr` reports
+`lr test sum.lyr` reports
 
 ```
 FAIL should add
-  sum.lr:6:7  expected 4, actual 5
+  sum.lyr:6:7  expected 4, actual 5
 ok wraps
 1 passed, 1 failed
 ```
 
 A file suite names FILE as given, or the absolute path that a test task
 reads. A label suite names its source relative to its package, as in
-`spec.lr:295:7` for `//std:spec`, and counts lines within that file even
+`spec.lyr:295:7` for `//std:spec`, and counts lines within that file even
 though its libraries come first in the unit. After a failure the program
 traps once the totals are out. lr passes the report through to stdout
 unchanged and exits with status 1. On stderr it adds `lr: Test failed.`
@@ -56,17 +56,17 @@ a process of its own. `--jobs N` limits how many run at a time, from 1 to
 reports. A target listed twice runs once.
 
 ```
-== sum.lr
+== sum.lyr
 ok should add
 ok should multiply
 2 passed
-== wrong.lr
+== wrong.lyr
 FAIL should add
-  wrong.lr:5:7  expected 4, actual 5
+  wrong.lyr:5:7  expected 4, actual 5
 ok wraps
 1 passed, 1 failed
 lr: Test failed.
-FAIL wrong.lr
+FAIL wrong.lyr
 targets: 1 passed, 1 failed
 ```
 
@@ -78,14 +78,14 @@ does not compile or a signal stops it. An unknown label or option fails
 before any target runs.
 
 One target alone prints only its own report, as above. The
-[lanes](../lr/lanes.lr) follow those of the
-[native suites](../../tests/compiler/lanes.lr). The CLI harness replays
+[lanes](../lr/lanes.lyr) follow those of the
+[native suites](../../tests/compiler/lanes.lyr). The CLI harness replays
 [a transcript](../../tests/lanes/transcript.txt) of both forms.
 
 ## Selected cases
 
 Set `LR_TEST_CASE` to run only the cases whose titles contain its text.
-`LR_TEST_CASE=wraps lr test sum.lr` prints
+`LR_TEST_CASE=wraps lr test sum.lyr` prints
 
 ```
 ok wraps
@@ -108,9 +108,9 @@ helper may take any other name.
 
 ## Expansion
 
-Compile suite.lr and feed it the test source. On failure discard partial
+Compile suite.lyr and feed it the test source. On failure discard partial
 output and read the last T1 diagnostic for the source line. On success
-prepend test_runtime.lr and LF to the generated S0, then compile and
+prepend test_runtime.lyr and LF to the generated S0, then compile and
 run with empty input. The generated main starts the run. suite_step is a
 table with one arm per step, which opens a case, checks one expectation
 or closes the case. A loop calls it with indexes from 0 and calls
@@ -121,7 +121,7 @@ the expanded program. Type errors refer to the expanded source.
 The input may end with a mark, a line that starts with byte 1: the path
 to report, then optionally a tab and the input line on which the
 suite's own file starts. lr appends `LF, 1, FILE` to a file suite. In
-mode T the [interface linker](../build/interfaces.lr) appends the last
+mode T the [interface linker](../build/interfaces.lyr) appends the last
 unit's package-relative path and its first line. The translator escapes
 the path into a string literal and removes the mark before it reads the
 suite. T1 lines still count from the start of the input, which for a
@@ -134,7 +134,7 @@ does. suite_eq traps at the first mismatch.
 
 ## Model fixtures
 
-Combine model.lr with a consumer and compile as S0 revision 3. Call
+Combine model.lyr with a consumer and compile as S0 revision 3. Call
 read_line with a reusable 196608-byte arena and offset 1. Zero means
 EOF. A positive result is the object offset until the next read.
 The first byte at each offset identifies the kind. The side table

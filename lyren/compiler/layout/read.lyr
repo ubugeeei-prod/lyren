@@ -1,0 +1,212 @@
+// Read foreign bytes laid out by layout.lyr before any typed value exists.
+// A mask of the same length marks each initialized byte with a nonzero
+// byte. An empty mask means that every byte is initialized. A reader
+// touches only the bytes it needs and fails on an uninitialized one.
+let initialized :=
+  | (mask : bytes) (at k : u32) : bool -> match true with
+    | _ when size mask = 0      -> true
+    | _ when k = 0              -> true
+    | _ when get (mask, at) = 0 -> false
+    | _                         -> initialized mask (at + 1) (k - 1)
+
+let little_endian :=
+  | (b : bytes) (at k : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> get (b, at) + 256 * little_endian b (at + 1) (k - 1)
+
+// A niche code fits a word. Wider carriers hold it only when their upper
+// bytes are zero.
+let carrier_is :=
+  | (b : bytes) (at width code : u32) : bool -> match width < 5 with
+    | true  -> little_endian b at width = code
+    | false -> match little_endian b (at + 4) (width - 4) = 0 with
+      | true  -> little_endian b at 4 = code
+      | false -> false
+
+// Readings are (kind, somes, value): kind 0 rejects the bytes, 1 is none, 2
+// is a scalar value, 3 means that this representation has no reader yet
+// and 4 that the reader would touch an uninitialized byte. Somes counts the
+// applications of some around that core. A scalar value is a fin value, a
+// boolean as 0 or 1, or the low 32 bits of an integer or a float.
+let wrapped :=
+  | (inner : (u32, u32, u32)) : (u32, u32, u32) -> (
+    let (kind, somes, value) := inner;
+    match kind with
+      | 1 -> (1, somes + 1, value)
+      | 2 -> (2, somes + 1, value)
+      | _ -> inner
+  )
+
+let read_fin :=
+  | (n : u32) (b mask : bytes) (at : u32) : (u32, u32, u32) -> (
+    let k := code_bytes n;
+    match initialized mask at k with
+      | false -> (4, 0, 0)
+      | true  -> (
+        let value := little_endian b at k;
+        match value < n with
+          | true  -> (2, 0, value)
+          | false -> (0, 0, 0)
+      )
+  )
+
+// Every bit pattern of an integer or a float is a value, NaNs included.
+let read_scalar :=
+  | (bits : u32) (b mask : bytes) (at : u32) : (u32, u32, u32) -> (
+    let k   := bits / 8;
+    let low := match k < 4 with
+      | true  -> k
+      | false -> 4;
+    match initialized mask at k with
+      | false -> (4, 0, 0)
+      | true  -> (2, 0, little_endian b at low)
+  )
+
+let read_boolean :=
+  | (b mask : bytes) (at : u32) : (u32, u32, u32) ->
+    match initialized mask at 1 with
+      | false -> (4, 0, 0)
+      | true  -> match get (b, at) with
+        | 0 -> (2, 0, 0)
+        | 1 -> (2, 0, 1)
+        | _ -> (0, 0, 0)
+
+// Select the alternative from the carrier or the tag alone: 0 none, 1 some,
+// 2 an invalid tag and 4 an uninitialized carrier or tag. The second field
+// is where the payload of some starts, in place over a niche and after the
+// tag otherwise. The payload is read only for some.
+let alternative :=
+  | (t : target) (payload : representation) (b mask : bytes) (at : u32)
+    : (u32, u32) -> (
+    let inner := layout_of t payload;
+    let (codec, none) := codec_of (inhabited payload) inner;
+    let layout (_, align, niche, width, _, _) := inner;
+    match codec with
+      | 0 -> (0, at)
+      | 1 -> match initialized mask (at + niche) width with
+        | false -> (4, at)
+        | true  -> match carrier_is b (at + niche) width none with
+          | true  -> (0, at)
+          | false -> (1, at)
+      | _ -> match initialized mask at 1 with
+        | false -> (4, at)
+        | true  -> match get (b, at) with
+          | 0 -> (0, at)
+          | 1 -> (1, at + round_up 1 align)
+          | _ -> (2, at)
+  )
+
+let read_option :=
+  | (t : target) (payload : representation) (b mask : bytes) (at : u32)
+    : (u32, u32, u32) -> (
+    let (choice, inside) := alternative t payload b mask at;
+    match choice with
+      | 0 -> (1, 0, 0)
+      | 1 -> wrapped (read_at t payload b mask inside)
+      | 4 -> (4, 0, 0)
+      | _ -> (0, 0, 0)
+  )
+
+let read_at :=
+  | (t : target) (r : representation) (b mask : bytes) (at : u32) : (u32, u32, u32) ->
+    match r with
+    | option inner -> read_option t inner b mask at
+    | fin n        -> read_fin    n    b mask at
+    | uint bits    -> read_scalar bits b mask at
+    | boolean      -> read_boolean b mask at
+    | float bits   -> read_scalar bits b mask at
+    | reference    -> (3, 0, 0)
+    | pointer      -> (3, 0, 0)
+    | box _        -> (3, 0, 0)
+    | uninit _     -> (3, 0, 0)
+    | atomic _     -> (3, 0, 0)
+    | pair _       -> (3, 0, 0)
+    | packed _     -> (3, 0, 0)
+
+// The buffer, and a mask unless it is empty, must hold exactly one value.
+let fits :=
+  | (t : target) (r : representation) (b mask : bytes) : bool -> (
+    let layout (extent, _, _, _, _, _) := layout_of t r;
+    match size b = extent with
+      | false -> false
+      | true  -> match size mask = 0 with
+        | true  -> true
+        | false -> size mask = extent
+  )
+
+let read_masked :=
+  | (t : target) (r : representation) (b mask : bytes) : (u32, u32, u32) ->
+    match fits t r b mask with
+      | true  -> read_at t r b mask 0
+      | false -> (0, 0, 0)
+
+let read_value :=
+  | (t : target) (r : representation) (b : bytes) : (u32, u32, u32) ->
+    read_masked t r b (alloc 0)
+
+// Releasing a box reads its pointer word, which must be initialized and,
+// where the target reserves zero, nonzero.
+let box_drop :=
+  | (t : target) (b mask : bytes) (at : u32) : (u32, u32) -> (
+    let layout (extent, _, _, _, start, spare) := reference_layout t;
+    let null := match spare with
+      | 0 -> false
+      | _ -> carrier_is b at extent start;
+    match initialized mask at extent with
+      | false -> (4, 0)
+      | true  -> match null with
+        | true  -> (1, 0)
+        | false -> (0, 1)
+  )
+
+// Drop the initialized fields of the active alternative and count the boxes
+// released. The result is (status, boxes): status 0 succeeds, 1 rejects the
+// bytes and 4 would touch an uninitialized byte. None drops nothing and
+// reads only its carrier or tag.
+let drops_at :=
+  | (t : target) (r : representation) (b mask : bytes) (at : u32) : (u32, u32) ->
+    match r with
+    | box _        -> box_drop t b mask at
+    | option inner -> option_drops t inner b mask at
+    | pair (first, second)   ->
+      pair_drops t first second false b (mask, at)
+    | packed (first, second) ->
+      pair_drops t first second true b (mask, at)
+    | fin _     -> (0, 0)
+    | uint _    -> (0, 0)
+    | boolean   -> (0, 0)
+    | float _   -> (0, 0)
+    | reference -> (0, 0)
+    | pointer   -> (0, 0)
+    | uninit _  -> (0, 0)
+    | atomic _  -> (0, 0)
+
+let option_drops :=
+  | (t : target) (payload : representation) (b mask : bytes) (at : u32)
+    : (u32, u32) -> (
+    let (choice, inside) := alternative t payload b mask at;
+    match choice with
+      | 0 -> (0, 0)
+      | 1 -> drops_at t payload b mask inside
+      | 4 -> (4, 0)
+      | _ -> (1, 0)
+  )
+
+let pair_drops :=
+  | (t : target) (first second : representation) (tight : bool) (b : bytes)
+    (mask : bytes, at : u32) : (u32, u32) -> (
+    let (status, boxes) := drops_at t first b mask at;
+    let offset := field_offset t first second tight;
+    match status with
+      | 0 -> (
+        let (rest, more) := drops_at t second b mask (at + offset);
+        (rest, boxes + more)
+      )
+      | _ -> (status, 0)
+  )
+
+let drop_value :=
+  | (t : target) (r : representation) (b mask : bytes) : (u32, u32) ->
+    match fits t r b mask with
+      | true  -> drops_at t r b mask 0
+      | false -> (1, 0)

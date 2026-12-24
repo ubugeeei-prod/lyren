@@ -5,7 +5,7 @@
 This is the next-dialect contract for every clause with `when`, including
 ordinary functions and match arms. See [decisions and evidence](10-elaboration.md#decidable-guards-and-relation-laws).
 
-```lr
+```lyren
 let take_if_ready :=
   | some x when ready x -> some x
   | _                   -> none
@@ -53,7 +53,7 @@ validity. Reference evaluation counts need not survive optimization.
 
 ## Tests
 
-[R146](../tests/evaluation/terms/clauses.lr#L25) keeps its empty trace. The evaluator
+[R146](../tests/evaluation/terms/clauses.lyr#L25) keeps its empty trace. The evaluator
 observes guard entries from outside the program. The old book's probe
 description is superseded. The probe itself is pure. R147 still tests an
 effectful expression outside a guard.
@@ -63,7 +63,7 @@ Use an option of a noncopyable handle unless stated otherwise. Bind
 the indicated predicate in the following template. The miss predicate
 returns false, the hit predicate true. Both inspect by shared loan.
 
-```lr
+```lyren
 match subject with
   | some x when probe x -> use x
   | some x              -> recover x

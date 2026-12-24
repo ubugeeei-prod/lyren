@@ -10,30 +10,30 @@ source bytes and the observation that
 
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
-| EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr), [negative by negative](../../tests/evaluation/numbers/negative_by_negative.lr), [negative by positive](../../tests/evaluation/numbers/negative_by_positive.lr), [zero by nonzero](../../tests/evaluation/numbers/zero_by_nonzero.lr), [positive by negative](../../tests/evaluation/numbers/positive_by_negative.lr), [positive by positive](../../tests/evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](../../tests/evaluation/numbers/byte_successors_00_1f.lr), [20–3f](../../tests/evaluation/numbers/byte_successors_20_3f.lr), [40–5f](../../tests/evaluation/numbers/byte_successors_40_5f.lr), [60–7f](../../tests/evaluation/numbers/byte_successors_60_7f.lr), [80–9f](../../tests/evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](../../tests/evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](../../tests/evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](../../tests/evaluation/numbers/byte_successors_e0_fe.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U000–U255, F32_0–F32_7, F64_0–F64_7, I1037–I1252 |
-| EFF.TASK | [tasks](../../tests/effects/tasks/tasks.lr) | R021–R026 |
-| EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
-| TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
-| MEM.CHECK | [machine](../../tests/ownership/validation/machine.lr), [boundaries](../../tests/ownership/validation/boundaries.lr), [models](../../tests/ownership/validation/models.lr) | R084–R095 |
-| MEM.OWN | [moves](../../tests/ownership/owners/moves.lr), [closures](../../tests/ownership/owners/closures.lr), [cleanup](../../tests/ownership/owners/cleanup.lr) | R001, R002, R004–R012 |
-| MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lr) | R069–R075 |
-| TYP.PROOF | [proofs](../../tests/types/proofs/proofs.lr) | R034–R036, R061, R063, R064, P07a/b |
-| TYP.SPEC | [specialization](../../tests/types/specialization/specialization.lr), [dictionaries](../../tests/types/specialization/dictionaries.lr) | R003, R027–R031, R122 |
-| MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lr), [representation](../../tests/ownership/raw/representation.lr) | R062, R076–R083 |
-| MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
-| RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
-| RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R065–R068, R142–R154, R156, P14a/b |
-| TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
-| SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
-| SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240, P18a/b |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr), [quotes](../../tests/syntax/literals/quotes.lr), [scalars](../../tests/syntax/literals/scalars.lr), [signed](../../tests/syntax/literals/signed.lr), [unsigned](../../tests/syntax/literals/unsigned.lr), byte escapes [00–1f](../../tests/syntax/literals/byte_escapes_00_1f.lr), [20–3f](../../tests/syntax/literals/byte_escapes_20_3f.lr), [40–5f](../../tests/syntax/literals/byte_escapes_40_5f.lr), [60–7f](../../tests/syntax/literals/byte_escapes_60_7f.lr), [80–9f](../../tests/syntax/literals/byte_escapes_80_9f.lr), [a0–bf](../../tests/syntax/literals/byte_escapes_a0_bf.lr), [c0–df](../../tests/syntax/literals/byte_escapes_c0_df.lr), [e0–fe](../../tests/syntax/literals/byte_escapes_e0_fe.lr) | R124, R189–R203, R205–R225, P00, P09–P13, P15, P16, P19, X000–X255, C000000–C110000, N1253–N1312 |
+| EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lyr), [quotation](../../tests/effects/staging/quotation.lyr), [conversion](../../tests/effects/staging/conversion.lyr), [initialization](../../tests/effects/staging/initialization.lyr) | R037–R042, R157, P04a/b, P05a/b |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lyr), [division](../../tests/evaluation/numbers/division.lyr), [widths](../../tests/evaluation/numbers/widths.lyr), [exact](../../tests/evaluation/numbers/exact.lyr), [floats](../../tests/evaluation/numbers/floats.lyr), [approximation](../../tests/evaluation/numbers/approximation.lyr), [constructions](../../tests/evaluation/numbers/constructions.lyr), [negative by negative](../../tests/evaluation/numbers/negative_by_negative.lyr), [negative by positive](../../tests/evaluation/numbers/negative_by_positive.lyr), [zero by nonzero](../../tests/evaluation/numbers/zero_by_nonzero.lyr), [positive by negative](../../tests/evaluation/numbers/positive_by_negative.lyr), [positive by positive](../../tests/evaluation/numbers/positive_by_positive.lyr), byte successors [00–1f](../../tests/evaluation/numbers/byte_successors_00_1f.lyr), [20–3f](../../tests/evaluation/numbers/byte_successors_20_3f.lyr), [40–5f](../../tests/evaluation/numbers/byte_successors_40_5f.lyr), [60–7f](../../tests/evaluation/numbers/byte_successors_60_7f.lyr), [80–9f](../../tests/evaluation/numbers/byte_successors_80_9f.lyr), [a0–bf](../../tests/evaluation/numbers/byte_successors_a0_bf.lyr), [c0–df](../../tests/evaluation/numbers/byte_successors_c0_df.lyr), [e0–fe](../../tests/evaluation/numbers/byte_successors_e0_fe.lyr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U000–U255, F32_0–F32_7, F64_0–F64_7, I1037–I1252 |
+| EFF.TASK | [tasks](../../tests/effects/tasks/tasks.lyr) | R021–R026 |
+| EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lyr), [resumption](../../tests/effects/handlers/resumption.lyr) | R049–R057 |
+| TYP.CONV | [conversion](../../tests/types/conversion/conversion.lyr) | R058–R060 |
+| MEM.CHECK | [machine](../../tests/ownership/validation/machine.lyr), [boundaries](../../tests/ownership/validation/boundaries.lyr), [models](../../tests/ownership/validation/models.lyr) | R084–R095 |
+| MEM.OWN | [moves](../../tests/ownership/owners/moves.lyr), [closures](../../tests/ownership/owners/closures.lyr), [cleanup](../../tests/ownership/owners/cleanup.lyr) | R001, R002, R004–R012 |
+| MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lyr) | R069–R075 |
+| TYP.PROOF | [proofs](../../tests/types/proofs/proofs.lyr) | R034–R036, R061, R063, R064, P07a/b |
+| TYP.SPEC | [specialization](../../tests/types/specialization/specialization.lyr), [dictionaries](../../tests/types/specialization/dictionaries.lyr) | R003, R027–R031, R122 |
+| MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lyr), [representation](../../tests/ownership/raw/representation.lyr) | R062, R076–R083 |
+| MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lyr), [pins](../../tests/ownership/allocation/pins.lyr), [futures](../../tests/ownership/allocation/futures.lyr) | R013–R020 |
+| RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lyr), [budgets](../../tests/evaluation/costs/budgets.lyr) | R043–R048 |
+| RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lyr), [order](../../tests/evaluation/terms/order.lyr), [clauses](../../tests/evaluation/terms/clauses.lyr), [application](../../tests/evaluation/terms/application.lyr) | R065–R068, R142–R154, R156, P14a/b |
+| TYP.PROD | [labels](../../tests/types/products/labels.lyr), [defaults](../../tests/types/products/defaults.lyr), [spreads](../../tests/types/products/spreads.lyr), [assignment](../../tests/types/products/assignment.lyr) | R158–R188, P06a/b |
+| SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lyr), [expansion](../../tests/syntax/grammars/expansion.lyr), [parsing](../../tests/syntax/grammars/parsing.lyr), [runtime](../../tests/syntax/grammars/runtime.lyr) | R241–R269 |
+| SYN.OP | [names](../../tests/syntax/operators/names.lyr), [precedence](../../tests/syntax/operators/precedence.lyr), [resolution](../../tests/syntax/operators/resolution.lyr) | R226–R240, P18a/b |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lyr), [values](../../tests/syntax/literals/values.lyr), [ranges](../../tests/syntax/literals/ranges.lyr), [bytes](../../tests/syntax/literals/bytes.lyr), [characters](../../tests/syntax/literals/characters.lyr), [text](../../tests/syntax/literals/text.lyr), [escapes](../../tests/syntax/literals/escapes.lyr), [interpolation](../../tests/syntax/literals/interpolation.lyr), [quotes](../../tests/syntax/literals/quotes.lyr), [scalars](../../tests/syntax/literals/scalars.lyr), [signed](../../tests/syntax/literals/signed.lyr), [unsigned](../../tests/syntax/literals/unsigned.lyr), byte escapes [00–1f](../../tests/syntax/literals/byte_escapes_00_1f.lyr), [20–3f](../../tests/syntax/literals/byte_escapes_20_3f.lyr), [40–5f](../../tests/syntax/literals/byte_escapes_40_5f.lyr), [60–7f](../../tests/syntax/literals/byte_escapes_60_7f.lyr), [80–9f](../../tests/syntax/literals/byte_escapes_80_9f.lyr), [a0–bf](../../tests/syntax/literals/byte_escapes_a0_bf.lyr), [c0–df](../../tests/syntax/literals/byte_escapes_c0_df.lyr), [e0–fe](../../tests/syntax/literals/byte_escapes_e0_fe.lyr) | R124, R189–R203, R205–R225, P00, P09–P13, P15, P16, P19, X000–X255, C000000–C110000, N1253–N1312 |
 
 ## Reading a case
 
-[cases.lr](cases.lr) reads these fields of each product in this order.
+[cases.lyr](cases.lyr) reads these fields of each product in this order.
 
-```lr
+```lyren
 let byte_wraps := (
   id := "RUN.NUM.001",
   legacy := (law := "R096", boundary := "U255"),
@@ -78,7 +78,7 @@ quotes, and closes on a line of spaces and the same run. So four quotes
 enclose `"""` and five enclose `""""`, as in R218's source. Every content
 line starts with that indentation or is blank, and the last line break
 belongs to the delimiter, as `syntax_contents` in
-[text.lr](../../../syntax/text.lr) reads it. [ids.lr](ids.lr) checks the
+[text.lyr](../../../syntax/text.lyr) reads it. [ids.lyr](ids.lyr) checks the
 shape of every ID, keeps each case ID once and each case in its shard's
 family. A shard has at most 65,535 bytes. A refusal names the shard and
 line on standard error, or the line of shards.txt for an empty line or a
@@ -92,21 +92,21 @@ hold, so it stays a file.
 ## Replay
 
 The [corpus runner](../../../../tests/corpus/README.md) reads the cases
-through [rows.lr](rows.lr), each shard that [shards.txt](shards.txt)
+through [rows.lyr](rows.lyr), each shard that [shards.txt](shards.txt)
 lists in a child process of its own. The child writes the decoded source
-of each legacy ID to `DIR/ID.lr` and the row that the ID had in
+of each legacy ID to `DIR/ID.lyr` and the row that the ID had in
 tests/cases.jsonl to `DIR/legacy`, adding `case` and naming that file,
 and hands the case IDs read so far to the next child in `DIR/legacy.ids`.
 `DIR/rows` is tests/cases.jsonl followed by `DIR/legacy`. The runner's
 integrity check, policy probe, adapter runs and `--rows` read it, and
-`--rows` stops after the check. The [report driver](../../../../.x/corpus.lr)
+`--rows` stops after the check. The [report driver](../../../../.x/corpus.lyr)
 audits the same rows and reads their statuses for coverage, so every
 legacy ID keeps its result and its family in the report. A case costs
 about 1 KB of a child's arena of 1 MiB, which nothing frees. One child
 for every shard had 250,000 bytes left with 615 rows, while each child
 of a shard still finishes after allocating 800,000 bytes first.
 
-The [audit](../../../../.x/audit.lr) moves each ID from its law, its file
+The [audit](../../../../.x/audit.lyr) moves each ID from its law, its file
 in tests/cases and its row to state 3. The row of a legacy case moves a
 law straight to 3 and any other ID from none, so a stale file, a second
 row or a missing law example fails. At the end every ID must be at 3,
@@ -134,13 +134,13 @@ when a slice moved.
    in shards.txt.
 3. Delete the rows and files. tests/cases.jsonl stays below 666 lines,
    so it needs no ceiling in
-   [layout.lr](../../../../tests/compiler/tooling/layout.lr).
+   [layout.lyr](../../../../tests/compiler/tooling/layout.lyr).
 4. Regenerate the manifest line anchors of
    [38-rules.md](../../spec/38-rules.md) and point each moved law at its
    case.
 5. Run the runner before and after with `--verify --boundaries` and the
    full literal adapter. The sorted results must agree, and each
-   `DIR/ID.lr` must equal the deleted file byte for byte.
+   `DIR/ID.lyr` must equal the deleted file byte for byte.
 6. Record the slice in slices.md.
 
 On Darwin, trim the unit as the

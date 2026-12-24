@@ -14,21 +14,21 @@ declaration whose call dropped each resource.
 
 | Row | Program | Checked | Run |
 | --- | --- | --- | --- |
-| skip | [skip.lr](skip.lr): `probe` returns true, subject `none` | accepted | no entry, `empty`, nothing to drop |
-| commit | [commit.lr](commit.lr): `probe` returns true | accepted | 1 entry, `use`, dropped in `use` |
-| fallback | [fallback.lr](fallback.lr): `probe` returns false | accepted | 1 entry, `recover`, dropped in `recover` |
-| local | [local.lr](local.lr): `probe` spends a fresh token, false | accepted | 1 entry, `recover`, token dropped in `spend` |
-| log | [log.lr](log.lr): `probe` logs | rejected effect | |
-| dead | [dead.lr](dead.lr): `probe` logs, subject `none` | rejected effect | |
-| move | [move.lr](move.lr): `probe` takes `handle` by value | rejected ownership | |
-| unique | [unique.lr](unique.lr): `probe` takes `mut handle` | rejected ownership | |
-| poly | [poly.lr](poly.lr): `probe` passes the pure `ready` to `apply`, whose effects are its predicate's | accepted | 1 entry, `use`, dropped in `use` |
-| open | [open.lr](open.lr): `probe` has an effect variable that no input fixes | rejected effect | |
-| hidden | [hidden.lr](hidden.lr): `probe` passes a logging clause to `apply` | rejected effect | |
-| failure | [failure.lr](failure.lr): `probe` calls `fail` in a branch that never runs | rejected effect | |
-| partial | [partial.lr](partial.lr): `probe` calls itself in a branch that never runs, with a signature that admits `diverge` | rejected effect | |
-| suspend | [suspend.lr](suspend.lr): `probe` awaits a future of `true` that it makes | rejected effect | |
-| cell | [cell.lr](cell.lr): the handle is a `cell u32`, and `probe` writes through its shared loan with `cell.set` | rejected effect | |
+| skip | [skip.lyr](skip.lyr): `probe` returns true, subject `none` | accepted | no entry, `empty`, nothing to drop |
+| commit | [commit.lyr](commit.lyr): `probe` returns true | accepted | 1 entry, `use`, dropped in `use` |
+| fallback | [fallback.lyr](fallback.lyr): `probe` returns false | accepted | 1 entry, `recover`, dropped in `recover` |
+| local | [local.lyr](local.lyr): `probe` spends a fresh token, false | accepted | 1 entry, `recover`, token dropped in `spend` |
+| log | [log.lyr](log.lyr): `probe` logs | rejected effect | |
+| dead | [dead.lyr](dead.lyr): `probe` logs, subject `none` | rejected effect | |
+| move | [move.lyr](move.lyr): `probe` takes `handle` by value | rejected ownership | |
+| unique | [unique.lyr](unique.lyr): `probe` takes `mut handle` | rejected ownership | |
+| poly | [poly.lyr](poly.lyr): `probe` passes the pure `ready` to `apply`, whose effects are its predicate's | accepted | 1 entry, `use`, dropped in `use` |
+| open | [open.lyr](open.lyr): `probe` has an effect variable that no input fixes | rejected effect | |
+| hidden | [hidden.lyr](hidden.lyr): `probe` passes a logging clause to `apply` | rejected effect | |
+| failure | [failure.lyr](failure.lyr): `probe` calls `fail` in a branch that never runs | rejected effect | |
+| partial | [partial.lyr](partial.lyr): `probe` calls itself in a branch that never runs, with a signature that admits `diverge` | rejected effect | |
+| suspend | [suspend.lyr](suspend.lyr): `probe` awaits a future of `true` that it makes | rejected effect | |
+| cell | [cell.lyr](cell.lyr): the handle is a `cell u32`, and `probe` writes through its shared loan with `cell.set` | rejected effect | |
 
 These rows are pending until the checker has the feature in the second
 column.

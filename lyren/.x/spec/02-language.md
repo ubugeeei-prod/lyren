@@ -8,7 +8,7 @@ This chapter specifies the full language draft. [S0](s0/) has its own smaller gr
 
 ## Source and formatting
 
-Use `.lr` source files. Accept UTF-8 and diagnose malformed bytes before normal parsing. Keep original bytes and offsets available to recovery tools. Write quantifiers, orders and logical connectives as mathematical symbols, as in `∀ (n : nat) -> 0 ≤ n`. Each symbol has an [ASCII input spelling](03-syntax.md#tokens-and-source-spans), which the formatter replaces. Unicode letters are permitted in names. Compare identifiers in NFC, preserving spelling for display and edits. Do not infer type, constructor, variable or module status from capitalization. Use snake_case in the public library and examples. Alternative accepted arrows must lead to the same term. See the [syntax profile](03-syntax.md).
+Use `.lyr` source files. Accept UTF-8 and diagnose malformed bytes before normal parsing. Keep original bytes and offsets available to recovery tools. Write quantifiers, orders and logical connectives as mathematical symbols, as in `∀ (n : nat) -> 0 ≤ n`. Each symbol has an [ASCII input spelling](03-syntax.md#tokens-and-source-spans), which the formatter replaces. Unicode letters are permitted in names. Compare identifiers in NFC, preserving spelling for display and edits. Do not infer type, constructor, variable or module status from capitalization. Use snake_case in the public library and examples. Alternative accepted arrows must lead to the same term. See the [syntax profile](03-syntax.md).
 
 Spacing separates tokens. Line breaks and indentation are not block delimiters. Preserve comments and their attachment. The formatter places one blank line between top-level declarations, lets imports on adjacent lines form a group, keeps leading comments with their declaration, groups related locals, and prints each sum constructor on its own line. Put function clauses one level below their declaration and match arms one level below the line introducing the match. A level is two spaces. Do not vertically align unrelated equals signs. Parsing must be possible before type checking.
 
@@ -63,7 +63,7 @@ Binder names are local. Even a binder referenced in a dependent result
 can be consistently renamed without changing how callers apply the function.
 There is no call-site lookup by explicit parameter name.
 
-```lr
+```lyren
 let add :=
   | (x : u32) (y : u32) -> x + y
 
@@ -101,7 +101,7 @@ Use one binder per independent input. Use a product when the caller
 already has one value, for example an item from zip. Both conventions
 can use the same implementation.
 
-```lr
+```lyren
 let env.std.function.(curry, uncurry)
 
 let difference : u8 -> u8 -> u8 :=
@@ -127,7 +127,7 @@ Export the same ordinary functions from `env.core.function` and
 `env.std.function`. Their strict binary equations, after binding f once,
 are
 
-```lr
+```lyren
 let curry :=
   | f x y -> f (x, y)
 
@@ -161,7 +161,7 @@ overload search nor an expected result may insert an adapter.
   runtime arity test. Preserve address identity where observable. An
   escaping prefix still needs its live captures and their exact lifetime.
 
-See [adapter cases](../tests/inference/operators/adapters.lr).
+See [adapter cases](../tests/inference/operators/adapters.lyr).
 
 ### Projections and pipelines
 
@@ -223,8 +223,8 @@ is intentional. Choosing an argument position by type would introduce a
 second application rule alongside the last-input pipe and could silently
 change partial application as a signature evolves.
 
-See [input trees](../tests/syntax/inputs/projections.lr) and
-[receiver checks](../tests/inference/patterns/projections.lr).
+See [input trees](../tests/syntax/inputs/projections.lyr) and
+[receiver checks](../tests/inference/patterns/projections.lyr).
 
 ### Stage boundaries and partial application
 
@@ -233,7 +233,7 @@ explicit input, after its written arguments. Selection stays attached to
 its receiver. A postfix operation stays inside its operand's existing
 syntactic boundary. No stage inspects a type to decide what to parse.
 
-```lr
+```lyren
 let names :=
   (url |> fetch headers).await?.users
     |> filter .active
@@ -267,7 +267,7 @@ Use `(fetch url).await?` to await the call. A named projection such as
 stage. Never lift a stage over a result, future or iterator implicitly.
 To repeat a boundary, name an ordinary function at the point of use.
 
-```lr
+```lyren
 let load_users :=
   | url -> (url |> fetch headers).await?.users
 
@@ -329,9 +329,9 @@ separator of a projection argument and keep postfix operators attached.
 These are formatter rules only. Newlines never retarget an operation.
 A final pipe with no stage keeps a missing operand for the editor.
 
-See [stage trees](../tests/inference/pipelines/stages.lr),
-[applications](../tests/inference/pipelines/inputs.lr) and
-[effects](../tests/inference/pipelines/effects.lr).
+See [stage trees](../tests/inference/pipelines/stages.lyr),
+[applications](../tests/inference/pipelines/inputs.lyr) and
+[effects](../tests/inference/pipelines/effects.lyr).
 
 ## Grouping and evaluation
 
@@ -435,7 +435,7 @@ ordinary operator holes and named functions. A binary infix occurrence
 supplies two successive inputs in source order. The parenthesized
 operator names the same binding with both inputs still open.
 
-```lr
+```lyren
 let subtract : u8 -> u8 -> u8 := (_-_)
 let from_ten := subtract 10
 
@@ -450,7 +450,7 @@ the chosen dictionary. A later call cannot reopen its selection. Read
 `x |> (_-_) y` as applying the stage to x last, with x evaluated first.
 No reverse section is inferred. The underscores in an operator name
 denote its declared holes. They introduce no general placeholder syntax.
-A bare operator need not allocate a closure. See [function cases](../tests/inference/operators/functions.lr).
+A bare operator need not allocate a closure. See [function cases](../tests/inference/operators/functions.lyr).
 
 Keep the selected binder modes through partial application. In particular
 a [lazy parameter](21-resources.md) controls demand even through a saved

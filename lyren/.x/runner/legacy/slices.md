@@ -22,7 +22,7 @@ P04a, P05a and P10a moved with their pairs.
 | SYN.LIT.002 | R190, P10b | check rejected |
 | SYN.LIT.003 | R203, X255 | hex ff |
 
-At this revision the [literal adapter](../../../../tests/corpus/adapter.lr)
+At this revision the [literal adapter](../../../../tests/corpus/adapter.lyr)
 reproduces the three expression cases and answers `unsupported` for the
 six module IDs. No stage checks a module case for its rule:
 
@@ -46,8 +46,8 @@ is open.
 ## Numerals
 
 The pairs P00, P11, P12, P13 and P19 and the laws R189, R191, R192 and
-R193 joined SYN.LIT: spellings in numerals.lr, exact values in values.lr
-and destination ranges in ranges.lr. Each source had one ID. The literal
+R193 joined SYN.LIT: spellings in numerals.lyr, exact values in values.lyr
+and destination ranges in ranges.lyr. Each source had one ID. The literal
 adapter answers `unsupported` for all fourteen.
 
 - With `D` the dependent checker stops at the unknown name `u8` (E32) in
@@ -68,8 +68,8 @@ adapter answers `unsupported` for all fourteen.
 
 The laws R037–R042 follow the rows of chapter 9's stage table, so they
 joined EFF.STAGE: the quotation laws R037, R038 and R039 in
-quotation.lr, R041's embedded array beside R040 in comptime.lr and R042's
-reduced length in conversion.lr. Each source had one ID, and three keep
+quotation.lyr, R041's embedded array beside R040 in comptime.lyr and R042's
+reduced length in conversion.lyr. Each source had one ID, and three keep
 the setup of a scenario in their context. The literal adapter answers
 `unsupported` for all five. With `D` the dependent checker stops at the
 list literal (E30) in R041 and R042, at the unknown name `expr` (E32) in
@@ -78,9 +78,9 @@ R037 and at `quote` (E31) in R038 and R039, so all five are pending.
 ## Arithmetic
 
 The book's division and precision laws R125–R138 and the pairs P01, P02
-and P03 joined RUN.NUM: quotients and zero divisors in division.lr,
-fixed widths in widths.lr, two roundings beside R155 in floats.lr and
-growth, tolerance and library laws in approximation.lr. P01b and R128
+and P03 joined RUN.NUM: quotients and zero divisors in division.lyr,
+fixed widths in widths.lyr, two roundings beside R155 in floats.lyr and
+growth, tolerance and library laws in approximation.lyr. P01b and R128
 both reject a zero denominator but differ in bytes, so they stay apart.
 The literal adapter answers `unsupported` for all twenty, and with `D`
 the dependent checker stops at a slash or a name in every module case
@@ -91,9 +91,9 @@ P03 have no next-dialect control yet.
 
 ## Machine and mathematical numbers
 
-The laws R097–R109 joined RUN.NUM. The float laws went to floats.lr,
-R100 and R101 to exact.lr with R125's growth, R105 to approximation.lr
-beside R136, and the four library laws to constructions.lr, which also
+The laws R097–R109 joined RUN.NUM. The float laws went to floats.lyr,
+R100 and R101 to exact.lyr with R125's growth, R105 to approximation.lyr
+beside R136, and the four library laws to constructions.lyr, which also
 took R137 and R138: that shard follows chapter 14's paragraph on library
 constructions law by law. Moving a case kept its ID. The literal adapter
 answers `unsupported` for all thirteen. R097 stops the dependent checker
@@ -104,10 +104,10 @@ checker rejects `f32` as `scope`, so no stage knows the float types yet.
 
 The book's inference and conversion laws R110–R124 are numeric rules
 too, so all but R122 joined the RUN.NUM shards of their concept: ties,
-pi at binary32 and strict order in floats.lr, the rational default,
-immediate storage and exact scaling in exact.lr, comptime folding in
-widths.lr, rounding error, the sine lemma and explicit approximation in
-approximation.lr, and static shapes and units in constructions.lr.
+pi at binary32 and strict order in floats.lyr, the rational default,
+immediate storage and exact scaling in exact.lyr, comptime folding in
+widths.lyr, rounding error, the sine lemma and explicit approximation in
+approximation.lyr, and static shapes and units in constructions.lyr.
 R124's literal at the nominal `yen` joined SYN.LIT's ranges. R122, the
 dispatch of known dictionaries, belongs to chapter 9 and stays in
 tests/cases for a slice of its own. The literal adapter answers
@@ -117,10 +117,10 @@ tests/cases for a slice of its own. The literal adapter answers
 
 The book's values and computation laws R142–R154 and R156 state how
 chapter 2's terms evaluate, so they form RUN.EVAL: sharing, delay and
-memoization in sharing.lr, argument and component order and laziness in
-order.lr, arm priority, skipped guards and structural recursion in
-clauses.lr, and partial application, currying, captures and saturated
-calls in application.lr. Six observe traces, which the reader takes as
+memoization in sharing.lyr, argument and component order and laziness in
+order.lyr, arm priority, skipped guards and structural recursion in
+clauses.lyr, and partial application, currying, captures and saturated
+calls in application.lyr. Six observe traces, which the reader takes as
 products of texts and the runner gives back as the JSON arrays that the
 rows held. The literal adapter answers `unsupported` for all fourteen.
 R139, R140 and R141, the scale, range and generalization of numbers,
@@ -131,9 +131,9 @@ records.
 
 The laws R194–R202 complete the rule index's group of literals and
 characters, so they joined SYN.LIT with the pairs P09 and P15: the
-scalar of a char in characters.lr, the bytes of text beside R203 in
-bytes.lr, and decoding, views, indexing, graphemes, normalization and
-ASCII in text.lr. R201 and P09b both reject `'ab'` but differ by P09b's
+scalar of a char in characters.lyr, the bytes of text beside R203 in
+bytes.lyr, and decoding, views, indexing, graphemes, normalization and
+ASCII in text.lyr. R201 and P09b both reject `'ab'` but differ by P09b's
 annotation, so they stay apart. R194, R200 and R202 hold UTF-8 beyond
 ASCII, which the reader decodes as the lexer does. No stage checks any
 of the thirteen for its rule:
@@ -160,8 +160,8 @@ nfc or writes a code point past U+10FFFF as a char.
 The book's labeled product laws R158–R171 and the pair P06 follow
 chapter 2's labels, spread and assignment and chapter 7's products, so
 they form TYP.PROD: construction, lookup, order and repeated, unknown,
-missing or shorthand fields in labels.lr, initializers in defaults.lr
-and spreads in spreads.lr. R162 and P06b both reject a repeated label but
+missing or shorthand fields in labels.lyr, initializers in defaults.lyr
+and spreads in spreads.lyr. R162 and P06b both reject a repeated label but
 differ in bytes, so they stay apart. The literal adapter answers
 `unsupported` for all sixteen, and with `D` the dependent checker stops
 at the `=` of the first field (E31) in R162, P06a and P06b.
@@ -178,10 +178,10 @@ conflict, and three of them do:
 
 R160's anonymous product keeps its observation under the current rules.
 The next checker shows the current side of R161 and R165 on suite 39's
-programs: [ordered](../../../../tests/compiler/defaults/cases/ordered.lr)
-is accepted, [reversed](../../../../tests/compiler/defaults/cases/reversed.lr)
+programs: [ordered](../../../../tests/compiler/defaults/cases/ordered.lyr)
+is accepted, [reversed](../../../../tests/compiler/defaults/cases/reversed.lyr)
 is `rejected type@160` and
-[bare_names](../../../../tests/compiler/defaults/cases/bare_names.lr)
+[bare_names](../../../../tests/compiler/defaults/cases/bare_names.lyr)
 `rejected type@154`. It also rejects a repeated label in a product
 literal, `let p := (x := u32 1, x := u32 2)`, as `scope@22`, an unknown
 field as `type@91` and a missing required one as `type@66`, and accepts
@@ -195,9 +195,9 @@ can mark a singleton.
 
 The laws R172–R188 finish chapter 2's section: spread names, overrides,
 competing sources, ownership, privacy, forwarding and dependent lengths
-joined spreads.lr, and simultaneous assignment's snapshot, order,
+joined spreads.lyr, and simultaneous assignment's snapshot, order,
 failure, shape, invariants, swaps, aliasing, capacity, storage and
-atomicity form assignment.lr. Each source had one ID, and the current
+atomicity form assignment.lyr. Each source had one ID, and the current
 rules agree with every observation, read with the next dialect's `:=`
 for the draft's `=`. Chapter 2 orders the right sides left to right,
 chapter 21 keeps capacity apart from initialized length and chapter 25
@@ -215,9 +215,9 @@ assignment, so neither concept has a next-dialect control yet.
 
 The rule index files R139, R140 and R141 under values and computation,
 but chapter 14 states them, so they joined RUN.NUM: R139's fixed scale
-beside the other output precision laws in approximation.lr, R140's range
-in widths.lr and R141's two instantiations of `1 / 3` beside the
-rational default in exact.lr. Each source had one ID. No chapter names
+beside the other output precision laws in approximation.lyr, R140's range
+in widths.lyr and R141's two instantiations of `1 / 3` beside the
+rational default in exact.lyr. Each source had one ID. No chapter names
 R140's `parse_as`; chapter 14 states its range rule for literals, which
 the case applies to parsed text. The literal adapter answers
 `unsupported` for all three. With `D` the dependent checker stops at
@@ -229,9 +229,9 @@ TYP.SPEC under [Ownership](#ownership), since chapter 9 states it.
 
 The rule index files R043–R048 under metaprogramming and staging, but
 they state costs and termination, so they form RUN.COST: divergence,
-mutual tail calls and tail construction in recursion.lr, and an unmet
+mutual tail calls and tail construction in recursion.lyr, and an unmet
 stack limit, peak against cumulative allocation and the query algebra
-in budgets.lr. Each source had one ID. Chapter 8 lets uncertified
+in budgets.lyr. Each source had one ID. Chapter 8 lets uncertified
 recursion carry `diverge`, and chapters 21 and 31 state the budgets
 exactly: sixteen cumulative bytes and eight peak bytes for two steps of
 eight, sequential sums, the largest branch, and rejection of a hard
@@ -254,8 +254,8 @@ stage measures a stack, allocation or query budget yet.
 
 The rule index's allocation and address laws R013–R020 follow chapter
 21's placement and costs, so they form MEM.ALLOC: the caller's region,
-exhaustion and initialization in regions.lr, pinned handles and local
-pins in pins.lr, and awaiting and cancelling futures in futures.lr.
+exhaustion and initialization in regions.lyr, pinned handles and local
+pins in pins.lyr, and awaiting and cancelling futures in futures.lyr.
 R018 and R019 name the same bytes, `t.await`, but differ in context and
 observation, so they stay two cases with one digest. The other sources
 had one ID each. Chapter 21 states R013, R014 and R016–R019, chapter 25
@@ -301,7 +301,7 @@ use, reborrows and disjoint access sets follow its usage and lifetime,
 so they form MEM.BORROW. Provenance, element offsets, alignment,
 initialization, foreign layout, byte order, bit fields and volatile
 reads follow its places, bits and raw memory, so they form MEM.RAW, in
-pointers.lr and representation.lr. Each source had one ID, and every
+pointers.lyr and representation.lyr. Each source had one ID, and every
 observation agrees with the current rules. All but R081 are scenarios
 whose setup is prose, so neither compiler pipeline reads them, and the
 literal adapter answers `unsupported` for all fifteen. R061–R068
@@ -311,9 +311,9 @@ followed in [Proofs and patterns](#proofs-and-patterns).
 
 The rule index's usage and ownership laws follow chapter 21's usage and
 lifetime, so eleven of them form MEM.OWN: duplication, drops, exclusive
-arms and guarded moves in moves.lr, captures and one-shot closures in
-closures.lr, and partial moves, fallible close, scoped cleanup and
-escaping references in cleanup.lr. R003 erases bounds evidence and
+arms and guarded moves in moves.lyr, captures and one-shot closures in
+closures.lyr, and partial moves, fallible close, scoped cleanup and
+escaping references in cleanup.lyr. R003 erases bounds evidence and
 R122 dispatches a known dictionary, which chapter 9 states together:
 "Specialize known dictionaries and remove unused evidence." They form
 TYP.SPEC. Each source had one ID, and every observation agrees with the
@@ -346,9 +346,9 @@ literal adapter answers `unsupported` for all eight.
 
 R027–R031 resolve, derive and specialize dictionaries, so they joined
 TYP.SPEC: derivation, an imported alternative and a local dictionary
-for a foreign pair in dictionaries.lr, which chapter 9 states nearly
+for a foreign pair in dictionaries.lyr, which chapter 9 states nearly
 word for word, and a static branch on a type description and
-guaranteed CPU features in specialization.lr beside R003 and R122. No
+guaranteed CPU features in specialization.lyr beside R003 and R122. No
 chapter states R030's static branch, and chapter 36 only lets a board
 descriptor name the CPU and its features, so R030's first arm and
 R031's absent runtime probe are the laws' alone. Each source had one
@@ -360,13 +360,13 @@ tactics, followed with R061–R068.
 
 Refinement, search and tactics (R034–R036) and linear transport,
 reflection and NaN equality (R061, R063, R064) state what evidence and
-conversion accept, so they form TYP.PROOF in proofs.lr: chapter 9's
+conversion accept, so they form TYP.PROOF in proofs.lyr: chapter 9's
 propositions and equality, chapter 27's checked transport, by which a
 mathematical equivalence alone preserves no runtime resource, chapter
 40's refusal to analyze arbitrary inhabitants of type, and chapter 14's
 note that IEEE comparison with NaN differs from path reflexivity. R062's
 size of a concrete representation joined MEM.RAW, and the guard and
-pattern laws R065–R068 joined RUN.EVAL's clauses.lr: a positive guard's
+pattern laws R065–R068 joined RUN.EVAL's clauses.lyr: a positive guard's
 evidence, guards that cover no input by themselves, a failed extractor
 and a prism round trip, as chapters 2 and 6 state them. Each source had
 one ID, and every observation agrees with the current rules. The literal
@@ -378,10 +378,10 @@ patterns.
 
 The rule index's syntax scope laws R241–R256 follow chapter 2's
 operators and extension scopes, so they form SYN.GRAMMAR: introduction,
-visibility, scope exit and re-export in scope.lr, hygiene, expansion
-types, origins, rename, free references and inspection in expansion.lr,
+visibility, scope exit and re-export in scope.lyr, hygiene, expansion
+types, origins, rename, free references and inspection in expansion.lyr,
 and embedding, ambiguity, invalidation, formatting and agreement in
-parsing.lr. Chapter 2 states all but two nearly word for word, and
+parsing.lyr. Chapter 2 states all but two nearly word for word, and
 chapter 32's editing and conformance supplies the rest: formatting
 requires idempotence (R252) and rename follows resolved identity (R251).
 R249 and R256 name the same bytes, `sql "select a"`, under different
@@ -392,7 +392,7 @@ literal adapter answers `unsupported` for all sixteen, which are
 scenarios whose setup is prose.
 
 The syntax extension runtime laws R257–R269 joined SYN.GRAMMAR in
-runtime.lr: shared checking, isolation at the delimiter, optional
+runtime.lyr: shared checking, isolation at the delimiter, optional
 completion, first-class parsers, build effects, reproduction, capture
 by spelling, forged nodes, nested origins, observed settings, recovery,
 completion budgets and fragment order. Chapter 2's operators and
@@ -405,16 +405,16 @@ syntax extension groups.
 ## Operators
 
 The rule index's names and operators R226–R240 form SYN.OP: scripts,
-arrow glyphs and NFC identifiers in names.lr, which chapter 3's tokens
+arrow glyphs and NFC identifiers in names.lyr, which chapter 3's tokens
 and source spans state; chains, precedence, mixfix, associativity,
 transitivity, cycles, unrelated operators and selective imports in
-precedence.lr; and partial application, overloading, recovery and
-formatting in resolution.lr, which chapter 2's operators and extension
+precedence.lyr; and partial application, overloading, recovery and
+formatting in resolution.lyr, which chapter 2's operators and extension
 scopes and chapter 32's idempotent formatting state. Each source had one
 ID, and every observation agrees with the current rules. The contexts
 of R230, R233, R235 and R236 name `⊗` and `⊕`, so plain strings now
 hold well-formed UTF-8 too, and a malformed sequence in one stops the
-reader at its line (`precedence.lr:32: expected the end of a plain
+reader at its line (`precedence.lyr:32: expected the end of a plain
 string`). The literal adapter answers `unsupported` for all fifteen.
 The syntax README's links to R229 and R232 follow the cases.
 
@@ -435,10 +435,10 @@ terms, which the levels work owns.
 
 Sixteen of the rule index's strings and interpolation laws joined
 SYN.LIT: borrowing, ownership, C strings and the three lengths of a
-grapheme in text.lr; scalar and byte escapes, empty quotes, an unknown
-escape and decoded spans in escapes.lr; and SQL parameters, piped,
+grapheme in text.lyr; scalar and byte escapes, empty quotes, an unknown
+escape and decoded spans in escapes.lyr; and SQL parameters, piped,
 streamed, plain and nested holes, static concatenation and separators
-in interpolation.lr. Chapter 14's text representations and quotation
+in interpolation.lyr. Chapter 14's text representations and quotation
 and interpolation state each of them; R212's source is that chapter's
 own example. Each source had one ID, and every observation agrees with
 the current rules. The literal adapter still reproduces R207 from its
@@ -451,9 +451,9 @@ whose sources hold three quotes in a row.
 
 The rule index's low-level validation laws R084–R095 form MEM.CHECK:
 atomic orders, lane arithmetic, lane masks and assembly outputs in
-machine.lr, address spaces, calling conventions, C layout and the
-unsafe boundary in boundaries.lr, and model-checked accesses and
-generated inputs in models.lr. Chapters 21, 14, 35 and 23 state nine of
+machine.lyr, address spaces, calling conventions, C layout and the
+unsafe boundary in boundaries.lyr, and model-checked accesses and
+generated inputs in models.lyr. Chapters 21, 14, 35 and 23 state nine of
 them. Three are the laws' alone: no chapter states R086's lane count
 rule, R094's fitting generated inputs or R095's shrinking. R092 and
 R093 name the same bytes, `unsafe (ptr.write p 1)`, under different
@@ -465,13 +465,13 @@ and the boundary families.
 
 ## Quotes
 
-Five of those six joined SYN.LIT in quotes.lr: R214's `raw "\n${x}"`
+Five of those six joined SYN.LIT in quotes.lyr: R214's `raw "\n${x}"`
 and R219's `raw "\d+"` keep their backslashes and markers, R217 keeps
 the line break between its lines, R215 loses the closing indentation and
 keeps the relative one, and R218's four quotes enclose a run of three.
 Chapter 14's quotation and interpolation states each of them, and the
 next lexer's `syntax_contents` decodes each source to its expected text,
-as [contents.lr](../../../../tests/compiler/syntax/contents.lr) checks
+as [contents.lyr](../../../../tests/compiler/syntax/contents.lyr) checks
 too. The reader now takes a delimiter of three or more quotes and raw
 values, so the sources of R215, R217 and R218 keep their bytes inside
 four and five quotes, and the values with line breaks, quotes,
@@ -495,21 +495,21 @@ as the signed -128 and `X128` for `bytes "\x80"` written as the UTF-8 c2
 80 of U+0080.
 
 - C, the 17 scalar escapes of bytes literals, joined SYN.LIT in
-  scalars.lr. As chapter 3's literals state, a scalar up to `\u{7f}`
+  scalars.lyr. As chapter 3's literals state, a scalar up to `\u{7f}`
   writes one byte, up to `\u{7ff}` two, up to `\u{ffff}` three and up to
   `\u{10ffff}` four, while the surrogates `\u{d800}` to `\u{dfff}` and
   `\u{110000}` name no scalar and are rejected. The cases sit at the ends
   of these ranges.
 - F, the IEEE patterns that `bits` reads of zero, 1.5, 0.1, 16777217,
   -3.125, 1e-40 and 1e-5 at f32 and f64 and of negative zero at f32,
-  joined RUN.NUM in floats.lr beside R155, whose source F64_1 already
+  joined RUN.NUM in floats.lyr beside R155, whose source F64_1 already
   named. Chapter 14 rounds a literal directly to its destination with
   ties to even, so 16777217 becomes 16777216 at f32, 1e-40 is subnormal
   there, and negative zero keeps its sign bit. The floats header keeps
-  its four lines, so the anchors into floats.lr hold.
+  its four lines, so the anchors into floats.lyr hold.
 - N, `let n : T := v` at the least and greatest values of each integer
   width from 8 to 128 bits, their inner neighbors and one past either
-  end, joined SYN.LIT in signed.lr and unsigned.lr. Chapter 14 checks
+  end, joined SYN.LIT in signed.lyr and unsigned.lyr. Chapter 14 checks
   the sign-sensitive value against the destination's range. The sources
   bind with `:=`, so they are `dialect := next`.
 - I, `div`, `mod`, `quot` and `rem` of the dividends -128, -17, -7, -1,
@@ -521,15 +521,15 @@ as the signed -128 and `X128` for `bytes "\x80"` written as the UTF-8 c2
   operands are unconstrained whole numbers, so `div (-128) (-1)` is 128
   at arbitrary precision, while R130 keeps -128 at i8.
 - U, `(u8 n) + 1` for each n from 0 to 254, joined RUN.NUM in eight
-  shards named for the hex range of n, from byte_successors_00_1f.lr to
-  byte_successors_e0_fe.lr. Chapter 14 reduces unsigned addition modulo
+  shards named for the hex range of n, from byte_successors_00_1f.lyr to
+  byte_successors_e0_fe.lyr. Chapter 14 reduces unsigned addition modulo
   two to the width, so each of these successors is exact, and only
-  U255's `(u8 255) + 1`, which shares addition.lr with R096, wraps to
+  U255's `(u8 255) + 1`, which shares addition.lyr with R096, wraps to
   zero. The cases carry no comments: the header of each shard states the
   rule, and the source and value of each case show the rest.
 - X, `bytes "\xHH"` for each octet from 00 to fe, joined SYN.LIT in eight
-  shards named for the hex range, from byte_escapes_00_1f.lr to
-  byte_escapes_e0_fe.lr, beside X255 and R203 in bytes.lr. Chapter 3
+  shards named for the hex range, from byte_escapes_00_1f.lyr to
+  byte_escapes_e0_fe.lyr, beside X255 and R203 in bytes.lyr. Chapter 3
   keeps `\xHH` for bytes literals, and chapter 14 decodes it as one
   octet, so each case writes its octet alone, even the continuations and
   leads of UTF-8 and the octets that UTF-8 never uses, which the shard

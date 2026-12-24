@@ -2,12 +2,12 @@
 
 These hand translations exercise the [B0 instruction set](../../../lyren/bootstrap/b0/).
 The [self-build](../../../lyren/bootstrap/c0/core/) starts from `compiler.b0`.
-The word packer here predates the [CLI archive encoder](../../../lyren/build/pack.lr).
+The word packer here predates the [CLI archive encoder](../../../lyren/build/pack.lyr).
 
 ## C0 lexer fragments
 
-[digit.lr](digit.lr) is a Lyren definition, paired with a single-byte
-[probe](probe.lr). [digit.b0](digit.b0) is a hand translation of both,
+[digit.lyr](digit.lyr) is a Lyren definition, paired with a single-byte
+[probe](probe.lyr). [digit.b0](digit.b0) is a hand translation of both,
 not compiler output. The [C0 core](../../../lyren/bootstrap/c0/core/) also compiles the Lyren source directly.
 
 | Index | Instruction | Correspondence |
@@ -24,7 +24,7 @@ checks against the generated image.
 
 ## Compiling one decimal expression
 
-[decimal.lr](decimal.lr) and digit.lr define a narrow compiler from a
+[decimal.lyr](decimal.lyr) and digit.lyr define a narrow compiler from a
 nonempty sequence of ASCII digits to a B0 image. Supply the digits on stdin
 without a trailing newline. Empty output means rejection. An execution trap
 is a separate failure. This probe has no source diagnostics yet.
@@ -56,7 +56,7 @@ compiler.
 
 ## Rebuilding the images
 
-[pack.lr](pack.lr) uses the same digit classifier. Its manually translated
+[pack.lyr](pack.lyr) uses the same digit classifier. Its manually translated
 seed reads a decimal opcode line followed by a decimal operand line per
 instruction. Every line ends in LF. The first pair in digit.words is 18
 and 0 (Read). The packer emits a header and little-endian records.

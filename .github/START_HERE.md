@@ -41,12 +41,12 @@ The instructions live in the repository under `.agents/skills/`.
 
 | Order | Work and entry point | Evidence and next step |
 | --- | --- | --- |
-| Ready | [Literal contract and corpus](../tests/README.md#which-dialect-to-use) | T and N use `:=`. The partial adapter passes 1,077 boundary inputs. The [standard library suite](../lyren/std/spec.lr) checks all 256 individual octets separately. |
+| Ready | [Literal contract and corpus](../tests/README.md#which-dialect-to-use) | T and N use `:=`. The partial adapter passes 1,077 boundary inputs. The [standard library suite](../lyren/std/spec.lyr) checks all 256 individual octets separately. |
 | Done | [Next-dialect checker](../lyren/elaborate/) | The [four-input probe](../tests/corpus/README.md#next-dialect-literal-probe) gives accept, reject, accept, reject. Escape errors are `rejected literal` at the backslash. No suite replays the probe yet, and byte literals are unsupported. |
-| Done | [Compiler adapter](../tests/corpus/compiler.lr) | `compiler next` routes module checks through the parse filter, group filter and checker, reported apart from `lr check --dependent` in coverage.md. It passes the 256 T rows and the 60 N rows, with no failure. X requires an actual hex observation. |
+| Done | [Compiler adapter](../tests/corpus/compiler.lyr) | `compiler next` routes module checks through the parse filter, group filter and checker, reported apart from `lr check --dependent` in coverage.md. It passes the 256 T rows and the 60 N rows, with no failure. X requires an actual hex observation. |
 | 1 | [Integer scalars](../lyren/elaborate/) | The checker reads signed decimal and hex numerals and range checks every type from u8 to i128, as the [judgment replay](../tests/compiler/judgments/README.md#numeral-matrix) pins at each edge. Next, give the [evaluator](../lyren/interpret/) negative numbers, numbers beyond 64 bits, numerals with a point or an exponent and a choice between heads by the new types, whose runs are unsupported, then add at those types. The filters go through the [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens), and the [resource report](../.x/coverage.md) lists how much of its limits each one takes. The checker is the tightest: compute what needs no type in the parse filter and store it as a [node fact](../lyren/elaborate/README.md). |
-| Done | [Explicit layout](../lyren/elaborate/) | The checker reads `layout packed t` for a record `t` as a distinct type with no implicit conversion, and `wire_header (...)` constructs one; the [packed shard](../lyren/.x/tests/types/layout/packed.lr) records 8 cases. The [layout engine](../lyren/compiler/layout/) packs the two fields of `packed (a, b)` with alignment one, places the second field at offset 1 for `uint 8` then `uint 32`, and refuses a C boundary without a binding. `layout c`, `layout (align n)` and packing a non-record remain unsupported. |
-| 2 | [Declared sums](../lyren/elaborate/rules.md) | The checker and the evaluator read sums of at most one parameter whose constructors take nothing, one field or a pair, recursive ones included, as [TYP.MATCH](../lyren/.x/tests/types/matches/sums.lr) and [TYP.REC](../lyren/.x/tests/types/recursion/) show. Four rules need a decision in the specification first: whether storage that a recursive payload requests may stay out of a signature, which member of a mutual group holds the handle, whether a sum of copyable parts copies, and whether an unreachable arm is an error. Signatures that name `alloc` and `fail`, wider payloads and more parameters come next. |
+| Done | [Explicit layout](../lyren/elaborate/) | The checker reads `layout packed t` for a record `t` as a distinct type with no implicit conversion, and `wire_header (...)` constructs one; the [packed shard](../lyren/.x/tests/types/layout/packed.lyr) records 8 cases. The [layout engine](../lyren/compiler/layout/) packs the two fields of `packed (a, b)` with alignment one, places the second field at offset 1 for `uint 8` then `uint 32`, and refuses a C boundary without a binding. `layout c`, `layout (align n)` and packing a non-record remain unsupported. |
+| 2 | [Declared sums](../lyren/elaborate/rules.md) | The checker and the evaluator read sums of at most one parameter whose constructors take nothing, one field or a pair, recursive ones included, as [TYP.MATCH](../lyren/.x/tests/types/matches/sums.lyr) and [TYP.REC](../lyren/.x/tests/types/recursion/) show. Four rules need a decision in the specification first: whether storage that a recursive payload requests may stay out of a signature, which member of a mutual group holds the handle, whether a sum of copyable parts copies, and whether an unreachable arm is an error. Signatures that name `alloc` and `fail`, wider payloads and more parameters come next. |
 | Next | [Standard library](../lyren/std/surface.md) | The plan lists every module with its state and an order of work. A program can import the [modules](../lyren/elaborate/README.md#modules) joined with it. Step 1, a generic `option` module, waits for type parameters in written signatures and generic functions in the generator ([#10](https://github.com/ubugeeei-prod/lyren/issues/10), [#239](https://github.com/ubugeeei-prod/lyren/issues/239)). |
 | Parallel | [Draft rules and pairs](../tests/README.md#which-dialect-to-use) | Migrate one R rule or P pair at a time after checking its intent. Keep this work separate from the literal checker. |
 | Parallel | [Syntax and editor](../lyren/syntax/) | Check incomplete input and recovery against the [syntax tests](../tests/compiler/syntax/). Coordinate tree image changes with the checker and evaluator. |
@@ -66,9 +66,9 @@ both `str` probes failed at name resolution and both `string` probes
 passed. The checker now accepts `str` and rejects `\x41` in both text
 types as `literal`. It also checks a surrogate, an out-of-range scalar
 and an unknown escape, and keeps NUL as `\0` or `\u{0}`. The lexer already recognizes quoted spans. Follow
-[lex_text](../lyren/syntax/lexer.lr) through the tree image into
-[prelude words](../lyren/elaborate/words.lr), [types](../lyren/elaborate/types.lr)
-and [expression checking](../lyren/elaborate/expressions.lr).
+[lex_text](../lyren/syntax/lexer.lyr) through the tree image into
+[prelude words](../lyren/elaborate/words.lyr), [types](../lyren/elaborate/types.lyr)
+and [expression checking](../lyren/elaborate/expressions.lyr).
 
 - Accept the ordinary control for each type and reject its otherwise
   identical forbidden escape. Preserve the distinction between borrowed
@@ -77,6 +77,6 @@ and [expression checking](../lyren/elaborate/expressions.lr).
 - A missing type, an unsupported parser feature or a failed process must
   never earn a passing rejection. Check the literal rule independently of
   human-readable diagnostics. Do not infer outcomes from corpus IDs.
-- Keep the [partial adapter](../tests/corpus/literals.lr) independent of
+- Keep the [partial adapter](../tests/corpus/literals.lyr) independent of
   compiler results. The compiler adapter currently invokes a different
   checker. Report each pipeline's results separately.

@@ -5,15 +5,15 @@ the adjacent [cases.jsonl](cases.jsonl), the
 [handler cases](../../../lyren/.x/tests/placement/handlers.jsonl) and
 the [value programs](#value-programs)
 through the [next-dialect code generator](../../../lyren/generate/).
-[replay.lr](replay.lr) joins the parse filter from the parser
-sources, `lyren/syntax/integers.lr` and `lyren/elaborate/link.lr` and
-`parse.lr`, and the generator's collect filter and generator from the parser's arena, `lyren/elaborate/tree.lr`
+[replay.lyr](replay.lyr) joins the parse filter from the parser
+sources, `lyren/syntax/integers.lyr` and `lyren/elaborate/link.lyr` and
+`parse.lyr`, and the generator's collect filter and generator from the parser's arena, `lyren/elaborate/tree.lyr`
 and `lyren/generate`, as its README orders them, drops indentation,
 whole-line comments and spaces that separate no two tokens from all
-three with `bind_input.lr` and compiles them.
+three with `bind_input.lyr` and compiles them.
 
 For a row with an expression it writes a unit: the chapter's
-[declarations](../../../lyren/.x/tests/placement/tree.lr), then
+[declarations](../../../lyren/.x/tests/placement/tree.lyr), then
 `let r := arena N` with the row's `capacity_r`, `let s := arena 64`, an
 adjacent case's own `declarations` and the expression as `main`. Both
 providers have 64 slots unless the row says otherwise. The parse filter
@@ -444,7 +444,7 @@ Each of these changes made the replay fail when it was tried.
 
 Build `bind` and `link` as in [native_darwin.md](../../../lyren/build/native_darwin.md)
 and a native C0 from the seed. In a private copy of
-[bootstrap.lr](../native/bootstrap.lr), replace `compile` with C0, the
+[bootstrap.lyr](../native/bootstrap.lyr), replace `compile` with C0, the
 lowerer and `/usr/bin/ld`. Keep the 8,424 bytes that the Linux `build`
 allocates to inspect each executable, since the suite shares one B0
 arena of 1 MiB: before each row ran in a child, 87 rows exhausted it on
@@ -452,11 +452,11 @@ Linux, silently, while a Darwin `compile` without them still passed.
 Then bind the suite like the runner does.
 
 ```text
-cat lyren/compiler/backends/native/{process,host_process}.lr \
-  lyren/build/native/host.lr tests/compiler/core.lr \
-  tests/compiler/native/{run,elf}.lr bootstrap_darwin.lr \
-  tests/compiler/placement/replay.lr > suite.lr
-bind < suite.lr > suite.link
+cat lyren/compiler/backends/native/{process,host_process}.lyr \
+  lyren/build/native/host.lyr tests/compiler/core.lyr \
+  tests/compiler/native/{run,elf}.lyr bootstrap_darwin.lyr \
+  tests/compiler/placement/replay.lyr > suite.lyr
+bind < suite.lyr > suite.link
 link < suite.link > suite.o
 ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o suite suite.o

@@ -1,0 +1,557 @@
+// Read the recursion cases of lyren/.x/tests/types/recursion as inert
+// data. A shard holds line comments and products of one shape, which the
+// family README describes. The reader takes their tokens in order and runs
+// nothing. It decodes the two strings that the cases use, a plain string
+// and a raw multiline one, and refuses any other text rather than guess at
+// its contents.
+
+// A shard's path and bytes, and a cursor at its next token. Each reader
+// moves the cursor past what it takes. A shard fits the replay's 64 KiB
+// buffer, so two bytes hold any offset in it.
+let shard_reader := new (bytes, bytes, bytes)
+
+let shard_at :=
+  | (shard_reader (path, text, cursor) : shard_reader) : u32 -> half cursor 0
+
+let shard_move :=
+  | (shard_reader (path, text, cursor) : shard_reader) (i : u32) : u32 -> (
+    let _ := put (cursor, 0, i % 256);
+    let _ := put (cursor, 1, i / 256);
+    i
+  )
+
+// Copy text from i up to stop into out from n, and return where it ends.
+let copy_count :=
+  | (text out : bytes) (i stop n : u32) : u32 -> match i < stop with
+    | false -> n
+    | true  -> (
+      let _ := put (out, n, get (text, i));
+      copy_count text out (i + 1) stop (n + 1)
+    )
+
+// The bytes of text from start up to stop.
+let slice_text :=
+  | (text : bytes) (start stop : u32) : bytes -> (
+    let out := alloc (stop - start);
+    let _   := copy_count text out start stop 0;
+    out
+  )
+
+let same_bytes :=
+  | (left right : bytes) : bool -> match size left = size right with
+    | true  -> equal_prefix left right (size left)
+    | false -> false
+
+// The line of offset i, counting from one.
+let line_of :=
+  | (text : bytes) (i n : u32) : u32 -> match i with
+    | 0 -> n
+    | _ -> match get (text, i - 1) with
+      | 10 -> line_of text (i - 1) (n + 1)
+      | _  -> line_of text (i - 1) n
+
+// The offset of the line break that ends the line holding i, or the size.
+let line_stop :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text      -> i
+    | _ when get (text, i) = 10 -> i
+    | _                         -> line_stop text (i + 1)
+
+// Stop at the first token that the reader cannot take, naming the shard
+// and the line, so that a malformed case is never skipped or read in part.
+let shard_refuse :=
+  | (r : shard_reader) (i : u32) (what : bytes) : u32 -> (
+    let shard_reader (path, text, cursor) := r;
+    let _ := show path;
+    let _ := show ":";
+    let _ := show (digits (line_of text i 1));
+    let _ := show ": ";
+    fail what
+  )
+
+let shard_require :=
+  | (r : shard_reader) (ok : bool) (what : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> shard_refuse r (shard_at r) what
+
+// Whether text holds key at i.
+let holds_at :=
+  | (text key : bytes) (i j : u32) : bool -> match true with
+    | _ when j = size key      -> true
+    | _ when i + j = size text -> false
+    | _ when get (text, i + j) = get (key, j) -> holds_at text key i (j + 1)
+    | _                                       -> false
+
+let shard_comment :=
+  | (text : bytes) (i : u32) : bool -> holds_at text "//" i 0
+
+// Skip spaces, line breaks and line comments from i.
+let shard_blank :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text        -> i
+    | _ when get (text, i) = 32   -> shard_blank text (i + 1)
+    | _ when get (text, i) = 10   -> shard_blank text (i + 1)
+    | _ when shard_comment text i -> shard_blank text (line_stop text i)
+    | _                           -> i
+
+// A byte of a name: an underscore, a letter or a digit.
+let name_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when c = 95      -> true
+    | _ when c - 97 < 26 -> true
+    | _ when c - 65 < 26 -> true
+    | _                  -> c - 48 < 10
+
+let name_stop_at :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text             -> i
+    | _ when name_byte (get (text, i)) -> name_stop_at text (i + 1)
+    | _                                -> i
+
+// Take key at the cursor, after any blank. A key that is a name must end
+// there, so that id never takes the start of identity.
+let shard_take :=
+  | (r : shard_reader) (key : bytes) : u32 -> (
+    let shard_reader (path, text, cursor) := r;
+    let i     := shard_blank text (shard_at r);
+    let stop  := i + size key;
+    let found := match holds_at text key i 0 with
+      | false -> false
+      | true  -> match name_byte (get (key, 0)) with
+        | false -> true
+        | true  -> name_stop_at text i = stop;
+    match found with
+      | true  -> shard_move r stop
+      | false -> shard_refuse r i (append_bytes "expected " key)
+  )
+
+// Whether key comes next. Taking it still checks where a name ends.
+let shard_next :=
+  | (r : shard_reader) (key : bytes) : bool -> (
+    let shard_reader (path, text, cursor) := r;
+    holds_at text key (shard_blank text (shard_at r)) 0
+  )
+
+// Whether anything but blanks follows the cursor.
+let shard_more :=
+  | (r : shard_reader) : bool -> (
+    let shard_reader (path, text, cursor) := r;
+    shard_blank text (shard_at r) < size text
+  )
+
+// The end of a plain string's text from i: its closing quote, or the first
+// byte this reader does not decode. That is a backslash, which starts an
+// escape, a dollar sign, which may start a hole, a line break or any other
+// byte outside printable ASCII.
+let plain_stop :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text           -> i
+    | _ when get (text, i) = 34      -> i
+    | _ when get (text, i) = 36      -> i
+    | _ when get (text, i) = 92      -> i
+    | _ when get (text, i) - 32 < 95 -> plain_stop text (i + 1)
+    | _                              -> i
+
+let shard_string :=
+  | (r : shard_reader) : bytes -> (
+    let shard_reader (path, text, cursor) := r;
+    let quote  := shard_blank text (shard_at r);
+    let _      := shard_take r "\"";
+    let stop   := plain_stop text (quote + 1);
+    let closed := match stop < size text with
+      | true  -> get (text, stop) = 34
+      | false -> false;
+    let _ := match closed with
+      | true  -> shard_move r (stop + 1)
+      | false -> shard_refuse r stop "a plain string has no escape, hole or line break";
+    slice_text text (quote + 1) stop
+  )
+
+let shard_word :=
+  | (r : shard_reader) : bytes -> (
+    let shard_reader (path, text, cursor) := r;
+    let start := shard_blank text (shard_at r);
+    let stop  := name_stop_at text start;
+    let _     := match start < stop with
+      | true  -> shard_move r stop
+      | false -> shard_refuse r start "expected a name";
+    slice_text text start stop
+  )
+
+// Take a field's key and :=.
+let shard_key :=
+  | (r : shard_reader) (key : bytes) : u32 -> (
+    let _ := shard_take r key;
+    shard_take r ":="
+  )
+
+// A field that holds a plain string, and the comma after it.
+let shard_text :=
+  | (r : shard_reader) (key : bytes) : bytes -> (
+    let _     := shard_key r key;
+    let value := shard_string r;
+    let _     := shard_take r ",";
+    value
+  )
+
+// A field that holds a name, and the comma after it.
+let shard_name :=
+  | (r : shard_reader) (key : bytes) : bytes -> (
+    let _     := shard_key r key;
+    let value := shard_word r;
+    let _     := shard_take r ",";
+    value
+  )
+
+// The end of a product, where a comma may follow the last field.
+let shard_end :=
+  | (r : shard_reader) : u32 -> (
+    let _ := match shard_next r "," with
+      | true  -> shard_take r ","
+      | false -> 0;
+    shard_take r ")"
+  )
+
+let digits_stop :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text           -> i
+    | _ when get (text, i) - 48 < 10 -> digits_stop text (i + 1)
+    | _                              -> i
+
+// The number that the decimal digits from i to stop spell after n.
+let decimal_from :=
+  | (text : bytes) (i stop n : u32) : u32 -> match i < stop with
+    | false -> n
+    | true  -> (
+      let digit := get (text, i) - 48;
+      decimal_from text (i + 1) stop (n * 10 + digit)
+    )
+
+// A line number at the cursor, of at most five digits, since a shard holds
+// fewer than 65,536 lines.
+let shard_number :=
+  | (r : shard_reader) : u32 -> (
+    let shard_reader (path, text, cursor) := r;
+    let start    := shard_blank text (shard_at r);
+    let stop     := digits_stop text start;
+    let readable := match stop - start with
+      | 0 -> false
+      | _ -> stop - start < 6;
+    let _ := match readable with
+      | true  -> shard_move r stop
+      | false -> shard_refuse r start "expected a line number";
+    decimal_from text start stop 0
+  )
+
+// The offset after the spaces from i.
+let indent_stop :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text      -> i
+    | _ when get (text, i) = 32 -> indent_stop text (i + 1)
+    | _                         -> i
+
+// The start of the line that closes a raw multiline string: the first from
+// at whose text after its spaces starts with three quotes.
+let raw_close :=
+  | (text : bytes) (at : u32) : u32 -> (
+    let lf      := line_stop text at;
+    let closing := holds_at text "\"\"\"" (indent_stop text at) 0;
+    match true with
+      | _ when closing        -> at
+      | _ when lf = size text -> lf
+      | _                     -> raw_close text (lf + 1)
+  )
+
+// The end of what a raw line may hold from i: printable ASCII other than a
+// quote, so that no content line can be read as the closing one.
+let raw_stop :=
+  | (text : bytes) (i stop : u32) : u32 -> match true with
+    | _ when i = stop                -> i
+    | _ when get (text, i) = 34      -> i
+    | _ when get (text, i) - 32 < 95 -> raw_stop text (i + 1) stop
+    | _                              -> i
+
+// Refuse a content line from at to its line break lf that lacks the
+// closing indentation or holds a tab, a carriage return, a quote or a
+// non-ASCII byte after it.
+let raw_line :=
+  | (r : shard_reader) (at start lf : u32) : u32 -> (
+    let shard_reader (path, text, cursor) := r;
+    let indented := start < indent_stop text at + 1;
+    let _ := shard_require r indented "a raw line starts with the closing indentation";
+    match raw_stop text start lf = lf with
+      | true  -> 0
+      | false -> shard_refuse r at "a raw line holds printable ASCII without quotes"
+  )
+
+// Copy the content lines from at up to close into out from n, each with
+// its line break and without the closing indentation of width spaces. A
+// blank line copies as empty.
+let raw_lines :=
+  | (r : shard_reader) (out : bytes) (at close width n : u32) : u32 ->
+    match at < close with
+      | false -> n
+      | true  -> (
+        let shard_reader (path, text, cursor) := r;
+        let lf    := line_stop text at;
+        let start := match indent_stop text at = lf with
+          | true  -> lf
+          | false -> at + width;
+        let _      := raw_line r at start lf;
+        let copied := copy_count text out start lf n;
+        let _      := put (out, copied, 10);
+        raw_lines r out (lf + 1) close width (copied + 1)
+      )
+
+// A raw multiline string: raw, three quotes and a line break, the content
+// lines, then the closing indentation and three quotes. As in
+// lyren/syntax/text.lyr, each content line drops that indentation, and the
+// last line break belongs to the closing line.
+let shard_raw :=
+  | (r : shard_reader) : bytes -> (
+    let shard_reader (path, text, cursor) := r;
+    let _       := shard_take r "raw";
+    let opening := shard_at r;
+    let _       := match holds_at text " \"\"\"\n" opening 0 with
+      | true  -> 0
+      | false -> shard_refuse r opening "raw takes three quotes and a line break";
+    let first  := opening + 5;
+    let close  := raw_close text first;
+    let quotes := indent_stop text close;
+    let _      := match holds_at text "\"\"\"" quotes 0 with
+      | true  -> shard_move r (quotes + 3)
+      | false -> shard_refuse r close "a raw string closes with three quotes";
+    let out := alloc (close - first);
+    let n   := raw_lines r out first close (quotes - close) 0;
+    match n with
+      | 0 -> out
+      | _ -> slice_text out 0 (n - 1)
+  )
+
+// A comma after a field, which the last field of a product may leave out.
+let field_end :=
+  | (r : shard_reader) : u32 -> match shard_next r ")" with
+    | true  -> 0
+    | false -> shard_take r ","
+
+// The serial of an id TYP.REC.NNN, or zero for any other text.
+let serial_of :=
+  | (id : bytes) : u32 -> match size id = 11 with
+    | false -> 0
+    | true  -> (
+      let hundreds := get (id, 8)  - 48;
+      let tens     := get (id, 9)  - 48;
+      let ones     := get (id, 10) - 48;
+      match true with
+        | _ when 9 < hundreds -> 0
+        | _ when 9 < tens     -> 0
+        | _ when 9 < ones     -> 0
+        | _ when equal_prefix id "TYP.REC." 8 ->
+          100 * hundreds + (10 * tens + ones)
+        | _                                   -> 0
+    )
+
+// The id that a case had before it moved into this family, or nothing
+// for a case added since.
+let read_legacy :=
+  | (r : shard_reader) : bytes -> match shard_next r "legacy" with
+    | false -> alloc 0
+    | true  -> (
+      let legacy := shard_text r "legacy";
+      let _      := shard_require r (0 < size legacy) "a legacy id is never empty";
+      legacy
+    )
+
+// A scenario states its acceptance row and the observation that the row
+// expects. Any other case names the scenario that it stands next to.
+// Return that neighbor, which is empty for a scenario.
+let read_role :=
+  | (r : shard_reader) : bytes -> match shard_next r "scenario" with
+    | false -> (
+      let neighbor := shard_text r "neighbor";
+      let _        := shard_require r (0 < serial_of neighbor) "a neighbor is an id";
+      neighbor
+    )
+    | true  -> (
+      let statement   := shard_text r "scenario";
+      let observation := shard_text r "observation";
+      let stated      := match size statement with
+        | 0 -> false
+        | _ -> 0 < size observation;
+      let _ := shard_require r stated "a scenario states its row and observation";
+      alloc 0
+    )
+
+// A case's source: a raw multiline string, or an empty plain string while
+// no program states the case.
+let read_source :=
+  | (r : shard_reader) : bytes -> (
+    let _      := shard_key r "source";
+    let source := match shard_next r "raw" with
+      | true  -> shard_raw r
+      | false -> (
+        let empty := shard_string r;
+        let _     := shard_require r (size empty = 0) "a program is a raw string";
+        empty
+      );
+    let _ := shard_take r ",";
+    source
+  )
+
+// Where a verdict points: the line of its offset, counting from 1 in the
+// decoded source, and the source at that offset, a name or a single byte,
+// empty at the end of the program.
+let recursion_place := new (u32, bytes)
+
+let read_place :=
+  | (r : shard_reader) : recursion_place -> (
+    let _       := shard_key  r "at";
+    let _       := shard_take r "(";
+    let _       := shard_key  r "line";
+    let line    := shard_number r;
+    let _       := shard_take r ",";
+    let _       := shard_key  r "text";
+    let spelled := shard_string r;
+    let _       := shard_end    r;
+    let _       := field_end r;
+    recursion_place (line, spelled)
+  )
+
+let known_verdict :=
+  | (verdict : bytes) : bool -> match true with
+    | _ when same_bytes verdict "accept"      -> true
+    | _ when same_bytes verdict "reject"      -> true
+    | _ when same_bytes verdict "unsupported" -> true
+    | _                                       -> same_bytes verdict "blocked"
+
+// What a case expects of its check: the status, the verdict, then for any
+// verdict but accept the rule broken, the feature missing or the limit
+// reached and where, and whether the group filter accepted the groups,
+// which the case then names. Once it does, the checker's verdict is the
+// one stated. A pending check states its verdict alone.
+let recursion_check := new (bytes, bytes, bytes, recursion_place, bool, bytes)
+
+let read_check :=
+  | (r : shard_reader) : recursion_check -> (
+    let _       := shard_key  r "check";
+    let _       := shard_take r "(";
+    let status  := shard_name r "status";
+    let _       := shard_key  r "verdict";
+    let verdict := shard_word r;
+    let _       := field_end r;
+    let pending := same_bytes status "pending";
+    let stated  := match pending with
+      | true  -> true
+      | false -> same_bytes status "pass";
+    let _     := shard_require r stated "a status is pass or pending";
+    let _     := shard_require r (known_verdict verdict) "an unknown verdict";
+    let found := match pending with
+      | true  -> false
+      | false -> opposite (same_bytes verdict "accept");
+    let rule := match found with
+      | true  -> shard_name r "rule"
+      | false -> alloc 0;
+    let place := match found with
+      | true  -> read_place r
+      | false -> recursion_place (0, alloc 0);
+    let grouped := shard_next r "groups";
+    let groups  := match grouped with
+      | false -> alloc 0
+      | true  -> (
+        let _       := shard_key r "groups";
+        let decided := shard_string r;
+        let _       := field_end r;
+        decided
+      );
+    let _ := shard_take r ")";
+    recursion_check (status, verdict, rule, place, grouped, groups)
+  )
+
+// What a case expects of its run: the status, then the evaluator's guard
+// entries, the bodies its guards selected, its drops and main's value. A
+// case without a run has an empty status.
+let recursion_run := new (bytes, bytes, bytes, bytes, bytes)
+
+let no_run :=
+  | (_ : u32) : recursion_run -> (
+    let empty := alloc 0;
+    recursion_run (empty, empty, empty, empty, empty)
+  )
+
+let read_run :=
+  | (r : shard_reader) : recursion_run -> (
+    let _       := shard_key  r "execute";
+    let _       := shard_take r "(";
+    let status  := shard_name r "status";
+    let entries := shard_text r "entries";
+    let body    := shard_text r "body";
+    let drops   := shard_text r "drops";
+    let _       := shard_key  r "value";
+    let value   := shard_string r;
+    let _       := shard_end    r;
+    let _       := field_end r;
+    let _       := shard_require r (same_bytes status "pass") "a run passes";
+    recursion_run (status, entries, body, drops, value)
+  )
+
+// One case: its id, legacy id, the scenario it stands next to, empty for
+// a scenario itself, its source, empty while it is pending, and what its
+// check and its run expect.
+let recursion_case := new (bytes, bytes, bytes, bytes, recursion_check, recursion_run)
+
+let opposite :=
+  | (fact : bool) : bool -> match fact with
+    | true  -> false
+    | false -> true
+
+// Whether two facts agree: both hold or neither does.
+let agree :=
+  | (first second : bool) : bool -> match first with
+    | true  -> second
+    | false -> opposite second
+
+// A case passes once a source is checked and stays pending without one,
+// and then names no groups. A scenario that the checker accepts also
+// runs, and no other case does.
+let consistent :=
+  | (r : shard_reader) (neighbor source : bytes) (wanted : recursion_check)
+    (ran : recursion_run) : u32 -> (
+    let recursion_check (status, verdict, rule, place, grouped, groups) := wanted;
+    let recursion_run (run_status, entries, body, drops, value) := ran;
+    let passes  := same_bytes status "pass";
+    let sourced := agree passes (0 < size source);
+    let _       := shard_require r sourced "a case passes with a source or is pending";
+    let named   := match passes with
+      | true  -> true
+      | false -> opposite grouped;
+    let _        := shard_require r named "a pending check names no groups";
+    let accepted := match passes with
+      | true  -> same_bytes verdict "accept"
+      | false -> false;
+    let runs := match accepted with
+      | true  -> size neighbor = 0
+      | false -> false;
+    let ran_as_wanted := agree runs (0 < size run_status);
+    shard_require r ran_as_wanted "an accepted scenario runs, and no other case"
+  )
+
+let read_case :=
+  | (r : shard_reader) : recursion_case -> (
+    let _        := shard_take r "let";
+    let _        := shard_word r;
+    let _        := shard_take r ":=";
+    let _        := shard_take r "(";
+    let id       := shard_text r "id";
+    let _        := shard_require r (0 < serial_of id) "an id is TYP.REC.NNN";
+    let legacy   := read_legacy r;
+    let neighbor := read_role   r;
+    let source   := read_source r;
+    let wanted   := read_check  r;
+    let _        := field_end r;
+    let ran      := match shard_next r "execute" with
+      | true  -> read_run r
+      | false -> no_run 0;
+    let _ := shard_take r ")";
+    let _ := consistent r neighbor source wanted ran;
+    recursion_case (id, legacy, neighbor, source, wanted, ran)
+  )

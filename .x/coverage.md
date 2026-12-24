@@ -16,7 +16,7 @@ other nonzero exit as a CI failure even if a report can be rendered.
   jq -r '[.id,.expect.status] | @tsv' "$work/rows"
   echo
   cat adapter.log
-} | "$work/lr" exec .x/coverage.lr > report.md
+} | "$work/lr" exec .x/coverage.lyr > report.md
 ```
 
 `$work/rows` holds every legacy ID: the runner writes the manifest and
@@ -47,23 +47,23 @@ holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
 
 Follow the [Linux build steps](checks.md) in a trusted checkout.
 Build one LRP4 unit by concatenating the three process imports,
-[`records.lr`](../lyren/build/native/records.lr), [`native_host.lr`](native_host.lr)
+[`records.lyr`](../lyren/build/native/records.lyr), [`native_host.lyr`](native_host.lyr)
 and the following files in order. Use the raw bytes without extra separators.
 
 | Source | Responsibility |
 | --- | --- |
-| [report.lr](report.lr) | Capture commands, store reports and render the summary |
-| [corpus.lr](corpus.lr) | Audit fixtures, run models and check adapter responses |
-| [replay.lr](replay.lr) | Compare the UTC and Tokyo runs in separate trees |
-| [standalone.lr](standalone.lr) | Rebuild native tools and check specialization |
-| [compare.lr](compare.lr) | Verify native samples and report timings and RSS |
-| [resources.lr](resources.lr) | Check builds, storage, smoke tests and timing limits |
-| [probes.lr](probes.lr) | Dispatch commands and stage packages |
+| [report.lyr](report.lyr) | Capture commands, store reports and render the summary |
+| [corpus.lyr](corpus.lyr) | Audit fixtures, run models and check adapter responses |
+| [replay.lyr](replay.lyr) | Compare the UTC and Tokyo runs in separate trees |
+| [standalone.lyr](standalone.lyr) | Rebuild native tools and check specialization |
+| [compare.lyr](compare.lyr) | Verify native samples and report timings and RSS |
+| [resources.lyr](resources.lyr) | Check builds, storage, smoke tests and timing limits |
+| [probes.lyr](probes.lyr) | Dispatch commands and stage packages |
 
-If `api.lr` already contains the prefix through `native_host.lr`, use it once.
+If `api.lyr` already contains the prefix through `native_host.lyr`, use it once.
 
 ```bash
-cat "$work/api.lr" .x/{report,corpus,replay,standalone,compare,resources,probes}.lr |
+cat "$work/api.lyr" .x/{report,corpus,replay,standalone,compare,resources,probes}.lyr |
   "$work/bind" > "$work/probes.lrp"
 "$work/link" < "$work/probes.lrp" > "$work/probes"
 chmod 700 "$work/probes"
@@ -80,14 +80,14 @@ a separate file of length-prefixed byte strings, limited to less than 2 GiB.
 The driver uses 32 KiB of scratch space to copy and compare large artifacts.
 The standalone single-file CLI has no report imports.
 
-`probes pack` builds the [workspace tools](workspace.lr) through a separate
-[native entry point](pack.lr). The resource, smoke and timing steps run this
+`probes pack` builds the [workspace tools](workspace.lyr) through a separate
+[native entry point](pack.lyr). The resource, smoke and timing steps run this
 driver with tracing disabled. The size guard covers the driver executable.
 `probes pack` also lists, beside `workspace-tools`, what C0 sees in each
 packaged filter, the `lr` and `lsp` processes and the harness units the
 checks workflow binds, once trimmed. A row gives the source bytes, the
 instructions C0 emits before removing unreachable code and the tokens it
-reads, as counted by [c0_count.lr](c0_count.lr) built from the nine core
+reads, as counted by [c0_count.lyr](c0_count.lyr) built from the nine core
 sources. The report fails a packaged tool above 120,831 bytes, 50,111
 instructions or 32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits. The next dialect's filters go through the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens)

@@ -1,0 +1,102 @@
+// The module length and LF precede the module and the unmodified draft.
+// Stop reading after exactly that many bytes, even if the binary happens
+// to contain a section marker.
+let module_length :=
+  | (n digit_count : u32) : u32 -> (
+    let octet := read 0;
+    let digit := octet - 48;
+    match true with
+      | _ when 262144 < n      -> write 256
+      | _ when octet = 10      -> n
+      | _ when digit_count = 6 -> write 256
+      | _ when digit < 10      -> module_length (n * 10 + digit) (digit_count + 1)
+      | _                      -> write 256
+  )
+
+let read_module :=
+  | (buf : bytes) (i n : u32) : u32 -> match i = n with
+    | true  -> checked_module buf n
+    | false -> (
+      let octet := read 0;
+      let _     := match octet with
+        | 4294967295 -> write 256
+        | _          -> put (buf, i, octet);
+      read_module buf (i + 1) n
+    )
+
+// The writers below put out the page script one line per step, so each
+// reads as the script it writes.
+
+// Each event runs in a fresh instance of a compiled module. Offline
+// clients supply a byte stream and commit only on success. The names
+// are fixed identifiers chosen by the page, never input data.
+let browser_runner :=
+  | (name compiled : bytes) -> (
+    let _ := markup "function ";
+    let _ := markup name;
+    let _ := markup "(input) {\n";
+    let _ := markup "  let cursor = 0\n";
+    let _ := markup "  const output = []\n";
+    let _ := markup "  const env = {\n";
+    let _ := markup "    read: () => input[cursor++] ?? -1,\n";
+    let _ := markup "    write: byte => output.push(byte)\n";
+    let _ := markup "  }\n";
+    let _ := markup "  new WebAssembly.Instance(";
+    let _ := markup compiled;
+    let _ := markup ", {env}).exports.run()\n";
+    markup "  return new Uint8Array(output)\n}\n"
+  )
+
+let browser_module :=
+  | (buf : bytes) (n : u32) -> (
+    let _ := markup "<script type=\"module\">\n";
+    let _ := markup "const binary = atob('";
+    let _ := base64 buf 0 n;
+    let _ := markup "')\n";
+    let _ := markup "const bytes = Uint8Array.from(binary, c => c.charCodeAt(0))\n";
+    let _ := markup "const module = new WebAssembly.Module(bytes)\n";
+    let _ := markup "const options = {fatal: true, ignoreBOM: true}\n";
+    let _ := markup "const decoder = new TextDecoder('utf-8', options)\n";
+    browser_runner "run" "module"
+  )
+
+// A second handler in the same script gets its own module and runner.
+let browser_handler :=
+  | (name compiled buf : bytes) (n : u32) -> (
+    let _ := markup "const ";
+    let _ := markup compiled;
+    let _ := markup " = new WebAssembly.Module(Uint8Array.from(atob('";
+    let _ := base64 buf 0 n;
+    let _ := markup "'),\n  c => c.charCodeAt(0)))\n";
+    browser_runner name compiled
+  )
+
+// Enter in a filter field moves focus to the target inside the first row
+// that Wasm left visible, so keyboard users skip the controls between.
+// Enter that commits an input method composition, as when typing
+// Japanese, keeps its meaning. Safari reports that key as code 229.
+let focus_first_on_enter :=
+  | (field_name rows_name target_selector : bytes) -> (
+    let _ := markup field_name;
+    let _ := markup ".addEventListener('keydown', event => {\n";
+    let _ := markup "  if (event.key !== 'Enter') return\n";
+    let _ := markup "  if (event.isComposing || event.keyCode === 229) return\n";
+    let _ := markup "  const first = [...";
+    let _ := markup rows_name;
+    let _ := markup "].find(row => !row.hidden)\n";
+    let _ := markup "  if (!first) return\n";
+    let _ := markup "  event.preventDefault()\n";
+    let _ := markup "  first.querySelector('";
+    let _ := markup target_selector;
+    markup "').focus()\n})\n"
+  )
+
+// Frame UTF-8 strings for the bounded readers in std/web/frame.lyr.
+let browser_fields :=
+  | (_ : u32) -> (
+    let _ := markup "const encoder = new TextEncoder()\n";
+    let _ := markup "const lengthBytes = n => [n & 255, n >> 8]\n";
+    let _ := markup "function field(text) {\n";
+    let _ := markup "  const data = encoder.encode(text)\n";
+    markup "  return [...lengthBytes(data.length), ...data]\n}\n"
+  )

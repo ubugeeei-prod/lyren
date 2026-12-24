@@ -5,7 +5,7 @@ VSCodium and Cursor. Put the cursor in a dependent Lyren unit and the
 **Lyren Goals** view in the Explorer shows, Lean style, the hypotheses
 in scope and the goal that the [dependent checker](../compiler/dependent/README.md#goals-at-a-cursor)
 expects there. For `witness` in `identity (p n) witness` of
-[proof.lr](../../tests/dependent/proof.lr) it reads:
+[proof.lyr](../../tests/dependent/proof.lyr) it reads:
 
 ```text
 LYREN GOALS                                   v1 · checked
@@ -45,7 +45,7 @@ label when a long type does not fit.
 ## How it works
 
 The extension holds the goal reporter as `goals.wasm`: the grammar scan,
-the checker, `display.lr`, `goals.lr` and `goals_main.lr`, compiled by C0
+the checker, `display.lyr`, `goals.lyr` and `goals_main.lyr`, compiled by C0
 and lowered by the [wasm1 backend](../compiler/backends/wasm/). These
 are the bytes whose native build suite 37 replays. The view runs no `lr`
 process and needs no CLI setup.
@@ -101,10 +101,10 @@ configuration, and `lr lsp`. This companion, `lyren.lyren-goals`,
 contributes only the `lyrenGoals.view` view and its own **Copy Goal**
 command, `lyrenGoals.copy`, and declares no language. It
 follows the `lyren` language id that the base extension assigns and also
-recognizes `.lr` files by name. It declares no `extensionDependencies`,
+recognizes `.lyr` files by name. It declares no `extensionDependencies`,
 since it needs nothing from the base extension at run time and should
 also load where that is not installed, such as the private profile below.
-It leaves `.config.lr` manifests to `lr`, never starts the language server
+It leaves `.config.lyr` manifests to `lr`, never starts the language server
 and adds no command or setting under `lyren.`.
 
 ## Build the extension
@@ -123,33 +123,33 @@ goals=lyren/goals
 wasm=lyren/compiler/backends/wasm
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-"$work/c0" < lyren/build/native/bind_input.lr > "$work/trim.b0"
+"$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
 "$seed" < "$work/trim.b0" > "$work/trim"
-{ cat "$wasm/lower.lr"; echo; cat "$wasm/wasm1.lr"; } > "$work/wasm1.lr"
-"$work/c0" < "$work/wasm1.lr" > "$work/wasm1.b0"
+{ cat "$wasm/lower.lyr"; echo; cat "$wasm/wasm1.lyr"; } > "$work/wasm1.lyr"
+"$work/c0" < "$work/wasm1.lyr" > "$work/wasm1.b0"
 "$seed" < "$work/wasm1.b0" > "$work/wasm1"
 chmod 700 "$work/trim" "$work/wasm1"
 for f in dialect syntax terms substitution kernel check facts display \
   goals goals_main
-do cat "$dependent/$f.lr"; echo; done > "$work/reporter.lr"
-"$work/trim" < "$work/reporter.lr" > "$work/goals.lr"
-"$work/c0" < "$work/goals.lr" > "$work/goals.b0"
+do cat "$dependent/$f.lyr"; echo; done > "$work/reporter.lyr"
+"$work/trim" < "$work/reporter.lyr" > "$work/goals.lyr"
+"$work/c0" < "$work/goals.lyr" > "$work/goals.b0"
 "$work/wasm1" < "$work/goals.b0" > "$ext/goals.wasm"
-for f in lyren/lsp/common.lr "$goals"/{identity,manifest,worker,files_main}.lr
-do cat "$f"; echo; done > "$work/files.lr"
-"$work/c0" < "$work/files.lr" > "$work/files.b0"
+for f in lyren/lsp/common.lyr "$goals"/{identity,manifest,worker,files_main}.lyr
+do cat "$f"; echo; done > "$work/files.lyr"
+"$work/c0" < "$work/files.lyr" > "$work/files.b0"
 "$seed" < "$work/files.b0" > "$work/files"
-for f in lyren/lsp/common.lr "$goals"/{limits,host,tree,host_main}.lr
-do cat "$f"; echo; done > "$work/host.lr"
-"$work/c0" < "$work/host.lr" > "$work/host.b0"
+for f in lyren/lsp/common.lyr "$goals"/{limits,host,tree,host_main}.lyr
+do cat "$f"; echo; done > "$work/host.lyr"
+"$work/c0" < "$work/host.lyr" > "$work/host.b0"
 "$seed" < "$work/host.b0" > "$work/host"
-for f in lyren/lsp/common.lr "$goals"/{session,session_main}.lr
-do cat "$f"; echo; done > "$work/session.lr"
-"$work/c0" < "$work/session.lr" > "$work/session.b0"
+for f in lyren/lsp/common.lyr "$goals"/{session,session_main}.lyr
+do cat "$f"; echo; done > "$work/session.lyr"
+"$work/c0" < "$work/session.lyr" > "$work/session.b0"
 "$seed" < "$work/session.b0" > "$work/session"
-for f in lyren/lsp/common.lr "$goals"/{identity,crc,zip,vsix,vsix_main}.lr
-do cat "$f"; echo; done > "$work/vsix.lr"
-"$work/c0" < "$work/vsix.lr" > "$work/vsix.b0"
+for f in lyren/lsp/common.lyr "$goals"/{identity,crc,zip,vsix,vsix_main}.lyr
+do cat "$f"; echo; done > "$work/vsix.lyr"
+"$work/c0" < "$work/vsix.lyr" > "$work/vsix.b0"
 "$seed" < "$work/vsix.b0" > "$work/vsix"
 chmod 700 "$work/files" "$work/host" "$work/session" "$work/vsix"
 printf p | "$work/files" > "$ext/package.json"
@@ -169,8 +169,8 @@ the seed on it. The wasm1 output does not depend on the host.
 The generators read no input beyond the request byte, so the same sources
 always give the same files. The files generator writes `package.json` for
 `p` and `worker.js` for `w`, and traps on any other request. The scripts
-are fixed text apart from the limits in [limits.lr](limits.lr) and the
-titles and hints from [lyren/lsp/common.lr](../lsp/common.lr), which
+are fixed text apart from the limits in [limits.lyr](limits.lyr) and the
+titles and hints from [lyren/lsp/common.lyr](../lsp/common.lyr), which
 go through the editor's JSON quoting.
 
 | File | Size | Budget |
@@ -195,7 +195,7 @@ so the same files always give the same package. It holds
 `[Content_Types].xml`, `extension.vsixmanifest` and the four files under
 `extension/`. Both `package.json` and the manifest take the name,
 publisher, version, title, summary and engine from
-[identity.lr](identity.lr). [crc.lr](crc.lr) computes CRC-32 with
+[identity.lyr](identity.lyr). [crc.lyr](crc.lyr) computes CRC-32 with
 arithmetic, since S0 has no bitwise operators. A 64 KiB table of byte
 pairs keeps a 512 KiB module within B0's fuel.
 
@@ -209,7 +209,7 @@ flags.
 ```sh
 profile=$(mktemp -d)
 code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
-  --extensionDevelopmentPath "$ext" tests/dependent/proof.lr
+  --extensionDevelopmentPath "$ext" tests/dependent/proof.lyr
 ```
 
 To try the package itself, install it into the same private extension
@@ -219,7 +219,7 @@ directory first, then start the editor with that profile:
 code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
   --install-extension "$work/lyren-goals-0.1.0.vsix"
 code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
-  tests/dependent/proof.lr
+  tests/dependent/proof.lyr
 ```
 
 Expand **Lyren Goals** in the Explorer and check these, in order:
@@ -228,21 +228,21 @@ Expand **Lyren Goals** in the Explorer and check these, in order:
    `witness` and ends with `⊢ (p n)`. The description reads `v1 · checked`.
 2. Type a space after `witness`. The description says `outdated` until
    the next answer and then shows the new version.
-3. Open `tests/dependent/reject/proof.lr` and put the cursor on the last
+3. Open `tests/dependent/reject/proof.lyr` and put the cursor on the last
    `witness`. The view shows `E38 Declared result mismatch.` with
    `Expected (p 1)` and `Found (p 0)`, and a goal `⊢ (p 1)` under
    `p` and `witness : (p 0)`.
-4. Open `tests/dependent/goals/scope.lr` and put the cursor on the inner
+4. Open `tests/dependent/goals/scope.lyr` and put the cursor on the inner
    `x` in the last line. The outer binder shows as `x✝ : u32`.
-5. Open an S0 program such as `lyren/compiler/examples/tree.lr`. The view
+5. Open an S0 program such as `lyren/compiler/examples/tree.lyr`. The view
    says that S0 source has no dependent goals.
-6. Back in `tests/dependent/reject/proof.lr`, move the cursor to line 1,
+6. Back in `tests/dependent/reject/proof.lyr`, move the cursor to line 1,
    then select the E38 item. The cursor moves to `witness` at 2:50.
 7. Choose **Copy Goal** in the view's title bar and paste. The text reads
    `p : (u32) -> type 0`, `witness : (p 0)` and `⊢ (p 1)` on three lines.
 8. Edit the file, then select an item before the answer updates. Nothing
    moves and the status bar says that the answer is outdated.
-9. In a new file `skip.lr`, write `let a : type 0 := 7`, a blank line and
+9. In a new file `skip.lyr`, write `let a : type 0 := 7`, a blank line and
    `let b := | (x : u32) : u32 -> x`. On the last `x` the goal is
    `x : u32 ⊢ u32`, labeled `Goal`, with E38 and a **Skipped
    declarations** branch naming E38 at 1:19.

@@ -3,32 +3,32 @@
 These programs run the traversal and transfer rows of
 [services.jsonl](../services.jsonl) through the
 [traversal library](../../../std/iter/) and the
-[exact transfers](../../../std/io/io.lr). Each one is joined after
-`arithmetic.lr`, the library and [io.lr](io.lr), compiled with C0 and run
+[exact transfers](../../../std/io/io.lyr). Each one is joined after
+`arithmetic.lyr`, the library and [io.lyr](io.lyr), compiled with C0 and run
 natively. Its output must match the `.out` file of the same name. The
-[CLI suite](../../../build/tests/executable.lr) builds every program
+[CLI suite](../../../build/tests/executable.lyr) builds every program
 below as a release product on each workspace replay and requires exit
 status 0, an empty stderr and exactly that output.
 
 | Program | Row | Observed |
 | --- | --- | --- |
-| [span.lr](span.lr) | services_span | `collected 4,16,36` after 6 pulls |
-| [sink.lr](sink.lr) | services_sink | `sunk 56` after 6 pulls |
-| [bounded.lr](bounded.lr) | services_bounded | `filled 4,16`, residual `36`, 3 + 3 pulls |
-| [zero.lr](zero.lr) | services_zero | `filled 0`, no pulls |
-| [arena.lr](arena.lr) | services_arena, run-time part only | `collected 4,16,36` in three caller words |
-| [differential.lr](differential.lr) | all of the above | 864 trials agree with a direct scan |
-| [space.lr](space.lr) | none | 92,683 pulls in C0's arena |
-| [long.lr](long.lr) | none: iter.collect, iter.collect_in | `collected 20000 words, first 0, last 19999` in constant call depth |
-| [read.lr](read.lr) | services_read | `premature end after 3` after reads of 2, 1 and 0 at offsets 0, 2 and 3 |
-| [write.lr](write.lr) | services_write | `write stalled after 2`, the writer holding `wx` |
-| [bad_count.lr](bad_count.lr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
-| [counter.lr](counter.lr) | services_counter | `ffffff ff00000000` for reads of 3 and 5 bytes from seed `ffffffff` |
-| [stdio.lr](stdio.lr) | services_read and services_write over the process's streams | `premature end after 2` for a read of 5 at the end of [stdio.in](stdio.in) |
-| [read_once.lr](read_once.lr) | none: io.read | `up to 3` for a reader that reports 3 for a region of 5, `up to 4` and then `up to 0` from [read_once.in](read_once.in) |
-| [flush.lr](flush.lr) | none: io.flush | `hold e: full`, then `wrote 4 at 0, complete, held 0` for a writer over four bytes holding `abcd` |
-| [entropy.lr](entropy.lr) | crypto_short and crypto_entropy of [crypto.jsonl](../crypto.jsonl), run-time parts | `incomplete, premature end after 5, no bytes` for 5 of 8 bytes; `refused` without a service |
-| [sample.lr](sample.lr) | none: random.distribution.sample | `5,6,1,2,3,4` for a die `uniform (1, 7)` from seed 0, which rejects the words 0 to 3 |
+| [span.lyr](span.lyr) | services_span | `collected 4,16,36` after 6 pulls |
+| [sink.lyr](sink.lyr) | services_sink | `sunk 56` after 6 pulls |
+| [bounded.lyr](bounded.lyr) | services_bounded | `filled 4,16`, residual `36`, 3 + 3 pulls |
+| [zero.lyr](zero.lyr) | services_zero | `filled 0`, no pulls |
+| [arena.lyr](arena.lyr) | services_arena, run-time part only | `collected 4,16,36` in three caller words |
+| [differential.lyr](differential.lyr) | all of the above | 864 trials agree with a direct scan |
+| [space.lyr](space.lyr) | none | 92,683 pulls in C0's arena |
+| [long.lyr](long.lyr) | none: iter.collect, iter.collect_in | `collected 20000 words, first 0, last 19999` in constant call depth |
+| [read.lyr](read.lyr) | services_read | `premature end after 3` after reads of 2, 1 and 0 at offsets 0, 2 and 3 |
+| [write.lyr](write.lyr) | services_write | `write stalled after 2`, the writer holding `wx` |
+| [bad_count.lyr](bad_count.lyr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
+| [counter.lyr](counter.lyr) | services_counter | `ffffff ff00000000` for reads of 3 and 5 bytes from seed `ffffffff` |
+| [stdio.lyr](stdio.lyr) | services_read and services_write over the process's streams | `premature end after 2` for a read of 5 at the end of [stdio.in](stdio.in) |
+| [read_once.lyr](read_once.lyr) | none: io.read | `up to 3` for a reader that reports 3 for a region of 5, `up to 4` and then `up to 0` from [read_once.in](read_once.in) |
+| [flush.lyr](flush.lyr) | none: io.flush | `hold e: full`, then `wrote 4 at 0, complete, held 0` for a writer over four bytes holding `abcd` |
+| [entropy.lyr](entropy.lyr) | crypto_short and crypto_entropy of [crypto.jsonl](../crypto.jsonl), run-time parts | `incomplete, premature end after 5, no bytes` for 5 of 8 bytes; `refused` without a service |
+| [sample.lyr](sample.lyr) | none: random.distribution.sample | `5,6,1,2,3,4` for a die `uniform (1, 7)` from seed 0, which rejects the words 0 to 3 |
 
 The first line of a row program names its row and repeats its scenario.
 Each program also runs adjacent cases: empty and reversed spans, a
@@ -37,15 +37,15 @@ of a sink, a fill that drains its source and one that fails after one
 word. A counted stage sits outermost, so the pulls it reports are every
 pull the consumer made.
 
-[differential.lr](differential.lr) compares `collect`, the sum sink and
+[differential.lyr](differential.lyr) compares `collect`, the sum sink and
 `fill_into` at capacities 0 to 5 against a scan that uses no traversal,
 for spans [0..7, 0..11), divisors 1 to 3 and three transforms. It checks
 the items, the totals, the pulls of each consumer and that a fill and a
 collection of its residual pull exactly as often as one collection.
 Mutating the library to pull once more when its slots are full gives
 4,446 disagreements, and letting a span emit its end gives 7,158.
-[space.lr](space.lr) traps, without output, once each pull allocates
-twelve bytes. [long.lr](long.lr) collects 400, 1000 and 20000 words
+[space.lyr](space.lyr) traps, without output, once each pull allocates
+twelve bytes. [long.lyr](long.lyr) collects 400, 1000 and 20000 words
 into growing regions, the 20000 even words of [0, 40000), 90000 words
 into a fixed region of the caller, and fails with `region full after
 100` for 101 words in 100 slots. Before the collection looped in one
@@ -53,21 +53,21 @@ function, the call through a second one per item trapped without output
 at 400 words.
 
 The transfer programs also join the
-[exact transfers](../../../std/io/io.lr) and
-[transfer_io.lr](transfer_io.lr) after io.lr. Each case drives one
+[exact transfers](../../../std/io/io.lyr) and
+[transfer_io.lyr](transfer_io.lyr) after io.lyr. Each case drives one
 transfer with a scripted provider: `moves n` copies up to n bytes
 between the offered range and the provider's buffer and reports n,
 which may exceed the offer, and `fails c` reports failure code c. A line
 lists each call with the offset it was offered, the outcome, and the
 region a reader filled or the bytes a writer kept, with a dot for a zero
-byte. The expected lines were derived by hand from the rules in io.lr
+byte. The expected lines were derived by hand from the rules in io.lyr
 before the first run. Controls: treating zero progress as completion
 prints `complete` for the services_read row; dropping the count check
 leaves four bad_count cases at `script ended`; offering offset zero to
 every read leaves `[cb...]` in the row's region.
 
-[stdio.lr](stdio.lr) uses `stdio_transfer`, the standard input and
-output provider of io.lr, and reads its input: the CLI suite gives it [stdio.in](stdio.in), the seven bytes `abcdefg` without a
+[stdio.lyr](stdio.lyr) uses `stdio_transfer`, the standard input and
+output provider of io.lyr, and reads its input: the CLI suite gives it [stdio.in](stdio.in), the seven bytes `abcdefg` without a
 newline. Reads of 3 and 2 bytes complete, a read of 5 ends as
 `premature end after 2` holding `fg`, an empty region reads nothing, a
 read after the end ends after 0 bytes, and a write_all of `xyz` to
@@ -75,7 +75,7 @@ standard output completes with its bytes in the line. A provider that
 reports the offered count at the end of input turns both premature ends
 into `complete`.
 
-[read_once.lr](read_once.lr) makes the one call of io.read with the
+[read_once.lyr](read_once.lyr) makes the one call of io.read with the
 same scripted readers and then with standard input, which the CLI suite
 gives [read_once.in](read_once.in), the seven bytes `abcdefg`. A count
 of 3 for a region of 5 ends the read at index 3, a count of 5 fills it,
@@ -87,7 +87,7 @@ of 2 ends at 0 because the input has ended. Controls: trusting the count
 turns both rejections into `up to 6` and `up to 1`, and reporting the
 offered count from standard input gives `up to 5` and `up to 2`.
 
-[flush.lr](flush.lr) holds bytes in a writer over four bytes and
+[flush.lyr](flush.lyr) holds bytes in a writer over four bytes and
 flushes them through the same scripted writers, printing each call, the
 flush's outcome and what the writer still holds. `ab` and `cd` fit, `e`
 does not until a flush to a writer that takes four bytes empties it. A
@@ -102,7 +102,7 @@ to standard output inside the line. Controls: restarting a stopped flush
 at byte 0, or offering every flush from byte 0, changes the stalled and
 failing lines.
 
-[entropy.lr](entropy.lr) joins [entropy.lr](../../../std/random/entropy.lr)
+[entropy.lyr](entropy.lyr) joins [entropy.lyr](../../../std/random/entropy.lyr)
 after the transfer library and drives each request with a scripted
 service that holds the bytes a1 b2 c3 d4 e5 f6 07 18 29. For
 crypto_short, a service that gives 5 of 8 bytes and then 0 ends the
@@ -116,8 +116,8 @@ turns the crypto_entropy line into secure bytes, and handing out the
 region of a stopped read gives `secure bytes a1b2c3d4e5000000` for
 crypto_short, the predictable padding the row forbids.
 
-[counter.lr](counter.lr) joins the
-[deterministic generators](../../../std/random/random.lr) after io.lr and
+[counter.lyr](counter.lyr) joins the
+[deterministic generators](../../../std/random/random.lyr) after io.lyr and
 prints each read in hex. Besides the row it reads across several words
 of a zero seed, reads a word with distinct bytes and its successor, takes
 single bytes across a word boundary, makes an empty read that steps
@@ -128,7 +128,7 @@ the row, and one that writes the most significant byte first leaves the
 row unchanged but changes five adjacent cases, starting with
 `04030201 04030202`.
 
-[sample.lr](sample.lr) joins random.lr in the same way. No row covers
+[sample.lyr](sample.lyr) joins random.lyr in the same way. No row covers
 sampling, so it follows the uniform item of
 [library profile 1](../../spec/19-services.md#required-operation-contracts):
 2^32 mod 6 is 4, so a die from seed 0 rejects the words 0 to 3 and
@@ -154,13 +154,13 @@ lowerer and `C0` to the native compiler it makes from
 
 ```
 work=$(mktemp -d)
-lib="lyren/std/num/arithmetic.lr lyren/std/iter/traversal.lr"
-lib="$lib lyren/std/iter/stateful.lr lyren/std/iter/sinks.lr"
-lib="$lib lyren/.x/tests/services/io.lr"
+lib="lyren/std/num/arithmetic.lyr lyren/std/iter/traversal.lyr"
+lib="$lib lyren/std/iter/stateful.lyr lyren/std/iter/sinks.lyr"
+lib="$lib lyren/.x/tests/services/io.lyr"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 for name in span sink bounded zero arena differential space; do
-  cat $lib "lyren/.x/tests/services/$name.lr" > "$work/$name.lr"
-  "$C0" < "$work/$name.lr" > "$work/$name.b0"
+  cat $lib "lyren/.x/tests/services/$name.lyr" > "$work/$name.lyr"
+  "$C0" < "$work/$name.lyr" > "$work/$name.b0"
   "$LOWER" < "$work/$name.b0" > "$work/$name.o"
   ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" \
     -lSystem -o "$work/$name" "$work/$name.o"
@@ -168,10 +168,10 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
-For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io/io.lr`,
-`lyren/std/random/random.lr` (the CLI suite joins it there too, to keep both joinable) and
-`lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
-counter and sample add `lyren/std/random/random.lr`. Run stdio with
+For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io/io.lyr`,
+`lyren/std/random/random.lyr` (the CLI suite joins it there too, to keep both joinable) and
+`lyren/.x/tests/services/transfer_io.lyr` to the end of `lib`, and for
+counter and sample add `lyren/std/random/random.lyr`. Run stdio with
 `< lyren/.x/tests/services/stdio.in` instead of `/dev/null`, and
 read_once with its own `read_once.in`.
 A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
@@ -184,7 +184,7 @@ The rows services_alloc, services_target, services_runtime,
 services_clock and services_io have no program, nor does crypto_comptime;
 crypto_entropy's static part is the E11 that the
 [std README](../../../std/random/README.md#secure-entropy) describes, not a
-program, and S0 has no live host entropy service, so entropy.lr scripts
+program, and S0 has no live host entropy service, so entropy.lyr scripts
 one.
 services_alloc and the no_alloc and no_heap parts of services_bounded
 and services_arena are static capability checks. C0 performs none, and
@@ -193,8 +193,8 @@ next-dialect programs it translates, which these are not. So these
 programs show only that `fill_into` and `collect_in` stay in the
 caller's region.
 
-read.lr, write.lr and bad_count.lr check the progress protocol with the
-programs' own scripted providers. stdio.lr and read_once.lr use real
+read.lyr, write.lyr and bad_count.lyr check the progress protocol with the
+programs' own scripted providers. stdio.lyr and read_once.lyr use real
 standard input and output, which never return a short count except at the end of input,
 never overreport and never fail without a trap. S0 cannot hold the
 region exclusively during a call, and no provider's effects are

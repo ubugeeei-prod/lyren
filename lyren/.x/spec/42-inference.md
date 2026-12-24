@@ -50,7 +50,7 @@ arguments and the expected type. A curried prefix inside this application
 is not a separate generalization boundary. Parentheses that merely group
 the prefix have no effect.
 
-```lr
+```lyren
 let apply : (a -> b) -> a -> b :=
   | f x -> f x
 
@@ -93,7 +93,7 @@ is required.
    A preview must track the later argument as a dependency of the earlier
    selection. Invalidate that selection when its support disappears.
 
-```lr
+```lyren
 let ambiguous : bool := apply pick 7
 let fixed := apply pick (u8 7)
 let pending := apply pick
@@ -115,7 +115,7 @@ for functions between universes. The following rule selects a canonical
 elaboration within a restricted set of solutions. It adds no equation to
 conversion and makes no claim that arbitrary functions are injective.
 
-```lr
+```lyren
 let probe : {f : type 0 -> type 0} -> f u8 -> f bool -> (f u8, f bool) :=
   | x y -> (x, y)
 
@@ -166,8 +166,8 @@ No standard library name has special priority.
    term. Inference introduces no runtime search, dispatch or allocation
    and grants no extra permission to erase a value.
 
-[Recovery cases](../tests/inference/constructors/recovery.lr) compare
-partial applications at a second input type. [Constraint cases](../tests/inference/constructors/constraints.lr)
+[Recovery cases](../tests/inference/constructors/recovery.lyr) compare
+partial applications at a second input type. [Constraint cases](../tests/inference/constructors/constraints.lyr)
 cover rejection, explicit repairs, reversed demands and fresh calls.
 The syntax runner cannot establish inferred types or Core equivalence.
 
@@ -179,7 +179,7 @@ A satisfying assignment alone cannot choose a dimension. This applies to
 any eligible natural parameter, including erased parameters. No array,
 matrix, SIMD or library name receives special treatment.
 
-```lr
+```lyren
 let shape := {n @ 0 : nat} -> array u8 (2 * n) -> array u8 n
 
 let target :=
@@ -275,7 +275,7 @@ term for specialization. Eliminating a bounds check or changing a
 layout still requires its own evidence.
 
 See [INF.INDEX](../tests/README.md#finding-work) and the existing
-[opaque family control](../tests/inference/application/constraints.lr)
+[opaque family control](../tests/inference/application/constraints.lyr)
 INF.APP.014. These cases specify the full language.
 
 ## Producer-owned public inference
@@ -298,7 +298,7 @@ A wrapper with a new body is checked in its own package.
 
 For example, suppose a producer exports a read with the inferred type
 
-```lr
+```lyren
 ref (array u8 4) -> u32 -> u8 / fail bounds
 ```
 

@@ -1,0 +1,365 @@
+// Probe lyren/compiler/backends/native/abi.lyr, abi/records.lyr and
+// abi/calls.lyr, whose calls calls.lyr spells. With lyren/.x/tests/abi.jsonl
+// on stdin, print each row's id, a tab and checked or pending, then what
+// the modules observe on adjacent records, contracts, images, bytes and
+// calls, then the count of checked rows. A checked row spells the
+// observation in the words of its row, which must equal the row's expect
+// exactly. A difference prints the observation and traps.
+let env.compiler.backends.native.abi
+
+let env.compiler.backends.native.abi.records
+
+let env.compiler.backends.native.abi.calls
+
+// header(u8,u32) of lyren/.x/spec/18-interfaces.md.
+let header :=
+  | (_ : u32) : abi.members ->
+    abi.member ("tag", abi.unsigned 8,
+      abi.member ("count", abi.unsigned 32, abi.no_members))
+
+let pair_of :=
+  | (first second : abi.scalar) : abi.members ->
+    abi.member ("a", first, abi.member ("b", second, abi.no_members))
+
+let three_of :=
+  | (first second third : abi.scalar) : abi.members ->
+    abi.member ("a", first, pair_of second third)
+
+// One-byte members named m, prepended to tail.
+let uniform :=
+  | (remaining : u32, tail : abi.members) : abi.members -> match remaining with
+    | 0 -> tail
+    | _ -> uniform (remaining - 1, abi.member ("m", abi.unsigned 8, tail))
+
+let offset_list :=
+  | (laid : abi.layout) (k last : u32) : bytes -> (
+    let here := decimal (abi.offset laid k);
+    match last - k with
+      | 0 -> here
+      | _ -> joined here (joined "," (offset_list laid (k + 1) last))
+  )
+
+let refusal_words :=
+  | (reason : abi.refusal) (member_index : u32) : bytes -> match reason with
+    | abi.empty_record     -> "refused, no members"
+    | abi.outside_profile  -> (
+      let which := joined "refused, member " (decimal member_index);
+      joined which " outside the profile"
+    )
+    | abi.too_many_members -> joined "refused, more than " (decimal abi.member_limit)
+
+let totals_words :=
+  | (laid : abi.layout) : bytes -> (
+    let abi.layout (extent, alignment_value, _) := laid;
+    let sized := joined "size " (decimal extent);
+    spaced sized (joined "alignment " (decimal alignment_value))
+  )
+
+let member_total :=
+  | (laid : abi.layout) : u32 -> (
+    let abi.layout (_, _, offsets_text) := laid;
+    size offsets_text / 4
+  )
+
+let shape_words :=
+  | (target_key : abi.target) (record_members : abi.members) : bytes ->
+    match abi.lay_out target_key record_members with
+      | abi.refused (reason, member_index) -> refusal_words reason member_index
+      | abi.laid_out laid -> (
+        let last         := member_total laid - 1;
+        let placed_words := joined "offsets " (offset_list laid 0 last);
+        spaced placed_words (totals_words laid)
+      )
+
+let both_shapes :=
+  | (record_members : abi.members) : bytes -> (
+    let linux_words := shape_words abi.linux record_members;
+    both_words linux_words (shape_words abi.board record_members)
+  )
+
+// The last member's offset, the size and the alignment of a long record.
+let tail_words :=
+  | (record_members : abi.members) : bytes ->
+    match abi.lay_out abi.linux record_members with
+      | abi.refused (reason, member_index) -> refusal_words reason member_index
+      | abi.laid_out laid -> (
+        let last        := member_total laid - 1;
+        let tail_offset := decimal (abi.offset laid last);
+        spaced (joined "last offset " tail_offset) (totals_words laid)
+      )
+
+let breach_words :=
+  | (breach : records.breach) (label : bytes) : bytes -> match breach with
+    | records.unknown_member   -> joined "reject, unknown member " label
+    | records.repeated_member  -> spaced (joined "reject, " label) "claimed twice"
+    | records.unclaimed_member -> spaced (joined "reject, " label) "unclaimed"
+    | records.excess_claims    -> "reject, more claims than members"
+    | records.moved_member     -> spaced (joined "reject, " label) "moved"
+    | records.wrong_alignment  -> "reject, wrong alignment"
+    | records.wrong_size       -> "reject, wrong size"
+
+// How a breach is told: with its reason, or as a rejection alone.
+let telling := (
+  | with_reason
+  | verdict_only
+)
+
+// Whether a contract over the header holds on a target.
+let contract_words :=
+  | (target_key : abi.target) (claimed : records.contract) (told : telling) : bytes ->
+    match abi.lay_out target_key (header 0) with
+      | abi.refused (reason, member_index) -> refusal_words reason member_index
+      | abi.laid_out laid -> (
+        let verdict := records.check (header 0) laid claimed;
+        match verdict with
+          | records.holds -> "accept"
+          | records.breaks (breach, label) -> match told with
+            | with_reason  -> breach_words breach label
+            | verdict_only -> "reject"
+      )
+
+let both_contracts :=
+  | (claimed : records.contract) (told : telling) : bytes -> (
+    let linux_words := contract_words abi.linux claimed told;
+    both_words linux_words (contract_words abi.board claimed told)
+  )
+
+// The header contract of lyren/.x/spec/18-interfaces.md, alignment 4 and
+// size 8, with tag and count claimed at the given offsets.
+let header_claims :=
+  | (tag_at count_at : u32) : records.contract -> (
+    let claims := records.claim ("tag", tag_at,
+      records.claim ("count", count_at, records.no_claims));
+    records.contract (claims, 4, 8)
+  )
+
+let header_totals :=
+  | (alignment_value extent : u32) : records.contract -> (
+    let claims := records.claim ("tag", 0,
+      records.claim ("count", 4, records.no_claims));
+    records.contract (claims, alignment_value, extent)
+  )
+
+let claimed_list :=
+  | (claims : records.claims) : records.contract -> records.contract (claims, 4, 8)
+
+// A signed value below its sign bit is spelled as is, otherwise negated.
+let signed_words :=
+  | (bits lower upper : u32) : bytes -> (
+    let span := match bits with
+      | 8  -> 256
+      | 16 -> 65536
+      | _  -> 0;
+    match bits with
+      | 64 -> hex_quad upper lower
+      | 32 when lower < 2147483648 -> decimal lower
+      | _ when lower < span / 2    -> decimal lower
+      | _                          -> joined "-" (decimal (span - lower))
+  )
+
+// A Boolean as false or true, a signed value with its sign, and a wide
+// value, a float or an address in hexadecimal.
+let value_words :=
+  | (member_type : abi.scalar) (lower upper : u32) : bytes -> match member_type with
+    | abi.boolean -> match lower with
+      | 0 -> "false"
+      | _ -> "true"
+    | abi.signed   bits -> signed_words bits lower upper
+    | abi.unsigned bits -> match bits with
+      | 64 -> hex_quad upper lower
+      | _  -> decimal lower
+    | abi.float _ -> hex_quad upper lower
+    | abi.address -> hex_quad upper lower
+
+let member_values :=
+  | (record_members : abi.members) (values_text : bytes) (k : u32) : bytes ->
+    match record_members with
+      | abi.no_members -> alloc 0
+      | abi.member (label, member_type, rest_members) -> (
+        let lower := abi.word values_text (k * 8);
+        let upper := abi.word values_text (k * 8 + 4);
+        let here  := spaced label (value_words member_type lower upper);
+        match rest_members with
+          | abi.no_members -> here
+          | abi.member _   -> (
+            let others := member_values rest_members values_text (k + 1);
+            spaced here others
+          )
+      )
+
+let member_name :=
+  | (record_members : abi.members) (k : u32) : bytes -> match record_members with
+    | abi.no_members -> alloc 0
+    | abi.member (label, _, rest_members) -> match k with
+      | 0 -> label
+      | _ -> member_name rest_members (k - 1)
+
+let misread_words :=
+  | (record_members : abi.members) (misread : records.misread) (member_index : u32)
+    : bytes ->
+    match misread with
+      | records.wrong_length -> "reject, wrong length"
+      | records.not_boolean  -> (
+        let label := member_name record_members member_index;
+        joined "reject, not a Boolean: " label
+      )
+
+let image_words :=
+  | (target_key : abi.target) (record_members : abi.members) (image_text : bytes)
+    : bytes ->
+    match abi.lay_out target_key record_members with
+      | abi.refused (reason, member_index) -> refusal_words reason member_index
+      | abi.laid_out laid -> (
+        let reading := records.read_image target_key record_members laid image_text;
+        match reading with
+          | records.decoded values_text -> (
+            member_values record_members values_text 0
+          )
+          | records.unreadable (misread, member_index) -> (
+            misread_words record_members misread member_index
+          )
+      )
+
+let both_images :=
+  | (record_members : abi.members) (image_text : bytes) : bytes -> (
+    let linux_words := image_words abi.linux record_members image_text;
+    both_words linux_words (image_words abi.board record_members image_text)
+  )
+
+let truth_words :=
+  | (byte_value : u32) : bytes -> match records.lift_boolean byte_value with
+    | records.truth_value truth -> match truth with
+      | true  -> "true"
+      | false -> "false"
+    | records.no_truth -> "reject"
+
+// The probe that answers each supported row. The others are pending.
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_record"   -> both_shapes (header 0)
+    | _ when same_text id "abi_layout"   -> (
+      let moved := header_claims 0 1;
+      both_contracts moved verdict_only
+    )
+    | _ when same_text id "abi_padding"  -> (
+      let image_text := hex_bytes "01ffffff28000000";
+      both_images (header 0) image_text
+    )
+    | _ when same_text id "abi_bad_bool" -> truth_words 2
+    | _ when same_text id "abi_reg"  -> reg_words 0
+    | _ when same_text id "abi_sret" -> sret_words 0
+    | _                              -> ""
+
+let flag_record :=
+  | (_ : u32) : abi.members ->
+    abi.member ("ready", abi.boolean,
+      abi.member ("count", abi.unsigned 32, abi.no_members))
+
+let wide_record :=
+  | (_ : u32) : abi.members ->
+    abi.member ("tag", abi.unsigned 8,
+      abi.member ("wide", abi.unsigned 64, abi.no_members))
+
+let signed_record :=
+  | (_ : u32) : abi.members -> abi.member ("delta", abi.signed 32, abi.no_members)
+
+// Records next to abi_record: tail padding, flat placement, a member only
+// one target has, the address width, floats, the bounds.
+let adjacent_shape :=
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0 -> ("record (u32,u8)", both_shapes (pair_of (abi.unsigned 32) (abi.unsigned 8)))
+    | 1 -> (
+      let members := three_of (abi.unsigned 8) (abi.unsigned 8) (abi.unsigned 32);
+      ("record (u8,u8,u32)", both_shapes members)
+    )
+    | 2 -> ("record (u8,u64)", both_shapes (wide_record 0))
+    | 3 -> (
+      let members := three_of (abi.unsigned 16) abi.address (abi.unsigned 8);
+      ("record (u16,address,u8)", both_shapes members)
+    )
+    | 4 -> ("record (f32,f64)", both_shapes (pair_of (abi.float 32) (abi.float 64)))
+    | 5 -> (
+      let members := three_of (abi.signed 8) abi.boolean (abi.signed 16);
+      ("record (i8,bool,i16)", both_shapes members)
+    )
+    | 6 -> ("record ()", both_shapes abi.no_members)
+    | 7 -> ("record (u12,u8)", both_shapes (pair_of (abi.unsigned 12) (abi.unsigned 8)))
+    | 8 -> ("1023 u8 members", tail_words (uniform (1023, abi.no_members)))
+    | 9 -> ("1024 u8 members", tail_words (uniform (1024, abi.no_members)))
+    | _ -> ("", "")
+
+// Contracts next to abi_layout over the header, on both targets.
+let adjacent_contract :=
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0 -> ("claims tag 0 count 4", both_contracts (header_claims 0 4) with_reason)
+    | 1 -> ("claims count at 1",    both_contracts (header_claims 0 1) with_reason)
+    | 2 -> (
+      let claims := records.claim ("count", 4,
+        records.claim ("tag", 0, records.no_claims));
+      ("claims count 4 tag 0", both_contracts (claimed_list claims) with_reason)
+    )
+    | 3 -> (
+      let claims := records.claim ("tag", 0,
+        records.claim ("tag", 0, records.no_claims));
+      ("claims tag twice", both_contracts (claimed_list claims) with_reason)
+    )
+    | 4 -> (
+      let claims := records.claim ("flags", 0,
+        records.claim ("count", 4, records.no_claims));
+      ("claims flags 0 count 4", both_contracts (claimed_list claims) with_reason)
+    )
+    | 5 -> (
+      let claims := records.claim ("tag", 0, records.no_claims);
+      ("claims tag 0 only", both_contracts (claimed_list claims) with_reason)
+    )
+    | 6 -> (
+      let extra := records.claim ("count", 4,
+        records.claim ("tag", 0, records.no_claims));
+      let claims := records.claim ("tag", 0, extra);
+      ("claims tag 0 count 4 tag 0", both_contracts (claimed_list claims) with_reason)
+    )
+    | 7 -> ("claims alignment 8", both_contracts (header_totals 8 8) with_reason)
+    | 8 -> ("claims size 5", both_contracts (header_totals 4 5) with_reason)
+    | _ -> ("", "")
+
+// A record's name and an image in hexadecimal, with what both targets read.
+let image_case :=
+  | (record_name : bytes) (record_members : abi.members) (digits_text : bytes)
+    : (bytes, bytes) -> (
+    let label := spaced record_name digits_text;
+    (label, both_images record_members (hex_bytes digits_text))
+  )
+
+// Images next to abi_padding and abi_bad_bool.
+let adjacent_image :=
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0 -> image_case "header"     (header      0) "0100000028000000"
+    | 1 -> image_case "header"     (header      0) "01ffffff280000"
+    | 2 -> image_case "header"     (header      0) "01ffffff2800000000"
+    | 3 -> image_case "(bool,u32)" (flag_record 0) "01ffffff28000000"
+    | 4 -> image_case "(bool,u32)" (flag_record 0) "02ffffff28000000"
+    | 5 -> image_case "(u8,u64)" (wide_record 0) "07ffffffffffffff0200000001000000"
+    | 6 -> image_case "(i32)" (signed_record 0) "ffffffff"
+    | 7 -> ("u8 0 lifted as bool",   truth_words 0)
+    | 8 -> ("u8 1 lifted as bool",   truth_words 1)
+    | 9 -> ("u8 255 lifted as bool", truth_words 255)
+    | _ -> ("", "")
+
+let adjacent_rows :=
+  | (group i : u32) (extra : bytes) : u32 -> (
+    let (label, seen) := match group with
+      | 0 -> adjacent_shape    i
+      | 1 -> adjacent_contract i
+      | 2 -> adjacent_image    i
+      | _ -> adjacent_call i;
+    match true with
+      | _ when 0 < size label -> (
+        let _ := adjacent_line label seen;
+        adjacent_rows group (i + 1) extra
+      )
+      | _ when group < 3 -> adjacent_rows (group + 1) 0 extra
+      | _                -> 0
+  )
+
+let main :=
+  | (_ : u32) -> replay_listing 0

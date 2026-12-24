@@ -10,11 +10,11 @@ fuzz lsp_parse: 64 runs from seed 0, 62 passed, 2 stopped at a limit
 ```
 
 A run passes, stops at a documented limit or fails. The first failure
-saves its source as `.work/fuzz/TARGET/SEED.lr` in the current
+saves its source as `.work/fuzz/TARGET/SEED.lyr` in the current
 directory, names the seed on stderr and exits 1:
 
 ```text
-fuzz fmt_next: seed 7 failed, saved .work/fuzz/fmt_next/7.lr
+fuzz fmt_next: seed 7 failed, saved .work/fuzz/fmt_next/7.lyr
 ```
 
 A seed alone reproduces its source, so `--seed 7 --runs 1` reruns that
@@ -27,9 +27,9 @@ run.
 
 ## Sources
 
-[generate.lr](generate.lr) is the `fuzz_source` tool. It reads a decimal
+[generate.lyr](generate.lyr) is the `fuzz_source` tool. It reads a decimal
 seed and writes one next-dialect expression from the pieces that
-[drawn.lr](../../tests/compiler/syntax/drawn.lr) uses. Operands alternate
+[drawn.lyr](../../tests/compiler/syntax/drawn.lyr) uses. Operands alternate
 with operators, postfixes and closers, prefixes include clause heads,
 openers nest to depth 24 and one piece in sixteen is noise. Noise
 includes trivia: comments, line breaks with and without indentation,
@@ -38,16 +38,16 @@ declaration. After an operand, one draw in sixteen is trivia on purpose.
 One source in eight takes up to 512 pieces, which reaches the parser's
 depth limit. Pieces join with or without a space. A 32-bit linear congruential generator draws
 them, and the seed is multiplied by 2654435761 first so that neighboring
-seeds start far apart. [command.lr](command.lr) makes the expression the
+seeds start far apart. [command.lyr](command.lyr) makes the expression the
 body of `let x :=` and runs the target.
 
 ## Package
 
-[.config.lr](.config.lr) declares the generator as the binary
+[.config.lyr](.config.lyr) declares the generator as the binary
 `fuzz_source`. It needs no other target, so a copy of this directory with
 no workspace above it builds alone as a standalone package. There
 `lr build //package:fuzz_source` gives a program that draws the same
-sources as the tool beside `lr`. command.lr is part of `lr` itself, which
+sources as the tool beside `lr`. command.lyr is part of `lr` itself, which
 the workspace builds with its other commands, so it is not a target.
 
 ## Targets
@@ -66,7 +66,7 @@ A recovered tree passes the parser, and the checker's `unsupported`
 verdicts pass too, since each is one verdict line.
 
 On the tools of this revision, seeds 0 to 63 pass every target. The
-[runner](../../tests/compiler/fuzz/runner.lr) pins those tallies, the
+[runner](../../tests/compiler/fuzz/runner.lyr) pins those tallies, the
 refused arguments, `lr help fuzz` and a failure. For the failure it puts
 the generator beside a copy of `lr` as `fmt_next`, which reads only
 digits and traps without a word on any source.

@@ -14,16 +14,16 @@ equals signs. Keep positive and negative controls around a rejection.
 
 1. Inspect the row, original source bytes, applicable chapter and adapter.
    For example, `grep -F '"T065"' tests/cases.jsonl` and
-   `od -An -tx1 tests/cases/T065.lr`. Preserve invalid UTF-8 and absent
+   `od -An -tx1 tests/cases/T065.lyr`. Preserve invalid UTF-8 and absent
    final newlines. Recompute the exact file hash with `sha256sum` or
    `shasum -a 256`. Update only that manifest row and justified expectations.
 2. T rejects every text octet escape. X returns the exact octet. Runtime
-   UTF-8 decoding is a separate [standard library test](../../../lyren/std/spec.lr).
+   UTF-8 decoding is a separate [standard library test](../../../lyren/std/spec.lyr).
    Run the [four-input checker probe](../../../tests/corpus/README.md#next-dialect-literal-probe)
    to distinguish a missing type from correct escape validation.
-3. For a new ID or count change inspect [audit](../../../.x/audit.lr),
-   [comparison](../../../tests/corpus/compare.lr), [runner](../../../tests/corpus/run.lr),
-   [CI transport](../../../.x/corpus.lr), rule index, pair checks, buffer limits
+3. For a new ID or count change inspect [audit](../../../.x/audit.lyr),
+   [comparison](../../../tests/corpus/compare.lyr), [runner](../../../tests/corpus/run.lyr),
+   [CI transport](../../../.x/corpus.lyr), rule index, pair checks, buffer limits
    and coverage. Preserve one-to-one hashes and all corruption checks. To
    move IDs into `lyren/.x/tests`, follow the [legacy cases](../../../lyren/.x/runner/legacy/README.md#moving-a-slice).
 4. Build the [runner and adapter](../../../tests/corpus/README.md) in the same

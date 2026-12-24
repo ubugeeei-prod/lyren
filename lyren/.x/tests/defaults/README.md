@@ -4,7 +4,7 @@ Each program states one row of [defaults.jsonl](../defaults.jsonl) with
 the declarations of [construction and derived defaults](../../spec/07-defaults.md).
 Its first line names the row. `retry_count` is the chapter's
 
-```lr
+```lyren
 let retry_count := new u8 with
   | ()       -> 3
   | (n : u8) -> n
@@ -19,27 +19,27 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 
 | Row | Program | Checked and run |
 | --- | --- | --- |
-| direct | [direct.lr](direct.lr): `main` returns `retry_count ()` | accepted, value `retry_count 3` |
-| literal | [literal.lr](literal.lr): `main` returns `retry_count 5` | accepted, value `retry_count 5` |
-| generic | [generic.lr](generic.lr): `a : retry_count := default ()`, and `main` returns `default ()` at `retry_count` | accepted, the same run as direct |
-| scalar | [scalar.lr](scalar.lr): `main` returns `saved := u8 3` as a `u8` | accepted, value `3` |
-| alias | [alias.lr](alias.lr): `main` returns `alias ()` | accepted, value `retry_count 3` |
-| order | [order.lr](order.lr): `traced (a := ..., c := ...)` with logging initializers for b and d | accepted, `logs a,c,b,d` |
-| override | [override.lr](override.lr): `seeded (seed := 7,)` under `/ log`, whose initializer logs and rolls | accepted, no log, value `seeded (seed 7)` |
-| depend | [depend.lr](depend.lr): `size (width := 512,)` with `height : u32 := width` | accepted, value `size (width 512, height 512)` |
-| derive | [derive.lr](derive.lr): `make` derives the default of a record whose initializer acquires a `handle`, and `main` never calls it | accepted, `drops -`: nothing acquired |
-| owned | [owned.lr](owned.lr): `keep (default ()) (default ())` | accepted, `drops keep,keep` |
-| failure | [failure.lr](failure.lr): `quad ()`, whose defaults acquire `first` and `second`, then `fail (reason 7)` for c before d's `fourth` | accepted, `drops quad,quad,end`, `failed reason 7`: b then a released once, d never made |
-| apply_scalar | [apply_scalar.lr](apply_scalar.lr): `saved ()` | rejected type |
-| range | [range.lr](range.lr): `retry_count 256` | rejected type |
-| plain | [plain.lr](plain.lr): `count ()` after `new u8` | rejected type |
-| unknown | [unknown.lr](unknown.lr): `made := default ()` with no type | rejected type |
-| missing | [missing.lr](missing.lr): `coord ()` while `x : u32` has no initializer | rejected type |
-| cycle | [cycle.lr](cycle.lr): `a : u32 := b` before `b : u32 := a` | rejected scope |
-| duplicate | [duplicate.lr](duplicate.lr): two `()` entries | rejected coverage |
-| bypass | [bypass.lr](bypass.lr): `only 5` with only a unit entry | rejected type |
-| self | [self.lr](self.lr): the unit entry uses `again`, which returns `default ()` at an alias of the type | rejected type |
-| guard | [guard.lr](guard.lr): a guard calls `fair (default ())` for a type whose unit entry is random | rejected effect |
+| direct | [direct.lyr](direct.lyr): `main` returns `retry_count ()` | accepted, value `retry_count 3` |
+| literal | [literal.lyr](literal.lyr): `main` returns `retry_count 5` | accepted, value `retry_count 5` |
+| generic | [generic.lyr](generic.lyr): `a : retry_count := default ()`, and `main` returns `default ()` at `retry_count` | accepted, the same run as direct |
+| scalar | [scalar.lyr](scalar.lyr): `main` returns `saved := u8 3` as a `u8` | accepted, value `3` |
+| alias | [alias.lyr](alias.lyr): `main` returns `alias ()` | accepted, value `retry_count 3` |
+| order | [order.lyr](order.lyr): `traced (a := ..., c := ...)` with logging initializers for b and d | accepted, `logs a,c,b,d` |
+| override | [override.lyr](override.lyr): `seeded (seed := 7,)` under `/ log`, whose initializer logs and rolls | accepted, no log, value `seeded (seed 7)` |
+| depend | [depend.lyr](depend.lyr): `size (width := 512,)` with `height : u32 := width` | accepted, value `size (width 512, height 512)` |
+| derive | [derive.lyr](derive.lyr): `make` derives the default of a record whose initializer acquires a `handle`, and `main` never calls it | accepted, `drops -`: nothing acquired |
+| owned | [owned.lyr](owned.lyr): `keep (default ()) (default ())` | accepted, `drops keep,keep` |
+| failure | [failure.lyr](failure.lyr): `quad ()`, whose defaults acquire `first` and `second`, then `fail (reason 7)` for c before d's `fourth` | accepted, `drops quad,quad,end`, `failed reason 7`: b then a released once, d never made |
+| apply_scalar | [apply_scalar.lyr](apply_scalar.lyr): `saved ()` | rejected type |
+| range | [range.lyr](range.lyr): `retry_count 256` | rejected type |
+| plain | [plain.lyr](plain.lyr): `count ()` after `new u8` | rejected type |
+| unknown | [unknown.lyr](unknown.lyr): `made := default ()` with no type | rejected type |
+| missing | [missing.lyr](missing.lyr): `coord ()` while `x : u32` has no initializer | rejected type |
+| cycle | [cycle.lyr](cycle.lyr): `a : u32 := b` before `b : u32 := a` | rejected scope |
+| duplicate | [duplicate.lyr](duplicate.lyr): two `()` entries | rejected coverage |
+| bypass | [bypass.lyr](bypass.lyr): `only 5` with only a unit entry | rejected type |
+| self | [self.lyr](self.lyr): the unit entry uses `again`, which returns `default ()` at an alias of the type | rejected type |
+| guard | [guard.lyr](guard.lyr): a guard calls `fair (default ())` for a type whose unit entry is random | rejected effect |
 
 Each nominal value `main` returns is dropped once after `main` ends, which
 the run reports as `drops end`. The checker resolves each `default ()` to

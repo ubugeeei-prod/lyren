@@ -1,0 +1,85 @@
+// Units with a declaration that did not parse, and the layouts written from
+// the rules in lyren/syntax/README.md before the formatter ran: it keeps
+// every byte and the whitespace and comments before it, the complete
+// declarations around it lay out, and nothing is lost or added after a
+// broken last one. laid.lyr compares each layout's parse with its source's,
+// missing and error nodes included, and lays it out again. As controls, a
+// complete unit keeps none of its own spacing and a broken expression has
+// no layout.
+let broken_layout :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 0  -> ("group", "let e:=1\nlet f := (a +\nlet g:=| x->x",
+      "let e := 1\nlet f := (a +\n\nlet g :=\n  | x -> x\n")
+    | 1  -> ("junk", "let f:=1\n\n\n  let  h := 2 )\nlet i:=3",
+      "let f := 1\n\n\n  let  h := 2 )\n\nlet i := 3\n")
+    | 2  -> ("arm", "let m := | a->0\n | b ->\nlet n:=| 0->1 | n->n",
+      "let m := | a->0\n | b ->\n\nlet n :=\n  | 0 -> 1\n  | n -> n\n")
+    | 3  -> ("first", "\xef\xbb\xbf  // c\n  let f := (a\nlet g:=1",
+      "\xef\xbb\xbf  // c\n  let f := (a\n\nlet g := 1\n")
+    | 4  -> ("before", "let g:=1  // g\n // f\nlet f:=(a", check_join
+      "let g := 1  // g\n // f\n"
+      "let f:=(a")
+    | 5  -> ("after", "let f:=(a   // f\n// g\nlet g:=1  // end",
+      "let f:=(a // f\n\n// g\nlet g := 1 // end\n")
+    | 6  -> ("last", "let g:=1\nlet f := )  \n // end \n\n",
+      "let g := 1\nlet f := )  \n // end \n\n")
+    | 7  -> ("only", "let a := \x00", "let a := \x00")
+    | 8  -> ("crlf", "let e:=1\r\nlet f := (a\r\nlet g:=1",
+      "let e := 1\r\nlet f := (a\r\n\r\nlet g := 1\r\n")
+    | 9  -> ("both", "let e:=(a\n let f:=1 +\nlet g:=1", check_join
+      "let e:=(a\n let f:=1 +\n"
+      "\nlet g := 1\n")
+    | 10 -> ("hole", "let s := \"\"\"\n     a ${x\n     \"\"\"\nlet g:=2",
+      "let s := \"\"\"\n     a ${x\n     \"\"\"\n\nlet g := 2\n")
+    // A line break right after the quotes would open a multiline string.
+    | 11 -> ("quotes", "let f := \"\"\"let g:=1",
+      "let f := \"\"\" \n\nlet g := 1\n")
+    // A hole left open after them ends at its line break and takes no space.
+    | 12 -> ("open", "let f := \"${a \"\"\"\n  b\n  \"\"\"\nlet g:=1",
+      "let f := \"${a \"\"\"\n  b\n  \"\"\"\n\nlet g := 1\n")
+    | 13 -> ("complete", "let e:=(a)\n\n\n  let  h:=2",
+      "let e := (a)\n\nlet h := 2\n")
+    | _  -> ("", "", "")
+
+let broken_layouts :=
+  | (b out saved : bytes) (i : u32) : u32 -> (
+    let (id, source, want) := broken_layout i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := format_same id (laid_keeps id b out saved source) want;
+        broken_layouts b out saved (i + 1)
+      )
+  )
+
+// An expression has no declaration that would bound the uncertain region.
+let broken_expression :=
+  | (i : u32) : bytes -> match i with
+    | 0 -> "| x -> x | y"
+    | 1 -> "(let f:=1; (a"
+    | 2 -> "new u8 with"
+    | 3 -> "x \xff y"
+    | _ -> ""
+
+let broken_expressions :=
+  | (b out saved : bytes) (i : u32) : u32 -> (
+    let source := broken_expression i;
+    match size source with
+      | 0 -> i
+      | _ -> (
+        let _ := laid_recovers source b out saved source;
+        broken_expressions b out saved (i + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b     := alloc syntax_arena_size;
+    let out   := alloc 4096;
+    let saved := alloc 8192;
+    let laid  := broken_layouts b out saved 0;
+    let _     := check_require "broken" (laid = 14) "expected 14 layouts";
+    let kept  := broken_expressions b out saved 0;
+    let _     := check_require "broken" (kept = 4) "expected 4 expressions";
+    check_put "broken: 14 units at a fixed point, 4 expressions never laid out\n"
+  )

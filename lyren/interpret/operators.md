@@ -18,8 +18,8 @@ false, as [chapter 21](../.x/spec/21-resources.md#effects-and-handlers)
 lets the other value ignore the delayed right side. A skipped operand
 logs nothing, fails nothing and moves nothing: in `now && close h` with
 `now` false, `h` stays with its owner, whose frame drops it. The
-[RUN.EVAL cases](../.x/tests/evaluation/terms/connectives.lr) and the
-[RUN.NUM comparisons](../.x/tests/evaluation/numbers/comparisons.lr) pin
+[RUN.EVAL cases](../.x/tests/evaluation/terms/connectives.lyr) and the
+[RUN.NUM comparisons](../.x/tests/evaluation/numbers/comparisons.lyr) pin
 these runs.
 
 ## Sums that may overflow
@@ -36,7 +36,7 @@ at every width that `+` does, so a `u128` or an `i128` is unsupported 1.
 A sum fits a signed type unless it lies on the wrong side of its first
 operand, which the sign of the second one tells, so the evaluator needs
 no wider number. The
-[RUN.NUM sums](../.x/tests/evaluation/numbers/sums.lr) pin each result.
+[RUN.NUM sums](../.x/tests/evaluation/numbers/sums.lyr) pin each result.
 
 ## Bits
 
@@ -48,8 +48,8 @@ words of each, which hold its two's complement, so `i16 (-3) & 255` is
 number brings in zeros. The width of a shift comes from `a` alone. A
 count that is not below it and `>>` of a signed number, which the checker
 never accepts, are unsupported 1. The
-[RUN.NUM bits](../.x/tests/evaluation/numbers/bits.lr) pin these runs, and
-[bits_widths](../../tests/compiler/execution/cases/bits_widths.lr)
+[RUN.NUM bits](../.x/tests/evaluation/numbers/bits.lyr) pin these runs, and
+[bits_widths](../../tests/compiler/execution/cases/bits_widths.lyr)
 compares each width with Python's integers.
 
 ## Addition
@@ -67,12 +67,12 @@ an unsigned one with zeros, as
 5000000000, and `i64 (-5) + 3` is -2, which the observer prints with
 its minus. Every width from 1 to 64 runs the same way, whether a prelude
 word names it or not: `i7 (-64) - 1` is 63, as
-[RUN.NUM.780 to 785](../.x/tests/evaluation/numbers/widths_arbitrary.lr)
+[RUN.NUM.780 to 785](../.x/tests/evaluation/numbers/widths_arbitrary.lyr)
 show for a few. A minus right before a number belongs to the numeral, as
 the checker reads it, so `i8 (-128)` holds -128. The evaluator keeps 64
 bits, so a `u128` or an `i128`, as a constructor, an addition or a
 written type, is unsupported 1, never truncated. The
-[RUN.NUM cases](../.x/tests/evaluation/numbers/fixed.lr) pin each width's
+[RUN.NUM cases](../.x/tests/evaluation/numbers/fixed.lyr) pin each width's
 wrap. The checker types the addition by
 its left operand, while the evaluator keeps one kind for every integer
 value, so it reads the width first from what the source
@@ -118,9 +118,9 @@ A type written for a declared sum or an option, as `shape u8` or
 `option i8`, also gives the numbers in fields of the sum's parameter and
 under `some` their width, so `r + 1` for the r of `leaf r` wraps 255 to 0
 at `shape u8` and gives 256 at `shape u32`
-([TYP.MATCH.129 to 131](../.x/tests/types/matches/payloads.lr)), and
+([TYP.MATCH.129 to 131](../.x/tests/types/matches/payloads.lyr)), and
 `r - 1` for the r of `some r` wraps -128 to 127 at `option i8`
-([RUN.NUM.730 to 740](../.x/tests/evaluation/numbers/payloads.lr)). A
+([RUN.NUM.730 to 740](../.x/tests/evaluation/numbers/payloads.lyr)). A
 numeral carries no width of its own, as the checker types it by its
 context. When the left value is a numeral that no written type reached,
 as in `0 < n`, the right operand shows the width in the same ways, since
@@ -128,7 +128,7 @@ the checker gave both one type. An operation where neither shows it stays
 unsupported 1 rather than guess the width. Its operands run before that
 is known.
 
-```lr
+```lyren
 let bump :=
   | (f : u8 -> u8) : u8 -> f (u8 255) + 1
 
@@ -140,7 +140,7 @@ let main :=
 ```
 
 ```text
-$ printf I | cat - tests/compiler/execution/cases/add_local_call.lr | parse > add_local_call.image
+$ printf I | cat - tests/compiler/execution/cases/add_local_call.lyr | parse > add_local_call.image
 $ printf C | cat - add_local_call.image | elaborate
 accepted
 $ printf L | cat - add_local_call.image | interpret | observe
@@ -155,7 +155,7 @@ $ printf L | cat - add_set_result.image | interpret | observe
 entries 0 body - drops describe logs seconds value 0
 ```
 
-Here [add_set_result](../../tests/compiler/execution/cases/add_set_result.lr)
+Here [add_set_result](../../tests/compiler/execution/cases/add_set_result.lyr)
 called `describe (seconds 3) + 1`, whose candidates both write
 `u8 / log`: the seconds candidate logged and gave 255, `describe`'s frame
 dropped the seconds handle, and the sum is 0.

@@ -6,11 +6,11 @@ against generated packages and checks cache reuse and failure behavior.
 
 ## Native process probe
 
-The [native report](native.lr) uses the [comparison driver](../compare.lr)
+The [native report](native.lyr) uses the [comparison driver](../compare.lyr)
 in the same child process as the specialization benchmarks. That process first
-[builds and checks a standalone Linux lr](../standalone.lr).
-That compiler builds [mix.lr](mix.lr) and its independent
-[reference](reference.lr). The only external-language sources in this
+[builds and checks a standalone Linux lr](../standalone.lyr).
+That compiler builds [mix.lyr](mix.lyr) and its independent
+[reference](reference.lyr). The only external-language sources in this
 probe are three short [comparison inputs](../../tests/bench/).
 An unavailable tool is listed as skipped. A present tool that fails
 to compile or produces the wrong bytes fails the probe.

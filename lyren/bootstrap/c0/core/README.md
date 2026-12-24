@@ -1,24 +1,24 @@
 # C0 core
 
 The nine files below form one compilation unit. Their order in
-[the bootstrap package](../../.config.lr) fixes the order of emitted
+[the bootstrap package](../../.config.lyr) fixes the order of emitted
 functions, including forward calls between expressions and clauses.
 
 | Source | Responsibility |
 | --- | --- |
-| [layout.lr](layout.lr) | Where C0 keeps its state, and with it the limits of a unit |
-| [lexer.lr](lexer.lr) | Arena access, source offsets, diagnostics and tokenization |
-| [modules.lr](modules.lr) | Modules of a joined unit and their imports |
-| [image.lr](image.lr) | B0 instructions, frame slots and runtime support |
-| [signatures.lr](signatures.lr) | Types, function headers and local bindings |
-| [expressions.lr](expressions.lr) | Calls, expressions and whole-unit analysis |
-| [variants.lr](variants.lr) | Nominal types, constructors, guards and match arms |
-| [emit.lr](emit.lr) | Field layout, entry points, reachability and relocation |
-| [clauses.lr](clauses.lr) | Clause groups, coverage checks, static dispatch and product patterns |
+| [layout.lyr](layout.lyr) | Where C0 keeps its state, and with it the limits of a unit |
+| [lexer.lyr](lexer.lyr) | Arena access, source offsets, diagnostics and tokenization |
+| [modules.lyr](modules.lyr) | Modules of a joined unit and their imports |
+| [image.lyr](image.lyr) | B0 instructions, frame slots and runtime support |
+| [signatures.lyr](signatures.lyr) | Types, function headers and local bindings |
+| [expressions.lyr](expressions.lyr) | Calls, expressions and whole-unit analysis |
+| [variants.lyr](variants.lyr) | Nominal types, constructors, guards and match arms |
+| [emit.lyr](emit.lyr) | Field layout, entry points, reachability and relocation |
+| [clauses.lyr](clauses.lyr) | Clause groups, coverage checks, static dispatch and product patterns |
 
 ## Rebuild the compiler
 
-Append [b0_entry.lr](b0_entry.lr) to the core to translate [S0](../../../.x/spec/s0/)
+Append [b0_entry.lyr](b0_entry.lyr) to the core to translate [S0](../../../.x/spec/s0/)
 to a B0 image. From this directory in Bash on Linux x86-64, translate the
 [initial image](compiler.b0) with the [fixed lowerer](../../b0/mlir/).
 Compare two successive generations and execute the example.
@@ -27,16 +27,16 @@ Compare two successive generations and execute the example.
 set -e
 work=$(mktemp -d)
 seed=../../b0/mlir/linux0.static
-cat {layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr b0_entry.lr > "$work/c0.lr"
+cat {layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr b0_entry.lyr > "$work/c0.lyr"
 "$seed" < compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-"$work/c0" < "$work/c0.lr" > "$work/c0.b0"
+"$work/c0" < "$work/c0.lyr" > "$work/c0.b0"
 cmp compiler.b0 "$work/c0.b0"
 "$seed" < "$work/c0.b0" > "$work/next"
 chmod 700 "$work/next"
-"$work/next" < "$work/c0.lr" > "$work/next.b0"
+"$work/next" < "$work/c0.lyr" > "$work/next.b0"
 cmp compiler.b0 "$work/next.b0"
-"$work/next" < ../../../compiler/examples/example.lr > "$work/example.b0"
+"$work/next" < ../../../compiler/examples/example.lyr > "$work/example.b0"
 "$seed" < "$work/example.b0" > "$work/example"
 chmod 700 "$work/example"
 "$work/example"
@@ -71,7 +71,7 @@ remaining slots are scratch storage. Region bounds are checked before access.
 
 A sum can have up to 128 variants. Each sum value occupies two words
 for the tag and either an inline scalar or a pointer to its arena payload.
-Forward and mutual recursion are supported. [Tree traversal](../../../compiler/examples/tree.lr)
+Forward and mutual recursion are supported. [Tree traversal](../../../compiler/examples/tree.lyr)
 demonstrates a shared subtree. [Labels](../../../.x/spec/s0/#labeled-products)
 are part of a product's type and take no space: `components` reads types and
 values alike and interns each labeled field as its label and type. Products are interned by their ordered
@@ -87,25 +87,25 @@ The runtime reserves 64 KiB for its frames and the rest of the seed's
 
 ## Units with more tokens
 
-Every limit above comes from the places in layout.lr. The arena leaves no
+Every limit above comes from the places in layout.lyr. The arena leaves no
 room to raise one of them alone, and the seed fixes its size. The file
-[layout_wide.lr](layout_wide.lr) divides it differently: 143,359
+[layout_wide.lyr](layout_wide.lyr) divides it differently: 143,359
 source bytes and 36,998 tokens against 2,048 names and 47,900 instructions.
 The next dialect's filters check much, spell fewer than 1,000 names and
 emit little, so they run out of tokens and bytes first. Build that compiler from the
 same core and entry:
 
 ```bash
-cat {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  b0_entry.lr > "$work/c0_wide.lr"
-"$work/c0" < "$work/c0_wide.lr" | "$seed" > "$work/c0_wide"
+cat {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  b0_entry.lyr > "$work/c0_wide.lyr"
+"$work/c0" < "$work/c0_wide.lyr" | "$seed" > "$work/c0_wide"
 ```
 
 It accepts the same language and writes the same image for a unit that both
 read. The workspace builder uses it for the editor's next-dialect filters
 and `fmt_next`, the conformance replay for its filters and the native
 suites through `compile_wide`. Give a new place a name in both files, and
-keep a unit with much code, such as the editor process, on layout.lr.
+keep a unit with much code, such as the editor process, on layout.lyr.
 
 ## Output and diagnostics
 
@@ -148,14 +148,14 @@ Build the binder, linker and C0 using the [native replay steps](../../../../test
 From the root with the same variables, build the differential runner.
 
 ```
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
-  "$T/run.lr" "$T/elf.lr" tests/compiler/differential/generate.lr \
-  tests/compiler/differential/replay.lr > "$BUILD/differential.lr"
-"$BUILD/bind" < "$BUILD/differential.lr" > "$BUILD/differential.lrp"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" \
+  "$T/run.lyr" "$T/elf.lyr" tests/compiler/differential/generate.lyr \
+  tests/compiler/differential/replay.lyr > "$BUILD/differential.lyr"
+"$BUILD/bind" < "$BUILD/differential.lyr" > "$BUILD/differential.lrp"
 "$BUILD/link" < "$BUILD/differential.lrp" > "$BUILD/differential"
 chmod 700 "$BUILD/differential"
 work=$(mktemp -d)
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$C/b0_entry.lr" > "$work/compiler.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$C/b0_entry.lyr" > "$work/compiler.lyr"
 "$BUILD/differential" "$work" "$BUILD/c0" "$LOWER0" 0 64 1
 ```
 
@@ -181,7 +181,7 @@ See the [C0 calling convention](calling-convention.md) for argument order, layou
 ## Checking a fragment
 
 For `//compiler:check`, join [the nine core sources](#c0-core) and
-[check_entry.lr](../../../compiler/check_entry.lr) with LF and compile
+[check_entry.lyr](../../../compiler/check_entry.lyr) with LF and compile
 the result with `compiler.b0`. It accepts one or
 more complete declarations, including forward references, without requiring
 an entry point. It performs the same name resolution, type checks and layout
@@ -211,7 +211,7 @@ function granularity. A call in an untaken arm still retains its callee.
 The instruction limit applies before compaction.
 
 For `//compiler:lib`, compile [the nine core sources](#c0-core) followed by LF and
-[library_entry.lr](../../../compiler/library_entry.lr). Supply one implementation identifier per line, a blank
+[library_entry.lyr](../../../compiler/library_entry.lyr). Supply one implementation identifier per line, a blank
 line, then the source. All lines use LF. Empty exports are allowed.
 At most 8192 entries and 32768 prefix bytes including the blank line fit.
 Unknown exports and non-functions produce E26 at a prefix byte offset. So

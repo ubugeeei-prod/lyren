@@ -102,13 +102,13 @@ is a typed dependency expression evaluated under the usual configuration
 rules. A local target, a catalog field, a supplied input and a helper
 result all use this rule.
 
-```lr
+```lyren
 let inputs := (
   json    := catalog.formats.json,
   backend := choose_backend target,
 )
 
-let app := lib (source := "app.lr", deps := inputs)
+let app := lib (source := "app.lyr", deps := inputs)
 ```
 
 Here `env.deps.backend` is stable across target choices. The selected
@@ -149,7 +149,7 @@ is no string substitution, implicit nearest catalog or registry lookup
 during name resolution. Nested products support named groups. The following fragments
 use the same [dependency labels](#dependency-labels) as local targets.
 
-```lr
+```lyren
 let catalog := (
   json  := github "acme/json"  "1.2.0",
   trace := github "acme/trace" "2.0.0",
@@ -161,16 +161,16 @@ let {public} root := workspace (catalog := catalog, members := [member "app"])
 In the member configuration, a feature descriptor can select a dependency
 and its source unit together. Here the feature belongs to the member.
 
-```lr
+```lyren
 let env.workspace.catalog
 
 let tracing := feature (
   deps    := (trace := catalog.trace,),
-  sources := ["trace.lr"],
+  sources := ["trace.lyr"],
 )
 
 let app := lib (
-  source   := "app.lr",
+  source   := "app.lyr",
   deps     := (json := catalog.json,),
   features := (tracing := tracing,),
 )
@@ -232,13 +232,13 @@ The following build library names illustrate the target API.
 In the plugin configuration, declare a typed input under a local name.
 The range includes 3.2.0 and excludes 4.0.0.
 
-```lr
+```lyren
 let env.std.build.(lib, supplied, github, range)
 
 let ui := supplied (github "acme/ui" (range "3.2.0" "4.0.0"))
 
 let inspector := lib (
-  source := "inspector.lr",
+  source := "inspector.lyr",
   deps   := (ui := ui,),
 )
 ```
@@ -247,7 +247,7 @@ In the application configuration, bind the provider once and pass the
 same handle to the plugin. The catalog holds ordinary specifications.
 Only the consumer chooses which edge satisfies the input.
 
-```lr
+```lyren
 let env.std.build.(lib, provide)
 
 let env.workspace.catalog
@@ -257,7 +257,7 @@ let frontend  := catalog.ui
 let inspector := provide catalog.inspector (ui := frontend,)
 
 let app := lib (
-  source := "app.lr",
+  source := "app.lyr",
   deps   := (frontend := frontend, inspector := inspector),
 )
 ```
@@ -329,7 +329,7 @@ and the [acceptance cases](../tests/packages.jsonl).
 ## API compatibility and release increments
 
 This is the target publication contract. See the [acceptance cases](../tests/compatibility.jsonl)
-and [finite model](../tests/compatibility.lr). A compatibility judgment
+and [finite model](../tests/compatibility.lyr). A compatibility judgment
 compares two valid releases of one logical package. It covers published
 obligations only. It does not decide equivalence of arbitrary programs.
 
