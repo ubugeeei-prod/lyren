@@ -54,7 +54,7 @@ files. The second starts with the first six of them.
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
 14. [operators.lyr](operators.lyr) checks the infix operators on integers
-    and truth values and `!`.
+    and truth values and `¬`.
 15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
 16. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.

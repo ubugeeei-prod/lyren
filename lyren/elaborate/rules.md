@@ -126,7 +126,7 @@ inputs, type parameters, sums, records and overload sets.
   to 64 bits, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
   and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lyr) wraps
   `i8 (-128) - 1` to 127.
-- **Comparisons.** `<`, `>`, `<=` and `>=` take their operands by the
+- **Comparisons.** `<`, `>`, `≤` and `≥` take their operands by the
   same rule and give a `bool`. An order of truth values, texts or
   floating numbers is unsupported, since no chapter gives these operators
   one, and so is a chain such as `a < b < c`, which shares its middle
@@ -137,12 +137,12 @@ inputs, type parameters, sums, records and overload sets.
   This fragment reads it only as the condition of a guard, see Guards.
   `==` and `!=` belong to the first dialect: they are operator errors at
   the operator, in a guard and anywhere else.
-- **Truth values.** `a && b`, `a || b` and `!a` take and give a `bool`.
-  `&&` and `||` delay `b`, which `a` may
+- **Truth values.** `a ∧ b`, `a ∨ b` and `¬a` take and give a `bool`.
+  `∧` and `∨` delay `b`, which `a` may
   [skip](../.x/spec/21-resources.md#effects-and-handlers), so what `b`
   does counts as what an arm of a match does: a place that it moves
   counts as moved afterwards, and its effects join the computation, so
-  a guard `ready && (log "x"; true)` is an effect error. `b` runs after
+  a guard `ready ∧ (log "x"; true)` is an effect error. `b` runs after
   `a`, so it cannot use what `a` moved. A number, a text or unit as an
   operand is a type error at it. Any other operand that is no `bool` is
   unsupported on the left, where

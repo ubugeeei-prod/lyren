@@ -25,7 +25,7 @@ separate paragraphs. A blank source line, a regular `//` comment or a
 divider beginning with `////` ends the block.
 
 The signature ends where the definition begins, at `:=` or at a lone `=`
-outside brackets. Comparisons such as `==` and `<=` stay in the type. In
+outside brackets. Comparisons such as `≤` stay in the type. In
 the [next dialect](../.x/spec/10-elaboration.md#binding-update-and-equality)
 `=` forms a path type, so a `:=` later on the same line takes precedence.
 A long type may continue on indented lines and keeps their indentation.
@@ -34,7 +34,7 @@ Trailing `//` comments and lines holding only a comment are left out.
 ```lyren
 /// Folding two literals agrees with the evaluator.
 let fold_literals :
-  forall (a b : u8) ->
+  ∀ (a b : u8) ->
     eval (fold_root (add8 (lit a, lit b))) = a + b :=
   | a b -> refl
 ```
