@@ -43,6 +43,11 @@ $ lyren exec --next lyren/std/next/option.lyr name.lyr
 value "Ada"
 ```
 
+A function that takes another one passes on its effects, as the letter `e` says
+in `map : (a -> b / e) -> option a -> option b / e`. So `shown` above is pure,
+and with a `name` that writes to the log its type would have to say
+`string / log`.
+
 ## Functions
 
 A stage of a pipeline is a function. These six make one from the functions that
@@ -122,7 +127,9 @@ has the signatures and the laws.
 A function that is passed runs at most once. A value that the answer does not
 hold is dropped, so an option may hold a file or another owner. An input runs
 before the call, so `or_value (spare ())` runs `spare` in any case. `or_else`
-takes the function itself and runs it only without a value.
+takes the function itself and runs it only without a value. In
+[option_effects.lyr](../../../tests/next/option_effects.lyr) the log shows which
+functions ran.
 
 `map` with a function that may find nothing gives an option in an option. The
 type check rejects it where one option is expected, and `and_then` is what the
@@ -242,12 +249,6 @@ evaluator.
   of them write `some`.
 - **Finding the file.** `--next` does not look for the file of an import, so
   the command line names it.
-- **Effects.** A signature cannot name the effects of a function that it takes,
-  as in `(a -> b / e) -> option a -> option b / e`. So every function here but
-  `tap` takes pure functions only. A clause can name them, and `tap` has one.
-  But the checker forgets them when such a function gets only a part of its
-  inputs. It accepts `let quiet : u32 -> u32 := tap note`, which writes to the
-  log. In a pipeline they count. The others follow when this is repaired.
 - **Loans for a type letter.** With an `age` that takes a `ref user`, the
   checker lets `on age older ada bob` compare two people through loans. The
   evaluator still moves both into the call. A run that uses one of them again
