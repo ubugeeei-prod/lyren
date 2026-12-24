@@ -288,6 +288,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_cell | A parameter that stands for a cell, and one for the contents of a cell or a loan. | `log a`, then `value 8` |
 | generic_loan | A loan for a parameter alone. | unsupported instance at `c` |
 | generic_plain | An instance at a bool calls a plain function of a `tree a`. | `value 4` |
+| arena_hex | `arena 0x2` as a declaration. | unsupported expression at `0x2` |
+| arena_hex_local | `arena 0x2` as a local. | unsupported expression at `0x2` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -408,3 +410,5 @@ and plain, and values for generic_lent, none, result, field, many, guessed and
 loan, whose verdicts are the generator's own. It runs no constructor under
 `with (alloc r)`, so the events of generic_owned and generic_failure come from
 the rules of [lowering](../../../lyren/generate/lowering.md).
+
+The checker accepts arena_hex and arena_hex_local.
