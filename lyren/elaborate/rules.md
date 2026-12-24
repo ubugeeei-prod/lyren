@@ -564,12 +564,15 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   never: the scope's value is discarded, and this fragment cannot read a
   function back from a cell.
 
-  Three loans pass unchecked: that of a loan input, one in a field of a
-  record that is itself the payload, and one in a future or among the
-  captures of a clause value that is itself the payload.
-  [Ownership](../.x/tests/effects/failure/ownership.lr) and
-  [discards](../.x/tests/effects/failure/discards.lr) of EFF.FAIL hold
-  these cases, the record pending.
+  A number read from a field carries no loan of the record, but a loan of
+  the field does. Four loans pass unchecked: that of a loan input, that
+  of a temporary, one in a field of a record that is itself the payload,
+  and one in a future or among the captures of a clause value that is
+  itself the payload.
+  [Ownership](../.x/tests/effects/failure/ownership.lr),
+  [discards](../.x/tests/effects/failure/discards.lr) and
+  [boundaries](../.x/tests/effects/failure/boundaries.lr) of EFF.FAIL hold
+  these cases, the temporary and the record pending.
 - **Guards.** Every guard is checked in every arm and clause, whatever
   the subject. It starts with no effects and must end with none. Each
   place bound before the guard is external to it: the candidate payload,

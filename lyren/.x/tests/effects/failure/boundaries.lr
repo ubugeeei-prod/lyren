@@ -125,3 +125,89 @@ let sum_again := (
     inferred := "result u8 u16 -> result u8 u32 -> u8 / fail (u16 | u32)",
   ),
 )
+
+// The payload is a loan of the field, so it is a loan of v too, although
+// a number holds no loan.
+let lent_field := (
+  id := "EFF.FAIL.109",
+  source := raw """
+    let item := (count : u32,)
+
+    let same :=
+      | (v : ref item) : ref item -> v
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | (v : item) : u32 -> fail (same_count ((same v).count))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "(same_count ("),
+    message := "The payload borrows a field of v, which leak drops.",
+  ),
+)
+
+// n is a number, which holds no loan of h, though the record it comes
+// from holds one.
+let matched_number := (
+  id := "EFF.FAIL.110",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let near :=
+      | (a : ref handle) (n : u32) : ref handle -> a
+
+    let view := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let leak :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let v := view (whole := same h, count := 1,);
+        match v with
+          | (whole := _, count := n) -> fail (near r n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The number that size gives is a temporary of leak. The checker does
+// not track loans of temporaries yet, so it accepts the payload.
+let temporary_loan := (
+  id := "EFF.FAIL.111",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | (r : ref handle) : u32 -> fail (same_count (size r))
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 13, text := "(same_count ("),
+    message := "The payload borrows a temporary, which leak drops.",
+  ),
+)
