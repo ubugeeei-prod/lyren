@@ -43,7 +43,8 @@ let evaluate_select :=
     match true with
       | _ when word_code b label = word_await -> await_value b v atom at
       | _ when cell_setter b v atom label     -> shared_prelude word_set
-      | _                                     -> project_field b v atom label how at
+      | _ when names_init b v atom label -> plain_value v value_prelude word_init at
+      | _                                -> project_field b v atom label how at
   )
 
 // Awaiting runs the retained computation in a frame of its own, which
@@ -272,9 +273,10 @@ let prelude_run_value :=
       | 15 -> shared_prelude word_fail
       | 20 -> shared_prelude word_future
       | 22 -> shared_prelude word_cell
-      | _ when result_word word -> plain_value v value_prelude word at
-      | _ when runs_word word   -> plain_value v value_prelude word at
-      | _                       -> lacking v lacking_expression at
+      | _ when result_word word  -> plain_value v value_prelude word at
+      | _ when storage_word word -> plain_value v value_prelude word at
+      | _ when runs_word word    -> plain_value v value_prelude word at
+      | _                        -> lacking v lacking_expression at
   )
 
 let global_value :=
@@ -382,6 +384,7 @@ let pass_arguments :=
         | true  -> (0, 0)
         | false -> (
           let _ := bind_argument v value state (node_start b argument);
+          let _ := keep_arena b v argument value;
           pass_arguments b v (next_sibling b pattern) (next_sibling b argument)
         )
     )
@@ -429,6 +432,7 @@ let release :=
         | 1 -> drop_value v (run_binding_value v index) at
         | 4 -> drop_value v (run_binding_value v index) at
         | _ -> 0;
+      let _ := close_arena v (load_word v (run_binding_row index + 12)) at;
       let _ := store_word v 16 index;
       release v base at
     )
@@ -617,11 +621,12 @@ let call_prelude :=
       | _ when result_word word                -> made_result v word value at
       | _ when word = word_cell                -> plain_value v value_cell value at
       | _ when word = word_fail                -> raise v value at
-      | _ when word = word_log -> (
+      | _ when word = word_log   -> (
         let _ := observe v event_log value 0 at;
         shared_value shared_unit
       )
-      | _ when float_word word -> settled v value word at
+      | _ when storage_word word -> stored v word value at
+      | _ when float_word word   -> settled v value word at
       | _ -> (
         let numeral := numeral_pattern b (inside_parentheses b argument);
         converted v value word numeral at
@@ -637,7 +642,8 @@ let apply_value :=
       | 8              -> call_clause b v callee argument at
       | 9 when retains -> made_with_captures b v value_future argument at
       | 9 when writes  -> write_cell b v argument at
-      | 9              -> call_prelude b v (value_first v callee) argument at
+      | 9 when value_first v callee = word_init -> initialize_box b v argument at
+      | 9 -> call_prelude b v (value_first v callee) argument at
       | 10 when 0 < value_second v callee -> construct_sum b v callee argument at
       | 10 -> construct b v (value_first v callee) argument at
       | 11 -> call_clause b v callee argument at

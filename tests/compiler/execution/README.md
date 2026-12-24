@@ -307,6 +307,12 @@ Each case changes one thing next to a row or another case.
 | [stage_storage](cases/stage_storage.lyr) | stage_kept | A recursive constructor allocates, and no chapter says that a build may: `unsupported effects`. |
 | [stage_index](cases/stage_index.lyr) | stage_kept | An index that must be evaluated is `unsupported type`, since the checker runs nothing. |
 | [stage_argument](cases/stage_argument.lyr) | stage_kept | In `square comptime 7` the word is an argument of `square`: `unsupported type` at it, and never `square (comptime 7)`. |
+| [box_full](cases/box_full.lyr) | argument_failure | A full arena fails with `oom` and never falls back to the heap. The payload drops, then the box still held. |
+| [box_payload_failure](cases/box_payload_failure.lyr) | box_full | The payload of `box.init` fails after the reservation, so no second box exists. |
+| [box_caller_arena](cases/box_caller_arena.lyr) | box_full | A function allocates in an arena that its caller owns, and the box drops before the arena ends. |
+| [box_escape](cases/box_escape.lyr) | box_caller_arena | The arena ends with the call that returns its box: `invalid 5`. The checker accepts it, as MEM.ALLOC.035 records. |
+| [box_escape_cell](cases/box_escape_cell.lyr) | box_escape | A box leaves its arena's scope through a cell: `invalid 5`, MEM.ALLOC.034. |
+| [box_outlived_tree](cases/box_outlived_tree.lyr) | box_escape | A match reads a tree whose arena ended: `invalid 5`. |
 
 ## Controls
 
@@ -531,6 +537,13 @@ Each of these changes made the replay fail when its cases were added.
   bound_hiding then moves the outer handle and ends `invalid 1`.
 - Checking a loan where it is bound. Case bound_unread then ends
   `invalid 5`.
+- Falling back to the heap when an arena is full. Case box_full then logs
+  `after`.
+- Ending an arena without asking for the boxes that it still holds. Cases
+  box_escape and box_escape_cell then complete.
+- Never marking an arena as ended. Case box_outlived_tree then gives 1.
+- Not restoring the surrounding provider after an `alloc` scope.
+  RUN.STORE.006, 007 and 011 then fail with `oom`.
 - Before options printed, cases option_wide, option_nested and
   option_none reported `value other`.
 - Printing a payload without its parentheses. Case option_nested then
