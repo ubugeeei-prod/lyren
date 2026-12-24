@@ -109,7 +109,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_wide | `i8 128`. | rejected type at `128` |
 | int_negative | `u16 (-1)`. | rejected type at the numeral |
 | int_mixed | `i8 1 * u8 2`. | rejected type at `u8` |
-| int_word | `u8 (u32 3)`. | rejected type at `u32` |
+| int_word | `u8 (u32 3)`, a conversion. | unsupported expression at `u32` |
 | int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
 | int_guessed | `u8 1 + n` after `let n := 3;`. | unsupported expression at `n` |
 | int_arm | The pattern `(-129)` of an `i8`. | rejected type at the pattern |
@@ -295,9 +295,9 @@ log, and it rejects typed_mismatch and typed_string at the generator's
 offsets. It accepts the first four int programs, int_option, int_hex and
 int_field, whose runs give the same values and logs, does not read the
 recursion of int_tail, and rejects
-int_wide, int_negative, int_mixed, int_word and int_arm at the
-generator's offsets, or at the parenthesis before one, and int_cover at
-its `match`. int_two and int_twice are unsupported there too, and so are
+int_wide, int_negative, int_mixed and int_arm at the generator's
+offsets, or at the parenthesis before one, and int_cover at its `match`.
+int_word, int_two and int_twice are unsupported there too, and so are
 int_guessed, int_outside, int_below, int_masked and int_count, already at
 their `let`. It accepts int_bits, int_not, int_shift, int_width and
 int_parameter, whose runs give 1, -6, 10, 3 and `true`.

@@ -121,7 +121,9 @@ value. Status 1 means it failed and already dropped what it held.
   as words, and once it did, two integer types that differ are unsupported
   instead of rejected, as in `u8 1 + n`, and so are a numeral that a `u32`
   does not hold, as in `n + (-1)`, and a count that it does not shift by, as
-  in `n << 40`.
+  in `n << 40`. The conversion of another integer type, as in `u32 n` for a
+  `u8`, is unsupported as well: that the value fits is evidence which the
+  checker finds and does not hand on yet.
 - **Bits.** S0 has no operator on bits, so they become its arithmetic.
   `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
   mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,
