@@ -1,7 +1,7 @@
 # C boundary records
 
-[abi.lr](abi.lr) applies C profile 1 of
-[35-abi.md](../../../.x/spec/35-abi.md#native) to records on the two named
+[abi.lr](../abi.lr) applies C profile 1 of
+[35-abi.md](../../../../.x/spec/35-abi.md#native) to records on the two named
 native targets. It is plain S0, so C0 compiles it into any program that
 appends it. No front end produces records or contracts yet. Callers build
 them with the constructors.
@@ -17,7 +17,7 @@ let header :=
 | `linux_sysv64`, x86_64-linux-none | sysv64 | 8, 16, 32 and 64-bit integers, f32, f64 | 8 bytes |
 | `board_aapcs32`, thumbv7m-none-eabi | aapcs32-base | 8, 16 and 32-bit integers | 4 bytes |
 
-The board row follows the [board contract](../../../.x/spec/36-freestanding.md#board-contract),
+The board row follows the [board contract](../../../../.x/spec/36-freestanding.md#board-contract),
 which has neither 64-bit integers nor floating point. A `c_boolean`
 crosses as a u8 on both targets.
 
@@ -41,11 +41,11 @@ limit.
 
 ## Contracts
 
-[abi_records.lr](abi_records.lr) follows abi.lr and holds the contract
+[records.lr](records.lr) follows abi.lr and holds the contract
 and image checks below, which only programs that read records need; the
 adapters need the layout alone. `c_check_contract (members, laid,
 contract)` compares an
-[interface contract](../../../.x/spec/18-interfaces.md#interface-contracts)
+[interface contract](../../../../.x/spec/18-interfaces.md#interface-contracts)
 with the layout of the same members. A contract claims each member's
 offset by name, in any order, then the alignment and the size. It must
 claim every member exactly once, since an unclaimed member could move
@@ -71,7 +71,7 @@ Zero the padding before exporting a serialized image.
 
 ## Calls
 
-[abi_calls.lr](abi_calls.lr) follows abi.lr. `c_lower (target, result,
+[calls.lr](calls.lr) follows abi.lr. `c_lower (target, result,
 params)` decides where each argument and the result of a C call live. A
 parameter or result is a scalar or a record, and a scalar is laid out as
 a record of one member. Each value becomes pieces: bytes `[from, from +
@@ -140,7 +140,7 @@ recursion over parameters is bounded by that limit.
 
 ## Spans
 
-[abi_spans.lr](abi_spans.lr) follows abi.lr. A span crosses as an
+[spans.lr](spans.lr) follows abi.lr. A span crosses as an
 address, then a length in elements, each an unsigned integer of the
 target's width, held as a high and a low word in `c_wide`.
 `c_lift_span (target, element, regions, permission, address, length)`
@@ -166,10 +166,10 @@ its descriptor.
 
 A fallible function returns a signed i32 status, zero for success, and
 takes a final output pointer when a payload exists.
-`c_lower_status (target, payload, params)` in abi_calls.lr lowers that
+`c_lower_status (target, payload, params)` in calls.lr lowers that
 signature, so the pointer counts toward the parameter limit and takes
-the next home after the last parameter. [abi_status.lr](abi_status.lr)
-follows abi_records.lr and handles the slot in both directions:
+the next home after the last parameter. [status.lr](status.lr)
+follows records.lr and handles the slot in both directions:
 
 | Direction | Success | Failure |
 | --- | --- | --- |
@@ -180,8 +180,8 @@ follows abi_records.lr and handles the slot in both directions:
 
 A C string has an explicit encoding, `c_utf8` or `c_raw_bytes` of
 abi.lr, an accessible length that includes its terminator, and a policy
-for zero bytes inside it, as [36-freestanding.md](../../../.x/spec/36-freestanding.md#one-foreign-contract)
-asks. [abi_strings.lr](abi_strings.lr) follows abi.lr and checks both
+for zero bytes inside it, as [36-freestanding.md](../../../../.x/spec/36-freestanding.md#one-foreign-contract)
+asks. [strings.lr](strings.lr) follows abi.lr and checks both
 directions. Every scan stops at its image's length, so no byte past the
 accessible ones is read. A binding names a C string with
 `c_string_param`; the export adapter copies exactly the accessible bytes
@@ -210,7 +210,7 @@ read. Length-bearing spans remain the preferred crossing.
 ## Callbacks with a registered lifetime
 
 A callback that Lyren code keeps beyond the call that passed it has a
-registered lifetime. [abi_callbacks.lr](abi_callbacks.lr) follows abi.lr
+registered lifetime. [callbacks.lr](callbacks.lr) follows abi.lr
 and keeps such callbacks in a registry, a table of 28-byte slots in the
 arena from `c_registry slots`. `c_register (registry, code, context)`
 takes the first vacant slot and gives `c_handle (slot, generation)`, or
@@ -242,7 +242,7 @@ constant work except registration, which scans the slots once.
 ## Owned spans
 
 An owned span from C moves to the receiver only when the receiver
-succeeds. [abi_transfers.lr](abi_transfers.lr) follows abi.lr and records
+succeeds. [transfers.lr](transfers.lr) follows abi.lr and records
 one: `c_owned (address, length, context, release)`, the words that the
 export adapter passes after the copy, gives a `c_owned_span`, a 36-byte
 record in the arena, offered until the receiver decides.
@@ -279,9 +279,9 @@ refused with `c_nothing_passed`.
 
 ## Peer declarations
 
-[abi_bindings.lr](abi_bindings.lr) follows abi.lr and abi_calls.lr and
+[peers.lr](peers.lr) follows abi.lr and calls.lr and
 checks a declaration of a peer function against the peer table of
-[36-freestanding.md](../../../.x/spec/36-freestanding.md#one-foreign-contract)
+[36-freestanding.md](../../../../.x/spec/36-freestanding.md#one-foreign-contract)
 before anything binds it. A `c_peer_function` names its convention, how
 it can leave besides returning, its result and its parameters, each a C
 value or a `c_native_type` of the peer language. `c_check_peer` reports
@@ -300,9 +300,9 @@ the limit, so its depth stays bounded.
 
 ## Binding selection
 
-[abi_resolve.lr](abi_resolve.lr) follows abi.lr and abi_calls.lr and
+[selection.lr](selection.lr) follows abi.lr and calls.lr and
 resolves bindings as the binding section of
-[35-abi.md](../../../.x/spec/35-abi.md#binding-and-target-selection) asks.
+[35-abi.md](../../../../.x/spec/35-abi.md#binding-and-target-selection) asks.
 A `c_binding` holds a subject's name, a direction, a symbol, a target,
 a convention, an error protocol, a result and parameters. With
 `c_plain_result` the result crosses as it is. With `c_status_result` the
@@ -342,12 +342,12 @@ an export of its symbol resolves to a foreign definition.
 
 ## Adapters on x86-64
 
-[abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr with the B0
+[x64.lr](x64.lr) follows abi.lr and calls.lr with the B0
 machine, the instruction helpers and the words of a signature, and
-[abi_x64_export.lr](abi_x64_export.lr) follows it.
+[x64/exports.lr](x64/exports.lr) follows it.
 `x64_export (result, params, entry, base, out)` emits machine code that
 receives a SysV call as `c_lower` decided it and runs a function of a
-static image from the ordinary lowerer in [linux_x64.lr](linux_x64.lr),
+static image from the ordinary lowerer in [linux_x64.lr](../linux_x64.lr),
 whose first block is at `entry`. `base` is where the adapter is loaded.
 Each member of each parameter, then of the result, is one word of the
 function's flattened argument or result, in declaration order. An
@@ -428,8 +428,8 @@ a signature `c_lower` refuses, or `x64_unsupported` for more than 32
 result words.
 
 `x64_import (result, params, callee, out)` in
-[abi_x64_import.lr](abi_x64_import.lr), which follows
-[abi_x64_pack.lr](abi_x64_pack.lr), where its argument words are placed,
+[x64/imports.lr](x64/imports.lr), which follows
+[x64/pack.lr](x64/pack.lr), where its argument words are placed,
 emits the other direction: a B0 call of the function that stands for a
 foreign one, with its first block redirected to the adapter, calls the C
 function at `callee`. The B0 code, entered at the process entry or
@@ -513,7 +513,7 @@ a double as two words and a float as one, since S0 has no floating type.
 ## Objects
 
 A binding names its target and convention, and its objects must match
-them before linking. [abi_objects.lr](abi_objects.lr) follows abi.lr.
+them before linking. [objects.lr](objects.lr) follows abi.lr.
 `c_offer_object (target, object)` reads only the file header, in header
 order:
 
@@ -531,16 +531,16 @@ since the profile has no dynamic loader.
 
 ## Checks
 
-[Suite 44](../../../../tests/compiler/abi/) replays the
-[ABI scenarios](../../../.x/tests/abi.jsonl) with these modules. To run
+[Suite 44](../../../../../tests/compiler/abi/) replays the
+[ABI scenarios](../../../../.x/tests/abi.jsonl) with these modules. To run
 its probes on Apple silicon, build `c0` from `compiler.b0` with the Mac
-lowerer as in [Darwin ARM64 object generation](darwin_arm64.md), then run
+lowerer as in [Darwin ARM64 object generation](../darwin_arm64.md), then run
 from the repository root:
 
 ```
 n=lyren/compiler/backends/native t=tests/compiler/abi
-cat $n/abi.lr $n/abi_records.lr $n/abi_calls.lr $t/words.lr $t/calls.lr \
-  $t/probes.lr > "$work/abi.lr"
+cat $n/abi.lr $n/abi/records.lr $n/abi/calls.lr $t/probes.lr \
+  $t/calls.lr $t/words.lr > "$work/abi.lr"
 "$work/c0" < "$work/abi.lr" > "$work/abi.b0"
 "$tools/lower" < "$work/abi.b0" > "$work/abi.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -548,31 +548,18 @@ cat $n/abi.lr $n/abi_records.lr $n/abi_calls.lr $t/words.lr $t/calls.lr \
 "$work/abi" < lyren/.x/tests/abi.jsonl | cmp - $t/rows.txt
 ```
 
-Build the span and status program the same way from `abi.lr`,
-`abi_records.lr`, `abi_spans.lr`, `abi_status.lr`, `words.lr`, `status.lr`
-and `spans.lr`, and compare its listing with `spans.txt`. Build the object program from
-`abi.lr`, `abi_objects.lr`, `words.lr` and `objects.lr`, and run it on
-`abi.jsonl`, one NUL byte and `lyren/bootstrap/b0/mlir/linux0.static`.
-Compare its listing with `objects.txt`. Build the callback program from
-`abi.lr`, `abi_callbacks.lr`, `words.lr` and `callbacks.lr`, and compare
-its listing with `callbacks.txt`, then the transfer program from
-`abi.lr`, `abi_transfers.lr`, `words.lr` and `transfers.lr` against
-`transfers.txt`, the declaration program from `abi.lr`, `abi_calls.lr`,
-`abi_bindings.lr`, `words.lr` and `bindings.lr` against `bindings.txt`,
-the selection program from `abi.lr`, `abi_calls.lr`, `abi_resolve.lr`,
-`words.lr` and `resolutions.lr` against `resolutions.txt`, and the string
-program from `abi.lr`, `abi_strings.lr`, `words.lr` and `strings.lr`
-against `strings.txt`.
+The [table of programs](../../../../../tests/compiler/abi/README.md)
+gives the modules and files of the other seven, which are joined in the
+same order, and their listings. The object program reads `abi.jsonl`, one
+NUL byte and `lyren/bootstrap/b0/mlir/linux0.static`.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
 from the nine C0 core sources followed by `$t/export_entry.lr`, the peers
 from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`,
-`abi_calls.lr`, `abi_x64.lr`, `abi_x64_export.lr`, `abi_x64_pack.lr`,
-`abi_x64_import.lr` and `$t/adapter.lr`, trimmed by a build of
-`lyren/build/native/bind_input.lr` first since its comments take it past
-C0's input limit, and a Linux lowerer from
-`linux_x64.lr` and `lower_entry.lr`. Then, for a subject program, a mode,
+`calls.lr`, `x64.lr`, `x64/exports.lr`, `x64/pack.lr`, `x64/imports.lr`
+and `$t/adapter.lr`, and a Linux lowerer from `linux_x64.lr` and
+`lower_entry.lr`. Then, for a subject program, a mode,
 a subject byte and a parameter byte as in `$t/replay.lr`, with the
 binder's seven words first:
 
@@ -590,8 +577,8 @@ The last command prints the export adapter after the 129-byte caller. A
 change that must not alter an adapter can compare the linked files with
 `cmp` before and after. `hook` uses the registry, `ingest`, `forward`
 and `settle` record their span and `greet` lifts or lowers a C string, so
-give the binder `abi.lr`, then `abi_callbacks.lr`, `abi_transfers.lr` or
-`abi_strings.lr`, then `$t/hook.lr`, `$t/ingest.lr`, `$t/forward.lr`,
+give the binder `abi.lr`, then `callbacks.lr`, `transfers.lr` or
+`strings.lr`, then `$t/hook.lr`, `$t/ingest.lr`, `$t/forward.lr`,
 `$t/settle.lr`, `$t/greet.lr`, `$t/greet_call.lr`, `$t/spell.lr` or
 `$t/label_call.lr`, joined in that order.
 For `lend` the linker places callback's export adapter, then the 57-byte
@@ -634,7 +621,7 @@ interior zero bytes are `c_lower_cstring`'s, which Lyren code must use,
 and a bytes value with an earlier zero byte crosses as the shorter
 string. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
-chosen by [layout](../../layout/). Peer declarations are given as data:
+chosen by [layout](../../../layout/). Peer declarations are given as data:
 nothing reads a C header, C++, Zig or Rust source yet, and whether a
 declaration states its peer truthfully, such as a function that claims to
 return only, is not checked. Bindings are given as data too: no manifest
