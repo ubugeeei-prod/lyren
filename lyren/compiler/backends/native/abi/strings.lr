@@ -1,45 +1,45 @@
-// C strings of lyren/.x/spec/36-freestanding.md, after abi.lr: they "have
-// explicit encoding, accessible length including terminator and
-// interior-NUL policy." A string from C is read from an image of the bytes
-// accessible at its address, terminator included, and becomes the bytes
-// before the first zero byte, checked against its encoding before any view
-// of them exists, as 14-data.md asks of UTF-8. A string into C is a bytes
-// value refused when it holds a zero byte, which C would take for the end,
-// then written with its terminator. Length-bearing spans remain the
-// preferred crossing; these checks serve a declaration that names a C
-// string, with an encoding of abi.lr. Every scan stops at the image's own
-// length.
+// C strings of lyren/.x/spec/36-freestanding.md: they "have explicit
+// encoding, accessible length including terminator and interior-NUL
+// policy." A string from C is read from an image of the bytes accessible at
+// its address, terminator included, and becomes the bytes before the first
+// zero byte, checked against its encoding before any view of them exists,
+// as 14-data.md asks of UTF-8. A string into C is a bytes value refused
+// when it holds a zero byte, which C would take for the end, then written
+// with its terminator. Length-bearing spans remain the preferred crossing;
+// these checks serve a declaration that names a C string, with an encoding
+// of abi.lr. Every scan stops at the image's own length.
+let env.compiler.backends.native.abi
 
 // Why a string does not cross: no zero byte among the accessible bytes,
 // the offset of the first byte that is not well-formed UTF-8, the offset
 // of a zero byte inside text bound for C, or an output that cannot hold
 // the text and its terminator.
-let c_string_refusal := (
-  | c_unterminated
-  | c_ill_formed u32
-  | c_interior_nul u32
-  | c_no_room
+let {public} refusal := (
+  | unterminated
+  | ill_formed u32
+  | interior_nul u32
+  | no_room
 )
 
 // The text's length before its terminator, or why the string does not
 // cross.
-let c_string_view := (
-  | c_text_of u32
-  | c_string_refused c_string_refusal
+let {public} view := (
+  | text_of u32
+  | refused refusal
 )
 
 // The offset of the first zero byte of image from k before limit, or limit.
-let c_terminator :=
+let terminator :=
   | (image : bytes) (k limit : u32) : u32 -> match k == limit with
     | true  -> limit
     | false -> match get (image, k) with
       | 0 -> k
-      | _ -> c_terminator image (k + 1) limit
+      | _ -> terminator image (k + 1) limit
 
 // The length of a UTF-8 sequence that lead begins, and the range of its
 // second byte, as RFC 3629 allows them: no overlong forms, surrogates or
 // values above U+10FFFF. A length of 0 begins no sequence.
-let c_utf8_lead :=
+let utf8_lead :=
   | (lead : u32) : (u32, u32, u32) -> match true with
     | _ when lead < 128  -> (1, 0, 0)
     | _ when lead < 194  -> (0, 0, 0)
@@ -53,16 +53,16 @@ let c_utf8_lead :=
     | _                  -> (0, 0, 0)
 
 // Whether bytes [from, to) of image are continuation bytes, 128 to 191.
-let c_continued :=
+let continued :=
   | (image : bytes) (from to : u32) : bool -> match from == to with
     | true  -> true
     | false -> match get (image, from) - 128 < 64 with
-      | true  -> c_continued image (from + 1) to
+      | true  -> continued image (from + 1) to
       | false -> false
 
 // Whether a sequence of count bytes from k is well formed and ends by end,
 // with its second byte in [low, high]. No byte at or after end is read.
-let c_utf8_whole :=
+let utf8_whole :=
   | (image : bytes) (k end : u32) (lead : (u32, u32, u32)) : bool -> (
     let (count, low, high) := lead;
     match count with
@@ -72,19 +72,19 @@ let c_utf8_whole :=
         | false -> false
         | true  -> match get (image, k + 1) - low < high - low + 1 with
           | false -> false
-          | true  -> c_continued image (k + 2) (k + count)
+          | true  -> continued image (k + 2) (k + count)
   )
 
 // The offset of the first byte from k that does not begin a well-formed
 // UTF-8 sequence ending by end, or end when every one is well formed.
-let c_utf8_from :=
+let utf8_from :=
   | (image : bytes) (k end : u32) : u32 -> match k == end with
     | true  -> end
     | false -> (
-      let lead := c_utf8_lead (get (image, k));
+      let lead := utf8_lead (get (image, k));
       let (count, _, _) := lead;
-      match c_utf8_whole image k end lead with
-        | true  -> c_utf8_from image (k + count) end
+      match utf8_whole image k end lead with
+        | true  -> utf8_from image (k + count) end
         | false -> k
     )
 
@@ -92,46 +92,46 @@ let c_utf8_from :=
 // bytes accessible at its address, which must hold the terminator. UTF-8
 // is checked in full before the view exists. Nothing after the terminator
 // is read.
-let c_lift_cstring :=
-  | (image : bytes) (encoding : c_encoding) : c_string_view -> (
-    let limit      := size image;
-    let length     := c_terminator image 0 limit;
-    let ill_formed := match encoding with
-      | c_utf8      -> c_utf8_from image 0 length
-      | c_raw_bytes -> length;
+let {public} lift :=
+  | (image : bytes) (encoding : abi.encoding) : view -> (
+    let limit  := size image;
+    let length := terminator image 0 limit;
+    let formed := match encoding with
+      | abi.utf8 -> utf8_from image 0 length
+      | abi.raw  -> length;
     match true with
-      | _ when length == limit     -> c_string_refused c_unterminated
-      | _ when ill_formed < length -> c_string_refused (c_ill_formed ill_formed)
-      | _                          -> c_text_of length
+      | _ when length == limit -> refused unterminated
+      | _ when formed < length -> refused (ill_formed formed)
+      | _                      -> text_of length
   )
 
 // Copy bytes [k, n) of text to out.
-let c_copy_text :=
+let copy_text :=
   | (text out : bytes) (k n : u32) : u32 -> match k == n with
     | true  -> n
     | false -> (
       let _ := put (out, k, get (text, k));
-      c_copy_text text out (k + 1) n
+      copy_text text out (k + 1) n
     )
 
 // A string into C: text and its terminator written to the start of out. A
 // zero byte inside text would end the string early, so it is refused, as
 // are ill-formed UTF-8 when that is the encoding and an output too short
 // for the terminator. A refusal writes nothing.
-let c_lower_cstring :=
-  | (text : bytes) (encoding : c_encoding) (out : bytes) : c_string_view -> (
-    let length     := size text;
-    let zero       := c_terminator text 0 length;
-    let ill_formed := match encoding with
-      | c_utf8      -> c_utf8_from text 0 length
-      | c_raw_bytes -> length;
+let {public} lower :=
+  | (text : bytes) (encoding : abi.encoding) (out : bytes) : view -> (
+    let length := size text;
+    let zero   := terminator text 0 length;
+    let formed := match encoding with
+      | abi.utf8 -> utf8_from text 0 length
+      | abi.raw  -> length;
     match true with
-      | _ when zero < length       -> c_string_refused (c_interior_nul zero)
-      | _ when ill_formed < length -> c_string_refused (c_ill_formed   ill_formed)
+      | _ when zero < length     -> refused (interior_nul zero)
+      | _ when formed < length   -> refused (ill_formed   formed)
       | _ when length < size out -> (
-        let _ := c_copy_text text out 0 length;
+        let _ := copy_text text out 0 length;
         let _ := put (out, length, 0);
-        c_text_of length
+        text_of length
       )
-      | _                        -> c_string_refused c_no_room
+      | _                        -> refused no_room
   )

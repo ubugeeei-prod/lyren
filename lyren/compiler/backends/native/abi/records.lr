@@ -1,205 +1,206 @@
-// Checked contracts and byte images of C profile 1 records, after abi.lr,
-// which lays them out: whether a claimed layout holds, what a foreign
-// byte image of a record holds, and how values are written back into one.
+// Checked contracts and byte images of C profile 1 records that abi.lr lays
+// out: whether a claimed layout holds, what a foreign byte image of a
+// record holds, and how values are written back into one.
+let env.compiler.backends.native.abi
 
 // A claim names a member and its offset. A contract claims members in any
 // order, then the alignment and the size of the whole record.
-let c_claims := (
-  | c_claims_end
-  | c_claim (bytes, u32, c_claims)
+let {public} claims := (
+  | no_claims
+  | claim (bytes, u32, claims)
 )
 
-let c_contract := new (c_claims, u32, u32)
+let {public} contract := new (claims, u32, u32)
 
 // Why a contract fails. A contract claims every member exactly once, since
 // an unclaimed member could move without changing any claimed number. More
 // claims than members must repeat or invent one.
-let c_breach := (
-  | c_unknown_member
-  | c_repeated_member
-  | c_unclaimed_member
-  | c_excess_claims
-  | c_moved_member
-  | c_wrong_alignment
-  | c_wrong_size
+let {public} breach := (
+  | unknown_member
+  | repeated_member
+  | unclaimed_member
+  | excess_claims
+  | moved_member
+  | wrong_alignment
+  | wrong_size
 )
 
 // A contract holds, or breaks with a reason and the member it names.
-let c_check := (
-  | c_holds
-  | c_breaks (c_breach, bytes)
+let {public} verdict := (
+  | holds
+  | breaks (breach, bytes)
 )
 
 // Count claims, stopping one past the limit.
-let c_claim_count :=
-  | (claims : c_claims) (n limit : u32) : u32 -> match claims with
-    | c_claims_end -> n
-    | c_claim (_, _, rest) -> match n == limit with
+let count_claims :=
+  | (stated : claims) (n limit : u32) : u32 -> match stated with
+    | no_claims -> n
+    | claim (_, _, rest) -> match n == limit with
       | true  -> n + 1
-      | false -> c_claim_count rest (n + 1) limit
+      | false -> count_claims rest (n + 1) limit
 
 // How many claims name the member, and the offset in the last of them.
-let c_claimed :=
-  | (claims : c_claims) (name : bytes) (seen at : u32) : (u32, u32) ->
-    match claims with
-      | c_claims_end -> (seen, at)
-      | c_claim (label, offset, rest) -> match c_same_name label name with
-        | true  -> c_claimed rest name (seen + 1) offset
-        | false -> c_claimed rest name seen at
+let find_claim :=
+  | (stated : claims) (name : bytes) (seen at : u32) : (u32, u32) ->
+    match stated with
+      | no_claims -> (seen, at)
+      | claim (label, offset, rest) -> match abi.same_name label name with
+        | true  -> find_claim rest name (seen + 1) offset
+        | false -> find_claim rest name seen at
 
-let c_names_member :=
-  | (members : c_members) (label : bytes) : bool -> match members with
-    | c_members_end -> false
-    | c_member (name, _, rest) -> match c_same_name name label with
+let names_member :=
+  | (members : abi.members) (label : bytes) : bool -> match members with
+    | abi.no_members -> false
+    | abi.member (name, _, rest) -> match abi.same_name name label with
       | true  -> true
-      | false -> c_names_member rest label
+      | false -> names_member rest label
 
-let c_check_labels :=
-  | (members : c_members) (claims : c_claims) : c_check -> match claims with
-    | c_claims_end -> c_holds
-    | c_claim (label, _, rest) -> match c_names_member members label with
-      | true  -> c_check_labels members rest
-      | false -> c_breaks (c_unknown_member, label)
+let check_labels :=
+  | (members : abi.members) (stated : claims) : verdict -> match stated with
+    | no_claims -> holds
+    | claim (label, _, rest) -> match names_member members label with
+      | true  -> check_labels members rest
+      | false -> breaks (unknown_member, label)
 
-let c_check_members :=
-  | (members : c_members) (claims : c_claims) (laid : c_layout) (i : u32) : c_check ->
+let check_members :=
+  | (members : abi.members) (stated : claims) (laid : abi.layout) (i : u32) : verdict ->
     match members with
-    | c_members_end -> c_holds
-    | c_member (name, _, rest) -> (
-      let (seen, at) := c_claimed claims name 0 0;
-      let placed := c_member_offset laid i;
+    | abi.no_members -> holds
+    | abi.member (name, _, rest) -> (
+      let (seen, at) := find_claim stated name 0 0;
+      let placed := abi.offset laid i;
       match true with
-        | _ when seen == 0    -> c_breaks (c_unclaimed_member, name)
-        | _ when 1 < seen     -> c_breaks (c_repeated_member,  name)
-        | _ when at == placed -> c_check_members rest claims laid (i + 1)
-        | _                   -> c_breaks (c_moved_member, name)
+        | _ when seen == 0    -> breaks (unclaimed_member, name)
+        | _ when 1 < seen     -> breaks (repeated_member,  name)
+        | _ when at == placed -> check_members rest stated laid (i + 1)
+        | _                   -> breaks (moved_member, name)
     )
 
-let c_check_totals :=
-  | (laid : c_layout) (alignment whole : u32) : c_check -> (
-    let c_layout (extent, align, _) := laid;
+let check_totals :=
+  | (laid : abi.layout) (alignment whole : u32) : verdict -> (
+    let abi.layout (extent, align, _) := laid;
     match true with
       | _ when alignment == align -> match whole == extent with
-        | true  -> c_holds
-        | false -> c_breaks (c_wrong_size, alloc 0)
-      | _                         -> c_breaks (c_wrong_alignment, alloc 0)
+        | true  -> holds
+        | false -> breaks (wrong_size, alloc 0)
+      | _                         -> breaks (wrong_alignment, alloc 0)
   )
 
 // Compare a contract with laid, the layout of the same members. Claims come
 // before the totals, so a breach names the first member at fault. Each
-// check scans at most c_member_limit claims per member.
-let c_check_contract :=
-  | (members : c_members) (laid : c_layout) (claimed : c_contract) : c_check -> (
-    let c_contract (claims, alignment, whole) := claimed;
-    let c_layout (_, _, offsets) := laid;
+// check scans at most abi.member_limit claims per member.
+let {public} check :=
+  | (members : abi.members) (laid : abi.layout) (claimed : contract) : verdict -> (
+    let contract (stated, alignment, whole) := claimed;
+    let abi.layout (_, _, offsets) := laid;
     let count  := size offsets / 4;
-    let labels := match count < c_claim_count claims 0 count with
-      | true  -> c_breaks (c_excess_claims, alloc 0)
-      | false -> c_check_labels members claims;
+    let labels := match count < count_claims stated 0 count with
+      | true  -> breaks (excess_claims, alloc 0)
+      | false -> check_labels members stated;
     let placed := match labels with
-      | c_holds        -> c_check_members members claims laid 0
-      | c_breaks found -> c_breaks found;
+      | holds        -> check_members members stated laid 0
+      | breaks found -> breaks found;
     match placed with
-      | c_holds        -> c_check_totals laid alignment whole
-      | c_breaks found -> c_breaks found
+      | holds        -> check_totals laid alignment whole
+      | breaks found -> breaks found
   )
 
 // A Boolean crosses as a u8. Only 0 and 1 construct one.
-let c_truth := (
-  | c_truth_value bool
-  | c_truth_rejected
+let {public} truth := (
+  | truth_value bool
+  | no_truth
 )
 
-let c_lift_boolean :=
-  | (byte : u32) : c_truth -> match byte with
-    | 0 -> c_truth_value false
-    | 1 -> c_truth_value true
-    | _ -> c_truth_rejected
+let {public} lift_boolean :=
+  | (byte : u32) : truth -> match byte with
+    | 0 -> truth_value false
+    | 1 -> truth_value true
+    | _ -> no_truth
 
 // Why an image does not decode: it is not exactly one record long, or a
 // Boolean member holds a byte other than 0 or 1.
-let c_misread := (
-  | c_wrong_length
-  | c_not_boolean
+let {public} misread := (
+  | wrong_length
+  | not_boolean
 )
 
 // Two words per member, low then high, or the reason and the member index.
-let c_reading := (
-  | c_values bytes
-  | c_unreadable (c_misread, u32)
+let {public} reading := (
+  | decoded bytes
+  | unreadable (misread, u32)
 )
 
 // Little-endian bytes [at, at + count) of the image as a word.
-let c_little :=
+let little :=
   | (image : bytes) (at count : u32) : u32 -> match count with
     | 0 -> 0
-    | _ -> get (image, at) + 256 * c_little image (at + 1) (count - 1)
+    | _ -> get (image, at) + 256 * little image (at + 1) (count - 1)
 
 // Only a Boolean member restricts its bits.
-let c_valid_bits :=
-  | (ty : c_type) (low : u32) : bool -> match ty with
-    | c_boolean    -> match c_lift_boolean low with
-      | c_truth_value _  -> true
-      | c_truth_rejected -> false
-    | c_unsigned _ -> true
-    | c_signed _   -> true
-    | c_float _    -> true
-    | c_address    -> true
+let valid_bits :=
+  | (ty : abi.scalar) (low : u32) : bool -> match ty with
+    | abi.boolean    -> match lift_boolean low with
+      | truth_value _ -> true
+      | no_truth      -> false
+    | abi.unsigned _ -> true
+    | abi.signed   _ -> true
+    | abi.float    _ -> true
+    | abi.address    -> true
 
-let c_read_members :=
-  | (t : c_target) (members : c_members) (laid : c_layout) (image values : bytes)
-    (i : u32) : c_reading -> match members with
-    | c_members_end -> c_values values
-    | c_member (_, ty, rest) -> (
-      let at    := c_member_offset laid i;
-      let width := c_type_size t ty;
+let read_members :=
+  | (t : abi.target) (members : abi.members) (laid : abi.layout) (image values : bytes)
+    (i : u32) : reading -> match members with
+    | abi.no_members -> decoded values
+    | abi.member (_, ty, rest) -> (
+      let at    := abi.offset laid i;
+      let width := abi.scalar_size t ty;
       let low   := match width with
-        | 8 -> c_little image at 4
-        | _ -> c_little image at width;
+        | 8 -> little image at 4
+        | _ -> little image at width;
       let high := match width with
-        | 8 -> c_little image (at + 4) 4
+        | 8 -> little image (at + 4) 4
         | _ -> 0;
-      match c_valid_bits ty low with
-        | false -> c_unreadable (c_not_boolean, i)
+      match valid_bits ty low with
+        | false -> unreadable (not_boolean, i)
         | true  -> (
-          let _ := c_put_word values (i * 8) low;
-          let _ := c_put_word values (i * 8 + 4) high;
-          c_read_members t rest laid image values (i + 1)
+          let _ := abi.put_word values (i * 8) low;
+          let _ := abi.put_word values (i * 8 + 4) high;
+          read_members t rest laid image values (i + 1)
         )
     )
 
 // Decode one record from exactly its size in bytes, given laid, the layout
 // of the same members on the same target. Padding is never read, so its
 // bytes never matter.
-let c_read_image :=
-  | (t : c_target) (members : c_members) (laid : c_layout) (image : bytes)
-    : c_reading -> (
-    let c_layout (extent, _, offsets) := laid;
+let {public} read_image :=
+  | (t : abi.target) (members : abi.members) (laid : abi.layout) (image : bytes)
+    : reading -> (
+    let abi.layout (extent, _, offsets) := laid;
     let count := size offsets / 4;
     match size image == extent with
-      | false -> c_unreadable (c_wrong_length, 0)
-      | true  -> c_read_members t members laid image (alloc (count * 8)) 0
+      | false -> unreadable (wrong_length, 0)
+      | true  -> read_members t members laid image (alloc (count * 8)) 0
   )
 
 // Why values do not encode: the image is not exactly one record long, the
 // values are not two words per member, a Boolean value is not 0 or 1, or a
 // value does not fit its member.
-let c_unencodable := (
-  | c_slot_length
-  | c_value_count
-  | c_truth_out_of_range
-  | c_value_beyond_width
+let {public} unencodable := (
+  | slot_length
+  | value_count
+  | truth_out_of_range
+  | value_beyond_width
 )
 
 // Every member written, or the reason and the member index. A refusal
 // writes nothing.
-let c_written := (
-  | c_written_image
-  | c_unwritable (c_unencodable, u32)
+let {public} writing := (
+  | stored
+  | unwritable (unencodable, u32)
 )
 
 // Whether a value of two words fits a member of width bytes.
-let c_fits_member :=
+let fits_member :=
   | (width low high : u32) : bool -> match width with
     | 8 -> true
     | 4 -> high == 0
@@ -212,61 +213,61 @@ let c_fits_member :=
 
 // Check every value before writing any, so that a refusal leaves the
 // image as it was.
-let c_check_values :=
-  | (t : c_target) (members : c_members) (values : bytes) (i : u32) : c_written ->
+let check_values :=
+  | (t : abi.target) (members : abi.members) (values : bytes) (i : u32) : writing ->
     match members with
-      | c_members_end -> c_written_image
-      | c_member (_, ty, rest) -> (
-        let low  := c_word values (i * 8);
-        let high := c_word values (i * 8 + 4);
-        let fits := c_fits_member (c_type_size t ty) low high;
+      | abi.no_members -> stored
+      | abi.member (_, ty, rest) -> (
+        let low  := abi.word values (i * 8);
+        let high := abi.word values (i * 8 + 4);
+        let fits := fits_member (abi.scalar_size t ty) low high;
         match fits with
-          | false -> c_unwritable (c_value_beyond_width, i)
-          | true  -> match c_valid_bits ty low with
-            | true  -> c_check_values t rest values (i + 1)
-            | false -> c_unwritable (c_truth_out_of_range, i)
+          | false -> unwritable (value_beyond_width, i)
+          | true  -> match valid_bits ty low with
+            | true  -> check_values t rest values (i + 1)
+            | false -> unwritable (truth_out_of_range, i)
       )
 
 // Write count little-endian bytes of word n from at.
-let c_put_little :=
+let put_little :=
   | (image : bytes) (at count n : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
       let _ := put (image, at, n % 256);
-      c_put_little image (at + 1) (count - 1) (n / 256)
+      put_little image (at + 1) (count - 1) (n / 256)
     )
 
-let c_write_members :=
-  | (t : c_target) (members : c_members) (laid : c_layout) (values image : bytes)
-    (i : u32) : c_written -> match members with
-    | c_members_end -> c_written_image
-    | c_member (_, ty, rest) -> (
-      let at    := c_member_offset laid i;
-      let width := c_type_size t ty;
-      let low   := c_word values (i * 8);
+let write_members :=
+  | (t : abi.target) (members : abi.members) (laid : abi.layout) (values image : bytes)
+    (i : u32) : writing -> match members with
+    | abi.no_members -> stored
+    | abi.member (_, ty, rest) -> (
+      let at    := abi.offset laid i;
+      let width := abi.scalar_size t ty;
+      let low   := abi.word values (i * 8);
       let _     := match width with
         | 8 -> (
-          let _ := c_put_little image at 4 low;
-          c_put_little image (at + 4) 4 (c_word values (i * 8 + 4))
+          let _ := put_little image at 4 low;
+          put_little image (at + 4) 4 (abi.word values (i * 8 + 4))
         )
-        | _ -> c_put_little image at width low;
-      c_write_members t rest laid values image (i + 1)
+        | _ -> put_little image at width low;
+      write_members t rest laid values image (i + 1)
     )
 
-// Encode values, two words per member as c_read_image returns them, into
-// an image of exactly one record, given laid, the layout of the same
-// members. Only member bytes are written: padding keeps whatever the image
-// held. Zero it before exporting a serialized image.
-let c_write_image :=
-  | (t : c_target) (members : c_members) (laid : c_layout) (values image : bytes)
-    : c_written -> (
-    let c_layout (extent, _, offsets) := laid;
+// Encode values, two words per member as read_image returns them, into an
+// image of exactly one record, given laid, the layout of the same members.
+// Only member bytes are written: padding keeps whatever the image held.
+// Zero it before exporting a serialized image.
+let {public} write_image :=
+  | (t : abi.target) (members : abi.members) (laid : abi.layout) (values image : bytes)
+    : writing -> (
+    let abi.layout (extent, _, offsets) := laid;
     let counted := size values == 2 * size offsets;
     match size image == extent with
-      | false -> c_unwritable (c_slot_length, 0)
+      | false -> unwritable (slot_length, 0)
       | true  -> match counted with
-        | false -> c_unwritable (c_value_count, 0)
-        | true  -> match c_check_values t members values 0 with
-          | c_written_image     -> c_write_members t members laid values image 0
-          | c_unwritable reason -> c_unwritable reason
+        | false -> unwritable (value_count, 0)
+        | true  -> match check_values t members values 0 with
+          | stored            -> write_members t members laid values image 0
+          | unwritable reason -> unwritable reason
   )

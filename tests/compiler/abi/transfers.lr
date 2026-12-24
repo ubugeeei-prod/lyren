@@ -4,28 +4,31 @@
 // span on to a callee among them, and the number of rows checked. Each
 // probe records an owned span of its own at address 0x100 with length 6,
 // context 0x200 and release function 0x300.
+let env.compiler.backends.native.abi
 
-let transfer_refusal_words :=
-  | (reason : c_transfer_refusal) : bytes -> match reason with
-    | c_not_taken      -> "not taken"
-    | c_given_back     -> "given back"
-    | c_released       -> "released"
-    | c_decided        -> "decided"
-    | c_passing_on     -> "passing on"
-    | c_moved_on       -> "moved on"
-    | c_nothing_passed -> "nothing passed"
+let env.compiler.backends.native.abi.transfers
+
+let refusal_words :=
+  | (reason : transfers.refusal) : bytes -> match reason with
+    | transfers.not_taken      -> "not taken"
+    | transfers.given_back     -> "given back"
+    | transfers.released       -> "released"
+    | transfers.decided        -> "decided"
+    | transfers.passing_on     -> "passing on"
+    | transfers.moved_on       -> "moved on"
+    | transfers.nothing_passed -> "nothing passed"
 
 let decision_words :=
-  | (decision : c_decision) : bytes -> match decision with
-    | c_transferred             -> "transferred"
-    | c_kept_by_caller          -> "kept by the caller"
-    | c_decision_refused reason -> joined "refused, " (transfer_refusal_words reason)
+  | (decision : transfers.decision) : bytes -> match decision with
+    | transfers.transferred    -> "transferred"
+    | transfers.kept_by_caller -> "kept by the caller"
+    | transfers.refused reason -> joined "refused, " (refusal_words reason)
 
 // The release function and its arguments, the context, the address and the
 // length, each by its low word.
 let release_words :=
-  | (admission : c_release_admission) : bytes -> match admission with
-    | c_release_with (release, context, address, length) -> (
+  | (admission : transfers.admission) : bytes -> match admission with
+    | transfers.release_with (release, context, address, length) -> (
       let (release_low, _) := release;
       let (context_low, _) := context;
       let (address_low, _) := address;
@@ -34,13 +37,13 @@ let release_words :=
       let arguments := joined "(" (joined (listed (hex_of context_low, tail)) ")");
       spaced (joined "release " (hex_of release_low)) arguments
     )
-    | c_release_refused reason -> joined "refused, " (transfer_refusal_words reason)
+    | transfers.release_refused reason -> joined "refused, " (refusal_words reason)
 
 // The parts passed on, the address, the length, the context and the release
 // function, each by its low word.
 let onward_words :=
-  | (onward : c_onward) : bytes -> match onward with
-    | c_onward_with (address, length, context, release) -> (
+  | (onward : transfers.onward) : bytes -> match onward with
+    | transfers.onward_with (address, length, context, release) -> (
       let (address_low, _) := address;
       let (length_low, _) := length;
       let (context_low, _) := context;
@@ -49,23 +52,23 @@ let onward_words :=
       let parts := listed (hex_of address_low, listed (decimal length_low, owner));
       joined "pass (" (joined parts ")")
     )
-    | c_onward_refused reason -> joined "refused, " (transfer_refusal_words reason)
+    | transfers.onward_refused reason -> joined "refused, " (refusal_words reason)
 
 let probe_span :=
-  | (_ : u32) : c_owned_span -> c_owned (256, 0) (6, 0) (512, 0) (768, 0)
+  | (_ : u32) : transfers.span -> transfers.offer (256, 0) (6, 0) (512, 0) (768, 0)
 
 let other_span :=
-  | (_ : u32) : c_owned_span -> c_owned (272, 0) (7, 0) (528, 0) (784, 0)
+  | (_ : u32) : transfers.span -> transfers.offer (272, 0) (7, 0) (528, 0) (784, 0)
 
 // abi_release: the receiver takes the span, releases it, then asks again.
 // The row's words stand for one trace only: the transfer, one release with
 // the span's own function, context, address and length, and the second
 // refused as released.
 let closed_twice :=
-  | (owned : c_owned_span) : bytes -> (
-    let taken    := decision_words (c_take owned);
-    let first    := release_words (c_release owned);
-    let second   := release_words (c_release owned);
+  | (owned : transfers.span) : bytes -> (
+    let taken    := decision_words (transfers.take owned);
+    let first    := release_words (transfers.admit_release owned);
+    let second   := release_words (transfers.admit_release owned);
     let trace    := listed (taken, listed (first, second));
     let released := "release 0x300 (0x200, 0x100, 6)";
     let wanted   := listed ("transferred", listed (released, "refused, released"));
@@ -78,9 +81,9 @@ let closed_twice :=
 // release it anyway. The row's words stand for the caller keeping the span
 // and the receiver's release refused as given back.
 let failed_close :=
-  | (owned : c_owned_span) : bytes -> (
-    let kept    := decision_words (c_give_back owned);
-    let attempt := release_words (c_release owned);
+  | (owned : transfers.span) : bytes -> (
+    let kept    := decision_words (transfers.give_back owned);
+    let attempt := release_words (transfers.admit_release owned);
     let trace   := listed (kept, attempt);
     match same_text trace "kept by the caller, refused, given back" with
       | true  -> "only caller releases"
@@ -95,29 +98,30 @@ let probe :=
 
 // Requests on a span of its own: k picks which.
 let span_case :=
-  | (owned : c_owned_span) (k : u32) : (bytes, bytes) -> match k with
-    | 0 -> ("release before a decision", release_words (c_release owned))
+  | (owned : transfers.span) (k : u32) : (bytes, bytes) -> match k with
+    | 0 -> ("release before a decision", release_words (transfers.admit_release owned))
     | 1 -> (
-      let first := decision_words (c_take owned);
-      ("take twice", listed (first, decision_words (c_take owned)))
+      let first := decision_words (transfers.take owned);
+      ("take twice", listed (first, decision_words (transfers.take owned)))
     )
     | 2 -> (
-      let _ := c_take owned;
-      ("give back after taking", decision_words (c_give_back owned))
+      let _ := transfers.take owned;
+      ("give back after taking", decision_words (transfers.give_back owned))
     )
     | 3 -> (
-      let _ := c_give_back owned;
-      ("take after giving back", decision_words (c_take owned))
+      let _ := transfers.give_back owned;
+      ("take after giving back", decision_words (transfers.take owned))
     )
     | 4 -> (
-      let first := decision_words (c_give_back owned);
-      ("give back twice", listed (first, decision_words (c_give_back owned)))
+      let first := decision_words (transfers.give_back owned);
+      ("give back twice", listed (first, decision_words (transfers.give_back owned)))
     )
     | 5 -> (
-      let _      := c_take    owned;
-      let _      := c_release owned;
-      let second := release_words (c_release owned);
-      ("release three times", listed (second, release_words (c_release owned)))
+      let _      := transfers.take owned;
+      let _      := transfers.admit_release owned;
+      let second := release_words (transfers.admit_release owned);
+      ("release three times",
+       listed (second, release_words (transfers.admit_release owned)))
     )
     | _ -> ("", "")
 
@@ -127,22 +131,22 @@ let other_case :=
     | 0 -> (
       let first  := probe_span 0;
       let second := other_span 0;
-      let _      := c_take first;
-      let _      := c_take second;
-      let _      := c_release first;
-      ("two spans, release the second", release_words (c_release second))
+      let _      := transfers.take first;
+      let _      := transfers.take second;
+      let _      := transfers.admit_release first;
+      ("two spans, release the second", release_words (transfers.admit_release second))
     )
     | 1 -> (
-      let wide := c_owned (256, 127) (6, 1) (512, 126) (768, 125);
-      let _    := c_take wide;
-      ("high words of a wide span", wide_words (c_release wide))
+      let wide := transfers.offer (256, 127) (6, 1) (512, 126) (768, 125);
+      let _    := transfers.take wide;
+      ("high words of a wide span", wide_words (transfers.admit_release wide))
     )
     | _ -> ("", "")
 
 // Every word of an admitted release, high then low.
 let wide_words :=
-  | (admission : c_release_admission) : bytes -> match admission with
-    | c_release_with (release, context, address, length) -> (
+  | (admission : transfers.admission) : bytes -> match admission with
+    | transfers.release_with (release, context, address, length) -> (
       let (release_low, release_high) := release;
       let (context_low, context_high) := context;
       let (address_low, address_high) := address;
@@ -152,12 +156,12 @@ let wide_words :=
       let data    := listed (hex_quad context_high context_low, pointer);
       listed (code, listed (data, hex_quad length_high length_low))
     )
-    | c_release_refused reason -> joined "refused, " (transfer_refusal_words reason)
+    | transfers.release_refused reason -> joined "refused, " (refusal_words reason)
 
 // Every word of the parts passed on, high then low.
 let wide_onward_words :=
-  | (onward : c_onward) : bytes -> match onward with
-    | c_onward_with (address, length, context, release) -> (
+  | (onward : transfers.onward) : bytes -> match onward with
+    | transfers.onward_with (address, length, context, release) -> (
       let (address_low, address_high) := address;
       let (length_low, length_high) := length;
       let (context_low, context_high) := context;
@@ -167,77 +171,78 @@ let wide_onward_words :=
       let size_word := hex_quad length_high length_low;
       listed (hex_quad address_high address_low, listed (size_word, owner))
     )
-    | c_onward_refused reason -> joined "refused, " (transfer_refusal_words reason)
+    | transfers.onward_refused reason -> joined "refused, " (refusal_words reason)
 
 // The pass of a span on to a callee, and the requests around it.
 let pass_case :=
-  | (owned : c_owned_span) (k : u32) : (bytes, bytes) -> match k with
+  | (owned : transfers.span) (k : u32) : (bytes, bytes) -> match k with
     | 0 -> (
-      let passed   := onward_words (c_pass_on owned);
-      let returned := decision_words (c_pass_returned owned true);
-      let after    := listed (returned, release_words (c_release owned));
+      let passed   := onward_words (transfers.pass_on owned);
+      let returned := decision_words (transfers.pass_returned owned true);
+      let after    := listed (returned, release_words (transfers.admit_release owned));
       ("pass on, and the callee takes it", listed (passed, after))
     )
     | 1 -> (
-      let passed   := onward_words (c_pass_on owned);
-      let returned := decision_words (c_pass_returned owned false);
-      let closed   := release_words (c_release owned);
-      let after    := listed (closed, decision_words (c_give_back owned));
+      let passed   := onward_words (transfers.pass_on owned);
+      let returned := decision_words (transfers.pass_returned owned false);
+      let closed   := release_words (transfers.admit_release owned);
+      let after    := listed (closed, decision_words (transfers.give_back owned));
       ("pass on, and the callee refuses it", listed (passed, listed (returned, after)))
     )
     | 2 -> (
-      let _        := c_take    owned;
-      let _        := c_pass_on owned;
-      let returned := decision_words (c_pass_returned owned true);
-      let closed   := release_words (c_release owned);
+      let _        := transfers.take    owned;
+      let _        := transfers.pass_on owned;
+      let returned := decision_words (transfers.pass_returned owned true);
+      let closed   := release_words (transfers.admit_release owned);
       ("take, and the callee takes it", listed (returned, closed))
     )
     | 3 -> (
-      let _        := c_take    owned;
-      let _        := c_pass_on owned;
-      let returned := decision_words (c_pass_returned owned false);
-      let closed   := release_words (c_release owned);
+      let _        := transfers.take    owned;
+      let _        := transfers.pass_on owned;
+      let returned := decision_words (transfers.pass_returned owned false);
+      let closed   := release_words (transfers.admit_release owned);
       ("take, and the callee refuses it", listed (returned, closed))
     )
     | 4 -> (
-      let _      := c_pass_on owned;
-      let taken  := decision_words (c_take owned);
-      let closed := release_words (c_release owned);
-      let again  := listed (closed, onward_words (c_pass_on owned));
+      let _      := transfers.pass_on owned;
+      let taken  := decision_words (transfers.take owned);
+      let closed := release_words (transfers.admit_release owned);
+      let again  := listed (closed, onward_words (transfers.pass_on owned));
       ("take, release and pass while passing on", listed (taken, again))
     )
     | _ -> ("", "")
 
 // Requests after a pass ended, or with none: k picks which.
 let pass_end_case :=
-  | (owned : c_owned_span) (k : u32) : (bytes, bytes) -> match k with
-    | 0 -> ("a return with no pass", decision_words (c_pass_returned owned true))
+  | (owned : transfers.span) (k : u32) : (bytes, bytes) -> match k with
+    | 0 ->
+      ("a return with no pass", decision_words (transfers.pass_returned owned true))
     | 1 -> (
-      let _     := c_pass_on owned;
-      let _     := c_pass_returned owned true;
-      let taken := decision_words (c_take owned);
-      let back  := decision_words (c_give_back owned);
-      let again := listed (back, onward_words (c_pass_on owned));
+      let _     := transfers.pass_on owned;
+      let _     := transfers.pass_returned owned true;
+      let taken := decision_words (transfers.take owned);
+      let back  := decision_words (transfers.give_back owned);
+      let again := listed (back, onward_words (transfers.pass_on owned));
       ("decide and pass after moving on", listed (taken, again))
     )
     | 2 -> (
-      let _      := c_pass_on owned;
-      let first  := decision_words (c_pass_returned owned false);
-      let second := decision_words (c_pass_returned owned false);
+      let _      := transfers.pass_on owned;
+      let first  := decision_words (transfers.pass_returned owned false);
+      let second := decision_words (transfers.pass_returned owned false);
       ("a return reported twice", listed (first, second))
     )
     | 3 -> (
-      let _ := c_give_back owned;
-      ("pass after giving back", onward_words (c_pass_on owned))
+      let _ := transfers.give_back owned;
+      ("pass after giving back", onward_words (transfers.pass_on owned))
     )
     | 4 -> (
-      let _ := c_take    owned;
-      let _ := c_release owned;
-      ("pass after the release", onward_words (c_pass_on owned))
+      let _ := transfers.take owned;
+      let _ := transfers.admit_release owned;
+      ("pass after the release", onward_words (transfers.pass_on owned))
     )
     | 5 -> (
-      let wide := c_owned (256, 127) (6, 1) (512, 126) (768, 125);
-      ("high words passed on", wide_onward_words (c_pass_on wide))
+      let wide := transfers.offer (256, 127) (6, 1) (512, 126) (768, 125);
+      ("high words passed on", wide_onward_words (transfers.pass_on wide))
     )
     | _ -> ("", "")
 

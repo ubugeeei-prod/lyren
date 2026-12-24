@@ -1,108 +1,109 @@
-// Objects offered to a binding of C profile 1 in lyren/.x/spec/35-abi.md,
-// after abi.lr. A binding names its target and convention. Its objects
-// must be ELF64 x86-64 for x86_64-linux-none with sysv64, or ELF32 Arm
-// EABI5 for thumbv7m-none-eabi with aapcs32-base and soft floating point,
-// little endian and static: relocatable for libraries, executable for the
-// default image. Reading the file header rejects an object built for
-// another target before linking.
+// Objects offered to a binding of C profile 1 in lyren/.x/spec/35-abi.md. A
+// binding names its target and convention. Its objects must be ELF64 x86-64
+// for x86_64-linux-none with sysv64, or ELF32 Arm EABI5 for
+// thumbv7m-none-eabi with aapcs32-base and soft floating point, little
+// endian and static: relocatable for libraries, executable for the default
+// image. Reading the file header rejects an object built for another target
+// before linking.
+let env.compiler.backends.native.abi
 
 // Why an object does not serve a binding: no complete ELF header, another
 // class, byte order or header version, a dynamic or unknown type, another
 // machine, an Arm ABI version other than 5, or hardware floating point.
-let c_object_fault := (
-  | c_not_elf
-  | c_wrong_class
-  | c_wrong_byte_order
-  | c_wrong_version
-  | c_not_static
-  | c_wrong_machine
-  | c_wrong_eabi
-  | c_hard_float
+let {public} fault := (
+  | not_elf
+  | wrong_class
+  | wrong_byte_order
+  | wrong_version
+  | not_static
+  | wrong_machine
+  | wrong_eabi
+  | hard_float
 )
 
-let c_object_verdict := (
-  | c_object_serves
-  | c_object_refused c_object_fault
+let {public} verdict := (
+  | serves
+  | refused fault
 )
 
 // ELFCLASS32 is 1 and ELFCLASS64 is 2. EM_X86_64 is 62 and EM_ARM is 40.
 // The headers take 64 and 52 bytes.
-let c_elf_class :=
-  | (t : c_target) : u32 -> match t with
-    | linux_sysv64  -> 2
-    | board_aapcs32 -> 1
+let elf_class :=
+  | (t : abi.target) : u32 -> match t with
+    | abi.linux -> 2
+    | abi.board -> 1
 
-let c_elf_machine :=
-  | (t : c_target) : u32 -> match t with
-    | linux_sysv64  -> 62
-    | board_aapcs32 -> 40
+let elf_machine :=
+  | (t : abi.target) : u32 -> match t with
+    | abi.linux -> 62
+    | abi.board -> 40
 
-let c_elf_header_size :=
-  | (t : c_target) : u32 -> match t with
-    | linux_sysv64  -> 64
-    | board_aapcs32 -> 52
+let header_size :=
+  | (t : abi.target) : u32 -> match t with
+    | abi.linux -> 64
+    | abi.board -> 52
 
-let c_half_at :=
+let half_at :=
   | (object : bytes) (at : u32) : u32 ->
     get (object, at) + 256 * get (object, at + 1)
 
 // e_flags of an ELF32 header: EF_ARM_EABI_VER5 in the top byte, and
 // EF_ARM_ABI_FLOAT_HARD (0x400) clear for the soft-float base standard.
-let c_arm_flags :=
-  | (object : bytes) : c_object_verdict -> (
-    let flags := c_word object 36;
+let arm_flags :=
+  | (object : bytes) : verdict -> (
+    let flags := abi.word object 36;
     let hard  := flags / 1024 % 2 == 1;
     match flags / 16777216 == 5 with
-      | false -> c_object_refused c_wrong_eabi
+      | false -> refused wrong_eabi
       | true  -> match hard with
-        | true  -> c_object_refused c_hard_float
-        | false -> c_object_serves
+        | true  -> refused hard_float
+        | false -> serves
   )
 
-let c_object_machine :=
-  | (t : c_target) (object : bytes) : c_object_verdict ->
-    match c_half_at object 18 == c_elf_machine t with
-      | false -> c_object_refused c_wrong_machine
+let check_machine :=
+  | (t : abi.target) (object : bytes) : verdict ->
+    match half_at object 18 == elf_machine t with
+      | false -> refused wrong_machine
       | true  -> match t with
-        | linux_sysv64  -> c_object_serves
-        | board_aapcs32 -> c_arm_flags object
+        | abi.linux -> serves
+        | abi.board -> arm_flags object
 
 // Type 1 is relocatable and 2 executable. Shared objects and anything else
 // need a dynamic loader or are no object at all.
-let c_object_type :=
-  | (t : c_target) (object : bytes) : c_object_verdict ->
-    match c_half_at object 16 with
-      | 1 -> c_object_machine t object
-      | 2 -> c_object_machine t object
-      | _ -> c_object_refused c_not_static
+let check_type :=
+  | (t : abi.target) (object : bytes) : verdict ->
+    match half_at object 16 with
+      | 1 -> check_machine t object
+      | 2 -> check_machine t object
+      | _ -> refused not_static
 
-let c_differs :=
+let differs :=
   | (x y : u32) : bool -> match x == y with
     | true  -> false
     | false -> true
 
 // Magic, class, byte order and header version, then whether the whole
 // header of the target's class is present.
-let c_identify :=
-  | (t : c_target) (object : bytes) : c_object_verdict -> (
-    let magic    := c_word object 0;
+let identify :=
+  | (t : abi.target) (object : bytes) : verdict -> (
+    let magic    := abi.word object 0;
     let class    := get (object, 4);
     let order    := get (object, 5);
     let version  := get (object, 6);
-    let complete := c_elf_header_size t < size object + 1;
+    let complete := header_size t < size object + 1;
     match true with
-      | _ when c_differs magic 1179403647      -> c_object_refused c_not_elf
-      | _ when c_differs class (c_elf_class t) -> c_object_refused c_wrong_class
-      | _ when c_differs order 1               -> c_object_refused c_wrong_byte_order
-      | _ when c_differs version 1             -> c_object_refused c_wrong_version
-      | _ when complete -> c_object_type t object
-      | _               -> c_object_refused c_not_elf
+      | _ when differs magic 1179403647    -> refused not_elf
+      | _ when differs class (elf_class t) -> refused wrong_class
+      | _ when differs order 1             -> refused wrong_byte_order
+      | _ when differs version 1           -> refused wrong_version
+      | _ when complete -> check_type t object
+      | _               -> refused not_elf
   )
 
 // Whether an object serves a binding on the target, judged from its first
 // bytes alone in the order of the header: identification, type, machine
 // and flags. The object may be longer than its header.
-let c_offer_object :=
-  | (t : c_target) (object : bytes) : c_object_verdict -> match size object < 52 with
-    | true  -> c_object_refused c_not_elf
-    | false -> c_identify t object
+let {public} offer :=
+  | (t : abi.target) (object : bytes) : verdict -> match size object < 52 with
+    | true  -> refused not_elf
+    | false -> identify t object
