@@ -461,7 +461,7 @@ after one space where a line break would open a multiline string, as in
   and before a closing one, a comma or a semicolon, and around the dot of
   a selection. An index and a `?` keep against what they apply to. A dot
   or `?` keeps one space after a multiline string, whose closing quotes
-  need it, and a dot after a number before a digit, or after `0x` a hex
+  need it, and a dot after a whole number before a digit, or after `0x` a hex
   digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`. A
   name keeps its space after such a dot, since `.f` alone is a projection,
   and a projection's dot spaces as a name does: `0x1 . f`, `map .name`.
