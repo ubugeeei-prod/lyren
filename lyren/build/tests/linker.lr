@@ -184,17 +184,23 @@ let cached_test :=
     ensure (contains (buffer (stream 2)) 0 "Reused") "Expected an artifact hit."
   )
 
+// A first-boot manifest of the package app, whose name the root checks.
+let member_manifest :=
+  | (source : bytes) : u32 -> (
+    let head := literal (
+      "let env.workspace.schema.(package, edition, binary)\n\nlet app : package = (\n  edition = edition.s0_6,\n)\n\n"
+    );
+    let target := literal "let main : binary = (\n  source = \"";
+    cat head target (append (literal source) (literal "\",\n)\n"))
+  )
+
 // Change only the source path, keeping the member manifest the same size.
 let redirect_target :=
   | (dir : u32) : u32 -> (
     let path     := join dir (literal "app/.config.lr");
     let original := file path;
-    let head     := literal (
-      "let env.workspace.schema.(package, edition, binary)\n\nlet app : package = (\n  edition = edition.s0_6,\n)\n\n"
-    );
-    let target  := literal "let main : binary = (\n  source = \"next.lr\",\n)\n";
-    let changed := append head target;
-    let equal   := ensure (length original == length changed)
+    let changed  := member_manifest "next.lr";
+    let equal    := ensure (length original == length changed)
       "Fixture size changed.";
     let next    := join dir (literal "app/next.lr");
     let created := save next (literal "let main : u32 -> u32 =\n  | _ -> write 66\n");
@@ -301,6 +307,8 @@ let manifest_tests :=
     let dir         := join base (literal "manifests");
     let root        := join dir  (literal ".config.lr");
     let ready       := cache_root root "app" "s0_7";
+    let app         := join dir (literal "app/.config.lr");
+    let _           := save app (member_manifest "main.lr");
     let args        := lr "test\t//app:main";
     let cold        := command dir args;
     let warm        := cached_test dir;
@@ -366,12 +374,8 @@ let binary_tests :=
     let unchanged := ensure (same (file stamp) key) "Failed build replaced the key.";
     let trap := save source (literal "let main : u32 -> u32 =\n  | _ -> write 256\n");
     let runtime_error := failed_test dir args ".work/dev/app/main failed (";
-    let config        := join dir (literal ".config.lr");
-    let task          := literal (
-      "\nlet smoke : task = (\n  action = action.test,\n  target = \"//app:main\",\n)\n"
-    );
-    let declared := save config (append (file config) task);
-    let changed  := save source (literal (
+    let _             := add_smoke_task (join dir (literal ".config.lr"));
+    let changed       := save source (literal (
       "let main : u32 -> u32 =\n  | _ -> write 65\n"
     ));
     let run     := command dir (lr "run\tsmoke");
@@ -380,6 +384,24 @@ let binary_tests :=
     let updated := ensure (same run direct)
       "Label task did not rebuild the executable.";
     save source saved
+  )
+
+// The offset of text in b, which must contain it.
+let text_offset :=
+  | (b text : bytes) (i : u32) : u32 -> match true with
+    | _ when size b < i + size text -> fail "Missing text in a generated file.\n"
+    | _ when starts b i text 0      -> i
+    | _                             -> text_offset b text (i + 1)
+
+// Put a task that tests //app:main first in the new project's root.
+let add_smoke_task :=
+  | (config : u32) : u32 -> (
+    let root  := file config;
+    let tasks := "  tasks := [";
+    let at    := text_offset (buffer root) tasks 0 + size tasks;
+    let smoke := "task (name := \"smoke\", action := test \"//app:main\"), ";
+    let rest  := slice root at (length root);
+    save config (cat (slice root 0 at) (literal smoke) rest)
   )
 
 let suite_tests :=
