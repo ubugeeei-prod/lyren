@@ -15,8 +15,9 @@ the checker loads it, so its unit carries only the parser's arena, not
 its registers and token table. Build the parse filter from the six
 parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `expressions.lyr`,
 `groups.lyr` and `clauses.lyr`, then
-[integers.lyr](../syntax/integers.lyr), [link.lyr](link.lyr), which links
-the [modules](#modules) of a unit, and [parse.lyr](parse.lyr).
+[integers.lyr](../syntax/integers.lyr), [modules.lyr](modules.lyr) and
+[link.lyr](link.lyr), which link the [modules](#modules) of a unit, and
+[parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
@@ -94,8 +95,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-124,400 bytes and 32,200 tokens, the settling filter 50,800 bytes
-and 13,900 tokens, and the parse filter 77,700 bytes and 21,700 tokens.
+125,300 bytes and 32,400 tokens, the settling filter 51,200 bytes
+and 14,000 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -394,8 +395,8 @@ each case.
 
 A unit can join modules, as [S0](../.x/spec/s0/README.md#modules-and-imports)
 does. A header `let env.module := env.path` names the module of the
-declarations before it and closes it. A later module says where each name
-is from:
+declarations before it and closes it. Another module, above or below it,
+says where each name is from:
 
 ```lyren
 let {public} env.builtin.(none, option, some)
@@ -446,20 +447,22 @@ has the image it had. `option.or_one` is one name with the span of the
 selection, which no local is spelled like, and a name that an import renamed
 keeps its own span, where findings point. Both have the name that the module
 gives as their child, which `denoted_name` in
-[arena.lyr](../syntax/arena.lyr) reads for a lookup. [link.lyr](link.lyr)
-describes the table it uses.
+[arena.lyr](../syntax/arena.lyr) reads for a lookup.
+[modules.lyr](modules.lyr) describes the table of what each module gives.
 
 These are rejected for `scope`: a name that its module does not give, at
 the name; a local name imported twice, or both imported and declared, at the
-second; an import after a declaration, a second import of one module and a
-second header of one path, at the path. A path that no closed module of the
-unit has is the missing feature `import`, since the unit cannot tell
-whether that module exists, and so are an empty list, a selection inside a
-list, as `(option.map)`, and an import with any scope but `{public}`. An
-input without a written type cannot take the name of a renamed import yet,
-unsupported `binder`. A unit holds at most 126 closed modules, and a header
-past them is unsupported too.
+second; an import after a declaration, one from the module itself, a second
+import of one module and a second header of one path, at the path. A name
+that modules only pass on to each other is one that none of them gives. A
+path that no closed module of the unit has is the missing feature `import`,
+since the unit cannot tell whether that module exists, and so are an empty
+list, a selection inside a list, as `(option.map)`, and an import with any
+scope but `{public}`. An input without a written type cannot take the name
+of a renamed import yet, unsupported `binder`. A unit holds at most 126
+closed modules, and a header past them is unsupported too.
 LIB.MOD shows each rule, for [imports](../.x/tests/library/modules/imports.lyr),
+the [order](../.x/tests/library/modules/order.lyr) of modules,
 [patterns](../.x/tests/library/modules/patterns.lyr) and
 [renames](../.x/tests/library/modules/renames.lyr). The pass hashes the names
 that each closed module gives. Importing 480 of 1,200 names takes 1.47 of the
