@@ -38,13 +38,11 @@ let {public} instruction :=
 
 // Bring a value into a register, which is its own or the given one.
 let {public} bring :=
-  | (b : bytes) (v given to : u32) : (u32, u32) -> (
-    let spot := tables.spot b v;
-    match spot with
-      | 0 -> (given, number b v given to)
-      | _ when spot < registers.first_slot -> (spot - 1, to)
-      | _                                  -> (given, frame.fetch b given spot to)
-  )
+  | (b : bytes) (v given to : u32) : (u32, u32) ->
+    match tables.spot b v |> registers.home_of with
+      | registers.nowhere    -> (given, number b v given to)
+      | registers.register x -> (x, to)
+      | registers.slot     n -> (given, frame.fetch b given n to)
 
 let number :=
   | (b : bytes) (v d to : u32) : u32 ->
@@ -58,20 +56,16 @@ let operand :=
 
 // The register in which a value is computed.
 let target :=
-  | (b : bytes) (v : u32) : u32 -> (
-    let spot := tables.spot b v;
-    match spot with
-      | _ when spot < registers.first_slot -> spot - 1
-      | _                                  -> spare
-  )
+  | (b : bytes) (v : u32) : u32 -> match tables.spot b v |> registers.home_of with
+    | registers.nowhere    -> spare
+    | registers.register d -> d
+    | registers.slot     _ -> spare
 
 let keep :=
-  | (b : bytes) (v d to : u32) : u32 -> (
-    let spot := tables.spot b v;
-    match spot with
-      | _ when spot < registers.first_slot -> to
-      | _                                  -> frame.keep b d spot to
-  )
+  | (b : bytes) (v d to : u32) : u32 -> match tables.spot b v |> registers.home_of with
+    | registers.nowhere    -> to
+    | registers.register _ -> to
+    | registers.slot     n -> frame.keep b d n to
 
 let literal :=
   | (b : bytes) (v to : u32) : u32 -> match tables.spot b v with
@@ -161,24 +155,20 @@ let divisor :=
 let nonzero :=
   | (b : bytes) (at y to : u32) : u32 -> (
     let v := cells.load b (at + 4);
-    let n := match constants.is_known b v with
-      | false -> 0
-      | true  -> match constants.high b v with
-        | 0 -> constants.low b v
-        | _ -> 1;
-    match n with
-      | 0 -> (
+    match v with
+      | _ when constants.is_nonzero b v -> to
+      | _ -> (
         let w := arm64.jump_if_zero (code.type b at) y;
         jumps.to_known b w tables.trap to
       )
-      | _ -> to
   )
 
 // Bring the result into d. A comparison leaves it in the flags instead.
 let compute :=
   | (b : bytes) (at d to : u32) : u32 -> match forms.held b at with
-    | 0 -> of_registers b at d to
-    | _ -> of_number b at (forms.held b at) d to
+    | forms.neither -> of_registers b at d to
+    | forms.first   -> of_number b at (at + 4) (at + 2) d to
+    | forms.second  -> of_number b at (at + 2) (at + 4) d to
 
 let of_registers :=
   | (b : bytes) (at d to : u32) : u32 -> (
@@ -198,9 +188,9 @@ let of_registers :=
 
 // An operation on one operand and a number that the instruction holds.
 let of_number :=
-  | (b : bytes) (at held d to : u32) : u32 -> (
+  | (b : bytes) (at place held d to : u32) : u32 -> (
     let type := code.type b at;
-    let (x, next) := operand b (2 * at + 6 - held) spare to;
+    let (x, next) := operand b place spare to;
     match forms.of b at held with
       | forms.absent         -> next
       | forms.plus         n -> arm64.add_number   b type d x n next
@@ -225,7 +215,8 @@ let {public} condition :=
       | 1 -> arm64.different
       | 2 -> arm64.below
       | _ -> arm64.less;
-    match forms.held b at - at with
-      | 2 -> arm64.mirrored yes
-      | _ -> yes
+    match forms.held b at with
+      | forms.neither -> yes
+      | forms.first   -> arm64.mirrored yes
+      | forms.second  -> yes
   )

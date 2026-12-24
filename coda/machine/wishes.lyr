@@ -25,18 +25,34 @@ let env.package.machine.needs
 
 let env.package.machine.lasts
 
-// The trait of a value: 0 if it needs no spot, or one of these.
-let {public} needed   := 1
+// What a value asks for: no spot, any spot, or one that calls leave alone.
+let {public} trait := (
+  | unneeded
+  | needed
+  | crossing
+)
 
-let {public} crossing := 2
+let {public} trait_of :=
+  | (b : bytes) (v : u32) : trait -> match get (b, tables.traits + v) with
+    | 0 -> unneeded
+    | 1 -> needed
+    | _ -> crossing
 
-let {public} trait :=
-  | (b : bytes) (v : u32) : u32 -> get (b, tables.traits + v)
+let rank :=
+  | (it : trait) : u32 -> match it with
+    | unneeded -> 0
+    | needed   -> 1
+    | crossing -> 2
 
+// A value never asks for less than before.
 let raise :=
-  | (b : bytes) (v to : u32) : u32 -> match trait b v < to with
-    | true  -> put (b, tables.traits + v, to)
-    | false -> 0
+  | (b : bytes) (v : u32) (to : trait) : u32 -> (
+    let place := tables.traits + v;
+    let next  := rank to;
+    match next with
+      | _ when get (b, place) < next -> put (b, place, next)
+      | _                            -> 0
+  )
 
 let {public} function :=
   | (b : bytes) (at reached : u32) : u32 -> (
@@ -124,15 +140,13 @@ let define :=
 
 // The operand that an instruction holds needs no spot for it.
 let pair :=
-  | (b : bytes) (at : u32) : u32 -> (
-    let held := forms.held b at;
-    match held with
-      | 0 -> (
-        let _ := need b (at + 2);
-        need b (at + 4)
-      )
-      | _ -> need b (2 * at + 6 - held)
-  )
+  | (b : bytes) (at : u32) : u32 -> match forms.held b at with
+    | forms.neither -> (
+      let _ := need b (at + 2);
+      need b (at + 4)
+    )
+    | forms.first   -> need b (at + 4)
+    | forms.second  -> need b (at + 2)
 
 let need :=
   | (b : bytes) (operand : u32) : u32 -> (
@@ -142,9 +156,9 @@ let need :=
 
 // A move can write a literal, so such an operand needs no spot.
 let need_moved :=
-  | (b : bytes) (v : u32) : u32 -> match constants.is_known b v with
-    | true  -> 0
-    | false -> raise b v needed
+  | (b : bytes) (v : u32) : u32 -> match v with
+    | _ when constants.is_known b v -> 0
+    | _                             -> raise b v needed
 
 // Operands that go to x0, x1 and so on.
 let passed :=
@@ -165,9 +179,9 @@ let ending :=
     match code.finish b at with
       | words.return  -> passed b from stop 1
       | words.jump    -> 0
-      | words.switch  -> match forms.is_fused b at with
-        | true  -> 0
-        | false -> need b from
+      | words.switch  -> match forms.subject_of b at with
+        | forms.flags -> 0
+        | forms.value -> need b from
       | words.tail    -> passed b from stop 1
       | words.trap    -> 0
       | words.endless -> 0
@@ -240,9 +254,12 @@ let cross_range :=
   | (b : bytes) (call v stop : u32) : u32 -> match v with
     | _ when v = stop -> 0
     | _ -> (
-      let _ := match trait b v with
-        | 1 when call < lasts.of b v -> raise b v crossing
-        | _                          -> 0;
+      let _ := match trait_of b v with
+        | unneeded -> 0
+        | needed   -> match v with
+          | _ when call < lasts.of b v -> raise b v crossing
+          | _                          -> 0
+        | crossing -> 0;
       cross_range b call (v + 1) stop
     )
 

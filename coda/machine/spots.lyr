@@ -87,36 +87,39 @@ let choose_all :=
   | (b : bytes) (v stop : u32) : u32 -> match v with
     | _ when v = stop -> 0
     | _ -> (
-      let _ := match wishes.trait b v with
-        | 0 -> 0
-        | _ -> choose b v;
+      let _ := match wishes.trait_of b v with
+        | wishes.unneeded -> 0
+        | wishes.needed   -> wishes.of b v |> any_spot b |> settle b v
+        | wishes.crossing -> wishes.of b v |> kept_spot b |> settle b v;
       choose_all b (v + 1) stop
     )
 
-let choose :=
-  | (b : bytes) (v : u32) : u32 -> (
-    let trait := wishes.trait b v;
-    let hope  := wishes.of    b v;
-    let spot  := match is_open b trait hope with
-      | true  -> hope
-      | false -> match trait with
-        | 1 -> free_down b registers.last_free
-        | _ -> free_up b registers.first_kept;
+let settle :=
+  | (b : bytes) (v spot : u32) : u32 -> (
     let _ := tables.set_spot b v spot;
     let _ := put (b, tables.used + spot, 1);
     set_taken b v 1
   )
 
-// Whether a value with this trait can have the register that it wishes.
+// The register that a value wishes, or else a free spot.
+let any_spot :=
+  | (b : bytes) (hope : u32) : u32 -> match hope with
+    | _ when is_open b hope -> hope
+    | _                     -> free_down b registers.last_free
+
+// The same for a value that lives across a call.
+let kept_spot :=
+  | (b : bytes) (hope : u32) : u32 -> match hope with
+    | _ when hope < registers.first_kept -> free_up b registers.first_kept
+    | _ when is_open b hope              -> hope
+    | _                                  -> free_up b registers.first_kept
+
+// Whether a wish is a register for values that nothing has.
 let is_open :=
-  | (b : bytes) (trait spot : u32) : bool -> match true with
-    | _ when is_taken b spot                 -> false
-    | _ when registers.last_kept < spot      -> false
-    | _ when registers.first_kept < spot + 1 -> true
-    | _ when registers.last_free < spot      -> false
-    | _ -> match spot with
-      | 0 -> false
-      | _ -> trait = wishes.needed
+  | (b : bytes) (spot : u32) : bool -> match spot with
+    | _ when is_taken b spot            -> false
+    | _ when registers.last_kept < spot -> false
+    | _                                 -> registers.is_home spot
 
 // The upper registers first, since inputs and results use the lower ones.
 let free_down :=
