@@ -26,8 +26,8 @@ else
 fi
 
 if [ "${1-}" = boot ]; then
-    [ "$#" -eq 1 ] || { echo 'Usage: ./x boot' >&2; exit 2; }
-    exec bash .x/boot.sh
+    shift
+    exec bash .x/boot.sh "$@"
 fi
 
 lyren=${LYREN:-lyren}

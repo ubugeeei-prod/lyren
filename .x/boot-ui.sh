@@ -36,7 +36,7 @@ boot_line() {
             linked=$((linked + 1)) active=${active/"$name  "/}
             pluck ;;
         'Reusing '*) reused=$((reused + 1)); pluck ;;
-        'Parallel build x4'|'Built '*) return ;;
+        'Parallel build x'*|'Built '*) return ;;
         *) note "$((current < 0 ? 0 : current))" "$1"; return ;;
     esac
     below=$active
@@ -51,7 +51,7 @@ boot_console() {
     title 'boot, macOS arm64'
     string 'macOS SDK' 'Compiler' 'Native toolchain' 'Workspace tools' 'Self-check'
     playable=yes
-    follow boot_line env LYREN_LYRE=$moving bash .x/boot.sh
+    follow boot_line env LYREN_LYRE=$moving bash .x/boot.sh --jobs "$1"
     status=$? active=${active%  }
     if ((status)); then
         boot_rest broken "${active:+$active, }exit $status"
