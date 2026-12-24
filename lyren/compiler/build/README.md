@@ -16,8 +16,9 @@ The workspace driver evaluates member modules this way, as described in
 
 Join `lyren/std/build/build.lr`, `host.lr`, `workspace.lr` and the
 module, each of the first three closed by a [header](../../.x/spec/s0/#modules-and-imports)
-with its path: `let env.std.build`, `let env.compiler.build.host` and
-`let env.compiler.build.workspace`, with one LF between all of them.
+such as `let env.module := env.std.build`. The paths of the other two are
+`env.compiler.build.host` and `env.compiler.build.workspace`. One LF stands
+between all of them.
 The module sees only what it imports from these paths. Build the front
 end from the nine [C0 core sources](../../bootstrap/c0/core/) followed by
 `root.lr`.
@@ -34,7 +35,7 @@ The request line holds the package name, the evaluating host and the
 product target, separated by tabs.
 
 ```lr
-let env.configuration
+let env.module := env.configuration
 
 let env.configuration.(project)
 let env.compiler.build.host.(pinned_request, publish)

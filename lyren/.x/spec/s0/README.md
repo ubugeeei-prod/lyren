@@ -298,33 +298,43 @@ let {public} double := | (x : u32) -> x + x
 
 let hidden := 1
 
-let env.lib.arith
+let env.module := env.lib.arith
 
-let env.lib.arith.(double)
+let env.lib.arith
 
 let hidden := 5
 
 let main :=
-  | (_ : u32) -> write (double 30 + hidden)
+  | (_ : u32) -> write (arith.double 30 + hidden)
 ~~~
 
 The program writes A. C0 reads one unit, so files are joined before it
-runs. A header `let env.path` without names closes the module of the
-declarations before it and gives it that path. A later module names what
-it uses from there with `let env.path.(name, ...)`, and only a
-`{public}` declaration can be named. A comma may follow the last name.
+runs. A header `let env.module := env.path` names the module of the
+declarations before it and closes it. A later module says where each name
+that it uses is from, in one of two ways.
 
-Imports stand at the top of their module, before every declaration. Only
-comments may precede them. Nothing of a closed module is in scope without
-an import, so a module can reuse any name that it does not import. A
-variant is imported like any other name, and importing a type does not
-bring its variants. Labels belong to their type and need no import.
+- `let env.path` imports the module. Its name is the last one of the path,
+  and `arith.double` is the declaration `double` in it. The name selects types
+  and variants too, also in a pattern such as `shapes.line n`.
+- `let env.path.(name, ...)` imports the names in the list, which the module
+  then writes alone. A comma may follow the last one.
 
-An import after a declaration is E10. An unknown path, an unknown name
-and one that is not public are E19 at the name. A name imported twice, or
-both imported and declared, is E15. An empty list or a reserved word in
-it is E14. A unit without headers is one module, as before. Modules leave
-no trace in the image, which is the one that distinct names give.
+Only a `{public}` declaration can be used, and one module can be imported in
+both ways. Imports stand at the top of their module, before every
+declaration. Only comments may precede them. Nothing of a closed module is in
+scope without an import, so a module can reuse any name that it does not
+import. Importing a type does not bring its variants. Labels belong to their
+type and need no import.
+
+An import after a declaration is E10, and so is a malformed header. An
+unknown path is E19 at its last name, or at the first name of the list. An
+unknown name and one that is not public are E19 at the name. The name of a
+module that stands alone, with no dot after it, is E19 there, since a module
+is not a value. A name imported twice, or both imported and declared, is E15,
+and so is the name of a module. An empty list is E14, as is a reserved word
+in it or after a module's dot. A unit without headers is one module, as
+before. Modules leave no trace in the image, which is the one that distinct
+names give.
 
 ### Pipelines and operator precedence
 
