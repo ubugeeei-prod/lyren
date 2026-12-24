@@ -98,25 +98,30 @@ let breach_words :=
     | records.wrong_alignment  -> "reject, wrong alignment"
     | records.wrong_size       -> "reject, wrong size"
 
-// Whether a contract over the header holds on a target, with the reason
-// for a breach when detailed.
+// How a breach is told: with its reason, or as a rejection alone.
+let telling := (
+  | with_reason
+  | verdict_only
+)
+
+// Whether a contract over the header holds on a target.
 let contract_words :=
-  | (target_key : abi.target) (claimed : records.contract) (detailed : bool) : bytes ->
+  | (target_key : abi.target) (claimed : records.contract) (told : telling) : bytes ->
     match abi.lay_out target_key (header 0) with
       | abi.refused (reason, member_index) -> refusal_words reason member_index
       | abi.laid_out laid -> (
         let verdict := records.check (header 0) laid claimed;
         match verdict with
           | records.holds -> "accept"
-          | records.breaks (breach, label) -> match detailed with
-            | true  -> breach_words breach label
-            | false -> "reject"
+          | records.breaks (breach, label) -> match told with
+            | with_reason  -> breach_words breach label
+            | verdict_only -> "reject"
       )
 
 let both_contracts :=
-  | (claimed : records.contract) (detailed : bool) : bytes -> (
-    let linux_words := contract_words abi.linux claimed detailed;
-    both_words linux_words (contract_words abi.board claimed detailed)
+  | (claimed : records.contract) (told : telling) : bytes -> (
+    let linux_words := contract_words abi.linux claimed told;
+    both_words linux_words (contract_words abi.board claimed told)
   )
 
 // The header contract of lyren/.x/spec/18-interfaces.md, alignment 4 and
@@ -147,12 +152,9 @@ let signed_words :=
       | _  -> 0;
     match bits with
       | 64 -> hex_quad upper lower
-      | 32 -> match lower < 2147483648 with
-        | true  -> decimal lower
-        | false -> joined "-" (decimal (0 - lower))
-      | _  -> match lower < span / 2 with
-        | true  -> decimal lower
-        | false -> joined "-" (decimal (span - lower))
+      | 32 when lower < 2147483648 -> decimal lower
+      | _ when lower < span / 2    -> decimal lower
+      | _                          -> joined "-" (decimal (span - lower))
   )
 
 // A Boolean as false or true, a signed value with its sign, and a wide
@@ -237,7 +239,7 @@ let probe :=
     | _ when same_text id "abi_record"   -> both_shapes (header 0)
     | _ when same_text id "abi_layout"   -> (
       let moved := header_claims 0 1;
-      both_contracts moved false
+      both_contracts moved verdict_only
     )
     | _ when same_text id "abi_padding"  -> (
       let image_text := hex_bytes "01ffffff28000000";
@@ -289,35 +291,35 @@ let adjacent_shape :=
 // Contracts next to abi_layout over the header, on both targets.
 let adjacent_contract :=
   | (i : u32) : (bytes, bytes) -> match i with
-    | 0 -> ("claims tag 0 count 4", both_contracts (header_claims 0 4) true)
-    | 1 -> ("claims count at 1",    both_contracts (header_claims 0 1) true)
+    | 0 -> ("claims tag 0 count 4", both_contracts (header_claims 0 4) with_reason)
+    | 1 -> ("claims count at 1",    both_contracts (header_claims 0 1) with_reason)
     | 2 -> (
       let claims := records.claim ("count", 4,
         records.claim ("tag", 0, records.no_claims));
-      ("claims count 4 tag 0", both_contracts (claimed_list claims) true)
+      ("claims count 4 tag 0", both_contracts (claimed_list claims) with_reason)
     )
     | 3 -> (
       let claims := records.claim ("tag", 0,
         records.claim ("tag", 0, records.no_claims));
-      ("claims tag twice", both_contracts (claimed_list claims) true)
+      ("claims tag twice", both_contracts (claimed_list claims) with_reason)
     )
     | 4 -> (
       let claims := records.claim ("flags", 0,
         records.claim ("count", 4, records.no_claims));
-      ("claims flags 0 count 4", both_contracts (claimed_list claims) true)
+      ("claims flags 0 count 4", both_contracts (claimed_list claims) with_reason)
     )
     | 5 -> (
       let claims := records.claim ("tag", 0, records.no_claims);
-      ("claims tag 0 only", both_contracts (claimed_list claims) true)
+      ("claims tag 0 only", both_contracts (claimed_list claims) with_reason)
     )
     | 6 -> (
       let extra := records.claim ("count", 4,
         records.claim ("tag", 0, records.no_claims));
       let claims := records.claim ("tag", 0, extra);
-      ("claims tag 0 count 4 tag 0", both_contracts (claimed_list claims) true)
+      ("claims tag 0 count 4 tag 0", both_contracts (claimed_list claims) with_reason)
     )
-    | 7 -> ("claims alignment 8", both_contracts (header_totals 8 8) true)
-    | 8 -> ("claims size 5", both_contracts (header_totals 4 5) true)
+    | 7 -> ("claims alignment 8", both_contracts (header_totals 8 8) with_reason)
+    | 8 -> ("claims size 5", both_contracts (header_totals 4 5) with_reason)
     | _ -> ("", "")
 
 // A record's name and an image in hexadecimal, with what both targets read.
