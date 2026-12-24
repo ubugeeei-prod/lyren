@@ -297,23 +297,6 @@ let subtract_premises :=
         | false -> false
     )
 
-let bit_count :=
-  | (mask : u32) : u32 -> match mask with
-    | 0 -> 0
-    | _ -> mask % 2 + bit_count (mask / 2)
-
-// Assign the digits of k in the given radix to the slots in the mask.
-// A nonzero result means k is past the last assignment.
-let assign_slots :=
-  | (arena : bytes) (mask k radix slot : u32) : u32 -> match mask with
-    | 0 -> k
-    | _ -> match mask % 2 with
-      | 1 -> (
-        let _ := set_word arena (value_base 0 + slot) (k % radix);
-        assign_slots arena (mask / 2) (k / radix) radix (slot + 1)
-      )
-      | _ -> assign_slots arena (mask / 2) k radix (slot + 1)
-
 let premise_mask :=
   | (arena : bytes) (ps count mask : u32) : u32 -> match count with
     | 0 -> mask
@@ -333,38 +316,36 @@ let wrapping_premises :=
 let premises_hold :=
   | (arena : bytes) (ps count : u32) : bool -> match count with
     | 0 -> true
-    | _ -> (
-      let (_, truth) := holds arena (node_field arena (word_at arena ps) 0);
-      match truth with
-        | 1 -> premises_hold arena (ps + 1) (count - 1)
-        | _ -> false
-    )
+    | _ -> match holds_byte arena (node_field arena (word_at arena ps) 0) with
+      | 1 -> premises_hold arena (ps + 1) (count - 1)
+      | _ -> false
 
 // Check every assignment of at most two eight-bit slots.
 let replay_cases :=
   | (arena : bytes) (ps count start : u32) : u32 -> (
     let (_, own) := slot_mask arena start 0;
     let mask := premise_mask arena ps count own;
+    let _    := first_bytes arena;
     match true with
       | _ when unequal (compared_sort arena start) 2 -> 5
       | _ when 2 < bit_count mask -> 5
       | _ when wrapping_premises arena ps count ->
-        replay_assignments arena ps count start mask 0
+        replay_assignments arena ps count start mask
       | _                                       -> 5
   )
 
+// A case refutes the conclusion only when every premise holds in it.
 let replay_assignments :=
-  | (arena : bytes) (ps count start mask k : u32) : u32 ->
-    match assign_slots arena mask k 256 0 with
-      | 0 -> (
-        let (_, truth) := holds arena start;
-        match premises_hold arena ps count with
-          | true  -> match truth with
-            | 1 -> replay_assignments arena ps count start mask (k + 1)
-            | _ -> 5
-          | false -> replay_assignments arena ps count start mask (k + 1)
-      )
-      | _ -> 0
+  | (arena : bytes) (ps count start mask : u32) : u32 -> (
+    let refuted := match holds_byte arena start with
+      | 1 -> false
+      | _ -> premises_hold arena ps count;
+    match true with
+      | _ when refuted -> 5
+      | _ when next_bytes arena mask 0 ->
+        replay_assignments arena ps count start mask
+      | _                              -> 0
+  )
 
 // Replay of the rules that version 5 adds.
 //

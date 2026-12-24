@@ -113,23 +113,26 @@ let proposition_row :=
         )
   )
 
+// The low byte of a word. It is the whole word where the form's check bounds
+// the word below 256, and it costs an eighth of a word read.
+let low_byte :=
+  | (arena : bytes) (at : u32) : u32 -> get (arena, at * 4)
+
 let slot_value :=
   | (arena : bytes) (slot : u32) -> word_at arena (value_base 0 + slot)
 
-// Evaluate a well-formed term under the current assignment. Natural
+// Evaluate a well-formed natural term under the current assignment. Its
 // arithmetic is exact; the flag turns false if a value leaves its range.
 let evaluate :=
   | (arena : bytes) (at : u32) : (u32, u32, bool) -> (
-    let kind    := word_at arena at;
-    let sort_id := word_at arena (at + 1);
-    let operand := word_at arena (at + 2);
-    match true with
-      | _ when kind = 1 -> (at + 3, slot_value arena operand, true)
-      | _ when kind = 2 -> (at + 3, operand, true)
+    let kind := low_byte arena at;
+    match kind with
+      | 1 -> (at + 3, slot_value arena (low_byte arena (at + 2)), true)
+      | 2 -> (at + 3, word_at arena (at + 2), true)
       | _ -> (
         let (middle, x, left_ok) := evaluate arena (at + 2);
         let (next, y, right_ok) := evaluate arena middle;
-        let (value, exact) := operate kind sort_id x y;
+        let (value, exact) := operate kind x y;
         match left_ok with
           | true  -> match right_ok with
             | true  -> (next, value, exact)
@@ -139,31 +142,102 @@ let evaluate :=
   )
 
 let operate :=
-  | (kind sort_id x y : u32) : (u32, bool) -> match true with
-    | _ when sort_id = 2 -> match kind with
-      | 3 -> ((x + y) % 256, true)
-      | _ -> (x * y % 256, true)
-    | _ when kind = 3    -> (x + y, within_limit (x + y))
-    | _                  -> checked_product x y
+  | (kind x y : u32) : (u32, bool) -> match kind with
+    | 3 -> (x + y, within_limit (x + y))
+    | _ -> checked_product x y
 
-// 1 when the proposition holds, 0 when it fails and 2 when undefined.
-let holds :=
+// Evaluate an eight-bit term. Its operands all have sort 2, so its kinds,
+// slots, constants and values are bytes, each the first of its word. They are
+// read in place, because a call around the read would double the cost of a
+// loop that runs 65,536 times.
+let evaluate_byte :=
   | (arena : bytes) (at : u32) : (u32, u32) -> (
-    let (middle, x, left_ok) := evaluate arena (at + 1);
-    let (next, y, right_ok) := evaluate arena middle;
-    let strict := word_at arena at = 6;
-    let truth  := match true with
-      | _ when strict -> match x < y with
-        | true  -> 1
-        | false -> 0
-      | _ -> match y < x with
-        | true  -> 0
-        | false -> 1;
-    match left_ok with
-      | true  -> match right_ok with
-        | true  -> (next, truth)
-        | false -> (next, 2)
-      | false -> (next, 2)
+    let kind := get (arena, 4 * at);
+    match kind with
+      | 1 -> (
+        let slot := get (arena, 4 * at + 8);
+        (at + 3, get (arena, 4 * (value_base 0 + slot)))
+      )
+      | 2 -> (at + 3, get (arena, 4 * at + 8))
+      | _ -> (
+        let (middle, x) := evaluate_byte arena (at + 2);
+        let (next, y) := evaluate_byte arena middle;
+        match kind with
+          | 3 -> (next, (x + y) % 256)
+          | _ -> (next, x * y % 256)
+      )
+  )
+
+// 1 when a comparison of eight-bit terms holds and 0 when it fails.
+let holds_byte :=
+  | (arena : bytes) (at : u32) : u32 -> (
+    let (middle, x) := evaluate_byte arena (at + 1);
+    let (_, y) := evaluate_byte arena middle;
+    truth_of (get (arena, 4 * at)) x y
+  )
+
+// 1 when the comparison holds, 0 when it fails and 2 when undefined. The
+// word after its kind and the next kind is the sort of both sides.
+let holds :=
+  | (arena : bytes) (at : u32) : u32 -> match low_byte arena (at + 2) with
+    | 2 -> holds_byte arena at
+    | _ -> (
+      let (middle, x, left_ok) := evaluate arena (at + 1);
+      let (_, y, right_ok) := evaluate arena middle;
+      match left_ok with
+        | true  -> match right_ok with
+          | true  -> truth_of (low_byte arena at) x y
+          | false -> 2
+        | false -> 2
+    )
+
+// Kind 6 is less and kind 7 at most.
+let truth_of :=
+  | (kind x y : u32) : u32 -> match kind with
+    | 6 -> match x < y with
+      | true  -> 1
+      | false -> 0
+    | _ -> match y < x with
+      | true  -> 0
+      | false -> 1
+
+let bit_count :=
+  | (mask : u32) : u32 -> match mask with
+    | 0 -> 0
+    | _ -> mask % 2 + bit_count (mask / 2)
+
+// Assign the digits of k in the given radix to the slots in the mask.
+// A nonzero result means k is past the last assignment.
+let assign_slots :=
+  | (arena : bytes) (mask k radix slot : u32) : u32 -> match mask with
+    | 0 -> k
+    | _ -> match mask % 2 with
+      | 1 -> (
+        let _ := set_word arena (value_base 0 + slot) (k % radix);
+        assign_slots arena (mask / 2) (k / radix) radix (slot + 1)
+      )
+      | _ -> assign_slots arena (mask / 2) k radix (slot + 1)
+
+let first_bytes :=
+  | (arena : bytes) : u32 -> clear_words arena (value_base 0) 16
+
+// Move on from first_bytes to the next assignment of bytes to the slots in
+// the mask. The first slot counts fastest. The result is false after the
+// last assignment.
+let next_bytes :=
+  | (arena : bytes) (mask slot : u32) : bool -> (
+    let at := 4 * (value_base 0 + slot);
+    match true with
+      | _ when mask = 0     -> false
+      | _ when mask % 2 = 0 -> next_bytes arena (mask / 2) (slot + 1)
+      | _ when get (arena, at) < 255 -> (
+        let _ := put (arena, at, get (arena, at) + 1);
+        true
+      )
+      | _ -> (
+        let _ := put (arena, at, 0);
+        next_bytes arena (mask / 2) (slot + 1)
+      )
   )
 
 // Mark every slot used by the term at a word position.
