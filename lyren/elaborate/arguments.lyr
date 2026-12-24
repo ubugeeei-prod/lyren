@@ -1,0 +1,304 @@
+// Arguments in braces, as in keep {f := option} {a := u8} none, which write
+// what a use gives to type parameters, and the constructors that a source
+// may write there. See declarations.md, Higher kinds.
+
+// The first explicit input from pattern on, or zero.
+let explicit_from :=
+  | (b : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when braced b pattern -> explicit_from b (next_sibling b pattern)
+    | _                       -> pattern
+
+// The first argument that a call passes, after braces with type arguments.
+let first_argument :=
+  | (b : bytes) (head : u32) : u32 -> explicit_from b (next_sibling b head)
+
+// The type of a call's head. Braces right after a declared function are its.
+// Any other head takes none yet, and an error in it, such as an unknown name,
+// comes first.
+let head_type :=
+  | (b e : bytes) (head argument : u32) : u32 -> match true with
+    | _ when argument = 0                 -> synth b e head use_shared
+    | _ when opposite (braced b argument) -> synth b e head use_shared
+    | _ -> (
+      let declared := match true with
+        | _ when opposite (node_kind b head = tree_name) -> 0
+        | _ when 0 < find_local b e head                 -> 0
+        | _                                              -> find_declaration b e head;
+      let _ := match declared with
+        | 0 -> synth b e head use_shared
+        | _ -> 0;
+      match declared with
+        | 0 -> unsupported e missing_expression (node_start b argument)
+        | _ -> declaration_value_type b e (declared - 1) argument (node_start b head)
+    )
+
+// The type of a use of a generic function, with the arguments in braces
+// from given on, or zero. An argument tells what a parameter stands for if
+// the type names it, so any other parameter stays open.
+let generic_use :=
+  | (b e : bytes) (index ty given at : u32) : u32 -> (
+    let written := read_given b e index given 0;
+    let base    := load_word e 12;
+    let _       := give e written at;
+    let _       := next_walk e;
+    let used    := instantiate e ty base at;
+    match all_named e (parameters_of e index) base used with
+      | true  -> used
+      | false -> unsupported e missing_generic at
+  )
+
+// Whether each parameter has an unknown above base from this use that is
+// written or stays in the type. A type function such as (| _ -> u8) drops
+// its input. A level that a universe names has a mark, see level_name, and
+// an effect parameter, kind 47, has a row of its own in each use.
+let all_named :=
+  | (e : bytes) (parameter base used : u32) : bool -> (
+    let unknown := match type_kind e parameter with
+      | _ when parameter = 0 -> level_named
+      | 47 -> level_named
+      | _  -> type_effects e parameter;
+    let named := match true with
+      | _ when unknown = level_named    -> true
+      | _ when unknown < base           -> false
+      | _ when 0 < type_first e unknown -> true
+      | _                               -> holds e used unknown;
+    match true with
+      | _ when elaborate_failed e -> true
+      | _ when parameter = 0      -> true
+      | _ when opposite named     -> false
+      | _                         -> all_named e (type_second e parameter) base used
+  )
+
+// What braces from given on write: a list of records of kind zero, the last
+// first, each with the type, its parameter and the list before it. They
+// name parameters in the order in which the signature introduces them, and
+// may leave out some.
+let read_given :=
+  | (b e : bytes) (index given list : u32) : u32 -> match true with
+    | _ when given = 0                 -> list
+    | _ when opposite (braced b given) -> list
+    | _ when opposite (elaborate_step e (node_start b given)) -> 0
+    | _ when opposite (named_argument b given) ->
+      unsupported e missing_expression (node_start b given)
+    | _ -> (
+      let earlier := read_argument b e index (first_child b given) list;
+      read_given b e index (next_sibling b given) earlier
+    )
+
+// Whether braces hold one argument by name, as {a := u8}.
+let named_argument :=
+  | (b : bytes) (given : u32) : bool -> (
+    let inner := first_child b given;
+    match true with
+      | _ when inner = 0                -> false
+      | _ when 0 < next_sibling b inner -> false
+      | _ when opposite (node_with b inner tree_assignment 1) -> false
+      | _ -> node_kind b (first_child b inner) = tree_name
+  )
+
+let read_argument :=
+  | (b e : bytes) (index argument list : u32) : u32 -> (
+    let label     := first_child b argument;
+    let at        := node_start b label;
+    let parameter := find_parameter b e label (parameters_of e index);
+    let last      := match list with
+      | 0 -> 0
+      | _ -> type_second e list;
+    match true with
+      | _ when parameter = 0    -> unknown_label b e index label
+      | _ when parameter = last -> reject_rule e rule_type at
+      | _ when parameter < last -> unsupported e missing_generic at
+      | _ when type_kind e parameter = type_effect_parameter ->
+        unsupported e missing_generic at
+      | _ -> (
+        let value := supplied_value b e parameter (next_sibling b label);
+        new_type e 0 value parameter list at
+      )
+  )
+
+// A label that names no type parameter is a type error, unless braces of
+// the declaration bind it, as {e : effect}, which no use can write yet.
+let unknown_label :=
+  | (b e : bytes) (index label : u32) : u32 -> (
+    let first := node_start b (declaration_name e index);
+    let at    := node_start b label;
+    match binds_label b e label (declaration_value e index) first with
+      | true  -> unsupported e missing_generic at
+      | false -> reject_rule e rule_type at
+  )
+
+// Whether braces from this node back to the offset first bind the name. The
+// parser makes a node after those below it.
+let binds_label :=
+  | (b e : bytes) (label node first : u32) : bool -> (
+    let inner := first_child b node;
+    let name  := match node_kind b inner = tree_ascription with
+      | true  -> first_child b inner
+      | false -> inner;
+    match true with
+      | _ when node < syntax_node_base           -> false
+      | _ when node_start b node < first         -> false
+      | _ when opposite (elaborate_step e first) -> false
+      | _ when opposite (braced b node) -> binds_label b e label (node - 20) first
+      | _ when inner = 0                -> binds_label b e label (node - 20) first
+      | _ when same_name b name label   -> true
+      | _                               -> binds_label b e label (node - 20) first
+  )
+
+// What braces write for a parameter, by its sort. A universe lives a level
+// above the types of {a : type 0}. The one level so far is zero.
+let supplied_value :=
+  | (b e : bytes) (parameter value : u32) : u32 -> (
+    let at := node_start b value;
+    match parameter_sort e parameter with
+      | 1 when names_universe b e value         -> reject_rule e rule_type at
+      | 2 when level_zero b (unwrapped b value) -> prim type_unit
+      | 2 -> unsupported e missing_binder_type at
+      | 3 -> constructor_of_tree b e value
+      | _ -> type_of_tree b e value
+  )
+
+let names_universe :=
+  | (b e : bytes) (written : u32) : bool -> (
+    let node := unwrapped b written;
+    match node_kind b node = tree_apply with
+      | true  -> prelude_head b e (first_child b node) word_type
+      | false -> prelude_head b e node word_type
+  )
+
+// Write what braces gave into the parameters, as unknowns of this use that
+// have their solution, so instantiate takes them.
+let give :=
+  | (e : bytes) (list at : u32) : u32 -> match list with
+    | 0 -> 0
+    | _ -> (
+      let parameter := type_second e list;
+      let unknown   := new_type e type_meta (type_first e list) 0 0 at;
+      let _         := match parameter_sort e parameter with
+        | 2 -> 0
+        | _ -> store_word e (parameter + 12) unknown;
+      give e (type_effects e list) at
+    )
+
+// A constructor as a source writes it in {f := option}: a name, result t
+// without its error or a clause from a type to a type. Any other type has
+// the wrong kind.
+let constructor_of_tree :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    let at   := node_start b node;
+    match node_kind b node with
+      | 1 -> written_constructor b e node at
+      | 7 when partial_result b e node -> (
+        let value := type_of_tree b e (next_sibling b (first_child b node));
+        constructor_around e type_result value 0 0 at
+      )
+      | 12 -> constructor_clause b e (first_child b node) at
+      | _  -> no_constructor b e node
+  )
+
+// A type that takes no argument, unless reading it failed already.
+let no_constructor :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let _ := type_of_tree b e node;
+    reject_rule e rule_type (node_start b node)
+  )
+
+// result t, which still takes the type of the error.
+let partial_result :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let head  := first_child b node;
+    let value := next_sibling b head;
+    match true with
+      | _ when opposite (prelude_head b e head word_result) -> false
+      | _ when value = 0 -> false
+      | _                -> next_sibling b value = 0
+  )
+
+// A name of a parameter in scope, of a declaration or of the prelude. A
+// loan and a future wait for a chapter that says how far they stand for
+// their constructor, see constructor_of.
+let written_constructor :=
+  | (b e : bytes) (name at : u32) : u32 -> (
+    let bound    := bound_parameter b e name;
+    let declared := find_declaration b e name;
+    let letter   := find_parameter b e name (load_word e 120);
+    let code     := word_code b name;
+    let kind     := applied_kind code;
+    match true with
+      | _ when 0 < bound               -> constructor_parameter e bound at
+      | _ when 0 < find_local b e name -> unsupported e missing_type_form at
+      | _ when 0 < declared            -> declared_constructor b e (declared - 1) at
+      | _ when 0 < letter              -> constructor_parameter e letter at
+      | _ when wraps_one kind          -> constructor_around e kind 0 0 0 at
+      | _ when 0 < kind                -> unsupported e missing_generic at
+      | _ when code = word_future      -> unsupported e missing_generic at
+      | _ when code = word_result      -> reject_rule e rule_type at
+      | _                              -> no_constructor b e name
+  )
+
+let constructor_parameter :=
+  | (e : bytes) (parameter at : u32) : u32 -> match parameter_sort e parameter with
+    | 3 -> parameter
+    | _ -> reject_rule e rule_type at
+
+// A name imported from the standard library, kind 4, has no type yet.
+let declared_constructor :=
+  | (b e : bytes) (index at : u32) : u32 -> (
+    let function := stands_for b e index;
+    match declaration_kind e index with
+      | _ when 0 < function -> function
+      | 4 -> unsupported e missing_generic at
+      | _ -> reject_rule e rule_type at
+  )
+
+// | x -> t gives the type t for x, which t may name, and | _ -> t gives the
+// same type for each.
+let constructor_clause :=
+  | (b e : bytes) (clause at : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let name     := type_input b (first_child b patterns);
+    let body     := next_sibling b patterns;
+    let mark     := binding_count e;
+    let plain    := match true with
+      | _ when name = 0 -> false
+      | _ when 0 < next_sibling b clause -> false
+      | _ when 0 < next_sibling b (first_child b patterns) -> false
+      | _ when 0 < next_sibling b body -> false
+      | _                              -> word_code b name = 0;
+    match plain with
+      | false -> unsupported e missing_generic at
+      | true  -> (
+        let own := new_type e type_parameter name 0 0 at;
+        let _   := match wildcard b name with
+          | true  -> 0
+          | false -> push_binding b e name own;
+        let made := type_of_tree b e body;
+        let _    := pop_bindings e mark;
+        new_type e type_function own made 0 at
+      )
+  )
+
+// The name of an input that stands for a type, as x or (x : type), or zero.
+let type_input :=
+  | (b : bytes) (pattern : u32) : u32 -> (
+    let inner := unwrapped b pattern;
+    let name  := first_child b inner;
+    match node_kind b inner with
+      | 1 -> inner
+      | 11 when small_universe b (next_sibling b name) -> name
+      | _                                              -> 0
+  )
+
+// The constructor that a declaration stands for, a sum with a parameter, or
+// zero.
+let stands_for :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let ty := check_declaration b e index;
+    let at := node_start b (declaration_name e index);
+    match declaration_kind e index with
+      | _ when elaborate_failed e  -> 0
+      | 6 when 0 < type_first e ty -> constructor_around e type_sum 0 index 0 at
+      | _                          -> 0
+  )

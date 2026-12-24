@@ -293,6 +293,20 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   function. It says unsupported `generic` where the chapter leaves the answer
   open: for a `ref`, a `mut`, a `slice`, a future and an explicit layout, and
   for `g b` where `g` is a parameter of the function around the use.
+- **Written arguments.** Braces right after the name of a function write its
+  type parameters, as in `keep {f := option} {a := u8} none`, or `{u := 0}` for
+  a level. They come in the order of the binders, and the call tells those
+  that they leave out. With braces alone, as in `keep {f := option}`, the use
+  is the function at these types. An argument of `f` is a constructor: its
+  name, `result t`, a parameter of the function around the use, as in
+  `{f := g}`, or a clause from a type to a type, as `(| x -> option x)`. Only a
+  clause can drop its input. After `{f := (| _ -> option u8)}` the type `f a`
+  says nothing about `a`, so `a` then needs an argument too. A type of another
+  kind, as in `{f := bool}` or `{f := option u8}`, a name that the function
+  does not bind and a second argument for one parameter are type errors.
+  Unsupported are another order, a name that stands for effects, a level above
+  zero, a constructor that inference leaves open as well, and braces after
+  anything but the name of such a function.
 - **Order.** The type expected of a call and its arguments are read from left
   to right, and a later one may tell `f`, as in
   `choose (keep (fail 3)) (some 3)`. Two uses that both leave their
@@ -321,15 +335,15 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   levels. A named level beside a constructor, as in `{f : type u -> type u}`
   or `{a : type u}` with an `f` in scope, is unsupported `binder`.
 - **Other stages.** The [group filter](README.md#recursive-groups) reads a
-  name in braces as a binder, so it is a reference to no declaration. The
+  name in braces as a binder, and the name before `:=` as that of a parameter,
+  so neither is a reference to a declaration. The
   [reference evaluator](../interpret/) runs such a function as any other,
-  since it reads no type. The [generator](../generate/) makes instances only
-  for letters that stand for types. A unit may declare a function with a
-  constructor or with names in braces, and only a use of it is unsupported there.
+  since it reads no type, but not a call with arguments in braces yet. The
+  [generator](../generate/) makes instances only for letters that stand for
+  types. A unit may declare a function with a constructor or with names in
+  braces, and only a use of it is unsupported there.
 - **Unsupported.** Other sorts, as `type -> type -> type` and
   `(type -> type) -> type`, a sum or a record with such a parameter, and a
   function with parameters of its own as an input or a field, since that is a
   higher rank: a dictionary of operations is one input for each operation
-  for now, at the types where the function uses it, as `map` in `lift`. The
-  constructor that nothing recovers cannot be written yet: `keep {f := option}`
-  is the next step.
+  for now, at the types where the function uses it, as `map` in `lift`.
