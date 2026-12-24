@@ -76,18 +76,13 @@ let derive_call :=
 // Two paths through a shared tree may reach the same node. A new scope
 // gets a fresh cache key even when the parameter names coincide. The empty
 // scope has key zero, which no index shares. A variable has no assumption
-// there, so only a sum or a constructor can head a closed application.
+// there, so only a sum or a constructor can head a closed application. A
+// lambda heads none, since its application would not be normal.
 let derive_shared :=
   | (b : bytes) (scope term : u32) ->
     match tag_of b (first b term) with
-      | 1  -> derive_neutral b scope term
-      | 10 -> derive_neutral b scope term
-      | 39 -> derive_neutral b scope term
-      | 48 -> derive_neutral b scope term
-      | 49 -> derive_neutral b scope term
-      | 50 -> derive_neutral b scope term
-      | 51 -> derive_neutral b scope term
-      | _  -> invalid_evidence b
+      | 12 -> invalid_evidence b
+      | _  -> derive_neutral b scope term
 
 let derive_neutral :=
   | (b : bytes) (scope term : u32) : u32 -> (
@@ -315,9 +310,9 @@ let {super} verify_value :=
 
 let verify_typed :=
   | (b : bytes) (scope value claim : u32) -> match tag_of b claim with
-    | 5 when tag_of b value = 2     -> match fits_word b (first b value) with
-      | true  -> 0
-      | false -> invalid_evidence b
+    | 5 when tag_of b value = 2     -> match second b value with
+      | 0 when fits_word b (first b value) -> 0
+      | _                                  -> invalid_evidence b
     | 6 when tag_of b value - 7 < 2 -> 0
     | _ -> (
       let _ := verify_signature b scope claim;
@@ -325,9 +320,9 @@ let verify_typed :=
     )
 
 let verify_arm :=
-  | (b : bytes) (entry claim : u32) -> match second b entry = claim with
-    | true  -> verify_typed b 0 (first b entry) claim
-    | false -> invalid_evidence b
+  | (b : bytes) (entry claim : u32) -> match tag_of b entry with
+    | 19 when second b entry = claim -> verify_typed b 0 (first b entry) claim
+    | _                              -> invalid_evidence b
 
 let {super} distinct_heads :=
   | (b : bytes) (x y : u32) : bool -> match tag_of b x with
@@ -369,6 +364,7 @@ let verify_entry :=
     let value := first b entry;
     let claim := second b entry;
     match tag_of b claim with
+      | _ when 0 < tag_of b entry - 19 -> invalid_evidence b
       | 4  -> verify_rank b 0 value
       | 29 -> match tag_of b value with
         | 28 -> (
@@ -385,6 +381,7 @@ let scope_parameter :=
     let value  := first b entry;
     let domain := second b entry;
     match tag_of b domain with
+      | _ when 0 < tag_of b entry - 19 -> invalid_evidence b
       | 4 -> match tag_of b value with
         | 15 when second b value = 0 ->
           extend_scope b scope (first b value) domain
@@ -504,44 +501,72 @@ let verify_chain :=
       verify_chain b next
     )
 
-let invalid_registration :=
-  | (b : bytes) (owner : u32) -> arena.reject_at b 38 (first b owner)
-
-// How many fields of a term hold its parts, from the first one on. The rest
-// holds a number, a cache or nothing.
-let part_count :=
-  | 3  -> 1
-  | 11 -> 3
-  | 12 -> 3
-  | 15 -> 1
-  | 16 -> 2
-  | 17 -> 3
-  | 36 -> 3
-  | 39 -> 3
-  | 46 -> 3
-  | 47 -> 3
-  | 48 -> 1
-  | 51 -> 3
-  | 53 -> 3
-  | _  -> 0
-
-// Substitution leaves a term alone that is older than the key it replaces.
-// That is wrong once a term is older than one of its parts, so look for such
-// a term and set byte 25, which stops the shortcut. Substitution does not
-// look into an entry (19), which the parsed type of a constructor can hold.
-let check_order :=
-  | (b : bytes) (at count : u32) : u32 -> match count with
+// The first fields of a record must each name a record, so that the walk below
+// has seen all that a rule can read. Zero names nothing. One or two is the end
+// of a chain of levels or a demand. The parts of a term belong in the room
+// below it, since substitution leaves a term alone that is older than the key
+// it replaces. If one lies above, byte 25 stops that shortcut. Substitution
+// does not look into an entry (19).
+let check_fields :=
+  | (b : bytes) (at count room : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
-      let part := arena.load32 b (at + 4 + 4 * count);
-      match true with
-        | _ when part < at          -> check_order b at (count - 1)
-        | _ when tag_of b part = 19 -> check_order b at (count - 1)
-        | _                         -> put (b, 25, 1)
+      let field := arena.load32 b (at + 4 + 4 * count);
+      let slot  := field - 65620;
+      match slot % 20 with
+        | 0 when slot < room -> check_fields b at (count - 1) room
+        | 0 when slot < arena.load32 b 20 - 65620 -> (
+          let _ := match get (b, field) with
+            | 19 -> 0
+            | _  -> put (b, 25, 1);
+          check_fields b at (count - 1) room
+        )
+        | _ when field < 3 -> check_fields b at (count - 1) room
+        | _                -> arena.reject b 38 0
     )
 
-// Clear caches on each recheck. Link globals in source order, inserting
-// each call after its owner. A changed tag must not hide either record.
+// How many fields of a term or an entry name others. The next one can hold a
+// cache (10), a number (15, 29) or the index of a component (48). No rule
+// reads the lists of the parser and the elaborator (9, 14, 21, 52, 60).
+let field_count :=
+  | 3  -> 1
+  | 9  -> 0
+  | 10 -> 2
+  | 14 -> 0
+  | 15 -> 1
+  | 21 -> 0
+  | 26 -> 0
+  | 29 -> 2
+  | 48 -> 1
+  | 52 -> 0
+  | 60 -> 0
+  | _  -> 3
+
+// A list or an obligation can go on with a younger record.
+let check_list :=
+  | (b : bytes) (at : u32) -> check_fields b at 3 (arena.load32 b 20 - 65620)
+
+// Check the fields of a record without an obligation and clear its cache or
+// mark. The first field of a numeral is a number.
+let prepare_term :=
+  | (b : bytes) (at kind : u32) -> match kind with
+    | _ when 0 < arena.obligation kind -> arena.reject b 38 0
+    | 2  -> check_fields b (at + 4) 1 (at - 65620)
+    | 10 -> (
+      let _ := store32 b (at + 16) 0;
+      check_fields b at 2 (at - 65620)
+    )
+    | 18 -> check_list b at
+    | 50 -> (
+      let _ := put (b, at + 2, 0);
+      check_list b at
+    )
+    | _  -> check_fields b at (field_count kind) (at - 65620)
+
+// Walk back over all records. Link globals in source order, inserting each
+// call after its owner. A changed tag must not hide either record. Most
+// records are bindings (25), which no term holds, keys without a usage and
+// names (1).
 let prepare_evidence :=
   | (b : bytes) (end next : u32) : u32 -> match end with
     | 65620 -> next
@@ -549,50 +574,27 @@ let prepare_evidence :=
       let at   := end - 20;
       let kind := get (b, at);
       match get (b, at + 1) with
-        // Most records are bindings (25), keys and names (1). A key can have
-        // one part, its usage, in the field where a name keeps its type.
-        // Byte 14 is the third byte of that address, which is never zero.
-        | 0 -> match kind with
-          | 25 -> prepare_evidence b at next
-          | 1 when get (b, at + 14) = 0 -> prepare_evidence b at next
-          | 1 when 0 < first b at       -> prepare_evidence b at next
-          | 1  -> (
-            let _ := check_order b at 2;
-            prepare_evidence b at next
-          )
-          | 10 -> (
-            let _ := store32 b (at + 16) 0;
-            let _ := check_order b at 2;
-            prepare_evidence b at next
-          )
-          | 50 -> (
-            let _ := put (b, at + 2, 0);
-            prepare_evidence b at next
-          )
-          | 31 -> invalid_registration b at
-          | 32 -> invalid_registration b next
-          | 49 -> arena.reject b 38 0
-          | _  -> (
-            let _ := check_order b at (part_count kind);
-            prepare_evidence b at next
-          )
-        | 31 when kind = 31 -> (
-          let _ := store32 b (at + 4) next;
-          prepare_evidence b at at
+        | 0 -> (
+          let _ := match kind with
+            | 25 -> 0
+            | 1 when arena.load32 b (at + 12) = 0 -> 0
+            | 1 when 0 < arena.load32 b (at + 8)  -> 0
+            | _                                   -> prepare_term b at kind;
+          prepare_evidence b at next
         )
-        | 31               -> invalid_registration b at
+        | _ when 0 < get (b, at + 1) - kind -> arena.reject b 38 0
         | 32 when next = 0 -> arena.reject b 38 0
-        | 32 when kind = 32 -> (
+        | 32 -> (
+          let _ := check_list b at;
           let _ := store32 b (at + 4) (arena.at_pos b next);
           let _ := store32 b (next + 4) at;
           prepare_evidence b at next
         )
-        | 32 -> invalid_registration b next
-        | 49 when kind = 49 -> (
+        | _  -> (
+          let _ := check_list b at;
           let _ := store32 b (at + 4) next;
           prepare_evidence b at at
         )
-        | _                 -> arena.reject b 38 0
     )
 
 let {super} recheck :=

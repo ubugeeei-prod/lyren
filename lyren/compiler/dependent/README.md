@@ -462,9 +462,11 @@ an overload set or generating a type test.
 
 ## Diagnostics and tests
 
-Rechecking begins only after source checks succeed. The kernel visits
-definitions in source order, including unused ones. It checks each
-signature and derives the value's type without looking up source names.
+Rechecking begins only after source checks succeed. First the kernel walks over
+all records to find what it has to check. Every reference must name a record, so
+that nothing stays out of sight. Then it visits definitions in source order,
+including unused ones. It checks each signature and derives the value's type
+without looking up source names.
 For a source application that reduces a lambda, the root substitution
 retains the lambda, argument and result entry. Each result entry holds
 the local context and identifies the call that produced it. Even two
@@ -487,7 +489,8 @@ not inhabit.
 
 It uses the remaining arena as scratch and releases those records before
 the editor or specializer reads the result. Invalid evidence reports E38
-at the definition name. Exhausting the arena or depth budget reports E39.
+at the definition name, or at offset zero if a record itself is wrong.
+Exhausting the arena or depth budget reports E39.
 Either failure suppresses all occurrences and generated code. See the
 [mutation tests](../../../tests/compiler/evidence/#rechecking-closed-evidence)
 for the limits of this check.
