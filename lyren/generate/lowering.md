@@ -206,9 +206,10 @@ value. Status 1 means it failed and already dropped what it held.
   accepts it where a `str` is expected around the match, which the
   generator does not see, and rejects it anywhere else. The value
   reaches what any arm's value reaches. A
-  match without a final `_` or name is rejected for coverage, and C0
-  would refuse a repeated or an unreachable arm, so those are
-  unsupported.
+  match on a word without a final `_` or name is rejected for coverage. An
+  arm that no value selects is unsupported, since no chapter says whether
+  it is an error, except a final `_` or name after every constructor of a
+  bool or an option, which the checker accepts.
 - **Matches on a sum.** A local subject must still hold its value. The
   match reads it where it is: `slot_tag` selects the arm by the
   constructor's tag, and an arm copies its word fields with `slot_word`
@@ -217,9 +218,26 @@ value. Status 1 means it failed and already dropped what it held.
   sum that no local holds belongs to the match, which drops it once the
   selected arm has its value, or with the rest when the match fails:
   `match sample () with | leaf x -> leaf x | _ -> leaf 9` prints
-  `heap+9` before `heap-N heap-2 heap-1`. Without a final `_` every
-  constructor needs its arm, and a constructor of another sum is a type
-  error.
+  `heap+9` before `heap-N heap-2 heap-1`.
+- **Decisions.** An arm that looks inside a payload, as `cons (x, nil)`
+  does, can fail after its constructor matched, and a later arm may still
+  match. So when some arm of a match does, the match first reads the
+  subject in place and decides which arm matches, as one S0 expression that
+  gives the arm's number, and then selects the arm by that number. For
+  `last`, line breaks added:
+
+  ```lyren
+  let v2 := match slot_tag m v1 with
+    | 1 -> (match slot_tag m (slot_word m v1 1) with | 0 -> 0 | _ -> 1)
+    | _ -> 2;
+  ```
+
+  A decision requests, moves and drops nothing, so an arm that fails, at
+  any depth, leaves the subject as it was, and each arm's body stands once
+  in the program. It tests one place at a time, left to right, and reads
+  only fields that the constructors found so far have. The same walk, run
+  without output, finds a value that no arm takes and an arm that no value
+  selects.
 - **Consuming matches.** Reading a handle field in place would make it a
   loan into the value. So when an arm names a handle field, the match
   consumes its subject instead, as
@@ -227,7 +245,10 @@ value. Status 1 means it failed and already dropped what it held.
   custom destructor: a local subject moves into the match, and the local
   is then moved. An arm that names a handle field reads every handle
   field of its constructor into a value it owns, under its name or none,
-  then frees the node with `slot_free`, which prints nothing. Any other
+  then frees the node with `slot_free`, which prints nothing. A field whose
+  own pattern names a handle is taken apart the same way, and any other
+  field stays whole, so `node (node (c, _), leaf 5)` takes `c`, frees two
+  nodes and holds the inner node's right field and the leaf. Any other
   arm holds the whole value. Each arm drops what it still holds at its
   end, after its value, so `mirror` of `sample ()` prints
   `r+2 r-2 r+1 r-1` between the input's `r+N` and the new node's.

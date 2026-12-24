@@ -45,6 +45,7 @@ files follow in this order, one LF between files.
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on a word, a bool, an option or a sum, read in place or consumed, one group per arm. |
+| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option or a sum, decides between arms that look inside a payload and binds an arm's names. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of words, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
@@ -285,8 +286,11 @@ in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
 declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
-final `_`. A word field's name binds a copy. A handle field's name takes
-the field, so the match consumes its subject, as `mirror` does:
+final `_` or name. A word field's pattern is a `u32` numeral, a name or
+`_`, and a handle field's one a pattern of its sum, a name or `_`, to any
+depth, in parentheses or not. A word field's name binds a copy. A handle's
+name takes the field, or the whole sum for a final name, so the match
+consumes its subject, as `mirror` does:
 
 ```lyren
 let mirror :=
@@ -297,12 +301,27 @@ let mirror :=
 
 A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
-same way. A match on an option of a word takes `some` with a name or `_`
-for the payload, `none` and a final `_` or name, and without the final
-arm needs both constructors. A match on a bool takes `true`,
-`false` and a final `_` or name the same way. A constructor of another
-type is a type error in either and in a match on a word. The prelude gives `option`,
-`some` and `none`, unless the unit declares its own, as the cases of the
+same way. A match on an option of a word takes `some` with a numeral, a
+name or `_` for the payload, `none` and a final `_` or name.
+A match on a bool takes `true`, `false` and a final `_` or name the same
+way. A constructor of another type is a type error in any of them and in a
+match on a word. Arms are tried in order, so several may name one
+constructor:
+
+```lyren
+let last :=
+  | (l : list u32) : u32 -> match l with
+    | cons (x, nil)  -> x
+    | cons (_, rest) -> last rest
+    | nil            -> 0
+```
+
+The unguarded arms of a bool and an option and the arms of a sum must cover
+every value, or the match is rejected for coverage where the checker rejects
+it: `leaf 0` leaves `leaf 1` over, and `cons (x, nil)` a list of two. A
+local that has a constructor's name hides the constructor in a pattern, as
+in the checker. The prelude gives `option`, `some` and `none`, unless the
+unit declares its own, as the cases of the
 [placement replay](../../tests/compiler/placement/README.md) do.
 
 ## Lowering
@@ -409,6 +428,7 @@ A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 | 10 | 4 functions typed within one another |
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
+| 13 | 256 arms of a match on a bool, an option or a sum |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -424,6 +444,8 @@ a ninth reaches limit 6 before any output. A local provider takes two
 frame words, its binding and the wildcard of its close, so thirteen fit
 one function and a fourteenth reaches limit 6 at the first one, whose
 close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
+The arms of a match share their frame words, since only one of them runs,
+so its widest arm counts.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
 so a function that only joins names with `&&` fits thirteen of them, or
 nine comparisons. A guard takes its own word beside its comparison's: a
@@ -446,10 +468,13 @@ the tree that decodes, run or not, before any program is written, so
 limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
-The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 97,213 of the 655,359 input bytes and
-about 25,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,309 bytes and about 11,900 tokens with the
+A decision takes a level of depth for each place that it tests one inside
+another and for each guard between them, and one variable however deep it is.
+
+The arena takes 72,192 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 105,735 of the 655,359 input bytes and
+about 28,500 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 42,654 bytes and about 11,700 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
