@@ -395,7 +395,7 @@ compilations, 64 programs and the 344 of the loan matrix included, in
 the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
 
-The comparator reads at most 65,536 bytes, the limit of the shared
+The comparator reads at most 131,072 bytes, the limit of the shared
 [row reading](../guards/rows.lyr), and the filters' lines, the rows and
 the whole programs take 62,321 of them. Keep a new case's program
 short, as idle_reserve's handle in place of nested_move's stream.
