@@ -245,7 +245,7 @@ reference evaluator's programs do. The replay generates it for request
 program's output must be its `.out` file exactly. A program that the
 generator refuses is listed with its verdict, as a case is. [values.md](values.md)
 lists what each program shows, and what the checker and the reference evaluator
-say of the same unit. `library_bits` imports a module of
+say of the same unit. A `library_` program imports a module of
 [lyren/std/next](../../../lyren/std/next/README.md), whose file
 [programs.lyr](programs.lyr) joins before it.
 

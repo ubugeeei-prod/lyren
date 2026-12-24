@@ -115,6 +115,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | product_width | `saturating.mul (u8 200) 2`: products are bounded at `u32` alone. | unsupported expression at `saturating.mul` |
 | bounded_piped | The input of a pipeline logs before the stage that subtracts it or multiplies by it. | eight logs in the order of the text, then `value 215` |
 | library_bits | Each function of [env.std.num.bits](../../../lyren/std/next/README.md#bits-of-a-word) on eight edge words and two random ones. | the lines that Python's integers give |
+| library_function | `compose`, `constant`, `flip`, `on` and `same` of [env.std.function](../../../lyren/std/next/README.md#functions) on words. | `log 7 15`, `log 50 9`, `log before`, `log after`, then `value 15` |
+| library_option | Each function of [env.std.option](../../../lyren/std/next/README.md#optional-values) but `filter` and `flatten`, on words. | `log 6 5`, `log 21 7` twice, each after `log spare`, then `value some 4` |
 | int_wrap | `+`, `-` and `*` at each width, through inputs and results. | eight logs from `log 44` to `log 2147483647`, then `value -128` |
 | int_order | Signed and unsigned orders of the same bits, with a numeral on either side. | `value true` |
 | int_match | Negative numeral patterns and a final name of an `i8`. | `log 127`, `log 0`, `log -100`, then `value 97` |
@@ -276,6 +278,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_option | `option a` of a signature and its clause, at a word. | `value 3` |
 | generic_names | Names of a unit that look like an instance's. | `value 2` |
 | generic_unused | A generic function that nothing calls. | `value 3` |
+| generic_unread | Generic functions whose types hold a product and an option in an option, and which nothing calls. | `value 3` |
+| generic_product | A call of one of them. | unsupported input at `uncurry` |
 | generic_deep | Thirteen nested calls. | `value 1` |
 | generic_lent | `greet (same "hey")` for a `str` input. | unsupported instance at `same` |
 | generic_none | `unwrap none true`, an option of a bool. | unsupported instance at `true` |
@@ -364,8 +368,8 @@ at the same offset and sum_hidden for type at `add`, since a `u32` has no
 such field, and leaves sum_partial unsupported. It accepts difference_model,
 product_model and bounded_piped, whose runs give the same values and logs, and
 product_width, whose run gives 255, and rejects difference_left at the same
-offset. It accepts library_bits after the file of its module, and the run gives
-the same value and logs.
+offset. It accepts library_bits, library_function and library_option after the
+file of their module, and the runs give the same values and logs.
 It accepts wide_wrap, wide_order and
 wide_match, whose runs give the same values, and wide_option, wide_box,
 wide_more, wide_field, wide_bits, wide_inputs and wide_beyond, does not read
@@ -448,9 +452,9 @@ read the recursion of cell_cycle.
 The checker leaves generic_tail, turn, growth and cycle unsupported, whose
 recursion nothing certifies, and generic_moved, region and foreign, and
 accepts every other generic program. The evaluator gives the values and logs
-above for generic_same, signed, unit, option, names, unused, deep, piped, cell
-and plain, and values for generic_lent, none, result, field, many, guessed and
-loan, whose verdicts are the generator's own. It runs no constructor under
+above for generic_same, signed, unit, option, names, unused, unread, deep,
+piped, cell and plain, and values for generic_product, lent, none, result,
+field, many, guessed and loan, whose verdicts are the generator's own. It runs no constructor under
 `with (alloc r)`, so the events of generic_owned and generic_failure come from
 the rules of [lowering](../../../lyren/generate/lowering.md).
 
