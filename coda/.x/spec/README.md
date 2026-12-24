@@ -1,11 +1,14 @@
-# Coda specification
+# Coda Wire alpha specification
 
 [Stage contracts](contracts.md) ·
 [Rule index](index.json) · [Acceptance scenarios](../tests/README.md)
 
 Coda gives front ends a way to describe programs and check transformations.
 Start with the **[stage contracts](contracts.md)** to choose a reader.
-The extension chapters are a design proposal awaiting project review.
+The extension chapters are a design proposal awaiting project review. Its
+working name is **Coda Wire alpha**, which keeps it apart from the JSON graph
+format that upstream calls Wire v1. Where these chapters say “Wire v1” without
+more, they mean Coda Wire alpha.
 Their normative statements and accepted decisions govern the proposal only.
 
 ## Reading order
@@ -81,7 +84,7 @@ Preserve decision IDs and wire literals when editing the surrounding prose.
 
 - [34 · Coda Compared with Other Intermediate Representations](34-comparison.md)
 - [35 · Coda Wire v1 Architecture Decision Records](35-decisions.md)
-- [36 · Extension registry](36-registry.md)
+- [36 · Coda Wire alpha registry](36-registry.md)
 
 ## Direct references
 

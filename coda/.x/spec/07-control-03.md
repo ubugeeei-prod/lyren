@@ -2,7 +2,7 @@
 
 [← 07-control-02](07-control-02.md) · [Contents](README.md) · [08-pointers →](08-pointers.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 3
 
 ## 6. Verifier rule index
 

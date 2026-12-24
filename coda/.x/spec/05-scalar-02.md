@@ -2,7 +2,7 @@
 
 [← 05-scalar](05-scalar.md) · [Contents](README.md) · [06-aggregates →](06-aggregates.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 7. Floating-point arithmetic
 

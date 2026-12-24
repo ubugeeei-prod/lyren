@@ -2,7 +2,7 @@
 
 [← 33-refusals-03](33-refusals-03.md) · [Contents](README.md) · [33-refusals-05 →](33-refusals-05.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 4 of 6
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 6
 
 ### V712: freestanding target descriptor field
 

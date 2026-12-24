@@ -2,7 +2,7 @@
 
 [← 30-examples-02](30-examples-02.md) · [Contents](README.md) · [30-examples-04 →](30-examples-04.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 4
 
 ## 9. Traps and divergence
 

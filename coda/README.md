@@ -91,4 +91,5 @@ See the [execution semantics and pass obligations](.x/spec/semantics.md).
 ## Design documents
 
 Read the [English specification](.x/spec/README.md). The [stage contracts](.x/spec/contracts.md)
-distinguish the upstream JSON graph format from the proposed extension.
+distinguish the upstream JSON graph format from the proposed extension,
+whose working name is Coda Wire alpha.

@@ -2,7 +2,7 @@
 
 [← 20-lowering-02](20-lowering-02.md) · [Contents](README.md) · [20-lowering-04 →](20-lowering-04.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 4
 
 ## 10. Stage 7: relocation and symbol resolution
 

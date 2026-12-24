@@ -2,7 +2,7 @@
 
 [← 15-validation](15-validation.md) · [Contents](README.md) · [16-passes →](16-passes.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 7. Resource, ABI, and debug metadata
 

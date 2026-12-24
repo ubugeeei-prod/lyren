@@ -2,7 +2,7 @@
 
 [← 20-lowering](20-lowering.md) · [Contents](README.md) · [20-lowering-03 →](20-lowering-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 4
 
 ## 6. Stage 3: instruction selection
 

@@ -2,7 +2,7 @@
 
 [← 31-resources](31-resources.md) · [Contents](README.md) · [32-programs →](32-programs.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 11. State, effects, and traps for the core memory examples
 

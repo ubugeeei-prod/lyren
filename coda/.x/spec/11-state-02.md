@@ -2,7 +2,7 @@
 
 [← 11-state](11-state.md) · [Contents](README.md) · [11-state-03 →](11-state-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 3
 
 ## 6. Split, merge, and certificates
 

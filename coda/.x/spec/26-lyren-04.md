@@ -2,7 +2,7 @@
 
 [← 26-lyren-03](26-lyren-03.md) · [Contents](README.md) · [27-roadmap →](27-roadmap.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 4 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 4
 
 ## 6. Resolving issues #16, #17, #75, and #76
 

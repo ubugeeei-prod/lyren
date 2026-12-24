@@ -2,7 +2,7 @@
 
 [← 35-decisions-03](35-decisions-03.md) · [Contents](README.md) · [35-decisions-05 →](35-decisions-05.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 4 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 9
 
 ## ADR-024: Effects are split into state effects and control effects
 

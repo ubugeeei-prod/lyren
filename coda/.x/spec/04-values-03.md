@@ -2,7 +2,7 @@
 
 [← 04-values-02](04-values-02.md) · [Contents](README.md) · [04-values-04 →](04-values-04.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 4
 
 ## 7. Terminators and exits
 

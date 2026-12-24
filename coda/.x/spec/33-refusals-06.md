@@ -2,7 +2,7 @@
 
 [← 33-refusals-05](33-refusals-05.md) · [Contents](README.md) · [34-comparison →](34-comparison.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 6 of 6
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 6 of 6
 
 ### V736: invalid debug model
 

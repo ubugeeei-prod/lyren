@@ -2,7 +2,7 @@
 
 [← 12-effects-03](12-effects-03.md) · [Contents](README.md) · [12-effects-05 →](12-effects-05.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 4 of 5
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 5
 
 ## 15. Threads, thread-local storage, channels, and blocking
 

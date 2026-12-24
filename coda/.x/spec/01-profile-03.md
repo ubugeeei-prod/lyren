@@ -2,7 +2,7 @@
 
 [← 01-profile-02](01-profile-02.md) · [Contents](README.md) · [02-modules →](02-modules.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 3
 
 ## 7. Versioning and compatibility
 

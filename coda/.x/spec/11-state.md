@@ -2,7 +2,7 @@
 
 [← 10-access-03](10-access-03.md) · [Contents](README.md) · [11-state-02 →](11-state-02.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 1 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 3
 
 This chapter continues in the following files.
 

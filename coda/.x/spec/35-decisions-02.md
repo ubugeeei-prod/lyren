@@ -2,7 +2,7 @@
 
 [← 35-decisions](35-decisions.md) · [Contents](README.md) · [35-decisions-03 →](35-decisions-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 9
 
 ## ADR-008: Type aliases are transparent and type equality is structural
 

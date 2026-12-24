@@ -2,7 +2,7 @@
 
 [← 05-scalar-02](05-scalar-02.md) · [Contents](README.md) · [06-aggregates-02 →](06-aggregates-02.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 1 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 2
 
 This chapter continues in the following files.
 

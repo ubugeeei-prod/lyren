@@ -2,7 +2,7 @@
 
 [← 16-passes](16-passes.md) · [Contents](README.md) · [17-wire →](17-wire.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 10. Examples
 

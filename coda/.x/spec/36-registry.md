@@ -1,8 +1,8 @@
-# Extension registry
+# Coda Wire alpha registry
 
 [← 35-decisions-09](35-decisions-09.md) · [Contents](README.md) · [36-registry-02 →](36-registry-02.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 1 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 4
 
 This chapter continues in the following files.
 
@@ -10,7 +10,8 @@ This chapter continues in the following files.
 - [36 · 8. Calling conventions and memory orderings](36-registry-03.md)
 - [36 · 11. Targets](36-registry-04.md)
 
-Status: master ledger of the Coda Wire v1 design proposal. The
+Status: master ledger of the design proposal **Coda Wire alpha**. “Wire v1”
+below means this proposal and not the upstream JSON graph format. The
 [README](README.md) states what "normative" means before approval.
 This registry fixes the names, types, instructions, error codes, trap codes,
 targets, limits, effects, and ADR identifiers used by every file under

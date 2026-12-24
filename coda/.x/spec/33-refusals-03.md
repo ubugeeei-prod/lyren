@@ -2,7 +2,7 @@
 
 [← 33-refusals-02](33-refusals-02.md) · [Contents](README.md) · [33-refusals-04 →](33-refusals-04.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 6
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 6
 
 ### V622: invalid disjointness certificate
 

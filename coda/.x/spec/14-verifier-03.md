@@ -2,7 +2,7 @@
 
 [← 14-verifier-02](14-verifier-02.md) · [Contents](README.md) · [14-verifier-04 →](14-verifier-04.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 4
 
 ## 13. Limits and resource contracts: V8xx
 

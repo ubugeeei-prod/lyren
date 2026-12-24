@@ -2,7 +2,7 @@
 
 [← 12-effects-05](12-effects-05.md) · [Contents](README.md) · [13-execution-02 →](13-execution-02.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 1 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 3
 
 This chapter continues in the following files.
 

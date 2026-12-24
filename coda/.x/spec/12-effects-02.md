@@ -2,7 +2,7 @@
 
 [← 12-effects](12-effects.md) · [Contents](README.md) · [12-effects-03 →](12-effects-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 5
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 5
 
 ## 7. Memory profiles
 

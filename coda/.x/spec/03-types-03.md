@@ -2,7 +2,7 @@
 
 [← 03-types-02](03-types-02.md) · [Contents](README.md) · [03-types-04 →](03-types-04.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 4
 
 ## 9. Size, alignment, and layout
 

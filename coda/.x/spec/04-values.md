@@ -2,7 +2,7 @@
 
 [← 03-types-04](03-types-04.md) · [Contents](README.md) · [04-values-02 →](04-values-02.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 1 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 4
 
 This chapter continues in the following files.
 

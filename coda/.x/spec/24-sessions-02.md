@@ -2,7 +2,7 @@
 
 [← 24-sessions](24-sessions.md) · [Contents](README.md) · [25-versioning →](25-versioning.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 10. Artifact container use
 

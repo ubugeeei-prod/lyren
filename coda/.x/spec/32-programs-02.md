@@ -2,7 +2,7 @@
 
 [← 32-programs](32-programs.md) · [Contents](README.md) · [33-refusals →](33-refusals.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 9. Results
 

@@ -2,7 +2,7 @@
 
 [← 35-decisions-04](35-decisions-04.md) · [Contents](README.md) · [35-decisions-06 →](35-decisions-06.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 5 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 5 of 9
 
 ## ADR-033: Globals have static origins and constant-expression initializers
 

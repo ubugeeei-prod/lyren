@@ -2,7 +2,7 @@
 
 [← 14-verifier](14-verifier.md) · [Contents](README.md) · [14-verifier-03 →](14-verifier-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 4
 
 ## 9. CFG, SSA, and dominance: V4xx
 

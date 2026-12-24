@@ -2,7 +2,7 @@
 
 [← 11-state-02](11-state-02.md) · [Contents](README.md) · [12-effects →](12-effects.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 3
 
 ## 10. Examples
 

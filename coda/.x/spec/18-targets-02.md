@@ -2,7 +2,7 @@
 
 [← 18-targets](18-targets.md) · [Contents](README.md) · [18-targets-03 →](18-targets-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 3
 
 ## 6. Target features
 

@@ -2,7 +2,7 @@
 
 [← 00-design](00-design.md) · [Contents](README.md) · [01-profile →](01-profile.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 4. Non-goals
 

@@ -2,7 +2,7 @@
 
 [← 35-decisions-08](35-decisions-08.md) · [Contents](README.md) · [36-registry →](36-registry.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 9 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 9 of 9
 
 ## ADR-064: Wire v1 is the complete Lyren 0.15 target; no required feature is deferred to a later wire version
 

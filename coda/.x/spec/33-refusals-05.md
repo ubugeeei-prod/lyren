@@ -2,7 +2,7 @@
 
 [← 33-refusals-04](33-refusals-04.md) · [Contents](README.md) · [33-refusals-06 →](33-refusals-06.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 5 of 6
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 5 of 6
 
 ## 6. V-codes for the complete v1 features
 

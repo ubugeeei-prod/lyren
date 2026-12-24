@@ -2,7 +2,7 @@
 
 [← 26-lyren](26-lyren.md) · [Contents](README.md) · [26-lyren-03 →](26-lyren-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 4
 
 ## 3. Lowering contract: checked runtime terms to Wire v1
 

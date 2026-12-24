@@ -2,7 +2,7 @@
 
 [← 30-examples-04](30-examples-04.md) · [Contents](README.md) · [31-resources-02 →](31-resources-02.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 1 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 2
 
 This chapter continues in the following files.
 

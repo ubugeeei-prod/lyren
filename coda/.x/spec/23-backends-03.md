@@ -2,7 +2,7 @@
 
 [← 23-backends-02](23-backends-02.md) · [Contents](README.md) · [24-sessions →](24-sessions.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 3
 
 ## 11. Examples
 

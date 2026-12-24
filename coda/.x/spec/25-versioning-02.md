@@ -2,7 +2,7 @@
 
 [← 25-versioning](25-versioning.md) · [Contents](README.md) · [26-lyren →](26-lyren.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 8. Trust boundaries
 

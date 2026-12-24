@@ -1,8 +1,8 @@
-# Extension registry · 4
+# Coda Wire alpha registry · 4
 
 [← 36-registry-03](36-registry-03.md) · [Contents](README.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 4 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 4
 
 ## 11. Targets
 

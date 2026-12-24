@@ -2,7 +2,7 @@
 
 [← 34-comparison](34-comparison.md) · [Contents](README.md) · [35-decisions →](35-decisions.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 2
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 2
 
 ## 5. QBE
 

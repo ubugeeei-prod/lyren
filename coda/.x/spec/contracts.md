@@ -4,7 +4,8 @@
 
 Select the reader before interpreting a version. Two independent documents used
 the name Wire v1. A version number alone cannot identify the extension proposal.
-No new wire number is assigned here.
+No new wire number is assigned here. The extension proposal has the working
+name **Coda Wire alpha**.
 
 ## Wire v0
 
@@ -13,7 +14,8 @@ and [native tools](../../native/). A function has an argument count, a sequence
 of operations and a return index. See [the format](28-wire-v0.md),
 [execution](semantics.md) and [incremental sessions](../../native/session.md).
 The graph and memory sections of this branch's execution document describe
-requirements beyond that reader.
+requirements beyond that reader. Upstream removed Wire v0 and its sessions at
+`21b7b071`, after the base revision of this branch.
 
 ## Upstream Wire v1
 
@@ -32,9 +34,10 @@ to another checkout. This proposal branch does not ship those tools.
 
 ## Extension proposal
 
-Chapters 00–27 and 29–36 record a design under review. Within that text the
-historical labels Wire v1 and v1 identify the **extension proposal**, including
-its existing feature strings, ADRs and byte examples. Its [text and binary
+Chapters 00–27 and 29–36 record a design under review, **Coda Wire alpha**.
+Within that text the historical labels Wire v1 and v1 identify this
+**extension proposal**. Its feature strings `coda.v1.*`, ADRs and byte examples
+keep those labels, so the name changes no encoding. Its [text and binary
 formats](17-wire.md) exclude JSON. A module beginning with `module @arith_v1`
 belongs to this proposal. Do not feed it to the graph reader or silently
 upgrade graph input. No migration between these two designs has been approved.

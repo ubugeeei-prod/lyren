@@ -2,7 +2,7 @@
 
 [← 13-execution-03](13-execution-03.md) · [Contents](README.md) · [14-verifier-02 →](14-verifier-02.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 1 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 4
 
 This chapter continues in the following files.
 
@@ -29,6 +29,10 @@ never reported for a v1 module and a V-code is never reported for a v0
 module. A v1 reader may expose a separate v0 compatibility mode, but that
 mode runs the v0 reader and reports P-codes; it must not silently upgrade
 v0 semantics to v1 semantics.
+
+The codes `V1xx` to `V8xx` belong to Coda Wire alpha. The verifier of the
+upstream graph format reports codes such as `G2@sum.3.1`, which name a rule, a
+function, a block and an instruction. The two sets are unrelated.
 
 ## 1. What the verifier establishes
 

@@ -2,7 +2,7 @@
 
 [← 08-pointers-02](08-pointers-02.md) · [Contents](README.md) · [09-memory →](09-memory.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 3
 
 ## 6. Worked examples
 

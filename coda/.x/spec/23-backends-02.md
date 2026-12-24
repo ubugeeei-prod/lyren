@@ -2,7 +2,7 @@
 
 [← 23-backends](23-backends.md) · [Contents](README.md) · [23-backends-03 →](23-backends-03.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 2 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 3
 
 ## 6. PE/COFF file format
 

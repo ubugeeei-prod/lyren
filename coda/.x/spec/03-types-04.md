@@ -2,7 +2,7 @@
 
 [← 03-types-03](03-types-03.md) · [Contents](README.md) · [04-values →](04-values.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 4 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 4
 
 ## 11. Linear type placement rules
 

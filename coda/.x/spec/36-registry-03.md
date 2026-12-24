@@ -1,8 +1,8 @@
-# Extension registry · 3
+# Coda Wire alpha registry · 3
 
 [← 36-registry-02](36-registry-02.md) · [Contents](README.md) · [36-registry-04 →](36-registry-04.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 4
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 4
 
 ## 8. Calling conventions and memory orderings
 

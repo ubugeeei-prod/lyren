@@ -2,7 +2,7 @@
 
 [← 18-targets-02](18-targets-02.md) · [Contents](README.md) · [19-abi →](19-abi.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 3 of 3
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 3
 
 ## 10. Identity, cache key, and artifact digest
 

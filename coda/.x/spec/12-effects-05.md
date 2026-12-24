@@ -2,7 +2,7 @@
 
 [← 12-effects-04](12-effects-04.md) · [Contents](README.md) · [13-execution →](13-execution.md)
 
-[Extension proposal](contracts.md#extension-proposal) · “Wire v1” here denotes the proposed format · Part 5 of 5
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 5 of 5
 
 ## 21. Exceptions and unwinding
 
