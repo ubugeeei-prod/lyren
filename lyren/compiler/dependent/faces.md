@@ -36,6 +36,6 @@ dimensions yet, so only the tests link this library. It needs the records of
   The null record then reads as the false face, so check `failed` before
   you use a result.
 
-[The test](../../../tests/compiler/evidence/README.md#the-face-lattice) replays
-the four face rows of [kernel.jsonl](../../.x/tests/kernel.jsonl) and compares
-every operation with a model.
+[Its suite](../../../tests/compiler/faces/README.md) replays the four face rows
+of [kernel.jsonl](../../.x/tests/kernel.jsonl) and compares every operation with
+truth tables over four dimensions.

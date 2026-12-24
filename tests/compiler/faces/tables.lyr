@@ -1,0 +1,406 @@
+// Compare every operation of faces.lyr with truth tables over four dimensions.
+// Stdin is one byte that picks a part of the cases, since the budget of a
+// native program does not suffice for all of them. The output is K if every
+// case of the part agrees.
+//
+// A point puts each of i, j, k and l at 0, at 1 or inside the interval (2).
+// Its number has these digits in base 3, that of i first, so there are 81.
+// The same number is an assignment, which fixes the dimensions with a digit
+// below 2. It holds at the points that have the same digits there.
+//
+// A row of the table has a byte for each point, which is zero where a face
+// is false, and then a zero. The first 81 rows are those of the assignments.
+let row_at :=
+  | (index : u32) -> index * 82
+
+// The row that an operation must give.
+let wanted := 6642
+
+// The rows of two faces.
+let left  := 6724
+
+let right := 6806
+
+// Where a substitution moves each point.
+let moved := 6888
+
+// Four bytes for each point: the points with one more digit inside, and 81
+// for a digit that is inside already.
+let wider := 6970
+
+// The faces of two dimensions, as nine bytes each.
+let planes := 7294
+
+let ensure :=
+  | (holds : bool) -> match holds with
+    | true  -> 0
+    | false -> write 256
+
+let truth :=
+  | (holds : bool) -> match holds with
+    | true  -> 1
+    | false -> 0
+
+let weight_of :=
+  | 0 -> 27
+  | 1 -> 9
+  | 2 -> 3
+  | _ -> 1
+
+let digit_of :=
+  | (point weight : u32) -> point / weight % 3
+
+let with_digit :=
+  | (point weight digit : u32) ->
+    point - digit_of point weight * weight + digit * weight
+
+let holds_at :=
+  | (x point weight : u32) : u32 -> match weight with
+    | 0 -> 1
+    | _ -> (
+      let digit := digit_of x weight;
+      match digit with
+        | 2 -> holds_at x point (weight / 3)
+        | _ when digit = digit_of point weight -> holds_at x point (weight / 3)
+        | _                                    -> 0
+    )
+
+let fill_rows :=
+  | (t : bytes) (x point : u32) : u32 -> match true with
+    | _ when x = 81     -> 0
+    | _ when point = 81 -> fill_rows t (x + 1) 0
+    | _ -> (
+      let _ := put (t, row_at x + point, holds_at x point 27);
+      fill_rows t x (point + 1)
+    )
+
+let widened :=
+  | (point weight : u32) -> match digit_of point weight with
+    | 2 -> 81
+    | _ -> with_digit point weight 2
+
+let fill_wider :=
+  | (t : bytes) (point : u32) : u32 -> match point with
+    | 81 -> 0
+    | _  -> (
+      let at := wider + point * 4;
+      let _  := put (t, at, widened point 27);
+      let _  := put (t, at + 1, widened point 9);
+      let _  := put (t, at + 2, widened point 3);
+      let _  := put (t, at + 3, widened point 1);
+      fill_wider t (point + 1)
+    )
+
+// How many of the assignments with one atom less a row allows as well.
+let allowed_wider :=
+  | (t : bytes) (row point : u32) -> (
+    let at := wider + point * 4;
+    let a  := get (t, row + get (t, at));
+    let b  := get (t, row + get (t, at + 1));
+    let c  := get (t, row + get (t, at + 2));
+    let d  := get (t, row + get (t, at + 3));
+    a + b + c + d
+  )
+
+// The first assignment from a point on that a row allows without any wider
+// one, and 81 for none. A normal form has all of these in ascending order.
+let next_cell :=
+  | (t : bytes) (row point : u32) : u32 -> match true with
+    | _ when point = 81               -> 81
+    | _ when get (t, row + point) = 0 -> next_cell t row (point + 1)
+    | _ when 0 < allowed_wider t row point -> next_cell t row (point + 1)
+    | _                                    -> point
+
+// Whether a list of atoms is that of an assignment, in the order of the
+// dimensions. The key of a dimension has its weight as its position.
+let lists :=
+  | (b : bytes) (atoms x weight : u32) : bool -> match weight with
+    | 0 -> atoms = 0
+    | _ -> (
+      let digit := digit_of x weight;
+      let atom  := at_pos b (first b atoms) * 3 + second b atoms;
+      match digit with
+        | 2 -> lists b atoms x (weight / 3)
+        | _ when atom = weight * 3 + digit -> lists b (third b atoms) x (weight / 3)
+        | _                                -> false
+    )
+
+let check_cells :=
+  | (b t : bytes) (f point : u32) : u32 -> match point with
+    | 81 -> ensure (f = 0)
+    | _  -> (
+      let _ := ensure (0 < f);
+      let _ := ensure (lists b (first b f) point 27);
+      check_cells b t (second b f) (next_cell t wanted (point + 1))
+    )
+
+// The face must be the normal form of the wanted row.
+let check_face :=
+  | (b t : bytes) (f : u32) -> check_cells b t f (next_cell t wanted 0)
+
+let mark_meet :=
+  | (t : bytes) (x y point : u32) : u32 -> match point with
+    | 81 -> 0
+    | _  -> (
+      let _ := put (t, wanted + point, get (t, x + point) * get (t, y + point));
+      mark_meet t x y (point + 1)
+    )
+
+let mark_join :=
+  | (t : bytes) (row x y point : u32) : u32 -> match point with
+    | 81 -> 0
+    | _  -> (
+      let _ := put (t, row + point, get (t, x + point) + get (t, y + point));
+      mark_join t row x y (point + 1)
+    )
+
+let key_of :=
+  | (keys : bytes) (weight : u32) -> load32 keys (weight * 4)
+
+let new_keys :=
+  | (b keys : bytes) (weight : u32) : u32 -> match weight with
+    | 0 -> 0
+    | _ -> (
+      let _ := store32 keys (weight * 4) (node b 1 weight 0 0 0);
+      new_keys b keys (weight / 3)
+    )
+
+let atoms_of :=
+  | (b keys : bytes) (x weight : u32) : u32 -> match weight with
+    | 0 -> 0
+    | _ -> (
+      let rest  := atoms_of b keys x (weight / 3);
+      let digit := digit_of x weight;
+      match digit with
+        | 2 -> rest
+        | _ -> node b 54 0 (key_of keys weight) digit rest
+    )
+
+// The normal form of a row from a point on, built without the library.
+let face_of :=
+  | (b keys t : bytes) (row point : u32) : u32 -> (
+    let x := next_cell t row point;
+    match x with
+      | 81 -> 0
+      | _  -> (
+        let rest := face_of b keys t row (x + 1);
+        node b 55 0 (atoms_of b keys x 27) rest 0
+      )
+  )
+
+// The first cell of a face that another row does not allow, or zero.
+let outside :=
+  | (b t : bytes) (f row other point : u32) : u32 -> (
+    let x := next_cell t row point;
+    match true with
+      | _ when x = 81                 -> 0
+      | _ when get (t, other + x) = 0 -> f
+      | _                             -> outside b t (second b f) row other (x + 1)
+  )
+
+let check_pair :=
+  | (b keys t : bytes) (x y : u32) -> (
+    let f := face_of b keys t x 0;
+    let g := face_of b keys t y 0;
+    let _ := mark_meet t x y 0;
+    let _ := check_face b t (both_faces b f g);
+    let _ := mark_join t wanted x y 0;
+    let _ := check_face b t (either_face b f g);
+
+    let missing := outside b t f x y 0;
+    let extra   := outside b t g y x 0;
+    let _       := ensure (uncovered b f g = missing);
+    ensure (truth (same_face b f g) = truth (missing + extra = 0))
+  )
+
+let check_assignments :=
+  | (b keys t : bytes) (pair end base : u32) : u32 -> match end - pair with
+    | 0 -> 0
+    | _ -> (
+      let _ := store32 b 20 base;
+      let _ := check_pair b keys t (row_at (pair / 81)) (row_at (pair % 81));
+      check_assignments b keys t (pair + 1) end base
+    )
+
+// A set of the nine points of two dimensions is a face if it has every point
+// that fixes one more digit of a point in it.
+let copy_mask :=
+  | (t : bytes) (mask point : u32) : u32 -> match point with
+    | 81 -> 0
+    | _  -> (
+      let _ := put (t, wanted + point, mask % 2);
+      copy_mask t (mask / 2) (point + 1)
+    )
+
+let gaps :=
+  | (t : bytes) (point : u32) : u32 -> match true with
+    | _ when point = 81 -> 0
+    | _ when 0 < get (t, wanted + point)      -> gaps t (point + 1)
+    | _ when 0 < allowed_wider t wanted point -> 1
+    | _                                       -> gaps t (point + 1)
+
+let list_planes :=
+  | (t : bytes) (mask end : u32) : u32 -> match mask with
+    | 512 -> end
+    | _   -> (
+      let _ := copy_mask t mask 72;
+      match gaps t 72 with
+        | 0 -> (
+          let _ := copy_plane t end 0;
+          list_planes t (mask + 1) (end + 9)
+        )
+        | _ -> list_planes t (mask + 1) end
+    )
+
+let copy_plane :=
+  | (t : bytes) (to place : u32) : u32 -> match place with
+    | 9 -> 0
+    | _ -> (
+      let _ := put (t, to + place, get (t, wanted + 72 + place));
+      copy_plane t to (place + 1)
+    )
+
+// The row of a face of two dimensions, given by their weights.
+let fill_plane :=
+  | (t : bytes) (row plane u v point : u32) : u32 -> match point with
+    | 81 -> 0
+    | _  -> (
+      let place := digit_of point u * 3 + digit_of point v;
+      let _     := put (t, row + point, get (t, planes + plane * 9 + place));
+      fill_plane t row plane u v (point + 1)
+    )
+
+// Pair a face of i and k with one of i and k, of k and l or of j and l.
+let check_planes :=
+  | (b keys t : bytes) (pair end base : u32) : u32 -> match end - pair with
+    | 0 -> 0
+    | _ -> (
+      let _ := store32 b 20 base;
+      let _ := fill_plane t left (pair / 48 % 48) 27 3 0;
+      let (u, v) := match pair / 2304 with
+        | 0 -> (27, 3)
+        | 1 -> (3, 1)
+        | _ -> (9, 1);
+      let _ := fill_plane t right (pair % 48) u v 0;
+      let _ := check_pair b keys t left right;
+      check_planes b keys t (pair + 1) end base
+    )
+
+// The literals: both endpoints, the dimensions and their reversals.
+let literal :=
+  | (b keys : bytes) (index : u32) -> match true with
+    | _ when index < 2 -> node b 56 0 index 0 0
+    | _ when index < 6 -> key_of keys (weight_of (index - 2))
+    | _                -> node b 57 0 (key_of keys (weight_of (index - 6))) 0 0
+
+// A literal, or the meet or the join of two of them.
+let term_at :=
+  | (b keys : bytes) (index : u32) -> match true with
+    | _ when index < 10 -> literal b keys index
+    | _ -> (
+      let x := literal b keys (index / 10 % 10);
+      let y := literal b keys (index % 10);
+      node b (58 + (index - 10) / 100) 0 x y 0
+    )
+
+let reversed :=
+  | 0 -> 1
+  | 1 -> 0
+  | _ -> 2
+
+let meet_value :=
+  | (x y : u32) : u32 -> match x * y with
+    | 0 -> 0
+    | 1 -> 1
+    | _ -> 2
+
+// The value of a term at a point: 0, 1 or inside (2), as in Kleene's logic.
+let value_at :=
+  | (b : bytes) (term point : u32) : u32 -> (
+    let x := first b term;
+    let y := second b term;
+    match tag_of b term with
+      | 56 -> x
+      | 57 -> reversed (value_at b x point)
+      | 58 -> meet_value (value_at b x point) (value_at b y point)
+      | 59 -> reversed (
+        meet_value (reversed (value_at b x point)) (reversed (value_at b y point))
+      )
+      | _  -> digit_of point (at_pos b term)
+  )
+
+// A substitution moves the point: the dimension takes the value of the term.
+let fill_moved :=
+  | (b t : bytes) (term weight point : u32) : u32 -> match point with
+    | 81 -> 0
+    | _  -> (
+      let _ := put (t, moved + point, with_digit point weight (value_at b term point));
+      fill_moved b t term weight (point + 1)
+    )
+
+let mark_moved :=
+  | (t : bytes) (point : u32) : u32 -> match point with
+    | 81 -> 0
+    | _  -> (
+      let _ := put (t, wanted + point, get (t, left + get (t, moved + point)));
+      mark_moved t (point + 1)
+    )
+
+// Substitute into the join of each assignment with the one that has 0 for 2
+// and 2 for 0. So half of them give all assignments, mostly two at a time.
+let check_joins :=
+  | (b keys t : bytes) (term key x base : u32) : u32 -> match x with
+    | 41 -> 0
+    | _  -> (
+      let _ := store32 b 20 base;
+      let _ := mark_join t left (row_at x) (row_at (80 - x)) 0;
+      let _ := mark_moved t 0;
+      let f := face_of b keys t left 0;
+      let _ := check_face b t (replaced_face b key term f);
+      check_joins b keys t term key (x + 1) base
+    )
+
+let check_terms :=
+  | (b keys t : bytes) (index end base : u32) : u32 -> match end - index with
+    | 0 -> 0
+    | _ -> (
+      let _      := store32 b 20 base;
+      let term   := term_at b keys index;
+      let weight := weight_of (index % 4);
+      let _      := fill_moved b t term weight 0;
+      let _      := check_joins b keys t term (key_of keys weight) 0 (load32 b 20);
+      check_terms b keys t (index + 1) end base
+    )
+
+// Parts 0 to 2 pair all assignments, 3 to 11 pair faces of two dimensions
+// and 12 to 14 substitute terms.
+let check_part :=
+  | (b keys t : bytes) (part base : u32) : u32 -> match true with
+    | _ when part < 3  -> (
+      let from := part * 2187;
+      check_assignments b keys t from (from + 2187) base
+    )
+    | _ when part < 12 -> (
+      let from := (part - 3) * 768;
+      check_planes b keys t from (from + 768) base
+    )
+    | _ when part < 15 -> (
+      let from := (part - 12) * 70;
+      check_terms b keys t from (from + 70) base
+    )
+    | _                -> write 256
+
+let main :=
+  | (_ : u32) -> (
+    let b    := alloc 131072;
+    let keys := alloc 112;
+    let _    := store32 b 20 128;
+    let _    := new_keys b keys 27;
+
+    let t := alloc 7726;
+    let _ := fill_rows t 0 0;
+    let _ := fill_wider t 0;
+    let _ := ensure (list_planes t 0 planes = planes + 48 * 9);
+    let _ := check_part b keys t (read 0) (load32 b 20);
+    write 75
+  )

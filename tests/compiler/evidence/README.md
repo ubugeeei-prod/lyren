@@ -457,33 +457,3 @@ declaration name, so the diagnostic uses offset zero.
 The input is an internal graph with valid record references and
 natural encodings. This check does not validate serialized bytes, prove
 that every source call was recorded, or check effects or ownership.
-
-## The face lattice
-
-[faces.lyr](faces.lyr) tests the
-[library of the same name](../../../lyren/compiler/dependent/faces.md) in suite
-20. It joins only `arena.lyr` and the library. Stdin decides what a run does:
-
-| Input | Output |
-| --- | --- |
-| [kernel.jsonl](../../../lyren/.x/tests/kernel.jsonl) | The IDs of the rows `kernel_meet`, `kernel_cover`, `kernel_subsume` and `kernel_neg`, then the number of faces in two dimensions, 48 |
-| A byte below 48 | K, after all checks of that face |
-
-The first run reads the scenario of each row, computes the answer and
-compares it with the row's `expect`. Rows about anything else are skipped.
-
-The other runs compare the library with a model. A point puts each of three
-dimensions at 0, at 1 or inside the interval. A face is the set of the 27
-points where it holds, a meet is an intersection and a join is a union. A
-substitution moves the point, where a term has a value among 0, inside and
-1 as in Kleene's logic. Each run pairs a face of i and j with all 48 faces
-of i and j and all 48 of j and k. It also substitutes 13 terms for i. Every
-result must hold at the right points and be the same list as the face built
-from those points in another order. So the test also checks that equal faces
-have one normal form.
-
-One process checks one face. The five billion instructions of a native
-program suffice for the first four faces, not for five. Eleven wrong
-versions of the library, such as a meet that ignores a clash or a join that
-keeps a subsumed assignment, each fail in at least 34 of the 48 runs. The
-four rows alone miss six of them.
