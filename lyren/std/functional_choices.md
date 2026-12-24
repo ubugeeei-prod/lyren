@@ -109,7 +109,7 @@ Plain words win where they are as exact as the established name.
 | `parser`, `sample` | the same, generator | "Generator" also means an iterator. |
 | `outcome`, `held`, `broken` | `Result`, passed, falsified | "Passed" would claim too much. |
 | `bag` | multiset | Plain and exact. |
-| `path`, `refl`, `symm`, `trans`, `cong` | the same | Kept from the [proofs about paths](README.md#proofs-about-paths). |
+| `path`, `refl`, `symm`, `trans`, `cong` | the same | Kept from the [proofs about paths](proof/README.md#proofs-about-paths). |
 | none | monad, applicative, transformer, natural transformation | The idea is an effect, or an ordinary function. |
 
 ## Questions for the owner

@@ -5,7 +5,7 @@ See the [native runs](../../tests/compiler/document/README.md) for the Mac
 build, input fixtures and Linux binding order. The library needs no host calls.
 Concatenate these files in order, followed by one consumer with `main`.
 
-1. [lyren/std/utf8.lr](../std/utf8.lr)
+1. [lyren/std/text/utf8.lr](../std/text/utf8.lr)
 2. [snapshot.lr](snapshot.lr)
 3. [tokens.lr](tokens.lr)
 4. [recovery.lr](recovery.lr)
@@ -22,7 +22,7 @@ of the last five files. A build joins every library after its dependencies.
 | `snapshot` | | `new_snapshot` and the 15 readers below |
 | `tokens` | snapshot | `token_end` |
 | `recovery` | tokens | `hole_label` |
-| `document` | snapshot, tokens, recovery and `//std:utf8` | `document`, `reload`, `edit` |
+| `document` | snapshot, tokens, recovery and `//std/text:utf8` | `document`, `reload`, `edit` |
 | `format` | recovery | `format` |
 
 The readers of `snapshot` are `position`, `offset_at`, `byte_count`,

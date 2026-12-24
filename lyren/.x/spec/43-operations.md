@@ -218,7 +218,7 @@ costs and scalar tails in [inspection](45-inspection.md).
 
 See the [traversal fixtures](../tests/operations/traversal/) and
 [model boundaries](../tests/models.md#traversal-models). These are
-full-language obligations. The [word library](../../std/traversal/)
+full-language obligations. The [word library](../../std/iter/)
 implements a stage-specific subset.
 
 ## Storage, text and services

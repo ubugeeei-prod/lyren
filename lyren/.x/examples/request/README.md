@@ -26,7 +26,7 @@ JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
 次の順に連結して C0 でコンパイルし、実行します。
 成功すると `H` が出力されます。
 
-1. `lyren/std/utf8.lr`
+1. `lyren/std/text/utf8.lr`
 2. `lyren/.x/examples/json/scalars.lr` と `collections.lr`
 3. `tests/compiler/json/expect.lr`
 4. `lyren/std/doc/buffer.lr` と [エラーの表示](../json/diagnostic.lr)

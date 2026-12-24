@@ -4,7 +4,7 @@
 [sinks.lr](sinks.lr) implement the traversal part of the
 [required operation contracts](../../.x/spec/19-services.md#required-operation-contracts)
 for words. They are plain S0 that C0 compiles after
-[arithmetic.lr](../arithmetic.lr), whose checked operations they share.
+[arithmetic.lr](../num/arithmetic.lr), whose checked operations they share.
 traversal.lr holds the pipeline, its sources, the stages without state
 and the pull that dispatches every stage; stateful.lr builds and pulls
 the stages that keep state and always joins right after it.
@@ -233,7 +233,7 @@ and the pull after that stops with `index_exhausted` without polling
 `t`. [enumerate.lr](enumerate.lr) joins after traversal.lr.
 
 `text_chars text` reads the scalars of a view that
-[text.lr](../text.lr) checked, so every leading byte starts a sequence
+[text.lr](../text/text.lr) checked, so every leading byte starts a sequence
 of one to four bytes that ends inside the view. Each pull decodes one
 scalar from the byte offset in its cursor and moves the cursor past the
 sequence, so it copies nothing and composes with every stage and

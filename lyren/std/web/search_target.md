@@ -23,7 +23,7 @@ Use [search.webidl](../../../tests/compiler/web/idl/search.webidl) with
 the [two passes](idl.md#generate-from-the-live-names). Assemble these
 sources in order for both passes.
 
-1. `lyren/std/utf8.lr` and `lyren/std/doc/find.lr`
+1. `lyren/std/text/utf8.lr` and `lyren/std/doc/find.lr`
 2. The probe on the first pass, the selected direct bindings on the second
 3. `lyren/std/web/text.lr`, `frame.lr`, `search_target.lr` and `count.lr`
    in that directory

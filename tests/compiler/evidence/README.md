@@ -200,11 +200,11 @@ companion's README lists the steps to try it in an editor.
 
 ## Proofs about paths
 
-[library.lr](library.lr) puts [lyren/std/path.lr](../../../lyren/std/path.lr)
+[library.lr](library.lr) puts [lyren/std/proof/path.lr](../../../lyren/std/proof/path.lr)
 and one LF before each source of [tests/dependent/path](../../dependent/path/)
 and checks it with request D. The sources of
 [tests/dependent/algebra](../../dependent/algebra/) follow
-[lyren/std/algebra.lr](../../../lyren/std/algebra.lr) too. `carry`, `regroup`
+[lyren/std/algebra/algebra.lr](../../../lyren/std/algebra/algebra.lr) too. `carry`, `regroup`
 and `undo` must check. The specialized S0 of the first two must equal the
 file with `_s0` in its name, where no proof is left. The other sources must
 fail at the place that is wrong:

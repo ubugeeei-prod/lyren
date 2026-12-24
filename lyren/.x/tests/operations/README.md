@@ -1,8 +1,8 @@
 # Operation programs
 
 These programs run rows of [operations.jsonl](../operations.jsonl)
-through the [traversal library](../../../std/traversal/) and
-[fixed storage](../../../std/storage.lr). Like the
+through the [traversal library](../../../std/iter/) and
+[fixed storage](../../../std/collections/storage.lr). Like the
 [services programs](../services/README.md) each one is joined after
 `arithmetic.lr`, the traversal library and
 [services/io.lr](../services/io.lr). The storage programs also join
@@ -63,7 +63,7 @@ filtered input skips before switching, and an input that fails stops
 the chain before the other is pulled. A chain that pulls the other
 first collects 0 to 8 from the other and never pulls the input.
 
-enumerate.lr joins [enumerate.lr](../../../std/traversal/enumerate.lr)
+enumerate.lr joins [enumerate.lr](../../../std/iter/enumerate.lr)
 after the library and prints every pull of an enumeration, with a
 counted stage under it. Skips keep the index, an empty span ends at its
 first pull, an overflow stops at its word after numbering the item
@@ -73,10 +73,10 @@ pulled twice numbers its item 1 both times. A state built at index
 source pull. An enumeration that counts skips numbers the squares 0, 2
 and 4.
 
-chars.lr joins [utf8.lr](../../../std/utf8.lr),
-[text.lr](../../../std/text.lr),
-[chars.lr](../../../std/traversal/chars.lr) and
-[reverse.lr](../../../std/traversal/reverse.lr) after the library. Each line
+chars.lr joins [utf8.lr](../../../std/text/utf8.lr),
+[text.lr](../../../std/text/text.lr),
+[chars.lr](../../../std/iter/chars.lr) and
+[reverse.lr](../../../std/iter/reverse.lr) after the library. Each line
 checks a region with from_utf8 and collects the scalars of the view
 under a counted stage, so the pulls are one per scalar and one for the
 end. Besides "héllo" it reads a scalar of each width (97, 233, 8364,
@@ -96,7 +96,7 @@ adapters: reverse.lr, skips.lr, peek.lr, parts.lr, scans.lr, flat.lr,
 partial.lr, cycle.lr, compare.lr, picks.lr, ends.lr, rposition.lr and
 hint.lr.
 
-deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
+deque.lr joins [deque.lr](../../../std/collections/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back
 leave the front in order, a fourth push returns its item, and after one
 pop the next push wraps to the first slot. Pushes at the front move the
@@ -105,7 +105,7 @@ until both report empty. An 8-byte region has no slots, so both pushes
 return their items, and a 7-byte region holds no deque. A pop_front that
 does not move the front prints `pop_front: 1` three times.
 
-ordered.lr joins [ordered.lr](../../../std/ordered.lr) after the library
+ordered.lr joins [ordered.lr](../../../std/collections/ordered.lr) after the library
 and has no row: operations_key is a static verdict about IEEE keys. A
 map of three entries takes keys 30, 10 and 20 and returns key 40 with
 its value; replacing the value of key 20 in the full map returns 200, and
@@ -121,8 +121,8 @@ keys without keeping their order agrees on 55 of the 110 keys, and
 checking for room before a resident key refuses the replacement and
 agrees on 80.
 
-hashed.lr joins [ordered.lr](../../../std/ordered.lr) and
-[hashed.lr](../../../std/hashed.lr) after the library. Three slots under
+hashed.lr joins [ordered.lr](../../../std/collections/ordered.lr) and
+[hashed.lr](../../../std/collections/hashed.lr) after the library. Three slots under
 the multiplier 2654435769 take keys 30, 10 and 20, return key 40 with
 its value, replace the value of 20 in the full map, and miss 25 after
 one pass over the slots. Under the multiplier 0 every key shares slot 0,
@@ -133,8 +133,8 @@ keys with the same kind of independent table, under both hashes. A probe
 that never leaves the home slot refuses keys 10 and 20 of the first map
 and agrees on 89 and 51 of the 110 keys.
 
-exact.lr joins [zip.lr](../../../std/traversal/zip.lr) and
-[exact.lr](../../../std/traversal/exact.lr) after the library. Its zips
+exact.lr joins [zip.lr](../../../std/iter/zip.lr) and
+[exact.lr](../../../std/iter/exact.lr) after the library. Its zips
 count each side's pulls. Besides the two rows it reads the evidence of a
 span and a transform of it (4), an empty span (0), a span after two
 pulls (2), takes of 2 and 20 of ten items (2 and 10), take 0 and take 3
@@ -181,7 +181,7 @@ refused, a suffix split again from its own start, a get inside and past
 it, and an empty slice split at 0. zip: an empty left ends without
 polling right, an overflow on the left stops before right, and two
 sides of equal length pair up before left ends. The zip program joins
-[zip.lr](../../../std/traversal/zip.lr) after the library and prints one
+[zip.lr](../../../std/iter/zip.lr) after the library and prints one
 line per pull of the zip.
 
 [region.lr](region.lr) runs on the
@@ -206,7 +206,7 @@ send is full, and an 11-byte region holds no channel. A send that
 ignores the closed flag queues the row's item instead.
 
 Each row's expectation was derived by hand from the pull rules in the
-[traversal README](../../../std/traversal/README.md) before the first
+[traversal README](../../../std/iter/README.md) before the first
 run. Controls: a take that still polls its source when the budget is
 spent prints one source pull and the overflow for the operations_zero
 case; a count that stops at the first skip counts 1 of the filtered

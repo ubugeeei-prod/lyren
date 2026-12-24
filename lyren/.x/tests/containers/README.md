@@ -2,7 +2,7 @@
 
 [replay.lr](replay.lr) runs every row of
 [containers.jsonl](../containers.jsonl) through the
-[container library](../../../std/container.lr). The
+[container library](../../../std/artifact/container.lr). The
 [CLI suite](../../../build/tests/executable.lr) joins the library and the
 program, builds them as a release product and runs it once. Its output
 must equal [replay.out](replay.out), whose last line says that all 16

@@ -10,6 +10,12 @@ let member :=
   | 8 -> ("editor", "lyren/lsp",   "\ts0_7\n")
   | _ -> ("std",    "lyren/std",   "\ts0_7\n")
 
+// The packages nested in std, in the order of its child rows.
+let nested :=
+  | 0 -> "artifact"
+  | 1 -> "num"
+  | _ -> "text"
+
 // Mirror the driver selection. Never retry an invalid module as a manifest.
 let member_rows :=
   | (dir config name unit : bytes) : bytes -> (
@@ -31,7 +37,7 @@ let packages :=
     match i with
       | 10 -> (
         let _ := require (has_at graph "profile\t" at 0) "member count";
-        graph
+        nested_packages dir config (nested_members graph 0) 0
       )
       | _  -> (
         let (name, path, edition) := member i;
@@ -42,9 +48,42 @@ let packages :=
         let records := member_rows dir config name unit;
         let header  := concat "package\t" name edition;
         let _       := require (has_at records header 0 0) path;
-        let next    := append_bytes graph records;
+        let next    := append_bytes graph (declared records i);
         packages dir config next (at + size line) (i + 1)
       )
+
+// The child rows of std end its rows. The driver lists a member row for
+// each after the packages of the round before, then reads their packages.
+let declared :=
+  | (records : bytes) (i : u32) : bytes -> match i with
+    | 9 -> (
+      let children := "child\tartifact\nchild\tnum\nchild\ttext\n";
+      let rest     := size records - size children;
+      let _        := require (has_at records children rest 0) "nested packages";
+      field (alloc rest) records 0 0
+    )
+    | _ -> records
+
+let nested_members :=
+  | (graph : bytes) (i : u32) : bytes -> match i with
+    | 3 -> graph
+    | _ -> (
+      let name := nested i;
+      let key  := concat "member\tstd/" name "\tlyren/std/";
+      nested_members (append_bytes graph (concat key name "\n")) (i + 1)
+    )
+
+let nested_packages :=
+  | (dir config graph : bytes) (i : u32) : bytes -> match i with
+    | 3 -> graph
+    | _ -> (
+      let name    := append_bytes "std/" (nested i);
+      let unit    := fixture (concat "lyren/" name "/.config.lr");
+      let records := member_rows dir config name unit;
+      let header  := concat "package\t" name "\ts0_7\n";
+      let _       := require (has_at records header 0 0) name;
+      nested_packages dir config (append_bytes graph records) (i + 1)
+    )
 
 // The root is an ordinary module whose value is a workspace. The driver
 // evaluates it for the request package, HOST, HOST.
@@ -187,9 +226,9 @@ let plans :=
     ("//driver:interfaces", append_bytes input "lyren/build/interfaces.lr\n")
   )
   | _ -> (
-    let libraries := "T\nlyren/std/utf8.lr\nlyren/std/arithmetic.lr\n";
-    let middle    := "lyren/std/division.lr\nlyren/std/container.lr\n";
-    let rest      := append_bytes middle "lyren/std/text.lr\nlyren/std/spec.lr\n";
+    let libraries := "T\nlyren/std/text/utf8.lr\nlyren/std/num/arithmetic.lr\n";
+    let middle    := "lyren/std/num/division.lr\nlyren/std/artifact/container.lr\n";
+    let rest      := append_bytes middle "lyren/std/text/text.lr\nlyren/std/spec.lr\n";
     ("//std:spec\tdev", append_bytes libraries rest)
   )
 
