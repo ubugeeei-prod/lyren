@@ -16,7 +16,8 @@
 //   40  nesting depth
 //   44  snapshot bytes in use
 //   48  declarations being checked within one another
-//   52  loans that a failure payload may keep of what its raise drops
+//   52  the newest binding, counted from one, whose loan the value being
+//       computed may keep, see ownership.lr
 //   56  effect variables made
 //   60  solutions in use
 //   64  first solution of the call being checked
@@ -33,6 +34,10 @@
 //   96  the sum whose payloads are being read, counted from one, see sums.lr
 //   100 the nesting level, word 48, of that sum's check
 //   104 nonzero once a constructor that requests storage was used
+//   108 deferral floor: the value of a local being checked runs only where
+//       the local is used, and captures the bindings below it
+//   112 the newest binding, counted from one, whose loan a run of that
+//       value may raise
 //   120 the newest type parameter in scope, or zero, see find_parameter
 //   124 nonzero while a clause's signature may introduce a type parameter
 let elaborate_declaration_limit := 1024
@@ -307,8 +312,10 @@ let add_declaration :=
   )
 
 // Bindings are 16-byte records on a stack: the name node, the type, then
-// the moved state and the loan as bytes, and at 12 the next binding of a
-// call's loans, which ownership.lr reads and marks.
+// the moved state and the loan as bytes. Three halves follow, which hold
+// bindings counted from one and which ownership.lr reads and marks: at 10
+// the newest whose loan the value may keep, at 12 the next one of a call's
+// loans and at 14 the newest whose loan a run of the value may raise.
 let binding_row :=
   | (index : u32) : u32 -> elaborate_binding_base + index * 16
 
@@ -321,6 +328,15 @@ let binding_name :=
 let binding_type :=
   | (e : bytes) (index : u32) : u32 -> load_word e (binding_row index + 4)
 
+let load_half :=
+  | (e : bytes) (address : u32) : u32 -> get (e, address) + 256 * get (e, address + 1)
+
+let store_half :=
+  | (e : bytes) (address value : u32) : u32 -> (
+    let _ := put (e, address, value % 256);
+    put (e, address + 1, value / 256)
+  )
+
 let push_binding :=
   | (b e : bytes) (name ty : u32) : u32 -> (
     let index := binding_count e;
@@ -329,8 +345,9 @@ let push_binding :=
       | true  -> (
         let row := binding_row index;
         let _   := store_word e row name;
-        let _   := store_word e (row + 4) ty;
-        let _   := store_word e (row + 8) 0;
+        let _   := store_word e (row + 4)  ty;
+        let _   := store_word e (row + 8)  0;
+        let _   := store_word e (row + 12) 0;
         let _   := store_word e 16 (index + 1);
         index
       )

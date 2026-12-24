@@ -336,8 +336,7 @@ let earlier_loan := (
   ),
 )
 
-// k is no loan input of leak: it holds the loan of h that same took. The
-// checker does not trace a local's value to its loans, so it accepts k.
+// k is no loan input of leak: it holds the loan of h that same took.
 let named_loan := (
   id := "EFF.FAIL.084",
   source := raw """
@@ -350,10 +349,279 @@ let named_loan := (
       | (h : handle) : u32 -> (let k := same h; fail k)
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := reject,
     rule := escaping_loan,
     at := (line := 7, text := "k)"),
     message := "The payload borrows h through k, and leak drops h.",
+  ),
+)
+
+// A second name for the loan changes nothing.
+let renamed_loan := (
+  id := "EFF.FAIL.091",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 -> (let k := same h; let j := k; fail j)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "j)"),
+    message := "The payload borrows h through k and j, and leak drops h.",
+  ),
+)
+
+// x is the loan of h that the option holds.
+let matched_loan := (
+  id := "EFF.FAIL.092",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 -> match some (same h) with
+        | some x -> fail (x)
+        | none   -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 8, text := "(x)"),
+    message := "The payload is the loan of h in the option, and leak drops h.",
+  ),
+)
+
+// A local may hold the loan of a loan input, which outlives leak.
+let input_loan := (
+  id := "EFF.FAIL.093",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) (r : ref handle) : u32 -> (let k := same r; fail k)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// size k is a number, which holds no loan of h, and near returns r.
+let measured_loan := (
+  id := "EFF.FAIL.094",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let near :=
+      | (a : ref handle) (n : u32) : ref handle -> a
+
+    let leak :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let k := same h;
+        fail (near r (size k))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A clause value raises the loan of a local that it captures.
+let captured_loan := (
+  id := "EFF.FAIL.095",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let run :=
+      | (f : () -> u32 / fail) : u32 / fail -> f ()
+
+    let leak :=
+      | (h : handle) : u32 / fail -> (
+        let k := same h;
+        run (| () : u32 -> fail k)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "k)"),
+    message := "The payload borrows h through k, and leak drops h.",
+  ),
+)
+
+// k may keep the loan of h or of g. The scope drops h, its own local.
+let either_loan := (
+  id := "EFF.FAIL.096",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let pick :=
+      | (a : ref handle) (b : ref handle) : ref handle -> a
+
+    let caught :=
+      | (g : handle) : u32 -> (
+        with attempt (
+          let h := handle 1;
+          let k := pick (same h) (same g);
+          fail k;
+          1
+        );
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 14, text := "k;"),
+    message := "The payload may be the loan of h, which the scope drops.",
+  ),
+)
+
+// later is checked where raise uses it. Its loan of h stays its own.
+let later_loan := (
+  id := "EFF.FAIL.097",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let pick :=
+      | (a : ref handle) (b : ref handle) : ref handle -> a
+
+    let raise :=
+      | (r : ref handle) : u32 -> fail (later (handle 1) r)
+
+    let later :=
+      | (h : handle) (r : ref handle) : ref handle -> pick r (same h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// v.count is a number, which holds no loan of h.
+let counted_view := (
+  id := "EFF.FAIL.098",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let near :=
+      | (a : ref handle) (n : u32) : ref handle -> a
+
+    let view := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let leak :=
+      | (h : handle) (r : ref handle) : u32 -> (
+        let v := view (whole := same h, count := 1,);
+        fail (near r v.count)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The payload is a record that holds the loan of h. The checker looks for
+// loans in options, boxes and nominal values, not in the fields of a record
+// yet, so it accepts v.
+let record_loan := (
+  id := "EFF.FAIL.099",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let view := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let leak :=
+      | (h : handle) : u32 -> (
+        let v := view (whole := same h, count := 1,);
+        fail v
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 14, text := "fail v"),
+    message := "The payload borrows h in a field, and leak drops h.",
+  ),
+)
+
+// n is a local of the payload. It leaves the loan before it in place.
+let loan_beside_local := (
+  id := "EFF.FAIL.108",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let near :=
+      | (a : ref handle) (n : u32) : ref handle -> a
+
+    let leak :=
+      | (h : handle) (r : ref handle) : u32 -> fail (near (same h) (let n := size r; n))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 13, text := "(near"),
+    message := "The payload may be the loan of h, which leak drops.",
   ),
 )
