@@ -183,10 +183,48 @@ before it is done. Then it ends with status 1 and prints nothing, which is
 no verdict about the module. Reading and checking take about 100,000 units
 of the five billion for each literal, so a module of 120,000 cells fits.
 
+## Run a module
+
+The [reference interpreter](run.lr) defines what each instruction does. It
+reads a line with the fuel, the name of an export and its inputs, then a
+module, which it verifies first. Inputs are signed decimal numbers, and an
+`i64` is written as its low and its high half.
+
+```sh
+{ echo '100 sum 5'; cat coda/examples/sum.json; } | "$work/run"
+```
+
+This prints `return 15`. Build `run` like `check` above, from the files of
+its row in the [table below](#files). One unit of fuel pays for one
+transition of the [execution rules](../.x/spec/semantics.md#version-1), an
+instruction or the ending of a block. This run takes 29.
+
+| Answer | Exit | Meaning |
+| --- | --- | --- |
+| `return A...` | 0 | The results as signed numbers, an `i64` as two halves |
+| `trap` | 0 | The run ended in a trap |
+| `inconclusive fuel` | 0 | No unit was left, or the run took more than 150,000 transitions |
+| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks |
+| `P...`, `G...` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
+| `malformed request` | 1 | The line does not have the form above |
+| `unknown export` | 1 | The module does not export the name |
+| `wrong number of inputs` | 1 | The export takes other inputs |
+
+A frame has 16 bytes and 8 for each value of its function. A tail call
+reuses the frame, so it can repeat without end. The budget of a native tool
+allows about 200,000 cheap transitions, and a division of `i64` words costs
+far more than others. A run of many of them can still end with status 1
+and no answer.
+
 ## Files
 
-Each file but the last is a module `env.coda.graph.NAME`. A tool joins the
-ones it needs in this order.
+Each file is a module `env.coda.graph.NAME`, but for the two that end in
+`_main`. A tool joins the ones it needs in this order.
+
+| Tool | Files |
+| --- | --- |
+| `check` | `places` to `check`, then `check_main` |
+| `run` | `places` to `run`, then `run_main` |
 
 | File | Contents |
 | --- | --- |
@@ -199,7 +237,11 @@ ones it needs in this order.
 | [code.lr](code.lr) | Steps through the cells |
 | [flow.lr](flow.lr) | Blocks and dominators |
 | [check.lr](check.lr) | The rules of the graph |
-| [check_main.lr](check_main.lr) | The verifier |
+| [number.lr](number.lr) | What each operation computes |
+| [request.lr](request.lr) | The line in front of a module that is run |
+| [run.lr](run.lr) | The interpreter |
+| [check_main.lr](check_main.lr) | The program that verifies |
+| [run_main.lr](run_main.lr) | The program that runs |
 
 The [graph suite](../../tests/compiler/coda-graph/) has a case for each
-code and for both sides of each limit.
+code, for both sides of each limit and for each answer of the interpreter.

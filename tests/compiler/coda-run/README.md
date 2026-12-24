@@ -27,7 +27,7 @@ The first word of ANSWER decides what the suite checks.
 
 Rows of the [execution scenarios](../../../coda/.x/tests/semantics.jsonl)
 use their own names. A line `NAME | pending` marks a row that nothing can
-run yet. A row about the form of a graph has its line in the table of the
+run yet. A row about a graph has its line in a table of the
 [graph suite](../coda-graph/README.md). The suite fails if a row has no line
 at all.
 

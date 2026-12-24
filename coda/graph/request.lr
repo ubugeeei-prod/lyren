@@ -1,0 +1,145 @@
+// The line `FUEL NAME ARG...` in front of a module that the interpreter
+// runs. It is read before the module, so its parts wait in the tool's own
+// room until the name can be found.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.code
+
+let env.coda.graph.names
+
+let name       := places.own
+
+let word_count := places.own + 98
+
+let words      := places.own + 100
+
+let {public} show :=
+  | (text : bytes) : u32 -> show_from text 0
+
+let show_from :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      show_from text (i + 1)
+    )
+
+let refuse :=
+  | (reason : bytes) : u32 -> (
+    let _ := show reason;
+    write 256
+  )
+
+let malformed :=
+  | (_ : u32) : u32 -> refuse "malformed request\n"
+
+// Return the fuel.
+let {public} take :=
+  | (b : bytes) : u32 -> (
+    let (fuel, stop) := digits (read 0) 0 0;
+    let _ := match stop with
+      | 32 -> letters b (read 0) 0
+      | _  -> malformed 0;
+    fuel
+  )
+
+// Digits from x up to a space or the end of the line, which is returned
+// with their number.
+let digits :=
+  | (x n width : u32) : (u32, u32) -> match x with
+    | _ when x - 48 < 10 -> digits (read 0) (longer n (x - 48)) (width + 1)
+    | 10 when 0 < width  -> (n, x)
+    | 32 when 0 < width  -> (n, x)
+    | _                  -> (malformed 0, 0)
+
+// Ten times n plus a digit, at most 4294967295.
+let longer :=
+  | (n digit : u32) : u32 -> match true with
+    | _ when n < 429496729 -> n * 10 + digit
+    | _ when 429496729 < n -> malformed 0
+    | _ when digit < 6     -> n * 10 + digit
+    | _                    -> malformed 0
+
+// The name only has to be one that some export could have.
+let letters :=
+  | (b : bytes) (x n : u32) : u32 -> match x with
+    | 32 when 0 < n  -> arguments b 0
+    | 10 when 0 < n  -> 0
+    | _ when n == 96 -> malformed 0
+    | _ when x - 33 < 94 -> (
+      let _ := put (b, name + n, x);
+      letters b (read 0) (n + 1)
+    )
+    | _                  -> malformed 0
+
+let arguments :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let _ := match count with
+      | 256 -> malformed 0
+      | _   -> 0;
+    let x := read 0;
+    let (n, stop) := match x with
+      | 45 -> (
+        let (amount, end) := digits (read 0) 0 0;
+        (0 - amount, end)
+      )
+      | _  -> digits x 0 0;
+    let _ := cells.store4 b (words + 4 * count) n;
+    match stop with
+      | 10 -> cells.store b word_count (count + 1)
+      | _  -> arguments b (count + 1)
+  )
+
+// The function that the line names. The number of words has to be that of
+// its inputs, where an i64 takes two.
+let {public} function :=
+  | (b : bytes) : u32 -> (
+    let n      := cells.load b places.export_count |> find b 0;
+    let list   := names.code b n |> code.inputs b;
+    let wanted := halves b (list + 2) (code.after_list b list) 0;
+    match wanted == cells.load b word_count with
+      | true  -> n
+      | false -> refuse "wrong number of inputs\n"
+  )
+
+let find :=
+  | (b : bytes) (k count : u32) : u32 -> match k == count with
+    | true  -> refuse "unknown export\n"
+    | false -> (
+      let n := names.exported b k;
+      match names.spelling b n |> cells.is_same b name with
+        | true  -> n
+        | false -> find b (k + 1) count
+    )
+
+let halves :=
+  | (b : bytes) (at stop count : u32) : u32 -> match at == stop with
+    | true  -> count
+    | false -> halves b (at + 2) stop (count + 1 + cells.load b at)
+
+// Write the inputs as values of eight bytes.
+let {public} inputs :=
+  | (b : bytes) (n to : u32) : u32 -> (
+    let list := names.code b n |> code.inputs b;
+    copy b (list + 2) (code.after_list b list) words to
+  )
+
+let copy :=
+  | (b : bytes) (at stop from to : u32) : u32 -> match at == stop with
+    | true  -> 0
+    | false -> (
+      let _ := cells.store4 b to (cells.load4 b from);
+      match cells.load b at with
+        | 0 -> (
+          let _ := cells.store4 b (to + 4) 0;
+          copy b (at + 2) stop (from + 4) (to + 8)
+        )
+        | _ -> (
+          let _ := cells.store4 b (to + 4) (cells.load4 b (from + 4));
+          copy b (at + 2) stop (from + 8) (to + 8)
+        )
+    )
+
+let env.module := env.coda.graph.request

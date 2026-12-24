@@ -1,0 +1,243 @@
+// The reference interpreter of Wire v1. It defines what a verified module
+// does, one transition of the execution rules at a time.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.names
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.check
+
+let env.coda.graph.number
+
+let {public} outcome := (
+  | returned
+  | trapped
+  | out_of_fuel
+  | out_of_room
+)
+
+// Six bytes for each block of the module: the place of its first
+// instruction and the number of its first value.
+let rows     := places.other_code
+
+let row_room := 40000
+
+// The operands of an edge or of a tail call, and the results at the end.
+let {public} spare := places.types
+
+let stack          := places.types + 1024
+
+// A frame starts with sixteen bytes and has eight for each value.
+//
+//   0  the frame of the caller, or 0
+//   4  the place where the caller goes on
+//   8  the value of the caller that takes the first result
+//   10 the row of the function's first block
+//   12 the end of the frame
+let value :=
+  | (frame n : u32) : u32 -> frame + 16 + 8 * n
+
+// Check every function and note its blocks. Return whether they all have a
+// row.
+let {public} link :=
+  | (b : bytes) : outcome -> link_from b places.code 0
+
+let link_from :=
+  | (b : bytes) (at first : u32) : outcome ->
+    match at == cells.load4 b places.code_end with
+      | true  -> returned
+      | false -> (
+        let next  := check.function b at;
+        let count := code.blocks b at |> cells.load b;
+        let name  := cells.load b at;
+        match row_room < first + count with
+          | true  -> out_of_room
+          | false -> (
+            let _ := names.set_first_block b name first;
+            let _ := cells.load b places.value_count |> names.set_values b name;
+            let _ := note b 0 count first;
+            link_from b next (first + count)
+          )
+      )
+
+let note :=
+  | (b : bytes) (n count first : u32) : u32 -> match n == count with
+    | true  -> 0
+    | false -> (
+      let row := rows + 6 * (first + n);
+      let _   := flow.start b n |> code.after_list b |> cells.store4 b row;
+      let _   := flow.first_value b n |> cells.store b (row + 4);
+      note b (n + 1) count first
+    )
+
+// Give function n its frame at a place. The caller's parts are set apart.
+let enter :=
+  | (b : bytes) (n frame : u32) : bool -> (
+    let end := names.values b n |> value frame;
+    match places.extent < end with
+      | true  -> false
+      | false -> (
+        let _ := names.first_block b n |> cells.store b (frame + 10);
+        let _ := cells.store4 b (frame + 12) end;
+        true
+      )
+  )
+
+let {public} first_input := value stack 0
+
+// A native tool has a budget of instructions and would end without an
+// answer when it is spent. So a run stops for lack of fuel before that.
+let most_fuel := 150000
+
+// Run function n, whose inputs stand in the first frame.
+let {public} function :=
+  | (b : bytes) (n fuel : u32) : outcome -> match enter b n stack with
+    | false -> out_of_room
+    | true  -> (
+      let list  := names.code b n |> code.inputs b;
+      let row   := rows + 6 * names.first_block b n;
+      let _     := cells.store4 b stack 0;
+      let units := match fuel < most_fuel with
+        | true  -> fuel
+        | false -> most_fuel;
+      step b units stack (cells.load4 b row) (cells.load b list)
+    )
+
+// One transition. at is the instruction and next the value that it
+// defines.
+let step :=
+  | (b : bytes) (fuel frame at next : u32) : outcome -> match fuel with
+    | 0 -> out_of_fuel
+    | _ -> (
+      let op   := code.operation b at;
+      let type := code.type b at;
+      match words.form_of op with
+        | words.literal  -> (
+          let to   := value frame next;
+          let _    := cells.store4 b to (cells.load4 b (at + 2));
+          let high := match type with
+            | 0 -> 0
+            | _ -> cells.load4 b (at + 6);
+          let _ := cells.store4 b (to + 4) high;
+          step b (fuel - 1) frame (at + 6 + 4 * type) (next + 1)
+        )
+        | words.pair     -> (
+          let left  := cells.load b (at + 2) |> value frame;
+          let right := cells.load b (at + 4) |> value frame;
+          let (end, low, high) := number.pair op type (cells.load4 b left)
+            (cells.load4 b (left + 4)) (cells.load4 b right)
+            (cells.load4 b (right + 4));
+          match end with
+            | number.trapped -> trapped
+            | number.defined -> (
+              let to := value frame next;
+              let _  := cells.store4 b to low;
+              let _  := cells.store4 b (to + 4) high;
+              step b (fuel - 1) frame (at + 6) (next + 1)
+            )
+        )
+        | words.single   -> (
+          let from := cells.load b (at + 2) |> value frame;
+          let (low, high) := cells.load4 b from |> number.single op;
+          let to := value frame next;
+          let _  := cells.store4 b to low;
+          let _  := cells.store4 b (to + 4) high;
+          step b (fuel - 1) frame (at + 4) (next + 1)
+        )
+        | words.calling  -> (
+          let n   := cells.load  b (at    + 2);
+          let new := cells.load4 b (frame + 12);
+          match enter b n new with
+            | false -> out_of_room
+            | true  -> (
+              let _   := operands b frame (at + 4) (value new 0);
+              let _   := cells.store4 b new frame;
+              let _   := cells.store4 b (new + 4) (code.after_list b (at + 4));
+              let _   := cells.store b (new + 8) next;
+              let row := rows + 6 * names.first_block b n;
+              step b (fuel - 1) new (cells.load4 b row) (cells.load b (at + 4))
+            )
+        )
+        | words.formless -> match words.ending_of op with
+          | words.return  -> (
+            let caller := cells.load4 b frame;
+            match caller with
+              | 0 -> (
+                let _ := operands b frame (at + 2) spare;
+                returned
+              )
+              | _ -> (
+                let first := cells.load b (frame + 8);
+                let _     := value caller first |> operands b frame (at + 2);
+                let last  := first + cells.load b (at + 2);
+                step b (fuel - 1) caller (cells.load4 b (frame + 4)) last
+              )
+          )
+          | words.jump    -> (
+            let (start, last) := follow b frame (at + 2);
+            step b (fuel - 1) frame start last
+          )
+          | words.switch  -> (
+            let key  := cells.load b (at + 2) |> value frame |> cells.load4 b;
+            let edge := cells.load b (at + 4) |> choose b key (at + 6);
+            let (start, last) := follow b frame edge;
+            step b (fuel - 1) frame start last
+          )
+          | words.tail    -> (
+            let n := cells.load b (at + 2);
+            let _ := operands b frame (at + 4) spare;
+            match enter b n frame with
+              | false -> out_of_room
+              | true  -> (
+                let count := cells.load b (at + 4);
+                let _     := cells.copy b spare (spare + 8 * count) (value frame 0);
+                let row   := rows + 6 * names.first_block b n;
+                step b (fuel - 1) frame (cells.load4 b row) count
+              )
+          )
+          | words.trap    -> trapped
+          | words.endless -> trapped
+    )
+
+// Copy the values that a list names to a place outside of the frame.
+let operands :=
+  | (b : bytes) (frame list to : u32) : u32 ->
+    operands_from b frame (list + 2) (code.after_list b list) to
+
+let operands_from :=
+  | (b : bytes) (frame at stop to : u32) : u32 -> match at == stop with
+    | true  -> 0
+    | false -> (
+      let from := cells.load b at |> value frame;
+      let _    := cells.store4 b to (cells.load4 b from);
+      let _    := cells.store4 b (to + 4) (cells.load4 b (from + 4));
+      operands_from b frame (at + 2) stop (to + 8)
+    )
+
+// Take an edge. All its operands are read before an input of the target is
+// written, since the target may be the block itself. Return its first
+// instruction and the value that this one defines.
+let follow :=
+  | (b : bytes) (frame edge : u32) : (u32, u32) -> (
+    let row   := rows + 6 * (cells.load b (frame + 10) + cells.load b edge);
+    let first := cells.load b (row  + 4);
+    let count := cells.load b (edge + 2);
+    let _     := operands b frame (edge + 2) spare;
+    let _     := value frame first |> cells.copy b spare (spare + 8 * count);
+    (cells.load4 b row, first + count)
+  )
+
+let choose :=
+  | (b : bytes) (key at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ when cells.load4 b at == key -> at + 4
+    | _ -> choose b key (code.after_edge b (at + 4)) (left - 1)
+
+let env.module := env.coda.graph.run

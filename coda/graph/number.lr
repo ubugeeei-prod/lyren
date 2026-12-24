@@ -1,0 +1,270 @@
+// What each operation of Wire v1 computes. A word of 64 bits is its low and
+// its high half, and a word of 32 bits has a high half of zero. The
+// interpreter and the passes share this file, so a folded constant is the
+// one that the program would have computed.
+let env.coda.graph.words
+
+let {public} outcome := (
+  | defined
+  | trapped
+)
+
+// An operation on two words of one type, which is 0 for i32 and 1 for i64.
+let {public} pair :=
+  | (op type al ah bl bh : u32) : (outcome, u32, u32) -> match type with
+    | 0 -> (
+      let (end, low) := narrow op al bl;
+      (end, low, 0)
+    )
+    | _ -> wide op al ah bl bh
+
+let {public} single :=
+  | (op low : u32) : (u32, u32) -> match words.conversion_of op with
+    | words.wrap     -> (low, 0)
+    | words.extend_u -> (low, 0)
+    | words.extend_s -> match is_negative low with
+      | true  -> (low, 4294967295)
+      | false -> (low, 0)
+
+let narrow :=
+  | (op a b : u32) : (outcome, u32) -> match words.arithmetic_of op with
+    | words.add   -> (defined, a + b)
+    | words.sub   -> (defined, a - b)
+    | words.mul   -> (defined, a * b)
+    | words.div_u -> match b with
+      | 0 -> (trapped, 0)
+      | _ -> (defined, a / b)
+    | words.rem_u -> match b with
+      | 0 -> (trapped, 0)
+      | _ -> (defined, a % b)
+    | words.div_s -> match b with
+      | 0 -> (trapped, 0)
+      | _ -> (
+        let quotient := amount a / amount b;
+        match sign a == sign b with
+          | true  -> (defined, quotient)
+          | false -> (defined, 0 - quotient)
+      )
+    | words.rem_s -> match b with
+      | 0 -> (trapped, 0)
+      | _ -> (
+        let rest := amount a % amount b;
+        match is_negative a with
+          | true  -> (defined, 0 - rest)
+          | false -> (defined, rest)
+      )
+    | words.and   -> (defined, common a b)
+    | words.or    -> (defined, a + b - common a b)
+    | words.xor   -> (defined, a + b - 2 * common a b)
+    | words.shl   -> (defined, a * power (b % 32))
+    | words.shr_u -> (defined, a / power (b % 32))
+    | words.shr_s -> match is_negative a with
+      | true  -> (defined, inverse (inverse a / power (b % 32)))
+      | false -> (defined, a / power (b % 32))
+    | words.eq    -> (defined, truth (a == b))
+    | words.ne    -> (defined, 1 - truth (a == b))
+    | words.lt_u  -> (defined, truth (a < b))
+    | words.lt_s  -> (defined, truth (a + 2147483648 < b + 2147483648))
+
+let truth :=
+  | true : u32  -> 1
+  | false : u32 -> 0
+
+let sign :=
+  | (a : u32) : u32 -> a / 2147483648
+
+let is_negative :=
+  | (a : u32) : bool -> 2147483647 < a
+
+let amount :=
+  | (a : u32) : u32 -> match is_negative a with
+    | true  -> 0 - a
+    | false -> a
+
+// Every bit the other way round.
+let inverse :=
+  | (a : u32) : u32 -> 4294967295 - a
+
+// The bits that both words have. The sum of two words counts them twice,
+// which gives the other two operations on bits.
+let common :=
+  | (a b : u32) : u32 -> common_from a b 1 0
+
+let common_from :=
+  | (a b unit sum : u32) : u32 -> match a with
+    | 0 -> sum
+    | _ -> common_from (a / 4) (b / 4) (unit * 4) (sum + unit * digit (a % 4) (b % 4))
+
+let digit :=
+  | (a b : u32) : u32 -> match a with
+    | 0 -> 0
+    | 3 -> b
+    | _ -> match b with
+      | 0             -> 0
+      | 3             -> a
+      | _ when a == b -> a
+      | _             -> 0
+
+// Two to the power of n below 32.
+let power :=
+  | (n : u32) : u32 -> match n / 8 with
+    | 0 -> small n
+    | 1 -> small (n - 8)  * 256
+    | 2 -> small (n - 16) * 65536
+    | _ -> small (n - 24) * 16777216
+
+let small :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 1
+    | 1 -> 2
+    | 2 -> 4
+    | 3 -> 8
+    | 4 -> 16
+    | 5 -> 32
+    | 6 -> 64
+    | _ -> 128
+
+let wide :=
+  | (op al ah bl bh : u32) : (outcome, u32, u32) -> match words.arithmetic_of op with
+    | words.add   -> (
+      let low := al + bl;
+      (defined, low, ah + bh + truth (low < al))
+    )
+    | words.sub   -> (defined, al - bl, ah - bh - truth (al < bl))
+    | words.mul   -> (
+      let (low, high) := product al bl;
+      (defined, low, high + al * bh + ah * bl)
+    )
+    | words.div_u -> match bl with
+      | 0 when bh == 0 -> (trapped, 0, 0)
+      | _ -> (
+        let (low, high, _, _) := divide al ah bl bh;
+        (defined, low, high)
+      )
+    | words.rem_u -> match bl with
+      | 0 when bh == 0 -> (trapped, 0, 0)
+      | _ -> (
+        let (_, _, low, high) := divide al ah bl bh;
+        (defined, low, high)
+      )
+    | words.div_s -> match bl with
+      | 0 when bh == 0 -> (trapped, 0, 0)
+      | _ -> (
+        let (low, high, _, _) := divide_amounts al ah bl bh;
+        match sign ah == sign bh with
+          | true  -> (defined, low, high)
+          | false -> opposite low high
+      )
+    | words.rem_s -> match bl with
+      | 0 when bh == 0 -> (trapped, 0, 0)
+      | _ -> (
+        let (_, _, low, high) := divide_amounts al ah bl bh;
+        match is_negative ah with
+          | true  -> opposite low high
+          | false -> (defined, low, high)
+      )
+    | words.and   -> (defined, common al bl, common ah bh)
+    | words.or    -> (defined, al + bl - common al bl, ah + bh - common ah bh)
+    | words.xor   -> (
+      let low := al + bl - 2 * common al bl;
+      (defined, low, ah + bh - 2 * common ah bh)
+    )
+    | words.shl   -> (
+      let (low, high) := left al ah (bl % 64);
+      (defined, low, high)
+    )
+    | words.shr_u -> (
+      let (low, high) := right al ah (bl % 64);
+      (defined, low, high)
+    )
+    | words.shr_s -> match is_negative ah with
+      | true  -> (
+        let (low, high) := right (inverse al) (inverse ah) (bl % 64);
+        (defined, inverse low, inverse high)
+      )
+      | false -> (
+        let (low, high) := right al ah (bl % 64);
+        (defined, low, high)
+      )
+    | words.eq    -> (defined, equal al ah bl bh, 0)
+    | words.ne    -> (defined, 1 - equal al ah bl bh, 0)
+    | words.lt_u  -> (defined, below al ah bl bh, 0)
+    | words.lt_s  ->
+      (defined, below al (ah + 2147483648) bl (bh + 2147483648), 0)
+
+let opposite :=
+  | (low high : u32) : (outcome, u32, u32) ->
+    (defined, 0 - low, 0 - high - truth (0 < low))
+
+let equal :=
+  | (al ah bl bh : u32) : u32 -> match ah == bh with
+    | true  -> truth (al == bl)
+    | false -> 0
+
+let below :=
+  | (al ah bl bh : u32) : u32 -> match ah == bh with
+    | true  -> truth (al < bl)
+    | false -> truth (ah < bh)
+
+// All 64 bits of the product of two halves.
+let product :=
+  | (a b : u32) : (u32, u32) -> (
+    let first  := a % 65536 * (b % 65536);
+    let second := a % 65536 * (b / 65536);
+    let third  := a / 65536 * (b % 65536);
+    let middle := first / 65536 + second % 65536 + third % 65536;
+    let high   := a / 65536 * (b / 65536) + second / 65536 + third / 65536;
+    (first % 65536 + middle * 65536, high + middle / 65536)
+  )
+
+let left :=
+  | (low high n : u32) : (u32, u32) -> match n with
+    | 0 -> (low, high)
+    | _ when n < 32 ->
+      (low * power n, high * power n + low / power (32 - n))
+    | _             -> (0, low * power (n - 32))
+
+let right :=
+  | (low high n : u32) : (u32, u32) -> match n with
+    | 0 -> (low, high)
+    | _ when n < 32 ->
+      (low / power n + high * power (32 - n), high / power n)
+    | _             -> (high / power (n - 32), 0)
+
+// Quotient and remainder of unsigned words. The divisor is not zero.
+let divide :=
+  | (al ah bl bh : u32) : (u32, u32, u32, u32) -> match ah + bh with
+    | 0 when ah == 0 -> (al / bl, 0, al % bl, 0)
+    | _              -> divide_bits al ah 0 0 bl bh 64
+
+let divide_amounts :=
+  | (al ah bl bh : u32) : (u32, u32, u32, u32) -> (
+    let (left_low, left_high)   := amount_wide al ah;
+    let (right_low, right_high) := amount_wide bl bh;
+    divide left_low left_high right_low right_high
+  )
+
+let amount_wide :=
+  | (low high : u32) : (u32, u32) -> match is_negative high with
+    | true  -> (0 - low, 0 - high - truth (0 < low))
+    | false -> (low, high)
+
+// Move one bit after the other from the top of a into the remainder r. The
+// bits of the quotient enter a from below.
+let divide_bits :=
+  | (al ah rl rh bl bh count : u32) : (u32, u32, u32, u32) -> match count with
+    | 0 -> (al, ah, rl, rh)
+    | _ -> (
+      let low     := rl * 2 + sign ah;
+      let high    := rh * 2 + sign rl;
+      let rest    := ah * 2 + sign al;
+      let smaller := match is_negative rh with
+        | true  -> 0
+        | false -> below low high bl bh;
+      match smaller with
+        | 1 -> divide_bits (al * 2) rest low high bl bh (count - 1)
+        | _ -> divide_bits (al * 2 + 1) rest (low - bl)
+          (high - bh - truth (low < bl)) bl bh (count - 1)
+    )
+
+let env.module := env.coda.graph.number

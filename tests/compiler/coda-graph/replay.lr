@@ -3,44 +3,78 @@
 // `NAME | MODULE | EDIT | ANSWER`. EDIT is `-` or `OLD => NEW`, which
 // replaces the first OLD in the text of the module. For the module
 // `limit`, it is a request to limits.lr.
+//
+// Then it gives the interpreter the requests of runs.txt, whose lines are
+// `NAME | MODULE | REQUEST | ANSWER`, and compares the arithmetic of both
+// with the results in numbers.json.
 let main :=
   | (_ : u32) -> (
     let _     := select_output 2;
     let _     := require (argc 0 == 3) "usage: coda-graph LOWER0 DIR";
     let dir   := append_bytes (path_arg 2) "/";
     let _     := build_tools dir;
+    let _     := numbers_agree dir;
     let cases := load "tests/compiler/coda-graph/cases.txt";
-    let count := every_case dir cases 0 0;
+    let count := every_case dir cases verified 0 0;
     let _     := show (digits count);
-    show " modules got their answers from the verifier of Wire v1\n"
+    let _     := show " modules got their answers from the verifier of Wire v1\n";
+    let runs  := load "tests/compiler/coda-graph/runs.txt";
+    let ran   := every_case dir runs evaluated 0 0;
+    let _     := show (digits ran);
+    show " runs got their answers from its interpreter\n"
   )
+
+// What a line of a table is for.
+let table := (
+  | verified
+  | evaluated
+)
 
 let build_tools :=
   | (dir : bytes) : u32 -> (
-    let early := "places cells words text names reader ";
-    let parts := append_bytes early "code flow check check_main";
-    let _     := build_tool dir "coda/graph/" parts "check";
+    let early := "places cells words text names reader code flow check ";
+    let check := append_bytes early "check_main";
+    let _     := build_tool dir "coda/graph/" check "check";
+    let runs  := append_bytes early "number request run run_main";
+    let _     := build_tool dir "coda/graph/" runs "run";
+    let store := "coda/graph/places coda/graph/cells coda/graph/words ";
+    let rest  := "coda/graph/text coda/graph/number tests/compiler/coda-graph/numbers";
+    let _     := build_tool dir "" (append_bytes store rest) "numbers";
     build_tool dir "tests/compiler/coda-graph/" "limits" "limits"
+  )
+
+// The second row of the table says that -1 and 1 make 0. With another
+// result the program has to name that row.
+let numbers_agree :=
+  | (dir : bytes) : u32 -> (
+    let rows  := load "tests/compiler/coda-graph/numbers.json";
+    let exe   := append_bytes dir "numbers";
+    let _     := observe dir exe rows 0 (alloc 0);
+    let wrong := edited rows "-1,1,0]" "-1,1,1]";
+    observe dir exe wrong 1 "2\n"
   )
 
 // Every case runs in a process of its own, forked from this small arena.
 let every_case :=
-  | (dir cases : bytes) (start count : u32) : u32 -> match start < size cases with
-    | false -> count
-    | true  -> (
-      let stop := find cases 10 start;
-      let line := slice cases start stop;
-      let pid  := checked (host_fork 0) "case fork";
-      let _    := match pid with
-        | 0 -> (
-          let _ := run_line dir line;
-          process_exit 0
-        )
-        | _ -> expect_exit pid 0 (part line 0);
-      every_case dir cases (stop + 1) (count + 1)
-    )
+  | (dir cases : bytes) (use : table) (start count : u32) : u32 ->
+    match start < size cases with
+      | false -> count
+      | true  -> (
+        let stop := find cases 10 start;
+        let line := slice cases start stop;
+        let pid  := checked (host_fork 0) "case fork";
+        let _    := match pid with
+          | 0 -> (
+            let _ := match use with
+              | verified  -> verify_line dir line
+              | evaluated -> run_line dir line;
+            process_exit 0
+          )
+          | _ -> expect_exit pid 0 (part line 0);
+        every_case dir cases use (stop + 1) (count + 1)
+      )
 
-let run_line :=
+let verify_line :=
   | (dir line : bytes) : u32 -> (
     let input  := append_bytes dir "module.json";
     let _      := write_module dir input (part line 1) (part line 2);
@@ -49,6 +83,21 @@ let run_line :=
     match same answer "valid" with
       | true  -> observe_file dir check input 0 (alloc 0)
       | false -> observe_file dir check input 1 (append_bytes answer "\n")
+  )
+
+// A refusal of the interpreter exits with 1. An answer exits with 0, also
+// one that says that there was no result.
+let run_line :=
+  | (dir line : bytes) : u32 -> (
+    let request := append_bytes (part line 2) "\n";
+    let text    := load (module_path (part line 1)) |> append_bytes request;
+    let answer  := append_bytes (part line 3) "\n";
+    let code    := match get (answer, 0) with
+      | 105 -> 0
+      | 114 -> 0
+      | 116 -> 0
+      | _   -> 1;
+    observe dir (append_bytes dir "run") text code answer
   )
 
 let write_module :=
@@ -62,7 +111,11 @@ let write_module :=
       let text := load (module_path name);
       match same edit "-" with
         | true  -> save input text
-        | false -> save input (edited text edit)
+        | false -> (
+          let arrow := place_of edit " => " 0;
+          let new   := slice edit (arrow + 4) (size edit);
+          edited text (slice edit 0 arrow) new |> save input
+        )
     )
 
 let module_path :=
@@ -72,10 +125,7 @@ let module_path :=
       (append_bytes name ".json")
 
 let edited :=
-  | (text edit : bytes) : bytes -> (
-    let arrow := place_of edit " => " 0;
-    let old   := slice edit 0 arrow;
-    let new   := slice edit (arrow + 4) (size edit);
+  | (text old new : bytes) : bytes -> (
     let at    := place_of text old 0;
     let start := append_bytes (slice text 0 at) new;
     append_bytes start (slice text (at + size old) (size text))
