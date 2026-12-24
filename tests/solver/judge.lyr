@@ -1,6 +1,12 @@
 // Observations: 1 checked, 2 open, 3 invalid, 4 identical, 5 unsupported,
 // 6 different, 7 unknown, 8 refuted model, 9 rejected session, 10 bad
 // fixture, 11 proof never replayed. Context word 7 keeps a cost or reason.
+let env.package.solver.formula.(differs, load_word, store_word)
+let env.package.solver.json.(member, string_span)
+let env.package.solver.paths.(functional, load_classes)
+let env.package.solver.problem
+let env.package.solver.problem.(find_record)
+
 let note :=
   | (ctx : bytes) (detail observation : u32) : u32 -> (
     let _ := store_word ctx 7 detail;
@@ -28,7 +34,7 @@ let replay_observation :=
 // removed the fuel.
 let classify :=
   | (text ctx commands results : bytes) (row end at base : u32)
-    (taken : taken_away) : u32 -> (
+    (taken : problem.taken_away) : u32 -> (
     let status := load_word results (at + 1);
     let detail := load_word results (at + 2);
     let _      := store_word ctx 7 (load_word results (at + 3));
@@ -37,25 +43,25 @@ let classify :=
         | 0 -> 11
         | _ -> replay_observation ctx (verdict_at results base)
       | 2 -> (
-        let _ := emit_problem text ctx commands row end in_session;
-        let _ := clear_values ctx 0;
-        let _ := load_model ctx results (at + 5) (load_word results (at + 4));
+        let _ := problem.emit_problem text ctx commands row end problem.in_session;
+        let _ := problem.clear_values ctx 0;
+        let _ := problem.load_model ctx results (at + 5) (load_word results (at + 4));
         model_observation text ctx commands row end taken
       )
       // A Kripke model: the frame, then slots with the worlds where each
       // atom holds. The client checks forcing at the root itself.
       | 4 -> (
-        let _ := emit_problem text ctx commands row end in_session;
-        let _ := clear_values ctx 0;
+        let _ := problem.emit_problem text ctx commands row end problem.in_session;
+        let _ := problem.clear_values ctx 0;
         let _ := store_word ctx 8 0;
         let _ := store_word ctx 9 (load_word results (at + 4));
-        let _ := load_model ctx results (at + 6) (load_word results (at + 5));
+        let _ := problem.load_model ctx results (at + 6) (load_word results (at + 5));
         model_observation text ctx commands row end taken
       )
       // The classes of a path search. They must be a model before the client
       // evaluates the row in them.
       | 5 -> (
-        let _ := emit_problem text ctx commands row end in_session;
+        let _ := problem.emit_problem text ctx commands row end problem.in_session;
         let _ := load_classes results commands (at + 4) 0 detail;
         match detail with
           | _ when functional ctx commands 0 ->
@@ -65,26 +71,26 @@ let classify :=
       | _ -> match detail with
         | 3 -> underived text row end
         | 1 -> match taken with
-          | nothing   -> note ctx detail 7
-          | its_fuel  -> 2
-          | its_facts -> note ctx detail 7
+          | problem.nothing   -> note ctx detail 7
+          | problem.its_fuel  -> 2
+          | problem.its_facts -> note ctx detail 7
         | 2 -> note ctx detail 5
         | 7 -> note ctx detail 2
         | _ -> note ctx detail 7
   )
 
 let model_observation :=
-  | (text ctx commands : bytes) (row end : u32) (taken : taken_away) : u32 ->
+  | (text ctx commands : bytes) (row end : u32) (taken : problem.taken_away) : u32 ->
     match row with
-      | _ when refutes text ctx commands row end taken -> 2
-      | _                                              -> 8
+      | _ when problem.refutes text ctx commands row end taken -> 2
+      | _                                                      -> 8
 
 // No derivation is open, except for a path, where the solver must show the
 // classes that keep its sides apart.
 let underived :=
   | (text : bytes) (row end : u32) : u32 -> (
     let (start, stop) := string_span text (member text row end "sort") end;
-    match sort_code text start stop with
+    match problem.sort_code text start stop with
       | 4 -> 7
       | _ -> 2
   )
@@ -96,7 +102,7 @@ let solve_status :=
     | 0 -> 0
     | _ -> load_word results (at + 1)
 
-let proved_at :=
+let {super} proved_at :=
   | (results : bytes) (at : u32) : bool -> solve_status results at = 1
 
 let unproved_at :=
@@ -111,8 +117,8 @@ let same_words_at :=
 
 let same_solve :=
   | (results : bytes) (x y : u32) : bool -> (
-    let length := record_size results x;
-    match length - record_size results y with
+    let length := problem.record_size results x;
+    match length - problem.record_size results y with
       | 0 -> same_words_at results x results y length
       | _ -> false
   )
@@ -124,7 +130,7 @@ let judge_rollback :=
     match after with
       | _ when unproved_at results before -> note ctx 0 7
       | 0 -> 9
-      | _ -> classify text ctx commands results row end after 0 its_facts
+      | _ -> classify text ctx commands results row end after 0 problem.its_facts
   )
 
 let judge_warm :=
@@ -136,7 +142,7 @@ let judge_warm :=
       | _ when unproved_at results cold -> note ctx 0 7
       | 0 -> 9
       | _ when same_solve results cold again ->
-        classify text ctx commands results row end starved 0 its_fuel
+        classify text ctx commands results row end starved 0 problem.its_fuel
       | _                                    -> 6
   )
 
@@ -172,7 +178,7 @@ let judge_replay :=
       replay_observation ctx (verdict_at results third)
     | _                                                         -> note ctx 0 7
 
-let judge :=
+let {super} judge :=
   | (text ctx commands results : bytes) (row end code first second third : u32)
     : u32 -> (
     let at := find_record results first 11 0;
@@ -180,14 +186,14 @@ let judge :=
       | 1 -> judge_rollback text ctx commands results row end first
       | 2 -> match at with
         | 0 -> 9
-        | _ -> classify text ctx commands results row end at 0 its_fuel
+        | _ -> classify text ctx commands results row end at 0 problem.its_fuel
       | 3 -> judge_warm text ctx commands results row end first
       | 4 -> judge_schedule ctx results first second
       | 6 -> judge_explicit ctx results first third
       | _ when 6 < code -> judge_replay   ctx results first third
       | _ when at = 0   -> 9
       | _ -> agreed text ctx commands results row end first second
-        (classify text ctx commands results row end at third nothing)
+        (classify text ctx commands results row end at third problem.nothing)
   )
 
 // A checked or open direct row must also get the identical answer, word
@@ -196,7 +202,7 @@ let agreed :=
   | (text ctx commands results : bytes) (row end first second observed : u32)
     : u32 -> (
     let facts := member text row end "facts";
-    let last  := find_record results second 11 (fact_count text facts end 0);
+    let last  := find_record results second 11 (problem.fact_count text facts end 0);
     let once  := find_record results first 11 0;
     match true with
       | _ when 2 < observed -> observed

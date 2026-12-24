@@ -49,15 +49,20 @@ let finished :=
       | true  -> 0
       | false -> fail (append_bytes name " exited unexpectedly")
 
-// read_file reports 27 when a zero-capacity read finds any byte.
 let run :=
-  | (dir exe input output : bytes) (executable : bool) (code : u32) -> (
+  | (dir exe input output : bytes) (executable : bool) (code : u32) ->
+    execute dir exe (arg (exe, no_args)) input output executable code
+
+// read_file reports 27 when a zero-capacity read finds any byte.
+let execute :=
+  | (dir name : bytes) (args : argv) (input output : bytes) (executable : bool)
+    (code : u32) : u32 -> (
     let error := append_bytes dir "stderr";
-    let pid   := spawn (arg (exe, no_args)) input output error executable;
-    let _     := finished exe code (wait_process pid);
+    let pid   := spawn args input output error executable;
+    let _     := finished name code (wait_process pid);
     let n     := read_file error (alloc 0);
     match n = 0 - 27 with
-      | true  -> fail (append_bytes exe " wrote to stderr")
+      | true  -> fail (append_bytes name " wrote to stderr")
       | false -> checked error n
   )
 
@@ -92,96 +97,79 @@ let source_file :=
     copy_part (alloc n) buffer n
   )
 
-// The library in the order of tono/README.md, each file after the files
-// it reads.
-let library_leaf :=
-  | (0  : u32) -> "tono/words.lyr"
-  | (1  : u32) -> "tono/terms.lyr"
-  | (2  : u32) -> "tono/forms.lyr"
-  | (3  : u32) -> "tono/linear.lyr"
-  | (4  : u32) -> "tono/numbers.lyr"
-  | (5  : u32) -> "tono/bounds.lyr"
-  | (6  : u32) -> "tono/replay_rules.lyr"
-  | (7  : u32) -> "tono/replay.lyr"
-  | (8  : u32) -> "tono/certificates.lyr"
-  | (9  : u32) -> "tono/search.lyr"
-  | (10 : u32) -> "tono/differences.lyr"
-  | (11 : u32) -> "tono/cases.lyr"
-  | (12 : u32) -> "tono/paths.lyr"
-  | (13 : u32) -> "tono/logic.lyr"
-  | (14 : u32) -> "tono/solve.lyr"
-  | (15 : u32) -> "tono/session.lyr"
-  | (_  : u32) -> ""
+// The programs of this suite.
+let program := (
+  | solver_process
+  | second_client
+  | library_checks
+  | kernel_adapter
+  | changed_copies
+)
 
-// How many files library_leaf names. The entry file comes next.
-let library_size := 16
+let name_of :=
+  | (what : program) : bytes -> match what with
+    | solver_process -> "solver"
+    | second_client  -> "client"
+    | library_checks -> "parts"
+    | kernel_adapter -> "adapter"
+    | changed_copies -> "mutate"
 
-// The client never includes a solver or compiler source.
-let client_leaf :=
-  | (0  : u32) -> "tests/solver/json.lyr"
-  | (1  : u32) -> "tests/solver/formula.lyr"
-  | (2  : u32) -> "tests/solver/logic.lyr"
-  | (3  : u32) -> "tests/solver/paths.lyr"
-  | (4  : u32) -> "tests/solver/problem.lyr"
-  | (5  : u32) -> "tests/solver/phases.lyr"
-  | (6  : u32) -> "tests/solver/forged.lyr"
-  | (7  : u32) -> "tests/solver/judge.lyr"
-  | (8  : u32) -> "tests/solver/wire_checks.lyr"
-  | (9  : u32) -> "tests/solver/wire_bounds.lyr"
-  | (10 : u32) -> "tests/solver/wire_split.lyr"
-  | (11 : u32) -> "tests/solver/wire.lyr"
-  | (12 : u32) -> "tests/solver/main.lyr"
-  | (_  : u32) -> ""
+// Each file stands after the files that it reads. The client never includes a
+// solver or compiler source. The kernel adapter joins the dependent checker
+// core, whose recheck is the kernel, with its own files and no solver source.
+let files_of :=
+  | (what : program) : argv -> match what with
+    | solver_process -> library "main"
+    | changed_copies -> library "tests/mutants"
+    | library_checks -> files "tono/" "words terms numbers tests/parts"
+    | second_client  -> (
+      let client := "json formula logic paths problem phases forged judge ";
+      let checks := "wire_checks wire_bounds wire_split wire main";
+      files "tests/solver/" (append_bytes client checks)
+    )
+    | kernel_adapter -> (
+      let terms := "arena syntax terms substitution kernel kernel_sums ";
+      let core  := append_bytes terms "paths pairs sums groups check declarations ";
+      let proof := append_bytes core "solver solver_proof solver_check ";
+      let rest  := "solver_path solver_induction solver_main";
+      files "lyren/compiler/dependent/" (append_bytes proof rest)
+    )
 
-// The kernel adapter joins the dependent checker core, whose recheck is
-// the kernel, with its own files. It includes no solver source.
-let adapter_leaf :=
-  | (0  : u32) -> "arena.lyr"
-  | (1  : u32) -> "syntax.lyr"
-  | (2  : u32) -> "terms.lyr"
-  | (3  : u32) -> "substitution.lyr"
-  | (4  : u32) -> "kernel.lyr"
-  | (5  : u32) -> "kernel_sums.lyr"
-  | (6  : u32) -> "paths.lyr"
-  | (7  : u32) -> "pairs.lyr"
-  | (8  : u32) -> "sums.lyr"
-  | (9  : u32) -> "groups.lyr"
-  | (10 : u32) -> "check.lyr"
-  | (11 : u32) -> "declarations.lyr"
-  | (12 : u32) -> "solver.lyr"
-  | (13 : u32) -> "solver_proof.lyr"
-  | (14 : u32) -> "solver_check.lyr"
-  | (15 : u32) -> "solver_path.lyr"
-  | (16 : u32) -> "solver_induction.lyr"
-  | (17 : u32) -> "solver_main.lyr"
-  | (_  : u32) -> ""
+// The library in the order of tono/README.md and the file with main behind it.
+let library :=
+  | (entry : bytes) : argv -> (
+    let first := "words terms forms linear numbers bounds replay_rules replay ";
+    let last  := "certificates search differences cases paths logic solve session ";
+    files "tono/" (append_bytes first (append_bytes last entry))
+  )
 
-// Three files of the library with the checks that no session can make.
-let parts_leaf :=
-  | (0 : u32) -> "tono/words.lyr"
-  | (1 : u32) -> "tono/terms.lyr"
-  | (2 : u32) -> "tono/numbers.lyr"
-  | (3 : u32) -> "tests/solver/parts.lyr"
-  | (_ : u32) -> ""
+// The path of each name in a list, all of them below one directory.
+let files :=
+  | (dir names : bytes) : argv -> files_at dir names 0
 
-// Units: 0 the solver process, 1 the client, 2 the checks of library parts,
-// 3 the kernel adapter, 4 the program that changes certificates.
-let unit_leaf :=
-  | (unit i : u32) : bytes -> match unit with
-    | 0 -> library_unit "tono/main.lyr" i
-    | 1 -> client_leaf i
-    | 2 -> parts_leaf i
-    | 3 -> match size (adapter_leaf i) with
-      | 0 -> ""
-      | _ -> append_bytes "lyren/compiler/dependent/" (adapter_leaf i)
-    | _ -> library_unit "tests/solver/mutants.lyr" i
+let files_at :=
+  | (dir names : bytes) (at : u32) : argv -> match at < size names with
+    | false -> no_args
+    | true  -> (
+      let end  := name_end names at;
+      let name := name_part (alloc (end - at)) names at 0;
+      let path := append_bytes dir (append_bytes name ".lyr");
+      arg (path, files_at dir names (end + 1))
+    )
 
-// The whole library and the file with main behind it.
-let library_unit :=
-  | (entry : bytes) (i : u32) : bytes -> match true with
-    | _ when i < library_size -> library_leaf i
-    | _ when i = library_size -> entry
-    | _                       -> ""
+let name_end :=
+  | (names : bytes) (at : u32) : u32 -> match true with
+    | _ when at = size names      -> at
+    | _ when get (names, at) = 32 -> at
+    | _                           -> name_end names (at + 1)
+
+let name_part :=
+  | (name names : bytes) (at i : u32) : bytes -> match i = size name with
+    | true  -> name
+    | false -> (
+      let _ := put (name, i, get (names, at + i));
+      name_part name names at (i + 1)
+    )
 
 let write_all :=
   | (path : bytes) (fd : u32) (buffer : bytes) (i end : u32) : u32 -> match i = end with
@@ -215,38 +203,16 @@ let append_chunks :=
       | false -> total
   )
 
-// Stream the sources of one unit through one buffer, each followed by one
-// LF. The program arena is never freed, so a unit of about 80 KB built by
-// repeated joins would exhaust it.
-let stream_unit :=
-  | (path : bytes) (fd : u32) (buffer : bytes) (unit i : u32) : u32 -> (
-    let leaf := unit_leaf unit i;
-    match size leaf with
-      | 0 -> checked path (host_close fd)
-      | _ -> (
-        let n := load leaf buffer;
-        let _ := write_all path fd buffer 0 n;
-        let _ := write_all path fd "\n"   0 1;
-        stream_unit path fd buffer unit (i + 1)
-      )
-  )
-
-let unit_source :=
-  | (dir : bytes) (unit : u32) (name : bytes) -> (
-    let source := append_bytes dir (append_bytes name ".lyr");
-    let fd     := checked source (open_file source 577 384);
-    let _      := stream_unit source fd (alloc 65535) unit 0;
-    source
-  )
-
-// Compile a unit with the wide C0, because the solver and the adapter with the
-// whole checker core are close to what the plain one reads. Then lower its image
-// to an executable.
+// Join a program and compile it with the wide C0, because the solver and the
+// adapter with the whole checker core are close to what the plain one reads.
+// Then lower its image to an executable.
 let build :=
-  | (dir : bytes) (unit : u32) (name : bytes) -> (
-    let source := unit_source dir unit name;
-    let image  := append_bytes dir (append_bytes name ".b0");
-    let exe    := append_bytes dir name;
+  | (dir : bytes) (what : program) -> (
+    let exe    := append_bytes dir (name_of what);
+    let source := append_bytes exe ".lyr";
+    let image  := append_bytes exe ".b0";
+    let join   := arg ("/bin/bash", arg (".x/join.sh", files_of what));
+    let _      := execute dir ".x/join.sh" join "/dev/null" source false 0;
     let _      := run dir (append_bytes dir "c0-wide") source image false 0;
     let _      := run dir (append_bytes dir "lower3")  image  exe   true  0;
     exe
@@ -324,7 +290,7 @@ let check_report :=
 // NUL byte and the frames of that phase.
 let check_mutants :=
   | (dir : bytes) -> (
-    let mutate := build dir 4 "mutate";
+    let mutate := build dir changed_copies;
     let path   := append_bytes dir "mutate-input";
     let fd     := checked path (open_file path 577 384);
     let rows   := scenario_rows 0;
@@ -414,10 +380,10 @@ let check_forged :=
 
 let stage :=
   | (dir : bytes) (step : u32) : u32 -> match step with
-    | 0 -> size (build dir 0 "solver")
-    | 1 -> size (build dir 1 "client")
+    | 0 -> size (build dir solver_process)
+    | 1 -> size (build dir second_client)
     | 2 -> (
-      let parts := build dir 2 "parts";
+      let parts := build dir library_checks;
       run dir parts "/dev/null" (append_bytes dir "parts-output") false 0
     )
     | 3 -> check_wire dir
@@ -425,7 +391,7 @@ let stage :=
     | 5 -> run_phase dir "B" 1
     | 6 -> check_report  dir
     | 7 -> check_mutants dir
-    | 8 -> size (build dir 3 "adapter")
+    | 8 -> size (build dir kernel_adapter)
     | 9 -> check_kernel dir
     | _ -> check_forged dir
 

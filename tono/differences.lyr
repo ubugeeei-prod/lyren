@@ -13,6 +13,14 @@
 // uses. An edge has three words: both ends and its weight. A fact of another
 // shape keeps its place with the ends 17. That point never has a bound, so
 // the edge is never followed.
+let env.package.certificates.(cite_form, goal_start, key_limit, linear_node, permits)
+let env.package.forms.(slot_word)
+let env.package.linear.(row_entry)
+let env.package.search
+let env.package.terms.(chains)
+let env.package.words
+let env.package.words.(assumption_count, point_base, set_word, word_at)
+
 let edge_word :=
   | (arena : bytes) (e field : u32) -> word_at arena (point_base + e * 3 + field)
 
@@ -40,7 +48,7 @@ let write_edge :=
 // The ends of a row with at most one coefficient 1, at most one -1 and no
 // other. A missing variable is zero. Any other row has the ends 17.
 let row_ends :=
-  | (arena : bytes) (r k from to : u32) : (u32, u32) -> match k = row_width with
+  | (arena : bytes) (r k from to : u32) : (u32, u32) -> match k = words.row_width with
     | true  -> (from, to)
     | false -> (
       let entry := row_entry arena r k;
@@ -59,7 +67,7 @@ let fact_edges :=
   | (arena : bytes) (i : u32) : u32 -> match i = assumption_count arena with
     | true  -> i
     | false -> (
-      let r := kept_rows + i;
+      let r := search.kept_rows + i;
       let (from, to) := row_ends arena r 1 16 16;
       let _ := write_edge arena i from to (row_entry arena r 0);
       fact_edges arena (i + 1)
@@ -91,7 +99,7 @@ let set_bounds :=
     )
 
 let at_most :=
-  | (x y : u32) : bool -> match negative (y - x) with
+  | (x y : u32) : bool -> match words.negative (y - x) with
     | true  -> false
     | false -> true
 
@@ -105,12 +113,12 @@ let follow_edge :=
     match true with
       | _ when start = no_bound                -> false
       | _ when at_most (bound_of arena to) sum -> false
-      | _ when within_limit sum -> (
+      | _ when words.within_limit sum -> (
         let _ := set_word arena (reason_base + to) e;
         let _ := set_word arena (bound_base  + to) sum;
         true
       )
-      | _                       -> false
+      | _                             -> false
   )
 
 // Visit the edges from e on. Every visit costs one step. The outcome is 0
@@ -203,7 +211,7 @@ let append_point :=
 // reads a < b.
 let bound_form :=
   | (arena : bytes) (a b weight : u32) : u32 -> (
-    let (kind, left, right) := match negative weight with
+    let (kind, left, right) := match words.negative weight with
       | true  -> (6, 0 - weight - 1, 0)
       | false -> (7, 0, weight);
     let _      := set_word arena key_limit kind;
@@ -225,8 +233,8 @@ let cite_route :=
 // How far a part with this sum may loosen its bound: up to a <= b, as far as
 // the slack goes.
 let loosened :=
-  | (sum slack : u32) : u32 -> match negative sum with
-    | true  -> smaller slack (0 - sum)
+  | (sum slack : u32) : u32 -> match words.negative sum with
+    | true  -> words.smaller slack (0 - sum)
     | false -> 0
 
 // Prove the bound weight for count facts from place i on, and return the node.
@@ -277,22 +285,22 @@ let assign_bounds :=
     | 16 -> true
     | _  -> (
       let value := bound_of arena 16 - bound_of arena slot;
-      let _     := set_word arena (value_base + slot) value;
-      match value < exact_limit with
+      let _     := set_word arena (words.value_base + slot) value;
+      match value < words.exact_limit with
         | true  -> assign_bounds arena (slot + 1)
         | false -> false
     )
 
 let refuted_by_bounds :=
   | (arena : bytes) : bool -> match assign_bounds arena 0 with
-    | true  -> refutes_goal arena
+    | true  -> search.refutes_goal arena
     | false -> false
 
 // Enter the edges of the facts and of the variables. Return the mask of the
 // variables and the number of the edges.
 let enter_edges :=
   | (arena : bytes) : (u32, u32) -> (
-    let mask := key_mask arena;
+    let mask := search.key_mask arena;
     (mask, variable_edges arena mask 0 (fact_edges arena 0))
   )
 
@@ -305,7 +313,7 @@ let served_ends :=
       | false -> (17, 17)
     | _                      -> (17, 17)
 
-let no_proof := 4
+let {package} no_proof := 4
 
 let prove_route :=
   | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
@@ -329,7 +337,7 @@ let prove_route :=
 // Status 0 is a proof and its node, status 3 an open problem and its reason, 1
 // for a spent budget and 3 for facts that contradict each other, of which no goal
 // follows yet. Any other end is no_proof.
-let prove_open :=
+let {package} prove_open :=
   | (arena : bytes) (budget order spent side : u32) : (u32, u32, u32) -> (
     let count := match permits arena 2 with
       | true  -> assumption_count arena
@@ -339,14 +347,14 @@ let prove_open :=
       | true  -> match side < count with
         | true  -> count
         | false -> count + 1 + count * (count - 1) / 2;
-    let limit := smaller (budget - spent) candidates;
+    let limit := words.smaller (budget - spent) candidates;
     let (chosen, first, second) := match order with
-      | 0 -> forward_success arena 0 limit count side
-      | _ -> reverse_success arena limit count side (limit, 0, 0);
+      | 0 -> search.forward_success arena 0 limit count side
+      | _ -> search.reverse_success arena limit count side (limit, 0, 0);
     let (source, target) := served_ends arena;
     match true with
       | _ when chosen < limit     -> (
-        let node := emit_linear arena chosen count side first second;
+        let node := search.emit_linear arena chosen count side first second;
         (0, node, spent + chosen + 1)
       )
       | _ when limit < candidates -> (3, 1, budget)
@@ -368,17 +376,17 @@ let refute_route :=
     match true with
       | _ when outcome = 1             -> (3, 1, after)
       | _ when outcome = 3             -> (3, 3, after)
-      | _ when refuted_by_bounds arena -> emit_countermodel arena mask after
-      | _ -> natural_countermodel arena (budget - after) after
+      | _ when refuted_by_bounds arena -> search.emit_countermodel arena mask after
+      | _ -> search.natural_countermodel arena (budget - after) after
   )
 
 // Search a countermodel after prove_open has found no proof.
-let refute_open :=
+let {package} refute_open :=
   | (arena : bytes) (budget spent : u32) : (u32, u32, u32) -> (
     let (source, target) := served_ends arena;
     match true with
-      | _ when source = 17 -> natural_countermodel arena (budget - spent) spent
-      | _ when facts_of_sort arena 1 0 ->
+      | _ when source = 17 -> search.natural_countermodel arena (budget - spent) spent
+      | _ when search.facts_of_sort arena 1 0 ->
         refute_route arena source target budget spent
-      | _                              -> (3, 2, spent)
+      | _                                     -> (3, 2, spent)
   )

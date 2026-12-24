@@ -28,10 +28,12 @@ library itself never allocates.
 | [session.lyr](session.lyr) | Session wire format |
 | [main.lyr](main.lyr) | Batch process interface |
 
-Each file reads only the files above it, so every prefix of the table
-compiles on its own. forms.lyr checks path forms with the other term
-kinds, without reaching path search, and solve.lyr follows every search
-that it chooses between.
+Each file is a module. Its imports at the top name what it takes from other
+files. A name does not repeat its module, so a caller writes `terms.kind` and
+`words.fail`. Each file reads only the files above it, so every prefix of the
+table compiles on its own. forms.lyr checks path forms with the other term
+kinds, without reaching path search, and solve.lyr follows every search that it
+chooses between.
 
 Replay shares only the problem interpretation with search: typed forms,
 rows and evaluation. Search re-checks each proof with replay before it
@@ -45,9 +47,9 @@ and link them. The unit is too large for the plain C0 soon, so use the
 names the directory that holds it as `c0_wide`, next to the native lowerer.
 
 ```sh
-cat tono/{words,terms,forms,linear,numbers,bounds,replay_rules,replay}.lyr \
-  tono/{certificates,search,differences,cases,paths,logic,solve,session,main}.lyr \
-  > .work/solver.lyr
+bash .x/join.sh tono/{words,terms,forms,linear,numbers,bounds}.lyr \
+  tono/{replay_rules,replay,certificates,search,differences,cases}.lyr \
+  tono/{paths,logic,solve,session,main}.lyr > .work/solver.lyr
 "$M/c0_wide" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -56,7 +58,9 @@ cat tono/{words,terms,forms,linear,numbers,bounds,replay_rules,replay}.lyr \
 ```
 
 On Linux x86-64 the [native replay](../tests/compiler/solver/) builds the same
-unit and drives it through the [second client](../tests/solver/).
+unit and drives it through the [second client](../tests/solver/). It also builds
+the two programs in [tests](tests/), which check names that the package keeps to
+itself.
 
 ## Package
 

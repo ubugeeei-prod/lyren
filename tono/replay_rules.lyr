@@ -1,6 +1,12 @@
 // The rules of a certificate that work with variables: what a node leaves
 // open, instances of laws, hypotheses and induction. replay.lyr checks the
 // other rules and calls these.
+let env.package.forms
+let env.package.forms.(constructor_slot, input_count)
+let env.package.linear.(bit_at, both_masks, disjoint_masks, has_bit, slot_mask, without)
+let env.package.terms.(sort_of_arrow, splits)
+let env.package.words
+let env.package.words.(binding_base, node_field, set_word, word_at)
 
 // Replay of the rules that version 5 adds.
 //
@@ -16,7 +22,7 @@
 // free. A proof ends with none of either.
 let widen_node :=
   | (arena : bytes) (i field mask : u32) : u32 ->
-    set_word arena (node_base + i * node_width + field)
+    set_word arena (words.node_base + i * words.node_width + field)
       (both_masks (node_field arena i field) mask)
 
 // The certificate variables of a form, as the bits from 16.
@@ -38,7 +44,7 @@ let inherit_premises :=
     )
 
 // Record what node i leaves open once its rule holds.
-let close_node :=
+let {package} close_node :=
   | (arena : bytes) (i rule ps count : u32) : u32 -> (
     let _ := widen_node arena i 4 (form_locals arena (node_field arena i 0));
     match rule with
@@ -51,7 +57,7 @@ let close_node :=
       | _  -> inherit_premises arena i ps count
   )
 
-let node_closed :=
+let {package} node_closed :=
   | (arena : bytes) (i : u32) : bool -> match node_field arena i 2 with
     | 0 -> match node_field arena i 3 with
       | 0 -> node_field arena i 4 = 0
@@ -75,11 +81,11 @@ let same_instance :=
     | _ when at = finish -> true
     | _ when stands_for arena mask at ->
       match bind_form arena (word_at arena (at + 2)) (word_at arena (at + 1)) d with
-        | true  -> same_instance arena mask (at + 3) finish (form_end arena d)
+        | true  -> same_instance arena mask (at + 3) finish (forms.end arena d)
         | false -> false
     | _ -> (
       let width := head_width (word_at arena at);
-      match same_words arena at d width with
+      match words.same arena at d width with
         | true  -> same_instance arena mask (at + width) finish (d + width)
         | false -> false
     )
@@ -94,8 +100,8 @@ let bind_form :=
   | (arena : bytes) (slot sort_id d : u32) : bool -> (
     let bound := word_at arena (binding_base + slot);
     match true with
-      | _ when 0 < bound -> same_form arena bound d
-      | _ when unequal (word_at arena (d + 1)) sort_id -> false
+      | _ when 0 < bound -> forms.same arena bound d
+      | _ when words.unequal (word_at arena (d + 1)) sort_id -> false
       | _ -> set_word arena (binding_base + slot) d = d
   )
 
@@ -119,11 +125,11 @@ let all_bound :=
 
 // A listed variable that the path does not use would need a value that
 // nothing states, so such a law has no instance.
-let replay_instance :=
+let {package} instance :=
   | (arena : bytes) (ps start : u32) : u32 -> (
-    let _      := clear_words arena binding_base 32;
+    let _      := words.clear arena binding_base 32;
     let cited  := node_field arena (word_at arena ps) 0;
-    let finish := form_end arena cited;
+    let finish := forms.end arena cited;
     let (at, mask) := law_slots arena cited 0;
     match true with
       | _ when mask = 0 -> 5
@@ -144,9 +150,9 @@ let claim_about :=
 
 let variable_sort_of :=
   | (arena : bytes) (slot : u32) : u32 -> match true with
-    | _ when slot < slot_count arena -> slot_word arena slot
-    | _ when local_slot slot         -> local_sort arena slot
-    | _                              -> 0
+    | _ when slot < words.slot_count arena -> forms.slot_word  arena slot
+    | _ when forms.local_slot slot         -> forms.local_sort arena slot
+    | _                                    -> 0
 
 // Write constructor k applied to the variables listed at args. The heads
 // of the applications come first, the outermost first, then the constructor
@@ -154,7 +160,7 @@ let variable_sort_of :=
 let write_case :=
   | (arena : bytes) (k args at : u32) : u32 -> (
     let slot    := constructor_slot arena k;
-    let sort_id := slot_word arena slot;
+    let sort_id := forms.slot_word arena slot;
     let count   := input_count arena sort_id 0;
     let first   := at + count * 2;
     let _       := set_word arena first 1;
@@ -189,9 +195,9 @@ let claim_inputs :=
         | _ when 31 < slot         -> 0
         | _ when slot < 16         -> 0
         | _ when has_bit mask slot -> 0
-        | _ when claim_local arena slot (word_at arena (at + 1)) ->
+        | _ when forms.claim_local arena slot (word_at arena (at + 1)) ->
           claim_inputs arena (args + 1) (count - 1) (at + 3) (mask + bit_at slot 1)
-        | _                                                      -> 0
+        | _                                                            -> 0
     )
 
 // Whether d is the claim about one of the inputs from at that have sort s.
@@ -235,11 +241,11 @@ let keep_open :=
   )
 
 // Check premise p against constructor k and the variables listed at args.
-let replay_case :=
+let case :=
   | (arena : bytes) (i p v s k args : u32) : bool -> (
-    let scratch := work_base + 1536;
-    let count   := input_count arena (slot_word arena (constructor_slot arena k)) 0;
-    let at      := write_case arena k args scratch - 3 * count;
+    let scratch := words.work_base + 1536;
+    let count := input_count arena (forms.slot_word arena (constructor_slot arena k)) 0;
+    let at    := write_case arena k args scratch - 3 * count;
     let (_, own) := slot_mask arena (node_field arena i 0) 0;
     let used  := both_masks own (bit_at v 1);
     let wider := claim_inputs arena args count at used;
@@ -255,27 +261,27 @@ let replay_case :=
 
 // One premise and its variables for each constructor of sort s, in the
 // order of their declaration.
-let replay_constructors :=
+let constructors :=
   | (arena : bytes) (i v s k ps count args stop : u32) : u32 -> match true with
-    | _ when k = constructor_count arena    -> match args = stop with
+    | _ when k = words.constructor_count arena -> match args = stop with
       | true  -> match count with
         | 0 -> 0
         | _ -> 5
       | false -> 5
-    | _ when unequal (built_sort arena k) s ->
-      replay_constructors arena i v s (k + 1) ps count args stop
+    | _ when words.unequal (forms.built_sort arena k) s ->
+      constructors arena i v s (k + 1) ps count args stop
     | _ -> (
-      let sort_id := slot_word arena (constructor_slot arena k);
+      let sort_id := forms.slot_word arena (constructor_slot arena k);
       let after   := args + input_count arena sort_id 0;
       match true with
         | _ when count = 0    -> 5
         | _ when stop < after -> 5
-        | _ when replay_case arena i (word_at arena ps) v s k args ->
-          replay_constructors arena i v s (k + 1) (ps + 1) (count - 1) after stop
-        | _                                                        -> 5
+        | _ when case arena i (word_at arena ps) v s k args ->
+          constructors arena i v s (k + 1) (ps + 1) (count - 1) after stop
+        | _                                                 -> 5
     )
 
-let replay_induction :=
+let {package} induction :=
   | (arena : bytes) (i ps count params start : u32) : u32 -> (
     let extra := word_at arena params;
     let v     := word_at arena (params + 1);
@@ -283,20 +289,20 @@ let replay_induction :=
     let s     := match extra with
       | 0 -> 0
       | _ -> variable_sort_of arena v;
-    let _ := match local_slot v with
+    let _ := match forms.local_slot v with
       | true  -> widen_node arena i 4 (bit_at v 1)
       | false -> 0;
     match true with
       | _ when s = 0     -> 5
       | _ when count = 0 -> 5
       | _ when word_at arena start = 14 ->
-        replay_constructors arena i v s 0 ps count first (params + 1 + extra)
+        constructors arena i v s 0 ps count first (params + 1 + extra)
       | _                               -> 5
   )
 
 // Whether a form of this kind can be a hypothesis: a path, and for a proof by
 // cases a comparison or another disjunction.
-let assumable :=
+let {package} assumable :=
   | (arena : bytes) (kind : u32) : bool -> match kind with
     | 14 -> true
     | 6  -> splits arena
@@ -310,7 +316,7 @@ let close_side :=
   | (arena : bytes) (i p side h : u32) : u32 -> (
     let _ := match has_bit (node_field arena p (2 + h / 32)) (h % 32) with
       | false -> false
-      | true  -> match same_form arena side (node_field arena h 0) with
+      | true  -> match forms.same arena side (node_field arena h 0) with
         | true  -> false
         | false -> keep_open arena i h 0;
     match h = i with
@@ -321,20 +327,20 @@ let close_side :=
 // Rule 12: the first premise states a disjunction and the others prove the
 // conclusion, one from each side. The hypothesis of a side closes only in the
 // proof of its own case.
-let replay_split :=
+let {package} split :=
   | (arena : bytes) (i ps start : u32) : u32 -> (
     let fact   := node_field arena (word_at arena ps) 0;
     let first  := word_at arena (ps + 1);
     let second := word_at arena (ps + 2);
     match word_at arena fact with
-      | 12 -> match same_form arena start (node_field arena first 0) with
+      | 12 -> match forms.same arena start (node_field arena first 0) with
         | false -> 5
-        | true  -> match same_form arena start (node_field arena second 0) with
+        | true  -> match forms.same arena start (node_field arena second 0) with
           | false -> 5
           | true  -> (
             let _ := inherit_premises arena i ps 1;
             let _ := close_side arena i first (fact + 1) 0;
-            let _ := close_side arena i second (form_end arena (fact + 1)) 0;
+            let _ := close_side arena i second (forms.end arena (fact + 1)) 0;
             0
           )
       | _  -> 5

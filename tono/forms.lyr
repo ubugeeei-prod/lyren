@@ -1,11 +1,15 @@
 // Prefix forms of terms, with the laws and constructors that are written in
 // them. A form lists each term before its operands. Checking one reads
 // words from outside, so it trusts none of them.
+let env.package.terms
+let env.package.terms.(element_sort, sort_of_arrow)
+let env.package.words
+let env.package.words.(set_word, unequal, word_at)
 
 // Where the first operand of a form starts: after the kind and the sort of
 // an arithmetic term or an application, after the kind of a proposition.
 // Zero for a leaf.
-let operand_start :=
+let {package} operand_start :=
   | (kind at : u32) : u32 -> match kind with
     | 1 -> 0
     | 2 -> 0
@@ -18,30 +22,30 @@ let operand_start :=
 // Write the prefix form of a term at a word position and return the next
 // position, or zero when the limit would be exceeded. Variables appear as
 // their slot, so the form never depends on term numbering.
-let serialize :=
+let {package} serialize :=
   | (arena : bytes) (t at limit : u32) : u32 -> (
-    let kind  := term_kind arena t;
+    let kind  := terms.kind arena t;
     let start := operand_start kind at;
     match limit < at + 3 with
       | true  -> 0
       | false -> (
         let _ := set_word arena at kind;
         let _ := match kind < 6 with
-          | true  -> set_word arena (at + 1) (term_sort arena t)
+          | true  -> set_word arena (at + 1) (terms.sort arena t)
           | false -> 0;
         match start with
           | 0 -> match kind with
             | 9 -> at + 1
             | _ -> (
-              let _ := set_word arena (at + 2) (term_word arena t 2);
+              let _ := set_word arena (at + 2) (terms.word arena t 2);
               at + 3
             )
           | _ -> (
-            let next := serialize arena (term_word arena t 2) start limit;
+            let next := serialize arena (terms.word arena t 2) start limit;
             match true with
               | _ when next = 0  -> 0
               | _ when kind = 10 -> next
-              | _                -> serialize arena (term_word arena t 3) next limit
+              | _                -> serialize arena (terms.word arena t 3) next limit
           )
       )
   )
@@ -50,23 +54,23 @@ let serialize :=
 // Return the next position and the sort, or position zero when the words do
 // not form a typed term. Regions are followed by other arena words, so
 // reading three words past a short end stays inside the arena.
-let check_term :=
-  | (arena : bytes) (at end room : u32) : (u32, u32) -> (
+let {package} check_term :=
+  | (arena : bytes) (at stop room : u32) : (u32, u32) -> (
     let kind  := word_at arena at;
     let start := operand_start kind at;
     match true with
-      | _ when room = 0     -> (0, 0)
-      | _ when end < at + 1 -> (0, 0)
-      | _ when start = 0    -> check_leaf arena at end kind
+      | _ when room = 0      -> (0, 0)
+      | _ when stop < at + 1 -> (0, 0)
+      | _ when start = 0     -> check_leaf arena at stop kind
       | _ -> (
-        let (middle, left) := check_term arena start end (room - 1);
+        let (middle, left) := check_term arena start stop (room - 1);
         let (next, right) := match true with
           | _ when middle = 0 -> (0, 0)
           | _ when kind = 10  -> (middle, left)
-          | _                 -> check_term arena middle end (room - 1);
+          | _                 -> check_term arena middle stop (room - 1);
         let sort_id := match next with
           | 0 -> 0
-          | _ -> form_sort arena at middle left right;
+          | _ -> sort arena at middle left right;
         match sort_id with
           | 0 -> (0, 0)
           | _ -> (next, sort_id)
@@ -76,16 +80,16 @@ let check_term :=
 // A slot word holds the sort below 256 and, for a proof, its path term
 // plus one above it.
 let check_leaf :=
-  | (arena : bytes) (at end kind : u32) : (u32, u32) -> (
+  | (arena : bytes) (at stop kind : u32) : (u32, u32) -> (
     let sort_id := word_at arena (at + 1);
     let operand := word_at arena (at + 2);
     match true with
-      | _ when kind = 9     -> (at + 1, 3)
-      | _ when end < at + 3 -> (0, 0)
-      | _ when kind = 1     -> match variable_known arena operand sort_id with
+      | _ when kind = 9      -> (at + 1, 3)
+      | _ when stop < at + 3 -> (0, 0)
+      | _ when kind = 1 -> match variable_known arena operand sort_id with
         | true  -> (at + 3, sort_id)
         | false -> (0, 0)
-      | _ -> match fits_sort arena sort_id operand with
+      | _ -> match terms.fits_sort arena sort_id operand with
         | true  -> (at + 3, sort_id)
         | false -> (0, 0)
   )
@@ -93,7 +97,7 @@ let check_leaf :=
 // The sort of a form whose operands have the sorts left and right, or zero
 // when it is ill-typed. An arithmetic form and an application state their
 // sort after the kind.
-let form_sort :=
+let sort :=
   | (arena : bytes) (at middle left right : u32) : u32 -> (
     let kind   := word_at arena at;
     let stated := word_at arena (at + 1);
@@ -102,10 +106,10 @@ let form_sort :=
       | _ when kind = 8           -> law_sort arena at middle left right
       | _ when unequal left right -> 0
       | _ when kind - 3 < 2  -> match true with
-        | _ when unequal stated left -> 0
-        | _ when numeric_sort left   -> left
-        | _                          -> 0
-      | _ when kind - 6 < 2  -> match numeric_sort left with
+        | _ when unequal stated left     -> 0
+        | _ when terms.numeric_sort left -> left
+        | _                              -> 0
+      | _ when kind - 6 < 2  -> match terms.numeric_sort left with
         | true  -> 3
         | false -> 0
       | _ when kind - 10 < 4 -> match left with
@@ -134,8 +138,8 @@ let path_sort :=
         | false -> 0
     | _                  -> 0
 
-let slot_word :=
-  | (arena : bytes) (slot : u32) : u32 -> word_at arena (slot_base + slot)
+let {package} slot_word :=
+  | (arena : bytes) (slot : u32) : u32 -> word_at arena (words.slot_base + slot)
 
 // The path term a proof of sort 5 inhabits.
 let slot_type :=
@@ -148,20 +152,20 @@ let same_slot_type :=
     let sort_y := slot_word arena y % 256;
     match true with
       | _ when unequal sort_x sort_y -> false
-      | _ when sort_x = 5 -> same_term arena (slot_type arena x) (slot_type arena y)
+      | _ when sort_x = 5 -> terms.same arena (slot_type arena x) (slot_type arena y)
       | _                 -> true
   )
 
 // Zero for any proposition that is not a comparison. An atom's slot sits
 // where a comparison keeps its sort, so the kind must be checked first.
-let compared_sort :=
+let {package} compared_sort :=
   | (arena : bytes) (at : u32) : u32 -> match word_at arena at - 6 < 2 with
     | true  -> word_at arena (at + 2)
     | false -> 0
 
 // The position after a form that serialize has written or check_term has
 // accepted.
-let form_end :=
+let {package} end :=
   | (arena : bytes) (at : u32) : u32 -> (
     let kind  := word_at arena at;
     let start := operand_start kind at;
@@ -169,15 +173,15 @@ let form_end :=
       | 1  -> at + 3
       | 2  -> at + 3
       | 9  -> at + 1
-      | 10 -> form_end arena start
-      | _  -> form_end arena (form_end arena start)
+      | 10 -> end arena start
+      | _  -> end arena (end arena start)
   )
 
-let same_form :=
+let {package} same :=
   | (arena : bytes) (x y : u32) : bool -> (
-    let length := form_end arena x - x;
-    match form_end arena y - y = length with
-      | true  -> same_words arena x y length
+    let length := end arena x - x;
+    match end arena y - y = length with
+      | true  -> words.same arena x y length
       | false -> false
   )
 
@@ -186,37 +190,37 @@ let same_form :=
 // kind 8, the variable and the rest of the law. The constructors of a
 // carrier are functions into it that together reach each of its elements,
 // so a claim about every element follows from one case per constructor.
-let declare_law :=
+let {package} declare_law :=
   | (arena : bytes) (v body : u32) : u32 -> match true with
     | _ when law_variable arena v -> match law_body arena body with
-      | false -> fail_arena arena 2
-      | true  -> match lists_slot arena body (term_word arena v 2) with
-        | true  -> fail_arena arena 2
-        | false -> add_term arena 8 6 v body
-    | _                           -> fail_arena arena 2
+      | false -> words.fail arena 2
+      | true  -> match lists_slot arena body (terms.word arena v 2) with
+        | true  -> words.fail arena 2
+        | false -> terms.add arena 8 6 v body
+    | _                           -> words.fail arena 2
 
 let law_variable :=
-  | (arena : bytes) (v : u32) : bool -> match laws arena with
+  | (arena : bytes) (v : u32) : bool -> match terms.laws arena with
     | false -> false
-    | true  -> match element_sort arena (sort_of_known arena v) with
-      | true  -> term_kind arena v = 1
+    | true  -> match element_sort arena (terms.sort_of_known arena v) with
+      | true  -> terms.kind arena v = 1
       | false -> false
 
 // The rest is another law or a path between elements. A path between
 // proofs has no law, because the type of a proof can name a variable.
 let law_body :=
-  | (arena : bytes) (body : u32) : bool -> match sort_of_known arena body with
+  | (arena : bytes) (body : u32) : bool -> match terms.sort_of_known arena body with
     | 6 -> true
-    | 3 -> match term_kind arena body with
-      | 14 -> element_sort arena (term_sort arena (term_word arena body 2))
+    | 3 -> match terms.kind arena body with
+      | 14 -> element_sort arena (terms.sort arena (terms.word arena body 2))
       | _  -> false
     | _ -> false
 
-let lists_slot :=
-  | (arena : bytes) (body slot : u32) : bool -> match term_kind arena body with
-    | 8 -> match term_word arena (term_word arena body 2) 2 = slot with
+let {package} lists_slot :=
+  | (arena : bytes) (body slot : u32) : bool -> match terms.kind arena body with
+    | 8 -> match terms.word arena (terms.word arena body 2) 2 = slot with
       | true  -> true
-      | false -> lists_slot arena (term_word arena body 3) slot
+      | false -> lists_slot arena (terms.word arena body 3) slot
     | _ -> false
 
 // The sort of an untrusted law form, or zero.
@@ -237,24 +241,24 @@ let result_sort :=
     | 0 -> sort_id
     | _ -> result_sort arena (sort_of_arrow arena sort_id 1)
 
-let input_count :=
+let {package} input_count :=
   | (arena : bytes) (sort_id n : u32) : u32 -> match sort_of_arrow arena sort_id 1 with
     | 0 -> n
     | _ -> input_count arena (sort_of_arrow arena sort_id 1) (n + 1)
 
-let constructor_slot :=
-  | (arena : bytes) (k : u32) -> word_at arena (constructor_base + k)
+let {package} constructor_slot :=
+  | (arena : bytes) (k : u32) -> word_at arena (words.constructor_base + k)
 
 // The carrier that constructor k builds.
-let built_sort :=
+let {package} built_sort :=
   | (arena : bytes) (k : u32) : u32 ->
     result_sort arena (slot_word arena (constructor_slot arena k))
 
 let find_constructor :=
   | (arena : bytes) (slot k : u32) : u32 -> match true with
-    | _ when k = constructor_count arena     -> k
-    | _ when constructor_slot arena k = slot -> k
-    | _                                      -> find_constructor arena slot (k + 1)
+    | _ when k = words.constructor_count arena -> k
+    | _ when constructor_slot arena k = slot   -> k
+    | _                                        -> find_constructor arena slot (k + 1)
 
 // An input is the carrier itself or a sort declared before it. No such sort
 // can mention the carrier, so no constructor takes a function on it.
@@ -266,49 +270,49 @@ let inputs_fit :=
       | _ -> inputs_fit arena (sort_of_arrow arena sort_id 1) carrier
 
 // Declare a variable as the next constructor of the carrier it leads to.
-let declare_constructor :=
+let {package} declare_constructor :=
   | (arena : bytes) (t : u32) : u32 -> (
-    let n       := constructor_count arena;
-    let sort_id := sort_of_known arena t;
+    let n       := words.constructor_count arena;
+    let sort_id := terms.sort_of_known arena t;
     let carrier := result_sort arena sort_id;
     let valid   := match law_variable arena t with
       | false -> false
-      | true  -> match declared_sort arena carrier with
+      | true  -> match terms.declared_sort arena carrier with
         | true  -> inputs_fit arena sort_id carrier
         | false -> false;
     match true with
-      | _ when n = constructor_limit -> fail_arena arena failure_capacity
+      | _ when n = words.constructor_limit -> words.fail arena terms.failure_capacity
       | _ when valid -> (
-        let slot := term_word arena t 2;
+        let slot := terms.word arena t 2;
         match find_constructor arena slot 0 < n with
-          | true  -> fail_arena arena 2
+          | true  -> words.fail arena 2
           | false -> (
-            let _ := set_word arena (constructor_base + n) slot;
+            let _ := set_word arena (words.constructor_base + n) slot;
             set_word arena 14 (n + 1)
           )
       )
-      | _            -> fail_arena arena 2
+      | _            -> words.fail arena 2
   )
 
 // Slots from 16 are variables of the certificate itself. Such a slot has
 // one sort in the whole certificate, fixed by its first use.
-let local_slot :=
+let {package} local_slot :=
   | (slot : u32) : bool -> slot - 16 < 16
 
-let local_sort :=
-  | (arena : bytes) (slot : u32) : u32 -> word_at arena (local_base + slot - 16)
+let {package} local_sort :=
+  | (arena : bytes) (slot : u32) : u32 -> word_at arena (words.local_base + slot - 16)
 
-let claim_local :=
+let {package} claim_local :=
   | (arena : bytes) (slot sort_id : u32) : bool -> match local_sort arena slot with
-    | 0 -> match laws arena with
+    | 0 -> match terms.laws arena with
       | false -> false
       | true  -> match element_sort arena sort_id with
-        | true  -> set_word arena (local_base + slot - 16) sort_id = sort_id
+        | true  -> set_word arena (words.local_base + slot - 16) sort_id = sort_id
         | false -> false
     | _ -> local_sort arena slot = sort_id
 
 let variable_known :=
   | (arena : bytes) (slot sort_id : u32) : bool -> match true with
-    | _ when slot < slot_count arena -> slot_word arena slot % 256 = sort_id
-    | _ when local_slot slot         -> claim_local arena slot sort_id
-    | _                              -> false
+    | _ when slot < words.slot_count arena -> slot_word arena slot % 256 = sort_id
+    | _ when local_slot slot               -> claim_local arena slot sort_id
+    | _                                    -> false

@@ -14,7 +14,16 @@
 // Results: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown rule,
 // 4 foreign assumption, 5 failed rule check, 6 other goal, 7 other
 // signature, 8 open hypothesis or certificate variable.
-let replay_certificate :=
+let env.package.bounds
+let env.package.bounds.(premise_form)
+let env.package.forms
+let env.package.linear.(bit_count, first_bytes, holds_byte, next_bytes, slot_mask)
+let env.package.replay_rules
+let env.package.terms.(assumption_word, find_assumption, laws, splits)
+let env.package.words
+let env.package.words.(unequal, word_at)
+
+let {package} certificate :=
   | (arena : bytes) (goal goal_end at end : u32) : u32 -> (
     let count := word_at arena (at + 3);
     match true with
@@ -22,23 +31,23 @@ let replay_certificate :=
       | _ when unequal (word_at arena at) 1 -> 1
       | _ when unequal (word_at arena (at + 1)) (word_at arena 2) -> 7
       | _ when unequal (word_at arena (at + 2)) (word_at arena 3) -> 7
-      | _ when count = 0          -> 1
-      | _ when node_limit < count -> 1
+      | _ when count = 0                -> 1
+      | _ when words.node_limit < count -> 1
       | _ -> (
-        let _ := clear_words arena local_base 16;
-        replay_nodes arena goal goal_end (at + 4) end 0 count
+        let _ := words.clear arena words.local_base 16;
+        nodes arena goal goal_end (at + 4) end 0 count
       )
   )
 
-let replay_nodes :=
+let {package} nodes :=
   | (arena : bytes) (goal goal_end at end i count : u32) : u32 -> match i = count with
     | true  -> match at = end with
       | true  -> final_conclusion arena goal goal_end (count - 1)
       | false -> 1
     | false -> (
-      let (next, reason) := replay_node arena at end i;
+      let (next, reason) := node arena at end i;
       match reason with
-        | 0 -> replay_nodes arena goal goal_end next end (i + 1) count
+        | 0 -> nodes arena goal goal_end next end (i + 1) count
         | _ -> reason
     )
 
@@ -46,40 +55,40 @@ let final_conclusion :=
   | (arena : bytes) (goal goal_end last : u32) : u32 -> (
     let length := goal_end - goal;
     match true with
-      | _ when unequal (node_field arena last 1) length -> 6
-      | _ when same_words arena goal (node_field arena last 0) length ->
-        match node_closed arena last with
+      | _ when unequal (words.node_field arena last 1) length -> 6
+      | _ when words.same arena goal (words.node_field arena last 0) length ->
+        match replay_rules.node_closed arena last with
           | true  -> 0
           | false -> 8
-      | _                                                             -> 6
+      | _                                                                   -> 6
   )
 
 // Bound every count before using it in an address.
-let replay_node :=
+let node :=
   | (arena : bytes) (at end i : u32) : (u32, u32) -> (
     let premises := word_at arena (at + 1);
     let params   := at + 2 + premises;
     match true with
-      | _ when end < at + 2          -> (0, 1)
-      | _ when node_limit < premises -> (0, 1)
-      | _ when end < params + 1      -> (0, 1)
-      | _                            -> replay_parameters arena at end i params
+      | _ when end < at + 2                -> (0, 1)
+      | _ when words.node_limit < premises -> (0, 1)
+      | _ when end < params + 1            -> (0, 1)
+      | _                                  -> parameters arena at end i params
   )
 
-let replay_parameters :=
+let parameters :=
   | (arena : bytes) (at end i params : u32) : (u32, u32) -> (
     let count     := word_at arena params;
     let length_at := params + 1 + count;
     match true with
-      | _ when certificate_limit < count -> (0, 1)
-      | _ when end < length_at + 1       -> (0, 1)
+      | _ when words.certificate_limit < count -> (0, 1)
+      | _ when end < length_at + 1             -> (0, 1)
       | _ -> (
         let length := word_at arena length_at;
         let next   := length_at + 1 + length;
         match true with
-          | _ when certificate_limit < length -> (0, 1)
-          | _ when end < next                 -> (0, 1)
-          | _ -> (next, replay_conclusion arena at i params (length_at + 1) next)
+          | _ when words.certificate_limit < length -> (0, 1)
+          | _ when end < next -> (0, 1)
+          | _ -> (next, conclusion arena at i params (length_at + 1) next)
       )
   )
 
@@ -91,9 +100,9 @@ let earlier_premises :=
       | false -> false
 
 // A node states a proposition or a law. Their forms have the sorts 3 and 6.
-let replay_conclusion :=
+let conclusion :=
   | (arena : bytes) (at i params start next : u32) : u32 -> (
-    let (stop, sort_id) := check_term arena start next depth_limit;
+    let (stop, sort_id) := forms.check_term arena start next words.depth_limit;
     match sort_id with
       | 3 when stop = next -> replay_statement arena at i params start next
       | 6 when stop = next -> replay_statement arena at i params start next
@@ -107,64 +116,64 @@ let replay_statement :=
       | false -> 2
       | true  -> (
         let rule    := word_at arena at;
-        let node_at := clear_words arena (node_base + i * node_width) 5 - 5;
-        let _       := set_word arena node_at start;
-        let _       := set_word arena (node_at + 1) (next - start);
-        let verdict := replay_rule arena i rule (at + 2) premises params start next;
+        let node_at := words.clear arena (words.node_base + i * words.node_width) 5 - 5;
+        let _       := words.set_word arena node_at start;
+        let _       := words.set_word arena (node_at + 1) (next - start);
+        let verdict := by_rule arena i rule (at + 2) premises params start next;
         match verdict with
-          | 0 -> close_node arena i rule (at + 2) premises
+          | 0 -> replay_rules.close_node arena i rule (at + 2) premises
           | _ -> verdict
       )
   )
 
-let replay_rule :=
+let by_rule :=
   | (arena : bytes) (i rule ps count params start finish : u32) : u32 -> (
     let extra := word_at arena params;
     match rule with
       | 1 -> match true with
         | _ when unequal count 0 -> 5
         | _ when unequal extra 1 -> 5
-        | _ -> replay_assumption arena (word_at arena (params + 1)) start finish
+        | _ -> assumption arena (word_at arena (params + 1)) start finish
       | 2 -> match true with
         | _ when unequal extra count -> 5
         | _ when compares_naturals arena ps count start ->
-          replay_linear arena ps (params + 1) count start
+          bounds.replay_linear arena ps (params + 1) count start
         | _                                             -> 5
       | 3 -> match extra = 0 with
-        | true  -> replay_cases arena ps count start
+        | true  -> cases arena ps count start
         | false -> 5
       | _ -> match true with
         | _ when rule - 4 < 4 -> match extra with
-          | 0 -> replay_path arena rule ps count start
+          | 0 -> path arena rule ps count start
           | _ -> 5
         | _ when laws arena   ->
-          replay_scoped arena i rule ps count params start
+          scoped arena i rule ps count params start
         | _                   -> 3
   )
 
 // The rules of versions 5 and 7, and of version 8 the two cases of a disjunction
 // with the hypotheses that they need.
-let replay_scoped :=
+let scoped :=
   | (arena : bytes) (i rule ps count params start : u32) : u32 -> (
     let extra := word_at arena params;
     match rule with
       | 8  -> match count with
-        | 1 when extra = 0 -> replay_instance arena ps start
+        | 1 when extra = 0 -> replay_rules.instance arena ps start
         | _                -> 5
       | 9  -> match count + extra with
-        | 0 -> match assumable arena (word_at arena start) with
+        | 0 -> match replay_rules.assumable arena (word_at arena start) with
           | true  -> 0
           | false -> 5
         | _ -> 5
-      | 10 -> replay_induction arena i ps count params start
+      | 10 -> replay_rules.induction arena i ps count params start
       | 11 -> match true with
         | _ when word_at arena 3 < 7 -> 3
         | _ when 0 < extra % 4       -> 5
         | _ when compares_naturals arena ps count start ->
-          replay_bounds arena ps count params start
+          bounds.replay arena ps count params start
         | _                                             -> 5
       | 12 when splits arena -> match count with
-        | 3 when extra = 0 -> replay_split arena i ps start
+        | 3 when extra = 0 -> replay_rules.split arena i ps start
         | _                -> 5
       | _                    -> 3
   )
@@ -172,14 +181,14 @@ let replay_scoped :=
 // Whether the conclusion and every premise compare naturals.
 let compares_naturals :=
   | (arena : bytes) (ps count start : u32) : bool ->
-    match compared_sort arena start with
-      | 1 -> premises_compare arena 1 ps count
+    match forms.compared_sort arena start with
+      | 1 -> bounds.premises_compare arena 1 ps count
       | _ -> false
 
 // Rule 4 is reflexivity, 5 symmetry and 6 transitivity of paths. Rule 7 is
 // congruence: equal functions at equal inputs have equal results. Each
 // takes a fixed number of premises, and so do an instance and a hypothesis.
-let path_arity :=
+let {package} path_arity :=
   | (rule : u32) : u32 -> match rule with
     | 4 -> 0
     | 5 -> 1
@@ -187,11 +196,11 @@ let path_arity :=
     | 9 -> 0
     | _ -> 2
 
-let replay_path :=
+let path :=
   | (arena : bytes) (rule ps count start : u32) : u32 -> match true with
     | _ when unequal count (path_arity rule) -> 5
     | _ when path_premises arena ps count    -> match word_at arena start with
-      | 14 -> replay_sides arena rule ps (start + 1) (right_side arena start)
+      | 14 -> sides arena rule ps (start + 1) (right_side arena start)
       | _  -> 5
     | _                                      -> 5
 
@@ -204,18 +213,18 @@ let path_premises :=
 
 // The left side of a path form follows its kind.
 let right_side :=
-  | (arena : bytes) (form : u32) : u32 -> form_end arena (form + 1)
+  | (arena : bytes) (form : u32) : u32 -> forms.end arena (form + 1)
 
 // Compare x with y, then z with w.
 let same_forms :=
-  | (arena : bytes) (x y z w : u32) : u32 -> match same_form arena x y with
-    | true  -> match same_form arena z w with
+  | (arena : bytes) (x y z w : u32) : u32 -> match forms.same arena x y with
+    | true  -> match forms.same arena z w with
       | true  -> 0
       | false -> 5
     | false -> 5
 
 // The conclusion states a path between the forms at left and right.
-let replay_sides :=
+let sides :=
   | (arena : bytes) (rule ps left right : u32) : u32 -> match rule with
     | 4 -> same_forms arena left right left right
     | 5 -> (
@@ -225,44 +234,44 @@ let replay_sides :=
     | 6 -> (
       let first  := premise_form arena ps 0;
       let second := premise_form arena ps 1;
-      match same_form arena (right_side arena first) (second + 1) with
+      match forms.same arena (right_side arena first) (second + 1) with
         | true  ->
           same_forms arena left (first + 1) right (right_side arena second)
         | false -> 5
     )
     | _ -> match word_at arena left with
       | 5 -> match word_at arena right with
-        | 5 -> replay_congruence arena ps (left + 2) (right + 2)
+        | 5 -> congruence arena ps (left + 2) (right + 2)
         | _ -> 5
       | _ -> 5
 
 // From path f g and path x y conclude path (f x) (g y). An application
 // form holds its function, then its input.
-let replay_congruence :=
+let congruence :=
   | (arena : bytes) (ps f g : u32) : u32 -> (
     let first  := premise_form arena ps 0;
     let second := premise_form arena ps 1;
     match same_forms arena f (first + 1) g (right_side arena first) with
       | 0 -> same_forms arena
-        (form_end arena f) (second + 1) (form_end arena g) (right_side arena second)
+        (forms.end arena f) (second + 1) (forms.end arena g) (right_side arena second)
       | _ -> 5
   )
 
 // The stable identity must name a fact in scope with the same form.
-let replay_assumption :=
+let assumption :=
   | (arena : bytes) (stable start finish : u32) : u32 -> (
     let index   := find_assumption arena stable 0;
-    let scratch := work_base + 1536;
-    let limit   := work_base + work_limit;
-    match index < assumption_count arena with
+    let scratch := words.work_base + 1536;
+    let limit   := words.work_base + words.work_limit;
+    match index < words.assumption_count arena with
       | false -> 4
       | true  -> (
-        let stop   := serialize arena (assumption_word arena index 1) scratch limit;
+        let stop := forms.serialize arena (assumption_word arena index 1) scratch limit;
         let length := stop - scratch;
         match true with
           | _ when stop = 0 -> 4
           | _ when unequal length (finish - start)       -> 4
-          | _ when same_words arena scratch start length -> 0
+          | _ when words.same arena scratch start length -> 0
           | _                                            -> 4
       )
   )
@@ -271,7 +280,7 @@ let premise_mask :=
   | (arena : bytes) (ps count mask : u32) : u32 -> match count with
     | 0 -> mask
     | _ -> (
-      let start := node_field arena (word_at arena ps) 0;
+      let start := words.node_field arena (word_at arena ps) 0;
       let (_, wider) := slot_mask arena start mask;
       premise_mask arena (ps + 1) (count - 1) wider
     )
@@ -279,26 +288,26 @@ let premise_mask :=
 let premises_hold :=
   | (arena : bytes) (ps count : u32) : bool -> match count with
     | 0 -> true
-    | _ -> match holds_byte arena (node_field arena (word_at arena ps) 0) with
+    | _ -> match holds_byte arena (words.node_field arena (word_at arena ps) 0) with
       | 1 -> premises_hold arena (ps + 1) (count - 1)
       | _ -> false
 
 // Check every assignment of at most two eight-bit slots.
-let replay_cases :=
+let cases :=
   | (arena : bytes) (ps count start : u32) : u32 -> (
     let (_, own) := slot_mask arena start 0;
     let mask := premise_mask arena ps count own;
     let _    := first_bytes arena;
     match true with
-      | _ when unequal (compared_sort arena start) 2 -> 5
+      | _ when unequal (forms.compared_sort arena start) 2 -> 5
       | _ when 2 < bit_count mask -> 5
-      | _ when premises_compare arena 2 ps count ->
-        replay_assignments arena ps count start mask
-      | _                                        -> 5
+      | _ when bounds.premises_compare arena 2 ps count ->
+        assignments arena ps count start mask
+      | _                                               -> 5
   )
 
 // A case refutes the conclusion only when every premise holds in it.
-let replay_assignments :=
+let assignments :=
   | (arena : bytes) (ps count start mask : u32) : u32 -> (
     let refuted := match holds_byte arena start with
       | 1 -> false
@@ -306,6 +315,6 @@ let replay_assignments :=
     match true with
       | _ when refuted -> 5
       | _ when next_bytes arena mask 0 ->
-        replay_assignments arena ps count start mask
+        assignments arena ps count start mask
       | _                              -> 0
   )

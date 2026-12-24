@@ -3,15 +3,29 @@
 // under the problem's key for the next solve of the same problem.
 //
 // Entry: key length word, key, cost, certificate length and certificate.
+let env.package.cases.(solve_natural)
+let env.package.certificates
+let env.package.certificates.(append_goal)
+let env.package.forms
+let env.package.forms.(slot_word)
+let env.package.linear.(has_bit, slot_mask)
+let env.package.logic
+let env.package.paths
+let env.package.paths.(class_of, point_count, point_word)
+let env.package.search.(solve_wrapping)
+let env.package.terms
+let env.package.words
+let env.package.words.(binding_base, constructor_count, set_word, word_at)
+
 let cache_lookup :=
-  | (arena : bytes) (at length : u32) : u32 -> match at = cache_end arena with
+  | (arena : bytes) (at length : u32) : u32 -> match at = words.cache_end arena with
     | true  -> 0
     | false -> (
       let stored  := word_at arena at;
       let cost_at := at + 1 + stored;
       let next    := cost_at + 2 + word_at arena (cost_at + 1);
       match stored = length with
-        | true  -> match same_words arena (at + 1) work_base length with
+        | true  -> match words.same arena (at + 1) words.work_base length with
           | true  -> at
           | false -> cache_lookup arena next length
         | false -> cache_lookup arena next length
@@ -19,16 +33,16 @@ let cache_lookup :=
 
 let cache_store :=
   | (arena : bytes) (length payload cost : u32) : u32 -> (
-    let at   := cache_end arena;
+    let at   := words.cache_end arena;
     let need := length + payload + 3;
-    match arena_capacity arena < at + need with
+    match words.capacity arena < at + need with
       | true  -> 0
       | false -> (
         let _       := set_word arena at length;
-        let cost_at := copy_words arena (at + 1) work_base length;
+        let cost_at := words.copy arena (at + 1) words.work_base length;
         let _       := set_word arena cost_at cost;
         let _       := set_word arena (cost_at + 1) payload;
-        let stop    := copy_words arena (cost_at + 2) certificate_base payload;
+        let stop    := words.copy arena (cost_at + 2) words.certificate_base payload;
         set_word arena 8 stop
       )
   )
@@ -39,26 +53,26 @@ let replay_cached :=
   | (arena : bytes) (hit : u32) : (u32, u32, u32) -> (
     let cost_at := hit + 1 + word_at arena hit;
     let payload := word_at arena (cost_at + 1);
-    let stop    := copy_words arena certificate_base (cost_at + 2) payload;
-    checked_proof arena stop (word_at arena cost_at)
+    let stop    := words.copy arena words.certificate_base (cost_at + 2) payload;
+    certificates.checked_proof arena stop (word_at arena cost_at)
   )
 
 // The sort of a comparison picks its theory. A path has its own search and
 // any other goal belongs to the constructive logic.
 let fresh_search :=
   | (arena : bytes) (goal budget order : u32) : (u32, u32, u32) ->
-    match compared_sort arena goal_start with
+    match forms.compared_sort arena certificates.goal_start with
       | 1 -> solve_natural arena budget order
       | 2 -> solve_wrapping arena budget
-      | _ -> match term_kind arena goal with
+      | _ -> match terms.kind arena goal with
         | 14 -> solve_law_path arena goal budget
-        | _  -> solve_logic arena budget
+        | _  -> logic.solve arena budget
 
 // A path that does not follow from the facts and laws is tried by
 // induction. Both add terms behind those of the session.
 let solve_law_path :=
   | (arena : bytes) (goal budget : u32) : (u32, u32, u32) -> (
-    let known := term_count arena;
+    let known := words.term_count arena;
     let _     := set_word arena (binding_base + 29) known;
     let (status, detail, cost) := solve_path arena goal budget;
     let result := match status = 3 with
@@ -66,7 +80,7 @@ let solve_law_path :=
       | true  -> match inductive arena detail with
         | false -> (3, detail, cost)
         | true  -> (
-          let (_, mask) := slot_mask arena goal_start 0;
+          let (_, mask) := slot_mask arena certificates.goal_start 0;
           solve_inductive arena goal mask budget cost 0 detail
         );
     let _ := set_word arena 5 known;
@@ -77,14 +91,14 @@ let solve_law_path :=
 // the laws joins nothing.
 let derive :=
   | (arena : bytes) (x y budget spent item : u32) : (u32, u32) -> (
-    let (closed, after) := close_paths arena x y budget spent item 0;
+    let (closed, after) := paths.close arena x y budget spent item 0;
     let (outcome, later) := match closed with
-      | 2 -> match permits arena 256 with
+      | 2 -> match certificates.permits arena 256 with
         | true  -> use_laws arena budget after 0 0 0
         | false -> (2, after)
       | _ -> (closed, after);
     match outcome with
-      | 4 -> derive arena x y budget later (assumption_count arena)
+      | 4 -> derive arena x y budget later (words.assumption_count arena)
       | _ -> (outcome, later)
   )
 
@@ -92,13 +106,13 @@ let derive :=
 // one step. Outcome 4 says that at least one instance joins two classes.
 let use_laws :=
   | (arena : bytes) (budget spent i n joins : u32) : (u32, u32) -> match true with
-    | _ when i = assumption_count arena -> match joins with
+    | _ when i = words.assumption_count arena -> match joins with
       | 0 -> (2, spent)
       | _ -> (4, spent)
-    | _ when unequal (term_kind arena (fact_term arena i)) 8 ->
+    | _ when words.unequal (terms.kind arena (paths.fact_term arena i)) 8 ->
       use_laws arena budget spent (i + 1) 0 joins
-    | _ when n = point_count arena -> use_laws arena budget spent (i + 1) 0 joins
-    | _ when application arena n   -> match spent = budget with
+    | _ when n = point_count arena     -> use_laws arena budget spent (i + 1) 0 joins
+    | _ when paths.application arena n -> match spent = budget with
       | true  -> (1, spent)
       | false -> (
         let made := use_law arena i n;
@@ -106,11 +120,11 @@ let use_laws :=
           | 3 -> (3, spent + 1)
           | _ -> use_laws arena budget (spent + 1) i (n + 1) (joins + made)
       )
-    | _                            -> use_laws arena budget spent i (n + 1) joins
+    | _                                -> use_laws arena budget spent i (n + 1) joins
 
 let law_path :=
-  | (arena : bytes) (law : u32) : u32 -> match term_kind arena law with
-    | 8 -> law_path arena (term_word arena law 3)
+  | (arena : bytes) (law : u32) : u32 -> match terms.kind arena law with
+    | 8 -> law_path arena (terms.word arena law 3)
     | _ -> law
 
 // Join the sides of the instance whose left side matches point n. Return 1
@@ -118,15 +132,15 @@ let law_path :=
 // more than 16 levels is not used. No slot stays bound between two attempts.
 let use_law :=
   | (arena : bytes) (i n : u32) : u32 -> (
-    let law  := fact_term arena i;
+    let law  := paths.fact_term arena i;
     let path := law_path arena law;
-    let left := term_word arena path 2;
-    let _    := clear_words arena (binding_base + 30) 2;
+    let left := terms.word arena path 2;
+    let _    := words.clear arena (binding_base + 30) 2;
     let made := match fits_law arena law left n with
       | false -> 0
       | true  -> (
         let x := build_point arena left;
-        let y := build_point arena (term_word arena path 3);
+        let y := build_point arena (terms.word arena path 3);
         join_sides arena i x y
       );
     let _ := unbind_law arena law;
@@ -134,8 +148,8 @@ let use_law :=
   )
 
 let fits_law :=
-  | (arena : bytes) (law left n : u32) : bool -> match term_kind arena left with
-    | 5 -> match term_word arena left 4 < 17 with
+  | (arena : bytes) (law left n : u32) : bool -> match terms.kind arena left with
+    | 5 -> match terms.word arena left 4 < 17 with
       | false -> false
       | true  -> match match_application arena law left n with
         | true  -> settled arena law
@@ -143,27 +157,27 @@ let fits_law :=
     | _ -> false
 
 let unbind_law :=
-  | (arena : bytes) (law : u32) : u32 -> match term_kind arena law with
+  | (arena : bytes) (law : u32) : u32 -> match terms.kind arena law with
     | 8 -> (
-      let slot := term_word arena (term_word arena law 2) 2;
+      let slot := terms.word arena (terms.word arena law 2) 2;
       let _    := set_word arena (binding_base + slot) 0;
-      unbind_law arena (term_word arena law 3)
+      unbind_law arena (terms.word arena law 3)
     )
     | _ -> 0
 
 let match_point :=
   | (arena : bytes) (law pattern n : u32) : bool -> (
     let class := class_of arena n;
-    let slot  := term_word arena pattern 2;
+    let slot  := terms.word arena pattern 2;
     let bound := binding arena slot;
     match true with
-      | _ when term_kind arena pattern = 5 ->
+      | _ when terms.kind arena pattern = 5    ->
         match_member arena law pattern class (binding arena 30) 0
-      | _ when lists_slot arena law slot   -> match bound with
+      | _ when forms.lists_slot arena law slot -> match bound with
         | 0 -> bind_class arena pattern slot class
         | _ -> bound % 256 = class + 1
       | _ -> (
-        let known := find_pair arena (128 + slot) 0 0;
+        let known := paths.find_pair arena (128 + slot) 0 0;
         match known < point_count arena with
           | true  -> class_of arena known = class
           | false -> false
@@ -173,7 +187,7 @@ let match_point :=
 let bind_class :=
   | (arena : bytes) (pattern slot class : u32) : bool -> (
     let place := 1 + binding arena 30;
-    match term_sort arena pattern = term_sort arena (point_word arena class 0) with
+    match terms.sort arena pattern = terms.sort arena (point_word arena class 0) with
       | false -> false
       | true  -> (
         let _ := set_word arena (binding_base + 30) place;
@@ -187,7 +201,7 @@ let bind_class :=
 let match_member :=
   | (arena : bytes) (law pattern class held m : u32) : bool -> match true with
     | _ when m = point_count arena -> false
-    | _ when unequal (class_of arena m) class ->
+    | _ when words.unequal (class_of arena m) class ->
       match_member arena law pattern class held (m + 1)
     | _ -> match match_application arena law pattern m with
       | true  -> true
@@ -211,43 +225,43 @@ let match_application :=
     let compared := set_word arena (binding_base + 31) (1 + binding arena 31);
     match true with
       | _ when 256 < compared -> false
-      | _ when application arena m ->
+      | _ when paths.application arena m ->
         match match_side arena law pattern m 0 with
           | true  -> match_side arena law pattern m 1
           | false -> false
-      | _                          -> false
+      | _                                -> false
   )
 
 // The function or the input of both applications.
 let match_side :=
   | (arena : bytes) (law pattern m side : u32) : bool -> match_point arena law
-    (term_word arena pattern (2 + side)) (point_word arena m (1 + side))
+    (terms.word arena pattern (2 + side)) (point_word arena m (1 + side))
 
 // Whether the left side gave every variable of the law a value.
 let settled :=
-  | (arena : bytes) (law : u32) : bool -> match term_kind arena law with
-    | 8 -> match binding arena (term_word arena (term_word arena law 2) 2) with
+  | (arena : bytes) (law : u32) : bool -> match terms.kind arena law with
+    | 8 -> match binding arena (terms.word arena (terms.word arena law 2) 2) with
       | 0 -> false
-      | _ -> settled arena (term_word arena law 3)
+      | _ -> settled arena (terms.word arena law 3)
     | _ -> true
 
 // The point of a term with a point in place of each bound variable. Search
 // adds the terms that it needs behind those of the session, and solve
 // removes them again.
 let build_point :=
-  | (arena : bytes) (t : u32) : u32 -> match term_kind arena t with
+  | (arena : bytes) (t : u32) : u32 -> match terms.kind arena t with
     | 5 -> (
-      let f := build_point arena (term_word arena t 2);
-      let x := build_point arena (term_word arena t 3);
-      pair_point arena (term_sort arena t) f x
+      let f := build_point arena (terms.word arena t 2);
+      let x := build_point arena (terms.word arena t 3);
+      pair_point arena (terms.sort arena t) f x
     )
-    | _ -> match binding arena (term_word arena t 2) % 256 with
-      | 0 -> add_point arena t
-      | _ -> binding arena (term_word arena t 2) % 256 - 1
+    | _ -> match binding arena (terms.word arena t 2) % 256 with
+      | 0 -> paths.add_point arena t
+      | _ -> binding arena (terms.word arena t 2) % 256 - 1
 
 let pair_point :=
   | (arena : bytes) (sort_id f x : u32) : u32 -> (
-    let known := find_pair arena f x 0;
+    let known := paths.find_pair arena f x 0;
     match known < point_count arena with
       | true  -> known
       | false -> (
@@ -260,18 +274,18 @@ let pair_point :=
 // Add a term if it fits, otherwise return term_limit.
 let new_term :=
   | (arena : bytes) (kind sort_id x y : u32) : u32 -> match true with
-    | _ when term_count arena = term_limit           -> term_limit
-    | _ when depth_limit < term_depth arena kind x y -> term_limit
-    | _                                              -> add_term arena kind sort_id x y
+    | _ when words.term_count arena = words.term_limit      -> words.term_limit
+    | _ when words.depth_limit < terms.depth arena kind x y -> words.term_limit
+    | _ -> terms.add arena kind sort_id x y
 
 // The point of a new term. Without a term the table counts as full.
 let fresh_point :=
-  | (arena : bytes) (t f x : u32) : u32 -> match t < term_limit with
+  | (arena : bytes) (t f x : u32) : u32 -> match t < words.term_limit with
     | true  -> (
-      let n := new_point arena t f x;
-      note_point arena t n
+      let n := paths.new_point arena t f x;
+      paths.note_point arena t n
     )
-    | false -> set_word arena 11 (point_limit - 1) - 1
+    | false -> set_word arena 11 (words.point_limit - 1) - 1
 
 // Join two points because of a law, or of a hypothesis when the source is
 // 64. Return 1 for a new join, 0 for none and 3 when a region is full.
@@ -279,33 +293,33 @@ let join_sides :=
   | (arena : bytes) (source x y : u32) : u32 -> (
     let k := word_at arena 15;
     match true with
-      | _ when crowded arena -> 3
+      | _ when paths.crowded arena                 -> 3
       | _ when class_of arena x = class_of arena y -> 0
-      | _ when k = instance_limit -> 3
+      | _ when k = words.instance_limit            -> 3
       | _ -> (
-        let _ := set_word arena (instance_base + k) source;
+        let _ := set_word arena (words.instance_base + k) source;
         let _ := set_word arena 15 (k + 1);
-        join_points arena x y (129 + 2 * k)
+        paths.join_points arena x y (129 + 2 * k)
       )
   )
 
 // Reflexivity costs one step.
 let solve_path :=
   | (arena : bytes) (goal budget : u32) : (u32, u32, u32) -> (
-    let _ := clear_points arena;
-    let _ := add_sides arena goal;
-    let _ := add_facts arena 0;
-    let x := side_point arena goal 2;
-    let y := side_point arena goal 3;
+    let _ := paths.clear_points arena;
+    let _ := paths.add_sides arena goal;
+    let _ := paths.add_facts arena 0;
+    let x := paths.side_point arena goal 2;
+    let y := paths.side_point arena goal 3;
     let (outcome, spent) := match true with
-      | _ when crowded arena -> (3, 0)
-      | _ when budget = 0    -> (1, 0)
-      | _ when x = y         -> (0, 1)
-      | _                    -> derive arena x y budget 0 0;
+      | _ when paths.crowded arena -> (3, 0)
+      | _ when budget = 0          -> (1, 0)
+      | _ when x = y               -> (0, 1)
+      | _                          -> derive arena x y budget 0 0;
     match outcome with
-      | 0 -> emit_path arena x y spent
+      | 0 -> paths.emit arena x y spent
       | 1 -> (3, 1, spent)
-      | 2 -> emit_classes arena spent
+      | 2 -> paths.emit_classes arena spent
       | _ -> (3, 4, spent)
   )
 
@@ -323,18 +337,18 @@ let inductive :=
     | false -> false
     | true  -> match constructor_count arena with
       | 0 -> false
-      | _ -> permits arena 1778
+      | _ -> certificates.permits arena 1778
 
 // Try induction on each variable of the goal in the order of their slots.
 // The reason of a failure is 1 or 4 when any attempt ended so, otherwise 3.
 let solve_inductive :=
   | (arena : bytes) (goal mask budget spent v reason : u32) : (u32, u32, u32) ->
     match true with
-      | _ when v = slot_count arena -> (3, reason, spent)
+      | _ when v = words.slot_count arena -> (3, reason, spent)
       | _ when has_bit mask v -> match case_of arena v 0 < constructor_count arena with
         | false -> solve_inductive arena goal mask budget spent (v + 1) reason
         | true  -> (
-          let _ := open_proof arena;
+          let _ := certificates.open_proof arena;
           let (outcome, after) := prove_cases arena goal v 0 0 16 budget spent;
           match outcome with
             | 0 -> emit_induction arena v after
@@ -347,9 +361,9 @@ let solve_inductive :=
 // The first constructor from k that builds the sort of slot v.
 let case_of :=
   | (arena : bytes) (v k : u32) : u32 -> match true with
-    | _ when k = constructor_count arena            -> k
-    | _ when built_sort arena k = slot_word arena v -> k
-    | _                                             -> case_of arena v (k + 1)
+    | _ when k = constructor_count arena -> k
+    | _ when forms.built_sort arena k = slot_word arena v -> k
+    | _                                                   -> case_of arena v (k + 1)
 
 // Prove case n, which belongs to the first constructor from k. Its inputs
 // take the certificate variables from local.
@@ -360,8 +374,8 @@ let prove_cases :=
       | _ when at = constructor_count arena -> (0, spent)
       | _ when spent = budget               -> (1, spent)
       | _ -> (
-        let slot := constructor_slot arena at;
-        let next := local + input_count arena (slot_word arena slot) 0;
+        let slot := forms.constructor_slot arena at;
+        let next := local + forms.input_count arena (slot_word arena slot) 0;
         let (outcome, after) := match next < 33 with
           | true  -> prove_case arena goal v slot n local budget (spent + 1)
           | false -> (3, spent);
@@ -379,24 +393,24 @@ let prove_case :=
   | (arena : bytes) (goal v slot n local budget spent : u32) : (u32, u32) -> (
     let sort_id := slot_word arena slot;
     let _       := set_word arena 5 (binding arena 29);
-    let _       := clear_points arena;
+    let _       := paths.clear_points arena;
     let _       := forget_pairs arena 0;
     let head    := variable_point arena sort_id slot;
     let built   := build_case arena sort_id head local;
     let _       := bind_point arena v built;
-    let x       := build_point arena (term_word arena goal 2);
-    let y       := build_point arena (term_word arena goal 3);
-    let _       := add_facts arena 0;
+    let x       := build_point arena (terms.word arena goal 2);
+    let y       := build_point arena (terms.word arena goal 3);
+    let _       := paths.add_facts arena 0;
     let _       := assume_claims arena goal v sort_id local;
     let _       := set_word arena (binding_base + v) 0;
-    let (outcome, after) := match crowded arena with
+    let (outcome, after) := match paths.crowded arena with
       | true  -> (3, spent)
       | false -> derive arena x y budget spent 0;
     match outcome with
       | 0 -> (
-        let node := prove_points arena x y 32;
-        let _    := set_word arena (case_base + n) node;
-        match proof_cursor arena with
+        let node := paths.prove_points arena x y 32;
+        let _    := set_word arena (words.case_base + n) node;
+        match certificates.proof_cursor arena with
           | 0 -> (3, after)
           | _ -> (0, after)
       )
@@ -410,7 +424,7 @@ let bind_point :=
 // constructor get a term of their own, which stands for the same leaf.
 let variable_point :=
   | (arena : bytes) (sort_id slot : u32) : u32 -> (
-    let known := find_pair arena (128 + slot) 0 0;
+    let known := paths.find_pair arena (128 + slot) 0 0;
     match known < point_count arena with
       | true  -> known
       | false ->
@@ -421,8 +435,8 @@ let forget_pairs :=
   | (arena : bytes) (n : u32) : u32 -> match n = word_at arena 13 with
     | true  -> n
     | false -> (
-      let at := node_base + n;
-      let _  := match word_at arena at < point_limit * point_limit with
+      let at := words.node_base + n;
+      let _  := match word_at arena at < words.point_limit * words.point_limit with
         | true  -> set_word arena at (0 - 1)
         | false -> 0;
       forget_pairs arena (n + 1)
@@ -431,11 +445,11 @@ let forget_pairs :=
 // Apply a constructor to the certificate variables from local.
 let build_case :=
   | (arena : bytes) (sort_id f local : u32) : u32 -> (
-    let result := sort_of_arrow arena sort_id 1;
+    let result := terms.sort_of_arrow arena sort_id 1;
     match result with
       | 0 -> f
       | _ -> (
-        let x := variable_point arena (sort_of_arrow arena sort_id 0) local;
+        let x := variable_point arena (terms.sort_of_arrow arena sort_id 0) local;
         build_case arena result (pair_point arena result f x) (local + 1)
       )
   )
@@ -444,8 +458,8 @@ let build_case :=
 // finds no room leaves the table crowded.
 let assume_claims :=
   | (arena : bytes) (goal v sort_id local : u32) : u32 -> (
-    let result := sort_of_arrow arena sort_id 1;
-    let domain := sort_of_arrow arena sort_id 0;
+    let result := terms.sort_of_arrow arena sort_id 1;
+    let domain := terms.sort_of_arrow arena sort_id 0;
     let _      := match domain = slot_word arena v with
       | true  -> assume_claim arena goal v domain local
       | false -> 0;
@@ -457,8 +471,8 @@ let assume_claims :=
 let assume_claim :=
   | (arena : bytes) (goal v sort_id local : u32) : u32 -> (
     let _ := bind_point arena v (variable_point arena sort_id local);
-    let x := build_point arena (term_word arena goal 2);
-    let y := build_point arena (term_word arena goal 3);
+    let x := build_point arena (terms.word arena goal 2);
+    let y := build_point arena (terms.word arena goal 3);
     join_sides arena 64 x y
   )
 
@@ -467,19 +481,19 @@ let emit_induction :=
   | (arena : bytes) (v cost : u32) : (u32, u32, u32) -> (
     let cases  := count_cases  arena v 0 0;
     let inputs := count_inputs arena v 0 0;
-    let length := goal_finish arena - goal_start;
-    let at     := room_for arena (6 + cases + inputs + length);
+    let length := certificates.goal_finish arena - certificates.goal_start;
+    let at     := certificates.room_for arena (6 + cases + inputs + length);
     let params := at + 2 + cases;
     let stop   := match at with
       | 0 -> 0
       | _ -> (
-        let _ := write_four arena at 10 cases 0 0;
-        let _ := copy_words arena (at + 2) case_base cases;
-        let _ := write_four arena params (1 + inputs) v 0 0;
-        append_goal arena (count_up arena (params + 2) 16 inputs)
+        let _ := certificates.write_four arena at 10 cases 0 0;
+        let _ := words.copy arena (at + 2) words.case_base cases;
+        let _ := certificates.write_four arena params (1 + inputs) v 0 0;
+        append_goal arena (certificates.count_up arena (params + 2) 16 inputs)
       );
-    let _ := finish_node arena 0 0 stop;
-    close_proof arena cost
+    let _ := certificates.finish_node arena 0 0 stop;
+    certificates.close_proof arena cost
   )
 
 let count_cases :=
@@ -494,16 +508,16 @@ let count_inputs :=
     match at = constructor_count arena with
       | true  -> n
       | false -> count_inputs arena v (at + 1)
-        (input_count arena (slot_word arena (constructor_slot arena at)) n)
+        (forms.input_count arena (slot_word arena (forms.constructor_slot arena at)) n)
   )
 
-let solve :=
+let {package} solve :=
   | (arena : bytes) (goal rules budget order : u32) : (u32, u32, u32) -> (
-    let key_end := write_key arena goal rules;
-    let length  := key_end - work_base;
+    let key_end := certificates.write_key arena goal rules;
+    let length  := key_end - words.work_base;
     let hit     := match key_end with
       | 0 -> 0
-      | _ -> cache_lookup arena cache_base length;
+      | _ -> cache_lookup arena words.cache_base length;
     let cached_cost := match hit with
       | 0 -> 0
       | _ -> word_at arena (hit + 1 + word_at arena hit);
