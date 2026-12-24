@@ -30,8 +30,9 @@ The two lists come from these sources, read on 2026-12-24.
 ## Where we stand
 
 A next-dialect program can import the [modules](../elaborate/README.md#modules)
-that are joined with it in one source, and no library module is written in
-that dialect yet. The libraries in [lyren/std](README.md) are written in
+that are joined with it in one source. [lyren/std/next](next/README.md) holds
+the library modules written in that dialect, so far `num.bits`. The other
+libraries in [lyren/std](README.md) are written in
 S0. They hold words and bytes only, because S0 has no type parameters. They
 show the contracts and their tests, and each has to be written again as a
 generic module.
@@ -41,7 +42,8 @@ generic module.
 - **Module** is the path under `env.std`, so `text` is `env.std.text`. Only
   some paths are named by a chapter, see [question 1](#open-questions).
 - **Takes over** lists the C and POSIX headers and the Go packages.
-- **Today** starts with one of four words. *Library* is an S0 library in
+- **Today** starts with one of four words, and *Next dialect* names a module
+  of [lyren/std/next](next/README.md). *Library* is an S0 library in
   `lyren/std`. *Tool* is S0 code inside a tool of this repository, which no
   program can import. *Prelude* is a name that the next-dialect checker
   knows. *None* means that nothing exists.
@@ -120,7 +122,7 @@ should land before step 6 of the [order of work](#order-of-work).
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add` and the same forms of `sub` and `mul`. | `integers` | none, or fail | medium |
-| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word](num/README.md#bits-of-a-word) | `integers` | none | small |
+| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word](num/README.md#bits-of-a-word). Next dialect: [counts, turns and reversals](next/README.md#bits-of-a-word) of a `u32` | `integers` | none | small |
 | `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits) | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
 | `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |

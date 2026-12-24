@@ -241,6 +241,8 @@ reference evaluator's programs do. The replay generates it for request
 `V`, so its program prints main's value after the outcome, and the
 program's output must be its `.out` file exactly. A program that the
 generator refuses is listed with its verdict, as a case is.
+`library_bits` imports a module of [lyren/std/next](../../../lyren/std/next/README.md),
+whose file [programs.lyr](programs.lyr) joins before it.
 
 | Program | Shows | Observed |
 | --- | --- | --- |
@@ -453,6 +455,7 @@ generator refuses is listed with its verdict, as a case is.
 | difference_model | The same three forms of `sub`, on eight pairs of edge words and eight random ones. | the lines that Python's integers give |
 | difference_left | `checked.sub true (u32 1)`. | rejected type at `true` |
 | product_model | The same three forms of `mul`, with zero on either side and 65536 squared among the edge words. | the lines that Python's integers give |
+| library_bits | Every function of [env.std.num.bits](../../../lyren/std/next/num/bits.lyr) on eight edge words and two random ones. | the lines that Python's integers give |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -685,7 +688,7 @@ Then bind the suite like the runner does.
 cat lyren/compiler/backends/native/{process,host_process}.lyr \
   lyren/build/native/host.lyr tests/compiler/core.lyr \
   tests/compiler/native/{run,elf}.lyr bootstrap_darwin.lyr \
-  tests/compiler/placement/replay.lyr > suite.lyr
+  tests/compiler/placement/{programs,replay}.lyr > suite.lyr
 bind < suite.lyr > suite.link
 link < suite.link > suite.o
 ld -arch arm64 -platform_version macos 13.0 13.0 \
