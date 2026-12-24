@@ -47,8 +47,8 @@ future_moved_reader rejected ownership@492; invalid 6@492
 ```
 
 The comparator reads those lines, the scenario rows, the adjacent
-[cases.jsonl](cases.jsonl) and the first line of each program, which
-names its row, so its input stays within the 64 KiB it reads. Its output
+[cases.jsonl](cases.jsonl) and the start of each program's first line,
+`// row ID`, so its input stays within the 64 KiB it reads. Its output
 must match [rows.txt](rows.txt). It never chooses a program or an answer
 by id: for each row it reads the expectation and the line of the program
 whose first line names that id. A row without a program is listed as
