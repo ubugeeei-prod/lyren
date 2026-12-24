@@ -123,6 +123,19 @@ changes once the evaluator can run it.
 | [divided](cases/divided.lyr) | difference | Division is unsupported. |
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
 | [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
+| [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
+| [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` checks, and the run is unsupported. |
+| [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits: the run is unsupported, never `true`. |
+| [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` has no operand with a type: unsupported, as `4294967295 + 1` is. |
+| [decided_moves](cases/decided_moves.lyr) | decided | An operand that consumes `h` is unsupported: a proposition that names an owner does not consume it. |
+| [decided_effect](cases/decided_effect.lyr) | decided | An operand that logs is unsupported outside a guard. In a guard it is an effect error, see PRF.REL.030. |
+| [decided_order](cases/decided_order.lyr) | decided | A comparison as the proposition is unsupported. |
+| [decided_text](cases/decided_text.lyr) | decided | So is an equality of texts. |
+| [decided_witness](cases/decided_witness.lyr) | decided | `decide`, whose value holds a witness, is unsupported, never an unknown name. |
+| [path_value](cases/path_value.lyr) | decided | An equality bound as a value is a type: unsupported. |
+| [path_mixed](cases/path_mixed.lyr) | path_value | After a truth value an equality on the right of `&&` is a type error. |
+| [decided_joined](cases/decided_joined.lyr) | decided | `decide_bool` of a disjunction and a negation of equalities runs to `true`. |
+| [decided_truths](cases/decided_truths.lyr) | decided | A conjunction of truth values is unsupported, since orders are truth values and chapter 10 states propositions with them. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `∧` open: unsupported. |
 | [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |

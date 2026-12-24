@@ -1,13 +1,14 @@
 // Patterns of a match on a bool, an option or a sum, to any depth. An arm
-// is an unguarded pattern: a binder, true, false, none, some with a pattern
-// for the word, or a constructor with a pattern for each of its fields. A
-// field's pattern is a numeral where a word is and one of these where a
-// sum is. Parentheses change nothing.
+// is a pattern: a binder, true, false, none, some with a pattern for the
+// word, or a constructor with a pattern for each of its fields. A field's
+// pattern is a numeral where a word is and one of these where a sum is.
+// Parentheses change nothing. A bool's or an option's arm may have a guard.
 //
 // The arms are tried in order, but nothing moves while they are. A decision
-// reads the subject in place and gives the number of the first arm that
-// matches, and only then does S0 enter that arm and bind its names. So an
-// arm that fails deep inside its pattern has taken and dropped nothing.
+// reads the subject in place and the words of the guards, and gives the
+// number of the first arm that matches, and only then does S0 enter that arm
+// and bind its names. So an arm that fails deep inside its pattern has taken
+// and dropped nothing.
 //
 // The decision is a tree of S0 matches. Each branch tests one place that
 // the first arm still open looks at, and each of its cases adds a fact:
@@ -252,11 +253,12 @@ let check_arm_patterns :=
     let at       := node_start b patterns;
     let (_, payload) := pattern_parts b patterns;
     let (left, right) := pattern_fields b payload;
-    let deeper := match true with
+    let guarded := 0 < arm_guard b clause;
+    let deeper  := match true with
       | _ when nested               -> true
+      | _ when guarded              -> true
       | _ when names_value g b left -> true
       | _                           -> names_value g b right;
-    let guarded := node_kind b (sibling_of b patterns) = tree_guard;
     match true with
       | _ when clause = 0 -> nested
       | _ when opposite (generation_step g at) -> false
@@ -265,10 +267,13 @@ let check_arm_patterns :=
         false
       )
       | _ -> (
-        let _ := put (g, arm_mark index, 0);
-        let _ := match guarded with
-          | true  -> lacking g lacking_expression at
-          | false -> check_pattern g b ty patterns patterns;
+        let _    := put (g, arm_mark index, 0);
+        let fits := match guarded with
+          | true  -> opposite (sum_kind ty)
+          | false -> true;
+        let _ := match fits with
+          | true  -> check_pattern g b ty patterns patterns
+          | false -> lacking g lacking_expression at;
         check_arm_patterns g b ty (sibling_of b clause) (index + 1) deeper
       )
   )
@@ -383,10 +388,12 @@ let decide :=
     match true with
       | _ when generation_failed g -> 0
       | _ when open = 0            -> refuse g violated_coverage at
-      | _ when path = 0 -> (
-        let _ := put (g, arm_mark number, 1);
-        emit_decimal g number
-      )
+      | _ when path = 0 -> match arm_guard b open with
+        | 0 -> (
+          let _ := put (g, arm_mark number, 1);
+          emit_decimal g number
+        )
+        | _ -> decide_guards g b open number
       | _ when too_deep g path -> exceeded g exceeded_groups at
       | _ when generation_descend g at -> (
         let _ := branch g b open number path;
@@ -405,13 +412,10 @@ let too_deep :=
 // A match on the head at a path, in parentheses inside another one.
 let branch :=
   | (g b : bytes) (clause index path : u32) : u32 -> (
-    let inner := 0 < decision_word g 0;
     let floor := decision_word g 16;
     let (ty, _) := pattern_head g b (pattern_at g b clause path);
-    let _ := match inner with
-      | true  -> emit_byte g 40
-      | false -> 0;
-    let _ := emit_text g "match ";
+    let _ := emit_inner g 40;
+    let _ := emit_text  g "match ";
     let _ := match sum_kind ty with
       | true  -> emit_text g "slot_tag m "
       | false -> 0;
@@ -419,10 +423,14 @@ let branch :=
     let _ := emit_text g " with";
     let _ := branch_cases g b clause index path (heads_of g ty) floor 0 0;
     let _ := set_decision g 16 floor;
-    match inner with
-      | true  -> emit_byte g 41
-      | false -> 0
+    emit_inner g 41
   )
+
+// The parentheses around a match inside another one.
+let emit_inner :=
+  | (g : bytes) (parenthesis : u32) : u32 -> match decision_word g 0 with
+    | 0 -> 0
+    | _ -> emit_byte g parenthesis
 
 // The number of heads that values of the type have, or zero for a word,
 // whose numerals an arm never names all.
