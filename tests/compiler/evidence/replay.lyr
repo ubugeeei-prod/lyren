@@ -1,13 +1,119 @@
 // Reuse the third-generation compiler and lowerer from native bootstrap.
-let evidence_file :=
-  | (leaf : bytes) -> append_bytes "tests/compiler/evidence/" leaf
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+
+    let _ := require (argc 0 = 3) "usage: evidence LOWER0 DIR";
+
+    let dir := append_bytes (path_arg 2) "/";
+
+    let _ := replay_parts dir 0;
+
+    replay_cases dir 0
+  )
+
+// Each part runs in a child, like each fixture after it. The arena never
+// frees, so what a part allocates in this process is missing for all later
+// ones, and fixture 19 needs nearly half of it.
+let replay_parts :=
+  | (dir : bytes) (part : u32) : u32 -> match part with
+    | 10 -> 0
+    | _  -> (
+      let pid := checked (host_fork 0) "evidence fork";
+      match pid with
+        | 0 -> (
+          let _ := verify_part dir part;
+          process_exit 0
+        )
+        | _ -> (
+          let _ := expect_exit pid 0 (append_bytes "evidence part " (digits part));
+          replay_parts dir (part + 1)
+        )
+    )
+
+let verify_part :=
+  | (dir : bytes) (part : u32) : u32 -> match part with
+    | 0 -> prepare_filters dir
+    | 1 -> (
+      let _ := replay_records dir 0;
+      replay_kernel dir 0
+    )
+    | 2 -> verify_arguments dir
+    | 3 -> (
+      let _ := verify_wide dir;
+      verify_ring dir
+    )
+    | 4 -> verify_indices dir
+    | 5 -> verify_trees   dir
+    | 6 -> verify_erased dir 0
+    | 7 -> verify_placement dir
+    | 8 -> verify_nesting   dir
+    | _ -> verify_hoisted   dir
+
+let prepare_filters :=
+  | (dir : bytes) : u32 -> (
+    let buffer := alloc 65536;
+    let core   := dependent_core dir;
+    let _      := build_filter dir buffer "check" core "" (dependent_file "main.lyr");
+    let _      := compile_renderer dir buffer core "evidence-render";
+    let names  := "sums groups functions cases.sums";
+    let _      := build_mutations dir buffer core "kernel"  "pairs cases.kernel";
+    let _      := build_mutations dir buffer core "sums"    names;
+    let _      := build_mutations dir buffer core "records" "cases.records";
+    let pass   := dependent_file "specialize.lyr";
+    let _      := build_filter
+      dir buffer "stage" core pass (dependent_file "specialize_main.lyr");
+    let cli     := append_bytes dir "cli-entry.lyr";
+    let _       := join buffer cli pass "" (dependent_file "executable.lyr");
+    let dialect := dependent_file "dialect.lyr";
+    let _       := build_filter dir buffer "cli" dialect core cli;
+    let library := dependent_file "tests/function_entry.lyr";
+    let _       := build_filter dir buffer "function" core pass library;
+    let _       := build_filter
+      dir buffer "rejection" core pass (dependent_file "tests/rejection.lyr");
+    0
+  )
 
 let build_filter :=
-  | (dir buffer name first middle last : bytes) -> (
+  | (dir buffer name first middle last : bytes) : bytes -> (
     let unit := append_bytes dir "evidence-unit.lyr";
     let _    := join buffer unit first middle last;
     compile_wide dir unit (append_bytes "evidence-" name)
   )
+
+// The kernel's mutations with the cases of the files that names lists. The last
+// one of them is the variant of cases.lyr that this program has.
+let build_mutations :=
+  | (dir buffer core name names : bytes) : bytes -> (
+    let files := source_paths (dependent_file "tests/") names;
+    let cases := join_unit files (append_bytes dir "evidence-cases.lyr");
+    build_filter dir buffer name core cases (dependent_file "tests/mutations.lyr")
+  )
+
+let replay_records :=
+  | (dir : bytes) (id : u32) : u32 -> match id with
+    | 20 -> 0
+    | _  -> (
+      let input := alloc 1;
+      let _     := put (input, 0, id);
+      let _ := observe dir (append_bytes dir "evidence-records") input 1 (refusal id);
+      replay_records dir (id + 1)
+    )
+
+// Evidence that no source leads to. The kernel refuses each case, and one with
+// a wrong number or reference before it comes to a declaration.
+let refusal : u32 -> bytes :=
+  | 3  -> "E38@48\n"
+  | 5  -> "E38@48\n"
+  | 14 -> "E38@48\n"
+  | 19 -> "E38@48\n"
+  | 0  -> "E38@4\n"
+  | 1  -> "E38@4\n"
+  | 2  -> "E38@4\n"
+  | 15 -> "E38@4\n"
+  | 16 -> "E38@4\n"
+  | _  -> "E38@0\n"
 
 // The filters hold the cases before 122 and those of declared sums.
 let replay_kernel :=
@@ -109,90 +215,188 @@ let replay_kernel :=
       replay_kernel dir (id + 1)
     )
 
-// Evidence that no source leads to. The kernel refuses each case, and one with
-// a wrong number or reference before it comes to a declaration.
-let refusal :=
-  | 3  -> "E38@48\n"
-  | 5  -> "E38@48\n"
-  | 14 -> "E38@48\n"
-  | 19 -> "E38@48\n"
-  | 0  -> "E38@4\n"
-  | 1  -> "E38@4\n"
-  | 2  -> "E38@4\n"
-  | 15 -> "E38@4\n"
-  | 16 -> "E38@4\n"
-  | _  -> "E38@0\n"
+let verify_arguments :=
+  | (dir : bytes) : u32 -> (
+    let stage   := append_bytes dir "evidence-function";
+    let first   := "let f := | (x y : u32) -> x let main := f false missing";
+    let ignored := "let f := | (x y : u32) -> x let main := f 1 missing";
+    let _       := observe dir stage first   1 "E37@42\n";
+    let _       := observe dir stage ignored 1 "E32@44\n";
 
-let replay_records :=
-  | (dir : bytes) (id : u32) : u32 -> match id with
-    | 20 -> 0
-    | _  -> (
-      let input := alloc 1;
-      let _     := put (input, 0, id);
-      let _ := observe dir (append_bytes dir "evidence-records") input 1 (refusal id);
-      replay_records dir (id + 1)
+    let family := "let family := | (p : u32 -> type 0) (n : u32) -> p n ";
+    let bad    := "let bad := | (p : u32 -> type 0) (x : family p 0) : family p 1 -> x";
+    observe dir stage (append_bytes family bad) 1 "E38@119\n"
+  )
+
+let verify_wide :=
+  | (dir : bytes) : u32 -> (
+    let head := "let t : type 0 := (";
+    let text := alloc (size head + 24002);
+    let _    := wide_source text 1000 (copy_into text 0 head 0);
+    observe dir (append_bytes dir "evidence-check") text 0 ""
+  )
+
+// A sum with 3,000 constructors, c1000 to c3999. Calls cannot nest that deep,
+// and a search for each one through all of them would exceed the budget of
+// instructions.
+let wide_source :=
+  | (text : bytes) (i at : u32) : u32 -> match i with
+    | 4000 -> copy_into text at " )" 0
+    | _    -> (
+      let next := copy_into text at " | c" 0;
+      wide_source text (i + 1) (copy_into text next (digits i) 0)
     )
 
-// The kernel's mutations with the cases of the files that names lists. The last
-// one of them is the variant of cases.lyr that this program has.
-let build_mutations :=
-  | (dir buffer core name names : bytes) -> (
-    let files := source_paths (dependent_file "tests/") names;
-    let cases := join_unit files (append_bytes dir "evidence-cases.lyr");
-    build_filter dir buffer name core cases (dependent_file "tests/mutations.lyr")
+// A group has at most 64 sums. The one too many has the error at its name.
+let verify_ring :=
+  | (dir : bytes) : u32 -> (
+    let check := append_bytes dir "evidence-check";
+    let _     := observe dir check (ring_source (alloc 4096) 100 163 0) 0 "";
+    observe dir check (ring_source (alloc 4096) 100 164 0) 1 "E39@2692\n"
   )
 
-let prepare_filters :=
-  | (dir : bytes) -> (
-    let buffer := alloc 65536;
-    let core   := dependent_core dir;
-    let _      := build_filter dir buffer "check" core "" (dependent_file "main.lyr");
-    let _      := compile_renderer dir buffer core "evidence-render";
-    let names  := "sums groups functions cases.sums";
-    let _      := build_mutations dir buffer core "kernel"  "pairs cases.kernel";
-    let _      := build_mutations dir buffer core "sums"    names;
-    let _      := build_mutations dir buffer core "records" "cases.records";
-    let pass   := dependent_file "specialize.lyr";
-    let _      := build_filter
-      dir buffer "stage" core pass (dependent_file "specialize_main.lyr");
-    let cli     := append_bytes dir "cli-entry.lyr";
-    let _       := join buffer cli pass "" (dependent_file "executable.lyr");
-    let dialect := dependent_file "dialect.lyr";
-    let _       := build_filter dir buffer "cli" dialect core cli;
-    let library := dependent_file "tests/function_entry.lyr";
-    let _       := build_filter dir buffer "function" core pass library;
-    let _       := build_filter
-      dir buffer "rejection" core pass (dependent_file "tests/rejection.lyr");
-    0
+// Each sum needs the next one and the last one needs t100, so all are one group.
+let ring_source :=
+  | (text : bytes) (i last at : u32) : bytes -> (
+    let next := match i = last with
+      | true  -> 100
+      | false -> i + 1;
+    let head := append_bytes "let t" (digits i);
+    let sum  := append_bytes " : type 0 := (| c" (digits i);
+    let load := append_bytes " | d" (append_bytes (digits i) " t");
+    let line := append_bytes (append_bytes head sum) (append_bytes load (digits next));
+    let end  := copy_into text (copy_into text at line 0) ")\n" 0;
+    match i = last with
+      | true  -> slice text 0 end
+      | false -> ring_source text (i + 1) last end
   )
 
-// observe leaves the verified function's actual stdout on disk. Join that
-// file before the next child can overwrite it. Never compile the golden text.
-let execute_residual :=
-  | (dir driver answer : bytes) -> (
-    let body := append_bytes dir "stdout";
-    let unit := append_bytes dir "evidence-program.lyr";
-    let _    := join (alloc 4096) unit (evidence_file driver) "" body;
-    let exe  := compile dir unit "evidence-program";
-    observe dir exe "" 0 answer
+// A shared index is checked before the specializer erases its type.
+// Both tools must emit only the diagnostic for a rejected index.
+let verify_indices :=
+  | (dir : bytes) : u32 -> (
+    let checker := append_bytes dir "evidence-check";
+    let stage   := append_bytes dir "evidence-function";
+    let valid   := tree_source dir "equal_indices.lyr";
+    let _       := observe_file dir checker valid 0 "";
+    let (status, expected) := residual (identity_entry 0) joined_function;
+    let _ := observe_file dir stage valid status expected;
+
+    let mismatch := tree_source dir "unequal_indices.lyr";
+    let _        := observe_file dir checker mismatch 1 "E38@716\n";
+    let _        := observe_file dir stage   mismatch 1 "E38@716\n";
+
+    let deep := tree_source dir "deep_indices.lyr";
+    let _    := observe_file dir checker deep 1 "E39@518\n";
+    observe_file dir stage deep 1 "E39@518\n"
   )
 
-let verify_observation :=
-  | (dir : bytes) (test : observation) -> match test with
-    | execute_with (driver, answer)     -> execute_residual dir driver answer
-    | invoke (name, data, code, answer) -> (
-      let exe := surround dir "evidence-" name;
+let tree_source :=
+  | (dir suffix : bytes) : bytes -> (
+    let root   := "tests/dependent/specialize/";
+    let prefix := append_bytes root "tree.lyr";
+    let input  := append_bytes dir  "tree-input.lyr";
+    let _      := append_files (alloc 1024) input prefix (append_bytes root suffix);
+    input
+  )
 
-      observe dir exe data code answer
+let verify_trees :=
+  | (dir : bytes) : u32 -> (
+    let stage := append_bytes dir "evidence-function";
+    let _     := verify_tree dir stage "repeated.lyr" "r";
+    let _     := verify_tree dir stage "distinct.lyr" "d";
+    let _     := verify_tree dir stage "dead.lyr"     "u";
+    let _     := verify_tree dir stage "large.lyr"    "l";
+    let _     := verify_tree dir stage "scope.lyr"    "s";
+
+    // The slot limit points at main. append_files writes one LF before it.
+    let limit := tree_source dir "limit.lyr";
+    observe_file dir stage limit 1 "E39@521\n"
+  )
+
+let verify_tree :=
+  | (dir stage suffix selector : bytes) : u32 -> (
+    let input := tree_source dir suffix;
+    let body  := append_bytes dir "tree-body.lyr";
+    let _     := run dir stage input body 0;
+
+    let source  := append_bytes dir "tree-program.lyr";
+    let driver  := "tests/dependent/specialize/tree_check.lyr";
+    let _       := join (alloc 4096) source body "" driver;
+    let program := compile dir source "tree-program";
+    observe dir program selector 0 ""
+  )
+
+let verify_erased :=
+  | (dir : bytes) (i : u32) : u32 -> match i with
+    | 7 -> 0
+    | _ -> (
+      let _ := emit_fixture dir (erased_fixture i) "input_s0.lyr";
+      verify_erased dir (i + 1)
     )
 
-let verify_all :=
-  | (dir source : bytes) (result : verdict) (index : u32) : u32 -> (
-    let test := observation_for index source result;
-    let _    := verify_observation dir test;
-    match index with
-      | 8 -> 0
-      | _ -> verify_all dir source result (index + 1)
+// Run the function stage on a fixture and require its exact S0.
+let emit_fixture :=
+  | (dir input golden : bytes) : bytes -> (
+    let stage := append_bytes dir "evidence-function";
+    let body  := append_bytes dir "fixture-body.lyr";
+    let _     := run dir stage (specialize_fixture input) body 0;
+    let _     := identical (specialize_fixture golden) body;
+    body
+  )
+
+let specialize_fixture :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/dependent/specialize/" leaf
+
+// Levels, types, proofs and function arguments leave nothing behind here,
+// so each program returns its input.
+let erased_fixture : u32 -> bytes :=
+  | 0 -> "paths.lyr"
+  | 1 -> "induction.lyr"
+  | 2 -> "universes.lyr"
+  | 3 -> "constructors.lyr"
+  | 4 -> "pairs.lyr"
+  | 5 -> "sums.lyr"
+  | _ -> "polymorphic.lyr"
+
+// The shared fan is first reached one call deep, which puts the arguments
+// of k 12 calls below the top. Its local starts a fresh expression, so one
+// local suffices. Check the S0, every byte value and the order of calls.
+let verify_placement :=
+  | (dir : bytes) : u32 -> (
+    let body := emit_fixture dir "placement.lyr" "placement_s0.out";
+
+    let values := fixture_program dir body "placement_check.lyr" "placement-check";
+    let _      := observe dir values "" 0 "";
+
+    let order := fixture_program dir body "placement_trace.lyr" "placement-trace";
+    observe dir order "" 0 "fffkfffffffffffk<"
+  )
+
+let fixture_program :=
+  | (dir body driver name : bytes) : bytes -> (
+    let source := append_bytes dir "fixture-program.lyr";
+    let _      := join (alloc 4096) source body "" (specialize_fixture driver);
+    compile dir source name
+  )
+
+// The prefix of k and the root reach 12 nested calls yet print in place.
+// The 24-call argument becomes two locals of exactly 12 calls. C0 must
+// accept that depth and the program must keep every call.
+let verify_nesting :=
+  | (dir : bytes) : u32 -> (
+    let body    := emit_fixture dir "nesting.lyr" "nesting_s0.lyr";
+    let program := fixture_program dir body "nesting_check.lyr" "nesting-check";
+    observe dir program "" 0 ""
+  )
+
+// Locals run before the body. The 12 calls of f cut for depth therefore
+// run before g on their left, and each call still follows its arguments.
+let verify_hoisted :=
+  | (dir : bytes) : u32 -> (
+    let body    := emit_fixture dir "hoisted.lyr" "hoisted_s0.lyr";
+    let program := fixture_program dir body "hoisted_trace.lyr" "hoisted-trace";
+    observe dir program "" 0 "ffffffffffffgfkM"
   )
 
 // Fork before generating a fixture so its allocations and instruction
@@ -219,237 +423,34 @@ let replay_cases :=
         )
     )
 
-let tree_source :=
-  | (dir suffix : bytes) -> (
-    let root   := "tests/dependent/specialize/";
-    let prefix := append_bytes root "tree.lyr";
-    let input  := append_bytes dir  "tree-input.lyr";
-    let _      := append_files (alloc 1024) input prefix (append_bytes root suffix);
-    input
+let verify_all :=
+  | (dir source : bytes) (result : verdict) (index : u32) : u32 -> (
+    let test := observation_for index source result;
+    let _    := verify_observation dir test;
+    match index with
+      | 8 -> 0
+      | _ -> verify_all dir source result (index + 1)
   )
 
-let verify_tree :=
-  | (dir stage suffix selector : bytes) -> (
-    let input := tree_source dir suffix;
-    let body  := append_bytes dir "tree-body.lyr";
-    let _     := run dir stage input body 0;
+let verify_observation :=
+  | (dir : bytes) (test : observation) : u32 -> match test with
+    | execute_with (driver, answer)     -> execute_residual dir driver answer
+    | invoke (name, data, code, answer) -> (
+      let exe := surround dir "evidence-" name;
 
-    let source  := append_bytes dir "tree-program.lyr";
-    let driver  := "tests/dependent/specialize/tree_check.lyr";
-    let _       := join (alloc 4096) source body "" driver;
-    let program := compile dir source "tree-program";
-    observe dir program selector 0 ""
-  )
-
-let verify_trees :=
-  | (dir : bytes) -> (
-    let stage := append_bytes dir "evidence-function";
-    let _     := verify_tree dir stage "repeated.lyr" "r";
-    let _     := verify_tree dir stage "distinct.lyr" "d";
-    let _     := verify_tree dir stage "dead.lyr"     "u";
-    let _     := verify_tree dir stage "large.lyr"    "l";
-    let _     := verify_tree dir stage "scope.lyr"    "s";
-
-    // The slot limit points at main. append_files writes one LF before it.
-    let limit := tree_source dir "limit.lyr";
-    observe_file dir stage limit 1 "E39@521\n"
-  )
-
-let specialize_fixture :=
-  | (leaf : bytes) -> append_bytes "tests/dependent/specialize/" leaf
-
-// Run the function stage on a fixture and require its exact S0.
-let emit_fixture :=
-  | (dir input golden : bytes) -> (
-    let stage := append_bytes dir "evidence-function";
-    let body  := append_bytes dir "fixture-body.lyr";
-    let _     := run dir stage (specialize_fixture input) body 0;
-    let _     := identical (specialize_fixture golden) body;
-    body
-  )
-
-let fixture_program :=
-  | (dir body driver name : bytes) -> (
-    let source := append_bytes dir "fixture-program.lyr";
-    let _      := join (alloc 4096) source body "" (specialize_fixture driver);
-    compile dir source name
-  )
-
-// Levels, types, proofs and function arguments leave nothing behind here,
-// so each program returns its input.
-let erased_fixture :=
-  | 0 -> "paths.lyr"
-  | 1 -> "induction.lyr"
-  | 2 -> "universes.lyr"
-  | 3 -> "constructors.lyr"
-  | 4 -> "pairs.lyr"
-  | 5 -> "sums.lyr"
-  | _ -> "polymorphic.lyr"
-
-let verify_erased :=
-  | (dir : bytes) (i : u32) : u32 -> match i with
-    | 7 -> 0
-    | _ -> (
-      let _ := emit_fixture dir (erased_fixture i) "input_s0.lyr";
-      verify_erased dir (i + 1)
+      observe dir exe data code answer
     )
 
-// The shared fan is first reached one call deep, which puts the arguments
-// of k 12 calls below the top. Its local starts a fresh expression, so one
-// local suffices. Check the S0, every byte value and the order of calls.
-let verify_placement :=
-  | (dir : bytes) -> (
-    let body := emit_fixture dir "placement.lyr" "placement_s0.out";
-
-    let values := fixture_program dir body "placement_check.lyr" "placement-check";
-    let _      := observe dir values "" 0 "";
-
-    let order := fixture_program dir body "placement_trace.lyr" "placement-trace";
-    observe dir order "" 0 "fffkfffffffffffk<"
+// observe leaves the verified function's actual stdout on disk. Join that
+// file before the next child can overwrite it. Never compile the golden text.
+let execute_residual :=
+  | (dir driver answer : bytes) : u32 -> (
+    let body := append_bytes dir "stdout";
+    let unit := append_bytes dir "evidence-program.lyr";
+    let _    := join (alloc 4096) unit (evidence_file driver) "" body;
+    let exe  := compile dir unit "evidence-program";
+    observe dir exe "" 0 answer
   )
 
-// The prefix of k and the root reach 12 nested calls yet print in place.
-// The 24-call argument becomes two locals of exactly 12 calls. C0 must
-// accept that depth and the program must keep every call.
-let verify_nesting :=
-  | (dir : bytes) -> (
-    let body    := emit_fixture dir "nesting.lyr" "nesting_s0.lyr";
-    let program := fixture_program dir body "nesting_check.lyr" "nesting-check";
-    observe dir program "" 0 ""
-  )
-
-// Locals run before the body. The 12 calls of f cut for depth therefore
-// run before g on their left, and each call still follows its arguments.
-let verify_hoisted :=
-  | (dir : bytes) -> (
-    let body    := emit_fixture dir "hoisted.lyr" "hoisted_s0.lyr";
-    let program := fixture_program dir body "hoisted_trace.lyr" "hoisted-trace";
-    observe dir program "" 0 "ffffffffffffgfkM"
-  )
-
-// A shared index is checked before the specializer erases its type.
-// Both tools must emit only the diagnostic for a rejected index.
-let verify_indices :=
-  | (dir : bytes) -> (
-    let checker := append_bytes dir "evidence-check";
-    let stage   := append_bytes dir "evidence-function";
-    let valid   := tree_source dir "equal_indices.lyr";
-    let _       := observe_file dir checker valid 0 "";
-    let (status, expected) := residual (identity_entry 0) joined_function;
-    let _ := observe_file dir stage valid status expected;
-
-    let mismatch := tree_source dir "unequal_indices.lyr";
-    let _        := observe_file dir checker mismatch 1 "E38@716\n";
-    let _        := observe_file dir stage   mismatch 1 "E38@716\n";
-
-    let deep := tree_source dir "deep_indices.lyr";
-    let _    := observe_file dir checker deep 1 "E39@518\n";
-    observe_file dir stage deep 1 "E39@518\n"
-  )
-
-let verify_arguments :=
-  | (dir : bytes) -> (
-    let stage   := append_bytes dir "evidence-function";
-    let first   := "let f := | (x y : u32) -> x let main := f false missing";
-    let ignored := "let f := | (x y : u32) -> x let main := f 1 missing";
-    let _       := observe dir stage first   1 "E37@42\n";
-    let _       := observe dir stage ignored 1 "E32@44\n";
-
-    let family := "let family := | (p : u32 -> type 0) (n : u32) -> p n ";
-    let bad    := "let bad := | (p : u32 -> type 0) (x : family p 0) : family p 1 -> x";
-    observe dir stage (append_bytes family bad) 1 "E38@119\n"
-  )
-
-// A sum with 3,000 constructors, c1000 to c3999. Calls cannot nest that deep,
-// and a search for each one through all of them would exceed the budget of
-// instructions.
-let wide_source :=
-  | (text : bytes) (i at : u32) : u32 -> match i with
-    | 4000 -> copy_into text at " )" 0
-    | _    -> (
-      let next := copy_into text at " | c" 0;
-      wide_source text (i + 1) (copy_into text next (digits i) 0)
-    )
-
-let verify_wide :=
-  | (dir : bytes) -> (
-    let head := "let t : type 0 := (";
-    let text := alloc (size head + 24002);
-    let _    := wide_source text 1000 (copy_into text 0 head 0);
-    observe dir (append_bytes dir "evidence-check") text 0 ""
-  )
-
-// Each sum needs the next one and the last one needs t100, so all are one group.
-let ring_source :=
-  | (text : bytes) (i last at : u32) : bytes -> (
-    let next := match i = last with
-      | true  -> 100
-      | false -> i + 1;
-    let head := append_bytes "let t" (digits i);
-    let sum  := append_bytes " : type 0 := (| c" (digits i);
-    let load := append_bytes " | d" (append_bytes (digits i) " t");
-    let line := append_bytes (append_bytes head sum) (append_bytes load (digits next));
-    let end  := copy_into text (copy_into text at line 0) ")\n" 0;
-    match i = last with
-      | true  -> slice text 0 end
-      | false -> ring_source text (i + 1) last end
-  )
-
-// A group has at most 64 sums. The one too many has the error at its name.
-let verify_ring :=
-  | (dir : bytes) -> (
-    let check := append_bytes dir "evidence-check";
-    let _     := observe dir check (ring_source (alloc 4096) 100 163 0) 0 "";
-    observe dir check (ring_source (alloc 4096) 100 164 0) 1 "E39@2692\n"
-  )
-
-let verify_part :=
-  | (dir : bytes) (part : u32) -> match part with
-    | 0 -> prepare_filters dir
-    | 1 -> (
-      let _ := replay_records dir 0;
-      replay_kernel dir 0
-    )
-    | 2 -> verify_arguments dir
-    | 3 -> (
-      let _ := verify_wide dir;
-      verify_ring dir
-    )
-    | 4 -> verify_indices dir
-    | 5 -> verify_trees   dir
-    | 6 -> verify_erased dir 0
-    | 7 -> verify_placement dir
-    | 8 -> verify_nesting   dir
-    | _ -> verify_hoisted   dir
-
-// Each part runs in a child, like each fixture after it. The arena never
-// frees, so what a part allocates in this process is missing for all later
-// ones, and fixture 19 needs nearly half of it.
-let replay_parts :=
-  | (dir : bytes) (part : u32) : u32 -> match part with
-    | 10 -> 0
-    | _  -> (
-      let pid := checked (host_fork 0) "evidence fork";
-      match pid with
-        | 0 -> (
-          let _ := verify_part dir part;
-          process_exit 0
-        )
-        | _ -> (
-          let _ := expect_exit pid 0 (append_bytes "evidence part " (digits part));
-          replay_parts dir (part + 1)
-        )
-    )
-
-let main :=
-  | (_ : u32) -> (
-    let _ := select_output 2;
-
-    let _ := require (argc 0 = 3) "usage: evidence LOWER0 DIR";
-
-    let dir := append_bytes (path_arg 2) "/";
-
-    let _ := replay_parts dir 0;
-
-    replay_cases dir 0
-  )
+let evidence_file :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/compiler/evidence/" leaf
