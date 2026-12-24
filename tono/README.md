@@ -11,7 +11,8 @@ library itself never allocates.
 | File | Responsibility |
 | --- | --- |
 | [words.lyr](words.lyr) | Little-endian words, exact signed arithmetic, arena layout |
-| [terms.lyr](terms.lyr) | Signature, sorts, typed term graph, facts, scopes, prefix forms |
+| [terms.lyr](terms.lyr) | Signature, sorts, typed term graph, facts, scopes |
+| [forms.lyr](forms.lyr) | Prefix forms, laws and constructors |
 | [linear.lyr](linear.lyr) | Natural rows, evaluation and variable masks |
 | [replay.lyr](replay.lyr) | Independent certificate replay |
 | [search.lyr](search.lyr) | Stable search, budgets and countermodels |
@@ -22,7 +23,7 @@ library itself never allocates.
 | [main.lyr](main.lyr) | Batch process interface |
 
 Each file reads only the files above it, so every prefix of the table
-compiles on its own. terms.lyr checks path forms with the other term
+compiles on its own. forms.lyr checks path forms with the other term
 kinds, without reaching path search, and solve.lyr follows every search
 that it chooses between.
 
@@ -40,7 +41,7 @@ limit, so it first passes through `.work/trim`, built the same way from
 indentation and whole-line comments.
 
 ```sh
-cat tono/{words,terms,linear,replay,search,paths,logic,solve,session,main}.lyr \
+cat tono/{words,terms,forms,linear,replay,search,paths,logic,solve,session,main}.lyr \
   > .work/joined.lyr
 .work/trim < .work/joined.lyr > .work/solver.lyr
 "$M/compiler" < .work/solver.lyr > .work/solver.b0
