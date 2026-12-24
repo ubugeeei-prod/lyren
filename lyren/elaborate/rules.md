@@ -104,25 +104,49 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   local gives a truth value, an integer, a text or unit, and any other
   value, such as a loan or a function, is unsupported, as are several
   names or a pattern, `let x := mut e;` and `let _ := with h;`.
-- **Addition.** Both operands of `+` have one integer type, any of `u8`
-  to `u128` and `i8` to `i128`, which the addition has too, and it wraps
-  at that width, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks
-  of fixed-width addition. The
-  left operand, checked first as it runs first, gives the type, so in
-  `u8 255 + 1` the numeral is an octet and in `i8 1 + (-2)` an `i8`,
-  while `u8 255 + 256`, `i8 1 + 128`, `u16 1 + (-1)` and
-  `i8 1 + u8 2` are type errors at the right operand: no conversion
-  joins two integer types, not even two of one size. A truth value
-  cannot be added, so `true + 2` is a type error at `true`, as row
-  judgments_bad_add of [judgments.jsonl](../.x/tests/judgments.jsonl)
-  says. A numeral on the left, as in `1 + u8 2` or `4294967295 + 1`,
-  whose type and exact value full Lyren solves from the whole addition,
-  an operand of any other type and any operator other than `+` are
-  unsupported. The [reference evaluator](../interpret/README.md#addition)
-  adds where its left operand shows the width, so `u8 255 + u8 1`
-  returns 0, as row judgments_wrap says, and an `i8` sum of 127 and 1
-  returns -128, as [RUN.NUM.541](../.x/tests/evaluation/numbers/fixed.lr)
-  says.
+- **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
+  type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
+  the result has too, and it wraps at that width, as
+  [chapter 14](../.x/spec/14-data.md#arithmetic) asks. The left operand,
+  checked first as it runs first, gives the type, so in `u8 255 + 1` the
+  numeral is an octet and in `i8 1 + (-2)` an `i8`, while `u8 255 + 256`,
+  `i8 1 - 128`, `u16 1 + (-1)` and `i8 1 * u8 2` are type errors at the
+  right operand: no conversion joins two integer types, not even two of
+  one size. A numeral on the left takes the type of the right operand
+  instead, so `10 - u32 3` is a `u32` and `256 - u8 1` a type error at
+  the numeral. Two numerals, as in `4294967295 + 1`, whose type and exact
+  value full Lyren solves from what surrounds them, are unsupported. No
+  arithmetic takes a truth value, so `true + 2` is a type error at
+  `true`, as row judgments_bad_add of
+  [judgments.jsonl](../.x/tests/judgments.jsonl) says. An operand of any
+  other type is unsupported. The
+  [reference evaluator](../interpret/README.md#operators) runs these at up
+  to 64 bits, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
+  and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lr) wraps
+  `i8 (-128) - 1` to 127.
+- **Comparisons.** `<`, `>`, `<=` and `>=` take their operands by the
+  same rule and give a `bool`. An order of truth values, texts or
+  floating numbers is unsupported, since no chapter gives these operators
+  one, and so is a chain such as `a < b < c`, which shares its middle
+  operand and stops at the first false comparison, by
+  [chapter 2](../.x/spec/02-language.md#operators-and-extension-scopes).
+  `==` and `!=` are unsupported, since
+  [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
+  gives this dialect no default equality operator.
+- **Truth values.** `a && b`, `a || b` and `!a` take and give a `bool`.
+  `&&` and `||` delay `b`, which `a` may
+  [skip](../.x/spec/21-resources.md#effects-and-handlers), so what `b`
+  does counts as what an arm of a match does: a place that it moves
+  counts as moved afterwards, and its effects join the computation, so
+  a guard `ready && (log "x"; true)` is an effect error. `b` runs after
+  `a`, so it cannot use what `a` moved. A number, a text or unit as an
+  operand is a type error at it. Any other operand that is no `bool` is
+  unsupported on the left, where
+  [chapter 12](../.x/spec/12-kernel.md#logical-elaboration) reads the
+  same operators on propositions, and a type error on the right, once the
+  left one is a `bool`.
+- **Other operators.** Division, `%`, `**`, the shifts and the bit
+  operations are unsupported.
 - **Checked sums.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take their operands by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a
@@ -238,7 +262,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   it is such a natural. The tree image keeps the width of a number rather
   than its value, so a nonzero hex or exponent spelling that fits a word
   is unsupported. A `fin` agrees only with its own bound, all bounds
-  share one head for overloads, and neither addition nor a text hole
+  share one head for overloads, and neither an operator nor a text hole
   takes one.
 - **Slices.** `slice A` borrows a contiguous initialized range of `A`,
   as [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory)

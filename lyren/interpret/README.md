@@ -21,7 +21,7 @@ outcomes, events and value records that both filters read, with one LF
 between files. For the run filter, then join these files in this order.
 
 1. [values.lr](values.lr) makes values, resources, captures and texts
-   with the values of their holes, and adds integers.
+   with the values of their holes, and wraps integers.
 2. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
 3. [guards.lr](guards.lr) runs matches and their guards, selects the
@@ -32,8 +32,10 @@ between files. For the run filter, then join these files in this order.
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
 6. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
-7. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-8. [main.lr](main.lr) is the run filter.
+7. [operators.lr](operators.lr) runs the operators on integers and truth
+   values.
+8. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+9. [main.lr](main.lr) is the run filter.
 
 For the observer, join [text.lr](../syntax/text.lr) and
 [fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
@@ -128,7 +130,8 @@ frame ends, in reverse order of acquisition, and a view never does.
 - A clause value runs in a frame of its own, like a declared function,
   and its drops count for the declaration that calls it.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
-  own and gives its value.
+  own and gives its value. An owner that the future took and its run did
+  not use, as `h` in `future (false && close h)`, drops as the run ends.
 - A clause value or a future captures the places it may use where it is
   made, as [functions](../.x/spec/28-computation.md#functions) retain
   places. See [captures](#captures).
@@ -236,6 +239,25 @@ the caller's scope, then runs the clause in a frame of its own. As
   fallback: `entries 1 body spend drops spend value 7`. A guard takes a
   level of its own, since it nests more native frames than a call.
 
+## Operators
+
+`+`, `-` and `*` on two integers of one type run their left operand, then
+their right one, and wrap at the width of that type, by the rules that
+[Addition](#addition) gives for `+`: `u32 3 - 7` is 4294967292,
+`i8 (-128) * (-1)` is -128 and `u64 4294967297 * 4294967299` keeps
+17179869187, the product modulo 2^64. `<`, `>`, `<=` and `>=` run their
+operands in the same order and compare them as signed or unsigned numbers
+of that type, so `i8 (-1) < 1` is true and `u8 255 < 1` false.
+
+`a && b` runs `b` only after `a` gave true, and `a || b` only after
+false, as [chapter 21](../.x/spec/21-resources.md#effects-and-handlers)
+lets the other value ignore the delayed right side. A skipped operand
+logs nothing, fails nothing and moves nothing: in `now && close h` with
+`now` false, `h` stays with its owner, whose frame drops it. The
+[RUN.EVAL cases](../.x/tests/evaluation/terms/connectives.lr) and the
+[RUN.NUM comparisons](../.x/tests/evaluation/numbers/comparisons.lr) pin
+these runs.
+
 ## Addition
 
 An addition of two integers of one type runs its left operand, then its
@@ -296,9 +318,11 @@ fit the 4,096 records. An input that writes its scalar gives the
 numeral it binds that width the same way, so `g 255 + 1` is an octet
 addition for `| (x : u8) -> x` too, which writes no result type. A
 numeral carries no width of its own, as the checker types it by its
-context, so an addition whose left value is a numeral that no written
-type reached stays unsupported 1 rather than guess the width. The left
-operand runs before that is known.
+context. When the left value is a numeral that no written type reached,
+as in `0 < n`, the right operand shows the width in the same ways, since
+the checker gave both one type. An operation where neither shows it stays
+unsupported 1 rather than guess the width. Its operands run before that
+is known.
 
 ```lr
 let bump :=
@@ -582,10 +606,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 78,950 of the
-122,879 bytes and about 21,100 of the 35,998 tokens that the
+Trimmed as the replays build them, the run filter takes 81,161 of the
+122,879 bytes and about 21,500 of the 35,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 31,482 bytes and 9,177 tokens. A written byte
+the lexer's text decoder, 32,408 bytes and about 9,200 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
@@ -605,9 +629,8 @@ between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are
 `checked.add`, `overflowing.add` and `saturating.add`, a unit
 that uses the name `float`, `f32` or `f64` without declaring it at top
-level, since nothing here rounds, integer
-arithmetic at types other than `u8`, `u32` and `u64`, negative numbers,
-numbers beyond 64 bits, a number at an integer width that no prelude
+level, since nothing here rounds, numbers
+beyond 64 bits, a comparison chain, a number at an integer width that no prelude
 word names, as `u24`, hex numerals with a point or an exponent, a
 choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes

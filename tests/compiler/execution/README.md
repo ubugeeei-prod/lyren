@@ -243,6 +243,10 @@ Each case changes one thing next to a row or another case.
 | [input_relay](cases/input_relay.lr) | add_relayed | The clause writes no result type, but its input `x : u8` gives the numeral it passes back its width: 255 + 1 is 0. Before: `unsupported 1`. |
 | [input_wide](cases/input_wide.lr) | input_relay | An input written `u64` gives the numeral 4000000000 its width, so the sum carries: `value 5000000000`. Before: `unsupported 1`. |
 | [input_partial](cases/input_partial.lr) | input_relay | A numeral that a partial application supplied takes its input's width when the call that completes it runs: 200 + 100 is 44. Before: `unsupported 1`. |
+| [less_order](cases/less_order.lr) | add_order | Both operands run, left to right, before they are compared. |
+| [less_shown_right](cases/less_shown_right.lr) | less_order | A left operand that carries no width takes the one that the right operand shows. |
+| [less_unshown](cases/less_unshown.lr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
+| [future_skipped](cases/future_skipped.lr) | future_own | An awaited future whose `&&` skips the operand that consumes its captured handle drops the handle as its run ends. |
 
 ## Controls
 

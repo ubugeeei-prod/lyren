@@ -49,14 +49,16 @@ files.
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
     It also checks an external binding's metadata record.
+15. [operators.lr](operators.lr) checks the infix operators on integers
+    and truth values and `!`.
 
 Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
-Trimmed, the filter takes 106,820 of its 122,879 input bytes and about
-27,900 of its 35,998 tokens, and the parse filter 58,904 bytes and about
+Trimmed, the filter takes 102,792 of its 122,879 input bytes and about
+26,700 of its 35,998 tokens, and the parse filter 58,904 bytes and about
 16,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -153,8 +155,10 @@ An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
 result `: b / e`. The variable takes no argument.
 
-An expression is a name, a number, a string, an application, an
-addition `a + b`, `()`, a parenthesized expression, a sequence
+An expression is a name, a number, a string, an application, a sum,
+difference or product `a + b`, `a - b` or `a * b`, a comparison with
+`<`, `>`, `<=` or `>=`, a conjunction `a && b`, a disjunction `a || b`,
+a negation `!a`, `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a
