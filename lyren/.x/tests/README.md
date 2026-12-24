@@ -449,7 +449,7 @@ cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.
   "$e"/{expressions,guards,declarations,print,report,records,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/check"
 cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,run,main}.lr |
+  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,operators,locals,run,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
 cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr lyren/interpret/arena.lr \
   lyren/syntax/{text,fragments}.lr lyren/interpret/{observe,report}.lr |

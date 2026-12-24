@@ -29,10 +29,12 @@ several, all lend or all take their input, an argument of
 `cell.set`, which lends the cell and consumes the contents, or the
 future of `.await`, which consumes it. That callee
 must be the one the body calls at run time: no local or capture of the
-maker and no input of the clause value may spell it, and the walk stops
-at any pattern inside the body, which could bind it, and at a fifth
-nested expression, parentheses aside, so that it stays within B0's
-native frames at the depth limit. A use of a name finds the newest
+maker and no input of the clause value may spell it. The walk goes past
+a local of the body, as `n` in `(| () -> (let n := size h; n + 1))`,
+unless its name is the owner's, a declaration's or `cell`. It stops at
+any other pattern inside the body, which could bind the callee, and at a
+fifth nested expression that has parts, parentheses aside, so that it
+stays within B0's native frames at the depth limit. A use of a name finds the newest
 binding of that name, so a binding that a newer one hides, as the arm's
 binder `h` in `match n with | h -> ...` hides an input `h`, is never
 named by the body and stays with its place, whatever the body does with

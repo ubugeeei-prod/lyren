@@ -66,7 +66,7 @@ the second column.
 | --- | --- |
 | abstract, generic_missing | Abstract result types with default evidence supplied through the generic interface |
 | effects | An allocation effect, so a default can carry allocation beside failure |
-| shared, consume | Copyable nominal values, local `let`, and clause values that capture a handle as a unit entry |
+| shared, consume | Copyable nominal values and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
 
 ## Ordered products
