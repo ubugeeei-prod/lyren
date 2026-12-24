@@ -37,7 +37,11 @@ lyre_start() {
     local pipe=.work/lyre.$$
     trap '' PIPE
     mkfifo "$pipe.in" "$pipe.out" || return
-    .work/lyre 3< "$pipe.in" 4>&2 5> "$pipe.out" 6<&- 2>/dev/null &
+    # Ctrl-Z must not stop it in the middle of a frame.
+    (
+        trap '' TSTP
+        exec .work/lyre 3< "$pipe.in" 4>&2 5> "$pipe.out" 6<&- 2>/dev/null
+    ) &
     lyre=$! late=0
     exec 5> "$pipe.in" 6< "$pipe.out"
     rm -f "$pipe.in" "$pipe.out"
@@ -51,12 +55,15 @@ lyre_try() {
     fi
 }
 
-# Paint a last frame at rest and leave the cursor below the picture.
+# Paint a last frame at rest and leave the cursor below the picture. Fail if
+# the painter stops before that.
 lyre_end() {
     lyre_paint
-    lyre_frame q
+    if [[ -n $lyre ]]; then lyre_frame q; fi
+    if [[ -z $lyre ]]; then return 1; fi
     exec 5>&- 6<&-
     wait "$lyre"
+    lyre=
     printf '\033[%dB\n' "$((rows - 1))" >&2
 }
 
@@ -74,7 +81,8 @@ lyre_stop() {
 # than three seconds means that the painter hangs.
 lyre_frame() {
     local answer
-    printf '%s\n' "$1" >&5
+    # Bash 3.2 keeps what a closed pipe did not take and would print it later.
+    if ! printf '%s\n' "$1" 2>/dev/null >&5; then echo > /dev/null; fi
     if IFS= read -r -t 1 answer <&6; then
         late=0
     elif kill -0 "$lyre" 2>/dev/null && ((late < 2)); then
@@ -82,13 +90,13 @@ lyre_frame() {
     else
         lyre_stop
     fi
-} 2>/dev/null
+}
 
 # Add text for one line of the panel to orders if it changed.
 lyre_text() {
     if [[ ${panel[$1]} == "$2" ]]; then return; fi
     panel[$1]=$2
-    printf -v text 't %d 2 %d %-41.41s\n' "$1" "$3" "${2//[^ -~]/?}"
+    printf -v text 't %d 2 %d %-41.41s\n' "$1" "$3" "${2//[^[:ascii:]]/?}"
     orders=$orders$text
 }
 
