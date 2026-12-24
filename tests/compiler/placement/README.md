@@ -343,6 +343,10 @@ generator refuses is listed with its verdict, as a case is.
 | int_bits | `u8 5 & 1`: bits are read at `u32` alone. | unsupported expression at `u8` |
 | int_not | `~(i16 5)`. | unsupported expression at `i16` |
 | int_shift | `u8 5 << 1`. | unsupported expression at `u8` |
+| int_outside | `n + (-1)` after `let n := 3;`. | unsupported expression at the numeral |
+| int_below | The pattern `(-1)` of such an `n`. | unsupported expression at the pattern |
+| int_masked | `n & u8 1` of such an `n`. | unsupported expression at `u8` |
+| int_count | `n << 40` of such an `n`. | unsupported expression at `40` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -369,9 +373,11 @@ int_field, whose runs give the same values and logs, does not read the
 recursion of int_tail, and rejects
 int_wide, int_negative, int_mixed, int_word and int_arm at the
 generator's offsets, or at the parenthesis before one, and int_cover at
-its `match`. int_two and int_twice are unsupported there too, and so is
-int_guessed, already at its `let`. It leaves int_bits, int_not and
-int_shift unsupported as well. text_built matches its numerals, which the checker
+its `match`. int_two and int_twice are unsupported there too, and so are
+int_guessed, int_outside, int_below, int_masked and int_count, already at
+their `let`. It accepts int_bits, int_not and int_shift, whose runs give
+1, -6 and 10.
+text_built matches its numerals, which the checker
 does not read yet. It accepts signed_texts and signed_word, whose runs
 give the same values, and signed_effects, whose effects the generator
 does not read, and rejects signed_input and signed_result for type at
@@ -406,6 +412,8 @@ Each of these changes made the replay fail when it was tried.
 - Signed numbers compare as they are: int_order prints `value false`.
 - Two integer types that differ are always rejected: int_guessed is
   rejected for type.
+- A numeral that a word does not hold is always rejected: int_outside and
+  int_below are rejected for type.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
