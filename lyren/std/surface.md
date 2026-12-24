@@ -12,6 +12,8 @@ the work.
 - [Out of scope](#out-of-scope) and [replaced shapes](#replaced-shapes).
 - [Order of work](#order-of-work): the steps and what each one waits for.
 - [Open questions](#open-questions) for the owner.
+- [Functional library](functional.md): the design of the modules that come
+  from Haskell, Agda and Scala.
 - [Index](surface_index.md): every C and POSIX header and every Go package
   with the module that takes it over.
 
@@ -266,6 +268,26 @@ The database module is the interface only. Drivers are packages.
 | `doc` | Go `go/doc` | Library: [static pages](doc/README.md) | `views`, `storage` | caller's | medium |
 | `web` | Go `syscall/js` | Library: [Web IDL bindings](web/idl.md) | `foreign`, `closures` | host | large |
 
+### Functional library
+
+These modules come from Haskell, Agda and Scala, not from C or Go. The
+[design](functional.md) explains them, and its
+[table](functional.md#modules-and-order-of-work) lists the four features that
+only they need: `proofs`, `effects`, `eta` and `quotients`.
+
+| Module | Holds | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `path` | Proofs of equality and how to join them | Library: [for the dependent checker](README.md#proofs-about-paths) | `proofs` | none | small |
+| `algebra` | Laws, monoids and groups as values | None | `dictionaries`, `proofs` | none | medium |
+| `fold` | Summaries that share one pass | None | `dictionaries`, `closures` | caller's | small |
+| `focus` | Paths to the parts of nested data | None | `effects`, `closures` | caller's | medium |
+| `parser` | Parsers for text and bytes | Tool: [next-dialect parser](../syntax/README.md) | `failure`, `views`, `closures` | caller's | medium |
+| `testing.sample` | Tests that draw values and shrink failures | Tool: [fuzzer](../fuzz/README.md) | `proofs`, `random` module | none | medium |
+| `text.layout` | Text that adapts to a width | Tool: [formatter](../fmt/README.md) | `storage`, `dictionaries` | caller's | medium |
+| `bag` | Collections without an order, by type | None | `quotients`, `proofs` | none | medium |
+
+The orders that sorting and sorted maps need belong to `cmp`.
+
 ## Out of scope
 
 ### Cryptography
@@ -363,10 +385,10 @@ features in bold have landed. `base` is in progress.
 | 3 | `map` and `and_then` of `option` and `result`, `function` | **`closures`** | `option.map` runs natively and calls its function once |
 | 4 | `slice`, fixed `vector`, then growing `vector` with the reserve and release of `mem` | **`storage`**, **`views`**, **`integers`**, then **`destructors`** | The two examples of [chapter 43](../.x/spec/43-operations.md#collection-storage) run |
 | 5 | `bytes`, `text`, `text.utf8`, `text.ascii`, `text.builder` | nothing new | The byte length and the slices of the example in [chapter 14](../.x/spec/14-data.md#text-operations) |
-| 6 | `iter`, `cmp`, `default`, `hash`, all of `error` | **`dictionaries`** | A pipeline as in [chapter 43](../.x/spec/43-operations.md#one-traversal-protocol) collects eight names |
+| 6 | `iter`, `cmp`, `default`, `hash`, all of `error`, then `fold`, `focus`, `algebra`, `path` | **`dictionaries`**, then **`effects`** for `focus` and **`proofs`** for the laws | A pipeline as in [chapter 43](../.x/spec/43-operations.md#one-traversal-protocol) collects eight names |
 | 7 | `slice.sort`, `deque`, `heap`, `list`, `map`, `set`, `intern`, `rc` | nothing new | The S0 cases of each container pass for two item types |
-| 8 | `num`, `num.bits`, `num.decimal`, `parse`, `fmt` for integers and texts, `text.scan`, `random` | nothing new | A program reads numbers from a text and prints their sum |
-| 9 | `io`, `testing`, `checksum`, `encoding`, `encoding.binary`, `encoding.hex`, `encoding.base64`, `encoding.pem`, `encoding.csv`, `encoding.html`, `encoding.json` for untyped values, `net.address`, `net.url`, `text.pattern`, `text.table`, `text.utf16`, `flags` | nothing new | The library tests itself with `testing` |
+| 8 | `num`, `num.bits`, `num.decimal`, `parse`, `fmt` for integers and texts, `text.scan`, `parser`, `random` | nothing new | A program reads numbers from a text and prints their sum |
+| 9 | `io`, `testing`, `testing.sample`, `text.layout`, `checksum`, `encoding`, `encoding.binary`, `encoding.hex`, `encoding.base64`, `encoding.pem`, `encoding.csv`, `encoding.html`, `encoding.json` for untyped values, `net.address`, `net.url`, `text.pattern`, `text.table`, `text.utf16`, `flags` | nothing new | The library tests itself with `testing` |
 | 10 | `process`, `fs`, `fs.path`, `fs.glob`, `fs.lock`, `time`, `time.calendar`, `time.zone`, `random.entropy`, `uuid`, `log`, `terminal`, `os`, `os.user`, `process.usage`, `testing.fake` for files and streams | **`services`** | A file copy that reports every failure, and the same program refused for a target without files |
 | 11 | `regex`, `text.unicode`, `text.suffix`, `encoding.xml`, `encoding.asn1`, `encoding.charset`, `net.line`, `encoding.mime`, `compress`, `archive`, `image`, `debug.object`, `doc`, `build` | nothing new | A ZIP file made by another tool is read, and the other way round |
 | 12 | `num.float`, `math`, `num.complex`, `num.big`, floats in `fmt` and `parse` | **`floats`**, **`exact`** | The [literal vectors](../.x/tests/bits.jsonl) agree at compile time and at run time |

@@ -10,7 +10,9 @@ workspace check task.
 
 The [plan of the standard library](surface.md) lists every module that the
 library will provide, what exists today and the order of work. The
-libraries on this page are the S0 stage of some of them.
+libraries on this page are the S0 stage of some of them. The
+[functional library](functional.md) is the design of its algebra, folds,
+optics, parsers and property tests.
 
 | Function | Contract |
 | --- | --- |
