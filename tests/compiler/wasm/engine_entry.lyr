@@ -1,245 +1,21 @@
-let element_indices :=
-  | (vm : bytes) (at limit slot left : u32) : u32 -> match left with
-    | 0                 -> at
-    | _ when stopped vm -> at
-    | _ -> (
-      let (index, next) := uleb vm at limit 0 1;
-      let _ := match index with
-        | _ when index < word_at vm r_functions ->
-          set_word vm (word_at vm r_table_base + slot * 4) (index + 1)
-        | _                                     -> invalid vm;
-      element_indices vm next limit (slot + 1) (left - 1)
-    )
-
-// An active segment of function indices for table 0 at a constant offset.
-let element_segment :=
-  | (vm : bytes) (at limit : u32) : u32 -> (
-    let (form, after_form) := uleb vm at limit 0 1;
-    let op := code_byte vm after_form limit;
-    let (offset, after_offset) := sleb vm (after_form + 1) limit 0 1;
-    let close := code_byte vm after_offset limit;
-    let (count, first) := uleb vm (after_offset + 1) limit 0 1;
-    let table := word_at vm r_table;
-    match true with
-      | _ when 0 < form               -> invalid vm
-      | _ when negate (op = 65)       -> invalid vm
-      | _ when negate (close = 11)    -> invalid vm
-      | _ when table < offset         -> invalid vm
-      | _ when table - offset < count -> invalid vm
-      | _                             -> element_indices vm first limit offset count
-  )
-
-let data_bytes :=
-  | (vm : bytes) (at address left : u32) : u32 -> match left with
-    | 0 -> at
-    | _ -> (
-      let _ := store_byte vm address (get (vm, at));
-      data_bytes vm (at + 1) (address + 1) (left - 1)
-    )
-
-// An active segment of bytes for memory 0 at a constant offset.
-let data_segment :=
-  | (vm : bytes) (at limit : u32) : u32 -> (
-    let (form, after_form) := uleb vm at limit 0 1;
-    let op := code_byte vm after_form limit;
-    let (offset, after_offset) := sleb vm (after_form + 1) limit 0 1;
-    let close := code_byte vm after_offset limit;
-    let (length, first) := uleb vm (after_offset + 1) limit 0 1;
-    match memory_span vm offset 0 length with
-      | outside -> invalid vm
-      | inside address -> match form with
-        | _ when 0 < form               -> invalid vm
-        | _ when negate (op = 65)       -> invalid vm
-        | _ when negate (close = 11)    -> invalid vm
-        | _ when limit < first          -> invalid vm
-        | _ when limit - first < length -> invalid vm
-        | _                             -> data_bytes vm first address length
-  )
-
-// What the segments of a section fill.
-let fill := (
-  | table_entries
-  | memory_bytes
-)
-
-let segments :=
-  | (vm : bytes) (at limit left : u32) (kind : fill) : u32 -> match left with
-    | 0                 -> at
-    | _ when stopped vm -> at
-    | _ -> (
-      let next := match kind with
-        | table_entries -> element_segment vm at limit
-        | memory_bytes  -> data_segment vm at limit;
-      segments vm next limit (left - 1) kind
-    )
-
-let segment_section :=
-  | (vm : bytes) (at limit : u32) (kind : fill) : u32 -> (
-    let (count, next) := uleb vm at limit 0 1;
-    segments vm next limit count kind
-  )
-
-// At most 4096 locals of i32 or i64 per function, counting parameters.
-// Return the start of the code and the number of locals.
-let check_locals :=
-  | (vm : bytes) (at limit groups total : u32) : (u32, u32) -> match groups with
-    | 0                 -> (at, total)
-    | _ when stopped vm -> (at, total)
-    | _ -> (
-      let (count, after_count) := uleb vm at limit 0 1;
-      let tag := code_byte vm after_count limit;
-      match true with
-        | _ when 4096 < count           -> (stop vm outcome_limit, 0)
-        | _ when 4096 < total + count   -> (stop vm outcome_limit, 0)
-        | _ when negate (tag - 126 < 2) -> (invalid vm, 0)
-        | _ -> check_locals vm (after_count + 1) limit (groups - 1) (total + count)
-    )
-
-// The function's own end must be the body's last byte.
-let close_code :=
-  | (vm : bytes) (at limit : u32) : u32 -> match limit - at with
-    | 1 -> 0
-    | _ -> invalid vm
-
-let check_index :=
-  | (vm : bytes) (at limit bound : u32) : u32 -> (
-    let (index, next) := uleb vm at limit 0 1;
-    match index with
-      | _ when index < bound -> next
-      | _                    -> invalid vm
-  )
-
-// Indices of locals, globals, functions and types must exist, a stored
-// global must be mutable and memory instructions need a memory.
-let check_instruction :=
-  | (vm : bytes) (op at limit locals : u32) : u32 -> match true with
-    | _ when op - 32 < 3 -> check_index vm at limit locals
-    | _ when op = 35     -> check_index vm at limit (word_at vm r_globals)
-    | _ when op = 36     -> (
-      let (index, next) := uleb vm at limit 0 1;
-      let mutable := match index with
-        | _ when index < word_at vm r_globals -> get (vm, globals_at + index * 10)
-        | _                                   -> 0;
-      match mutable with
-        | 1 -> next
-        | _ -> invalid vm
-    )
-    | _ when op = 16     -> check_index vm at limit (word_at vm r_functions)
-    | _ when op = 18     -> (
-      let (index, _) := uleb vm at limit 0 1;
-      match index with
-        | _ when index < word_at vm r_imports -> invalid vm
-        | _ -> check_index vm at limit (word_at vm r_functions)
-    )
-    | _ when op = 17     -> (
-      let next := check_index vm at limit (word_at vm r_types);
-      match code_byte vm next limit with
-        | 0 -> next + 1
-        | _ -> invalid vm
-    )
-    | _ when memory_opcode op -> match word_at vm r_pages with
-      | 0 -> invalid vm
-      | _ -> after_immediates vm op at limit
-    | _                       -> after_immediates vm op at limit
-
-// Every opcode is one the engine executes, its immediates end inside the
-// body and blocks nest. Execution relies on this.
-let check_code :=
-  | (vm : bytes) (at limit depth locals : u32) : u32 -> (
-    let op   := code_byte vm at limit;
-    let next := check_instruction vm op (at + 1) limit locals;
-    match op with
-      | _ when stopped vm -> 0
-      | 11 when depth = 0 -> close_code vm at limit
-      | 11                -> check_code vm next limit (depth - 1) locals
-      | _ when op - 2 < 3 -> check_code vm next limit (depth + 1) locals
-      | _                 -> check_code vm next limit depth locals
-  )
-
-let bodies :=
-  | (vm : bytes) (at limit index count : u32) : u32 -> match count - index with
-    | 0                 -> at
-    | _ when stopped vm -> at
-    | _ -> (
-      let (length, body) := uleb vm at limit 0 1;
-      let body_end := body + length;
-      let record   := word_at vm r_function_base + index * 12;
-      let _        := match true with
-        | _ when body_end < body  -> invalid vm
-        | _ when limit < body_end -> invalid vm
-        | _ -> (
-          let params := type_byte vm (word_at vm record) 0;
-          let (groups, after_groups) := uleb vm body body_end 0 1;
-          let (code, locals) := check_locals vm after_groups body_end groups params;
-          let _ := check_code vm code body_end 0 locals;
-          let _ := set_word vm (record + 4) body;
-          set_word vm (record + 8) body_end
-        );
-      bodies vm body_end limit (index + 1) count
-    )
-
-let code_section :=
-  | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, next) := uleb vm at limit 0 1;
-    let first := word_at vm r_imports;
-    match word_at vm r_functions - first - count with
-      | 0 -> (
-        let _ := set_word vm r_codes 1;
-        bodies vm next limit first (first + count)
-      )
-      | _ -> invalid vm
-  )
-
-let decode_section :=
-  | (vm : bytes) (id at limit : u32) : u32 -> match id with
-    | 1  -> type_section vm at limit
-    | 2  -> import_section vm at limit
-    | 3  -> function_section vm at limit
-    | 4  -> table_section vm at limit
-    | 5  -> memory_section vm at limit
-    | 6  -> global_section vm at limit
-    | 7  -> export_section vm at limit
-    | 9  -> segment_section vm at limit table_entries
-    | 10 -> code_section vm at limit
-    | 11 -> segment_section vm at limit memory_bytes
-    | _  -> invalid vm
-
-// Sections appear in increasing order and end exactly at their size.
-// Custom sections are skipped.
-let sections :=
-  | (vm : bytes) (at module_end last : u32) : u32 -> match module_end - at with
-    | _ when stopped vm -> 0
-    | 0                 -> 0
-    | _ -> (
-      let id := code_byte vm at module_end;
-      let (length, body) := uleb vm (at + 1) module_end 0 1;
-      let section_end := body + length;
-      let _           := match true with
-        | _ when section_end < body       -> invalid vm
-        | _ when module_end < section_end -> invalid vm
-        | _ when id = 0             -> 0
-        | _ when negate (last < id) -> invalid vm
-        | _ when decode_section vm id body section_end = section_end -> 0
-        | _                                                          -> invalid vm;
-      let next_last := match id with
-        | 0 -> last
-        | _ -> id;
-      sections vm section_end module_end next_last
-    )
-
-// A module without code has nothing to run.
-let decode :=
-  | (vm : bytes) : u32 -> (
-    let module_end := word_at vm r_module_end;
-    match module_end with
-      | _ when module_end - module_at < 8 -> invalid vm
-      | _ when same_bytes vm module_at "\x00asm\x01\x00\x00\x00" 0 -> (
-        let _ := sections vm (module_at + 8) module_end 0;
-        match word_at vm r_codes with
-          | 1 -> 0
-          | _ -> invalid vm
-      )
-      | _                                                          -> invalid vm
+let main :=
+  | (_ : u32) : u32 -> (
+    let vm     := alloc state_size;
+    let length := module_size vm 0 0;
+    let _      := load_module vm length;
+    let _      := match get (vm, r_stop) with
+      | 0 -> decode vm
+      | _ -> 0;
+    let steps := match get (vm, r_stop) with
+      | 0 -> run_entry vm
+      | _ -> 0;
+    let outcome := get (vm, r_stop);
+    let _       := write outcome;
+    let _       := decimal_digits steps 1000000000;
+    let _       := write 10;
+    match outcome - outcome_returned with
+      | 0 -> entry_results vm
+      | _ -> 0
   )
 
 // Read the decimal module size: one to seven digits. LF ends the request
@@ -297,6 +73,18 @@ let entry_digits :=
     | 32 when 0 < width  -> (n, x)
     | _                  -> (invalid vm, 0)
 
+// Leave room for the records of the imports after the module.
+let load_module :=
+  | (vm : bytes) (length : u32) : u32 -> match length with
+    | _ when stopped vm -> 0
+    | _ when state_size - module_at - 4096 < length -> stop vm outcome_limit
+    | _ -> (
+      let _          := read_module vm module_at length;
+      let module_end := module_at + length;
+      let _          := set_word vm r_module_end module_end;
+      set_word vm r_function_base (module_end + (4 - module_end % 4))
+    )
+
 let read_module :=
   | (vm : bytes) (at left : u32) : u32 -> match left with
     | 0 -> 0
@@ -310,17 +98,249 @@ let read_module :=
         )
     )
 
-// Leave room for the records of the imports after the module.
-let load_module :=
-  | (vm : bytes) (length : u32) : u32 -> match length with
+// A module without code has nothing to run.
+let decode :=
+  | (vm : bytes) : u32 -> (
+    let module_end := word_at vm r_module_end;
+    match module_end with
+      | _ when module_end - module_at < 8 -> invalid vm
+      | _ when same_bytes vm module_at "\x00asm\x01\x00\x00\x00" 0 -> (
+        let _ := sections vm (module_at + 8) module_end 0;
+        match word_at vm r_codes with
+          | 1 -> 0
+          | _ -> invalid vm
+      )
+      | _                                                          -> invalid vm
+  )
+
+// Sections appear in increasing order and end exactly at their size.
+// Custom sections are skipped.
+let sections :=
+  | (vm : bytes) (at module_end last : u32) : u32 -> match module_end - at with
     | _ when stopped vm -> 0
-    | _ when state_size - module_at - 4096 < length -> stop vm outcome_limit
+    | 0                 -> 0
     | _ -> (
-      let _          := read_module vm module_at length;
-      let module_end := module_at + length;
-      let _          := set_word vm r_module_end module_end;
-      set_word vm r_function_base (module_end + (4 - module_end % 4))
+      let id := code_byte vm at module_end;
+      let (length, body) := uleb vm (at + 1) module_end 0 1;
+      let section_end := body + length;
+      let _           := match true with
+        | _ when section_end < body       -> invalid vm
+        | _ when module_end < section_end -> invalid vm
+        | _ when id = 0             -> 0
+        | _ when negate (last < id) -> invalid vm
+        | _ when decode_section vm id body section_end = section_end -> 0
+        | _                                                          -> invalid vm;
+      let next_last := match id with
+        | 0 -> last
+        | _ -> id;
+      sections vm section_end module_end next_last
     )
+
+// What the segments of a section fill.
+let fill := (
+  | table_entries
+  | memory_bytes
+)
+
+let decode_section :=
+  | (vm : bytes) (id at limit : u32) : u32 -> match id with
+    | 1  -> type_section vm at limit
+    | 2  -> import_section vm at limit
+    | 3  -> function_section vm at limit
+    | 4  -> table_section vm at limit
+    | 5  -> memory_section vm at limit
+    | 6  -> global_section vm at limit
+    | 7  -> export_section vm at limit
+    | 9  -> segment_section vm at limit table_entries
+    | 10 -> code_section vm at limit
+    | 11 -> segment_section vm at limit memory_bytes
+    | _  -> invalid vm
+
+let segment_section :=
+  | (vm : bytes) (at limit : u32) (kind : fill) : u32 -> (
+    let (count, next) := uleb vm at limit 0 1;
+    segments vm next limit count kind
+  )
+
+let segments :=
+  | (vm : bytes) (at limit left : u32) (kind : fill) : u32 -> match left with
+    | 0                 -> at
+    | _ when stopped vm -> at
+    | _ -> (
+      let next := match kind with
+        | table_entries -> element_segment vm at limit
+        | memory_bytes  -> data_segment vm at limit;
+      segments vm next limit (left - 1) kind
+    )
+
+// An active segment of function indices for table 0 at a constant offset.
+let element_segment :=
+  | (vm : bytes) (at limit : u32) : u32 -> (
+    let (form, after_form) := uleb vm at limit 0 1;
+    let op := code_byte vm after_form limit;
+    let (offset, after_offset) := sleb vm (after_form + 1) limit 0 1;
+    let close := code_byte vm after_offset limit;
+    let (count, first) := uleb vm (after_offset + 1) limit 0 1;
+    let table := word_at vm r_table;
+    match true with
+      | _ when 0 < form               -> invalid vm
+      | _ when negate (op = 65)       -> invalid vm
+      | _ when negate (close = 11)    -> invalid vm
+      | _ when table < offset         -> invalid vm
+      | _ when table - offset < count -> invalid vm
+      | _                             -> element_indices vm first limit offset count
+  )
+
+let element_indices :=
+  | (vm : bytes) (at limit slot left : u32) : u32 -> match left with
+    | 0                 -> at
+    | _ when stopped vm -> at
+    | _ -> (
+      let (index, next) := uleb vm at limit 0 1;
+      let _ := match index with
+        | _ when index < word_at vm r_functions ->
+          set_word vm (word_at vm r_table_base + slot * 4) (index + 1)
+        | _                                     -> invalid vm;
+      element_indices vm next limit (slot + 1) (left - 1)
+    )
+
+// An active segment of bytes for memory 0 at a constant offset.
+let data_segment :=
+  | (vm : bytes) (at limit : u32) : u32 -> (
+    let (form, after_form) := uleb vm at limit 0 1;
+    let op := code_byte vm after_form limit;
+    let (offset, after_offset) := sleb vm (after_form + 1) limit 0 1;
+    let close := code_byte vm after_offset limit;
+    let (length, first) := uleb vm (after_offset + 1) limit 0 1;
+    match memory_span vm offset 0 length with
+      | outside -> invalid vm
+      | inside address -> match form with
+        | _ when 0 < form               -> invalid vm
+        | _ when negate (op = 65)       -> invalid vm
+        | _ when negate (close = 11)    -> invalid vm
+        | _ when limit < first          -> invalid vm
+        | _ when limit - first < length -> invalid vm
+        | _                             -> data_bytes vm first address length
+  )
+
+let data_bytes :=
+  | (vm : bytes) (at address left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _ := store_byte vm address (get (vm, at));
+      data_bytes vm (at + 1) (address + 1) (left - 1)
+    )
+
+let code_section :=
+  | (vm : bytes) (at limit : u32) : u32 -> (
+    let (count, next) := uleb vm at limit 0 1;
+    let first := word_at vm r_imports;
+    match word_at vm r_functions - first - count with
+      | 0 -> (
+        let _ := set_word vm r_codes 1;
+        bodies vm next limit first (first + count)
+      )
+      | _ -> invalid vm
+  )
+
+let bodies :=
+  | (vm : bytes) (at limit index count : u32) : u32 -> match count - index with
+    | 0                 -> at
+    | _ when stopped vm -> at
+    | _ -> (
+      let (length, body) := uleb vm at limit 0 1;
+      let body_end := body + length;
+      let record   := word_at vm r_function_base + index * 12;
+      let _        := match true with
+        | _ when body_end < body  -> invalid vm
+        | _ when limit < body_end -> invalid vm
+        | _ -> (
+          let params := type_byte vm (word_at vm record) 0;
+          let (groups, after_groups) := uleb vm body body_end 0 1;
+          let (code, locals) := check_locals vm after_groups body_end groups params;
+          let _ := check_code vm code body_end 0 locals;
+          let _ := set_word vm (record + 4) body;
+          set_word vm (record + 8) body_end
+        );
+      bodies vm body_end limit (index + 1) count
+    )
+
+// At most 4096 locals of i32 or i64 per function, counting parameters.
+// Return the start of the code and the number of locals.
+let check_locals :=
+  | (vm : bytes) (at limit groups total : u32) : (u32, u32) -> match groups with
+    | 0                 -> (at, total)
+    | _ when stopped vm -> (at, total)
+    | _ -> (
+      let (count, after_count) := uleb vm at limit 0 1;
+      let tag := code_byte vm after_count limit;
+      match true with
+        | _ when 4096 < count           -> (stop vm outcome_limit, 0)
+        | _ when 4096 < total + count   -> (stop vm outcome_limit, 0)
+        | _ when negate (tag - 126 < 2) -> (invalid vm, 0)
+        | _ -> check_locals vm (after_count + 1) limit (groups - 1) (total + count)
+    )
+
+// Every opcode is one the engine executes, its immediates end inside the
+// body and blocks nest. Execution relies on this.
+let check_code :=
+  | (vm : bytes) (at limit depth locals : u32) : u32 -> (
+    let op   := code_byte vm at limit;
+    let next := check_instruction vm op (at + 1) limit locals;
+    match op with
+      | _ when stopped vm -> 0
+      | 11 when depth = 0 -> close_code vm at limit
+      | 11                -> check_code vm next limit (depth - 1) locals
+      | _ when op - 2 < 3 -> check_code vm next limit (depth + 1) locals
+      | _                 -> check_code vm next limit depth locals
+  )
+
+// Indices of locals, globals, functions and types must exist, a stored
+// global must be mutable and memory instructions need a memory.
+let check_instruction :=
+  | (vm : bytes) (op at limit locals : u32) : u32 -> match true with
+    | _ when op - 32 < 3 -> check_index vm at limit locals
+    | _ when op = 35     -> check_index vm at limit (word_at vm r_globals)
+    | _ when op = 36     -> (
+      let (index, next) := uleb vm at limit 0 1;
+      let mutable := match index with
+        | _ when index < word_at vm r_globals -> get (vm, globals_at + index * 10)
+        | _                                   -> 0;
+      match mutable with
+        | 1 -> next
+        | _ -> invalid vm
+    )
+    | _ when op = 16     -> check_index vm at limit (word_at vm r_functions)
+    | _ when op = 18     -> (
+      let (index, _) := uleb vm at limit 0 1;
+      match index with
+        | _ when index < word_at vm r_imports -> invalid vm
+        | _ -> check_index vm at limit (word_at vm r_functions)
+    )
+    | _ when op = 17     -> (
+      let next := check_index vm at limit (word_at vm r_types);
+      match code_byte vm next limit with
+        | 0 -> next + 1
+        | _ -> invalid vm
+    )
+    | _ when memory_opcode op -> match word_at vm r_pages with
+      | 0 -> invalid vm
+      | _ -> after_immediates vm op at limit
+    | _                       -> after_immediates vm op at limit
+
+let check_index :=
+  | (vm : bytes) (at limit bound : u32) : u32 -> (
+    let (index, next) := uleb vm at limit 0 1;
+    match index with
+      | _ when index < bound -> next
+      | _                    -> invalid vm
+  )
+
+// The function's own end must be the body's last byte.
+let close_code :=
+  | (vm : bytes) (at limit : u32) : u32 -> match limit - at with
+    | 1 -> 0
+    | _ -> invalid vm
 
 // The entry must be a defined function that takes exactly the requested
 // inputs.
@@ -406,24 +426,4 @@ let decimal_number :=
       | 0 -> 0
       | _ -> decimal_number high;
     write (48 + n % 10)
-  )
-
-let main :=
-  | (_ : u32) : u32 -> (
-    let vm     := alloc state_size;
-    let length := module_size vm 0 0;
-    let _      := load_module vm length;
-    let _      := match get (vm, r_stop) with
-      | 0 -> decode vm
-      | _ -> 0;
-    let steps := match get (vm, r_stop) with
-      | 0 -> run_entry vm
-      | _ -> 0;
-    let outcome := get (vm, r_stop);
-    let _       := write outcome;
-    let _       := decimal_digits steps 1000000000;
-    let _       := write 10;
-    match outcome - outcome_returned with
-      | 0 -> entry_results vm
-      | _ -> 0
   )

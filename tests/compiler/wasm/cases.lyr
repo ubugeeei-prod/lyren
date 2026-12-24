@@ -4,13 +4,47 @@ let module_kind := (
   | wasi_command
 )
 
-// B0 fixtures. Fresh byte regions are zero filled, so unused records are Halt.
-let image : u32 -> bytes :=
-  | count -> (
-    let b      := alloc (4 + 5 * count);
-    let header := copy_into b 0 "LB0\x01" 0;
-    b
-  )
+// A lowerer names the limit for an image that is longer than it takes. For any
+// other image that it refuses, it writes nothing.
+let refusal :=
+  | (b : bytes) : bytes -> match size b with
+    | _ when 327684 < size b -> "image limit\n"
+    | _                      -> ""
+
+let fixture : u32 -> bytes :=
+  | id -> match id with
+    | 21 -> tree_source 0
+    | _ when id < 21 -> (
+      let b := valid_case id;
+      match id with
+        | _ when accepts b -> b
+        | _                -> alloc (write 256)
+    )
+    | _ -> (
+      let b := invalid_case id;
+      match id with
+        | _ when accepts b -> alloc (write 256)
+        | _                -> b
+    )
+
+let tree_source : u32 -> bytes :=
+  | _ -> "lyren/compiler/examples/tree.lyr"
+
+let valid_case : u32 -> bytes :=
+  | id -> match id with
+    | _ when id < 16 -> fill_ops (image (table_size id)) 0
+    | 16             -> image 1
+    | 17             -> image 65536
+    | 18             -> load_at 1048576
+    | 19             -> load_at 1048575
+    | 20             -> far_targets 65535
+    | _              -> alloc (write 256)
+
+let fill_ops :=
+  | (b : bytes) (pc : u32) : bytes -> match pc with
+    | 28             -> b
+    | _ when pc < 20 -> fill_ops (instruction b pc pc 0) (pc + 1)
+    | _              -> fill_ops (instruction b pc 1 (constant (pc - 20))) (pc + 1)
 
 let instruction :=
   | (b : bytes) (pc op n : u32) : bytes -> (
@@ -34,11 +68,13 @@ let constant : u32 -> u32 :=
     | 6 -> 2147483648
     | _ -> 4294967295
 
-let fill_ops :=
-  | (b : bytes) (pc : u32) : bytes -> match pc with
-    | 28             -> b
-    | _ when pc < 20 -> fill_ops (instruction b pc pc 0) (pc + 1)
-    | _              -> fill_ops (instruction b pc 1 (constant (pc - 20))) (pc + 1)
+// B0 fixtures. Fresh byte regions are zero filled, so unused records are Halt.
+let image : u32 -> bytes :=
+  | count -> (
+    let b      := alloc (4 + 5 * count);
+    let header := copy_into b 0 "LB0\x01" 0;
+    b
+  )
 
 let table_size : u32 -> u32 :=
   | id -> match id with
@@ -73,19 +109,40 @@ let far_targets : u32 -> bytes :=
     instruction branch 2 14 last
   )
 
-let valid_case : u32 -> bytes :=
-  | id -> match id with
-    | _ when id < 16 -> fill_ops (image (table_size id)) 0
-    | 16             -> image 1
-    | 17             -> image 65536
-    | 18             -> load_at 1048576
-    | 19             -> load_at 1048575
-    | 20             -> far_targets 65535
-    | _              -> alloc (write 256)
+let accepts : bytes -> bool :=
+  | b -> (
+    let n := size b;
+    match n % 5 with
+      | _ when n < 9      -> false
+      | _ when 327684 < n -> false
+      | 4 when equal_prefix b "LB0\x01" 4 -> decoded (b, n / 5, n)
+      | _                                 -> false
+  )
 
-// The first instruction halts. Every bad second record is unreachable.
-let dead :=
-  | (op n : u32) : bytes -> instruction (image 2) 1 op n
+let decoded : (bytes, u32, u32) -> bool :=
+  | (b, count, p) -> match p with
+    | 4 -> true
+    | _ when legal (get (b, p - 5)) (operand b (p - 5)) count ->
+      decoded (b, count, p - 5)
+    | _                                                       -> false
+
+let legal :=
+  | (op n count : u32) : bool -> match op with
+    | 1              -> true
+    | 12             -> n < count
+    | 13             -> n < count
+    | 14             -> n < count
+    | _ when op < 20 -> n = 0
+    | _              -> false
+
+// Independently classify B0 before asking either emitter to lower it.
+// Reconstruct a word from high byte to low byte, including all target bits.
+let operand :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let high := get (b, p + 4) * 256 + get (b, p + 3);
+    let mid  := high * 256 + get (b, p + 2);
+    mid * 256 + get (b, p + 1)
+  )
 
 let invalid_case : u32 -> bytes :=
   | id -> match id with
@@ -113,63 +170,6 @@ let invalid_case : u32 -> bytes :=
     | 43 -> append_bytes (image 65536) (alloc 1)
     | _  -> alloc (write 256)
 
-// Independently classify B0 before asking either emitter to lower it.
-// Reconstruct a word from high byte to low byte, including all target bits.
-let operand :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let high := get (b, p + 4) * 256 + get (b, p + 3);
-    let mid  := high * 256 + get (b, p + 2);
-    mid * 256 + get (b, p + 1)
-  )
-
-let legal :=
-  | (op n count : u32) : bool -> match op with
-    | 1              -> true
-    | 12             -> n < count
-    | 13             -> n < count
-    | 14             -> n < count
-    | _ when op < 20 -> n = 0
-    | _              -> false
-
-let decoded : (bytes, u32, u32) -> bool :=
-  | (b, count, p) -> match p with
-    | 4 -> true
-    | _ when legal (get (b, p - 5)) (operand b (p - 5)) count ->
-      decoded (b, count, p - 5)
-    | _                                                       -> false
-
-let accepts : bytes -> bool :=
-  | b -> (
-    let n := size b;
-    match n % 5 with
-      | _ when n < 9      -> false
-      | _ when 327684 < n -> false
-      | 4 when equal_prefix b "LB0\x01" 4 -> decoded (b, n / 5, n)
-      | _                                 -> false
-  )
-
-// A lowerer names the limit for an image that is longer than it takes. For any
-// other image that it refuses, it writes nothing.
-let refusal :=
-  | (b : bytes) : bytes -> match size b with
-    | _ when 327684 < size b -> "image limit\n"
-    | _                      -> ""
-
-let tree_source : u32 -> bytes :=
-  | _ -> "lyren/compiler/examples/tree.lyr"
-
-let fixture : u32 -> bytes :=
-  | id -> match id with
-    | 21 -> tree_source 0
-    | _ when id < 21 -> (
-      let b := valid_case id;
-      match id with
-        | _ when accepts b -> b
-        | _                -> alloc (write 256)
-    )
-    | _ -> (
-      let b := invalid_case id;
-      match id with
-        | _ when accepts b -> alloc (write 256)
-        | _                -> b
-    )
+// The first instruction halts. Every bad second record is unreachable.
+let dead :=
+  | (op n : u32) : bytes -> instruction (image 2) 1 op n
