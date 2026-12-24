@@ -59,20 +59,22 @@ files. The second starts with the first six of them.
     and truth values and `¬`.
 15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
-17. [conversions.lyr](conversions.lyr) converts between integer types and
+16. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+    element `xs[i]`.
+17. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
+18. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-18. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-19. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-20. [declarations.lyr](declarations.lyr) checks clauses and declarations
+19. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+20. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+21. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-21. [records.lyr](records.lyr) checks record declarations with field
+22. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-22. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+23. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-23. [variants.lyr](variants.lyr) checks the patterns on a sum.
-24. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+24. [variants.lyr](variants.lyr) checks the patterns on a sum.
+25. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
 25. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
@@ -91,6 +93,8 @@ The settling filter goes on after masks.lyr with these files.
    subject and that each is reachable.
 6. [external.lyr](external.lyr) checks an external binding's metadata
    record.
+6. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
+   below the length.
 7. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
 8. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
    layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
@@ -109,8 +113,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-164,400 bytes and 42,400 tokens, the settling filter 64,400 bytes
-and 17,600 tokens, and the parse filter 89,200 bytes and 24,900 tokens.
+169,200 bytes and 43,600 tokens, the settling filter 67,200 bytes
+and 18,300 tokens, and the parse filter 89,300 bytes and 24,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -226,7 +230,7 @@ used that way.
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
 [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
-`slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum with its
+`array t n`, `slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum with its
 argument, `provider`, `fin n`, `layout packed t` for a record `t` or a function
 `a -> b`. `ref {r} t` and `mut {r} t` name the region of a loan, which the
 effect `state r` may name after it.
@@ -262,7 +266,7 @@ result `: b / e`. The variable takes no argument.
 An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
 quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
-`a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a division `div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one
+`a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, an array `[7, 5, 12]`, its element `xs[i]`, a division `div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one
 that is not zero or by [an input](rules.md), a comparison with
 `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`, a negation
 `¬a`, the decision `decide_bool (a = b)`, `()`, a parenthesized expression, a
@@ -338,6 +342,27 @@ to twice the steps of a size.
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md) and
 [products](products.md) have rules of their own.
+
+### Arrays
+
+`array t n` holds `n` values of `t`, and the length is part of the type,
+as the shape of [chapter 21](../.x/spec/21-resources.md#placement-and-costs)
+is. Two lengths make two types. The length is a decimal numeral that fits a
+word. A literal checked against the type must have that many elements, each
+checked against `t`; without one the first element gives `t`, so a numeral
+first, as in `[7, 5]`, is unsupported. Elements must copy, and no array is an
+element of another yet.
+
+`xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
+lends `xs` while the index runs. By
+[chapter 30](../.x/spec/30-execution.md#operation-preconditions) the index is
+below the length. A numeral or a `fin m` settles that: `xs[3]` of an
+`array u8 3` is a type error, also where the program never reads it. A
+`u32` index is unsupported, since no guard gives evidence here and nothing
+checks a bound at run time. Indexing a text is a type error, by
+[chapter 14](../.x/spec/14-data.md#text-representations). No chapter says
+whether an array copies, so a second use by value is unsupported, as it is for
+a sum. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
 
 ## Verdicts
 

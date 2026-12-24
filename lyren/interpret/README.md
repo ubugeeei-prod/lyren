@@ -45,23 +45,24 @@ between files. For the run filter, then join these files in this order.
 11. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
 12. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-13. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-14. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+13. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+14. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+15. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-15. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+16. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-16. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+17. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-17. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+18. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-18. [extents.lyr](../compiler/layout/extents.lyr) and
+19. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-19. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-20. [main.lyr](main.lyr) is the run filter.
+20. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+21. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -328,6 +329,16 @@ type, `~` and the shifts one, and `∧`, `∨` and `¬` take truth values.
 `sub` and `mul`, and `div`, `mod`, `quot` and `rem` take two integers as `+`
 does. How they run, and how an addition finds the
 width at which it wraps, are on [a page of their own](operators.md).
+
+## Arrays
+
+`[x, y, z]` runs its elements from left to right into records that stand
+one after another, so `xs[i]` reaches one without passing the others. `xs`
+is selected before `i` runs, and an index that is not below the length ends
+the run as unsupported, although the checker accepts none. The elements
+share one type, so a numeral beside `f32 1.5` rounds to that format. A report
+spells an array as its literal, `value [7, 5, 12]`. An element that is an
+owner or holds a loan or a future is unsupported.
 
 ## Text
 
@@ -606,7 +617,7 @@ has halted reads one byte, which every evaluation does several times.
 Trimmed as the replays build them, the run filter takes 131,400 of the
 655,359 bytes and about 35,500 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 41,900 bytes and about 11,800 tokens. A written byte
+the lexer's text decoder, 42,300 bytes and about 11,900 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
