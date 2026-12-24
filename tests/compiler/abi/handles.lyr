@@ -1,0 +1,164 @@
+// Probe lyren/compiler/backends/wasm/abi/handles.lyr. With
+// lyren/.x/tests/abi.jsonl on stdin, list every row as probes.lyr does,
+// checking the row about a borrowed resource, then adjacent requests. Each
+// case has a table of its own with two slots. The resources are of type 1
+// and their representations 0x100 and 0x200.
+let env.compiler.backends.native.abi
+
+let env.compiler.backends.wasm.abi.handles
+
+let fault_words :=
+  | (fault : handles.fault) : bytes -> match fault with
+    | handles.unknown          -> "unknown"
+    | handles.another_resource -> "another resource"
+    | handles.only_borrowed    -> "only borrowed"
+    | handles.on_loan          -> "on loan"
+    | handles.not_on_loan      -> "not on loan"
+    | handles.kept index       -> spaced "kept" (decimal index)
+    | handles.full             -> "full"
+
+let words :=
+  | (outcome : handles.outcome) : bytes -> match outcome with
+    | handles.given value   -> hex_of value
+    | handles.ended         -> "ended"
+    | handles.refused fault -> joined "refused, " (fault_words fault)
+
+let trace :=
+  | (outcomes : [handles.outcome]) : bytes -> match outcomes with
+    | [] -> ""
+    | [first, ..rest] -> match rest with
+      | []       -> words first
+      | [_, .._] -> listed (words first, trace rest)
+
+// abi_wit: a guest borrows a resource in call 7 and returns without dropping
+// the handle, which has index 1.
+let kept_borrow :=
+  | (_ : u32) : bytes -> (
+    let table := handles.create 2;
+    let seen  := trace [handles.borrow table 7 1 256, handles.finish table 7];
+    claim seen "0x1, refused, kept 1" "reject"
+  )
+
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_wit" -> kept_borrow 0
+    | _                             -> ""
+
+// A borrow and its call: k picks which.
+let borrow_case :=
+  | (table : bytes) (k : u32) : (bytes, [handles.outcome]) -> match k with
+    | 0 -> ("a borrow is dropped before its call returns", [
+      handles.borrow table 7 1 256,
+      handles.drop   table 1 1,
+      handles.finish table 7,
+    ])
+    | 1 -> ("another call returns before", [
+      handles.borrow table 7 1 256,
+      handles.finish table 8,
+      handles.finish table 7,
+    ])
+    | 2 -> ("a borrow is dropped twice", [
+      handles.borrow table 7 1 256,
+      handles.drop   table 1 1,
+      handles.drop   table 1 1,
+    ])
+    | 3 -> ("a borrow is given away", [
+      handles.borrow table 7 1 256,
+      handles.give   table 1 1,
+    ])
+    | _ -> ("a borrow is lent on", [
+      handles.borrow table 7 1 256,
+      handles.lend   table 1 1,
+      handles.drop   table 1 1,
+      handles.settle table 1 1,
+      handles.drop   table 1 1,
+      handles.finish table 7,
+    ])
+
+// An own handle: k picks which.
+let own_case :=
+  | (table : bytes) (k : u32) : (bytes, [handles.outcome]) -> match k with
+    | 0 -> ("an own handle stays after a call", [
+      handles.own    table 1 256,
+      handles.finish table 0,
+    ])
+    | 1 -> ("an own handle is given away twice", [
+      handles.own  table 1 256,
+      handles.give table 1 1,
+      handles.give table 1 1,
+    ])
+    | 2 -> ("an own handle is dropped, then given away", [
+      handles.own  table 1 256,
+      handles.drop table 1 1,
+      handles.give table 1 1,
+    ])
+    | 3 -> ("an own handle is lent and given away in one call", [
+      handles.own    table 1 256,
+      handles.lend   table 1 1,
+      handles.give   table 1 1,
+      handles.settle table 1 1,
+      handles.give   table 1 1,
+    ])
+    | 4 -> ("an own handle is lent twice", [
+      handles.own    table 1 256,
+      handles.lend   table 1 1,
+      handles.lend   table 1 1,
+      handles.settle table 1 1,
+      handles.drop   table 1 1,
+      handles.settle table 1 1,
+      handles.settle table 1 1,
+      handles.drop   table 1 1,
+    ])
+    | _ -> ("a handle to another type of resource", [
+      handles.own    table 1 256,
+      handles.give   table 2 1,
+      handles.drop   table 2 1,
+      handles.lend   table 2 1,
+      handles.settle table 2 1,
+    ])
+
+// Indices: k picks which.
+let index_case :=
+  | (table : bytes) (k : u32) : (bytes, [handles.outcome]) -> match k with
+    | 0 -> ("indices 0, 1, 3 and 2^32 - 1 of an empty table", [
+      handles.drop table 0 0,
+      handles.drop table 0 1,
+      handles.drop table 0 3,
+      handles.drop table 0 4294967295,
+    ])
+    | 1 -> ("three handles in two slots", [
+      handles.own    table 1 256,
+      handles.borrow table 7 1 512,
+      handles.own    table 1 256,
+    ])
+    | _ -> ("the index freed last comes back first", [
+      handles.own  table 1 256,
+      handles.own  table 1 512,
+      handles.drop table 1 1,
+      handles.drop table 1 2,
+      handles.own  table 1 256,
+      handles.own  table 1 512,
+      handles.own  table 1 256,
+    ])
+
+// Five cases of borrows, six of own handles, then three of indices.
+let adjacent_case :=
+  | (k : u32) : (bytes, [handles.outcome]) -> (
+    let table := handles.create 2;
+    match true with
+      | _ when k < 5  -> borrow_case table k
+      | _ when k < 11 -> own_case table (k - 5)
+      | _             -> index_case table (k - 11)
+  )
+
+let adjacent_rows :=
+  | (_ k : u32) (extra : bytes) : u32 -> match k with
+    | 14 -> 0
+    | _  -> (
+      let (label, outcomes) := adjacent_case k;
+      let _ := adjacent_line label (trace outcomes);
+      adjacent_rows 0 (k + 1) extra
+    )
+
+let main :=
+  | (_ : u32) -> replay_listing 0

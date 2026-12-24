@@ -2,7 +2,7 @@
 
 Suite 44 of the [native replay](../native/) runs [replay.lyr](replay.lyr),
 joined after [tools.lyr](tools.lyr), which holds the builders and the run
-helpers. It builds ten programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
+helpers. It builds eleven programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
 and the [Wasm boundary modules](../../../lyren/compiler/backends/wasm/abi/README.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
@@ -31,6 +31,7 @@ and every import, last the text helpers of [words.lyr](words.lyr).
 | C strings | abi.lyr, abi/strings.lyr | [strings.lyr](strings.lyr) | [strings.txt](strings.txt) |
 | Host capabilities | abi.lyr, abi/calls.lyr, abi/selection.lyr and, of the Wasm backend, abi/sections.lyr, abi/imports.lyr | [capabilities.lyr](capabilities.lyr) | [capabilities.txt](capabilities.txt) |
 | Views of a memory | abi.lyr and, of the Wasm backend, abi/sections.lyr, abi/views.lyr | [views.lyr](views.lyr) | [views.txt](views.txt) |
+| Resource handles | abi.lyr and, of the Wasm backend, abi/handles.lyr | [handles.lyr](handles.lyr) | [handles.txt](handles.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -66,6 +67,7 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_mismatch` | Binding selection | ly_take exported with an owned span and imported as a borrowed span and a callback, whose homes on Linux agree |
 | `abi_wasm` | Views of a memory | Four bytes at offset 0 of a memory with one page |
 | `abi_grow` | Views of a memory | A view of those bytes used after the memory grew from one page to two, then the same bytes taken again |
+| `abi_wit` | Resource handles | A call that gets a borrow handle and returns without dropping it |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -256,6 +258,17 @@ section is no memory. The WASI command starts with 17 pages and grows to 32
 at most, its I/O vector at 0x108000 is inside, and the byte after its last
 page is only inside once it has grown. The core module cannot grow.
 
+The adjacent handles follow the
+[Canonical ABI](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md)
+on a table with two slots. A borrow that is dropped lets its call return,
+and it never holds up another call. It cannot be given away, and dropping it
+twice is refused. An own handle stays after a call and can be given away or
+dropped once. While it is lent it can be neither, so the same handle cannot
+be borrowed and given away in one call. A borrow can be lent on, a handle to
+another type of resource is refused by each request, and so are index 0, an
+index with no handle and indices past the table. A third handle is refused
+as full. Of two freed indices the last one comes back first.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -298,7 +311,9 @@ are checked at the view: `abi_wasm` passes only when offset 0 and length 4
 come back, and `abi_grow` only when the use after growth is refused as stale
 although the span is still inside, which taking it again shows. A check that
 took offset zero for null, or a view that growth left alone, makes them
-trap.
+trap. `abi_wit` is checked at the table: it passes only when the return is
+refused for the borrow that is left at its index, not for a borrow that was
+never made.
 
 ## Calls across the SysV boundary on x86-64
 
@@ -505,7 +520,7 @@ modules() {
 ```
 
 The table of programs above gives the modules and files of the other
-nine, which are joined in the same order, and their listings. Those of the
+ten, which are joined in the same order, and their listings. Those of the
 Wasm backend come from `modules wasm`, after the native ones. The
 object program reads `abi.jsonl`, one NUL byte and
 `lyren/bootstrap/b0/mlir/linux0.static`. For the capability and view
@@ -559,5 +574,5 @@ invokes the release function, after inner's.
   [B0](../../../lyren/compiler/inspect/README.md#inlining) and of
   [Coda](../../../coda/graph/README.md#passes-on-calls) have no requirement to
   keep, and no pass works across linked units.
-- `abi_wit` and `abi_version` need the component profile of
+- `abi_version` needs the versioned worlds of the component profile in
   [35-abi.md](../../../lyren/.x/spec/35-abi.md#webassembly).
