@@ -112,9 +112,18 @@ let arguments :=
     match rest with
       | 0 -> 0
       | _ when pipe_waits b depth -> arguments b rest depth
-      | _ when peek b == 59       -> rest
+      | _ when prefix_ends b      -> rest
       | _                         -> arguments b rest depth
   )
+
+// A local prefix of a call ends at its semicolon, and one that is a value
+// of the unit ends with its declaration.
+let prefix_ends :=
+  | (b : bytes) : bool -> match peek b with
+    | 59  -> true
+    | 0   -> word b (word b at_function + 8) == 4294967291
+    | 128 -> word b (word b at_function + 8) == 4294967291
+    | _   -> false
 
 let invoke : (bytes, u32, u32, u32, bool) -> u32 =
   | (b, id, arg, depth, tail) -> (
@@ -126,8 +135,9 @@ let invoke : (bytes, u32, u32, u32, bool) -> u32 =
     let rest = arguments b defined depth;
     match rest with
       | 0 -> dispatch b id tail
-      // Only let name := f ... ; can retain a prefix. Save the static
-      // target and remaining inputs in the let and assignment tokens.
+      // Only a call that is all of let name := f ... can retain a prefix.
+      // Save the static target and remaining inputs in the let and
+      // assignment tokens.
       | _ when word b p == 128 -> (
         let target  = save b (p + 4)  id;
         let pending = save b (p + 28) rest;
@@ -158,6 +168,7 @@ let variable :=
       | true  -> match word b (id + 8) with
         | 4294967295 -> construct b id depth
         | 4294967292 -> call_clause b id depth tail
+        | 4294967291 -> computed b id depth tail
         | 4294967293 -> (
           let t    = word b (id + 12);
           let repr = match wrapped t with
@@ -176,6 +187,21 @@ let variable :=
           | true  -> invoke (b, word b (kind + 4), word b (kind + 28), depth, tail)
           | false -> kind
       )
+  )
+
+// Evaluate a value of the unit where it is used. One that holds the prefix
+// of a call takes the remaining inputs there. Its type is known below its
+// declaration, or everywhere when it is written.
+let computed :=
+  | (b : bytes) (id depth : u32) (tail : bool) : u32 -> (
+    let t := word b (id + 12);
+    let _ := match true with
+      | _ when t == 0 -> at_token b (position b - 12) 28
+      | _ when id == word b at_function -> at_token b (position b - 12) 28
+      | _                               -> direct b id;
+    match partial t with
+      | true  -> invoke (b, word b (t + 4), word b (t + 28), depth, tail)
+      | false -> t
   )
 
 let store_byte : bytes -> u32 =
@@ -394,18 +420,12 @@ let definitions : bytes -> u32 =
       match clause_cursor b p id with
         | 0 -> (let skipped = skip_body b 0; definitions b)
         | _ -> (
-          let cursor = save b at_cursor (word b (p + 4));
-          let active = save b at_function id;
-          let start  = save b (id + 16) (pc b);
-          let fixed  = link (b, word b (id + 20), start);
-          let reset  = restore b binding_rows 0;
-          let args   = match word b (p + 24) with
-            | 139 -> (
-              let (input, _) = clause_types b;
-              input
-            )
-            | _   -> pattern (b, word b (id + 8));
-          let arrow   = expect b 137;
+          let cursor  = save b at_cursor (word b (p + 4));
+          let active  = save b at_function id;
+          let start   = save b (id + 16) (pc b);
+          let fixed   = link (b, word b (id + 20), start);
+          let reset   = restore b binding_rows 0;
+          let args    = definition_inputs b p id;
           let enter   = frame b 5;
           let reentry = save b at_reentry (pc b);
           let slots   = store_range b 0 (word b at_slot);
@@ -417,6 +437,17 @@ let definitions : bytes -> u32 =
           let ret   = ins b 15;
           definitions b
         )
+    )
+
+// Bind a definition's inputs and take its arrow. A value has neither.
+let definition_inputs :=
+  | (b : bytes) (p id : u32) : u32 -> match word b (id + 8) == 4294967291 with
+    | true  -> 0
+    | false -> (
+      let args := match word b (p + 24) with
+        | 139 -> (let (input, _) := clause_types b; input)
+        | _   -> pattern (b, word b (id + 8));
+      expect b 137
     )
 
 let {public} flush : (bytes, u32, u32) -> u32 =

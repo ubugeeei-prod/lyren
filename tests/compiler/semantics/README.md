@@ -4,18 +4,18 @@ The [suite runner](../suites.lr) starts these checks in the bootstrap
 directory after verifying the third-generation compiler and lowerer.
 The runner forks for every case to isolate the arena and fuel budget.
 
-- Cases 0–35 check the exact standard output of [programs](programs/),
+- Cases 0–36 check the exact standard output of [programs](programs/),
   the bytes of equivalent B0 images and the identity of staged and
   direct ELF files. The repeated inputs exercise match order and effects.
-- Cases 36–41 require a clean compilation and exit 1 with empty output.
+- Cases 37–42 require a clean compilation and exit 1 with empty output.
   [A second run](traps.lr) distinguishes division by zero, address and
   byte violations. Only the expected class of x86-64 guards targets the
   success stub in the scratch copy. The initial run uses the original ELF.
-- Cases 42–139 compare both compilers with the expected diagnostic and
+- Cases 43–155 compare both compilers with the expected diagnostic and
   source byte offset. Malformed [inputs](reject/) preserve significant
   whitespace, including some files without a final newline.
-- Cases 140–147 use check mode on fragments with no execution.
-- Case 148 checks that making a recursive component live increases image
+- Cases 156–163 use check mode on fragments with no execution.
+- Case 164 checks that making a recursive component live increases image
   size. Unreachable recursion and invalid unused bodies are covered above.
 
 The earlier [bootstrap suite](../native/) covers compiler fixed points,

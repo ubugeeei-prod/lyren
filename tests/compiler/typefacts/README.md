@@ -43,6 +43,7 @@ and LF. This detects a silent trap and any facts before or after the error.
 | 28–30 | Invalid middle declaration, unknown name at the limit and a valid control for 5–8 |
 | 31–33 | Final occurrence and unknown name at the new 122,879 byte limit, plus rejection of one excess byte |
 | 34 | Labels of a product in declared, inferred and singleton types |
+| 35 | Values that an expression computes, one of them the prefix of a call |
 
 Cases 1–8 cover all five tests in the former type query suite.
 Case 13 also checks all rows of the remaining-inputs example from
