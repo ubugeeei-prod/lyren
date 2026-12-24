@@ -38,7 +38,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lyr), [Polls](operations/traversal/polls.lyr), [Tiles](operations/traversal/tiles.lyr) |
 | INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lyr), [Policies](operations/traversal/policies.lyr) |
 | EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/) |
-| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr), [kept](effects/failure/kept.lyr) |
+| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr), [kept](effects/failure/kept.lyr), [postfix](effects/failure/postfix.lyr) |
 | SYN.PIPE | [Stage boundaries](../spec/02-language.md#stage-boundaries-and-partial-application) | [Trees and recovery](inference/pipelines/stages.lyr) |
 | INF.PIPE | [Pipeline evaluation](../spec/02-language.md#checking-and-evaluation) | [Inputs](inference/pipelines/inputs.lyr), [Effects](inference/pipelines/effects.lyr), [Order](inference/pipelines/order.lyr) |
 | SYN.PROJ | [Projection syntax](../spec/02-language.md#projections-and-pipelines) | [Trees](syntax/inputs/projections.lyr) |
@@ -287,7 +287,9 @@ fails shows its exit status, never a verdict.
   observe. An input that does not fit the written signature is `type` at
   that input, as INF.NAME.031 and INF.PAT.028 observe, and
   `missing_awaitable` is type at the `.await` of a value that is no
-  future, as INF.PROJ.011 observes. A label that a record does not
+  future, as INF.PROJ.011 observes. A postfix `?` after a
+  value that is no result is `type` at the operand, so `expected_result`
+  is type, as EFF.FAIL.015 observes. A label that a record does not
   declare, in a projection or a pattern, and a field of a scalar are
   `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
   and TYP.MATCH.017 observe, and a record pattern by position is `type`
