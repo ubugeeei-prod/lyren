@@ -54,15 +54,52 @@ a program that imports a C function needs none.
 that the whole module is a sequence of sections in order, each at most
 once, so a second import section cannot hide.
 
+## Views of linear memory
+
+[views.lyr](views.lyr) decides whether a host may read or write a span of
+the guest's memory. A span is an offset and a length in bytes. Offset zero
+is an ordinary offset, so no span is null. The host checks the bounds once
+and keeps a view of the span:
+
+```lyren
+let four_bytes :=
+  | (guest : views.memory) : views.lookup -> views.take guest 0 4
+```
+
+A view holds until something can move or change the bytes of the memory.
+Then `views.use` refuses it, and the host has to take the span again.
+
+| Function | Result |
+| --- | --- |
+| `views.declared binary` | The memory that a core module starts with |
+| `views.take memory offset length` | A view, or `views.outside` when the span does not end inside |
+| `views.use memory view` | The same view, or `views.stale` when it is older than the memory |
+| `views.grow memory pages` | The larger memory, or `views.at_limit` with nothing changed |
+| `views.after_call memory pages` | The memory once the guest returns, with the pages that it has then |
+
+Growth makes each earlier view stale, also growth by no page, since a host
+can move the memory then. A run of the guest does so too. The guest can grow
+the memory and can write any byte of it.
+
+`views.declared` accepts one memory with 32-bit offsets that no thread
+shares, as Core32 asks. The modules of this backend start with 17 pages. The
+WASI command can grow to 32 for the component adapter, and the core module
+cannot grow.
+
 ## Checks
 
 [Suite 44](../../../../../tests/compiler/abi/) resolves the imports of the
 modules that both emitters write under several lists of capabilities, next
-to a native import.
+to a native import. It checks spans and growths of the memories that these
+modules declare, and the rows `abi_wasm` and `abi_grow` of the
+[ABI scenarios](../../../../.x/tests/abi.jsonl).
 
 ## Limits
 
-The import section is checked, not the code. A validator still has to check
-the module. The signature of an import can hold only the four lanes of the
+Only sections are read, not the code. A validator still has to check the
+module. The signature of an import can hold only the four lanes of the
 Core32 profile. A module that has another type before the one of an import,
 such as one that takes a reference, is malformed here.
+
+A view does not name its memory, so a host with several guests has to keep
+their views apart. Nothing forces a host to ask before it reads.

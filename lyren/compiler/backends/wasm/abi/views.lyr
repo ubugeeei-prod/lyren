@@ -1,0 +1,113 @@
+// Views of the linear memory of a core module, after the WebAssembly section
+// of lyren/.x/spec/35-abi.md. A span crosses as an offset and a length in
+// bytes. Offset zero is an ordinary offset, so no span is null. A host takes a
+// view of a span, which checks its bounds, and uses the view until the memory
+// grows or the guest runs. Either can move or change the bytes, so the view
+// is stale then, and the host has to take the span again.
+let env.compiler.backends.wasm.abi.sections
+
+// A memory with its pages of 64 KiB, the most that it can have, and its age:
+// how often it has grown or its guest has run.
+let {public} memory := new (pages : u32, most : u32, age : u32 := 0)
+
+// A span that was inside a memory of that age.
+let {public} view  := new (offset : u32, length : u32, age : u32)
+
+let {public} fault := (
+  | outside
+  | stale
+)
+
+let {public} lookup := (
+  | valid view
+  | refused fault
+)
+
+let {public} take :=
+  | (memory (pages := pages, age := age, ..) : memory) (offset length : u32) : lookup ->
+    match true with
+      | _ when pages < pages_for offset length -> refused outside
+      | _ when age = last_age -> refused stale
+      | _ -> valid (view (offset := offset, length := length, age := age))
+
+// The pages that hold a span. Its end can lie past 2^32, where the sum of the
+// offset and the length wraps, so this adds whole pages and what is left.
+let pages_for :=
+  | (offset length : u32) : u32 -> (
+    let left := offset % 65536 + length % 65536;
+    offset / 65536 + length / 65536 + (left + 65535) / 65536
+  )
+
+let {public} use :=
+  | (memory (age := now, ..) : memory) (taken : view) : lookup -> (
+    let view (age := age, ..) := taken;
+    match true with
+      | _ when now = age -> valid taken
+      | _                -> refused stale
+  )
+
+// No view is taken at the last age, so none can seem fresh because the
+// count of a memory started again.
+let last_age := 4294967295
+
+let older :=
+  | (age : u32) : u32 -> match true with
+    | _ when age = last_age -> age
+    | _                     -> age + 1
+
+let {public} growth := (
+  | grown memory
+  | at_limit
+)
+
+let {public} grow :=
+  | (memory (pages := pages, most := most, age := age) : memory) (more : u32)
+    : growth -> match true with
+    | _ when most < pages        -> at_limit
+    | _ when most - pages < more -> at_limit
+    | _ -> grown (memory (pages := pages + more, most := most, age := older age))
+
+// The memory once its guest returns, with the pages that it has then.
+let {public} after_call :=
+  | (memory (most := most, age := age, ..) : memory) (pages : u32) : memory ->
+    memory (pages := pages, most := most, age := older age)
+
+// The memory that a core module starts with, or why it has none that Core32
+// allows: that is one memory with 32-bit offsets, which no thread shares.
+let {public} declaration := (
+  | starts_with memory
+  | no_memory
+  | outside_core32
+  | malformed
+)
+
+let {public} declared :=
+  | (binary : bytes) : declaration -> match sections.find binary 5 with
+    | sections.absent    -> no_memory
+    | sections.malformed -> malformed
+    | sections.found (start, stop) -> (
+      let (count, first) := sections.number binary stop start;
+      match count with
+        | 0 when first = stop -> no_memory
+        | 0 -> malformed
+        | 1 -> limits binary stop first
+        | _ -> outside_core32
+    )
+
+// Form 0 has no maximum and form 1 has one. The others are shared or have
+// 64-bit offsets.
+let limits :=
+  | (binary : bytes) (stop at : u32) : declaration -> (
+    let (form, first) := sections.byte binary stop at;
+    let (pages, second) := sections.number binary stop first;
+    let (most, last) := match form with
+      | 1 -> sections.number binary stop second
+      | _ -> (65536, second);
+    match true with
+      | _ when 1 < form    -> outside_core32
+      | _ when last = stop -> match true with
+        | _ when 65536 < most -> malformed
+        | _ when most < pages -> malformed
+        | _                   -> starts_with (memory (pages := pages, most := most))
+      | _                  -> malformed
+  )
