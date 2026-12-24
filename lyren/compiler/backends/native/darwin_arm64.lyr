@@ -86,9 +86,11 @@ let frame_load :=
     let _ := frame_top t op;
     // ldrb w10,[x19] / add w9,w9,w10,lsl #8. Wrap as u32 first,
     // then widen before testing the last byte so the check cannot wrap.
-    let _ := append t op "\x6a\x02\x40\x39\x29\x21\x0a\x0b";
-    let _ := append t op "\x2b\x0d\x00\x91\x7f\x01\x44\xf1";
-    let _ := append t op "\x43\x00\x00\x54\x40\x03\x1f\xd6";
+    // The cmp takes the memory in units of 4 KiB from bit 10 on.
+    let _   := append t op "\x6a\x02\x40\x39\x29\x21\x0a\x0b";
+    let end := append t op "\x2b\x0d\x00\x91\x7f\x01\x40\xf1";
+    let _   := put (t, template_stride * op + end - 1, 64 + 4 * memory t);
+    let _   := append t op "\x43\x00\x00\x54\x40\x03\x1f\xd6";
     // Unaligned little-endian ldr w9,[x19,x9] / stur w9,[x20,#-4]
     append t op "\x69\x6a\x69\xb8\x89\xc2\x1f\xb8"
   )
@@ -189,13 +191,14 @@ let ingest :=
       )
   )
 
+// An image starts with LB0 and the memory of its program in MiB, 1 to 15.
 let count :=
-  | (image : bytes) (length : u32) : u32 -> match length with
-    | _ when length < 9 -> write 256
-    | _ when load_word image 0 = 19939916 -> match (length - 4) % 5 with
-      | 0 -> (length - 4) / 5
-      | _ -> write 256
-    | _                                   -> write 256
+  | (image : bytes) (length : u32) : u32 ->
+    match load_word image 0 % 16777216 with
+      | 3162700 when get (image, 3) - 1 < 15 -> match (length - 4) % 5 with
+        | 0 when 8 < length -> (length - 4) / 5
+        | _                 -> write 256
+      | _                                    -> write 256
 
 let valid :=
   | (op arg n : u32) : bool -> match op with
@@ -506,6 +509,7 @@ let lower_from :=
 
 let prepare_image :=
   | (image t offsets codes : bytes) : u32 -> (
+    let _   := put (t, 2563, get (image, 3));
     let _   := prepare t 0;
     let _   := word_load t 0;
     let ops := bytes "...DSA.MQR....C.LW..";
@@ -539,7 +543,7 @@ let main : u32 -> u32 :=
     let length  := plan_image image t offsets codes 248;
     let padding := length % 8;
     let _       := header (length + padding) 5 5 48;
-    let _       := runtime 0;
+    let _       := runtime (get (image, 3));
     let _       := lower image t offsets 0 n 248;
     let _       := zeros padding;
     link_edit 0

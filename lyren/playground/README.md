@@ -216,7 +216,8 @@ never markup, so neither output nor diagnostics can inject HTML.
 * Program: 81,919 bytes, and as in C0 33,097 tokens and 51,136 B0
   instructions
 * Each module run: five billion B0 steps, two stacks of 4,096 words and
-  1 MiB of memory
+  1 MiB of memory. A program that [asks for more](../.x/spec/s0/#memory)
+  passes Check, and Run reports that the backend failed
 * Standard output: 65,536 bytes; each action: 10 seconds
 * Formatted program: 262,144 bytes
 

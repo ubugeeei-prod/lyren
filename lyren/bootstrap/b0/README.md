@@ -1,6 +1,7 @@
 # B0 draft 1
 
-An image starts with bytes 4c 42 30 01 and contains 1 to 65,536 instructions.
+An image starts with the bytes 4c 42 30, then the [memory](#memory) of its
+program in MiB and 1 to 65,536 instructions.
 Each instruction has one opcode byte and a little-endian u32 operand. Only
 Const and the three branch instructions use the operand. All other operands
 must be zero. Targets are absolute, zero-based instruction indices.
@@ -25,7 +26,23 @@ pops it and Zero pops its condition, branching only on zero.
 
 For a stack ending in a, b, binary operations evaluate a op b. Add, Sub and
 Mul wrap at 32 bits. Div, Rem and Lt are unsigned. Division by zero traps.
-Comparisons yield 0 or 1. Load reads a byte at the popped address. Store pops a byte then its address. Both check the supplied memory bounds. Read pushes a byte or 0xffffffff for EOF. Write pops a byte. Values above 255 and stream errors trap.
+Comparisons yield 0 or 1. Load reads a byte at the popped address. Store pops a byte then its address. Both trap outside the [memory](#memory). Read pushes a byte or 0xffffffff for EOF. Write pops a byte. Values above 255 and stream errors trap.
+
+## Memory
+
+The fourth byte of an image is the number of MiB that its program runs with,
+from 1 to 15. All bytes start as zero, and an address is valid below that
+number times 1,048,576. A tool refuses an image with a number that it does
+not support, as it refuses any other malformed image.
+
+| Tools | Supported |
+| --- | --- |
+| [Native lowerers and process linkers](../../compiler/backends/native/), [LLVM](../../compiler/backends/llvm/), [constant folding](../../compiler/README.md#optional-constant-folding) and [inlining](../../compiler/inspect/README.md#inlining) | 1 to 15 |
+| The seeds of the [first boot](#native-first-boot), the [WebAssembly lowerer](../../compiler/backends/wasm/), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 1 |
+
+C0 writes 1 unless the unit [asks for more](../../.x/spec/s0/README.md#memory).
+The [memory suite](../../../tests/compiler/memory/) runs programs at the bounds
+of 1, 4 and 15 MiB.
 
 ## Native first boot
 

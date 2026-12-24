@@ -1,14 +1,6 @@
 // Alternate entry for darwin_arm64.lyr plus darwin_host.lyr and
 // darwin_threads.lyr. Only this linker accepts LRP. All call offsets are
 // relative to __text.
-let host_relocations :=
-  | (b : bytes) (calls : u32) : u32 -> match calls with
-    | 0 -> 0
-    | _ -> (
-      let p := calls * 8;
-      let _ := relocation (load_word b p) (load_word b (p + 4));
-      host_relocations b (calls - 1)
-    )
 
 // Indices 1..7 belong to the shared runtime. Only declare the prefix
 // needed by this version, including the time and file APIs for reports.
@@ -61,7 +53,7 @@ let host_symbols :=
 
 let process_symbols :=
   | (host : bytes) (imports : u32) (names : bytes) (length : u32) -> (
-    let _ := host_relocations host (load_word host 4);
+    let _ := host_relocations host 0 (load_word host 4);
     let _ := relocation 700 7;
     let _ := relocation 672 6;
     let _ := relocation 460 5;
@@ -86,7 +78,7 @@ let process_symbols :=
 // LR at 120, write progress at 128 and the report environment at 136.
 // Every exit calls flush at 340 from 120. LRP5 first joins its workers.
 let process_entry :=
-  | (start exit : u32) -> (
+  | (mib start exit : u32) -> (
     let _ := raw "\xfd\x7b\xb7\xa9\xfd\x03\x00\x91";
     let _ := raw "\xf3\x53\x01\xa9\xf5\x5b\x02\xa9\xf7\x63\x03\xa9\xf9\x6b\x04\xa9";
 
@@ -96,8 +88,11 @@ let process_entry :=
       | false -> branch 335544320 24 host_start;
     let _ := raw "\x29\x00\x80\x52\xff\x27\x0c\x29\xff\xff\x06\xa9";
 
-    // 40: calloc(1, 0x114000) includes two private 16 KiB buffers at x25.
-    let _ := raw "\x20\x00\x80\xd2\x21\x02\xa0\xd2\x21\x10\x40\x91\x00\x00\x00\x94";
+    // 40: calloc(1, memory + 0x14000) includes two private 16 KiB buffers
+    // at x25.
+    let _ := raw "\x20\x00\x80\xd2";
+    let _ := word (size_in 1 mib + 32);
+    let _ := raw "\x21\x10\x40\x91\x00\x00\x00\x94";
     let _ := raw "\xf3\x03\x00\xaa\x9a\x01\x00\x10\x73\x01\x00\xb4";
 
     // 68: ignore SIGPIPE, check SIG_ERR, initialize stacks at 128.
@@ -114,7 +109,8 @@ let process_entry :=
     let _ := branch 335544320  124 240;
 
     // 128: set x23..x25, x20 and x21 before loading fuel.
-    let _ := raw "\x77\x02\x44\x91\xf8\x12\x40\x91\x19\x23\x40\x91";
+    let _ := word (operands_at mib);
+    let _ := raw "\xf8\x12\x40\x91\x19\x23\x40\x91";
     raw "\xf4\x03\x17\xaa\xf5\x03\x18\xaa\xf2\xff\xff\x17\x1f\x20\x03\xd5"
   )
 
@@ -199,14 +195,17 @@ let process_argc :=
   )
 
 let process_arg_is :=
-  | (_ : u32) -> (
+  | (mib : u32) -> (
     // 520: require three words. Check unsigned index before argv[index].
     let _ := raw "\x8b\x02\x17\xcb\x7f\x31\x00\xf1\xe3\xf2\xff\x54";
     let _ := raw "\x89\x42\x5f\xb8\xea\x53\x40\xb9\x3f\x01\x0a\x6b\x62\xf2\xff\x54";
     let _ := raw "\xea\x2f\x40\xf9\x4a\x79\x69\xf8";
 
-    // 556: subtract base from 1 MiB before comparing length to remaining.
-    let _ := raw "\x8b\x32\x7f\x29\x0d\x02\xa0\x52\xad\x01\x0b\x6b\xa3\xf1\xff\x54";
+    // 556: subtract base from the memory in w13 before comparing length to
+    // the remaining bytes.
+    let _ := raw "\x8b\x32\x7f\x29";
+    let _ := word (size_in 13 mib - 2147483648);
+    let _ := raw "\xad\x01\x0b\x6b\xa3\xf1\xff\x54";
     let _ := raw "\x9f\x01\x0d\x6b\x68\xf1\xff\x54\x6b\x02\x0b\x8b";
 
     // 584: default false. Never advance the loop past argv's first NUL.
@@ -251,15 +250,15 @@ let process_control :=
   )
 
 let process_runtime :=
-  | (start exit : u32) -> (
-    let _        := process_entry start exit;
+  | (mib start exit : u32) -> (
+    let _        := process_entry mib start exit;
     let buffered := start = host_start;
     let _        := process_streams buffered;
     let _        := process_refill  buffered;
-    let _        := process_flush  0;
-    let _        := process_argc   0;
-    let _        := process_arg_is 0;
-    let _        := process_open   0;
+    let _        := process_flush 0;
+    let _        := process_argc  0;
+    let _        := process_arg_is mib;
+    let _        := process_open 0;
     process_control 0
   )
 
@@ -367,12 +366,13 @@ let process_slots :=
 // LRP1 uses only the zeroed counters. The longer formats branch here
 // from byte 24 to save argc, argv and envp, then resume initialization.
 let host_entry :=
-  | (slots : u32) -> match slots with
+  | (mib slots : u32) -> match slots with
     | 5 -> alloc 8
     | _ -> (
       let host := match slots with
         | 24 -> alloc 8192
         | _  -> alloc 4096;
+      let _ := save_word host 8 mib;
       let _ := arm host "\xe0\x07\x05\xa9\xe2\x47\x00\xf9";
       let _ := jump_to host 28;
       host
@@ -397,7 +397,8 @@ let main :=
     let offsets := alloc (4 * (2 * n + 32));
     let codes   := alloc n;
     let _       := prepare_image image t offsets codes;
-    let host    := host_entry slots;
+    let mib     := get (image, 3);
+    let host    := host_entry mib slots;
     let _       := bind_process image offsets n table host 0;
     let exit    := exit_path host slots;
     let start   := host_position host;
@@ -409,7 +410,7 @@ let main :=
     let strings := (used + 7) / 8 * 8;
     let calls   := 10 + load_word host 4;
     let _       := header (length + padding) calls imports strings;
-    let _       := process_runtime start exit;
+    let _       := process_runtime mib start exit;
     let _       := emit_host host;
     let _       := lower image t offsets 0 n start;
     let _       := zeros padding;

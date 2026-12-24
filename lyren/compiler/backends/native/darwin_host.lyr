@@ -1,10 +1,11 @@
 // LRP2..4 extend the 776-byte process runtime. Build just this small
 // extension before layout. Offsets are relative to __text throughout.
-// The first two words track code bytes and calls. Up to 63 relocation
-// pairs follow, then the instructions at byte 512.
+// The first three words track code bytes, calls and the memory of the
+// program in MiB. Up to 63 relocation pairs follow at byte 16, then the
+// instructions at byte 520.
 let host_start := 776
 
-let text_base  := 512
+let text_base  := 520
 
 let host_position :=
   | (b : bytes) -> host_start + load_word b 0
@@ -28,7 +29,7 @@ let instruction :=
 let library_call :=
   | (b : bytes) (index : u32) -> (
     let calls := load_word b 4;
-    let p     := 8 + calls * 8;
+    let p     := 16 + calls * 8;
     let _     := match p < text_base with
       | true  -> save_word b p (host_position b)
       | false -> write 256;
@@ -36,6 +37,17 @@ let library_call :=
     let _ := save_word b 4 (calls + 1);
     instruction b 2483027968
   )
+
+// Emit the recorded relocations, the last call first. The text section
+// begins at position start, which is zero for a process.
+let host_relocations :=
+  | (b : bytes) (start calls : u32) : u32 -> match calls with
+    | 0 -> 0
+    | _ -> (
+      let p := 8 + calls * 8;
+      let _ := relocation (load_word b p - start) (load_word b (p + 4));
+      host_relocations b start (calls - 1)
+    )
 
 let jump_to :=
   | (b : bytes) (target : u32) -> (
@@ -126,12 +138,14 @@ let checked_result :=
     scalar (b, n)
   )
 
-// w11 = arena offset, w12 = length. Compare with capacity minus
+// w11 = arena offset, w12 = length. Compare with the memory in w13 minus
 // offset before forming the full address x11, even on a length query.
 let region :=
   | (b : bytes, n : u32) -> (
     let _ := require_words b n;
-    let _ := arm b "\x8b\x32\x7f\x29\x0d\x02\xa0\x52\xad\x01\x0b\x6b";
+    let _ := arm b "\x8b\x32\x7f\x29";
+    let _ := instruction b (size_in 13 (load_word b 8) - 2147483648);
+    let _ := arm b "\xad\x01\x0b\x6b";
     let _ := condition b below trap;
     let _ := arm b "\x9f\x01\x0d\x6b";
     let _ := condition b above trap;

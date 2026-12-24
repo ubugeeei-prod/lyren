@@ -36,16 +36,15 @@ let validate :=
         | false -> write 256
     )
 
+// An image starts with LB0 and the memory of its program in MiB, 1 to 15.
 let load_image : bytes -> u32 :=
   | b -> (
     let n := ingest b 0;
-    match word b 0 with
-      | 19939916 -> match (n - 4) % 5 with
-        | 0 -> match n < 9 with
-          | true  -> write 256
-          | false -> validate b 0 ((n - 4) / 5)
-        | _ -> write 256
-      | _        -> write 256
+    match word b 0 % 16777216 with
+      | 3162700 when get (b, 3) - 1 < 15 -> match (n - 4) % 5 with
+        | 0 when 8 < n -> validate b 0 ((n - 4) / 5)
+        | _            -> write 256
+      | _                                -> write 256
   )
 
 let decimal : u32 -> u32 :=
@@ -79,12 +78,13 @@ let text : bytes -> u32 :=
   | s -> render s 0 0 0
 
 let ir_globals : u32 -> u32 :=
-  | _ -> (
+  | memory -> (
     let line0 := text (
       bytes "declare i64 @read(i32, ptr, i64)\ndeclare i64 @write(i32, ptr, i64)\n"
     );
     let line1 := text (bytes "declare void @exit(i32) noreturn\n");
-    let line2 := text (bytes "@mem = internal global [1048576 x i8] zeroinitializer\n");
+    let line2 := render
+      (bytes "@mem = internal global [$ x i8] zeroinitializer\n") 0 0 memory;
     let line3 := text (bytes "@data = internal global [4096 x i32] zeroinitializer\n");
     let line4 := text (bytes "@calls = internal global [4096 x i32] zeroinitializer\n");
     let line5 := text (bytes
@@ -167,13 +167,12 @@ let ir_take : u32 -> u32 :=
   )
 
 let ir_address : u32 -> u32 :=
-  | _ -> (
+  | memory -> (
     let line0 := text (
       bytes "define internal ptr @address() {\n  %v = call i32 @take()\n"
     );
-    let line1 := text (
-      bytes "  %ok = icmp ult i32 %v, 1048576\n  call void @check(i1 %ok)\n"
-    );
+    let line1 := render
+      (bytes "  %ok = icmp ult i32 %v, $\n  call void @check(i1 %ok)\n") 0 0 memory;
     let line2 := text (
       bytes "  %p = getelementptr i8, ptr @mem, i32 %v\n  ret ptr %p\n}\n\n"
     );
@@ -231,19 +230,19 @@ let ir_entry : u32 -> u32 :=
   )
 
 let runtime : u32 -> u32 :=
-  | _ -> (
-    let globals_ir := ir_globals 0;
-    let check_ir   := ir_check   0;
-    let tick_ir    := ir_tick    0;
-    let push_ir    := ir_push    0;
-    let pop_ir     := ir_pop     0;
-    let put_ir     := ir_put     0;
-    let take_ir    := ir_take    0;
-    let address_ir := ir_address 0;
-    let byte_ir    := ir_byte    0;
-    let input_ir   := ir_input   0;
-    let output_ir  := ir_output  0;
-    let entry_ir   := ir_entry   0;
+  | memory -> (
+    let globals_ir := ir_globals memory;
+    let check_ir   := ir_check 0;
+    let tick_ir    := ir_tick  0;
+    let push_ir    := ir_push  0;
+    let pop_ir     := ir_pop   0;
+    let put_ir     := ir_put   0;
+    let take_ir    := ir_take  0;
+    let address_ir := ir_address memory;
+    let byte_ir    := ir_byte   0;
+    let input_ir   := ir_input  0;
+    let output_ir  := ir_output 0;
+    let entry_ir   := ir_entry  0;
     0
   )
 
@@ -353,7 +352,7 @@ let main : u32 -> u32 :=
   | _ -> (
     let b       := alloc 327684;
     let n       := load_image b;
-    let prefix  := runtime 0;
+    let prefix  := runtime (get (b, 3) * 1048576);
     let s       := alloc 4096;
     let length  := templates s;
     let offsets := alloc 46;

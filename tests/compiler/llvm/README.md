@@ -85,13 +85,14 @@ the executable so the arena and fuel budget reset between cases.
 
 | Case numbers | Checks |
 | --- | --- |
-| 1–16 | Both validators must exit 1 with empty stdout and stderr. Includes the original ten malformed images, dead records, truncation, version, high operands and invalid targets. |
+| 1–16 | Both validators must exit 1 with empty stdout and stderr. Includes the original ten malformed images, dead records, truncation, 16 MiB of memory, high operands and invalid targets. |
 | 17–30 | Original arithmetic, both Zero paths, EOF, last memory byte and nine traps. The final Swap must preserve the preceding A. |
 | 31–46 | Unsigned arithmetic, binary I/O, zeroed memory, invalid stores, remainder and division by zero, final Call, both 4,096-word stack limits, partial output and Halt. |
 | 47–50 | Forward and backward jumps across 65,536 records. Exact five-billion-tick boundary at Halt, then exhaustion before Halt and before Write. |
 | 51–56 | Compile the original example, tree, S0 examples, echo and EOF probes, and reference computations. Compare two full emissions for each input. |
 | 57–58 | Native workspace profile checks for llvm_ir and the forbidden Wasm simd option, including the exact diagnostic. |
 | 59–75 | Run all binary selectors 0–16 from slot_cases.lyr through native and LLVM lowering, including offset aliasing, crossing the memory limit, interior entry and stack peaks. |
+| 76–77 | Reach the last byte of 4 MiB and the one past it. Only the text and its consumer cover these, since LOWER0 supports one MiB. |
 
 The [streaming checker](ir.lyr) validates printable ASCII and LF, runtime
 guards, entry, ordered block numbers, one tick per instruction and the
