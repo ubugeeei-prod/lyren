@@ -35,10 +35,10 @@ head -c 4 "$work/$unit.lrp"
   -syslibroot "$sdk" -lSystem -o "$work/$unit" "$work/$unit.o"
 ```
 
-The same tables can go through a native cross-linker built from
-`linux_x64.lyr`, `linux_code.lyr`, `linux_records.lyr`, `linux_segments.lyr` and
-`linux_process.lyr`. Its output is Linux x86-64
-ELF. The host fixture checks Darwin-specific errno and flags.
+The same tables can go through the
+[Linux process linker](../../../lyren/compiler/backends/native/README.md#compact-linux-programs),
+built as a native cross-linker. Its output is Linux x86-64 ELF. The host
+fixture checks Darwin-specific errno and flags.
 
 ## Run the native programs
 

@@ -23,7 +23,7 @@ The self-test requires these files, with the exact names shown.
 | File | Contents in concatenation order |
 | --- | --- |
 | `bind.lyr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lyr`, without their comment lines |
-| `link.lyr` | `linux_x64.lyr`, `linux_code.lyr`, `linux_records.lyr`, `linux_segments.lyr`, `linux_process.lyr` |
+| `link.lyr` | The [process linker](../../compiler/backends/native/README.md#compact-linux-programs) |
 | `single file.lyr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
 | `lyren` | LRP1 executable built from `single file.lyr` |
 | `replay.lyr` | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `lyren/build/native/replay.lyr` |
@@ -60,7 +60,7 @@ n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/build/native
 sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
-cat "$n"/linux_{x64,code,records,segments,process}.lyr > "$dir/link.lyr"
+cat "$n"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$dir/link.lyr"
 cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/driver.lyr"
 cp "$h/bind_input.lyr" "$dir/trim.lyr"

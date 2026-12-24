@@ -1,4 +1,5 @@
-// LRP5 worker routines for darwin_process.lyr, appended after darwin_host.lyr.
+// LRP5 worker routines for darwin_process.lyr, appended after darwin_host.lyr
+// and process_table.lyr.
 // host_spawn copies the caller's B0 memory, both stacks and the scratch
 // slice into a new block, then resumes that copy on a pthread. Nothing is
 // shared: a worker publishes only through host_finish, and the caller sees
@@ -31,9 +32,9 @@ let address_of :=
     instruction b (268435456 + low + (high + register))
   )
 
-// A worker frame stores argv as NULL. Process-wide requests return -EPERM
-// there before any shared routine runs.
-let caller_only :=
+// A worker frame stores argv as NULL. Refuse there before any shared
+// routine runs.
+let refuse_words :=
   | (b : bytes) (n : u32) -> (
     let _ := require_words b n;
     // ldr x9,[sp,#88] / cbnz x9,caller / mov w0,#-1
@@ -44,9 +45,7 @@ let caller_only :=
     resolve b caller
   )
 
-// Workers keep descriptors they own. The standard streams stay with the
-// caller so their bytes keep a single, deterministic writer.
-let private_descriptor :=
+let refuse_streams :=
   | (b : bytes) (n : u32) -> (
     let _      := require_words b n;
     let _      := arm b "\xe9\x2f\x40\xf9";
@@ -63,9 +62,8 @@ let private_descriptor :=
   )
 
 // pipe and tmpfile mark close-on-exec in a second call. Only the caller
-// can fork, so it alone creates such descriptors and no exec inherits one
-// in between. A refused pipe still returns the pair (-EPERM, 0).
-let caller_pipe :=
+// can fork, so no exec inherits a descriptor in between.
+let refuse_pair :=
   | (b : bytes) -> (
     let _      := pair_room b;
     let _      := arm b "\xe9\x2f\x40\xf9";
@@ -76,32 +74,25 @@ let caller_pipe :=
     resolve b caller
   )
 
-let select_guard :=
-  | (b : bytes) -> (
-    let entry := host_position b;
-    let _     := require_words b 1;
-    let _     := arm b "\xe9\x2f\x40\xf9";
-    let _     := condition b nonzero_x9 720;
-    let _     := arm b "\x00\x00\x80\x12";
-    let _     := scalar (b, 1);
-    entry
-  )
+let worker_guard :=
+  | (b : bytes) (rule : worker_rule) -> match rule with
+    | allowed           -> 0
+    | refused n         -> refuse_words b n
+    | refused_pair      -> refuse_pair b
+    | own_descriptor at -> refuse_streams b at
 
 // A forked child has only the calling thread. Forget the copied handles
 // there so its exit path never joins a thread it does not have.
 let fork_routine :=
   | (b : bytes) -> (
-    let entry := host_position b;
-    let _     := caller_only b 1;
-    let _     := library_call b 11;
+    let _ := library_call b 11;
     // cbnz w0,parent / add x10,x25,#64 / eight stp xzr,xzr,[x10,#16i]
     let parent := pending b nonzero_w0;
     let _      := arm b "\x2a\x03\x01\x91\x5f\x7d\x00\xa9\x5f\x7d\x01\xa9";
     let _      := arm b "\x5f\x7d\x02\xa9\x5f\x7d\x03\xa9\x5f\x7d\x04\xa9";
     let _      := arm b "\x5f\x7d\x05\xa9\x5f\x7d\x06\xa9\x5f\x7d\x07\xa9";
     let _      := resolve b parent;
-    let _      := checked_result b 1 0;
-    entry
+    checked_result b 1 0
   )
 
 // pthread calls this with x0 = control block. Build the process frame
@@ -155,7 +146,7 @@ let spawn_worker :=
     let start   := worker_entry b;
     let cleanup := spawn_cleanup b;
     let entry   := host_position b;
-    let _       := caller_only b 1;
+    let _       := worker_guard b (import_rule 20);
     // x10 = table, x11 = index / ldr x9,[x10,x11,lsl #3] / cbz x9,free
     let _    := arm b "\x2a\x03\x01\x91\x0b\x00\x80\xd2";
     let scan := host_position b;
