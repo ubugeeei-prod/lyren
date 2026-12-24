@@ -73,11 +73,11 @@ the reach of `{super}` below the outermost package and the errors for a
 missing, repeated or misplaced child.
 
 [stale.lyr](stale.lyr) runs as its own program on the workspace in
-[stale](stale/.config.lyr). It gives every target an old product of three
+[stale](stale/.config.lyr). It gives every target an old product of four
 megabytes with a wrong key, which is more to hash than one process has fuel
 for, and builds without a label. Then it checks that a failed target ends
-the build with one diagnostic and that lyren names a target whose process ran
-out of fuel.
+the build with one diagnostic, that lyren names a target whose process ran out
+of fuel, and that a lint task sees what the task before it wrote.
 
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
