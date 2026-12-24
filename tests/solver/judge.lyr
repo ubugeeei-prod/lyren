@@ -7,26 +7,39 @@ let env.package.solver.paths.(functional, load_classes)
 let env.package.solver.problem
 let env.package.solver.problem.(find_record)
 
+let {super} judge :=
+  | (text ctx commands results : bytes) (row end code first second third : u32)
+    : u32 -> (
+    let at := find_record results first 11 0;
+    match code with
+      | 1 -> judge_rollback text ctx commands results row end first
+      | 2 -> match at with
+        | 0 -> 9
+        | _ -> classify text ctx commands results row end at 0 problem.its_fuel
+      | 3 -> judge_warm text ctx commands results row end first
+      | 4 -> judge_schedule ctx results first second
+      | 6 -> judge_explicit ctx results first third
+      | _ when 6 < code -> judge_replay   ctx results first third
+      | _ when at = 0   -> 9
+      | _ -> agreed text ctx commands results row end first second
+        (classify text ctx commands results row end at third problem.nothing)
+  )
+
+let judge_rollback :=
+  | (text ctx commands results : bytes) (row end first : u32) : u32 -> (
+    let before := find_record results first 11 0;
+    let after  := find_record results first 11 1;
+    match after with
+      | _ when unproved_at results before -> note ctx 0 7
+      | 0 -> 9
+      | _ -> classify text ctx commands results row end after 0 problem.its_facts
+  )
+
 let note :=
   | (ctx : bytes) (detail observation : u32) : u32 -> (
     let _ := store_word ctx 7 detail;
     observation
   )
-
-// The verdict of the first replay in an output, or 99 without one.
-let verdict_at :=
-  | (results : bytes) (base : u32) : u32 -> (
-    let at := find_record results base 12 0;
-    match at with
-      | 0 -> 99
-      | _ -> load_word results (at + 1)
-  )
-
-let replay_observation :=
-  | (ctx : bytes) (verdict : u32) : u32 -> match verdict with
-    | 0  -> 1
-    | 99 -> note ctx 0 9
-    | _  -> note ctx verdict 3
 
 // A proof counts only after its independent replay at base. A model
 // counts only if the client's own evaluation refutes the row. No
@@ -79,6 +92,21 @@ let classify :=
         | _ -> note ctx detail 7
   )
 
+let replay_observation :=
+  | (ctx : bytes) (verdict : u32) : u32 -> match verdict with
+    | 0  -> 1
+    | 99 -> note ctx 0 9
+    | _  -> note ctx verdict 3
+
+// The verdict of the first replay in an output, or 99 without one.
+let verdict_at :=
+  | (results : bytes) (base : u32) : u32 -> (
+    let at := find_record results base 12 0;
+    match at with
+      | 0 -> 99
+      | _ -> load_word results (at + 1)
+  )
+
 let model_observation :=
   | (text ctx commands : bytes) (row end : u32) (taken : problem.taken_away) : u32 ->
     match row with
@@ -95,44 +123,6 @@ let underived :=
       | _ -> 2
   )
 
-// The status of the solve record at a position, or zero without a record.
-// A proof has status 1.
-let solve_status :=
-  | (results : bytes) (at : u32) : u32 -> match at with
-    | 0 -> 0
-    | _ -> load_word results (at + 1)
-
-let {super} proved_at :=
-  | (results : bytes) (at : u32) : bool -> solve_status results at = 1
-
-let unproved_at :=
-  | (results : bytes) (at : u32) : bool -> differs (solve_status results at) 1
-
-let same_words_at :=
-  | (x : bytes) (p : u32) (y : bytes) (q count : u32) : bool -> match count with
-    | 0 -> true
-    | _ when load_word x p = load_word y q ->
-      same_words_at x (p + 1) y (q + 1) (count - 1)
-    | _                                    -> false
-
-let same_solve :=
-  | (results : bytes) (x y : u32) : bool -> (
-    let length := problem.record_size results x;
-    match length - problem.record_size results y with
-      | 0 -> same_words_at results x results y length
-      | _ -> false
-  )
-
-let judge_rollback :=
-  | (text ctx commands results : bytes) (row end first : u32) : u32 -> (
-    let before := find_record results first 11 0;
-    let after  := find_record results first 11 1;
-    match after with
-      | _ when unproved_at results before -> note ctx 0 7
-      | 0 -> 9
-      | _ -> classify text ctx commands results row end after 0 problem.its_facts
-  )
-
 let judge_warm :=
   | (text ctx commands results : bytes) (row end first : u32) : u32 -> (
     let cold    := find_record results first 11 0;
@@ -145,6 +135,21 @@ let judge_warm :=
         classify text ctx commands results row end starved 0 problem.its_fuel
       | _                                    -> 6
   )
+
+let same_solve :=
+  | (results : bytes) (x y : u32) : bool -> (
+    let length := problem.record_size results x;
+    match length - problem.record_size results y with
+      | 0 -> same_words_at results x results y length
+      | _ -> false
+  )
+
+let same_words_at :=
+  | (x : bytes) (p : u32) (y : bytes) (q count : u32) : bool -> match count with
+    | 0 -> true
+    | _ when load_word x p = load_word y q ->
+      same_words_at x (p + 1) y (q + 1) (count - 1)
+    | _                                    -> false
 
 // Both completion orders must publish the same proof and logical cost.
 let judge_schedule :=
@@ -178,23 +183,18 @@ let judge_replay :=
       replay_observation ctx (verdict_at results third)
     | _                                                         -> note ctx 0 7
 
-let {super} judge :=
-  | (text ctx commands results : bytes) (row end code first second third : u32)
-    : u32 -> (
-    let at := find_record results first 11 0;
-    match code with
-      | 1 -> judge_rollback text ctx commands results row end first
-      | 2 -> match at with
-        | 0 -> 9
-        | _ -> classify text ctx commands results row end at 0 problem.its_fuel
-      | 3 -> judge_warm text ctx commands results row end first
-      | 4 -> judge_schedule ctx results first second
-      | 6 -> judge_explicit ctx results first third
-      | _ when 6 < code -> judge_replay   ctx results first third
-      | _ when at = 0   -> 9
-      | _ -> agreed text ctx commands results row end first second
-        (classify text ctx commands results row end at third problem.nothing)
-  )
+let {super} proved_at :=
+  | (results : bytes) (at : u32) : bool -> solve_status results at = 1
+
+let unproved_at :=
+  | (results : bytes) (at : u32) : bool -> differs (solve_status results at) 1
+
+// The status of the solve record at a position, or zero without a record.
+// A proof has status 1.
+let solve_status :=
+  | (results : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ -> load_word results (at + 1)
 
 // A checked or open direct row must also get the identical answer, word
 // for word, from the incremental session after its last fact.

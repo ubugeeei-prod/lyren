@@ -36,13 +36,40 @@ let {super} cases :=
     limit_cases ctx results
   )
 
+// Signature version 1: comparisons and their certificates.
+let rule_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := "\x01\x01\x01\x02\x01\x02\x02\x04\x01\x00\x01"
+      |> case ctx results "natural plus wrapping is ill-typed"
+        "\x04\x0d\x02\x03";
+    let _ := "\x01\x01\x01\x63"
+      |> case ctx results "an unknown opcode is malformed"
+        "\x04\x0d\x01\x01";
+    let _ := doubling "\x02"
+      |> case ctx results "weight two replays"
+        "\x05\x0c\x00\x0e\x0a";
+    let _ := doubling "\x01"
+      |> case ctx results "weight one fails the rule check"
+        "\x05\x0c\x05\x0e\x0a";
+    let _ := "\x01\x01\x01\x02\x01\x02\x01\x06\x00\x01\x0c\x02\x04\x01\x01\x01"
+      |> followed_by "\x02"
+      |> case ctx results "a header without its nodes is malformed"
+        "\x05\x0c\x01\x0e\x05";
+    let _ := "\x01\x01\x01\x0a"
+      |> case ctx results "a pop without a push is rejected"
+        "\x04\x0d\x07\x01";
+    "\x01\x01\x01\x02\x01\x06\x00\x00\x08\x01\x01\x08\x01\x01"
+      |> case ctx results "a repeated stable identity is rejected"
+        "\x04\x0d\x06\x04"
+  )
+
 // Without results a case writes its session. With them it compares the words
 // that answer it.
 let {super} case :=
   | (ctx results name expected values : bytes) : u32 ->
     word_case ctx results name expected (widened values)
 
-// The same with four bytes for each word of the session.
+// A case whose session has four bytes for each word.
 let {super} word_case :=
   | (ctx results name expected session : bytes) : u32 -> (
     let place := load_word ctx 0;
@@ -54,28 +81,6 @@ let {super} word_case :=
       | _ when same_output results place expected 0 ->
         store_word ctx 0 (place + size expected)
       | _                                           -> mismatch ctx results name
-  )
-
-let {super} widened :=
-  | (values : bytes) : bytes -> (
-    let words := alloc (4 * size values);
-    let _     := widen_into words values 0;
-    words
-  )
-
-let widen_into :=
-  | (words values : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size values -> i
-    | _ -> (
-      let _ := store_word words i (get (values, i));
-      widen_into words values (i + 1)
-    )
-
-let {super} word_bytes :=
-  | (n : u32) : bytes -> (
-    let word := alloc 4;
-    let _    := store_word word 0 n;
-    word
   )
 
 let same_output :=
@@ -104,32 +109,20 @@ let print_words :=
       print_words results (p + 1) (count - 1)
     )
 
-// Signature version 1: comparisons and their certificates.
-let rule_cases :=
-  | (ctx results : bytes) : u32 -> (
-    let _ := "\x01\x01\x01\x02\x01\x02\x02\x04\x01\x00\x01"
-      |> case ctx results "natural plus wrapping is ill-typed"
-        "\x04\x0d\x02\x03";
-    let _ := "\x01\x01\x01\x63"
-      |> case ctx results "an unknown opcode is malformed"
-        "\x04\x0d\x01\x01";
-    let _ := doubling "\x02"
-      |> case ctx results "weight two replays"
-        "\x05\x0c\x00\x0e\x0a";
-    let _ := doubling "\x01"
-      |> case ctx results "weight one fails the rule check"
-        "\x05\x0c\x05\x0e\x0a";
-    let _ := "\x01\x01\x01\x02\x01\x02\x01\x06\x00\x01\x0c\x02\x04\x01\x01\x01"
-      |> followed_by "\x02"
-      |> case ctx results "a header without its nodes is malformed"
-        "\x05\x0c\x01\x0e\x05";
-    let _ := "\x01\x01\x01\x0a"
-      |> case ctx results "a pop without a push is rejected"
-        "\x04\x0d\x07\x01";
-    "\x01\x01\x01\x02\x01\x06\x00\x00\x08\x01\x01\x08\x01\x01"
-      |> case ctx results "a repeated stable identity is rejected"
-        "\x04\x0d\x06\x04"
+let {super} widened :=
+  | (values : bytes) : bytes -> (
+    let words := alloc (4 * size values);
+    let _     := widen_into words values 0;
+    words
   )
+
+let widen_into :=
+  | (words values : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size values -> i
+    | _ -> (
+      let _ := store_word words i (get (values, i));
+      widen_into words values (i + 1)
+    )
 
 let doubling :=
   | (weight : bytes) : bytes -> doubling_problem 0
@@ -144,6 +137,23 @@ let doubling_problem :=
     "\x01\x01\x01\x02\x01\x03\x01\x64\x06\x00\x01\x03\x01\x02\x05\x01"
       |> followed_by "\x03\x00\x03\x01\xc8\x06\x04\x05\x08\x01\x02\x0c\x06\x22\x01\x01"
       |> followed_by "\x01\x02"
+
+// x and then y, as in x |> followed_by y.
+let {super} followed_by :=
+  | (y x : bytes) : bytes -> (
+    let both := alloc (size x + size y);
+    let _    := copy_into both x 0 0;
+    let _    := copy_into both y (size x) 0;
+    both
+  )
+
+let copy_into :=
+  | (dest source : bytes) (at i : u32) : u32 -> match i with
+    | _ when i = size source -> i
+    | _ -> (
+      let _ := put (dest, at + i, get (source, i));
+      copy_into dest source at (i + 1)
+    )
 
 let doubling_premise :=
   | (_ : u32) : bytes ->
@@ -228,18 +238,13 @@ let congruence_cases :=
           |> followed_by "\x00\x02\x05\x02\x00\x03\x05\x02\x01\x03\x0e\x0b")
   )
 
-// Terms 0 f from elements to elements, 1 x, 2 y, 3 f x and 4 f y under
-// version 4, then fact 1 path x y as term 5 and the goal path (f x) (f y).
-let mapped_problem :=
-  | (_ : u32) : bytes ->
-    "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f"
-      |> followed_by "\x00\x02\x0d\x0e\x01\x02\x08\x01\x05\x0d\x0e\x03\x04"
-
-// Node 0 proves path f f and node 1 cites fact 1. The last node follows.
-let mapped_premises :=
-  | (_ : u32) : bytes ->
-    "\x01\x01\x04\x03\x04\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x00\x01"
-      |> followed_by "\x00\x01\x01\x07\x0e\x01\x04\x01\x01\x04\x02"
+// The last node concludes the goal after this rule, its premises and its
+// parameter count.
+let rewritten :=
+  | (head : bytes) : bytes -> head
+    |> followed_by "\x11\x0e\x05\x04\x01\x10\x00\x01\x04\x01\x05\x04\x01\x10\x00\x01"
+    |> followed_by "\x04\x02"
+    |> mapped
 
 // Replay a certificate that ends with this node against the goal.
 let mapped :=
@@ -252,23 +257,25 @@ let mapped :=
       |> followed_by last
   )
 
-// The last node concludes the goal after this rule, its premises and its
-// parameter count.
-let rewritten :=
-  | (head : bytes) : bytes -> head
-    |> followed_by "\x11\x0e\x05\x04\x01\x10\x00\x01\x04\x01\x05\x04\x01\x10\x00\x01"
-    |> followed_by "\x04\x02"
-    |> mapped
+// Terms 0 f from elements to elements, 1 x, 2 y, 3 f x and 4 f y under
+// version 4, then fact 1 path x y as term 5 and the goal path (f x) (f y).
+let mapped_problem :=
+  | (_ : u32) : bytes ->
+    "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f"
+      |> followed_by "\x00\x02\x0d\x0e\x01\x02\x08\x01\x05\x0d\x0e\x03\x04"
 
-// Terms 0 i, 1 j, 2 k and 3 n, then the facts i < j, j <= k and k <= n and
-// the goal i < n, which needs all three. Only version and budget differ.
-let chain_problem :=
-  | (version budget : bytes) : bytes -> "\x01\x01"
-    |> followed_by version
-    |> followed_by "\x02\x01\x02\x01\x02\x01\x02\x01\x06\x00\x01\x07\x01\x02\x07\x02"
-    |> followed_by "\x03\x06\x00\x03\x08\x01\x04\x08\x02\x05\x08\x03\x06\x0b\x07\x0e"
-    |> followed_by budget
-    |> followed_by "\x00"
+let {super} byte :=
+  | (n : u32) : bytes -> (
+    let one := alloc 1;
+    let _   := put (one, 0, n);
+    one
+  )
+
+// Node 0 proves path f f and node 1 cites fact 1. The last node follows.
+let mapped_premises :=
+  | (_ : u32) : bytes ->
+    "\x01\x01\x04\x03\x04\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x00\x01"
+      |> followed_by "\x00\x01\x01\x07\x0e\x01\x04\x01\x01\x04\x02"
 
 // The proof joins the last two facts first, into j <= n.
 let chain_cases :=
@@ -287,6 +294,16 @@ let chain_cases :=
       |> case ctx results "version 5 combines at most two facts"
         "\x07\x0b\x03\x03\x17\x0e\x0d"
   )
+
+// Terms 0 i, 1 j, 2 k and 3 n, then the facts i < j, j <= k and k <= n and
+// the goal i < n, which needs all three. Only version and budget differ.
+let chain_problem :=
+  | (version budget : bytes) : bytes -> "\x01\x01"
+    |> followed_by version
+    |> followed_by "\x02\x01\x02\x01\x02\x01\x02\x01\x06\x00\x01\x07\x01\x02\x07\x02"
+    |> followed_by "\x03\x06\x00\x03\x08\x01\x04\x08\x02\x05\x08\x03\x06\x0b\x07\x0e"
+    |> followed_by budget
+    |> followed_by "\x00"
 
 // Replay of the eight-bit cases. Kind 6 is less and kind 7 is at most.
 let byte_cases :=
@@ -461,6 +478,28 @@ let induction_cases :=
         "\x0b\x0b\x03\x03\x00\x0c\x00\x0c\x05\x0e\x0b"
   )
 
+// Node 7 concludes the goal by induction from these premises and
+// parameters.
+let {super} inducted :=
+  | (head : bytes) : bytes -> head
+    |> followed_by (counting_goal 0)
+    |> counting "\x08" (counting_steps "\x01\x00\x01\x01")
+
+let counting_goal :=
+  | (_ : u32) : bytes -> "\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x03\x01\x10\x03"
+
+let counting :=
+  | (count steps last : bytes) : bytes -> (
+    let used := 4 + size steps + size last;
+    counting_problem 0
+      |> followed_by "\x0c\x0e"
+      |> followed_by (byte used)
+      |> followed_by "\x01\x01\x05"
+      |> followed_by count
+      |> followed_by steps
+      |> followed_by last
+  )
+
 // Version 5: a carrier with constructors zero and suc, a function f, elements
 // n and m, fact 1 `f zero = zero` and law 2 `f (suc m) = suc (f m)` for
 // every m. The last term is the goal `f n = n`.
@@ -486,21 +525,6 @@ let counting_steps :=
     |> followed_by "\x05\x10\x01\x11\x01\x01\x10\x10\x06\x02\x02\x05\x00\x16\x0e\x05"
     |> followed_by "\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10\x10\x05\x10\x01\x11"
     |> followed_by "\x01\x01\x10\x10"
-
-let counting :=
-  | (count steps last : bytes) : bytes -> (
-    let used := 4 + size steps + size last;
-    counting_problem 0
-      |> followed_by "\x0c\x0e"
-      |> followed_by (byte used)
-      |> followed_by "\x01\x01\x05"
-      |> followed_by count
-      |> followed_by steps
-      |> followed_by last
-  )
-
-let counting_goal :=
-  | (_ : u32) : bytes -> "\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x03\x01\x10\x03"
 
 // A law about every element of a carrier serves a path only if the carrier has an
 // element. More is what follows the problem, and last what follows node 5, which
@@ -529,13 +553,6 @@ let {super} carrierless :=
       |> followed_by last
   )
 
-// Node 7 concludes the goal by induction from these premises and
-// parameters.
-let {super} inducted :=
-  | (head : bytes) : bytes -> head
-    |> followed_by (counting_goal 0)
-    |> counting "\x08" (counting_steps "\x01\x00\x01\x01")
-
 let limit_cases :=
   | (ctx results : bytes) : u32 -> (
     let _ := "\x01\x01\x01"
@@ -558,6 +575,11 @@ let limit_cases :=
         "\x04\x0d\x04\x41"
   )
 
+let {super} repeated :=
+  | (unit : bytes) (n : u32) : bytes -> match n with
+    | 0 -> ""
+    | _ -> repeated unit (n - 1) |> followed_by unit
+
 // Term n + 1 negates term n, up to 65 of them.
 let negations :=
   | (n : u32) : bytes -> match n with
@@ -567,31 +589,9 @@ let negations :=
       |> followed_by "\x00"
       |> followed_by (negations (n + 1))
 
-let {super} repeated :=
-  | (unit : bytes) (n : u32) : bytes -> match n with
-    | 0 -> ""
-    | _ -> repeated unit (n - 1) |> followed_by unit
-
-let {super} byte :=
+let {super} word_bytes :=
   | (n : u32) : bytes -> (
-    let one := alloc 1;
-    let _   := put (one, 0, n);
-    one
+    let word := alloc 4;
+    let _    := store_word word 0 n;
+    word
   )
-
-// x and then y, as in x |> followed_by y.
-let {super} followed_by :=
-  | (y x : bytes) : bytes -> (
-    let both := alloc (size x + size y);
-    let _    := copy_into both x 0 0;
-    let _    := copy_into both y (size x) 0;
-    both
-  )
-
-let copy_into :=
-  | (dest source : bytes) (at i : u32) : u32 -> match i with
-    | _ when i = size source -> i
-    | _ -> (
-      let _ := put (dest, at + i, get (source, i));
-      copy_into dest source at (i + 1)
-    )

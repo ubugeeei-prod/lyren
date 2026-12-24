@@ -2,50 +2,6 @@
 // and strings are skipped by structure, so a bracket inside a string
 // cannot end a value. Position zero means absent or malformed, which is
 // safe because every object starts with its opening brace.
-let spacing :=
-  | (c : u32) : bool -> match c with
-    | 9  -> true
-    | 13 -> true
-    | 32 -> true
-    | _  -> false
-
-let {super} skip_spacing :=
-  | (text : bytes) (p end : u32) : u32 -> match true with
-    | _ when p = end                 -> p
-    | _ when spacing (get (text, p)) -> skip_spacing text (p + 1) end
-    | _                              -> p
-
-// From just after an opening quote, return the position after the
-// closing quote, or zero when the string never closes.
-let {super} string_end :=
-  | (text : bytes) (p end : u32) : u32 -> match true with
-    | _ when end < (p + 1)        -> 0
-    | _ when (get (text, p)) = 34 -> p + 1
-    | _ when (get (text, p)) = 92 -> string_end text (p + 2) end
-    | _                           -> string_end text (p + 1) end
-
-// A comma, a closing bracket or a space ends a number or a word.
-let ends_scalar :=
-  | (c : u32) : bool -> match c with
-    | 44  -> true
-    | 93  -> true
-    | 125 -> true
-    | _   -> spacing c
-
-let {super} scalar_end :=
-  | (text : bytes) (p end : u32) : u32 -> match p with
-    | _ when p = end -> p
-    | _ when ends_scalar (get (text, p)) -> p
-    | _                                  -> scalar_end text (p + 1) end
-
-let value_end :=
-  | (text : bytes) (p end : u32) : u32 -> match p with
-    | _ when end < (p + 1) -> 0
-    | _ -> match get (text, p) with
-      | 34  -> string_end text (p + 1) end
-      | 91  -> sequence_end text (skip_spacing text (p + 1) end) end 93  array_items
-      | 123 -> sequence_end text (skip_spacing text (p + 1) end) end 125 members
-      | _   -> scalar_end text p end
 
 // What a sequence holds: the items of an array, or the members of an
 // object, whose values follow their names.
@@ -92,20 +48,58 @@ let {super} member_value :=
       | _                               -> 0
   )
 
-let {super} same_text :=
-  | (text : bytes) (p : u32) (key : bytes) (i : u32) : bool -> match i with
-    | _ when i = size key -> true
-    | _ when get (text, p + i) = get (key, i) -> same_text text p key (i + 1)
-    | _                                       -> false
+// From just after an opening quote, return the position after the
+// closing quote, or zero when the string never closes.
+let {super} string_end :=
+  | (text : bytes) (p end : u32) : u32 -> match true with
+    | _ when end < (p + 1)        -> 0
+    | _ when (get (text, p)) = 34 -> p + 1
+    | _ when (get (text, p)) = 92 -> string_end text (p + 2) end
+    | _                           -> string_end text (p + 1) end
 
-// The member name must match the key exactly, including its length.
-let named :=
-  | (text : bytes) (p end : u32) (key : bytes) : bool -> (
-    let stop := string_end text (p + 1) end;
-    match stop - p - 2 - size key with
-      | 0 -> same_text text (p + 1) key 0
-      | _ -> false
-  )
+let {super} skip_spacing :=
+  | (text : bytes) (p end : u32) : u32 -> match true with
+    | _ when p = end                 -> p
+    | _ when spacing (get (text, p)) -> skip_spacing text (p + 1) end
+    | _                              -> p
+
+let spacing :=
+  | (c : u32) : bool -> match c with
+    | 9  -> true
+    | 13 -> true
+    | 32 -> true
+    | _  -> false
+
+let value_end :=
+  | (text : bytes) (p end : u32) : u32 -> match p with
+    | _ when end < (p + 1) -> 0
+    | _ -> match get (text, p) with
+      | 34  -> string_end text (p + 1) end
+      | 91  -> sequence_end text (skip_spacing text (p + 1) end) end 93  array_items
+      | 123 -> sequence_end text (skip_spacing text (p + 1) end) end 125 members
+      | _   -> scalar_end text p end
+
+let {super} scalar_end :=
+  | (text : bytes) (p end : u32) : u32 -> match p with
+    | _ when p = end -> p
+    | _ when ends_scalar (get (text, p)) -> p
+    | _                                  -> scalar_end text (p + 1) end
+
+// A comma, a closing bracket or a space ends a number or a word.
+let ends_scalar :=
+  | (c : u32) : bool -> match c with
+    | 44  -> true
+    | 93  -> true
+    | 125 -> true
+    | _   -> spacing c
+
+// Locate a top-level member of the object starting at p.
+let {super} member :=
+  | (text : bytes) (p end : u32) (key : bytes) : u32 -> match true with
+    | _ when end < (p + 1) -> 0
+    | _ when (get (text, p)) = 123 ->
+      find_member text (skip_spacing text (p + 1) end) end key
+    | _                            -> 0
 
 let find_member :=
   | (text : bytes) (p end : u32) (key : bytes) : u32 -> (
@@ -123,13 +117,20 @@ let find_member :=
       | _                               -> 0
   )
 
-// Locate a top-level member of the object starting at p.
-let {super} member :=
-  | (text : bytes) (p end : u32) (key : bytes) : u32 -> match true with
-    | _ when end < (p + 1) -> 0
-    | _ when (get (text, p)) = 123 ->
-      find_member text (skip_spacing text (p + 1) end) end key
-    | _                            -> 0
+// The member name must match the key exactly, including its length.
+let named :=
+  | (text : bytes) (p end : u32) (key : bytes) : bool -> (
+    let stop := string_end text (p + 1) end;
+    match stop - p - 2 - size key with
+      | 0 -> same_text text (p + 1) key 0
+      | _ -> false
+  )
+
+let {super} same_text :=
+  | (text : bytes) (p : u32) (key : bytes) (i : u32) : bool -> match i with
+    | _ when i = size key -> true
+    | _ when get (text, p + i) = get (key, i) -> same_text text p key (i + 1)
+    | _                                       -> false
 
 // Return the i-th item of the array starting at p, or zero.
 let {super} array_item :=
