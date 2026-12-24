@@ -271,7 +271,7 @@ let restore_effects :=
 // one. A handler that a declaration or a local of the same name hides is
 // that name's value.
 let synth_scope :=
-  | (b e : bytes) (node how : u32) : u32 -> (
+  | (b e : bytes) (node how expected : u32) : u32 -> (
     let handler := first_child b node;
     let body    := next_sibling b handler;
     let at      := node_start b node;
@@ -285,8 +285,8 @@ let synth_scope :=
       | _ -> 0;
     match type_kind e found with
       | _ when elaborate_failed e   -> 0
-      | _ when named = word_attempt -> attempt_within b e body how at
-      | _ when named = word_unsafe  -> unsafe_within b e body how at
+      | _ when named = word_attempt -> attempt_within b e body how expected at
+      | _ when named = word_unsafe  -> unsafe_within b e body how expected at
       | 11 -> unsupported e missing_expression at
       | 32 -> storage_within b e handler body how at
       | _  -> reject_rule e rule_type (node_start b handler)
@@ -307,11 +307,11 @@ let arena_mark :=
 // for the unsafe boundary. attempt gives a result type; the unsafe
 // boundary keeps the body's own type.
 let scope_within :=
-  | (b e : bytes) (body how at effect : u32) : u32 -> (
+  | (b e : bytes) (body how expected at effect : u32) : u32 -> (
     let marker  := arena_mark e;
     let saved   := body_effects e;
     let _       := restore_effects e marker;
-    let ty      := synth b e body how;
+    let ty      := scope_body b e body how expected;
     let latent  := body_effects e - marker;
     let _       := restore_effects e saved;
     let handled := match effect with
@@ -329,6 +329,22 @@ let scope_within :=
       )
   )
 
+// A scope where a type is expected, which its body may meet, see scope_body.
+let scope_against :=
+  | (b e : bytes) (node expected how : u32) : bool ->
+    match descend_by e 6 (node_start b node) with
+      | true  -> unify e expected (ascend_by e 6 (synth_scope b e node how expected))
+      | false -> false
+
+// The body checks against the type expected of its value, or gives its own
+// for zero.
+let scope_body :=
+  | (b e : bytes) (body how expected : u32) : u32 -> match expected with
+    | 0 -> synth b e body how
+    | _ -> match check_against b e body expected how with
+      | true  -> expected
+      | false -> reject_rule e rule_type (node_start b body)
+
 // The type of what attempt catches from a computation with these effects:
 // never when it does not fail, the one payload when it is known, and an
 // unknown otherwise.
@@ -344,8 +360,8 @@ let caught_type :=
 // boundary discharges that request. Every other effect of the body still
 // reaches the enclosing computation.
 let unsafe_within :=
-  | (b e : bytes) (body how at : u32) : u32 ->
-    scope_within b e body how at effect_unsafe
+  | (b e : bytes) (body how expected at : u32) : u32 ->
+    scope_within b e body how expected at effect_unsafe
 
 // attempt handles every failure of what it protects, so the effects of its
 // body join the enclosing ones without fail, and a pure signature admits a
@@ -357,17 +373,54 @@ let unsafe_within :=
 // variable in the body may stand for failures that the result would have
 // to tell apart, which is unsupported too.
 let attempt_within :=
-  | (b e : bytes) (body how at : u32) : u32 -> (
+  | (b e : bytes) (body how expected at : u32) : u32 -> (
+    let wanted := resolve e expected;
+    let result := match wanted with
+      | 0 -> false
+      | _ -> type_kind e wanted = type_result;
+    let (value, error) := match result with
+      | true  -> (type_first e wanted, type_second e wanted)
+      | false -> (0, 0);
     let floor := attempt_floor e;
     let _     := store_word e 92 (binding_count e);
-    let ty    := scope_within b e body use_consume at effect_fail;
+    let ty    := scope_within b e body use_consume value at effect_fail;
     let _     := store_word e 92 floor;
     match true with
-      | _ when elaborate_failed e -> 0
-      | _ when how = use_discard  -> ty
-      | _ when loan_free e ty     -> ty
-      | _                         -> unsupported e missing_effect_set at
+      | _ when elaborate_failed e        -> 0
+      | _ when how = use_discard         -> ty
+      | _ when opposite (loan_free e ty) -> unsupported e missing_effect_set at
+      | _ when defaulted e (type_second e ty) error ->
+        unsupported e missing_effect_set at
+      | _                                           -> ty
   )
+
+// Whether a payload would fit the wanted type if its literals had met that
+// type before they took u32 and string, as in with attempt (fail 3) for a
+// result bool u8. Chapter 10 gives a literal its default last, which this
+// checker does at once, so such a payload is unsupported and no type error.
+let defaulted :=
+  | (e : bytes) (payload wanted : u32) : bool -> (
+    let raised := resolve e payload;
+    let goal   := resolve e wanted;
+    let kind   := type_kind e raised;
+    match true with
+      | _ when goal = 0               -> false
+      | _ when raised = goal          -> false
+      | _ when raised = prim type_u32 -> numeral_type e goal
+      | _ when raised = prim type_string          -> type_kind e goal = type_str
+      | _ when opposite (kind = type_kind e goal) -> false
+      | _ when opposite (holds_part kind)         -> false
+      | _ when branch e 0 -> ascended e (defaulted_part e raised goal kind)
+      | _                 -> false
+  )
+
+let defaulted_part :=
+  | (e : bytes) (raised goal kind : u32) : bool ->
+    match defaulted e (type_first e raised) (type_first e goal) with
+      | true  -> true
+      | false -> match holds_second kind with
+        | true  -> defaulted e (type_second e raised) (type_second e goal)
+        | false -> false
 
 // Where the provider of a handler comes from. A place, as r or p.store,
 // outlives a scope that names it. The arena of alloc (arena n) is a
@@ -395,7 +448,9 @@ let provider_origin :=
 // 25. The body's effects are those of the enclosing computation, except
 // that box marks its type inside the scope of a temporary arena. A scope
 // within that one has a provider of its own. What a body without the alloc
-// effect gives was made before, so it keeps its origin.
+// effect gives was made before, so it keeps its origin. The body gives its
+// own type and meets the expected one later, since check_region tells what
+// the scope made by the records that the body added.
 let storage_within :=
   | (b e : bytes) (handler body how at : u32) : u32 -> (
     let origin := provider_origin b e handler;
