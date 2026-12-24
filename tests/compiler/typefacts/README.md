@@ -7,9 +7,11 @@ stderr open. LRP2 uses direct paths and an empty environment.
 
 The runner builds C0 from `lyren/bootstrap/c0/core/compiler.b0`, uses C0
 to compile the core source plus LF plus `lyren/compiler/types.lyr`, and
-lowers that image to a native `types` executable. Both seed invocations
-read B0 on stdin and create an executable from stdout. Each fixture goes
-to `types` as source on stdin. No entry point is required in a fixture.
+lowers that image to a native `types` executable. The comment lines of the
+core stay out, since with them the unit would exceed the 122,879 bytes that
+C0 reads. Both seed invocations read B0 on stdin and create an executable
+from stdout. Each fixture goes to `types` as source on stdin. No entry point
+is required in a fixture.
 
 Success prints `native type facts passed` and exits 0. Wrong argument
 count exits 2. Other failures exit 1. A worker runs one case at a time,
@@ -105,7 +107,7 @@ SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
     -lSystem -o "$D/c0" "$D/c0.o"
 
-{ cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
+{ sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/check.lyr" "$T/probe.lyr" > "$D/probe.lyr"
 cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/lower0.lyr"
@@ -139,7 +141,7 @@ The checker should report an extra byte at output offset 7 and exit 1.
 
 ```sh
 rc=0
-printf 'c5\n1\nE10@65\n4\tgood\tu32 -> u32\n' | "$D/probe" || rc=$?
+printf 'c5\n1\nE10@67\n4\tgood\tu32 -> u32\n' | "$D/probe" || rc=$?
 test "$rc" = 1
 ```
 
