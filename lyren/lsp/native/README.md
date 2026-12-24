@@ -34,7 +34,7 @@ of its README. The builders compile these filters with the
 | `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lr` |
 | `lint` | `lint/lint.lr` |
-| `fmt` | `fmt/fmt.lr` |
+| `fmt` | `fmt/align.lr`, `fmt/fmt.lr` |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 

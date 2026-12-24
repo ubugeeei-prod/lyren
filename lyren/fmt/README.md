@@ -28,7 +28,8 @@ tests](../../tests/compiler/fmt/) run both through `lr`.
 
 ## S0
 
-[fmt.lr](fmt.lr) runs as a standalone Lyren program. Follow the
+[align.lr](align.lr) followed by [fmt.lr](fmt.lr) is a standalone Lyren
+program. Follow the
 [native build instructions](../../.x/checks.md) through
 `probes pack`. The resulting `workspace-tools/fmt` filter takes a source
 file on stdin and writes the formatted bytes to stdout.
@@ -43,10 +44,37 @@ A comment right before the next declaration stays at the margin. So
 clause, as [bodies.lr](../../tests/compiler/fmt/bodies.lr) shows. A
 leading comment block stays with its declaration. Each inline match arm
 starts on a fresh line.
-Local bindings keep their layout otherwise. The pass preserves LF and CRLF inputs and skips
+Operators of related lines [line up](#alignment). Local bindings keep
+their layout otherwise. The pass preserves LF and CRLF inputs and skips
 unterminated quotes and non-ASCII input, unbalanced parentheses and sources
 larger than 65,535 bytes. It only checks lexical boundaries. Other invalid
 S0 programs may still receive whitespace edits.
+
+### Alignment
+
+After the layout, `lr fmt` puts the operators of related lines in one
+column, as [6.out](../../tests/compiler/tooling/layout/6.out) shows:
+
+```
+workspace (
+  members  := no_members |> add_package "app" "app",
+  tools    := no_tools,
+  profiles := no_profiles |> add_profile dev,
+)
+```
+
+- **Labels** on consecutive lines align their `:=`, or their `:` in a type.
+- **Local bindings** of one name each, on consecutive lines, align their
+  `:=`. A blank line, a comment, a pattern or `let _` ends the list.
+- A value that goes on over more lines ends the list after its own line.
+- **Arms** of one match, and the clauses of one function, align their `->`
+  whatever their bodies hold.
+
+A list stays unaligned when one of its lines would then pass 88 columns, or
+when an arm has no `->` on the line of its bar. Each operator then follows
+one space. Top-level declarations do not align with each other. Text
+that lays out to 256 KiB or more, or to 8,191 lines or more, is written
+without this step.
 
 The [line document library](../document/) maintains versioned snapshots,
 maps UTF-16 edit ranges and reuses parsed lines. Its conservative formatter

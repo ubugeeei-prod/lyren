@@ -1,0 +1,453 @@
+// The alignment pass of lr fmt. fmt.lr lays out into a buffer, and this
+// pass writes it with the operators of related lines in one column: the :=
+// of consecutive local bindings, the := or : of consecutive labels and the
+// arrows of sibling arms. The text is ASCII and every quote closes on its
+// line. lyren/fmt/README.md#alignment gives the rules.
+let align_columns := 88
+
+let align_text_limit := 262144
+
+let align_line_limit := 8192
+
+// A row describes a line in words: its start, the end of its code, the end
+// of the header before the operator, the operator, the parenthesis depth at
+// its start, the lowest depth it reaches, the depth after it, its kind and
+// the width that its header is padded to.
+let align_row_size := 36
+
+let align_depth := 4
+
+let align_lowest := 5
+
+let align_after := 6
+
+let align_kind := 7
+
+let align_width := 8
+
+let cell :=
+  | (rows : bytes) (row index : u32) : u32 -> (
+    let p   := row * align_row_size + index * 4;
+    let low := get (rows, p) + get (rows, p + 1) * 256;
+    low + get (rows, p + 2) * 65536
+  )
+
+let set_cell :=
+  | (rows : bytes) (row index value : u32) : u32 -> (
+    let p := row * align_row_size + index * 4;
+    let _ := put (rows, p, value % 256);
+    let _ := put (rows, p + 1, value / 256 % 256);
+    put (rows, p + 2, value / 65536)
+  )
+
+// Text goes to the buffer until it is full. Then the buffer and all that
+// follows leave as they are, without alignment. The buffer keeps the
+// length of its text in its last three bytes.
+let {public} align_buffer :=
+  | (_ : u32) : bytes -> alloc (align_text_limit + 3)
+
+let text_length :=
+  | (text : bytes) : u32 -> (
+    let low    := get (text, align_text_limit);
+    let middle := get (text, align_text_limit + 1) * 256;
+    low + middle + get (text, align_text_limit + 2) * 65536
+  )
+
+let set_length :=
+  | (text : bytes) (n : u32) : u32 -> (
+    let _ := put (text, align_text_limit, n % 256);
+    let _ := put (text, align_text_limit + 1, n / 256 % 256);
+    put (text, align_text_limit + 2, n / 65536)
+  )
+
+let {public} align_put :=
+  | (text : bytes) (x : u32) : u32 -> (
+    let n := text_length text;
+    match true with
+      | _ when n < align_text_limit - 1  -> (
+        let _ := put (text, n, x);
+        set_length text (n + 1)
+      )
+      | _ when n == align_text_limit - 1 -> (
+        let _ := write_text text 0 n;
+        let _ := set_length text align_text_limit;
+        write x
+      )
+      | _                                -> write x
+  )
+
+let {public} write_text :=
+  | (text : bytes) (i end : u32) : u32 -> match i == end with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      write_text text (i + 1) end
+    )
+
+// Align the buffered text and write it.
+let {public} align_flush :=
+  | (text : bytes) : u32 -> (
+    let n := text_length text;
+    match n == align_text_limit with
+      | true  -> 0
+      | false -> (
+        let rows  := alloc (align_row_size * align_line_limit);
+        let count := read_lines (text, rows, 0, 0, 0);
+        match count with
+          | 0 -> write_text text 0 n
+          | _ -> (
+            let _ := align_lines (text, rows, count, 0);
+            write_lines text rows count 0
+          )
+      )
+  )
+
+// Describe each line from p on. The text ends with a zero. Return the
+// number of lines, or zero when there are more than the rows hold.
+let read_lines :=
+  | (text : bytes, rows : bytes, p : u32, row : u32, depth : u32) : u32 -> (
+    let _ := set_cell rows row 0 p;
+    match true with
+      | _ when get (text, p) == 0          -> row
+      | _ when row == align_line_limit - 1 -> 0
+      | _                                  -> (
+        let first := after_spaces text p;
+        let _ := set_cell rows row align_depth depth;
+        let _ := set_cell rows row align_lowest depth;
+        let _ := set_cell rows row 1 first;
+        let (kind, header, sign) := line_header text first depth;
+        let _ := set_cell rows row align_kind kind;
+        let _ := set_cell rows row 2 header;
+        let _ := set_cell rows row 3 sign;
+        let end := read_line (text, rows, first, row, depth);
+        read_lines (text, rows, end, row + 1, cell rows row align_after)
+      )
+  )
+
+let after_spaces :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 32 -> after_spaces text (i + 1)
+    | _  -> i
+
+let name_character :=
+  | (x : u32) : bool -> match true with
+    | _ when x - 97 < 26 -> true
+    | _ when x - 48 < 10 -> true
+    | _                  -> x == 95
+
+let after_name :=
+  | (text : bytes) (i : u32) : u32 -> match name_character (get (text, i)) with
+    | true  -> after_name text (i + 1)
+    | false -> i
+
+// The kind of a line. A blank or a comment line stands between two arms
+// without ending their list, and any other line has no operator to align.
+let other_line := 0
+
+let empty_line := 1
+
+let arm_row := 2
+
+let let_row := 3
+
+let old_let_row := 4
+
+let value_row := 5
+
+let type_row := 6
+
+// The kind of the line whose code starts at i, the end of its header and
+// its operator. read_line finds the arrow of an arm. A binding outside
+// parentheses is a declaration and keeps its spacing.
+let line_header :=
+  | (text : bytes) (i depth : u32) : (u32, u32, u32) -> (
+    let pair  := get (text, i) * 256 + get (text, i + 1);
+    let end   := after_name text i;
+    let named := after_spaces text end;
+    match true with
+      | _ when get (text, i) == 10     -> (empty_line, 0, 0)
+      | _ when get (text, i) == 13     -> (empty_line, 0, 0)
+      | _ when pair == 12079           -> (empty_line, 0, 0)
+      | _ when pair == 31806           -> (other_line, 0, 0)
+      | _ when pair / 256 == 124       -> (arm_row, 0, 0)
+      | _ when depth == 0              -> (other_line, 0, 0)
+      | _ when end == i                -> (other_line, 0, 0)
+      | _ when let_word text i end     -> (
+        let last   := after_name text named;
+        let sign   := after_spaces text last;
+        let effect := get (text, named) * 256 + get (text, named + 1) == 24352;
+        match true with
+          | _ when last == named -> (other_line, 0, 0)
+          | _ when effect -> (other_line, 0, 0)
+          | _ when get (text, sign) * 256 + get (text, sign + 1) == 14909 ->
+            (let_row, last, sign)
+          | _ when get (text, sign) == 61 -> (old_let_row, last, sign)
+          | _ -> (other_line, 0, 0)
+      )
+      | _ when get (text, named) == 58 -> match get (text, named + 1) with
+        | 61 -> (value_row, end, named)
+        | _  -> (type_row, end, named)
+      | _                              -> (other_line, 0, 0)
+  )
+
+let let_word :=
+  | (text : bytes) (i end : u32) : bool -> match end - i with
+    | 3 when get (text, i) == 108 -> match get (text, i + 1) with
+      | 101 -> get (text, i + 2) == 116
+      | _   -> false
+    | _                           -> false
+
+// Read the code of a line from i on and return the start of the next line.
+// A label or a binding must be alone on its line and leave no more closed
+// than it opened, so an input list that wraps has no labels here.
+let read_line :=
+  | (text : bytes, rows : bytes, i : u32, row : u32, depth : u32) : u32 -> (
+    let x     := get (text, i);
+    let start := cell rows row align_depth;
+    let _ := match depth < cell rows row align_lowest with
+      | true  -> set_cell rows row align_lowest depth
+      | false -> 0;
+    match x with
+      | 0 -> end_line (rows, i, row, depth)
+      | 10 -> end_line (rows, i + 1, row, depth)
+      | 34 -> (
+        let end := code_end rows row (string_end text (i + 1));
+        read_line (text, rows, end, row, depth)
+      )
+      | 40 -> read_line (text, rows, code_end rows row (i + 1), row, depth + 1)
+      | 41 -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
+      | _ when space_byte x -> read_line (text, rows, i + 1, row, depth)
+      | _ when x * 256 + get (text, i + 1) == 12079 ->
+        read_line (text, rows, comment_end text i, row, depth)
+      | _ -> (
+        let _ := match depth == start with
+          | true  -> read_sign text rows i row
+          | false -> 0;
+        read_line (text, rows, code_end rows row (i + 1), row, depth)
+      )
+  )
+
+let space_byte :=
+  | (x : u32) : bool -> match x with
+    | 9  -> true
+    | 13 -> true
+    | 32 -> true
+    | _  -> false
+
+let code_end :=
+  | (rows : bytes) (row end : u32) : u32 -> (
+    let _ := set_cell rows row 1 end;
+    end
+  )
+
+let string_end :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 34 -> i + 1
+    | 92 -> string_end text (i + 2)
+    | _  -> string_end text (i + 1)
+
+let comment_end :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 0  -> i
+    | 10 -> i
+    | _  -> comment_end text (i + 1)
+
+// The first arrow outside parentheses ends the header of an arm. Code after
+// a comma or a semicolon there is a second item on the line.
+let read_sign :=
+  | (text rows : bytes) (i row : u32) : u32 -> (
+    let kind      := cell rows row align_kind;
+    let x         := get (text, i);
+    let arrow     := x * 256 + get (text, i + 1) == 11582;
+    let separator := match x with
+      | 44 -> true
+      | 59 -> true
+      | _  -> false;
+    match true with
+      | _ when kind == arm_row -> match cell rows row 3 with
+        | 0 -> match arrow with
+          | false -> 0
+          | true  -> (
+            let _ := set_cell rows row 2 (cell rows row 1);
+            set_cell rows row 3 i
+          )
+        | _ -> 0
+      | _ when kind < arm_row  -> 0
+      | _ when separator       -> match line_ends text (i + 1) with
+        | true  -> 0
+        | false -> set_cell rows row align_kind other_line
+      | _                      -> 0
+  )
+
+let line_ends :=
+  | (text : bytes) (i : u32) : bool -> (
+    let x := get (text, i);
+    match x with
+      | 0                   -> true
+      | 10                  -> true
+      | 47                  -> get (text, i + 1) == 47
+      | _ when space_byte x -> line_ends text (i + 1)
+      | _                   -> false
+  )
+
+let end_line :=
+  | (rows : bytes, next : u32, row : u32, depth : u32) : u32 -> (
+    let _ := set_cell rows row align_after depth;
+    let kind := cell rows row align_kind;
+    let _ := match cell rows row align_lowest < cell rows row align_depth with
+      | false -> 0
+      | true  -> match arm_row < kind with
+        | true  -> set_cell rows row align_kind other_line
+        | false -> 0;
+    next
+  )
+
+let line_indent :=
+  | (text rows : bytes) (row : u32) : u32 -> (
+    let start := cell rows row 0;
+    after_spaces text start - start
+  )
+
+// The width of a header with its indentation, and that of the rest of the
+// code from the operator on.
+let header_width :=
+  | (rows : bytes) (row : u32) : u32 -> cell rows row 2 - cell rows row 0
+
+let rest_width :=
+  | (rows : bytes) (row : u32) : u32 -> cell rows row 1 - cell rows row 3
+
+// Each line with an operator that has no width yet starts a list. A list is
+// read once for its widths and once to set them.
+let align_lines :=
+  | (text : bytes, rows : bytes, count : u32, row : u32) : u32 ->
+    match row == count with
+      | true  -> 0
+      | false -> (
+        let waits := match cell rows row 3 with
+          | 0 -> false
+          | _ -> cell rows row align_width == 0;
+        let _ := match waits with
+          | false -> 0
+          | true  -> (
+            let widest := list_width (text, rows, count, row, row, 0, 0);
+            set_widths (text, rows, count, row, row, widest)
+          );
+        align_lines (text, rows, count, row + 1)
+      )
+
+// The widest header of the list that starts at first, or zero when a line
+// would pass the limit or an arm has no arrow on the line of its bar. The
+// lines of such a list keep one space before their operators.
+let list_width :=
+  | (
+    text  : bytes, rows : bytes, count : u32,
+    first : u32, row : u32, header : u32, rest : u32
+  ) : u32 -> match member (text, rows, count, first, row) with
+    | list_end  -> match align_columns < header + 1 + rest with
+      | true  -> 0
+      | false -> header
+    | list_gap  -> list_width (text, rows, count, first, row + 1, header, rest)
+    | list_item -> match cell rows row 3 with
+      | 0 -> 0
+      | _ -> (
+        let wider  := larger header (header_width rows row);
+        let longer := larger rest (rest_width rows row);
+        list_width (text, rows, count, first, row + 1, wider, longer)
+      )
+
+let larger :=
+  | (a b : u32) : u32 -> match a < b with
+    | true  -> b
+    | false -> a
+
+let set_widths :=
+  | (
+    text  : bytes, rows : bytes, count : u32,
+    first : u32, row : u32, widest : u32
+  ) : u32 -> match member (text, rows, count, first, row) with
+    | list_end  -> 0
+    | list_gap  -> set_widths (text, rows, count, first, row + 1, widest)
+    | list_item -> (
+      let _ := match cell rows row 3 with
+        | 0 -> 0
+        | _ -> set_cell rows row align_width (larger (header_width rows row) widest);
+      set_widths (text, rows, count, first, row + 1, widest)
+    )
+
+let membership := (
+  | list_item
+  | list_gap
+  | list_end
+)
+
+// Whether the line at row belongs to the list that starts at first.
+let member :=
+  | (
+    text : bytes, rows : bytes, count : u32, first : u32, row : u32
+  ) : membership -> match true with
+    | _ when row == first                          -> list_item
+    | _ when row == count                          -> list_end
+    | _ when cell rows first align_kind == arm_row -> arm_member text rows first row
+    | _                                            -> line_member text rows first row
+
+// Consecutive bindings or labels with one operator and indentation. A value
+// that goes on over more lines ends the list.
+let line_member :=
+  | (text rows : bytes) (first row : u32) : membership -> (
+    let depth  := cell rows (row - 1) align_after;
+    let closed := depth == cell rows first align_depth;
+    let kind   := cell rows row align_kind;
+    let margin := line_indent text rows first;
+    match true with
+      | _ when closed -> match kind == cell rows first align_kind with
+        | false -> list_end
+        | true  -> match line_indent text rows row == margin with
+          | true  -> list_item
+          | false -> list_end
+      | _             -> list_end
+  )
+
+// The bars at one depth and indentation, whatever the bodies between them
+// hold. A line that closes the parentheses around the list ends it.
+let arm_member :=
+  | (text rows : bytes) (first row : u32) : membership -> (
+    let depth  := cell rows first align_depth;
+    let kind   := cell rows row align_kind;
+    let indent := line_indent text rows row;
+    let margin := line_indent text rows first;
+    match true with
+      | _ when cell rows (row - 1) align_lowest < depth -> list_end
+      | _ when depth < cell rows row align_depth        -> list_gap
+      | _ when kind == empty_line                       -> list_gap
+      | _ when margin < indent                          -> list_gap
+      | _ when indent < margin                          -> list_end
+      | _ when kind == arm_row                          -> list_item
+      | _                                               -> list_end
+  )
+
+// Write each line, with the operator of a list one space past its width.
+let write_lines :=
+  | (text rows : bytes) (count row : u32) : u32 -> match row == count with
+    | true  -> 0
+    | false -> (
+      let start := cell rows row 0;
+      let end   := cell rows (row + 1) 0;
+      let _ := match cell rows row align_width with
+        | 0 -> write_text text start end
+        | _ -> (
+          let width  := cell rows row align_width;
+          let header := cell rows row 2;
+          let _ := write_text text start header;
+          let _ := write_spaces (width + 1 - (header - start));
+          write_text text (cell rows row 3) end
+        );
+      write_lines text rows count (row + 1)
+    )
+
+let write_spaces :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 32;
+      write_spaces (n - 1)
+    )
