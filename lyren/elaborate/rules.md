@@ -415,6 +415,23 @@ inputs, type parameters, sums, records and overload sets.
   verdict, so the call is checked as `f a x`, where the arguments of a generic
   stage give a numeral its type. A mismatch of the input is reported at the
   stage. [INF.PIPE](../.x/tests/inference/pipelines/order.lyr) shows these.
+- **Named operators.** `(_ - _)` names the subtraction with both inputs
+  open, as [chapter 02](../.x/spec/02-language.md#operators-as-functions)
+  says. The parse filter makes it the clause `| x y -> x - y`, whose inputs
+  have names that no unit can spell, so a signature types it like any other
+  clause. With both inputs `(_ - _) x y` is `x - y`, for every operator. With
+  one, `(_ - _) (u8 7)` is the function `u8 -> u8` that subtracts its input
+  from 7: the operand gives the type of both. `y |> (_ - _) x` is `x - y`
+  too, but `y` runs first. One operand is enough for the operators that
+  compute a number from two of one type or order them. For `∧`, `∨`, `<<` and
+  `>>` it is unsupported, since the first two delay their second input and a
+  shift needs its count, and so are a numeral alone, as in `(_ - _) 7`, which has no type
+  yet, more than two inputs, and `(_ - _)` where no signature types it, as an
+  argument or a value. A product as the first input is a type error at the
+  operator. `(_ = _)`, `(_ → _)` and `(_ |> _)` name nothing, since these
+  keep their own judgments, and neither does `(_ - 1)`: a lone `_` is an
+  unknown name there. [INF.OP](../.x/tests/inference/operators/names.lyr)
+  shows these.
 - **Failure payloads.** `fail x` raises `x` past every frame up to its
   handler, and each of them drops what it owns as the failure leaves. So
   the payload may keep no loan of it, as the boundaries of

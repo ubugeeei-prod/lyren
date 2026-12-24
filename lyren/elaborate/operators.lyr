@@ -63,14 +63,19 @@ let operand_use := (
 // what surrounds them, are unsupported, and so is an operand of another
 // type, see operand_type. An equality only looks at its operands.
 let synth_operands :=
-  | (b e : bytes) (left : u32) (use : operand_use) : u32 -> (
-    let right := next_sibling b left;
-    let (typing, other) := match numeral_node b (unwrapped b left) with
-      | true  -> (right, left)
-      | false -> (left, right);
+  | (b e : bytes) (left : u32) (use : operand_use) : u32 ->
+    typed_operands b e left (next_sibling b left) use
+
+// The operands in the order in which they run. A mismatch is reported at the
+// other operand, past its parentheses.
+let typed_operands :=
+  | (b e : bytes) (earlier later : u32) (use : operand_use) : u32 -> (
+    let (typing, other) := match numeral_node b (unwrapped b earlier) with
+      | true  -> (later, earlier)
+      | false -> (earlier, later);
     let open := numeral_node b (unwrapped b typing);
     let at   := match open with
-      | true  -> node_start b left
+      | true  -> node_start b earlier
       | false -> node_start b typing;
     let how := match use with
       | computed -> use_consume
@@ -81,8 +86,68 @@ let synth_operands :=
       | false -> operand_type e use (resolve e (synth b e typing how)) at;
     match ty with
       | 0 -> 0
-      | _ -> checked_as b e other ty
+      | _ -> checked_as b e (unwrapped b other) ty
   )
+
+// What the operands are for in a call of an operator that a unit names in
+// parentheses, as (_ + _), whose clauses the parse filter made and gave the
+// operator as their detail, or zero for any other head. A call that writes
+// both operands is an infix expression already.
+let named_operator :=
+  | (b : bytes) (head : u32) : u32 -> (
+    let clauses := unwrapped b head;
+    match node_kind b clauses = tree_clauses with
+      | true  -> node_detail b clauses
+      | false -> 0
+  )
+
+// (_ - _) x is the function that still takes y and gives x - y. x fixes the
+// type of both, so a numeral, whose type a later input would have to fix, is
+// unsupported, and a product, which no operator takes, is a type error at
+// the operator. y |> (_ - _) x is x - y too, whose operand y runs first.
+// The other operators, more inputs and the logical ones, whose second input
+// is delayed, are unsupported here.
+let synth_named :=
+  | (b e : bytes) (call operator : u32) : u32 -> (
+    let head  := first_child b call;
+    let left  := next_sibling b head;
+    let right := next_sibling b left;
+    let (use, known) := match operation_of operator with
+      | arithmetic -> (computed, true)
+      | ordering   -> (ordered,  true)
+      | bitwise    -> (computed, true)
+      | equality   -> (equated,  false)
+      | connective -> (computed, false)
+      | shifting   -> (computed, false)
+      | foreign    -> (computed, false);
+    match true with
+      | _ when node_kind b (unwrapped b left) = tree_tuple ->
+        reject_rule e rule_type (node_start b head)
+      | _ when opposite known -> unsupported e missing_expression (node_start b head)
+      | _ when right = 0      -> open_operand b e left use
+      | _ when piped_input b call = right ->
+        operator_result use (typed_operands b e right left use)
+      | _ -> unsupported e missing_expression (node_start b head)
+  )
+
+let open_operand :=
+  | (b e : bytes) (left : u32) (use : operand_use) : u32 -> (
+    let at := node_start b left;
+    let ty := match numeral_node b (unwrapped b left) with
+      | true  -> unsupported e missing_expression at
+      | false -> operand_type e use (resolve e (synth b e left use_consume)) at;
+    match ty with
+      | 0 -> 0
+      | _ -> new_type e type_arrow ty (operator_result use ty) 0 at
+  )
+
+let operator_result :=
+  | (use : operand_use) (ty : u32) : u32 -> match use with
+    | computed -> ty
+    | equated  -> ty
+    | ordered  -> match ty with
+      | 0 -> 0
+      | _ -> prim type_bool
 
 // The type ty of the operand at an offset, or zero after a finding. Every
 // use takes an integer. No arithmetic takes a truth value, so true + 2 is a

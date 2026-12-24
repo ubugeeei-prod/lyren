@@ -97,8 +97,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-135,300 bytes and 35,000 tokens, the settling filter 53,700 bytes
-and 14,700 tokens, and the parse filter 81,900 bytes and 22,900 tokens.
+137,000 bytes and 35,400 tokens, the settling filter 53,700 bytes
+and 14,700 tokens, and the parse filter 92,000 bytes and 25,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -162,7 +162,11 @@ arena.lyr and the slot after the inputs answer as if the clause had written
 them, and only the checker asks `writes_result` of tree.lyr. A pipeline
 `x |> f a` becomes the call `f a x` there, so no reader needs a rule for it
 but the order: its detail says that `x` runs first, and `piped_input` of
-arena.lyr gives that input.
+arena.lyr gives that input. An operator in parentheses, as `(_ + _)`,
+becomes the clause that it stands for, whose inputs have the source around
+the operator as their names and whose clauses keep the operator as their
+detail, and a call of it with both inputs becomes the infix expression.
+This comes before the facts and the links.
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with
