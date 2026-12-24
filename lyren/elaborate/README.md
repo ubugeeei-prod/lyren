@@ -67,33 +67,35 @@ files. The second starts with the first six of them.
     against a type meets it before its arguments.
 17. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
-18. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
+18. [exact.lyr](exact.lyr) checks what `nat` and `int` do beyond the rule of
+    a fixed width, and arithmetic on numerals alone.
+19. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-19. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+20. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
     element `xs[i]`.
-20. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
-21. [conversions.lyr](conversions.lyr) converts between integer types and
+21. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
+22. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-22. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-23. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-24. [declarations.lyr](declarations.lyr) checks clauses and declarations
+23. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+24. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+25. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-25. [records.lyr](records.lyr) checks record declarations with field
+26. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-26. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+27. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-27. [variants.lyr](variants.lyr) checks the patterns on a sum.
-28. [regions.lyr](regions.lyr) rejects a box that outlives its arena.
-29. [arenas.lyr](arenas.lyr) tells which arena a function, a record or
+28. [variants.lyr](variants.lyr) checks the patterns on a sum.
+29. [regions.lyr](regions.lyr) rejects a box that outlives its arena.
+30. [arenas.lyr](arenas.lyr) tells which arena a function, a record or
     another value may hold.
-30. [owners.lyr](owners.lyr) checks calls with such values.
-31. [raises.lyr](raises.lyr) checks failures that carry storage.
-32. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+31. [owners.lyr](owners.lyr) checks calls with such values.
+32. [raises.lyr](raises.lyr) checks failures that carry storage.
+33. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-33. [products.lyr](products.lyr) checks products, their types and the
+34. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-34. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+35. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.

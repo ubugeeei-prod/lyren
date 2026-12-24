@@ -269,6 +269,8 @@ Each case changes one thing next to a row or another case.
 | [wide_steps](cases/wide_steps.lyr) | call_budget | A product of two `u65535` near 2^65535 ends with `limit 6` before it starts. |
 | [wide_values](cases/wide_values.lyr) | wide_steps | Eight numbers of 512 value records each end with `limit 5`. |
 | [wide_unprinted](cases/wide_unprinted.lyr) | wide_steps | 2^65535 - 1 has more digits than the observer has steps for: `value other`. |
+| [exact_numbers](cases/exact_numbers.lyr) | wide_sums | Sums, differences, products, orders and equality of `int` and `nat` at the borders of one to three words, against Python's integers. |
+| [exact_steps](cases/exact_steps.lyr) | wide_steps | No width wraps a `nat`, so squaring 3 fourteen times ends with `limit 6`. |
 | [bound_value](cases/bound_value.lyr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
 | [bound_width](cases/bound_width.lyr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
 | [bound_wide](cases/bound_wide.lyr) | bound_width | A local written `u128` gives 3 its width: 3 - 4 is past 2^64 - 1. Before: `unsupported 1`. |

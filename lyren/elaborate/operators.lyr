@@ -10,8 +10,11 @@ let synth_infix :=
     let left := first_child b node;
     let at   := node_start b node;
     match operation_of (node_detail b node) with
-      | arithmetic -> synth_operands b e left computed
-      | dividing   -> synth_slash    b e left true
+      | arithmetic -> (
+        let ty := synth_operands b e left computed;
+        computed_type e (node_detail b node) ty at
+      )
+      | dividing   -> synth_slash b e left true
       | ordering   -> match synth_operands b e left ordered with
         | 0 -> 0
         | _ -> prim type_bool
@@ -49,26 +52,28 @@ let past_line :=
 
 // What two operands of one type are for: a number computed from them, an
 // integer that only integers give, as a bounded sum, a quotient, their
-// order or their bits, or the statement that they are equal. Chapter 15
-// asks an explicit checked operation on floating numbers for reports of its
-// own, which this fragment lacks.
+// bits, their order, or the statement that they are equal. Chapter 15 asks
+// an explicit checked operation on floating numbers for reports of its own,
+// which this fragment lacks.
 let operand_use := (
   | computed
   | counted
   | divided
-  | ordered
   | combined
+  | ordered
   | equated
 )
 
 // The one number type of both operands, any of u8 to u128, i8 to i128, the
-// other widths and the floating types, which a sum, a difference and a
-// product have too: u8 255 + 1 is an octet. The left operand, checked first
-// as it runs first, gives the type and the right one is checked against it.
-// A numeral on the left takes the type of the right operand instead. It
-// uses no place and requests nothing, so checking it last changes neither
-// ownership nor effects. Two numerals, whose type and exact value full
-// Lyren solves from what surrounds them, are unsupported, and so is an
+// other widths, the exact integers and the floating types, which a sum, a
+// difference and a product have too: u8 255 + 1 is an octet. The left
+// operand, checked first as it runs first, gives the type and the right one
+// is checked against it. A numeral on the left takes the type of the right
+// operand instead. It uses no place and requests nothing, so checking it
+// last changes neither ownership nor effects. So does arithmetic on
+// numerals alone. Two such operands are integers of type int when they are
+// compared, see bare_operands. The type of what they compute full Lyren
+// solves from what surrounds it, so that is unsupported here, and so is an
 // operand of another type, see operand_type. An equality only looks at its
 // operands.
 let synth_operands :=
@@ -79,26 +84,35 @@ let synth_operands :=
 // other operand, past its parentheses.
 let typed_operands :=
   | (b e : bytes) (earlier later : u32) (use : operand_use) : u32 -> (
-    let (typing, other) := match numeral_node b (unwrapped b earlier) with
+    let (typing, other) := match numerals_alone b earlier with
       | true  -> (later, earlier)
       | false -> (earlier, later);
-    let open := numeral_node b (unwrapped b typing);
-    let at   := match open with
+    let open     := numerals_alone b typing;
+    let compared := match use with
+      | ordered  -> open
+      | equated  -> open
+      | computed -> false
+      | counted  -> false
+      | divided  -> false
+      | combined -> false;
+    let at := match open with
       | true  -> node_start b earlier
       | false -> node_start b typing;
     let how := match use with
       | computed -> use_consume
       | counted  -> use_consume
       | divided  -> use_consume
-      | ordered  -> use_consume
       | combined -> use_consume
+      | ordered  -> use_consume
       | equated  -> use_shared;
-    let ty := match open with
-      | true  -> unsupported e missing_expression at
-      | false -> operand_type e use (resolve e (synth b e typing how)) at;
+    let ty := match true with
+      | _ when compared -> 0
+      | _ when open     -> unsupported e missing_expression at
+      | _               -> operand_type e use (resolve e (synth b e typing how)) at;
     match ty with
-      | 0 -> 0
-      | _ -> checked_as b e (unwrapped b other) ty
+      | _ when compared -> bare_operands b e earlier later
+      | 0               -> 0
+      | _               -> checked_as b e (unwrapped b other) ty
   )
 
 // What the operands are for in a call of an operator that a unit names in
@@ -133,26 +147,42 @@ let synth_named :=
       | connective -> (computed, false)
       | shifting   -> (computed, false)
       | foreign    -> (computed, false);
+    let at := node_start b head;
     match true with
       | _ when node_kind b (unwrapped b left) = tree_tuple ->
-        reject_rule e rule_type (node_start b head)
-      | _ when opposite known -> unsupported e missing_expression (node_start b head)
-      | _ when right = 0      -> open_operand b e left use
-      | _ when piped_input b call = right ->
-        operator_result use (typed_operands b e right left use)
-      | _ -> unsupported e missing_expression (node_start b head)
+        reject_rule e rule_type at
+      | _ when opposite known -> unsupported e missing_expression at
+      | _ when right = 0      -> open_operand b e left operator use
+      | _ when piped_input b call = right -> (
+        let ty := typed_operands b e right left use;
+        operator_result use (operated_type e operator use ty at)
+      )
+      | _                                 -> unsupported e missing_expression at
   )
 
 let open_operand :=
-  | (b e : bytes) (left : u32) (use : operand_use) : u32 -> (
-    let at := node_start b left;
-    let ty := match numeral_node b (unwrapped b left) with
+  | (b e : bytes) (left operator : u32) (use : operand_use) : u32 -> (
+    let at    := node_start b left;
+    let found := match numeral_node b (unwrapped b left) with
       | true  -> unsupported e missing_expression at
       | false -> operand_type e use (resolve e (synth b e left use_consume)) at;
+    let ty := operated_type e operator use found at;
     match ty with
       | 0 -> 0
       | _ -> new_type e type_arrow ty (operator_result use ty) 0 at
   )
+
+// The type of both operands, unless the operator needs a width that an exact
+// integer lacks, as in an infix expression.
+let operated_type :=
+  | (e : bytes) (operator : u32) (use : operand_use) (ty at : u32) : u32 ->
+    match use with
+      | combined -> needs_width e ty at
+      | counted  -> needs_width e ty at
+      | computed -> computed_type e operator ty at
+      | divided  -> ty
+      | ordered  -> ty
+      | equated  -> ty
 
 let operator_result :=
   | (use : operand_use) (ty : u32) : u32 -> match use with

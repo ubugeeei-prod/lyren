@@ -107,9 +107,14 @@ number too large for the run ends it with a limit, never with wrong bits:
 | Printing in decimal | n² / 12 steps of the observer for n words | 22,000 bits, then `value other` |
 
 The checker counts a decimal numeral of at most 380 digits past 256 bits,
-and a hex one at any width. The types `nat` and `int`, whose numbers have
-no width, do not reach the evaluator: the checker gives `nat` no type yet,
-unsupported, and does not know the name `int`.
+and a hex one at any width. Numbers of `nat` and `int` have no width, so
+these operations give their exact results, within the same limits. So does
+arithmetic on numerals alone, which the checker accepts only at those two
+types: `18446744073709551615 + 1` is 2^64.
+[exact_numbers](../../tests/compiler/execution/cases/exact_numbers.lyr)
+compares both types with Python's integers, and
+[exact_steps](../../tests/compiler/execution/cases/exact_steps.lyr) reaches
+a limit by squaring.
 [wide_bits](../../tests/compiler/execution/cases/wide_bits.lyr) and
 [wide_sums](../../tests/compiler/execution/cases/wide_sums.lyr) compare
 seven widths from 65 to 1,000 with Python's integers, and

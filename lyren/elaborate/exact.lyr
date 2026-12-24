@@ -1,0 +1,121 @@
+// Check the exact integers of chapter 14: nat, the naturals, and int, whose
+// numbers have no greatest one. +, - and * and the orders and equality
+// treat them as they do a fixed width, without wrapping. What a difference
+// of naturals gives below zero is in no chapter, nor what the operators on
+// bits and the forms of checked.add mean without a width, so these are
+// unsupported.
+
+// The type that operands ask for, unless it is exact. The operation at an
+// offset has a width, or the type of a difference, that nat and int lack.
+let needs_width :=
+  | (e : bytes) (ty at : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when exact_type e ty    -> unsupported e missing_expression at
+    | _                         -> ty
+
+// The type of a sum, a difference or a product, by the code of its operator.
+let computed_type :=
+  | (e : bytes) (operator ty at : u32) : u32 -> match operator with
+    | 45 when integer_form e ty = integer_exact -> needs_width e ty at
+    | _                                         -> ty
+
+// Arithmetic on numerals alone, as 2 * 3 + 1, has no type of its own yet,
+// as a numeral has none. So deep the walk looks into it. Deeper arithmetic
+// counts as typed, and then its innermost operands are unsupported.
+let bare_depth := 16
+
+// Whether an expression is a numeral or arithmetic on numerals alone.
+let bare_number :=
+  | (b : bytes) (written room : u32) : bool -> (
+    let node := unwrapped b written;
+    let left := first_child b node;
+    match true with
+      | _ when numeral_node b node               -> true
+      | _ when opposite (arithmetic_node b node) -> false
+      | _ when room = 0 -> false
+      | _ when bare_number b (next_sibling b left) (room - 1) ->
+        bare_number b left (room - 1)
+      | _                                                     -> false
+  )
+
+let numerals_alone :=
+  | (b : bytes) (node : u32) : bool -> bare_number b node bare_depth
+
+// Whether a bare number has a numeral with a fraction, as 1.5.
+let has_fraction :=
+  | (b : bytes) (written : u32) : bool -> (
+    let node := unwrapped b written;
+    let left := first_child b node;
+    match numeral_node b node with
+      | true  -> number_size b (unsigned_number b node) = 65535
+      | false -> match has_fraction b (next_sibling b left) with
+        | true  -> true
+        | false -> has_fraction b left
+  )
+
+// What two bare operands are compared as. Whole numbers that nothing else
+// constrains are of type int, and the comparison gives a bool, so no later
+// use can ask for another type. With a fraction they would be rational.
+let bare_operands :=
+  | (b e : bytes) (left right : u32) : u32 -> (
+    let fractional := match has_fraction b left with
+      | true  -> true
+      | false -> has_fraction b right;
+    let ty := match fractional with
+      | true  -> unsupported e missing_expression (node_start b left)
+      | false -> new_scalar e type_integer (integer_exact + integer_signed) 0;
+    match ty with
+      | 0 -> 0
+      | _ -> match checked_as b e left ty with
+        | 0 -> 0
+        | _ -> checked_as b e right ty
+  )
+
+// Check bare arithmetic against nat or int: each numeral has that type. At
+// a fixed width it is unsupported, since the evaluator, which keeps no type
+// of a numeral, would not know where to wrap.
+let bare_against :=
+  | (b e : bytes) (node target : u32) : bool -> match descend e (node_start b node) with
+    | false -> false
+    | true  -> (
+      let left  := first_child b node;
+      let first := checked_as b e left target;
+      let both  := match first with
+        | 0 -> 0
+        | _ -> checked_as b e (next_sibling b left) target;
+      let ty := match both with
+        | 0 -> 0
+        | _ -> computed_type e (node_detail b node) target (node_start b node);
+      0 < ascend e ty
+    )
+
+// An operator whose result is expected at nat or int.
+let infix_against :=
+  | (b e : bytes) (node target : u32) : bool -> match numerals_alone b node with
+    | true  -> bare_against b e node target
+    | false -> unify e target (synth b e node use_consume)
+
+// nat 3 checks its argument against nat. The book also widens a number of a
+// fixed width with it, a conversion that this fragment lacks.
+let synth_natural :=
+  | (b e : bytes) (argument at : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument = 0;
+    let natural := new_scalar e type_integer integer_exact at;
+    let written := match single with
+      | true  -> numerals_alone b argument
+      | false -> false;
+    let found := match true with
+      | _ when opposite single -> unsupported e missing_expression at
+      | _ when written         -> checked_as b e argument natural
+      | _                      -> resolve e (synth b e argument use_consume);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when integer_form e found = integer_exact -> natural
+      | _ when integer_type e found ->
+        unsupported e missing_expression (node_start b argument)
+      | _ when type_kind e found = type_meta ->
+        unsupported e missing_expression (node_start b argument)
+      | _ -> reject_rule e rule_type (node_start b argument)
+  )

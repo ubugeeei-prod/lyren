@@ -140,7 +140,7 @@ changes once the evaluator can run it.
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
 | [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` checks and runs. |
 | [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits and are not equal: the run gives `false`. |
-| [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` has no operand with a type: unsupported, as `4294967295 + 1` is. |
+| [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` has no operand with a type, so both are integers of type `int`: it runs to `true`. |
 | [decided_moves](cases/decided_moves.lyr) | decided | An operand that consumes `h` is unsupported: a proposition that names an owner does not consume it. |
 | [decided_effect](cases/decided_effect.lyr) | decided | An operand that logs is unsupported outside a guard. In a guard it is an effect error, see PRF.REL.030. |
 | [decided_cell](cases/decided_cell.lyr) | decided | So is one that writes a cell from outside, since the decision is a computation of its own. |
@@ -160,6 +160,14 @@ changes once the evaluator can run it.
 | [unsolved_lent](cases/unsolved_lent.lyr) | unsolved_twice | A borrowed name of an unsolved type is given away. That may move it or copy it, so a later use of the loan is unsupported. |
 | [decided_captured](cases/decided_captured.lyr) | decided_lent | A clause value keeps the loans that a decision in it takes, so moving their owner before its call is an ownership error. |
 | [decided_lent](cases/decided_lent.lyr) | decided_moves | A decision may lend a name exclusively. That ends a shared loan of it and moves nothing. |
+| [exact_difference](cases/exact_difference.lyr) | plus_numerals | `x - y` of two `nat` is unsupported: no chapter gives it a value below zero. |
+| [exact_bits](cases/exact_bits.lyr) | plus_numerals | `x & 1` of an `int`, which has no width, is unsupported. |
+| [exact_checked](cases/exact_checked.lyr) | plus_numerals | So is `checked.add` of a `nat`, which has no end to pass. |
+| [exact_widened](cases/exact_widened.lyr) | plus_numerals | `nat x` of an octet is a conversion: unsupported, never a type error. |
+| [exact_fixed](cases/exact_fixed.lyr) | plus_numerals | `let sum : u8 := 3 + 4` is unsupported, since no run would know where to wrap. |
+| [exact_fraction](cases/exact_fraction.lyr) | plus_numerals | `1.5 < 2` compares rational numbers, which this fragment lacks. |
+| [exact_successor](cases/exact_successor.lyr) | plus_numerals | `succ n` belongs to `nat`: unsupported, never an unknown name. |
+| [exact_width](cases/exact_width.lyr) | plus_numerals | `int 8` names a fixed width, which is not read yet. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `∧` open: unsupported. |
 | [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |

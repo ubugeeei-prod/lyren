@@ -122,10 +122,11 @@ inputs, type parameters, sums, records and overload sets.
   right operand: no conversion joins two integer types, not even two of
   one size. A numeral on the left takes the type of the right operand
   instead, so `10 - u32 3` is a `u32` and `256 - u8 1` a type error at
-  the numeral. Two numerals, as in `4294967295 + 1`, whose type and exact
-  value full Lyren solves from what surrounds them, are unsupported. No
-  arithmetic takes a truth value, so `true + 2` is a type error at
-  `true`, as row judgments_bad_add of
+  the numeral. So does arithmetic on numerals alone, as `1 + 2` in
+  `1 + 2 < x`. Two such operands, as in `4294967295 + 1`, whose type full
+  Lyren solves from what surrounds them, are unsupported unless `nat` or
+  `int` is expected, see exact integers. No arithmetic takes a truth value,
+  so `true + 2` is a type error at `true`, as row judgments_bad_add of
   [judgments.jsonl](../.x/tests/judgments.jsonl) says. Two operands of one
   floating type follow the same rule and give that type, as in
   `f64 0.1 + 0.2`, by [chapter 15](../.x/spec/15-numeric.md#floating-semantics),
@@ -260,6 +261,27 @@ inputs, type parameters, sums, records and overload sets.
   `u08`, is unsupported. Range checks are exact at every width, except
   that a numeral too long for the parse filter to count is unsupported
   at widths above 256. `uint width` and `int width` are not read yet.
+- **Exact integers.** `nat` holds the naturals and `int` every integer, with
+  no greatest one, as [chapter 15](../.x/spec/15-numeric.md) has them. A
+  numeral checks against `int` when it has no fraction and against `nat` when
+  it is not negative either. Both types copy, no conversion joins them with
+  each other or with a fixed width, and no list of numerals covers them.
+  `+`, `*`, the orders and equality take both and never wrap, and `-` takes
+  `int`. Arithmetic on numerals alone checks against either type, so
+  `let x : int := 1 - 2;` is -1. When two such operands are compared, or a
+  text hole holds one, nothing else can constrain them, so they are of type
+  `int`, by [chapter 14](../.x/spec/14-data.md#literal-elaboration):
+  `4294967295 + 1 < 2` is false. Unsupported are
+  - the difference of two `nat`, since no chapter gives `2 - 3` a value,
+  - `&`, `|`, `^`, `~`, the shifts, `checked.add` and `div` with their
+    siblings, which this fragment has for a fixed width,
+  - `nat x` of a number that is no `nat`, `int` as a value and `int 8`,
+  - `succ`, which [chapter 4](../.x/spec/04-typed-clauses.md) uses,
+  - arithmetic on numerals alone at a fixed width or without an expected
+    type, and beside a numeral with a fraction.
+
+  The type `int -> int` of a square does not show that its result may need
+  storage, which R125 asks of an interface.
 - **Futures.** `future e` retains `e` without running it, so making a
   future has no effect and the effects of `e` stay latent in its type.
   Its moves happen when it is made, since a future owns its captures. A
