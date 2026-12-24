@@ -29,9 +29,11 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    State its laws in chapter 43 and run them in a program such as
    [option_laws.lyr](../../../tests/next/option_laws.lyr). It compares two
    functions with the helpers of [laws.lyr](../../../tests/next/laws.lyr).
-   Then break each function once and see that a law fails. What turns the
-   answers into numbers must not use the module, or a broken function can
-   hide itself.
+   The laws have to say what a function gives for each constructor of its
+   input. Then try the other bodies that its type admits, one at a time, and
+   see that a law fails for each. An `or_else` that never ran its function
+   passed the laws of a unit and of grouping. What turns the answers into
+   numbers must not use the module, or a broken function can hide itself.
 3. Choose domain controls. For integer division check signs, extrema,
    zero and stale evidence against [division cases](../../../lyren/.x/tests/division/).
    For text separate source decoding, literal escapes and runtime octets.

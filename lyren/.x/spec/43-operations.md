@@ -241,8 +241,12 @@ before that of the second one. Tap lends its value to the callback and then
 gives the same one.
 
 ```text
+same x        = x
+constant x y  = x
 compose g f x = g (f x)
+flip f x y    = f y x
 on part f x y = f (part x) (part y)
+tap look x    = (look x; x)
 
 compose same f = f
 compose f same = f
@@ -292,6 +296,8 @@ map (compose g f) = compose (map g) (map f)
 compose (and_then f) some = f
 and_then some = same
 and_then (compose (and_then g) f) = compose (and_then g) (and_then f)
+compose (or_else f) nothing = f
+compose (or_else f) some = some
 or_else nothing = same
 or_else (compose (or_else g) f) = compose (or_else g) (or_else f)
 filter (constant true) = same
