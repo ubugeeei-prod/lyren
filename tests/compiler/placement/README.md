@@ -123,7 +123,7 @@ gap passes as one of these rejections.
 | unused_input | strict | An owned input still held is dropped when the body is done. |
 | word_input | strict | A `u32` input copies into two leaves. |
 | provider_argument | strict | A word is no provider: rejected type. |
-| partial | strict | A missing argument is a partial application, unsupported. |
+| partial | strict | A missing argument is a partial application, which would hold a provider, unsupported. |
 | provider_field | provider_once | A constructor field of type `provider` is unsupported. |
 | no_heap_full | no_heap | Under `no_heap` the arena still fails and cleans up: `r+1 r+2 r!N r-2 r-1`. |
 | no_heap_block | no_heap | The block form installs a provider as a scope does. |
@@ -477,6 +477,7 @@ Each of these changes made the replay fail when it was tried.
   generic_cell is unsupported `instance` at `cell "b"`.
 - A loan gives a parameter its type: generic_loan passes, and so do two loans
   from two regions, which the checker rejects.
+- A clause's instance keeps no locals: closure_held ends as `rejected scope`.
 
 ## Run on Apple silicon
 

@@ -4,14 +4,19 @@
 // same path, so they reach the same types and verdicts.
 let function_type :=
   | (g b : bytes) (index at : u32) : u32 -> (
-    let ty := match declared_state g index with
-      | 2 -> declared_meaning g index
-      | 3 -> declared_meaning g index
-      | 1 -> recursive_type g b index at
-      | _ -> type_function g b index;
-    let _ := join_group g index;
+    let ty := typed_result g b index at;
+    let _  := join_group g index;
     ty
   )
+
+// The same for a function that is not called but arrives where an arrow is
+// written.
+let typed_result :=
+  | (g b : bytes) (index at : u32) : u32 -> match declared_state g index with
+    | 2 -> declared_meaning g index
+    | 3 -> declared_meaning g index
+    | 1 -> recursive_type g b index at
+    | _ -> type_function g b index
 
 // A callee typed on its first call nests inside its caller, so the
 // nesting is bounded with a limit verdict.
@@ -40,17 +45,20 @@ let type_function :=
   )
 
 // Each pass of a function that calls itself reads, at those calls, the
-// first requests and the result's regions that the previous pass found.
+// first requests and the result's regions that the previous pass found, and
+// which function the result is where an arrow is written.
 // Lower it again until they stop changing, counting this pass in passes.
 // A first request changes once and regions only grow, so a few settle.
 let settle :=
   | (g b : bytes) (index passes : u32) : u32 -> (
+    let found    := declared_meaning g index;
     let requests := declared_field g index 1;
     let served   := declared_field g index 2;
     let regions  := declared_field g index 3;
     let ty       := lower_function g b index;
     let at       := node_start b (declared_name g index);
     let same     := match true with
+      | _ when opposite (found = ty) -> false
       | _ when opposite (requests = declared_field g index 1) -> false
       | _ when opposite (served = declared_field g index 2)   -> false
       | _ -> regions = declared_field g index 3;
@@ -116,9 +124,11 @@ let lower_function :=
 // One clause is read, with typed inputs or none: | (x : t) -> body. A
 // written result type, as in | (x : t) : r -> body, or the result that a
 // signature writes, is the function's type, and the body is checked
-// against it as checked_type checks a value. Register 112 holds it
-// meanwhile, so a match that is the body checks each arm against it, as
-// the checker does.
+// against it as checked_type checks a value. So is the type that an arrow
+// asks of the clause of a value. Register 112 holds it meanwhile, so a match
+// that is the body checks each arm against it, as the checker does. A
+// recursive function reads which function it gives from an earlier pass, and
+// where no pass found one the program has none.
 let function_body :=
   | (g b : bytes) (index : u32) : u32 -> (
     let clause   := first_child b (declared_value g index);
@@ -132,15 +142,39 @@ let function_body :=
       | _ when 0 < next_sibling b clause     -> lacking g lacking_input at
       | _ when node_kind b body = tree_guard -> lacking g lacking_input at
       | _ -> (
-        let written := written_result g b result;
-        let _       := store_word g 112 written;
-        let _       := expect g b body written;
-        let ty      := emit_function g b index (first_child b patterns) body;
-        match true with
-          | _ when written = 0         -> ty
+        let stated  := written_result g b result;
+        let written := match stated with
+          | 0 -> asked_result g b index
+          | _ -> stated;
+        let _     := store_word g 112 written;
+        let _     := expect g b body written;
+        let ty    := emit_function g b index (first_child b patterns) body;
+        let found := match true with
           | _ when generation_failed g -> 0
-          | _                          -> checked_type g b body ty written
+          | _ when 0 < written         -> checked_type g b body ty written
+          | _ when is_function ty      -> known_function g b ty (node_start b body)
+          | _                          -> guessed_result g b index ty;
+        match true with
+          | _ when opposite (is_arrow found) -> found
+          | _ when generation_quiet g        -> found
+          | _ -> lacking g lacking_recursion (node_start b (declared_name g index))
       )
+  )
+
+// The type that an arrow asks of the clause of a value, or zero.
+let asked_result :=
+  | (g b : bytes) (index : u32) : u32 -> match clause_type g b index with
+    | 0 -> 0
+    | _ -> load_word g (shape_of (clause_type g b index) + 8)
+
+// The numerals of a clause and a text literal that it gives may take their type
+// from where its value goes, so the byte 125 notes it, see mismatched.
+let guessed_result :=
+  | (g b : bytes) (index ty : u32) : u32 -> (
+    let _ := match clause_type g b index with
+      | 0 -> 0
+      | _ -> guess_type g ty;
+    ty
   )
 
 // The result type that a clause writes, without the effects that follow it,
@@ -149,40 +183,43 @@ let written_result :=
   | (g b : bytes) (result : u32) : u32 -> match node_kind b result = tree_result with
     | false -> 0
     | true  -> (
-      let plain := without_effect b (child_of b result);
+      let plain := without_effect g b (child_of b result);
       written_type g b plain lacking_input
     )
 
 // Inputs become the parameters v1, v2 and so on of the generated
 // function, bound as locals. A unit input binds nothing and takes no
-// parameter, and an option takes two, its tag and its payload. Return the
-// count of parameters.
+// parameter, an option takes two, its tag and its payload, and a function one
+// for each word that it holds. Return the count of parameters.
 let bind_inputs :=
   | (g b : bytes) (pattern count : u32) : u32 -> match pattern with
     | 0 -> count
     | _ -> (
       let (name, ty) := typed_input g b pattern;
-      let words := words_of ty;
-      let _     := match words with
-        | 0 -> bind_empty g name ty (node_start b pattern)
-        | _ -> bind_input g b pattern name ty (count + 1);
+      let words := bind_input g b pattern name ty count;
       bind_inputs g b (next_sibling b pattern) (count + words)
     )
 
-// An input named x whose type parameter stands for unit binds x, which holds
-// nothing.
-let bind_empty :=
-  | (g : bytes) (name ty at : u32) : u32 -> match name with
-    | 0 -> 0
-    | _ -> push_local g name ty 0 0 at
+// Bind an input after count parameters and return how many it takes. One
+// named x that holds nothing, as a function of the unit, binds x alone.
+let bind_input :=
+  | (g b : bytes) (pattern name ty count : u32) : u32 -> (
+    let words := words_of ty;
+    let at    := node_start b pattern;
+    let _     := match words with
+      | 0 -> match name with
+        | 0 -> 0
+        | _ -> push_local g name ty 0 0 at
+      | _ -> bind_words_of g name ty (count + 1) words at;
+    words
+  )
 
 // An owned input belongs to the callee, which drops it on every exit
 // where it still holds it. Only a provider and an owned input reach
-// providers: a word, a bool, a text and an option of a word, whose payload is the
-// next parameter, reach none.
-let bind_input :=
-  | (g b : bytes) (pattern name ty number : u32) : u32 -> (
-    let at    := node_start b pattern;
+// providers: a word, a bool, a text, an option of a word and a function, whose
+// words lie in the next parameters, reach none.
+let bind_words_of :=
+  | (g : bytes) (name ty number words at : u32) : u32 -> (
     let entry := match owned ty with
       | true  -> push_unwind g (drop_action ty) number at
       | false -> 0;
@@ -192,12 +229,16 @@ let bind_input :=
     let regions := match plain with
       | true  -> 0
       | false -> region_bit (15 + number);
-    let _ := match number < input_region_limit + 1 with
-      | true  -> set_region g number regions
-      | false -> lacking g lacking_input at;
-    let _ := match words_of ty with
-      | 2 -> set_region g (number + 1) 0
-      | _ -> 0;
+    let fits := match number < input_region_limit + 1 with
+      | true  -> number + words < input_region_limit + 3
+      | false -> false;
+    let last := region_record g (number + words);
+    let _    := match fits with
+      | false -> lacking g lacking_input at
+      | true  -> (
+        let _ := clear_registers g (region_record g number) last;
+        set_region g number regions
+      );
     push_local g name ty number entry at
   )
 
@@ -253,7 +294,7 @@ let emit_function :=
   | (g b : bytes) (index first body : u32) : u32 -> (
     let floor  := local_count g;
     let member := grouped g index;
-    let inputs := bind_inputs g b first 0;
+    let inputs := bind_inputs g b first (bind_held g b index);
     let words  := match member with
       | true  -> open_member g b index
       | false -> open_function g b index inputs;
@@ -269,7 +310,7 @@ let emit_function :=
     let _ := drop_inputs g (local_count g) floor (node_start b body);
     let _ := store_word g 20 floor;
     let _ := store_word g 28 (unwind_floor g);
-    let _ := finish_group g b ty operand 0;
+    let _ := finish_group g b ty operand 0 (node_start b body);
     let _ := match member with
       | true  -> emit_text g "\n    )"
       | false -> emit_text g "\n  )\n";
@@ -407,7 +448,8 @@ let emit_report :=
     | _                                 -> emit_text g "report_word m outcome result"
 
 // A value that a program prints must be an integer, a bool, unit, text or an
-// option of a word.
+// option of a word. These copy and reach no provider, so a function value may
+// hold them too.
 let printable :=
   | (ty : u32) : bool -> match true with
     | _ when integer_type ty  -> true
@@ -417,10 +459,12 @@ let printable :=
     | _                       -> ty = type_unit
 
 // One that a test only checks may be any but a cell, which the runtime's last
-// check does not look into.
+// check does not look into, or a function.
 let reportable :=
   | (last : ending) (ty : u32) : bool -> match last with
-    | outcome_checked -> opposite (is_cell ty)
+    | outcome_checked -> match is_cell ty with
+      | true  -> false
+      | false -> opposite (is_function ty)
     | value_reported  -> printable ty
     | program_ended   -> printable ty
 
@@ -515,6 +559,7 @@ let generate_unit :=
     let _     := clear_registers g 0 generate_declaration_base;
     let _     := clear_registers g generate_bucket_base generate_local_base;
     let _     := clear_registers g generate_group_base (row_record 1);
+    let _     := store_word g generate_shape_base 0;
     let _     := store_word g 64 restriction;
     let rooms := match last with
       | outcome_checked -> 0
@@ -535,6 +580,7 @@ let generate_unit :=
             let _ := settle_unit g b 0;
             store_word g 44 0
           );
+        let _ := forget_stale g (unit_count g);
         let _ := emit_text g "// Generated from a next-dialect unit.\n";
         let _ := lower_functions g b 0;
         let _ := emit_bit_helpers  g;

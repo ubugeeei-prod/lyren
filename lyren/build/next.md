@@ -110,12 +110,14 @@ hello.lyr:1:1  warning[N38] Not compiled yet: unsupported declaration
   = help: Run it in the evaluator with lyren exec --next.
 ```
 
-It compiles functions, integers, bools, texts, options of a `u32`, sums whose
-fields are a `u32` or a sum, boxes, cells, arenas and `attempt`. It does not
-compile these yet, see the [whole list](../generate/README.md#not-yet):
+It compiles functions, also generic ones and those that take or give a function,
+integers, bools, texts, options of a `u32`, sums whose fields are a `u32` or a
+sum, boxes, cells, arenas and `attempt`. It does not compile these yet, see the
+[whole list](../generate/README.md#not-yet):
 
 - products, records and other nominal types
-- functions as values
+- a function value that holds an owner, a provider or a handler, and a match that
+  chooses between two functions
 - results, `fail` and futures
 - options and fields of other types, and constructors with three fields
 - a `main` that gives anything but an integer, a bool, a text, `()` or an

@@ -53,6 +53,7 @@ let join_chain :=
 // The type of a function whose lowering is still running, from the result
 // that its clause or its signature writes. Without one, as in
 // | (n : u32) -> body, the type is not known yet and the call unsupported.
+// Which function an arrow stands for is what an earlier pass found.
 // Register 96 tells a call of the function itself, which settle repeats,
 // from one of another function, which settle_unit repeats.
 let recursive_type :=
@@ -64,15 +65,21 @@ let recursive_type :=
     let _       := match load_word g 92 = index + 1 with
       | true  -> store_word g 96 1
       | false -> store_word g group_pending 1;
-    match written with
-      | 0 -> lacking g lacking_recursion at
-      | _ -> written
+    let found := declared_meaning g index;
+    let known := match is_arrow written with
+      | true  -> is_function found
+      | false -> false;
+    match true with
+      | _ when written = 0 -> lacking g lacking_recursion at
+      | _ when known       -> found
+      | _                  -> written
   )
 
 // A function that called one still being typed read what was known of it so
-// far: the first requests and the regions of its result. So lower every
-// function again without output until none of them changes. The regions
-// only grow and a first request only moves forward, so a few passes do.
+// far: the first requests, the regions of its result and which function the
+// result is. So lower every function again without output until none of them
+// changes. The regions only grow and a first request only moves forward, so a
+// few passes do.
 let settle_unit :=
   | (g b : bytes) (passes : u32) : u32 -> (
     let changed := settle_functions g b 0 0;
@@ -89,11 +96,13 @@ let settle_functions :=
     | true  -> match declared_kind g index = kind_function with
       | false -> settle_functions g b (index + 1) changed
       | true  -> (
+        let found    := declared_meaning g index;
         let requests := declared_field g index 1;
         let served   := declared_field g index 2;
         let regions  := declared_field g index 3;
-        let _        := lower_function g b index;
+        let ty       := lower_function g b index;
         let same     := match true with
+          | _ when opposite (found = ty) -> false
           | _ when opposite (requests = declared_field g index 1) -> false
           | _ when opposite (served = declared_field g index 2)   -> false
           | _ -> regions = declared_field g index 3;
@@ -131,7 +140,7 @@ let group_first :=
     | true  -> index
     | false -> group_first g leader (index + 1)
 
-// The words that a function's inputs take.
+// The words that a function's inputs take, after those that a clause holds.
 let input_words :=
   | (g b : bytes) (pattern count : u32) : u32 -> match pattern with
     | 0 -> count
@@ -143,9 +152,13 @@ let input_words :=
 let function_words :=
   | (g b : bytes) (index : u32) : u32 -> (
     let clause := first_child b (declared_value g index);
-    let outer  := enter_row g (instance_row g index);
-    let words  := input_words g b (first_child b (first_child b clause)) 0;
-    let _      := enter_row g outer;
+    let value  := clause_type g b index;
+    let held   := match value with
+      | 0 -> 0
+      | _ -> words_of value;
+    let outer := enter_row g (instance_row g index);
+    let words := input_words g b (first_child b (first_child b clause)) held;
+    let _     := enter_row g outer;
     words
   )
 
