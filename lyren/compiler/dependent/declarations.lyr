@@ -81,27 +81,59 @@ let declare :=
     store32 b slot (node b 31 0 id entry (load32 b slot))
   )
 
+// The name of a declaration, its written type or zero, and its value.
+let read_declaration :=
+  | (b : bytes) : (u32, u32, u32) -> (
+    let start     := expect b 20;
+    let id        := name b;
+    let _         := unused b id;
+    let signature := match token b with
+      | 58 -> (
+        let colon := advance b;
+        expression b true
+      )
+      | _  -> 0;
+    let assign := expect b 22;
+    (id, signature, initializer b)
+  )
+
+// Check the declarations in the order of the source. A sum starts a run
+// (see groups.lyr), which can hold declarations that were read ahead.
 let declarations :=
-  | (b : bytes) : u32 -> match token b with
-    | 0 -> 0
+  | (b : bytes) (run : u32) : u32 -> match run with
+    | _ when failed b    -> 0
+    | _ when 0 < run     -> declarations b (define_next b run)
+    | _ when token b = 0 -> 0
     | _ -> (
-      let start     := expect b 20;
-      let id        := name b;
-      let _         := unused b id;
-      let signature := match token b with
-        | 58 -> (
-          let colon := advance b;
-          expression b true
+      let (id, signature, term) := read_declaration b;
+      match sum_of b term with
+        | 0 -> (
+          let _ := declare b id (definition b 0 signature term);
+          declarations b 0
         )
-        | _  -> 0;
-      let assign := expect b 22;
-      let term   := initializer b;
-      let sum    := sum_of b term;
-      let _      := match sum with
-        | 0 -> declare b id (definition b 0 signature term)
-        | _ -> define_sum b id signature term sum;
-      declarations b
+        | _ -> declarations b (pending_cell b (node b 60 0 0 0 0) id signature term)
     )
+
+// Check the first declaration of a run, a sum together with its group. Give
+// the rest of the run.
+let define_next :=
+  | (b : bytes) (run : u32) : u32 -> (
+    let id   := first b run;
+    let item := second b run;
+    let term := second b item;
+    match sum_of b term with
+      | 0 -> (
+        let _ := unused b id;
+        let _ := declare b id (definition b 0 (first b item) term);
+        third b run
+      )
+      | _ -> (
+        let _ := read_on b run run 1;
+        let (members, rest) := split_run b run item run;
+        let _ := define_group b members;
+        rest
+      )
+  )
 
 let check_declarations :=
   | (b : bytes) (n : u32) -> (
@@ -117,7 +149,7 @@ let check_declarations :=
       | true  -> 0
       | false -> (
         let next := advance b;
-        let _    := declarations b;
+        let _    := declarations b 0;
         match failed b with
           | true  -> 0
           | false -> recheck b

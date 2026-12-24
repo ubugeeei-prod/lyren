@@ -1,0 +1,152 @@
+// Sums that need each other. A sum can use the names of sums that follow it
+// directly. If one of those needs it back, directly or through others, both
+// belong to one group, whose types exist before its constructors. Any other
+// later name stays unknown, so a declaration still precedes its uses.
+//
+// A run links the declarations that are read and not checked yet (18), each
+// by its name to a record (60): its written type, its value and the links
+// (14) to the names in a sum that nothing before the run binds. The position
+// of the record tells which walk through the run reached it last.
+let pending_cell :=
+  | (b : bytes) (item id signature term : u32) : u32 -> (
+    let names := match sum_of b term with
+      | 0 -> 0
+      | _ -> unbound b 0 term (unbound b 0 signature 0);
+    let _ := store32 b (item + 8)  signature;
+    let _ := store32 b (item + 12) term;
+    let _ := store32 b (item + 16) names;
+    node b 18 0 id item 0
+  )
+
+let is_bound :=
+  | (b : bytes) (env id : u32) : u32 -> match lookup b env 0 id with
+    | 0 -> match lookup b (load32 b (bucket b id)) 0 id with
+      | 0 -> prelude b id
+      | _ -> 1
+    | _ -> 1
+
+// Add the names of a parsed term that nothing binds to the links found. The
+// level of a universe is left out, since no sum is one. The rest of a long
+// chain costs no depth, only what lies inside of it.
+let unbound :=
+  | (b : bytes) (env term found : u32) : u32 -> (
+    let x := first b term;
+    let y := second b term;
+    match tag_of b term with
+      | _ when failed b -> 0
+      | 1  -> match is_bound b env term with
+        | 0 -> node b 14 0 term found 0
+        | _ -> found
+      | 9  -> unbound b env x found
+      | 48 -> unbound b env x found
+      | 20 -> unbound b env y found
+      | 33 -> unbound b env y found
+      | 10 -> unbound b env x (unbound_inside b env y found)
+      | 13 -> unbound b env y (unbound_inside b env x found)
+      | 27 -> unbound b env y (unbound_inside b env x found)
+      | 44 -> unbound b env y (unbound_inside b env x found)
+      | 45 -> unbound b env y (unbound_inside b env x found)
+      | 11 -> unbound b (below_binder b env term) (third b term)
+        (unbound_inside b env y found)
+      | 12 -> unbound b (below_binder b env term) (third b term)
+        (unbound_inside b env y found)
+      | 46 -> unbound b (below_binder b env term) (third b term)
+        (unbound_inside b env y found)
+      | 52 -> unbound b env (third b term) (unbound_inside b env y found)
+      | _  -> found
+  )
+
+let unbound_inside :=
+  | (b : bytes) (env term found : u32) : u32 -> (
+    let _ := enter b;
+    leave b (unbound b env term found)
+  )
+
+let below_binder :=
+  | (b : bytes) (env term : u32) : u32 -> match first b term with
+    | 0 -> env
+    | _ -> node b 18 0 (first b term) term env
+
+// A name that a sum of the run uses and that the run does not introduce.
+let open_name :=
+  | (b : bytes) (run cell : u32) : u32 -> (
+    let id := open_link b run (third b (second b cell));
+    match cell with
+      | 0             -> 0
+      | _ when id = 0 -> open_name b run (third b cell)
+      | _             -> id
+  )
+
+let open_link :=
+  | (b : bytes) (run link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ when lookup b run 0 (first b link) = 0 -> first b link
+    | _                                        -> open_link b run (second b link)
+
+// Read on after the nth cell of a run while a name in it is open and the last
+// declaration is a sum. A run of 64 is a limit of the checker (E39).
+let read_on :=
+  | (b : bytes) (run cell n : u32) : u32 -> (
+    let next := third b cell;
+    let id   := open_name b run run;
+    match next with
+      | _ when 0 < next    -> read_on b run next (n + 1)
+      | _ when id = 0      -> 0
+      | _ when token b = 0 -> 0
+      | _ when sum_of b (second b (second b cell)) = 0 -> 0
+      | _ when n = 64 -> reject_at b 39 id
+      | _ -> (
+        let _ := store32 b (cell + 16) (read_ahead b);
+        read_on b run (third b cell) (n + 1)
+      )
+  )
+
+// The record precedes the name, so that the editor can tell this name from
+// one inside of the declaration before it.
+let read_ahead :=
+  | (b : bytes) : u32 -> (
+    let item := node b 60 0 0 0 0;
+    let (id, signature, term) := read_declaration b;
+    pending_cell b item id signature term
+  )
+
+// Mark what the linked names need, directly or through other sums.
+let reach :=
+  | (b : bytes) (run from link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> (
+      let item := lookup b run 0 (first b link);
+      let _    := match item with
+        | 0 -> 0
+        | _ when at_pos b item = from -> 0
+        | _ -> (
+          let _ := store32 b (item + 4) from;
+          reach b run from (third b item)
+        );
+      reach b run from (second b link)
+    )
+
+let needs :=
+  | (b : bytes) (run item other : u32) : bool -> (
+    let _ := reach b run item (third b item);
+    at_pos b other = item
+  )
+
+let mutual :=
+  | (b : bytes) (run item other : u32) : bool -> match other with
+    | _ when item = other           -> true
+    | _ when needs b run item other -> needs b run other item
+    | _                             -> false
+
+// Divide a run into the group of one sum and the rest, each in order.
+let split_run :=
+  | (b : bytes) (run item cell : u32) : (u32, u32) -> match cell with
+    | 0 -> (0, 0)
+    | _ -> (
+      let (members, rest) := split_run b run item (third b cell);
+      let id    := first b cell;
+      let other := second b cell;
+      match other with
+        | _ when mutual b run item other -> (node b 18 0 id other members, rest)
+        | _                              -> (members, node b 18 0 id other rest)
+    )

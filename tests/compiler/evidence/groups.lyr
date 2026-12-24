@@ -1,0 +1,171 @@
+// Changes to the evidence of sums that need each other, cases 166 to 180 of
+// the kernel's mutations. families.lyr reads these, and sums.lyr precedes
+// them.
+let group_unit := (
+  | forests
+  | chains
+  | two_motives
+  | one_motive
+  | no_induction
+)
+
+let group_of :=
+  | (id : u32) -> match id with
+    | _ when id < 172 -> forests
+    | _ when id < 174 -> chains
+    | _ when id < 177 -> two_motives
+    | _ when id < 179 -> one_motive
+    | _               -> no_induction
+
+let forest_text :=
+  | 0 -> "let t : type 0 := ( | c ) let main := | (n : nat) : type 0 -> "
+  | 1 -> "( | node (nat, forest n) ) let forest := | (n : nat) : type 0 -> "
+  | 2 -> "( | empty | grow (main n, forest n) )"
+  | _ -> ""
+
+let chain_text :=
+  | 0 -> "let main : type 0 := ( | leaf | step {n : nat} (chain n) ) "
+  | 1 -> "let chain : nat -> type 0 := ( | link {n : nat} main : chain n )"
+  | _ -> ""
+
+// The sums of an induction and the first motive.
+let trees_text :=
+  | 0 -> "let t : type 0 := ( | c ) let tree : type 0 := ( | node (t, forest) ) "
+  | 1 -> "let forest : type 0 := ( | empty | grow (tree, forest) ) "
+  | 2 -> "let main := | (p : tree -> type 0) "
+  | _ -> ""
+
+let two_motives_text :=
+  | 3 -> "(q : forest -> type 0) (n : forall (y : (t, forest)) -> q y.1 -> p (node y)) "
+  | 4 -> "(e : q empty) (g : forall (y : (tree, forest)) -> p y.0 -> q y.1 "
+  | 5 -> "-> q (grow y)) (x : tree) : p x -> (elim (p, q) n e g).0 x"
+  | part -> trees_text part
+
+let one_motive_text :=
+  | 3    -> "(n : forall (y : (t, forest)) -> p (node y)) (e : p (node (c, empty))) "
+  | 4    -> "(x : tree) : p x -> elim p n x"
+  | part -> trees_text part
+
+// Nothing here proves r for an element of t, on which n depends.
+let no_induction_text :=
+  | 3    -> "(r : t -> type 0) (n : forall (y : (t, forest)) -> r y.0 -> p (node y)) "
+  | 4    -> "(x : tree) (h : p x) : p x -> h"
+  | part -> trees_text part
+
+let group_text :=
+  | (unit : group_unit) (part : u32) -> match unit with
+    | forests      -> forest_text part
+    | chains       -> chain_text part
+    | two_motives  -> two_motives_text part
+    | one_motive   -> one_motive_text part
+    | no_induction -> no_induction_text part
+
+let copy_group :=
+  | (b : bytes) (unit : group_unit) (part at : u32) : u32 -> (
+    let text := group_text unit part;
+    match size text with
+      | 0 -> at
+      | _ -> copy_group b unit (part + 1) (copy_specimen b text at 0)
+  )
+
+// main n and forest n, which need each other, after the sum t.
+let change_forests :=
+  | (b : bytes) (id former : u32) -> (
+    let first_item := second b former;
+    let empty      := third b first_item;
+    let grow       := third b empty;
+    let forest     := first b empty;
+    let nat        := node b 34 0 0 0 0;
+    let t          := first b (second b (load32 b (globals 57)));
+
+    // The first constructor has the payload (nat, forest n) below n.
+    let inner := third b (second b first_item);
+    let pair  := second b inner;
+    let rest  := third b pair;
+    match id with
+      | 166 -> 0
+      | 167 -> store32 b (inner + 12) (node b 11 0 (fresh b) rest nat)
+      | 168 -> store32 b (pair + 16) (apply b forest (node b 2 0 3 nat 0))
+      | 169 -> put (b, forest + 2, 0)
+      | 170 -> (
+        // List the constructors of forest, the younger one, first.
+        let _ := store32 b (former + 12) empty;
+        let _ := store32 b (forest + 12) empty;
+        let _ := store32 b (grow   + 16) first_item;
+        store32 b (first_item + 16) 0
+      )
+      | _   -> store32 b (grow + 16) (node b 50 0 t t 0)
+  )
+
+// The number n becomes an element of main everywhere, so that the type of
+// the family chain mentions a sum of its own group.
+let change_chains :=
+  | (b : bytes) (former : u32) -> (
+    let step   := third b (second b former);
+    let link   := third b step;
+    let family := first b (first b link);
+    let _      := store32 b (family + 12) former;
+    let _      := store32 b (second b step + 12) former;
+    store32 b (second b link + 12) former
+  )
+
+let change_two_motives :=
+  | (b : bytes) (id value : u32) -> (
+    let last    := last_binder b value;
+    let term    := third b last;
+    let motives := first b term;
+    let methods := second b term;
+    let empty   := node b 53 0 (first b (second b methods)) 0 0;
+    let two     := node b 53 0 (first b methods) empty 0;
+
+    let other   := second b motives;
+    let q       := node b 53 0 (first b other)   0 (third b motives);
+    let swapped := node b 53 0 (first b motives) q (third b other);
+    match id with
+      | 174 -> 0
+      | 175 -> store32 b (last + 16) (node b 51 0 motives two     (third b term))
+      | _   -> store32 b (last + 16) (node b 51 0 swapped methods (third b term))
+  )
+
+// main p n e x, where the assumption e is no method.
+let change_one_motive :=
+  | (b : bytes) (id value : u32) -> (
+    let last := last_binder b value;
+    let term := third b last;
+    let n    := first b (second b term);
+    let e    := first b (third b (third b value));
+    let two  := node b 53 0 n (node b 53 0 e 0 0) 0;
+    match id with
+      | 177 -> 0
+      | _   -> store32 b (last + 16) (node b 51 0 (first b term) two (third b term))
+  )
+
+// main p r n x h gives h. An induction over tree and t would prove the same
+// without h, although it has no method for the constructor of t.
+let change_no_induction :=
+  | (b : bytes) (id value : u32) -> (
+    let r_binder := third b value;
+    let n_binder := third b r_binder;
+    let x_binder := third b n_binder;
+    let t        := second b (second b r_binder);
+    let more     := node b 53 0 (first b r_binder) 0 t;
+    let motives  := node b 53 0 (first b value) more (second b x_binder);
+    let methods  := node b 53 0 (first b n_binder) 0 0;
+    let term     := node b 51 0 motives methods (first b x_binder);
+    match id with
+      | 179 -> 0
+      | _   -> store32 b (third b x_binder + 16) term
+  )
+
+let change_group :=
+  | (b : bytes) (id entry : u32) : u32 -> (
+    let value := first b entry;
+    match group_of id with
+      | forests -> change_forests b id value
+      | chains  -> match id with
+        | 172 -> 0
+        | _   -> change_chains b value
+      | two_motives  -> change_two_motives  b id value
+      | one_motive   -> change_one_motive   b id value
+      | no_induction -> change_no_induction b id value
+  )

@@ -1,6 +1,6 @@
 // Declared sums such as ( | leaf | fork (tree, tree) ) and induction over
 // them. The parser calls declared_sum after the first bar of a group, the
-// declaration loop calls define_sum and paths.lyr calls sum_induction.
+// declaration loop calls define_group and paths.lyr calls sum_induction.
 
 // An alternative (52) holds its name, the type that it states and the next
 // alternative. Only the group's parenthesis ends the last one. A sum can have
@@ -104,58 +104,96 @@ let large_index :=
 // let t := | (a : type u) : type u -> ( | c | d a ) declares the family t
 // (49) and one constructor (50) for each alternative. The value of the
 // clause is the new sum under one lambda for each parameter. t itself is a
-// constant, whose type the constructors can mention. It has none until all
-// of them have checked.
-let define_sum :=
-  | (b : bytes) (id signature term sum : u32) : u32 -> (
-    let _     := mark_braces b sum 1;
-    let entry := definition b 0 signature term;
-    let value := first b entry;
-    match failed b with
-      | true  -> 0
-      | false -> (
-        let former := body_of b value;
-        let _      := put (b, former + 2, arity b value 0);
-        complete_sum b id (second b entry) sum former
-      )
+// constant, whose type the constructors of its group can mention. The group
+// has no constructor until all of them have checked.
+let define_group :=
+  | (b : bytes) (members : u32) : u32 -> (
+    let _    := define_families b members;
+    let head := first b (second b members);
+    let list := node b 14 0 head 0 0;
+    let _    := share_list b members list;
+    let _    := declare_families b members (parameters b head);
+    let _    := constructors b members list;
+    let _    := share_list b members (third b list);
+    declare_constructors b (third b list)
   )
+
+// Each record (60) of the group gets its sum in place of the written type.
+// No family can mention one of the group, whose names are not known yet.
+let define_families :=
+  | (b : bytes) (members : u32) : u32 -> match members with
+    | 0               -> 0
+    | _ when failed b -> 0
+    | _ -> (
+      let item  := second b members;
+      let term  := second b item;
+      let _     := mark_braces b (sum_of b term) 1;
+      let entry := definition b 0 (first b item) term;
+      let _     := store32 b (item + 8) (new_former b (first b members) entry);
+      define_families b (third b members)
+    )
+
+let new_former :=
+  | (b : bytes) (id entry : u32) : u32 -> match failed b with
+    | true  -> 0
+    | false -> (
+      let value  := first b entry;
+      let former := body_of b value;
+      let _      := put (b, former + 2, arity b value 0);
+      let _      := store32 b (former + 8) (second b entry);
+      let _      := store32 b (former + 16) id;
+      former
+    )
 
 let body_of :=
   | (b : bytes) (value : u32) : u32 -> match tag_of b value with
     | 12 -> body_of b (third b value)
     | _  -> value
 
-let complete_sum :=
-  | (b : bytes) (id family sum former : u32) : u32 -> (
-    let _     := store32 b (former + 8)  family;
-    let _     := store32 b (former + 16) id;
-    let bound := declare b id (typed b former family);
-    let items := constructors b former sum;
-    let _     := store32 b (former + 12) items;
-    declare_constructors b items
-  )
-
-let constructors :=
-  | (b : bytes) (former item : u32) : u32 -> (
-    let start := constructor b former item;
-    let _     := more_constructors b former start (third b item);
-    start
-  )
-
-let constructor :=
-  | (b : bytes) (former item : u32) : u32 -> (
-    let ty := constructor_type b 0 former (first b former) item (parameters b former);
-    node b 50 (first b item) former ty 0
-  )
-
-let more_constructors :=
-  | (b : bytes) (former last item : u32) : u32 -> match item with
+// All sums of a group take the same number of parameters (E58).
+let declare_families :=
+  | (b : bytes) (members count : u32) : u32 -> match members with
     | 0               -> 0
     | _ when failed b -> 0
     | _ -> (
-      let next := constructor b former item;
+      let id     := first b members;
+      let former := first b (second b members);
+      let _      := unused b id;
+      let _      := match parameters b former - count with
+        | 0 -> 0
+        | _ -> reject_at b 58 id;
+      let _ := declare b id (typed b former (first b former));
+      declare_families b (third b members) count
+    )
+
+// Append the constructors of a group to the last link of their list.
+let constructors :=
+  | (b : bytes) (members last : u32) : u32 -> match members with
+    | 0 -> 0
+    | _ -> (
+      let item := second b members;
+      let end  := more_constructors b (first b item) last (sum_of b (second b item));
+      constructors b (third b members) end
+    )
+
+let more_constructors :=
+  | (b : bytes) (former last item : u32) : u32 -> match item with
+    | 0               -> last
+    | _ when failed b -> 0
+    | _ -> (
+      let ty := constructor_type b 0 former (first b former) item (parameters b former);
+      let next := node b 50 (first b item) former ty 0;
       let _    := store32 b (last + 16) next;
       more_constructors b former next (third b item)
+    )
+
+let share_list :=
+  | (b : bytes) (members list : u32) : u32 -> match members with
+    | 0               -> 0
+    | _ when failed b -> 0
+    | _ -> (
+      let _ := store32 b (first b (second b members) + 12) list;
+      share_list b (third b members) list
     )
 
 // The closed type of a constructor: the n parameters of its sum as implicit
@@ -238,13 +276,16 @@ let declare_constructors :=
     )
 
 // One key per constructor stands for its method and prints as its name. The
-// links (14) hold each key and its constructor, the last one first.
+// links (14) hold each key and its constructor, the last one first. A sum
+// without a motive has no methods.
 let method_links :=
-  | (b : bytes) (item links : u32) : u32 -> match item with
+  | (b : bytes) (motives item links : u32) : u32 -> match item with
     | 0 -> links
+    | _ when motive_for b motives (first b item) = 0 ->
+      method_links b motives (third b item) links
     | _ -> (
       let key := node b 1 0 0 0 (at_pos b item);
-      method_links b (third b item) (node b 14 0 key item links)
+      method_links b motives (third b item) (node b 14 0 key item links)
     )
 
 let method_keys :=
@@ -258,40 +299,93 @@ let last_input :=
     | 11 -> last_input b (third b ty)
     | _  -> ty
 
+// The type t a i that a motive of type forall (i : d) -> t a i -> type v is
+// about, for the first motive of a tuple.
+let element_type :=
+  | (b : bytes) (family : u32) : u32 -> match tag_of b family with
+    | 46 -> element_type b (second b family)
+    | _  -> second b (last_input b family)
+
 // Spec 12: induction over a sum t a with constructors c1 to cn. At a motive p
 // of type forall (i : d) -> forall (x : t a i) -> type v the prelude's elim is
 // the function | (c1 : m1) ... (cn : mn) {i : d} (x : t a i) : p i x ->
 // elim p c1 ... cn x, where mi is the type that the kernel asks of a method.
-// The motive must have that type and t all of its constructors (E37). A
-// method can run many times.
+// A tuple (p, q) of motives for sums of one group takes the methods of all of
+// them and gives a tuple of such functions. A method can run many times.
 let sum_induction :=
   | (b : bytes) (head arg entry : u32) : u32 -> (
-    let motive := first b entry;
     let family := second b entry;
-    let ty     := second b (last_input b family);
+    let ty     := element_type b family;
     let former := head_of b ty;
-    let own    := without b ty (indices b ty);
-    let inner  := type_at b (first b former) own;
-    let items  := second b former;
-    let rank   := rank_in b (last_codomain b family);
-    let valid  := match items with
-      | 0 -> reject_at b 37 arg
-      | _ -> fits b arg entry (sum_motive b own inner rank) 37;
+    let own    := match tag_of b former with
+      | 49 -> without b ty (indices b ty)
+      | _  -> reject_at b 37 arg;
+    let motives := motive_links b arg own (first b entry) family;
 
-    let links := method_links b items 0;
-    let step  := node b 51 0 motive (method_keys b links 0) 0;
-    let (target, result) := over_element b step own inner;
-    let (term, claim)    := over_methods b motive own links target result;
+    let links := method_links b motives (second b former) 0;
+    let step  := node b 51 0 motives (method_keys b links 0) 0;
+    let (target, result) := over_elements b step own motives;
+    let (term, claim)    := over_methods b motives own links target result;
     let fact := remember b head (node b 11 0 (fresh b) family claim);
     typed b term claim
+  )
+
+// The links (53) of an induction to its motives. Each must be about another
+// sum of the group of t a, which has all of its constructors, at the same
+// parameters (E37).
+let motive_links :=
+  | (b : bytes) (arg own motive family : u32) : u32 -> match tag_of b family with
+    | _ when failed b -> 0
+    | 46 -> (
+      let left   := project b motive 0;
+      let fiber  := instance b family left;
+      let rest   := motive_links b arg own (project b motive 1) fiber;
+      let former := head_of b (element_type b (second b family));
+      let _      := match motive_for b rest former with
+        | 0 -> 0
+        | _ -> reject_at b 37 arg;
+      motive_link b arg own left (second b family) rest
+    )
+    | _  -> motive_link b arg own motive family 0
+
+let motive_link :=
+  | (b : bytes) (arg own motive family rest : u32) : u32 -> (
+    let former := head_of b (element_type b family);
+    let head   := head_of b own;
+    match tag_of b (second b head) with
+      | _ when failed b -> 0
+      | 50 when same_group b head former -> (
+        let rank  := rank_in b (last_codomain b family);
+        let entry := typed b motive family;
+        let _     := fits b arg entry (motive_wanted b own former rank) 37;
+        node b 53 0 motive rest former
+      )
+      | _                                -> reject_at b 37 arg
+  )
+
+// The function that an induction gives for the first of its motives, or the
+// tuple of them, and its type.
+let over_elements :=
+  | (b : bytes) (step own motives : u32) : (u32, u32) -> (
+    let former  := third b motives;
+    let element := relative b own former;
+    let family  := type_at b (first b former) element;
+    let (term, ty) := over_element b step element family;
+    match second b motives with
+      | 0 -> (term, ty)
+      | _ -> (
+        let (rest, others) := over_elements b step own (second b motives);
+        let both := node b 46 0 (fresh b) ty others;
+        (node b 47 0 term rest both, both)
+      )
   )
 
 // The function over the indices and the element of an induction, and its
 // type. An element gives its indices, so they are implicit.
 let over_element :=
   | (b : bytes) (step own family : u32) : (u32, u32) -> (
-    let motive := first b step;
-    let key    := node b 1 0 0 0 (third b (first b family));
+    let motives := first b step;
+    let key     := node b 1 0 0 0 (third b (first b family));
     match tag_of b family with
       | 11 -> (
         let flags  := mark_braces b key 3;
@@ -301,20 +395,20 @@ let over_element :=
         (node b 12 0 key domain term, node b 11 0 key domain ty)
       )
       | _  -> (
-        let term := node b 51 0 motive (second b step) key;
-        let ty   := goal_at b motive own key;
+        let term := node b 51 0 motives (second b step) key;
+        let ty   := goal_at b motives own key;
         (node b 12 0 key own term, node b 11 0 key own ty)
       )
   )
 
 // The function over the methods and its type, from the last method outwards.
 let over_methods :=
-  | (b : bytes) (motive own links term ty : u32) : (u32, u32) -> match links with
+  | (b : bytes) (motives own links term ty : u32) : (u32, u32) -> match links with
     | 0 -> (term, ty)
     | _ -> (
       let key    := first b links;
-      let domain := method_at b motive own (second b links);
+      let domain := method_at b motives own (second b links);
       let body   := node b 12 0 key domain term;
       let end    := node b 11 0 key domain ty;
-      over_methods b motive own (third b links) body end
+      over_methods b motives own (third b links) body end
     )

@@ -31,9 +31,9 @@ with the third-generation compiler and lowerer. The editor tests share the
 [same assembly](../native/dependent.lyr) of the dependent checker and renderer.
 Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
 consists of `arena.lyr`, `syntax.lyr`, `terms.lyr`, `substitution.lyr`,
-`kernel.lyr`, `kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `check.lyr`,
-`declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The CLI filter exceeds C0's
-former 81,919 source bytes, so the joined core drops indentation and
+`kernel.lyr`, `kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`,
+`check.lyr`, `declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The CLI
+filter exceeds C0's former 81,919 source bytes, so the joined core drops indentation and
 whole-line comments through
 [bind_input.lyr](../../../lyren/build/native/bind_input.lyr). The compiled image is the
 same. The pass adds `specialize.lyr`.
@@ -127,7 +127,7 @@ Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 29 rows must pass. With the acceptance
+must exit 0 with empty stderr. All 31 rows must pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lyr](reports.lyr) runs them in a unit of their own, with the row
 helpers of [binders.lyr](binders.lyr).
@@ -275,8 +275,8 @@ The other 21 rows stay pending.
 
 [The kernel probe](mutations.lyr) takes a single raw byte. Compile the core
 followed by the probe and its cases: `pairs.lyr` and [kernel.lyr](kernel.lyr)
-for the bytes below 122, `sums.lyr` and `families.lyr` for the others. One unit
-cannot hold them all. First the source must elaborate and pass
+for the bytes below 122, `sums.lyr`, `groups.lyr` and `families.lyr` for the
+others. One unit cannot hold them all. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -416,6 +416,20 @@ occurrences and every run must restore the original arena cursor.
 | 163 | Declare no family, but keep one whose parameter inhabits 0 | 1, E38@4 and LF |
 | 164 | Declare no constructor, but keep one whose parameter is a level | 1, E38@4 and LF |
 | 165 | Replace the value of case 161 by one that its sum does not list, but mark it like those | 1, E38@33 and LF |
+| 166 | Two sums over a number that need each other | 0, K |
+| 167 | Let the first take a function from the second | 1, E38@30 and LF |
+| 168 | Let it take the second at the number 3 | 1, E38@30 and LF |
+| 169 | Count no parameters in the second | 1, E38@93 and LF |
+| 170 | List the constructors of the second, younger sum first | 1, E38@30 and LF |
+| 171 | List one of a sum that is not in the group as well | 1, E38@30 and LF |
+| 172 | A sum and a family over numbers that need each other | 0, K |
+| 173 | Take the index of the family from the other sum | 1, E38@63 and LF |
+| 174 | Induction over two sums with a motive for each | 0, K |
+| 175–176 | Drop its last method or swap the sums of its motives | 1, E38@131 and LF |
+| 177 | Induction over the same sums with one motive | 0, K |
+| 178 | Give it a method for a constructor of the other sum | 1, E38@131 and LF |
+| 179 | A method that needs a proof about an older sum, as an input | 0, K |
+| 180 | Use it in an induction with a motive for the older sum | 1, E38@131 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -437,6 +451,13 @@ constructor is not required. Without the check of the payload's universe, of
 strict
 positivity, of a constructor's sum or of an empty list, cases 134, 132 and
 133, 139 and 136 fail only at a later declaration.
+
+[groups.lyr](groups.lyr) holds the changes 166 to 180. Case 167 gives K if a
+sum of the group counts as older, 168 without the check of its parameters,
+169 without that of their number, 170 without that of the order, 171 without
+that of the constructor's group and 173 without the search in the family's
+type. Case 178 does without the check of the number of methods. Case 180 does
+if a motive may be about any sum, and would then prove what case 179 assumes.
 
 [families.lyr](families.lyr) holds the changes 142 to 165. Each case that fails
 gives K without one check: 144, 145 and 147 to 149 without that of the

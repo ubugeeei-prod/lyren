@@ -35,6 +35,7 @@ in this order. Each file shares the same arena.
 6. [paths.lyr](paths.lyr) reads `x = y` and types [path and elim](paths.md).
 7. [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md) and projections,
    then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
+   [groups.lyr](groups.lyr) finds the sums that need each other.
 8. [check.lyr](check.lyr) selects clauses and checks terms, arguments and usage.
 9. [declarations.lyr](declarations.lyr) reads signatures and declarations, then
    submits every definition to the kernel, including both overload arms.
@@ -196,7 +197,8 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
 
 ## Checking rules
 
-- Each name must be in scope before use. Definitions are transparent and
+- Each name must be in scope before use. Only [sums that need each
+  other](sums.md#groups) can be in any order. Definitions are transparent and
   nonrecursive. A parameter may shadow an earlier definition. Repeating a
   name in one binder sequence or at top level is an error. All names in a
   group share a domain checked before the group enters scope.

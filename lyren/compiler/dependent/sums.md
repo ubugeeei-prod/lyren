@@ -97,6 +97,52 @@ let two : vec u32 (succ (succ zero)) := append u32 (succ zero) one one
   are of the sum. The payload of `some` at `option (option nat)` is an option,
   but its declaration says `a`, so the method takes no hypothesis for it.
 
+## Groups
+
+Sums that need each other belong together. The checker finds them by their
+names, so nothing marks a group, and `forest` below can follow `tree`:
+
+```lyren
+let tree :=
+  | (a : type 0) : type 0 -> (
+    | node (a, forest a)
+  )
+
+let forest :=
+  | (a : type 0) : type 0 -> (
+    | empty
+    | grow (tree a, forest a)
+  )
+
+let of_tree :=
+  | (x : tree nat) -> nat
+
+let of_forest :=
+  | (x : forest nat) -> bool
+
+let first_and_empty :=
+  elim (of_tree, of_forest) (| (x : (nat, forest nat)) (r : bool) -> x.0) true
+    (| (x : (tree nat, forest nat)) (r : nat) (s : bool) -> false)
+
+let five : first_and_empty.0 (node (5, empty)) = 5 := refl
+```
+
+- **Names.** A sum can use the names of sums that follow it directly, if one of
+  them needs it back, itself or through others. Any other later name stays
+  unknown (E32), so in general a declaration still precedes its uses. A group
+  is part of a run of at most 64 sums (E39).
+- **Declaration.** All sums of a group have the same number of parameters and
+  occur at the same ones (E58). A payload can hold each of them where it could
+  hold its own sum. The type of a family cannot mention the group (E32).
+- **Induction.** `elim (p, q)` takes one motive for each sum that it is about,
+  in any order, and gives the pair of the two functions. Then follow the
+  methods of these sums in the order of the declarations. A method takes a
+  hypothesis for each component of a sum with a motive. With `elim p` alone
+  the other sums count as any other payload. Two motives for one sum, or one
+  for a sum of another group, are no argument of `elim` (E37).
+
+## Equality as a family
+
 With `equal a x : a -> type 0` and `same : equal a x x` a family can state
 equality, see [PRF.SUM.023](../../.x/tests/evidence/sums/families.lyr). A motive
 that computes a type from the index, as in PRF.SUM.022, takes the first element
@@ -109,7 +155,7 @@ Both hold a closed type, whose first inputs are the parameters. `elim p`
 elaborates to a function over the methods, the indices and the element, so
 partial application works as for any other function. [The
 mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
-122 to 165 break each premise of the kernel's rules. The cases of
-[sums](../../.x/tests/evidence/sums/declared.lyr) and
-[families](../../.x/tests/evidence/sums/families.lyr) pin what the checker
-accepts.
+122 to 180 break each premise of the kernel's rules. The cases of
+[sums](../../.x/tests/evidence/sums/declared.lyr),
+[families](../../.x/tests/evidence/sums/families.lyr) and
+[groups](../../.x/tests/evidence/sums/groups.lyr) pin what the checker accepts.
