@@ -71,6 +71,13 @@ The [LSP](../lsp/) queries the same unit for the open snapshot and
 converts byte offsets to UTF-16 positions. The packaged filter accepts at most
 655,359 bytes of non-NUL ASCII source and resolves only what it reads.
 
+## Steps of a block
+
+A [block](../.x/spec/s0/blocks.md) holds the steps of a sequence without
+parentheses and semicolons. Only their columns tell where one starts and where the
+sequence ends. [steps.lyr](steps.lyr) finds the signs that C0 draws there, for a
+tool that reads S0 on its own. The [formatter](../fmt/README.md#s0) imports it.
+
 ## Effects and arena cost
 
 [cost.lyr](cost.lyr) also follows C0's analysis, then reads the B0 code
