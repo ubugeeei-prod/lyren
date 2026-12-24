@@ -80,7 +80,7 @@ the program of a test. Join [runtime.lyr](runtime.lyr),
 [runtime_events.lyr](runtime_events.lyr) and the program with one LF
 between them and compile the result with C0. `P` has no restriction either
 and writes the program of a user, which joins
-[another runtime](#the-program-of-a-user). A malformed image or table is an
+[another runtime](program.md). A malformed image or table is an
 unsupported tree, and a table's links are not checked, as an image's are
 not.
 
@@ -377,8 +377,8 @@ unwinding, calls, matches and handlers.
 Every program joins runtime.lyr, which keeps the words, the texts and the
 providers of a machine and prints a value, and runtime_integers.lyr. The rest
 depends on who runs it. runtime_events.lyr is for a test and shows what
-happened to each slot. This section describes it, and the
-[next one](#the-program-of-a-user) what program.lyr does instead. Either
+happened to each slot. This section describes it, and
+[Programs of a user](program.md) what program.lyr does instead. Either
 file lays out the tables of the machine, grants and drops the slots and
 defines `machine_write`, `machine_log`, `machine_fault` for a broken rule and
 `machine_full` for a full table, which the shared files and the helpers of
@@ -437,57 +437,6 @@ that took its number. A loop that opens one arena per step therefore
 runs as long as it likes, while at most 15 providers, declared and
 local, are open at once. A reserved slot is filled once or returned,
 and one left reserved at the end is a fault too.
-
-## The program of a user
-
-Request `P` ends the entry with main's value and then the program:
-
-```lyren
-let main :=
-  | (_ : u32) -> (
-    let m := machine_new 0;
-    let (outcome, result) := lr_main m;
-    let _ := report_word m outcome result;
-    machine_end m outcome
-  )
-```
-
-Join [program.lyr](program.lyr), `process.lyr` and `host_process.lyr` of the
-[native backends](../compiler/backends/native/), runtime.lyr,
-runtime_integers.lyr and the program, and build a
-[process image](../build/native/README.md#write-another-trusted-host) from
-them. The line `let env.memory := 15` of program.lyr must come first.
-
-The program prints what `lyren exec --next` prints: each log entry on a line,
-spelled as a value's text is, and `value` with main's value. No event shows
-the slots. Its status says how it ended, as that of `lyren exec --next` does:
-
-| Status | Standard error | The program |
-| --- | --- | --- |
-| 0 | | completed |
-| 1 | `main failed with oom` | main failed |
-| 1 | `The output could not be written` | lost its output |
-| 1 | `Broken rule: use of a cell that is not live` | broke a rule of the machine, which only a mistake of the generator does |
-| 3 | `Not completed: the text space is full` | reached a limit |
-
-Output waits in 64 KiB. Each log entry sends it out, so a program that stops
-later has shown its entries, and so does its end.
-
-A slot serves again once it is dropped. `slot_drop` only puts it on a list,
-and the request that takes it from there drops what it owned. So a drop takes
-the same short time for a leaf and for a long list and needs no nested calls.
-An arena counts every request and gets no slot back, as
-[chapter 25](../.x/spec/25-placement.md) lets a bump arena do and as in a
-test. The heap serves as long as a slot is left and fails with `oom` then.
-
-The machine takes 15 MiB, the most that a program may ask for, and touches
-only what it uses. It holds 262,144 slots, 262,144 built texts with 8 MiB of
-bytes, 65,536 cells and 256 providers. A full table is a limit, but a heap
-without slots is `oom`, which an `attempt` handles. Two limits of B0 stay
-whatever the memory: 255 nested calls, beyond which the program stops with
-status 1 and no word, and 75 billion instructions of fuel, after which it
-says `Out of fuel`. A tail call takes no frame, see
-[lowering](lowering.md).
 
 ## Verdicts
 

@@ -82,6 +82,9 @@ let lowerer_unit :=
     append (source_names "lyren/compiler/backends/native/" shared) (backend_path entry)
   )
 
+let binder_unit :=
+  | (_ : u32) : u32 -> wide_unit (backend_path "process_entry.lyr")
+
 let linker_unit :=
   | (_ : u32) : u32 -> (
     let shared := lowerer_unit "linux_threads.lyr\t";
@@ -337,12 +340,48 @@ let observer_files :=
     cat state decoder (literal entry)
   )
 
+let generate_names :=
+  | (names : bytes) : u32 -> source_names "lyren/generate/" names
+
+// What both filters of the generator start with, after the tree loader.
+let generator_shared :=
+  | (loader : u32) : u32 ->
+    append loader (generate_names "arena declarations letters report")
+
+// The generator in its two filters, in the order of its README: one writes the
+// table of a unit's declarations and the other the S0 program.
+let next_collector :=
+  | (loader : u32) : u32 -> (
+    let decoders := source_names "lyren/syntax/" "text fragments";
+    let entry    := literal "lyren/generate/collect.lyr";
+    cat (generator_shared loader) decoders entry
+  )
+
+let next_generator :=
+  | (loader : u32) : u32 -> (
+    let terms   := generate_names "emit expressions applications handlers";
+    let units   := generate_names "functions recursion instances regions boxes";
+    let choices := generate_names "matches patterns decisions comparisons";
+    let words   := generate_names "bits integers wide overflow cells queries";
+    let entry   := append (layout_files 0) (literal "lyren/generate/main.lyr");
+    cat (generator_shared loader) (cat terms units choices) (append words entry)
+  )
+
+// The files that a generated program of a user follows. The first one asks for
+// memory.
+let program_runtime :=
+  | (_ : u32) : u32 -> (
+    let own    := append (generate_names "program") (backend_path "process.lyr\t");
+    let shared := append (backend_path "host_process.lyr\t") (generate_names "runtime");
+    cat own shared (literal "lyren/generate/runtime_integers.lyr")
+  )
+
 // The next dialect's filters stay out of the tool archive, like lsp itself.
 // The parse filter writes the tree images that every other reads but
 // fuzz_source, so all of those start with the syntax arena. The editor
 // uses the first four and lsp_settle, lyren check --next also next_groups,
-// and lyren exec --next the evaluator.
-let next_editor_count := 9
+// lyren exec --next the evaluator and lyren build --next the generator.
+let next_editor_count := 11
 
 let next_editor_spec :=
   | (i : u32) -> (
@@ -350,21 +389,23 @@ let next_editor_spec :=
     let loader  := append arena (elaborate_path "tree.lyr\t");
     let queries := append loader (lsp_path "query.lyr\t");
     match i with
-      | 0 -> ("lsp_parse", next_parse_filter arena)
+      | 0  -> ("lsp_parse", next_parse_filter arena)
       // lyren fuzz draws its sources with this tool and runs the others.
-      | 4 -> ("fuzz_source", literal "lyren/fuzz/generate.lyr")
-      | 1 -> (
+      | 4  -> ("fuzz_source", literal "lyren/fuzz/generate.lyr")
+      | 1  -> (
         let errors := lsp_path "error_tokens.lyr\t";
         let items  := cat (lsp_path "syntax.lyr\t") errors (lsp_path "verdicts.lyr\t");
         let views  := append (lsp_path "outline.lyr\t") (lsp_path "fixes.lyr");
         ("lsp_syntax", cat queries items views)
       )
-      | 2 -> ("lsp_check",   next_checker loader)
-      | 8 -> ("lsp_settle",  next_settler loader)
-      | 5 -> ("next_groups", next_groups  loader)
-      | 6 -> ("next_run", evaluator loader (run_files 0))
-      | 7 -> ("next_observe", evaluator loader (observer_files 0))
-      | _ -> (
+      | 2  -> ("lsp_check",   next_checker loader)
+      | 8  -> ("lsp_settle",  next_settler loader)
+      | 5  -> ("next_groups", next_groups  loader)
+      | 6  -> ("next_run", evaluator loader (run_files 0))
+      | 7  -> ("next_observe", evaluator loader (observer_files 0))
+      | 9  -> ("next_collect",  next_collector loader)
+      | 10 -> ("next_generate", next_generator loader)
+      | _  -> (
         let text     := next_syntax_path "text.lyr\t";
         let integers := append text     (next_syntax_path "integers.lyr\t");
         let numerals := append integers (next_syntax_path "numerals.lyr\t");
@@ -524,7 +565,7 @@ let bootstrap_filters :=
     let _        := install_image dir "c0" compiler filter;
     let _        := assemble dir "trim"    (trim_source   0);
     let _        := assemble dir "c0_wide" (c0_wide_paths 0);
-    let binder   := compile_sources dir (wide_unit (backend_path "process_entry.lyr"));
+    let binder   := compile_sources dir (binder_unit 0);
     let _        := install_image work "bind" binder filter;
     let linker   := compile_sources dir (linker_unit 0);
     let _        := install_image work "link" linker filter;
@@ -532,18 +573,29 @@ let bootstrap_filters :=
     assemble dir "lower" (lowerer_unit "program_entry.lyr")
   )
 
-// Install the source texts that lyren joins with user code: the runtime of
-// test suites and the prelude of ordinary .config.lyr modules. The prelude
-// is env.std.build and then its comptime host, which publishes packages
-// and then workspaces. All four are closed modules, so what follows in the
-// unit sees only what it imports.
+// Install the source texts that lyren joins with other code. The runtime of
+// test suites and the prelude of ordinary .config.lyr modules meet user code.
+// The prelude is env.std.build and then its comptime host, which publishes
+// packages and then workspaces. All four are closed modules, so what follows in
+// the unit sees only what it imports. The runtime of a generated program stays
+// open for what the generator wrote.
 let install_texts :=
   | (dir : u32) : u32 -> (
     let runtime := unit_text (literal "lyren/test/test_runtime.lyr\t--");
     let _       := save (under dir "test_runtime") runtime;
+    let open    := unit_text (program_runtime 0);
+    let _       := save (under dir "next_runtime") (run_filter (under dir "trim") open);
     let library := literal "lyren/std/build/build.lyr\t";
     let hosts   := append (build_path "host.lyr\t") (build_path "workspace.lyr");
     save (under dir "configure.lyr") (unit_text (append library hosts))
+  )
+
+// lyren build --next binds and links programs with the tools of this run.
+let install_linker :=
+  | (work dir : u32) : u32 -> (
+    let binder := append (under work "bind\t") (under work "bind.id\t");
+    let linker := append (under work "link\t") (under work "link.id\t");
+    system_call "/bin/ln\t" (cat binder linker dir)
   )
 
 let build_tools :=
@@ -556,6 +608,7 @@ let build_tools :=
     let _      := install_tool_host work dir;
     let _      := stage_process work dir "lsp" (lsp_sources 0);
     let _      := next_editor dir 0;
+    let _      := install_linker work dir;
     let _      := assemble_wide dir "fmt_next" (next_formatter 0);
     let _      := stage_process work dir "editor" (editor_sources 0);
     let driver := stage_unit    work dir "lyren"  (driver_sources tools);

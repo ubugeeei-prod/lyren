@@ -1,12 +1,11 @@
 # Programs of a user
 
-The bootstrap job of CI runs [replay.lyr](replay.lyr) after the
-[document suite](../document/), whose filters it uses. For each line `$ NAME`
-of [transcript.txt](transcript.txt) it writes the tree image of `NAME.lyr` and
-the table of its declarations, asks the
-[generator](../../../lyren/generate/README.md#the-program-of-a-user) for the
-program with request `P`, binds it with the runtime of a user, links it and
-runs it. The lines up to the next one are its standard output, its standard
+The bootstrap job of CI runs [replay.lyr](replay.lyr) with the
+[packaged tools](../../../lyren/generate/program.md#packaged-tools). For each
+line `$ NAME` of [transcript.txt](transcript.txt) it writes the tree image of
+`NAME.lyr` and the table of its declarations, asks the generator for the
+[program of a user](../../../lyren/generate/program.md)
+with request `P`, binds it with its runtime, links it and runs it. The lines up to the next one are its standard output, its standard
 error and its exit status. An output of 4,096 bytes or more shows its length.
 
 | Program | Shows |
