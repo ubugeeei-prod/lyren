@@ -63,14 +63,15 @@ these files in this order.
 20. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-21. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+21. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
+22. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-22. [extents.lyr](../compiler/layout/extents.lyr) and
+23. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-23. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-24. [main.lyr](main.lyr) is the run filter.
+24. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+25. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -124,6 +125,12 @@ frame ends, in reverse order of acquisition, and a view never does.
   lent to such an input belongs to the callee's frame, which drops it as
   the call ends, while the input only lends it. An implicit input such as
   `{e : effect}` takes no argument, since effects are not values.
+- A type letter may stand for a loan. In `apply size h`, for `apply` of type
+  `(a -> b) -> a -> b` and a `size` that takes a `ref`, the checker solves `a`
+  from `size` and lends `h`. The evaluator reads that off the arguments before
+  `h`: a function that lends where its type names the letter, or a loan for an
+  input that the letter types itself. A partial application keeps it for its
+  next 32 inputs.
 - A view lends what its owner holds only while that lives. Using a view
   whose resource was dropped, as when a clause value or a partial
   application keeps the view longer than the owner, ends the run as
@@ -511,7 +518,7 @@ goes to the CLI diagnostics.
 | events | 512 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits and one per step of a [layout query](../elaborate/README.md#layout-queries) |
+| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits, one per argument or input of a function type that the search for a [type letter](#ownership-at-run-time) reads and one per step of a [layout query](../elaborate/README.md#layout-queries) |
 | depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
@@ -527,40 +534,34 @@ words takes a record more for each four of them, so 2^65535 - 1 takes 513,
 see [Wide numbers](operators.md#wide-numbers).
 
 A name lookup compares only the declarations whose names hash to the
-same bucket, as the checker's lookups do. Before that, each lookup took
-a step per declaration of the unit, so a main that called each of 500
-functions once stopped at the step limit. On darwin-01 a unit of 1,000
-such functions now runs to its value in 0.18 s of user time.
+same bucket, as the checker's lookups do. On darwin-01 a main that calls
+each of 1,000 functions once runs to its value in 0.18 s of user time.
 
 Native B0 code runs on a fixed fuel of B0 records and stops without a
 line once it is spent. With call_budget of the execution suite, a limit
-of 50,000 steps still ends the run and one of 55,000 writes no trace,
-when the repository's Darwin lowerer builds the run filter, as with the
-single filter before the observer was split off, so the 40,000 steps
-leave about a quarter of the fuel. An earlier revision still ended the
-run at 70,000. 200,000 would outlast it: with shared values, 22,220
-calls ran out of it and printed nothing. Before values were shared, the
-4,096 records ended such a run first. On darwin-01, 40,000 steps take
-0.26 s of user time when the repository's Darwin lowerer builds the
-filter, and 0.65 s with the older seed lowerer. Asking whether the run
-has halted reads one byte, which every evaluation does several times.
+of 45,000 steps still ends the run and one of 46,000 writes no trace,
+when the repository's Darwin lowerer builds the run filter, so the 40,000
+steps leave about an eighth of the fuel. On darwin-01 they take 0.26 s of
+user time. Asking whether the run has halted reads one byte, which every
+evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 182,900 of the
-655,359 bytes and about 48,600 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 189,200 of the
+655,359 bytes and about 50,300 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 49,900 bytes and about 14,000 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
-observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
-darwin-01, where the one filter before the split took 0.16 s.
+observer, so lookup_cost's run took 0.28 s and its report 0.03 s on darwin-01.
 
 ## Not yet
 
 Captures of an owner's resource or future that the walk cannot place,
 partial applications of a callee that owns its captures, captures of a
-view of a future, suspension itself, loans kept inside other values, the
-exclusivity of a `mut` loan taken as a value, products with labels that no
-record declares, moving a field that does not copy out by value, the
-leading-dot projection function `.name`, a number in a field of a sum's
+view of a future, suspension itself, loans kept inside other values, a
+type letter whose loan only a signature, a function's result or a part of
+an argument shows, whose place then moves, the exclusivity of a `mut` loan
+taken as a value or by a type letter, products with labels that no record
+declares, moving a field that does not copy out by value, the leading-dot
+projection function `.name`, a number in a field of a sum's
 parameter type, or under `some`, that no written type gives the width that
 arithmetic needs, as in `match leaf 3 with | leaf r -> r + 1`, effects other
 than `log` and `fail`, handlers other than `attempt` and `alloc`,
