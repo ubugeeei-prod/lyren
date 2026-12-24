@@ -268,6 +268,7 @@ Each case changes one thing next to a row or another case.
 | [wide_bits](cases/wide_bits.lyr) | bits_widths | The same at `u65`, `i128` and `u256`. Before: `unsupported 1`, as for each `wide_` case below. |
 | [wide_sums](cases/wide_sums.lyr) | wide_bits | Sums, differences, products, clamped sums and order at `i65`, `u128`, `i256` and `u1000`, against Python's integers. |
 | [wide_mixed](cases/wide_mixed.lyr) | wide_sums | Numerals of one, two, three and seven words at one `u256`, and an arm for 2^64: 7. |
+| [wide_float](cases/wide_float.lyr) | float_literals | Integer numerals of more than 64 bits round once at `f32` and `f64`, at a tie and beside it, in a unit that also runs a `u128`. |
 | [wide_steps](cases/wide_steps.lyr) | call_budget | A product of two `u65535` near 2^65535 ends with `limit 6` before it starts. |
 | [wide_values](cases/wide_values.lyr) | wide_steps | Eight numbers of 512 value records each end with `limit 5`. |
 | [wide_unprinted](cases/wide_unprinted.lyr) | wide_steps | 2^65535 - 1 has more digits than the observer has work left for: `other`, in a log and as the value, while 7 between them prints. |
