@@ -181,6 +181,13 @@ changes once the evaluator can run it.
 | [unsolved_guard](cases/unsolved_guard.lyr) | unsolved_twice | A guard copies a payload of `none`, whose type nothing solved yet: unsupported, never an ownership error. |
 | [unsolved_twice](cases/unsolved_twice.lyr) | decided | The first use solves the type of the payload, which copies, so the second one is fine. |
 | [applied_parameter](cases/applied_parameter.lyr) | argument | A value of a type parameter is no function, so `x 1` is a type error at the argument. Before: the checker ended without a verdict. |
+| [exact_difference](cases/exact_difference.lyr) | plus_numerals | `x - y` of two `nat` is unsupported: no chapter gives it a value below zero. |
+| [exact_bits](cases/exact_bits.lyr) | plus_numerals | `x & 1` of an `int`, which has no width, is unsupported. |
+| [exact_checked](cases/exact_checked.lyr) | plus_numerals | `checked.add` of a `nat`, which has no end to pass, is unsupported. |
+| [exact_fraction](cases/exact_fraction.lyr) | plus_numerals | `1.5 < 2` compares rational numbers, which this fragment lacks. |
+| [exact_successor](cases/exact_successor.lyr) | plus_numerals | `succ n` belongs to `nat`: unsupported, never an unknown name. |
+| [exact_width](cases/exact_width.lyr) | plus_numerals | `int 8` names a fixed width, which is not read yet. |
+| [exact_widened](cases/exact_widened.lyr) | exact_difference | A `nat` holds every octet, so `nat x` converts it: 255 + 1 is 256. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `∧` open: unsupported. |
 | [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |

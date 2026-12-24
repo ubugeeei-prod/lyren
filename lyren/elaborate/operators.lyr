@@ -10,11 +10,9 @@ let synth_infix :=
     let left := first_child b node;
     let at   := node_start b node;
     match operation_of (node_detail b node) with
-      | arithmetic -> synth_operands b e left computed
-      | dividing   -> synth_operands b e left (divided (operator_start b node))
-      | ordering   -> match synth_operands b e left ordered with
-        | 0 -> 0
-        | _ -> prim type_bool
+      | arithmetic -> synth_operands b e left (computed (node_detail    b node))
+      | dividing   -> synth_operands b e left (divided  (operator_start b node))
+      | ordering   -> truth_after (related_operands b e left ordered)
       | equality   -> unsupported e missing_expression at
       | connective -> synth_logical b e left
       | bitwise    -> synth_joined  b e node
@@ -62,16 +60,16 @@ let past_line :=
     | 10 -> at
     | _  -> past_line b (at + 1) end
 
-// What two operands of one type are for: a number computed from them, an
-// integer that only integers give, as a bounded sum, a quotient, whose
-// operator stands at the offset, their order, a comparison that chapter 10
-// names for floating numbers, their bits, or the statement that they are
-// equal. Chapter 15 asks an explicit checked operation on floating numbers
+// What two operands of one type are for: a number that the operator of a code
+// computes from them, an integer that only integers give, as a bounded sum, a
+// quotient, whose operator stands at the offset, their order, a comparison that
+// chapter 10 names for floating numbers, their bits, or the statement that they
+// are equal. Chapter 15 asks an explicit checked operation on floating numbers
 // for reports of its own, which this fragment lacks.
 let operand_use := (
-  | computed
+  | computed u32
   | counted
-  | divided u32
+  | divided  u32
   | ordered
   | compared
   | combined
@@ -90,6 +88,23 @@ let synth_operands :=
   | (b e : bytes) (left : u32) (use : operand_use) : u32 ->
     typed_operands b e left (next_sibling b left) use
 
+// The operands of an order or an equality, whose result says nothing of their
+// type. So two operands of numerals alone, as in 1 < 2 - 3, take the default.
+let related_operands :=
+  | (b e : bytes) (left : u32) (use : operand_use) : u32 -> (
+    let given := synth_operands b e left use;
+    let alone := match true with
+      | _ when elaborate_failed e -> false
+      | _ when opposite (is_open e (resolve e given)) -> false
+      | _ when numerals_alone b e left -> numerals_alone b e (next_sibling b left)
+      | _                              -> false;
+    match alone with
+      | false -> given
+      | true  -> match default_exact e given (inner_start b left) with
+        | true  -> given
+        | false -> 0
+  )
+
 // The operands in the order in which they run. A verdict on one of them is
 // reported at it, past its parentheses. The result has the type that an operand
 // gave, not the one that this stands for, so differ sees that uses share it.
@@ -107,13 +122,13 @@ let typed_operands :=
 
 let operand_mode :=
   | (use : operand_use) : u32 -> match use with
-    | computed  -> use_consume
-    | counted   -> use_consume
-    | divided _ -> use_consume
-    | ordered   -> use_consume
-    | compared  -> use_consume
-    | combined  -> use_consume
-    | equated   -> use_shared
+    | computed _ -> use_consume
+    | counted    -> use_consume
+    | divided _  -> use_consume
+    | ordered    -> use_consume
+    | compared   -> use_consume
+    | combined   -> use_consume
+    | equated    -> use_shared
 
 // The type of a later operand after one of an open type, which starts at an
 // offset.
@@ -136,13 +151,13 @@ let met_operands :=
 let open_operands :=
   | (e : bytes) (use : operand_use) (open at : u32) : u32 -> (
     let _ := match use with
-      | computed  -> ask_open e open asks_width
-      | counted   -> ask_whole e open
-      | combined  -> ask_whole e open
-      | divided _ -> unsupported e missing_expression at
-      | ordered   -> 0
-      | compared  -> unsupported e missing_expression at
-      | equated   -> ask_open e open asks_integer;
+      | computed operator -> ask_width e open (computed_width operator)
+      | counted           -> ask_whole e open
+      | combined          -> ask_whole e open
+      | divided _         -> unsupported e missing_expression at
+      | ordered           -> 0
+      | compared          -> unsupported e missing_expression at
+      | equated           -> ask_open e open asks_integer;
     match elaborate_failed e with
       | true  -> 0
       | false -> open
@@ -151,7 +166,7 @@ let open_operands :=
 let ask_whole :=
   | (e : bytes) (open : u32) : u32 -> (
     let _ := ask_open e open asks_integer;
-    ask_open e open asks_width
+    ask_width e open fixed_width
   )
 
 // What the operands are for in a call of an operator that a unit names in
@@ -188,14 +203,14 @@ let synth_named :=
     let left  := next_sibling b head;
     let right := next_sibling b left;
     let (use, known) := match operation_of operator with
-      | arithmetic -> (computed, true)
+      | arithmetic -> (computed operator, true)
       | dividing   -> (divided (node_start b head), true)
       | ordering   -> (ordered,  true)
       | bitwise    -> (combined, true)
       | equality   -> (equated,  false)
-      | connective -> (computed, false)
-      | shifting   -> (computed, false)
-      | foreign    -> (computed, false);
+      | connective -> (equated,  false)
+      | shifting   -> (combined, false)
+      | foreign    -> (combined, false);
     match true with
       | _ when node_kind b (unwrapped b left) = tree_tuple ->
         reject_rule e rule_type (node_start b head)
@@ -220,13 +235,13 @@ let open_operand :=
 
 let operator_result :=
   | (use : operand_use) (ty : u32) : u32 -> match use with
-    | computed  -> ty
-    | counted   -> ty
-    | divided _ -> ty
-    | combined  -> ty
-    | equated   -> ty
-    | ordered   -> truth_after ty
-    | compared  -> truth_after ty
+    | computed _ -> ty
+    | counted    -> ty
+    | divided _  -> ty
+    | combined   -> ty
+    | equated    -> ty
+    | ordered    -> truth_after ty
+    | compared   -> truth_after ty
 
 // The type bool, or zero after a finding in the operands.
 let truth_after :=
@@ -246,15 +261,15 @@ let operand_type :=
     | _ when elaborate_failed e -> 0
     | _ when integer_type e ty  -> whole_operand e use ty at
     | _ -> match use with
-      | computed  -> real_operand e ty at
-      | divided _ -> real_operand e ty at
-      | counted   -> match type_kind e ty with
+      | computed _ -> real_operand e ty at
+      | divided _  -> real_operand e ty at
+      | counted    -> match type_kind e ty with
         | 1 -> reject_rule e rule_type at
         | _ -> unsupported e missing_expression at
-      | ordered   -> floating_operand e ty at
-      | compared  -> floating_operand e ty at
-      | combined  -> unsupported e missing_expression at
-      | equated   -> match type_kind e ty with
+      | ordered    -> floating_operand e ty at
+      | compared   -> floating_operand e ty at
+      | combined   -> unsupported e missing_expression at
+      | equated    -> match type_kind e ty with
         | 1  -> ty
         | 10 -> reject_rule e rule_decision at
         | 42 -> reject_rule e rule_decision at
@@ -262,16 +277,16 @@ let operand_type :=
 
 // An integer type as that of an operand. By chapter 16 neither / nor % is for
 // integers: an operator error at it. No chapter says what ieee.equal or
-// bits.equal is there.
+// bits.equal is there. nat and int take fewer operators, see exact.lyr.
 let whole_operand :=
   | (e : bytes) (use : operand_use) (ty at : u32) : u32 -> match use with
-    | computed      -> ty
-    | counted       -> ty
-    | divided slash -> reject_rule e rule_operator slash
-    | ordered       -> ty
-    | compared      -> unsupported e missing_expression at
-    | combined      -> ty
-    | equated       -> ty
+    | computed operator -> sized_operand e (computed_width operator) ty at
+    | counted           -> sized_operand e fixed_width ty at
+    | divided slash     -> reject_rule e rule_operator slash
+    | ordered           -> ty
+    | compared          -> unsupported e missing_expression at
+    | combined          -> sized_operand e fixed_width ty at
+    | equated           -> ty
 
 let real_operand :=
   | (e : bytes) (ty at : u32) : u32 -> match type_kind e ty with
@@ -399,7 +414,7 @@ let condition_node :=
   | (b e : bytes) (node : u32) : condition -> (
     let left := first_child b node;
     match shape_of b node with
-      | states_equality  -> match synth_operands b e left equated with
+      | states_equality  -> match related_operands b e left equated with
         | 0 -> faulty
         | _ -> proposition
       | joins_conditions -> match check_condition b e left with

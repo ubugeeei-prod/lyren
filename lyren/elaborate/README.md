@@ -72,35 +72,37 @@ files. The second starts with the first six of them.
     against a type meets it before its arguments.
 20. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
-21. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
+21. [exact.lyr](exact.lyr) checks what `nat` and `int` take less than a type
+    of a fixed width, and gives numerals alone their default.
+22. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-22. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
-23. [conversions.lyr](conversions.lyr) converts between integer types and
+23. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
+24. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-24. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+25. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
     element `xs[i]`.
-25. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-26. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-27. [declarations.lyr](declarations.lyr) checks clauses and declarations
+26. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+27. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+28. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-28. [records.lyr](records.lyr) checks record declarations with field
+29. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-29. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+30. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-30. [variants.lyr](variants.lyr) checks the patterns on a sum.
-31. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+31. [variants.lyr](variants.lyr) checks the patterns on a sum.
+32. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-32. [products.lyr](products.lyr) checks products, their types and the
+33. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-33. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+34. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-34. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
-35. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+35. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
+36. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr) and [arenas.lyr](arenas.lyr), in this order,
     reject a box that outlives its [arena](regions.md).
-36. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
-37. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+37. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+38. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -618,9 +620,9 @@ without a signature or as an argument,
 numeral patterns of a `fin`, a floating type or a loan, an index that a build
 computes and joining effects
 inside a group's result are missing, although the parser reads several of
-them. A numeral whose type nothing fixes is a `u32`, where full Lyren keeps an
-exact integer, and all uses of a local share its type, where full Lyren may
-generalize it, see [open numerals](rules.md). Nor do arms join their types:
+them. Outside a comparison and a hole a numeral whose type nothing fixes is a
+`u32`, where full Lyren keeps an exact integer, and all uses of a local share
+its type, where full Lyren may generalize it, see [open numerals](rules.md). Nor do arms join their types:
 after an arm of a pure function one that logs is rejected where full Lyren
 would give the match the type that may log. The loans that values keep are
 followed inside one clause. Each is a loan of a whole name and not of a field in

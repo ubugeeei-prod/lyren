@@ -16,9 +16,9 @@ let is_open :=
   | (e : bytes) (ty : u32) : bool -> type_kind e ty = type_numeral
 
 // What the uses of an open type ask of it, each in a byte of its record: that it
-// is an integer type, as a pattern does, that numbers are computed at its
-// width, as a sum does, and that several uses share it, as those of a local do.
-// The last byte says that the numeral stands in the value of a local.
+// is an integer type, as a pattern does, the rank of the width_use that numbers
+// are computed with, and that several uses share it, as those of a local do. The
+// last byte says that the numeral stands in the value of a local.
 let asks_integer := 8
 
 let asks_width   := 9
@@ -32,6 +32,16 @@ let ask_open :=
 
 let open_asks :=
   | (e : bytes) (open asked : u32) : bool -> get (e, open + asked) = 1
+
+let ask_width :=
+  | (e : bytes) (open : u32) (use : width_use) : u32 ->
+    keep_rank e open (width_rank use)
+
+// Of two uses the one of the greater rank asks for all that the other one does.
+let keep_rank :=
+  | (e : bytes) (open rank : u32) : u32 -> match get (e, open + asks_width) < rank with
+    | true  -> put (e, open + asks_width, rank)
+    | false -> 0
 
 // Let an open type stand for a type that it meets, if a numeral may have that
 // one. Of two open types the later one stands for the earlier one, so that all
@@ -49,7 +59,7 @@ let meet_type :=
 let join_open :=
   | (e : bytes) (later earlier : u32) : bool -> (
     let _ := pass_asked e later earlier asks_integer;
-    let _ := pass_asked e later earlier asks_width;
+    let _ := keep_rank e earlier (get (e, later + asks_width));
     let _ := count_shared e earlier;
     0 < stand_for e later earlier
   )
@@ -80,11 +90,14 @@ let shares_numeral :=
 // Whether a number type has what the uses of an open type ask. A fin takes no
 // sum, and no numeral is a pattern of one or of a floating type.
 let serves :=
-  | (e : bytes) (open ty : u32) : bool -> match true with
-    | _ when integer_type e ty             -> true
-    | _ when open_asks e open asks_integer -> false
-    | _ when float_type e ty               -> true
-    | _                                    -> opposite (open_asks e open asks_width)
+  | (e : bytes) (open ty : u32) : bool -> (
+    let asked := get (e, open + asks_width);
+    match true with
+      | _ when integer_type e ty             -> has_width e ty asked
+      | _ when open_asks e open asks_integer -> false
+      | _ when float_type e ty               -> true
+      | _                                    -> asked = 0
+  )
 
 // Two number types that differ, or a numeral outside the type that it meets, are
 // a type error unless the uses of a local or of a declaration have a part in it.
@@ -155,9 +168,10 @@ let still_open :=
     )
     | take_default -> stand_for e t (prim type_u32)
 
-// Full Lyren computes with exact numbers where nothing says a width, so a sum
-// that no type fixed is unsupported, and so is a numeral that no u32 holds, as
-// 4294967296 or 1.5: neither ever runs wrapped, truncated or rounded. A numeral
+// Full Lyren computes with exact numbers where nothing says a width, and here
+// only a comparison and a hole of numerals alone do, see default_exact. Any other
+// sum that no type fixed is unsupported, and so is a numeral that no u32 holds,
+// as 4294967296 or 1.5: neither ever runs wrapped, truncated or rounded. A numeral
 // of a local whose one use met a type outside it is a type error, as the 256 of
 // let n := 256; next n is where next takes an octet.
 let check_closed :=
@@ -167,7 +181,7 @@ let check_closed :=
     let at      := node_start b numeral;
     match true with
       | _ when is_open e ty -> match true with
-        | _ when open_asks e ty asks_width -> unsupported e missing_expression at
+        | _ when 0 < get (e, ty + asks_width) -> unsupported e missing_expression at
         | _ when numeral_holds b e numeral (prim type_u32) -> 0
         | _ -> unsupported e missing_expression at
       | _ when numeral_holds b e numeral ty -> 0

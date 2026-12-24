@@ -53,10 +53,10 @@ have the rules for [guards and patterns](guards.md) and for
   type error at the numeral, as 300 would be in place of the 7. An operator
   on two open numerals leaves the type open, so in `let x : u8 := 255 + 1`
   the sum is an octet. A type that is still open where its declaration ends
-  is `u32`. Full Lyren keeps an exact number there, which this fragment
-  lacks, so a numeral that no `u32` holds, such as `4294967296`, `-1` or
-  `1.5`, is unsupported, and so is an operation such as `1 - 2`, which must
-  not wrap.
+  is `u32`. Full Lyren keeps an exact number there, which this fragment does
+  only in a comparison and a hole, see exact integers. So a numeral that no
+  `u32` holds, such as `4294967296`, `-1` or `1.5`, is unsupported, and so is
+  an operation such as `1 - 2`, which must not wrap.
   All uses of a local, or of a declaration that is a numeral, share one
   type, where full Lyren generalizes it, so a use at a second number type is
   unsupported, as is `n + 1` for an octet beside `u16 n`. Once a use has fixed
@@ -260,6 +260,29 @@ have the rules for [guards and patterns](guards.md) and for
   `u08`, is unsupported. Range checks are exact at every width, except
   that a numeral too long for the parse filter to count is unsupported
   at widths above 256. `uint width` and `int width` are not read yet.
+- **Exact integers.** `nat` holds the naturals and `int` every integer, with
+  no greatest one, as [chapter 15](../.x/spec/15-numeric.md) has them. A
+  numeral checks against `int` when it is an integer and against `nat` when it
+  is not negative either. Both types copy, and no list of numerals covers
+  them. `+`, `*`, the orders and equality take both and never wrap, and `-`
+  takes `int`. So `let x : int := 1 - 2;` is -1. When whole numerals, or sums,
+  differences and products of them, are compared with one another, or a hole of
+  a text holds one, no other use can fix their type, so it is `int`, the
+  default of [chapter 14](../.x/spec/14-data.md#literal-elaboration):
+  `4294967295 + 1 < 2` is false. The rule of conversions holds here too: every
+  integer type fits `int` and every unsigned one `nat`, while `u8 n` of an
+  `int` needs a guard for both ends, as `when (0 ≤ n) ∧ (n < 256)`.
+  Unsupported are
+  - the difference of two `nat`, since no chapter gives `2 - 3` a value there,
+  - `&`, `|`, `^`, `~`, the shifts and `checked.add` with its siblings, which
+    chapter 14 describes for a fixed width, and `div` with its siblings,
+  - `int 8` and `int n` for a `nat`, since
+    [chapter 2](../.x/spec/02-language.md) applies a type to its width in this
+    form too, and `int` as a value,
+  - `succ`, which [chapter 4](../.x/spec/04-typed-clauses.md) uses.
+
+  The type `int -> int` of a square does not show that its result may need
+  storage, which R125 asks of an interface.
 - **Futures.** `future e` retains `e` without running it, so making a
   future has no effect and the effects of `e` stay latent in its type.
   Its moves happen when it is made, since a future owns its captures. A

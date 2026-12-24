@@ -40,8 +40,7 @@ before every evaluation. The index of `fin` or `float` can be a numeral
 under `comptime`, as in `fin (comptime 4)`, or the name of a declaration
 that holds one, as in `let size := comptime 4`. `fin (comptime (f 2))` and
 an index whose name has a written type stay unsupported. They need a round
-that evaluates an index before the types that use it, and `nat`, which is
-the type of an index.
+that evaluates an index before the types that use it.
 
 - A value of the running program in `comptime e`, or as the argument of
   a comptime input, is `rejected stage` at that value. Those are the inputs
