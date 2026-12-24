@@ -1,0 +1,21 @@
+# Adjacent cases of parameters of a higher kind
+
+The [judgment replay](README.md) checks these programs with its other adjacent
+cases. They show what a type parameter that stands for a constructor, as `f` in
+`f a`, leaves open. The [rules](../../../lyren/elaborate/declarations.md#higher-kinds)
+say why.
+
+| Case | Next to | Shows |
+| --- | --- | --- |
+| [kind_copy](cases/kind_copy.lyr) | sum_copy | `f` may stand for `vector`, so a value of type `f a` never copies: its second use is unsupported. |
+| [kind_open](cases/kind_open.lyr) | unsolved_guard | No input of `three` names its parameter, so no use tells it: unsupported, and nothing is chosen for it. |
+| [kind_order](cases/kind_order.lyr) | kind_open | Arguments in braces follow the order of the binders. Another order is unsupported, since no chapter says that it works. |
+| [kind_row](cases/kind_row.lyr) | unsolved_twice | No use has told the constructor of an input of `k`, and each use of `k` still has effects of its own: a pure one, then one that logs. |
+| [kind_settled](cases/kind_settled.lyr) | kind_row | `noisy` gives `k` a type `f (u32 -> u32 / log)`. It keeps the `log` until `some quiet` tells `f`, so no function that has to be pure fits: a type error. |
+| [kind_named](cases/kind_named.lyr) | kind_order | A binder takes the name of a declaration: unsupported, since the later stages read the names in types without their scope. |
+| [kind_slash](cases/kind_slash.lyr) | kind_named | `{log : type}` makes `log` a type, so it is no effect after a slash: a type error. |
+| [kind_escape](cases/kind_escape.lyr) | kind_open | `f` stands for `box` in the region of the scope, so `keep (box 1)` gives a box that outlives its arena: a region error. |
+| [kind_region](cases/kind_region.lyr) | kind_escape | `f` is one constructor, so `pick older later` has the region of the box whose arena ends first, as with a letter `a` for the boxes: an older cell may not take it, a region error. |
+| [kind_held](cases/kind_held.lyr) | kind_region | A sum notes the arena that its value may keep, and so does `f a` for it: an older cell is unsupported. |
+| [kind_task](cases/kind_task.lyr) | kind_region | `f a` would hide the scope of a task, which it may not leave: unsupported, never a type error. |
+| [kind_passed](cases/kind_passed.lyr) | kind_region | Braces pass no value, so `store {a := box u32} b c` may keep the box of `b` in the older cell `c`, as `store b c` may: unsupported. |
