@@ -5,7 +5,7 @@ under [partial moves and destruction](../../spec/26-destruction.md).
 Its first line names the row. The
 [destruction replay](../../../../tests/compiler/destruction/README.md)
 checks each program with the
-[next-dialect checker](../../../elaborate/README.md#rules), and the
+[next-dialect checker](../../../elaborate/rules.md), and the
 [reference evaluator](../../../interpret/) runs each program the checker
 accepts.
 
