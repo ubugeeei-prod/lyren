@@ -2,6 +2,8 @@
 // from all bits set and inverted at the end. S0 has no bitwise operators,
 // so exclusive or walks the bits up to a limit. A sum of two quotients
 // can wrap, but wrapping removes 2^32, so each bit's parity survives.
+let env.deps.editor.common.(save)
+
 let exclusive :=
   | (a b place limit result : u32) : u32 -> match limit - place with
     | 0 -> result
@@ -33,30 +35,30 @@ let byte_xor :=
   | (xors : bytes) (a b : u32) : u32 -> get (xors, a * 256 + b)
 
 // Eight reflected shifts of one byte value through the polynomial.
-let crc_entry :=
+let entry :=
   | (c round : u32) : u32 -> match round with
     | 8 -> c
     | _ -> match c % 2 with
-      | 1 -> crc_entry (xor32 3988292384 (c / 2)) (round + 1)
-      | _ -> crc_entry (c / 2) (round + 1)
+      | 1 -> entry (xor32 3988292384 (c / 2)) (round + 1)
+      | _ -> entry (c / 2) (round + 1)
 
 // One little-endian word per byte value.
-let crc_entries :=
+let entries :=
   | (table : bytes) (n : u32) : bytes -> match n with
     | 256 -> table
     | _   -> (
-      let _ := save table (n * 4) (crc_entry n 0);
-      crc_entries table (n + 1)
+      let _ := save table (n * 4) (entry n 0);
+      entries table (n + 1)
     )
 
-let crc_tables :=
+let {public} prepare :=
   | (_ : u32) : (bytes, bytes) ->
-    (byte_xors (alloc 65536) 0, crc_entries (alloc 1024) 0)
+    (byte_xors (alloc 65536) 0, entries (alloc 1024) 0)
 
 // The running value is four bytes, low first. Shifting it right by eight
 // moves each byte down one place, then the table word for the low byte
 // and the input is folded in. Bytes from i up to end count.
-let crc_bytes :=
+let extend :=
   | (tables : (bytes, bytes)) (data : bytes) (i end c0 c1 c2 c3 : u32) : u32 ->
     match end - i with
       | 0 -> (
@@ -70,15 +72,15 @@ let crc_bytes :=
         let n0 := byte_xor xors (get (table, at)) c1;
         let n1 := byte_xor xors (get (table, at + 1)) c2;
         let n2 := byte_xor xors (get (table, at + 2)) c3;
-        crc_bytes tables data (i + 1) end n0 n1 n2 (get (table, at + 3))
+        extend tables data (i + 1) end n0 n1 n2 (get (table, at + 3))
       )
 
 // Inverting each byte is 255 minus it, which never borrows. Only the
 // first n bytes of data count, so a reader need not copy its input.
-let crc32_prefix :=
+let {public} prefix :=
   | (tables : (bytes, bytes)) (data : bytes) (n : u32) : u32 ->
-    crc_bytes tables data 0 n 255 255 255 255
+    extend tables data 0 n 255 255 255 255
 
-let crc32 :=
+let {package} of :=
   | (tables : (bytes, bytes)) (data : bytes) : u32 ->
-    crc32_prefix tables data (size data)
+    prefix tables data (size data)
