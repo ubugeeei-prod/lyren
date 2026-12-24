@@ -177,7 +177,8 @@ name        = [a-z_][a-z0-9_]*
 decimal     = [0-9]+
 ```
 
-Use non-NUL ASCII and `//` comments. The word `forall` reads as `∀` and `→` as
+Use non-NUL ASCII and `//` comments. A comment ends at LF, CRLF or a lone CR, where
+editors start a new line too. The word `forall` reads as `∀` and `→` as
 `->`. No rule of this stage needs `∃`, `≤`, `≥`, `∧`, `∨` or `¬` yet (E30).
 Keywords and a lone `_` are reserved. Newlines have no grammatical role.
 `x |> f a` is `f a x`. Application and pipes associate left, arrows right.
