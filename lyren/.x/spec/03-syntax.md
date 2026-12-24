@@ -22,23 +22,25 @@ then zero or more XID_Continue or underscore. Reject default ignorables
 and bidi controls in identifiers before normalization. A lone underscore
 is the wildcard. No case folding in identifier lookup. Keep raw spellings.
 A duplicate normalized declaration is an error. Do not normalize strings.
-Reserve these token aliases outside literals and comments.
+Reserve these symbols outside literals and comments. Each one and its
+ASCII input spelling are the same token and lead to the same term.
 
-| Source | Canonical token |
-| --- | --- |
-| → | -> |
-| ∀ | forall |
-| ∃ | exist |
-| ≤ | <= |
-| ≥ | >= |
-| ∧ | && |
-| ∨ | &#124;&#124; |
-| ¬ | ! |
+| Symbol | ASCII input | Formatter prints |
+| --- | --- | --- |
+| ∀ | forall | ∀ |
+| ∃ | exist | ∃ |
+| ≤ | <= | ≤ |
+| ≥ | >= | ≥ |
+| ∧ | && | ∧ |
+| ∨ | &#124;&#124; | ∨ |
+| ¬ | ! | ¬ |
+| → | -> | the spelling in the source |
 
-Other mathematical symbols need an explicit operator introduction.
-No alias for Path other than the single equals sign itself. Recognize
-reserved compound tokens before single ones. Preserve spelling in the
-formatter. Follow [bar boundaries](05-bars.md) before scoped precedence.
+Equality is the single equals sign and has no other spelling. The
+[next dialect](10-elaboration.md#binding-update-and-equality) has no `==`.
+Report one with a message that names `=`. Other mathematical symbols need
+an explicit operator introduction. Recognize reserved compound tokens
+before single ones. Follow [bar boundaries](05-bars.md) before scoped precedence.
 
 ## Literals
 

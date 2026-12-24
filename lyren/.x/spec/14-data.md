@@ -30,7 +30,7 @@ See the [division contract](16-division.md) for stage boundaries, signed overflo
 
 Keep these results across optimization levels and `comptime`. For both integer division pairs, reconstruct the dividend from quotient, divisor and remainder in the applicable arithmetic. Reject a statically zero rational denominator. Keep a possible failure for a dynamic exact divisor until nonzero evidence is available. IEEE division follows floating rules. Normalize rational values to coprime numerator and positive denominator. An immediate integer sum and rational normalization whose intermediates fit the immediate representation need no heap. Account for possible storage growth in arbitrary precision operations.
 
-Boolean operations use `&&`, `||`, `^^` and `!`. Express NAND and NOR by negating conjunction or disjunction. Fixed-width addition wraps. Use `checked.add` for a result, `overflowing.add` for an overflow flag or `saturating.add` to clamp.
+Boolean operations use `∧`, `∨`, `^^` and `¬`. Express NAND and NOR by negating conjunction or disjunction. Fixed-width addition wraps. Use `checked.add` for a result, `overflowing.add` for an overflow flag or `saturating.add` to clamp.
 
 Use `&`, `|`, `^` and `~` for strict bit operations and `**` for power. Keep logical demand separate from bit selection. Vectorization must preserve the scalar contract, including overflow, evaluation of active lanes, strict floating order and tail bounds. See [resources](21-resources.md) for memory access.
 

@@ -8,7 +8,7 @@ This chapter specifies the full language draft. [S0](s0/) has its own smaller gr
 
 ## Source and formatting
 
-Use `.lr` source files. Accept UTF-8 and diagnose malformed bytes before normal parsing. Keep original bytes and offsets available to recovery tools. Prefer ASCII spellings. Unicode letters and mathematical operators are permitted. Compare identifiers in NFC, preserving spelling for display and edits. Do not infer type, constructor, variable or module status from capitalization. Use snake_case in the public library and examples. Alternative accepted arrows must lead to the same term. See the [syntax profile](03-syntax.md).
+Use `.lr` source files. Accept UTF-8 and diagnose malformed bytes before normal parsing. Keep original bytes and offsets available to recovery tools. Write quantifiers, orders and logical connectives as mathematical symbols, as in `∀ (n : nat) -> 0 ≤ n`. Each symbol has an [ASCII input spelling](03-syntax.md#tokens-and-source-spans), which the formatter replaces. Unicode letters are permitted in names. Compare identifiers in NFC, preserving spelling for display and edits. Do not infer type, constructor, variable or module status from capitalization. Use snake_case in the public library and examples. Alternative accepted arrows must lead to the same term. See the [syntax profile](03-syntax.md).
 
 Spacing separates tokens. Line breaks and indentation are not block delimiters. Preserve comments and their attachment. The formatter places one blank line between top-level declarations, keeps leading comments with their declaration, groups related locals, and prints each sum constructor on its own line. Put function clauses one level below their declaration and match arms one level below the line introducing the match. A level is two spaces. Do not vertically align unrelated equals signs. Parsing must be possible before type checking.
 
@@ -404,17 +404,17 @@ The order of separate writes is independent of declaration order.
 ## Control as application
 
 ```text
-let find =
+let find :=
   | xs target -> (
-    let found = with escape;
+    let found := with escape;
     each xs with
-      | x when x == target -> found (some x)
+      | x when x = target -> found (some x)
       | _ -> ();
     none
   )
 ```
 
-`let x = with f a; body` passes the rest of the enclosing sequence as the final callback, as in `f a (| x -> body)`. `let _ = with attempt; ...` binds an ignored argument. Postfix `each xs with | x -> body` supplies an explicit callback whose extent is its clauses. `match x with` selects clauses on x. These forms share clause notation. The lifetime, usage and result of a continuation are checked by its contract.
+`let x := with f a; body` passes the rest of the enclosing sequence as the final callback, as in `f a (| x -> body)`. `let _ := with attempt; ...` binds an ignored argument. Postfix `each xs with | x -> body` supplies an explicit callback whose extent is its clauses. `match x with` selects clauses on x. These forms share clause notation. The lifetime, usage and result of a continuation are checked by its contract.
 
 Use `loop initial with` and `next state` for repeated transitions. A final result leaves that loop. `each` traverses a source. Scoped escape functions provide early exits from the chosen enclosing computation. A stream supplies a scoped yield operation. An exit cannot outlive its handler. These operations need no family of special return, break and yield statements.
 

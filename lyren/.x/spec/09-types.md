@@ -47,7 +47,7 @@ arguments, level schemas and substitution without a fixed universe ceiling.
 - `type u : type (u + 1)`. Bare `type` asks the checker to solve its level. `nat : type 0` and `type 0 : type 1`. There is no self-typed universe.
 - Product and ordinary dependent function formation constrain the enclosing level by the maximum of the contributing levels. Quantifying over `type u` accounts for its successor. Universes are non-cumulative. Where an actual lift is needed, make it explicit.
 - A declaration polymorphic in levels is a schema at admissible levels. This does not assert that the hierarchy is itself quantifiable in one small type. See [universe schemas](11-levels.md).
-- `forall (x : a) -> b x` expresses a dependent function. `(x : a, b x)` is a dependent pair with projections. `(3, [7, 5, 12])` inhabits `(n : nat, array u8 n)`. Replacing 3 with 4 fails. Index patterns refine the result type and possible constructors.
+- `∀ (x : a) -> b x` expresses a dependent function. `(x : a, b x)` is a dependent pair with projections. `(3, [7, 5, 12])` inhabits `(n : nat, array u8 n)`. Replacing 3 with 4 fails. Index patterns refine the result type and possible constructors.
 - Accept structural recursion on a smaller argument and check mutual groups together. A checked well-founded argument can justify other total code. Unproved termination permits a runtime `diverge` effect, never unrestricted reduction in proofs. Failure to establish termination does not prove divergence. Check strict positivity for inductive definitions. See [recursive groups and productivity](08-recursion.md).
 
 ## Stages
@@ -66,21 +66,21 @@ A quoted description can carry names and locations. An arbitrary mathematical ty
 
 ## Propositions and equality
 
-The [next dialect](10-elaboration.md#binding-update-and-equality) fixes `=`
-as Path. See [decidable guards and relation laws](10-elaboration.md#decidable-guards-and-relation-laws)
-for executable decisions. The table and cubical examples below record
-the earlier draft, including its context-sensitive `==`.
+A single `=` [forms a path type](10-elaboration.md#binding-update-and-equality).
+Comparing two values at run time is a decision about that type. See
+[decidable guards and relation laws](10-elaboration.md#decidable-guards-and-relation-laws).
 
 | Expression | Observation |
 | --- | --- |
-| `eq x y` | Boolean returned by a comparison dictionary. |
-| `path x y` | Type of paths between endpoints. |
-| `x == y` | Use the expected context to select Boolean comparison or a path type. Use the explicit form for ambiguity. |
+| `x = y` | Type of paths between the endpoints, also written `path x y`. No comparison runs. |
+| `n when n = 0` | Guard that runs the decision procedure of the proposition. |
+| `decide (x = y)` | Either `yes h` with `h : x = y` or `no k` with a refutation. |
+| `decide_bool (x = y)` | The Boolean tag of that decision. |
 | `refl` | Constant path when the endpoints are definitionally equal. Definitional equality is the checker's conversion relation. |
 | `is_prop a` | Any two inhabitants of a are connected by a path. |
 | `is_set a` | Every identity type of a is a proposition. |
-| `exist (x : a) -> p x` | Propositional truncation of the witness pair. Do not expose a general witness by projection. |
-| `p && q`, `p \|\| q`, `!p` in proposition context | Conjunction, propositional disjunction and implication to the empty type. Use a data sum if the branch must be recoverable. |
+| `∃ (x : a) -> p x` | Propositional truncation of the witness pair. Do not expose a general witness by projection. |
+| `p ∧ q`, `p ∨ q`, `¬p` in proposition context | Conjunction, propositional disjunction and implication to the empty type. Use a data sum if the branch must be recoverable. |
 
 A Boolean decision supplies proof evidence only through a checked reflection lemma. In particular, IEEE NaN is unequal to itself under numerical comparison while a term naming it admits `refl`. Accept an index after a successful checked bound guard. Do not assume arbitrary Boolean functions prove their claimed specification.
 
@@ -91,17 +91,17 @@ Use ordinary proof terms, scoped rule sets, automatic proof search and interacti
 ## Cubical boundary
 
 ```text
-let fun_ext : (∀ (x : a) → f x == g x) → f == g =
-  | p i x → p x i
+let fun_ext : (∀ (x : a) -> f x = g x) -> f = g :=
+  | p i x -> p x i
 
-let fun_ext_inv : f == g → ∀ (x : a) → f x == g x =
-  | q x i → q i x
+let fun_ext_inv : f = g -> ∀ (x : a) -> f x = g x :=
+  | q x i -> q i x
 ```
 
-The interval parameter i tracks a path. Endpoints must reduce to the stated boundary terms. A varying family uses `path {family} xs ys`. Applying a dependent function along a path yields a dependent path over its result family. Transport along `p : n == m` maps `array u8 n` into `array u8 m`. Reindexing and changing physical storage are distinct operations.
+The interval parameter i tracks a path. Endpoints must reduce to the stated boundary terms. A varying family uses `path {family} xs ys`. Applying a dependent function along a path yields a dependent path over its result family. Transport along `p : n = m` maps `array u8 n` into `array u8 m`. Reindexing and changing physical storage are distinct operations.
 
 An equivalence has contractible fibers. Univalence says the canonical path-to-equivalence map is an equivalence. Its inverse `ua` turns a checked equivalence into a path. Transport along the path for Boolean negation takes true to false, with the corresponding computation witness. Equivalence does not grant an implicit cast between nominal types.
 
-Higher inductive declarations admit points and paths. For a circle with `base` and `loop : base == base` an eliminator must supply a point image and a loop image with matching endpoints. Higher cells require all compatible faces. Ordinary point-pattern coverage alone is insufficient. A path used on linear resources additionally requires usage, region, destruction and effect preservation. Reject the operation when those obligations cannot be checked. See [checked resource transport](27-transport.md). See the [kernel profile](12-kernel.md).
+Higher inductive declarations admit points and paths. For a circle with `base` and `loop : base = base` an eliminator must supply a point image and a loop image with matching endpoints. Higher cells require all compatible faces. Ordinary point-pattern coverage alone is insufficient. A path used on linear resources additionally requires usage, region, destruction and effect preservation. Reject the operation when those obligations cannot be checked. See [checked resource transport](27-transport.md). See the [kernel profile](12-kernel.md).
 
 [core.lr](core.lr) and [contracts.lr](contracts.lr) are Lyren specification fragments. The first indexes terms by result sort, defines forgetting and checking, and states a round-trip goal. The second models path usage, operation counts, ranges and bound changes. Neither is a trusted kernel or a completed proof of soundness.

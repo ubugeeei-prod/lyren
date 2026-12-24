@@ -9,16 +9,16 @@
 Lyren explores a functional systems language with deterministic destruction, explicit allocation and no mandatory tracing collector. It uses one binding form for values, functions, types and proofs.
 
 ```text
-let answer = 42
+let answer := 42
 
-let byte = uint 8
+let byte := uint 8
 
-let small = type 0
+let small := type 0
 
-let exact : answer == 42 = refl
+let exact : answer = 42 := refl
 
-let frame_length : ref (slice u8) -> option u16 =
-  | xs when length xs >= 2 ->
+let frame_length : ref (slice u8) -> option u16 :=
+  | xs when length xs ≥ 2 ->
     some ((widen xs[0] << 8) | widen xs[1])
   | _ -> none
 ```
