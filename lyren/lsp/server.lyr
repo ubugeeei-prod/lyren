@@ -1,12 +1,25 @@
 // Route each message of the client: the lifecycle, the edits of a document,
 // which snapshots.lyr applies, and the requests that a tool answers.
+let env.deps.compiler.dependent.dialect.(dependent_source)
+let env.package.common
+let env.package.common.(emit, send)
+let env.package.hints
+let env.package.json.(
+  field, following, integer, json, kind, length, matches, start_at, unsigned,
+)
+let env.package.next
+let env.package.next.(first_dialect)
+let env.package.response
+let env.package.snapshots
+let env.package.snapshots.(snapshot)
+let env.package.tool_reply.(format_result, hover_rows, reference_reply)
 
-let identifier :=
+let {package} identifier :=
   | (b : bytes) (id : u32) : u32 -> (
     let p := start_at b id;
     let n := length b id;
     match kind (b, id) with
-      | 34 -> quote b (p + 1) n
+      | 34 -> common.quote b (p + 1) n
       | 0  -> emit (bytes "null")
       | _  -> (let valid := integer b id; send (b, p, n))
   )
@@ -22,13 +35,13 @@ let failure :=
     let action     := write state;
     let header     := envelope b id;
     let field_name := emit (bytes ",\"error\":{\"code\":-");
-    let num        := decimal code;
+    let num        := common.decimal code;
     let label      := emit (bytes ",\"message\":");
-    let text       := quote message 0 (size message);
+    let text       := common.quote message 0 (size message);
     emit (bytes "}}")
   )
 
-let success :=
+let {package} success :=
   | (b : bytes) (state id : u32) (result : bytes) : u32 -> (
     let action     := write state;
     let header     := envelope b id;
@@ -44,18 +57,18 @@ let invalid_request :=
   | (b : bytes) (state id : u32) : u32 ->
     failure b state id 32600 (bytes "Invalid Request")
 
-let invalid_position :=
+let {package} invalid_position :=
   | (b : bytes) (id : u32) : u32 -> failure b 1 id 32602 (bytes "Invalid position")
 
-let document_method :=
+let {package} document_method :=
   | (b : bytes) (method : u32) (name : bytes) : bool -> (
     let prefix := "textDocument/";
     let at     := start_at b method + 1;
     match kind (b, method) with
       | 34 when length b method = size prefix + size name -> match at with
-        | _ when equal b at prefix 0 (size prefix) ->
-          equal b (at + size prefix) name 0 (size name)
-        | _                                        -> false
+        | _ when common.equal b at prefix 0 (size prefix) ->
+          common.equal b (at + size prefix) name 0 (size name)
+        | _                                               -> false
       | _                                                 -> false
   )
 
@@ -95,14 +108,14 @@ let initialize :=
       | 0   -> capabilities b id params options first_dialect
       | 110 -> capabilities b id params options first_dialect
       | _ when matches b dialect (bytes "next") ->
-        capabilities b id params options next_dialect
+        capabilities b id params options next.next_dialect
       | _ -> failure b 0 id 32602 (bytes "Unknown dialect")
   )
 
 // Write the state of a session whose sources take this dialect, then the
 // reply. Only the next dialect sets flag 4 and has outline requests.
 let capabilities :=
-  | (b : bytes) (id params options : u32) (dialect : reader) : u32 -> (
+  | (b : bytes) (id params options : u32) (dialect : next.reader) : u32 -> (
     let caps      := field b params (bytes "capabilities");
     let doc       := field b caps   (bytes "textDocument");
     let info      := field b doc    (bytes "hover");
@@ -110,11 +123,11 @@ let capabilities :=
     let hinted    := flag_when b (field b options (bytes "inlayHints")) 2;
     let published := field b doc (bytes "publishDiagnostics");
     let related   := flag_when b (field b published (bytes "relatedInformation")) 8;
-    let next      := match dialect with
-      | next_dialect  -> 4
-      | first_dialect -> 0
-      | configuration -> 0;
-    let _ := write (session_state (rich + hinted + next + related));
+    let newer     := match dialect with
+      | next.next_dialect  -> 4
+      | first_dialect      -> 0
+      | next.configuration -> 0;
+    let _ := write (session_state (rich + hinted + newer + related));
     let _ := envelope b id;
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
     let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
@@ -124,7 +137,7 @@ let capabilities :=
     let _ := match hinted with
       | 0 -> 0
       | _ -> emit ",\"inlayHintProvider\":true";
-    let _ := match next with
+    let _ := match newer with
       | 0 -> 0
       | _ -> (
         let _ := emit ",\"documentSymbolProvider\":true,\"foldingRangeProvider\":true";
@@ -160,11 +173,11 @@ let symbols :=
       | _ when size table < i + 1 -> comma
       | _ -> (
         let name  := i + 4;
-        let end   := find table name (size table) 32;
+        let end   := response.find table name (size table) 32;
         let width := end - name;
         let found := match width with
           | _ when width < n -> comma
-          | _ when equal b start table name n -> (
+          | _ when common.equal b start table name n -> (
             let _ := match comma with
               | 0 -> 0
               | _ -> write 44;
@@ -175,25 +188,25 @@ let symbols :=
             let _ := emit "\",\"filterText\":\"\\\\";
             let _ := send (table, name, width);
             let _ := emit "\",\"textEdit\":{\"range\":{\"start\":";
-            let _ := point (line, col - n - 1);
+            let _ := response.point (line, col - n - 1);
             let _ := emit ",\"end\":";
-            let _ := point (line, col);
+            let _ := response.point (line, col);
             let _ := emit "},\"newText\":\"\\u";
             let _ := send (table, i, 4);
             let _ := emit "\"}}";
             1
           )
-          | _                                 -> comma;
+          | _                                        -> comma;
         symbols (b, start, n, line, col, table, end + 1, found)
       )
 
 let math_reply :=
   | (b : bytes) (id params end : u32) -> (
     let pos := field b params (bytes "position");
-    match position (b, 520000, end, pos) with
-      | malformed -> invalid_position b id
-      | outside   -> success b 1 id (bytes "[]")
-      | inside cursor -> (
+    match snapshots.position (b, 520000, end, pos) with
+      | snapshots.malformed -> invalid_position b id
+      | snapshots.outside   -> success b 1 id (bytes "[]")
+      | snapshots.inside cursor -> (
         let start := mnemonic b cursor 0;
         match start with
           | 0 -> success b 1 id (bytes "[]")
@@ -249,20 +262,20 @@ let rows_operation :=
 // reply also needs the document URI after the ID and a tab.
 let query :=
   | (b : bytes) (id params end uri asked : u32) : u32 ->
-    match position (b, 520000, end, field b params (bytes "position")) with
-      | malformed -> invalid_position b id
-      | outside   -> success b 1 id (bytes "null")
-      | inside cursor -> match cursor with
+    match snapshots.position (b, 520000, end, field b params (bytes "position")) with
+      | snapshots.malformed -> invalid_position b id
+      | snapshots.outside   -> success b 1 id (bytes "null")
+      | snapshots.inside cursor -> match cursor with
         | _ when cursor = end -> success b 1 id (bytes "null")
         | _ -> (
           let _     := write (rows_operation b end);
           let flags := query_flags b params asked;
-          let _     := write_word (cursor - 520000 + flags * 131072);
+          let _     := common.write_word (cursor - 520000 + flags * 131072);
           let _     := identifier b id;
           match asked with
             | _ when asked - 1 < 2 -> (
               let _ := write 9;
-              quote b (start_at b uri + 1) (length b uri)
+              common.quote b (start_at b uri + 1) (length b uri)
             )
             | _                    -> 0
         )
@@ -285,12 +298,12 @@ let hint_query :=
       | _ when 2147483647 < last  -> invalid_range b id
       | _ -> (
         let _ := write (rows_operation b end);
-        let _ := write_word (query_flags b params 4 * 131072);
+        let _ := common.write_word (query_flags b params 4 * 131072);
         let _ := identifier b id;
         let _ := write 9;
-        let _ := decimal first;
+        let _ := common.decimal first;
         let _ := write 9;
-        decimal last
+        common.decimal last
       )
   )
 
@@ -310,51 +323,51 @@ let fact_request :=
     | _ -> true
 
 // Neither a .config.lyr nor a next-dialect source has facts to show yet.
-// next_hover answers hover for a next-dialect source before this.
+// next.hover answers hover for a next-dialect source before this.
 let unanswered :=
-  | (b : bytes) (uri method : u32) : bool -> match reader_of b uri with
-    | configuration -> fact_request b method
-    | next_dialect  -> fact_request b method
-    | first_dialect -> false
+  | (b : bytes) (uri method : u32) : bool -> match next.reader_of b uri with
+    | next.configuration -> fact_request b method
+    | next.next_dialect  -> fact_request b method
+    | first_dialect      -> false
 
 // Each dialect has its formatter: operation 10 runs fmt, and operation 17
 // runs fmt_next, the filter of lyren fmt --next.
 let format_request :=
   | (b : bytes) (uri id : u32) : u32 -> (
-    let _ := match reader_of b uri with
-      | next_dialect  -> write 17
-      | configuration -> write 10
-      | first_dialect -> write 10;
+    let _ := match next.reader_of b uri with
+      | next.next_dialect  -> write 17
+      | next.configuration -> write 10
+      | first_dialect      -> write 10;
     identifier b id
   )
 
 let event :=
   | (b : bytes) (method id params file uri : u32) : u32 -> (
-    let n       := packet b 519996 131076;
+    let n       := common.packet b 519996 131076;
     let version := field b file (bytes "version");
     let text    := field b file (bytes "text");
     match id with
       | 0 -> match method with
         | _ when document_method b method "didClose"  -> write 9
         | _ when document_method b method "didOpen"   -> (
-          let absent := require (n = 0);
-          let valid  := require (kind (b, text) = 34);
-          snapshot (b, uri, integer b version, 520000, replace b 520000 text)
+          let absent := common.require (n = 0);
+          let valid  := common.require (kind (b, text) = 34);
+          snapshot (b, uri, integer b version, 520000, snapshots.replace b 520000 text)
         )
         | _ when document_method b method "didChange" -> (
-          let present := require (3 < n);
+          let present := common.require (3 < n);
           let items   := field b params (bytes "contentChanges");
-          change b uri items (integer b version) n
+          snapshots.change b uri items (integer b version) n
         )
         | _                                           -> 0
       | _ -> match n with
         | 0 -> failure b 1 id 32602 (bytes "Document is not open")
         | _ when document_method b method "completion" ->
           math_reply b id params (519996 + n)
-        | _ when 0 < outline_request b method ->
-          outline b uri id (outline_request b method) params (519996 + n)
-        | _ when next_hover b uri method    ->
-          next_hover_query b id params (519996 + n)
+        | _ when 0 < next.outline_request b method     ->
+          next.outline b uri id (next.outline_request b method) params (519996 + n)
+        | _ when next.hover b uri method    ->
+          next.hover_query b id params (519996 + n)
         | _ when unanswered b uri method    -> success b 1 id (bytes "null")
         | _ when query_kind_of b method < 4 ->
           query b id params (519996 + n) uri (query_kind_of b method)
@@ -393,7 +406,7 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 :=
       | _ when query_kind_of b method < 4 ->
         document (b, phase, method, id, params)
       | _ when hint_request b method -> document (b, phase, method, id, params)
-      | _ when 0 < outline_request b method ->
+      | _ when 0 < next.outline_request b method ->
         document (b, phase, method, id, params)
       | _ -> failure b state id 32601 (bytes "Method not found")
   )
@@ -438,16 +451,16 @@ let dispatch :=
 
 let route_request :=
   | (b : bytes) (state : u32) -> (
-    let phase := byte 0;
+    let phase := common.byte 0;
     match phase with
       | 255 -> failure b state 0 32700 (bytes "Parse error")
       | _   -> (
-        let n := read_word 0;
+        let n := common.read_word 0;
         match n with
           | _ when 262144 < n ->
             failure b state 0 32600 (bytes "Message exceeds the server limit")
           | _ -> (
-            let end  := receive b 1 n;
+            let end  := common.receive b 1 n;
             let root := json b n;
             route b state phase root
           )
@@ -460,27 +473,27 @@ let tool_reply :=
   | (b : bytes) (op : u32) -> (
     let cursor := match op with
       | 12 -> (
-        let (pos, flags) := hover_cursor 0;
+        let (pos, flags) := response.hover_cursor 0;
         let _ := put (b, 0, flags);
         pos
       )
       | _  -> 0;
-    let (id, n) := response_input b op;
+    let (id, n) := response.input b op;
     match op with
       | 12 -> (
-        let left := read_word 0;
+        let left := common.read_word 0;
         // After the ID and a tab, a definition or references context
         // holds the URI and a hints context the requested lines.
-        let _ := response b (find b 1 (1 + id) 9 - 1);
-        match query_kind (get (b, 0)) with
+        let _ := response.start b (response.find b 1 (1 + id) 9 - 1);
+        match response.query_kind (get (b, 0)) with
           | 2 -> reference_reply b cursor n left id
           | 3 -> reference_reply b cursor n left id
-          | 4 -> hint_reply b n left id
+          | 4 -> hints.reply b n left id
           | _ -> hover_rows b cursor n left id
       )
       | _  -> (
-        let m := packet b 410000 262144;
-        let _ := response b id;
+        let m := common.packet b 410000 262144;
+        let _ := response.start b id;
         format_result b op n m
       )
   )
@@ -491,7 +504,7 @@ let tool_reply :=
 let main :=
   | (_ : u32) -> (
     let b   := alloc 790000;
-    let tag := byte 0;
+    let tag := common.byte 0;
     match tag with
       | 10 -> tool_reply b tag
       | 11 -> tool_reply b tag

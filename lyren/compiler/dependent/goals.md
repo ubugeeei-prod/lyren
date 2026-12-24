@@ -7,9 +7,9 @@ a cursor on `witness` in `identity (p n) witness` has the hypotheses
 `(p n)`, the domain of `identity` instantiated at `p n`.
 
 Build the reporter like the CLI filter. Join `dialect.lyr`, the checker
-sources, `display.lyr`, `goals.lyr` and `goals_main.lyr` with one LF between
-files, drop indentation and whole-line comments with
-[bind_input.lyr](../../build/native/bind_input.lyr) and compile with C0. Its
+sources, `display.lyr`, `goals.lyr` and `goals_main.lyr` with
+[join.sh](../../../.x/join.sh) and compile with the
+[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens). Its
 input is the cursor as a little-endian u32 byte offset, then the source.
 It selects the grammar as `lyren check` does, checks a dependent unit without
 running it and writes one line of JSON. The line is wrapped here.

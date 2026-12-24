@@ -16,7 +16,7 @@ status, empty stderr and exact stdout through EOF. A trap alone cannot pass.
 The checker accepts 8 sources. The scalar stage accepts 5 and the function
 stage accepts 6. Missing main (E45) and unsupported signatures (E46) are
 stage errors. All 12 checker failures keep the same code and byte offset.
-[The embedded entry](rejection.lyr) requires a recorded failure, no first fact
+[The embedded entry](../../../lyren/compiler/dependent/tests/rejection.lyr) requires a recorded failure, no first fact
 and empty stdout for all 14 function rejections.
 
 For each successful function the runner joins [scalar.lyr](scalar.lyr) or
@@ -29,21 +29,20 @@ The scalar driver exposes four full words. The binary driver checks
 The [suite registry](../suites.lyr) runs [replay.lyr](replay.lyr) under `--all`
 with the third-generation compiler and lowerer. The editor tests share the
 [same assembly](../native/dependent.lyr) of the dependent checker and renderer.
-Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
-consists of `arena.lyr`, `syntax.lyr`, `terms.lyr`, `substitution.lyr`,
+Each unit goes through [join.sh](../../../.x/join.sh), which closes every file as a
+module, and then through the
+[wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
+Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`, `terms.lyr`, `substitution.lyr`,
 `kernel.lyr`, `kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`,
-`check.lyr`, `declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The CLI
-filter exceeds C0's former 81,919 source bytes, so the joined core drops indentation and
-whole-line comments through
-[bind_input.lyr](../../../lyren/build/native/bind_input.lyr). The compiled image is the
-same. The pass adds `specialize.lyr`.
+`check.lyr`, `declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The
+pass adds `specialize.lyr`.
 
 | Filter | Files in order |
 | --- | --- |
 | check | core, `main.lyr` |
 | stage | pass, `specialize_main.lyr` |
-| function | pass, `tests/dependent/specialize/function_entry.lyr` |
-| rejection | pass, `tests/compiler/evidence/rejection.lyr` |
+| function | pass, `tests/function_entry.lyr` |
+| rejection | pass, `tests/rejection.lyr` |
 | cli | `dialect.lyr`, pass, `executable.lyr` |
 | render | editor prefix, core, `lyren/lsp/render.lyr` |
 
@@ -273,10 +272,15 @@ The other 21 rows stay pending.
 
 ## Rechecking closed evidence
 
-[The kernel probe](mutations.lyr) takes a single raw byte. Compile the core
-followed by the probe and its cases: `pairs.lyr` and [kernel.lyr](kernel.lyr)
-for the bytes below 122, `sums.lyr`, `groups.lyr`, `functions.lyr` and
-`families.lyr` for the others. One unit cannot hold them all. First the source must elaborate and pass
+[The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
+takes a single raw byte. Compile the core followed by the probe's cases and the
+probe. The module `cases` has three variants:
+[cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
+imports `pairs.lyr` and has the bytes below 122,
+[cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
+imports `sums.lyr`, `groups.lyr` and `functions.lyr` for the others, and
+[cases.records.lyr](../../../lyren/compiler/dependent/tests/cases.records.lyr)
+has the evidence that no source leads to. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -449,31 +453,31 @@ check of the motive case 94 gives K, and without that of the method cases
 97 and 102. In cases 104 to 106 the result `true` hides the change, which
 the retained call still holds.
 
-[pairs.lyr](pairs.lyr) holds the changes 107 to 121. Without the check that the
+[pairs.lyr](../../../lyren/compiler/dependent/tests/pairs.lyr) holds the changes 107 to 121. Without the check that the
 pair's type is well formed case 118 gives K, without that of the first
 component case 121 and without that of the second 108, 110 and 120.
 Without labels in conversion case 116 does.
 
-[sums.lyr](sums.lyr) holds the changes 122 to 141. Case 130 gives K without
+[sums.lyr](../../../lyren/compiler/dependent/tests/sums.lyr) holds the changes 122 to 141. Case 130 gives K without
 the check of the motive's type, case 123 without that of a method and case
 125 without that of their number. Case 141 does if the mark of a listed
 constructor is not required. Without the check of the payload's universe, of
 strict positivity, of a constructor's sum or of an empty list, cases 134,
 132, 139 and 136 fail only at a later declaration.
 
-[groups.lyr](groups.lyr) holds the changes 166 to 180. Case 167 gives K if a
+[groups.lyr](../../../lyren/compiler/dependent/tests/groups.lyr) holds the changes 166 to 180. Case 167 gives K if a
 sum of the group counts as older, 168 without the check of its parameters,
 169 without that of their number, 170 without that of the order, 171 without
 that of the constructor's group and 173 without the search in the family's
 type. Case 178 does without the check of the number of methods. Case 180 does
 if a motive may be about any sum, and would then prove what case 179 assumes.
 
-[functions.lyr](functions.lyr) holds the changes 181 to 188. Without the check
+[functions.lyr](../../../lyren/compiler/dependent/tests/functions.lyr) holds the changes 181 to 188. Without the check
 of a function's input cases 182 to 184 give K, and without that of its result
 case 184. Case 186 does without the check of a method's type and case 188
 without the comparison of a call with its result, whose type is right.
 
-[families.lyr](families.lyr) holds the changes 142 to 165. Each case that fails
+[cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr) holds the changes 142 to 165. Each case that fails
 gives K without one check: 144, 145, 147 and 148 without that of the
 places of the sum, 150 and 152 without those of the universe of an input and
 of an index, 153 without the search for the sum in its own family, 155
@@ -484,7 +488,7 @@ parameter and 165 if a mark from before the check counts.
 Without the comparison of the parameters case 143 fails only at the
 declaration of `nil`. Several checks refuse case 146.
 
-A filter of its own holds [evidence that no source leads to](records.lyr), so
+A filter of its own holds [evidence that no source leads to](../../../lyren/compiler/dependent/tests/cases.records.lyr), so
 that a fault of the elaborator could not pass either. Each run must exit 1 with
 E38@4 and LF.
 

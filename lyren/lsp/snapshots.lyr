@@ -1,11 +1,17 @@
 // Recover immutable snapshots from the host by URI. An edit works on a copy
 // and writes a snapshot only once the whole notification has passed, so a
 // failed range or a stale version cannot modify saved bytes.
+let env.deps.compiler.dependent.dialect.(dependent_source)
+let env.package.common
+let env.package.common.(move, require)
+let env.package.hints.(skip_layout)
+let env.package.json.(field, following, kind, length, start_at, unsigned)
+let env.package.next
 
 // Where a position of a request points: nowhere, since its fields are no
 // line and column, outside the document or inside a surrogate pair, where a
 // query finds nothing, or at an address of the snapshot.
-let place_in_text := (
+let {package} place_in_text := (
   | malformed
   | outside
   | inside u32
@@ -21,15 +27,15 @@ let offset :=
       match x with
         | 10 -> outside
         | 13 -> outside
-        | _ when col < units x -> outside
-        | _                    -> offset b (i + stride x) end 0 (col - units x)
+        | _ when col < common.units x -> outside
+        | _ -> offset b (i + common.stride x) end 0 (col - common.units x)
     )
     | _ -> match get (b, i) with
       | 10 -> offset b (i + 1) end (line - 1) col
-      | 13 -> offset b (i + line_break b i end) end (line - 1) col
+      | 13 -> offset b (i + common.line_break b i end) end (line - 1) col
       | _  -> offset b (i + 1) end line col
 
-let position : (bytes, u32, u32, u32) -> place_in_text :=
+let {package} position : (bytes, u32, u32, u32) -> place_in_text :=
   | (b, src, end, pos) -> (
     let line := unsigned b (field b pos (bytes "line"));
     let col  := unsigned b (field b pos (bytes "character"));
@@ -40,7 +46,7 @@ let position : (bytes, u32, u32, u32) -> place_in_text :=
   )
 
 // The address of a position that must point into the text.
-let address_of :=
+let {package} address_of :=
   | (at : place_in_text) : u32 -> match at with
     | inside i  -> i
     | outside   -> write 256
@@ -110,7 +116,7 @@ let line_below :=
     | 0                 -> p
     | _ when p = 782144 -> write 256
     | _ -> (
-      let width := line_break b p 782144;
+      let width := common.line_break b p 782144;
       match width with
         | 0 -> line_below b (p + 1) n
         | _ -> line_below b (p + width) (n - 1)
@@ -128,8 +134,8 @@ let column :=
         | _ when col = 0 -> p
         | 10             -> p
         | 13             -> p
-        | _ when col < units x -> write 256
-        | _                    -> column b (p + stride x) (col - units x)
+        | _ when col < common.units x -> write 256
+        | _ -> column b (p + common.stride x) (col - common.units x)
     )
 
 let line_and_column :=
@@ -172,7 +178,7 @@ let patch :=
     raised b head tail line line
   )
 
-let replace :=
+let {package} replace :=
   | (b : bytes) (dst item : u32) : u32 -> (
     let n       := length b item;
     let bounded := require (n < 131073);
@@ -192,13 +198,13 @@ let changes :=
   | (b : bytes) (around : text_gap) (item last : u32) : text_gap -> match item with
     | _ when item = last -> around
     | _ -> (
-      let text  := field b item (bytes "text");
-      let valid := require (kind (b, text) = 34);
-      let range := field b item (bytes "range");
-      let next  := match range with
+      let text    := field b item (bytes "text");
+      let valid   := require (kind (b, text) = 34);
+      let range   := field b item (bytes "range");
+      let dst_end := match range with
         | 0 -> below_gap b (start_at b text + 1) (length b text)
         | _ -> patch b around range text;
-      changes b next (following b item) last
+      changes b dst_end (following b item) last
     )
 
 let trailing_space :=
@@ -216,9 +222,9 @@ let alone_at :=
   | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
     let n := size marker;
     match n with
-      | _ when end - i < n          -> false
-      | _ when equal b i marker 0 n -> trailing_space b (i + n) end
-      | _                           -> false
+      | _ when end - i < n                 -> false
+      | _ when common.equal b i marker 0 n -> trailing_space b (i + n) end
+      | _                                  -> false
   )
 
 let line_end :=
@@ -239,7 +245,7 @@ let suite_at :=
       | _ -> suite_at b (line_end b start end) end marker
   )
 
-let config_uri :=
+let {package} config_uri :=
   | (b : bytes) (uri : u32) : bool -> (
     let n      := length b uri;
     let suffix := bytes ".config.lyr";
@@ -247,31 +253,31 @@ let config_uri :=
     let start  := end - size suffix;
     match n with
       | _ when n < size suffix         -> false
-      | _ when n = size suffix         -> equal b (end - n) suffix 0 n
-      | _ when get (b, start - 1) = 47 -> equal b start suffix 0 (size suffix)
+      | _ when n = size suffix         -> common.equal b (end - n) suffix 0 n
+      | _ when get (b, start - 1) = 47 -> common.equal b start suffix 0 (size suffix)
       | _                              -> false
   )
 
-let snapshot : (bytes, u32, u32, u32, u32) -> u32 :=
+let {package} snapshot : (bytes, u32, u32, u32, u32) -> u32 :=
   | (b, uri, version, src, end) -> (
-    let check := match reader_of b uri with
-      | configuration -> 7
-      | next_dialect  -> next_operation b
-      | first_dialect -> match src with
+    let check := match next.reader_of b uri with
+      | next.configuration -> 7
+      | next.next_dialect  -> next.operation b
+      | next.first_dialect -> match src with
         | _ when dependent_source b src end              -> 8
         | _ when suite_at b src end (bytes "env.test (") -> 14
         | _                                              -> 6;
     let action := write check;
-    let stamp  := write_word version;
-    send (b, src, end - src)
+    let stamp  := common.write_word version;
+    common.send (b, src, end - src)
   )
 
-let change :=
+let {package} change :=
   | (b : bytes) (uri items version n : u32) : u32 -> (
     let valid    := require (kind (b, items) = 91);
     let last     := following b items;
     let nonempty := require (items + 12 < last);
-    let previous := word b 519996;
+    let previous := common.word b 519996;
     match version with
       | _ when previous + 2147483648 < version + 2147483648 -> (
         let around := below_gap b 520000 (n - 4);

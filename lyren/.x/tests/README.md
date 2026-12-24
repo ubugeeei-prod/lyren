@@ -496,10 +496,10 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
-cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
-  "$d"/{paths,pairs,sums,groups,check,declarations,facts,display}.lyr \
-  "$d"/{specialize,executable}.lyr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
+bash .x/join.sh "$d"/{dialect,arena,syntax,terms,substitution,kernel}.lyr \
+  "$d"/{kernel_sums,paths,pairs,sums,groups,check,declarations,facts}.lyr \
+  "$d"/{display,specialize,executable}.lyr |
+  "$work/c0_wide" | "$work/lower" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}
 "$work/matrix"
 printf U > "$work/lists"

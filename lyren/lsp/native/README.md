@@ -10,15 +10,15 @@ next-dialect filters only after a client chooses that dialect.
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lyr) stages the host
-and its fourteen filters. Each row goes through C0 and the native file filter
-lowerer. All paths in this table are relative to `lyren/`. Both editor
-filters start with `lsp/common.lyr` and `lsp/response.lyr`. For the router
-only, insert `compiler/dependent/dialect.lyr` between those files. The
+and its fourteen filters. Each row goes through the
+[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
+native file filter lowerer. All paths in this table are relative to `lyren/`. Both
+editor filters start with `lsp/common.lyr` and `lsp/response.lyr`. For the router
+only, `compiler/dependent/dialect.lyr` stands between those files. The
 next-dialect filters stay out of the tool archive, as the host does, and
 `fmt_next` is the [formatter of lyren fmt --next](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
-in the order of its README. The builders compile these filters with the
-[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens).
+in the order of its README.
 
 | Executable | Concatenation order |
 | --- | --- |

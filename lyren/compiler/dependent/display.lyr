@@ -1,26 +1,31 @@
 // Render checked types for type queries, hover and diagnostics. Units
 // that only inspect occurrences need facts.lyr alone.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, load32, second, third)
+let env.package.dependent.facts
+let env.package.dependent.facts.(print_text)
+let env.package.dependent.syntax.(split_nat)
 
 // Allocate the vocabulary once per query. Byte literals consume arena
 // space on each evaluation, even when the same type occurs many times.
-let type_symbols :=
+let {public} type_symbols :=
   | (_ : u32) : bytes ->
     "... + | (\xe2\x88\x80 ( : ) -> type levelu32booltruefalse(max natusage @ 0 = refl(elim , "
 
 // Print the n bytes of the vocabulary from start.
 let symbol :=
-  | (pool : bytes) (start n : u32) -> print_slice pool start n
+  | (pool : bytes) (start n : u32) -> facts.print_slice pool start n
 
 // Render normal forms, never unchecked source annotations. A budget
 // bounds expansion of shared terms. Identifier bytes are plain ASCII.
-let show_id :=
+let {super} show_id :=
   | (b pool : bytes) (id : u32) : u32 -> (
     let n     := first b id;
-    let start := 64 + at_pos b id;
+    let start := 64 + arena.at_pos b id;
     match true with
       | _ when id = 0 -> write 95
       | _ when 96 < n -> symbol pool 0 3
-      | _             -> print_slice b start n
+      | _             -> facts.print_slice b start n
   )
 
 let padded :=
@@ -33,7 +38,7 @@ let padded :=
 
 let show_nat :=
   | (b pool : bytes) (n left : u32) : u32 -> match true with
-    | _ when n < 1000000000 -> print_num n
+    | _ when n < 1000000000 -> arena.print_num n
     | _ when left = 0       -> symbol pool 0 3
     | _ -> (
       let (low, high) := split_nat b n;
@@ -55,10 +60,10 @@ let show_rank :=
 
 // Show the usage written after a binder name, if any. Expanded output,
 // selected by the word at 60, also shows an inferred zero.
-let show_usage :=
+let {super} show_usage :=
   | (b pool : bytes) (key : u32) : u32 -> match second b key with
-    | 0 when load32 b 60 = 0     -> 0
-    | 0 when zero_inferred b key -> symbol pool 61 4
+    | 0 when load32 b 60 = 0           -> 0
+    | 0 when arena.zero_inferred b key -> symbol pool 61 4
     | 0 -> 0
     | _ -> (
       let at := symbol pool 61 3;
@@ -70,7 +75,7 @@ let show_binder :=
   | (b pool : bytes) (p kind : u32) : u32 -> (
     let key      := first b p;
     let id       := third b key;
-    let implicit := braces b key;
+    let implicit := arena.braces b key;
     let prefix   := match kind with
       | 12            -> symbol pool 6 2
       | _ when id = 0 -> 0
@@ -97,8 +102,8 @@ let show_term :=
   | (b pool : bytes) (p : u32) : u32 -> match load32 b 44 with
     | 0 -> symbol pool 0 3
     | _ -> (
-      let left := store32 b 44 (load32 b 44 - 1);
-      let kind := tag_of b p;
+      let left := arena.store32 b 44 (load32 b 44 - 1);
+      let kind := arena.tag_of b p;
       let x    := first b p;
       let y    := second b p;
       match kind with
@@ -127,15 +132,15 @@ let show_term :=
           | 0 -> symbol pool 68 4
           | _ -> show_path b pool y (third b p)
         | 39 -> show_triple b pool 72 6 x y (third b p)
-        | 49 -> show_id b pool (third  b p)
-        | 50 -> show_id b pool (at_pos b p)
+        | 49 -> show_id b pool (third b p)
+        | 50 -> show_id b pool (arena.at_pos b p)
         | 51 -> show_induction b pool x y (third b p)
         | 46 -> show_product b pool (third b x) y (third b p)
         | 47 -> show_product b pool 0 x y
         | 48 -> (
           let pair := show_term b pool x;
           let dot  := write 46;
-          print_num y
+          arena.print_num y
         )
         | _  -> show_binder b pool p kind
     )
@@ -219,27 +224,27 @@ let show_methods :=
       show_methods b pool (second b methods)
     )
 
-let display_type :=
+let {public} display_type :=
   | (b pool : bytes) (p : u32) : u32 -> (
-    let budget := store32 b 44 32;
+    let budget := arena.store32 b 44 32;
     show_term b pool p
   )
 
 // One checked occurrence as lyren types prints it: its byte offset, spelling
 // and type, separated by tabs. The editor's hover row starts the same way
 // and adds columns, so the caller ends the row.
-let type_fields :=
+let {public} type_fields :=
   | (b pool : bytes) (start n ty : u32) : u32 -> (
-    let _ := print_num start;
+    let _ := arena.print_num start;
     let _ := write 9;
-    let _ := print_slice b (64 + start) n;
+    let _ := facts.print_slice b (64 + start) n;
     let _ := write 9;
     display_type b pool ty
   )
 
 let type_rows :=
   | (b pool : bytes) (last : u32) : u32 -> (
-    let (p, start, n, ty) := next_fact b last;
+    let (p, start, n, ty) := facts.next b last;
     match p with
       | 0 -> 0
       | _ -> (
@@ -249,15 +254,15 @@ let type_rows :=
       )
   )
 
-let write_facts :=
+let {public} write_facts :=
   | (b : bytes) : u32 -> type_rows b (type_symbols 0) 0
 
 // CLI checks and executable builds report the same instantiated types.
 let show_mismatch :=
-  | (b pool : bytes) (expected actual : u32) -> match tag_of b expected with
+  | (b pool : bytes) (expected actual : u32) -> match arena.tag_of b expected with
     | 29 -> (
       let _ := print_text " at input ";
-      let _ := print_num (third b expected + 1);
+      let _ := arena.print_num (third b expected + 1);
       let _ := print_text ". Candidates are ";
       let _ := display_type b pool expected;
       match actual with
@@ -274,7 +279,7 @@ let show_mismatch :=
       display_type b pool actual
     )
 
-let mismatch :=
+let {public} mismatch :=
   | (b : bytes) -> (
     let expected := load32 b 36;
     match expected with

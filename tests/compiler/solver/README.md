@@ -21,7 +21,7 @@ empty stderr.
 6. Build [mutants.lyr](../../../tono/tests/mutants.lyr) with the library of the
    solver, let it change the certificates of phase B and require its counts to equal
    [mutants.txt](../../solver/mutants.txt).
-7. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lyr)
+7. Build the [kernel adapter](../../../lyren/compiler/dependent/solver/solver.lyr)
    from the dependent checker core and run it once per phase B frame.
    The joined lines must equal [kernel.txt](../../solver/kernel.txt).
 8. Run the adapter on the frames of client phase F, which no solver sees.

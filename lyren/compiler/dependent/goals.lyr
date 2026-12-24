@@ -3,6 +3,13 @@
 // at or before the cursor at 65608, its scope at 65612 and its expected
 // type at 65616. Names and types come from validated ASCII source and the
 // fixed display vocabulary, so none of their bytes needs a JSON escape.
+let env.package.dependent.arena
+let env.package.dependent.arena.(at_pos, first, load32, print_num, second, source)
+let env.package.dependent.declarations
+let env.package.dependent.display.(display_type, show_id, show_usage, type_symbols)
+let env.package.dependent.facts.(print_text)
+let env.package.dependent.syntax.(letter, same_name, skip)
+
 let json_type :=
   | (b pool : bytes) (ty : u32) : u32 -> (
     let _ := write 34;
@@ -47,7 +54,7 @@ let code_offset :=
   )
 
 let error_fields :=
-  | (b pool : bytes) -> match failed b with
+  | (b pool : bytes) -> match arena.failed b with
     | false -> 0
     | true  -> (
       let _ := print_text ",\"error\":{";
@@ -59,7 +66,7 @@ let error_fields :=
 // A parsed name keeps its length and, once resolved, its type. Semantic
 // variables have no length.
 let typed_name :=
-  | (b : bytes) (p : u32) : bool -> match tag_of b p with
+  | (b : bytes) (p : u32) : bool -> match arena.tag_of b p with
     | 1 when 0 < first b p -> 0 < second b p
     | _                    -> false
 
@@ -108,10 +115,10 @@ let name_fields :=
 let declaration_at :=
   | (b : bytes) (p cursor latest : u32) (after_registration : bool) : u32 ->
     match true with
-      | _ when p = load32 b 20    -> latest
-      | _ when tag_of b p = 31    -> declaration_at b (p + 20) cursor latest true
-      | _ when tag_of b p = 60    -> declaration_at b (p + 20) cursor latest true
-      | _ when after_registration -> match tag_of b p with
+      | _ when p = load32 b 20       -> latest
+      | _ when arena.tag_of b p = 31 -> declaration_at b (p + 20) cursor latest true
+      | _ when arena.tag_of b p = 60 -> declaration_at b (p + 20) cursor latest true
+      | _ when after_registration -> match arena.tag_of b p with
         | 1 when cursor < header_start b p -> latest
         | 1 when 0 < first b p             -> declaration_at b (p + 20) cursor p false
         | _ -> declaration_at b (p + 20) cursor latest true
@@ -160,11 +167,11 @@ let hidden :=
   | (b : bytes) (inner cell : u32) : bool -> match true with
     | _ when inner = cell -> false
     | _ when same_name b (first b inner) (first b cell) -> true
-    | _                                                 -> hidden b (third b inner) cell
+    | _ -> hidden b (arena.third b inner) cell
 
 // A level binder's local value wraps its key in a level (15).
 let binder_key :=
-  | (b : bytes) (value : u32) : u32 -> match tag_of b value with
+  | (b : bytes) (value : u32) : u32 -> match arena.tag_of b value with
     | 15 -> first b value
     | _  -> value
 
@@ -174,7 +181,7 @@ let hypothesis :=
   | (b pool : bytes) (top cell : u32) : u32 -> (
     let _           := write 34;
     let _           := show_id b pool (first b cell);
-    let _           := store32 b 44 32;
+    let _           := arena.store32 b 44 32;
     let binder_cell := second b cell;
     let _           := show_usage b pool (binder_key b (first b binder_cell));
     let _           := match hidden b top cell with
@@ -199,7 +206,7 @@ let hypotheses :=
     | 0 -> 0
     | _ -> (
       let domain   := second b (second b cell);
-      let previous := hypotheses b pool top (third b cell);
+      let previous := hypotheses b pool top (arena.third b cell);
       let _        := match true with
         | _ when previous = 0      -> print_text "{\"names\":["
         | _ when previous = domain -> write 44
@@ -244,7 +251,7 @@ let context :=
 // Binders (11, 12, 46) keep their name first. An arrow without a name has
 // none.
 let binder_name :=
-  | (b : bytes) (p : u32) : u32 -> match tag_of b p with
+  | (b : bytes) (p : u32) : u32 -> match arena.tag_of b p with
     | 11 -> first b p
     | 12 -> first b p
     | 46 -> first b p
@@ -335,13 +342,13 @@ let fill :=
 
 // As in the solver bridge, every check starts from clear registers and
 // global buckets. The probe starts empty at the cursor.
-let fresh_check :=
+let {super} fresh_check :=
   | (b : bytes) (n cursor : u32) : u32 -> (
     let _ := fill b 0      64     0 256;
     let _ := fill b 960000 964096 0 256;
     let _ := fill b 65600  65620  0 256;
-    let _ := store32 b 65604 cursor;
-    check_declarations b n
+    let _ := arena.store32 b 65604 cursor;
+    declarations.check_all b n
   )
 
 // A declaration rejected before the cursor's one leaves no context at
@@ -368,13 +375,13 @@ let recover :=
       | _ when 98304 < spent + stop + limit -> count
       | _ when own < load32 b 8             -> count
       | _ -> (
-        let _     := store32 notes entry rejected;
-        let _     := store32 notes (entry + 4) (load32 b 28);
-        let _     := store32 notes (entry + 8) stop;
+        let _     := arena.store32 notes entry rejected;
+        let _     := arena.store32 notes (entry + 4) (load32 b 28);
+        let _     := arena.store32 notes (entry + 8) stop;
         let after := next_declaration b rejected n;
         let _     := fill b (64 + rejected) (64 + after) 32 10;
         let _     := fresh_check b limit cursor;
-        match failed b with
+        match arena.failed b with
           | true  -> recover b notes limit cursor after (spent + stop) (count + 1)
           | false -> count + 1
       )
@@ -417,7 +424,7 @@ let recovery_fields :=
   )
 
 // S0 source has no dependent goals. C0 checks it on its own.
-let s0_goals :=
+let {super} s0_goals :=
   | (cursor : u32) : u32 -> (
     let _ := print_text "{\"status\":\"s0\",\"cursor\":";
     let _ := print_num cursor;
@@ -428,10 +435,10 @@ let s0_goals :=
 // recheck. After a rejection the context is the partial state that the
 // last check reached. Every check runs before the first byte of output,
 // so a trap leaves none.
-let write_goals :=
+let {super} write_goals :=
   | (b : bytes) (n cursor : u32) : u32 -> (
     let notes         := alloc 96;
-    let rejected_unit := failed b;
+    let rejected_unit := arena.failed b;
     let count         := match rejected_unit with
       | true  -> recover b notes n cursor 0 0 0
       | false -> 0;

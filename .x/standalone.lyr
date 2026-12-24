@@ -32,6 +32,17 @@ let native_path :=
 let native_source :=
   | (leaf : bytes) : u32 -> file (native_path leaf)
 
+// The text of a unit in the tree at dir, or in this one for 0. The paths stand
+// in the order that .x/join.sh describes.
+let joined_in :=
+  | (dir paths : u32) : u32 -> (
+    let argv   := append (literal "bash\t.x/join.sh\t") paths;
+    let status := capture_in argv 0 dir;
+    let _      := log (stream 2);
+    let _      := ensure (status = 0) "The files of a unit do not join.\n";
+    stream 1
+  )
+
 // The linker asks for memory. The script puts that line in front of the unit.
 let linker_source :=
   | (_ : u32) : u32 -> (
@@ -44,7 +55,7 @@ let linker_source :=
     let shared   := cat encoding code (append records segments);
     let process  := append threads (native_path "linux_process.lyr");
     let paths    := cat table shared process;
-    command (append (literal "bash\t.x/join.sh\t") paths)
+    joined_in 0 paths
   )
 
 // Comparing costs about 1,100 instructions for each byte. A process has five
@@ -202,23 +213,25 @@ let build_from :=
     probe_exe dir leaf (append build path)
   )
 
+// A program over the specializer without spare blanks and comment lines. That
+// keeps the private checker within C0's input limit as its rules grow and
+// changes no image.
+let specializer_unit :=
+  | (dir : u32) (entry : bytes) : u32 -> (
+    let checker := append (dependent_inputs 0) (literal "\t");
+    let program := append (dependent_path "specialize.lyr\t") (dependent_path entry);
+    let raw     := joined_in 0 (append checker program);
+    let source  := stage_file dir "specializer-unit.lyr" raw;
+    let trim    := append (literal "env\t-i\tPATH=\t") (join dir (literal "trim"));
+    run trim source
+  )
+
 let replay_specialization :=
   | (lyren dir : u32) : u32 -> (
-    let build := append lyren (literal "\tbuild\t");
-
-    // Keep the private checker within C0's input limit as its rules grow.
-    // Preserve the specialization inputs and generated programs byte for byte.
-    let raw     := command (append (literal "cat\t") (dependent_inputs 0));
-    let source  := stage_file dir "checker-source.lyr" raw;
-    let trim    := append (literal "env\t-i\tPATH=\t") (join dir (literal "trim"));
-    let checker := run trim source;
-
-    let core := append checker (file (dependent_path "specialize.lyr"));
-
-    let entry := file (dependent_path "specialize_main.lyr");
-
-    let stage     := build_from build dir "specialize" (append core entry);
-    let test      := append core (specialize_file "rejections.lyr");
+    let build     := append lyren (literal "\tbuild\t");
+    let main_unit := specializer_unit dir "specialize_main.lyr";
+    let stage     := build_from build dir "specialize" main_unit;
+    let test      := specializer_unit dir "tests/rejections.lyr";
     let rejects   := build_from build dir "rejections" test;
     let errors    := command rejects;
     let _         := ensure (length errors = 0) "Rejection suite produced output.\n";
@@ -228,7 +241,7 @@ let replay_specialization :=
     let identity  := command (append build (specialize_input "identity_s0.lyr"));
     let mismatch  := "Overloaded identity changed machine code.\n";
     let _         := ensure (same generated identity) mismatch;
-    let body      := append core (specialize_file "function_entry.lyr");
+    let body      := specializer_unit dir "tests/function_entry.lyr";
     let fn        := build_from build dir "function" body;
     let lowered   := run fn (specialize_input "pipeline.lyr");
     let ops       := specialize_file "operations.lyr";

@@ -14,56 +14,60 @@
 // word is the sort, plus 256 times the path term a proof inhabits. The goal
 // picks the theory whose prelude gives the obligation its meaning: 1 for
 // naturals, 4 for paths.
-let bridge_word :=
+let env.package.dependent.arena.(load32, store32)
+let env.package.dependent.solver.induction
+let env.package.dependent.solver.path
+
+let {super} word :=
   | (b : bytes) (i : u32) : u32 -> load32 b ((6144 + i) * 4)
 
-let bridge_set :=
+let {super} set :=
   | (b : bytes) (i n : u32) : u32 -> store32 b ((6144 + i) * 4) n
 
 // Refusals: 1 malformed, 2 premise not earlier, 3 unknown rule, 4 shape
 // without a reconstruction, 5 weight or premise count, 6 sort outside the
 // theory, such as wrapping words, 7 numeral beyond the kernel depth,
 // 8 text capacity.
-let bridge_refuse :=
-  | (b : bytes) (reason : u32) : u32 -> match bridge_word b 5 with
-    | 0 -> bridge_set b 5 reason
+let {super} refuse :=
+  | (b : bytes) (reason : u32) : u32 -> match word b 5 with
+    | 0 -> set b 5 reason
     | _ -> 0
 
-let bridge_refused :=
-  | (b : bytes) : bool -> 0 < bridge_word b 5
+let {super} refused :=
+  | (b : bytes) : bool -> 0 < word b 5
 
 // Source bytes start at 64 in the checker arena and end before the plan.
-let bridge_byte :=
+let {super} put_byte :=
   | (b : bytes) (c : u32) : u32 -> (
-    let at := bridge_word b 4;
+    let at := word b 4;
     match at < 24000 with
       | true  -> (
         let _ := put (b, 64 + at, c);
-        bridge_set b 4 (at + 1)
+        set b 4 (at + 1)
       )
-      | false -> bridge_refuse b 8
+      | false -> refuse b 8
   )
 
-let bridge_text :=
+let {super} put_text :=
   | (b text : bytes) (i : u32) : u32 -> match i = size text with
     | true  -> 0
     | false -> (
-      let _ := bridge_byte b (get (text, i));
-      bridge_text b text (i + 1)
+      let _ := put_byte b (get (text, i));
+      put_text b text (i + 1)
     )
 
-let bridge_number :=
+let put_number :=
   | (b : bytes) (n : u32) : u32 -> (
     let _ := match n < 10 with
       | true  -> 0
-      | false -> bridge_number b (n / 10);
-    bridge_byte b (48 + n % 10)
+      | false -> put_number b (n / 10);
+    put_byte b (48 + n % 10)
   )
 
-let bridge_named :=
+let {super} put_named :=
   | (b text : bytes) (n : u32) : u32 -> (
-    let _ := bridge_text b text 0;
-    bridge_number b n
+    let _ := put_text b text 0;
+    put_number b n
   )
 
 // Naturals are Church numerals and order is the least relation closed
@@ -118,7 +122,7 @@ let path_line :=
   | _ -> ""
 
 // Theory 1 writes the natural prelude, theory 4 the path prelude.
-let bridge_prelude :=
+let {super} prelude :=
   | (b : bytes) (theory i : u32) : u32 -> (
     let line := match theory with
       | 4 -> path_line i
@@ -126,98 +130,98 @@ let bridge_prelude :=
     match size line with
       | 0 -> 0
       | _ -> (
-        let _ := bridge_text b line 0;
-        bridge_prelude b theory (i + 1)
+        let _ := put_text b line 0;
+        prelude b theory (i + 1)
       )
   )
 
 // Numeral n is defined from its predecessor so each definition stays
 // shallow. The kernel normalizes it to n nested successors.
-let bridge_numerals :=
+let {super} numerals :=
   | (b : bytes) (n last : u32) : u32 -> match last < n with
     | true  -> 0
     | false -> (
-      let _ := bridge_named b "let n" n;
-      let _ := bridge_text b " : nat := suc " 0;
+      let _ := put_named b "let n" n;
+      let _ := put_text b " : nat := suc " 0;
       let _ := match n with
-        | 1 -> bridge_text b "zero" 0
-        | _ -> bridge_named b "n" (n - 1);
-      let _ := bridge_byte b 10;
-      bridge_numerals b (n + 1) last
+        | 1 -> put_text b "zero" 0
+        | _ -> put_named b "n" (n - 1);
+      let _ := put_byte b 10;
+      numerals b (n + 1) last
     )
 
 // Theory 1 holds naturals, theory 4 elements and proofs of paths.
-let bridge_within :=
-  | (b : bytes) (sort_id : u32) : bool -> match bridge_word b 6 with
+let within :=
+  | (b : bytes) (sort_id : u32) : bool -> match word b 6 with
     | 4 -> match sort_id with
       | 5 -> true
-      | _ -> bridge_known_sort b sort_id
+      | _ -> path.known_sort b sort_id
     | _ -> sort_id = 1
 
 // Print a prefix form from words of the given buffer in the theory of
 // the obligation. Return the next position, or zero after a refusal.
-let bridge_form :=
+let {super} form :=
   | (b : bytes) (at limit : u32) : u32 -> (
-    let kind    := bridge_word b at;
-    let foreign := match bridge_within b (bridge_word b (at + 1)) with
+    let kind    := word b at;
+    let foreign := match within b (word b (at + 1)) with
       | true  -> false
       | false -> true;
-    let operand := bridge_word b (at + 2);
+    let operand := word b (at + 2);
     match true with
-      | _ when limit < at + 3      -> bridge_refuse b 1
-      | _ when kind = 6            -> bridge_relation b "(lt " at limit
-      | _ when kind = 7            -> bridge_relation b "(le " at limit
-      | _ when kind = 14           -> bridge_path_form b at limit
-      | _ when kind = 8            -> bridge_law_form  b at limit
-      | _ when foreign             -> bridge_refuse b 6
-      | _ when kind = 1            -> bridge_slot b operand at
-      | _ when kind = 5            -> bridge_pair b "(" (at + 2) limit
-      | _ when bridge_word b 6 = 4 -> bridge_refuse b 4
-      | _ when kind = 2            -> bridge_constant b operand at
-      | _ when kind = 3            -> bridge_pair b "(add " (at + 2) limit
-      | _ when kind = 4            -> bridge_pair b "(mul " (at + 2) limit
-      | _                          -> bridge_refuse b 1
+      | _ when limit < at + 3 -> refuse b 1
+      | _ when kind = 6       -> relation b "(lt " at limit
+      | _ when kind = 7       -> relation b "(le " at limit
+      | _ when kind = 14      -> path.equation b at limit
+      | _ when kind = 8       -> induction.law_form b at limit
+      | _ when foreign        -> refuse b 6
+      | _ when kind = 1       -> put_slot b operand at
+      | _ when kind = 5       -> pair b "(" (at + 2) limit
+      | _ when word b 6 = 4   -> refuse b 4
+      | _ when kind = 2       -> constant b operand at
+      | _ when kind = 3       -> pair b "(add " (at + 2) limit
+      | _ when kind = 4       -> pair b "(mul " (at + 2) limit
+      | _                     -> refuse b 1
   )
 
 // Slots below 16 are variables of the session and the next 16 those of the
 // certificate. One of them can print as another.
-let bridge_slot :=
+let put_slot :=
   | (b : bytes) (slot at : u32) : u32 -> (
     let known := match slot < 16 with
-      | true  -> slot < bridge_word b 0
+      | true  -> slot < word b 0
       | false -> slot < 32;
     match known with
       | true  -> (
-        let _ := bridge_named b "v" (bridge_shown b slot);
+        let _ := put_named b "v" (induction.shown b slot);
         at + 3
       )
-      | false -> bridge_refuse b 1
+      | false -> refuse b 1
   )
 
 // Comparisons print only in theory 1, whose prelude defines them.
-let bridge_relation :=
-  | (b head : bytes) (at limit : u32) : u32 -> match bridge_word b 6 with
-    | 1 -> bridge_pair b head (at + 1) limit
-    | _ -> bridge_refuse b 4
+let relation :=
+  | (b head : bytes) (at limit : u32) : u32 -> match word b 6 with
+    | 1 -> pair b head (at + 1) limit
+    | _ -> refuse b 4
 
-let bridge_constant :=
+let constant :=
   | (b : bytes) (n at : u32) : u32 -> match true with
-    | _ when 24 < n -> bridge_refuse b 7
+    | _ when 24 < n -> refuse b 7
     | _ -> (
       let _ := match n with
-        | 0 -> bridge_text  b "zero" 0
-        | _ -> bridge_named b "n"    n;
+        | 0 -> put_text  b "zero" 0
+        | _ -> put_named b "n"    n;
       at + 3
     )
 
-let bridge_pair :=
+let pair :=
   | (b head : bytes) (at limit : u32) : u32 -> (
-    let _      := bridge_text b head 0;
-    let middle := bridge_form b at   limit;
-    let _      := bridge_byte b 32;
+    let _      := put_text b head 0;
+    let middle := form b at limit;
+    let _      := put_byte b 32;
     let next   := match middle with
       | 0 -> 0
-      | _ -> bridge_form b middle limit;
-    let _ := bridge_byte b 41;
+      | _ -> form b middle limit;
+    let _ := put_byte b 41;
     next
   )

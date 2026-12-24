@@ -93,15 +93,15 @@ The paths of the reader's refusals start with lyren/.x/tests/types/levels/.
 
 ## Run on Apple silicon
 
-Build the CLI filter like any C0 unit after trimming it, then send a
-source after its request byte.
+Build the CLI filter with the wide compiler, then send a source after its
+request byte.
 
 ```text
-cat lyren/compiler/dependent/{dialect,arena,syntax,terms,substitution}.lyr \
-  lyren/compiler/dependent/{kernel,kernel_sums,paths,pairs}.lyr \
+bash .x/join.sh lyren/compiler/dependent/{dialect,arena,syntax,terms}.lyr \
+  lyren/compiler/dependent/{substitution,kernel,kernel_sums,paths,pairs}.lyr \
   lyren/compiler/dependent/{sums,groups,check,declarations,facts,display}.lyr \
-  lyren/compiler/dependent/{specialize,executable}.lyr | trim > cli.lyr
-# c0, lower and ld the unit, then:
+  lyren/compiler/dependent/{specialize,executable}.lyr > cli.lyr
+# c0_wide, lower and ld the unit, then:
 printf 'Tlet observed : type 1 := type 0' | ./cli
 ```
 

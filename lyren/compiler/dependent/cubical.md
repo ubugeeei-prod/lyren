@@ -109,10 +109,10 @@ programs keep their results.
 
 | Library | Use |
 | --- | --- |
-| `true_face`, `atom_face`, `both_faces`, `either_face`, `same_face`, `uncovered` | The faces of paths and transports, as they are |
-| `dimension_face`, `replaced_face` | The same on the new normal form of terms |
-| `independent` | A face must not mention the dimension that its record binds |
-| `side`, `extent_of`, `side_on`, `next_overlap`, `open_box`, `composed` | Step 3, as they are. A value is the record of a term |
+| `true_face`, `atom`, `both`, `either`, `same` and `uncovered` of `faces` | The faces of paths and transports, as they are |
+| `dimension_face` and `replaced` of `faces` | The same on the new normal form of terms |
+| `independent` of `systems` | A face must not mention the dimension that its record binds |
+| `side`, `extent_of`, `side_on`, `next_overlap`, `open_box` and `composed` of `systems` | Step 3, as they are. A value is the record of a term |
 
 New are the normal form of terms and everything about types. The libraries only
 say where two values must agree, and the kernel compares them.

@@ -1,0 +1,382 @@
+// Rebuild instances of laws and induction. The statement holds for any type
+// that has the declared constructors and their induction principle, so the
+// kernel needs no declaration of the type. The principle is a binder with
+// one case per constructor and a claim about each input of the carrier:
+//
+//   (i16 : forall (x : c0) (p : c0 -> type 0) (m0 : p v0)
+//     (m1 : forall (a0 : c0) (r0 : p a0) -> p (v1 a0)) -> p x)
+//
+// Rule 8 applies a law to one form for each variable it lists, rule 9 names
+// the claim about an input and rule 10 applies the principle. Plan words
+// 1248 on hold the slots of the constructors. Word 1248 + s belongs to the
+// certificate variable s: its sort, plus 256 times the variable of the
+// induction, plus 65,536 times the form that its claim comes from.
+let env.package.dependent.solver
+let env.package.dependent.solver.check
+let env.package.dependent.solver.main
+let env.package.dependent.solver.path
+let env.package.dependent.solver.proof
+
+let {super} law_form :=
+  | (b : bytes) (at limit : u32) : u32 -> (
+    let _    := solver.put_text b "(forall" 0;
+    let _    := binder b (solver.word b (at + 3)) (solver.word b (at + 2));
+    let _    := solver.put_text b " -> " 0;
+    let stop := solver.form b (at + 4) limit;
+    let _    := solver.put_byte b 41;
+    stop
+  )
+
+let binder :=
+  | (b : bytes) (slot sort_id : u32) : u32 -> (
+    let _ := solver.put_named b " (v" slot;
+    let _ := solver.put_text  b " : " 0;
+    let _ := path.sort b sort_id;
+    solver.put_byte b 41
+  )
+
+// Command 17 puts a variable before a law or a path.
+let {super} law :=
+  | (b : bytes) (v body : u32) : u32 -> match variable_term b v with
+    | true  -> main.operand_term b 8 3 v body
+    | false -> proof.add_term b 0 0 0 0
+
+let variable_term :=
+  | (b : bytes) (t : u32) : bool -> match t < solver.word b 1 with
+    | true  -> proof.term b t 0 = 1
+    | false -> false
+
+// Command 18 declares the next constructor of the carrier it leads to. An
+// input is that carrier or a sort declared before it, so the principle never
+// speaks about a function on the carrier.
+let {super} constructor :=
+  | (b : bytes) (t : u32) : u32 -> (
+    let n       := solver.word b 8;
+    let sort_id := proof.term b t 1;
+    let valid   := match variable_term b t with
+      | true  -> inputs_fit b sort_id (built b sort_id)
+      | false -> false;
+    match true with
+      | _ when 15 < n -> solver.refuse b 1
+      | _ when valid  -> (
+        let _ := solver.set b (1248 + n) (proof.term b t 2);
+        solver.set b 8 (n + 1)
+      )
+      | _             -> solver.refuse b 1
+  )
+
+// The first input of a function sort, or zero for a carrier.
+let domain :=
+  | (b : bytes) (sort_id : u32) : u32 -> match sort_id < 16 with
+    | true  -> 0
+    | false -> path.sort_word b sort_id 0
+
+let built :=
+  | (b : bytes) (sort_id : u32) : u32 -> match domain b sort_id with
+    | 0 -> sort_id
+    | _ -> built b (path.sort_word b sort_id 1)
+
+let inputs_fit :=
+  | (b : bytes) (sort_id carrier : u32) : bool -> (
+    let input := domain b sort_id;
+    match true with
+      | _ when carrier < 16    -> false
+      | _ when input = 0       -> true
+      | _ when carrier < input -> false
+      | _                      -> inputs_fit b (path.sort_word b sort_id 1) carrier
+  )
+
+// The sort of constructor k, or zero when it builds another carrier.
+let builder :=
+  | (b : bytes) (k carrier : u32) : u32 -> (
+    let sort_id := solver.word b (4976 + solver.word b (1248 + k)) % 256;
+    match built b sort_id = carrier with
+      | true  -> sort_id
+      | false -> 0
+  )
+
+// Print the principle of each carrier that has a constructor from k on.
+let {super} principles :=
+  | (b : bytes) (carrier : u32) : u32 -> match carrier = 16 + solver.word b 7 with
+    | true  -> 0
+    | false -> (
+      let _ := match built_from b carrier 0 with
+        | true  -> principle b carrier
+        | false -> 0;
+      principles b (carrier + 1)
+    )
+
+let built_from :=
+  | (b : bytes) (carrier k : u32) : bool -> match true with
+    | _ when k = solver.word b 8     -> false
+    | _ when 0 < builder b k carrier -> true
+    | _                              -> built_from b carrier (k + 1)
+
+let principle :=
+  | (b : bytes) (carrier : u32) : u32 -> (
+    let _ := solver.put_named b " (i" carrier;
+    let _ := solver.put_text b " : forall (x : " 0;
+    let _ := path.sort b carrier;
+    let _ := solver.put_text b ") (p : " 0;
+    let _ := path.sort b carrier;
+    let _ := solver.put_text b " -> type 0)" 0;
+    let _ := case_types b carrier 0;
+    solver.put_text b " -> p x)" 0
+  )
+
+let case_types :=
+  | (b : bytes) (carrier k : u32) : u32 -> match k = solver.word b 8 with
+    | true  -> 0
+    | false -> (
+      let sort_id := builder b k carrier;
+      let _       := match sort_id with
+        | 0 -> 0
+        | _ -> (
+          let _ := solver.put_named b " (m" k;
+          let _ := solver.put_text  b " : " 0;
+          let _ := case_type b carrier (solver.word b (1248 + k)) sort_id;
+          solver.put_byte b 41
+        );
+      case_types b carrier (k + 1)
+    )
+
+let case_type :=
+  | (b : bytes) (carrier slot sort_id : u32) : u32 -> (
+    let _ := match domain b sort_id with
+      | 0 -> 0
+      | _ -> (
+        let _ := solver.put_text b "forall" 0;
+        let _ := case_inputs b carrier sort_id 0;
+        solver.put_text b " -> " 0
+      );
+    let _ := solver.put_text b "p " 0;
+    applied b slot (arity b sort_id 0)
+  )
+
+let arity :=
+  | (b : bytes) (sort_id n : u32) : u32 -> match domain b sort_id with
+    | 0 -> n
+    | _ -> arity b (path.sort_word b sort_id 1) (n + 1)
+
+let case_inputs :=
+  | (b : bytes) (carrier sort_id n : u32) : u32 -> (
+    let input := domain b sort_id;
+    match input with
+      | 0 -> 0
+      | _ -> (
+        let _ := solver.put_named b " (a" n;
+        let _ := solver.put_text  b " : " 0;
+        let _ := path.sort b input;
+        let _ := solver.put_byte b 41;
+        let _ := match input = carrier with
+          | true  -> (
+            let _ := solver.put_named b " (r"    n;
+            let _ := solver.put_named b " : p a" n;
+            solver.put_byte b 41
+          )
+          | false -> 0;
+        case_inputs b carrier (path.sort_word b sort_id 1) (n + 1)
+      )
+  )
+
+// The constructor in a slot applied to the inputs a0 on.
+let applied :=
+  | (b : bytes) (slot count : u32) : u32 -> match count with
+    | 0 -> solver.put_named b "v" slot
+    | _ -> (
+      let _ := solver.put_byte b 40;
+      let _ := applied b slot (count - 1);
+      let _ := solver.put_named b " a" (count - 1);
+      solver.put_byte b 41
+    )
+
+// Rule 8 applies the law of its premise to the forms that its conclusion
+// has in the places of the listed variables.
+let {super} instance :=
+  | (b : bytes) (origin limit : u32) : u32 -> (
+    let premise := solver.word b (origin + 2);
+    let stated  := check.conclusion b (check.node b premise);
+    match solver.word b (origin + 1) with
+      | 1 -> (
+        let _ := solver.put_byte b 40;
+        let _ := check.prove b premise limit;
+        let _ := arguments b stated stated (check.conclusion b origin) limit;
+        solver.put_byte b 41
+      )
+      | _ -> solver.refuse b 5
+  )
+
+// One argument for each variable that the law lists from position at.
+let arguments :=
+  | (b : bytes) (stated at form limit : u32) : u32 -> match solver.word b at with
+    | 8 -> (
+      let stop  := stated + solver.word b (stated - 1);
+      let slot  := solver.word b (at + 3);
+      let found := place b slot stated form stop limit;
+      let _     := solver.put_byte b 32;
+      let _     := match found with
+        | 0 -> solver.refuse b 4
+        | _ -> solver.form b found limit;
+      arguments b stated (at + 4) form limit
+    )
+    | _ -> 0
+
+// Walk the law and its instance side by side to the first place of a
+// variable. Return the form that the instance has there, or zero.
+let place :=
+  | (b : bytes) (slot at form stop limit : u32) : u32 -> match at < stop with
+    | false -> 0
+    | true  -> match solver.word b at with
+      | 8  -> place b slot (at + 4) form stop limit
+      | 14 -> place b slot (at + 1) (form + 1) stop limit
+      | 5  -> place b slot (at + 2) (form + 2) stop limit
+      | _  -> match solver.word b (at + 2) = slot with
+        | true  -> form
+        | false ->
+          place b slot (at + 3) (proof.skip b form limit) stop limit
+
+// Rule 9 names the claim that its conclusion states, one about an input of
+// an open case.
+let {super} hypothesis :=
+  | (b : bytes) (form s : u32) : u32 -> match true with
+    | _ when s = 32          -> solver.refuse b 4
+    | _ when claims b form s -> solver.put_named b "r" s
+    | _                      -> hypothesis b form (s + 1)
+
+let claims :=
+  | (b : bytes) (form s : u32) : bool -> (
+    let word    := solver.word b (1248 + s);
+    let claimed := word / 65536;
+    let _       := rename b (word / 256 % 256) s;
+    let equal   := match claimed with
+      | 0 -> false
+      | _ -> agree b claimed form (claimed + solver.word b (claimed - 1));
+    let _ := solver.set b 9 0;
+    equal
+  )
+
+// Print and compare the variable v as s until word 9 is zero again.
+let rename :=
+  | (b : bytes) (v s : u32) : u32 -> (
+    let _ := solver.set b 10 s;
+    solver.set b 9 (v + 1)
+  )
+
+let {super} shown :=
+  | (b : bytes) (slot : u32) : u32 -> match slot + 1 = solver.word b 9 with
+    | true  -> solver.word b 10
+    | false -> slot
+
+// Whether two forms agree up to that renaming of the first. The kernel
+// compares the sorts.
+let agree :=
+  | (b : bytes) (x y stop : u32) : bool -> (
+    let kind := solver.word b x;
+    let slot := shown b (solver.word b (x + 2));
+    match true with
+      | _ when stop < x + 1 -> true
+      | _ when kind = 1     -> match slot = solver.word b (y + 2) with
+        | true  -> agree b (x + 3) (y + 3) stop
+        | false -> false
+      | _ when kind = solver.word b y -> match kind with
+        | 5 -> agree b (x + 2) (y + 2) stop
+        | _ -> agree b (x + 1) (y + 1) stop
+      | _                             -> false
+  )
+
+// Rule 10 applies the principle to the variable, the claim as a function of
+// it and one proof per constructor. Its parameters are the variable and the
+// inputs of the cases.
+let {super} by_induction :=
+  | (b : bytes) (origin limit : u32) : u32 -> (
+    let form    := check.conclusion b origin;
+    let params  := origin + 2 + solver.word b (origin + 1);
+    let v       := solver.word b (params + 1);
+    let carrier := sort_of b v;
+    match true with
+      | _ when solver.word b params = 0 -> solver.refuse b 5
+      | _ when carrier < 16             -> solver.refuse b 4
+      | _ -> (
+        let _ := solver.put_named b "(i"  carrier;
+        let _ := solver.put_named b " v"  v;
+        let _ := solver.put_text  b " (|" 0;
+        let _ := binder b v carrier;
+        let _ := solver.put_text b " -> " 0;
+        let _ := solver.form     b form   limit;
+        let _ := solver.put_byte b 41;
+        let _ := cases b origin limit carrier 0 (origin + 2) (params + 2);
+        solver.put_byte b 41
+      )
+  )
+
+let sort_of :=
+  | (b : bytes) (slot : u32) : u32 -> match true with
+    | _ when slot < solver.word b 0 -> solver.word b (4976 + slot) % 256
+    | _ when slot - 16 < 16         -> solver.word b (1248 + slot) % 256
+    | _                             -> 0
+
+// One premise for each constructor of the carrier from k on, with one
+// parameter per input.
+let cases :=
+  | (b : bytes) (origin limit carrier k premise param : u32) : u32 -> (
+    let sort_id := builder b k carrier;
+    let params  := origin + 2 + solver.word b (origin + 1);
+    let count   := arity b sort_id 0;
+    match true with
+      | _ when k = solver.word b 8 -> match premise = params with
+        | true  -> 0
+        | false -> solver.refuse b 5
+      | _ when sort_id = 0 ->
+        cases b origin limit carrier (k + 1) premise param
+      | _ when premise = params -> solver.refuse b 5
+      | _ -> (
+        let _ := solver.put_byte b 32;
+        let _ := match count with
+          | 0 -> check.prove b (solver.word b premise) limit
+          | _ -> (
+            let _ := solver.put_text b "(|" 0;
+            let _ := case b origin limit carrier sort_id premise param;
+            solver.put_byte b 41
+          );
+        cases b origin limit carrier (k + 1) (premise + 1) (param + count)
+      )
+  )
+
+// Bind the inputs of a case, with the claim about each one of the carrier,
+// and prove the case below them. Then the variables get back what they were.
+let case :=
+  | (b : bytes) (origin limit carrier sort_id premise param : u32) : u32 -> (
+    let input := domain b sort_id;
+    let s     := solver.word b param;
+    let prior := solver.word b (1248 + s % 32);
+    let form  := check.conclusion b origin;
+    let v     := solver.word b (origin + 3 + solver.word b (origin + 1));
+    match true with
+      | _ when input = 0   -> (
+        let _ := solver.put_text b " -> " 0;
+        check.prove b (solver.word b premise) limit
+      )
+      | _ when 15 < s - 16 -> solver.refuse b 1
+      | _ -> (
+        let _       := binder b s input;
+        let claimed := match input = carrier with
+          | true  -> claim b form v s limit
+          | false -> 0;
+        let _    := solver.set b (1248 + s) (claimed * 65536 + v * 256 + input);
+        let next := path.sort_word b sort_id 1;
+        let _    := case b origin limit carrier next premise (param + 1);
+        solver.set b (1248 + s) prior
+      )
+  )
+
+// " (r17 : claim about v17)". Return the position of the claim.
+let claim :=
+  | (b : bytes) (form v s limit : u32) : u32 -> (
+    let _ := solver.put_named b " (r" s;
+    let _ := solver.put_text  b " : " 0;
+    let _ := rename b v s;
+    let _ := solver.form b form limit;
+    let _ := solver.set  b 9    0;
+    let _ := solver.put_byte b 41;
+    form
+  )

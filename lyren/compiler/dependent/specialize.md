@@ -16,7 +16,7 @@ let main :=
 ```
 
 [The pass](specialize.lyr) uses the checked environment recorded by
-`check_declarations`. The checker validates **all** declarations, including
+`declarations.check_all`. The checker validates **all** declarations, including
 unused ones, and substitutes each argument into the next domain and body
 in order. It reduces transparent definitions to normal forms. The
 [kernel](kernel.lyr) rechecks these before selection of the runtime root. The
@@ -64,7 +64,7 @@ root parameter list as its key and can reuse the same two words.
 
 S0 calls `main` with zero and ignores the result. To test a function at
 other inputs, use
-[function_entry.lyr](../../../tests/dependent/specialize/function_entry.lyr).
+[function_entry.lyr](tests/function_entry.lyr).
 It selects `run_specializer true` and emits a function named `specialized`.
 The scalar parameters stay in order. At least one is required. Parameters
 and the result can be `u32` or `bool`. A function parameter must take only
@@ -118,13 +118,11 @@ work=$(mktemp -d /private/tmp/lyren-specialize.XXXXXXXX)
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 d=lyren/compiler/dependent
 t=tests/dependent/specialize
-cat "$d/arena.lyr" "$d/syntax.lyr" "$d/terms.lyr" "$d/substitution.lyr" \
-    "$d/kernel.lyr" "$d/kernel_sums.lyr" "$d/paths.lyr" "$d/pairs.lyr" \
-    "$d/sums.lyr" "$d/groups.lyr" "$d/check.lyr" "$d/declarations.lyr" \
-    "$d/facts.lyr" "$d/specialize.lyr" > "$work/core.lyr"
-cat "$work/core.lyr" "$d/specialize_main.lyr" > "$work/stage.lyr"
-cat "$work/core.lyr" "$t/function_entry.lyr" > "$work/function.lyr"
-cat "$work/core.lyr" "$t/rejections.lyr" > "$work/rejections.lyr"
+core=("$d"/{arena,syntax,terms,substitution,kernel,kernel_sums,paths}.lyr
+  "$d"/{pairs,sums,groups,check,declarations,facts,specialize}.lyr)
+bash .x/join.sh "${core[@]}" "$d/specialize_main.lyr" > "$work/stage.lyr"
+bash .x/join.sh "${core[@]}" "$d/tests/function_entry.lyr" > "$work/function.lyr"
+bash .x/join.sh "${core[@]}" "$d/tests/rejections.lyr" > "$work/rejections.lyr"
 ```
 
 Use these commands for each name in the replay, starting with `stage`,
@@ -296,4 +294,4 @@ E45 means missing `main` at end of input. E46 points to an unsupported
 entry signature at `main`. E47 indicates an unexpected residual term or
 unbound neutral. For an embedded caller,
 `specialize (b, n, library)` takes the same initialized arena and input length
-as `check_declarations`, writes S0 on success and leaves errors for `failed b`.
+as `declarations.check_all`, writes S0 on success and leaves errors for `failed b`.

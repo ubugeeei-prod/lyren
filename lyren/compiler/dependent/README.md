@@ -19,7 +19,10 @@ share its parser and checker. Start with the [examples](../examples/README.md).
 ## Checker source order
 
 The [compiler package](../.config.lyr) assembles `//compiler:dependent_core`
-in this order. Each file shares the same arena.
+in this order. Each file is a module that imports what it uses by name, also
+from a later one, and all share the same arena. Other packages can import the
+`{public}` names. To make a unit by hand, give its files in this order to
+[join.sh](../../../.x/join.sh).
 
 1. [arena.lyr](arena.lyr) holds the registers, the first error and the records.
 2. [syntax.lyr](syntax.lyr) contains the lexer, parser and natural numbers.
@@ -71,7 +74,7 @@ reads 33,097. So the [wide compiler](../../bootstrap/c0/core/README.md#units-wit
 builds each of them: the editor's `lsp_render`, the CLI's `specialize`, the
 goal reporter, the solver's kernel adapter and the programs of the native
 suites. The adapter joins `arena.lyr` through `declarations.lyr` with the
-`solver*.lyr` files. `lyren build` uses that compiler for every target. Its
+files of [solver](solver/). `lyren build` uses that compiler for every target. Its
 image equals that of the plain C0 for a unit that both read.
 
 The term, substitution and display helpers take curried inputs, as in
@@ -80,7 +83,7 @@ a function that an earlier definition or the function itself calls (E28). A
 `: bool` or product result stays written. A record's tag is read with
 `tag_of b term`, which costs one call: the boundary case of thirteen wraps took
 0.23 to 0.24 s instead of 0.22 s on darwin-01. A byte inside a record, such as
-the binder marks at `record + 2`, is still read with `get`. `next_fact`,
+the binder marks at `record + 2`, is still read with `get`. `facts.next`,
 `origin_of`, `print_slice`, `report_error`, `display_type` and
 `type_fields` keep one product input, since the editor's renderer and
 overload test call them too. The overload test finds a declaration's

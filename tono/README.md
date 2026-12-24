@@ -600,7 +600,7 @@ and its forms may multiply two variables.
 
 ## Lyren kernel
 
-The [kernel adapter](../lyren/compiler/dependent/solver.lyr) reads the same
+The [kernel adapter](../lyren/compiler/dependent/solver/solver.lyr) reads the same
 frames and rebuilds a certificate as a term, which the kernel checks against the
 original goal. It accepts fewer certificates than replay does.
 [Tono and the Lyren kernel](kernel.md) explains its answers, induction and

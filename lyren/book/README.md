@@ -9,7 +9,7 @@ From the repository root with the [native C0 compiler](../bootstrap/c0/core/)
 and the Linux x86-64 seed, use a fresh output directory.
 
 ```
-cat lyren/lsp/common.lyr lyren/lsp/json.lyr lyren/std/text/utf8.lyr \
+bash .x/join.sh lyren/lsp/common.lyr lyren/lsp/json.lyr lyren/std/text/utf8.lyr \
   lyren/book/catalog.lyr lyren/book/rules.lyr > "$work/rules.lyr"
 "$work/c0" < "$work/rules.lyr" > "$work/rules.b0"
 lyren/bootstrap/b0/mlir/linux0.static < "$work/rules.b0" > "$work/rules"
@@ -268,7 +268,7 @@ Generate a script-free companion to the picker in chapter 14. The list
 describes the draft design. It includes experimental entries and
 unsafe operations. It does not describe installed packages.
 
-Concatenate `lyren/lsp/common.lyr`, `lyren/lsp/json.lyr`, `data.lyr`,
+With `bash .x/join.sh` join `lyren/lsp/common.lyr`, `lyren/lsp/json.lyr`, `data.lyr`,
 `lyren/.x/examples/imports/paths.lyr`, `directory/input.lyr`,
 `directory/render.lyr` and `directory/standalone.lyr`. Apply the document source filter,
 compile and link natively. Pass `lyren/.x/book/language-design.html` on stdin
@@ -461,7 +461,7 @@ The Japanese labels follow the selector order. Each key is an anchor,
 such as `mini.html#closure`. Follow the link to C.2 to change
 the input, infer types and evaluate in the adjacent original draft.
 
-Concatenate `lyren/lsp/common.lyr`, `lyren/lsp/json.lyr`, `data.lyr`,
+With `bash .x/join.sh` join `lyren/lsp/common.lyr`, `lyren/lsp/json.lyr`, `data.lyr`,
 `lyren/std/text/utf8.lyr`, `catalog.lyr` and `mini.lyr`. Apply the document source
 filter, compile and link natively. Feed the draft on stdin and save
 stdout as `mini.html` only on success.
