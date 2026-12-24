@@ -184,6 +184,10 @@ comparison, such as `n <= i` for `i < n`, and with such values, checked by the
 host. The proof alone is not enough, because contradictory facts prove
 everything.
 
+This rule is for refutations from facts. An intrinsically invalid constant
+needs neither: a divisor that is [definitionally zero](16-division.md#failure-and-evidence)
+is rejected in every arm, even in one whose facts contradict each other.
+
 The values cover only what the host sent. If it left out a fact, or sent a
 compound term as a variable without every fact that defines it, the real facts
 may still contradict each other. Keep the declared check in that case.
