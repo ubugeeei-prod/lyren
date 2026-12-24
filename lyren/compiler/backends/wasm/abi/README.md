@@ -87,12 +87,58 @@ shares, as Core32 asks. The modules of this backend start with 17 pages. The
 WASI command can grow to 32 for the component adapter, and the core module
 cannot grow.
 
+## Resource handles
+
+[handles.lyr](handles.lyr) keeps the handles that one component instance has
+to resources, with the rules of the
+[Canonical ABI](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md).
+A handle is an index into a table. It names a resource by its type and its
+representation, both numbers here. An own handle belongs to the instance
+until it is given away or dropped. A borrow handle belongs to one call, and
+the guest has to drop it before that call returns.
+
+```lyren
+let borrow_once :=
+  | (table : bytes) (call resource representation : u32) : handles.outcome ->
+    match handles.borrow table call resource representation with
+      | handles.given index -> handles.drop table resource index
+      | handles.ended       -> handles.ended
+      | handles.refused why -> handles.refused why
+```
+
+| Function | Result |
+| --- | --- |
+| `handles.create slots` | An empty table for that many handles |
+| `handles.own table resource representation` | The index of a new own handle |
+| `handles.borrow table call resource representation` | The index of a new borrow handle of that call |
+| `handles.give table resource index` | The representation of an own handle, which ends |
+| `handles.drop table resource index` | The representation of an own handle for its destructor, or `handles.ended` for a borrow |
+| `handles.lend table resource index` | The representation, for a call that borrows it |
+| `handles.settle table resource index` | `handles.ended` for the loan of a call that has returned |
+| `handles.finish table call` | `handles.ended` when the call can return |
+
+| Fault | Cause |
+| --- | --- |
+| `handles.unknown` | No handle has the index, or it ended |
+| `handles.another_resource` | The handle is to a resource of another type |
+| `handles.only_borrowed` | A borrow cannot be given away |
+| `handles.on_loan` | A handle that is lent to a call cannot end |
+| `handles.not_on_loan` | A loan ends that never began |
+| `handles.kept index` | The call returns with a borrow left at that index |
+| `handles.full` | No slot is free |
+
+The Canonical ABI traps where a request is refused, so the adapter that asks
+has to end the instance then. Index 0 is never a handle, and the index freed
+last is the next one given. An instance that implements the type itself
+borrows the representation without a handle, so that call does not come
+here.
+
 ## Checks
 
 [Suite 44](../../../../../tests/compiler/abi/) resolves the imports of the
 modules that both emitters write under several lists of capabilities, next
 to a native import. It checks spans and growths of the memories that these
-modules declare, and the rows `abi_wasm` and `abi_grow` of the
+modules declare, and the rows `abi_wasm`, `abi_grow` and `abi_wit` of the
 [ABI scenarios](../../../../.x/tests/abi.jsonl).
 
 ## Limits
@@ -104,3 +150,8 @@ such as one that takes a reference, is malformed here.
 
 A view does not name its memory, so a host with several guests has to keep
 their views apart. Nothing forces a host to ask before it reads.
+
+This backend emits no component, so no guest of its own holds a handle yet.
+The number of a call is the caller's, which has to give each call in
+progress its own. Destructors, calls between two components and asynchronous
+calls are not modeled.

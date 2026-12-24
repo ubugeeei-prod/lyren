@@ -1,0 +1,191 @@
+// Handles to the resources of a component, after the component profile of
+// lyren/.x/spec/35-abi.md and the Canonical ABI. An instance names a
+// resource by the index of a handle in its table. An own handle ends when it
+// is given away or dropped, so it is consumed once. A borrow handle belongs
+// to a call, and the call cannot return before the guest has dropped it. A
+// handle that is lent to a call can be neither given away nor dropped until
+// that call returns. What the Canonical ABI answers with a trap is refused.
+//
+// The table has a slot of five words for each index: the state, the type of
+// the resource, its representation, the calls it is lent to, and the call of
+// a borrow. A free slot is lent to no call and names the one freed before it
+// in place of the type. No handle has index 0, whose slot holds the last
+// index that was taken fresh and the one that was freed last.
+
+// Why a request is refused. kept gives the index of a borrow that is left.
+let {public} fault := (
+  | unknown
+  | another_resource
+  | only_borrowed
+  | on_loan
+  | not_on_loan
+  | kept u32
+  | full
+)
+
+// What a request gives: an index or a representation, nothing, or why it is
+// refused.
+let {public} outcome := (
+  | given u32
+  | ended
+  | refused fault
+)
+
+let slot_bytes := 20
+
+let {public} create :=
+  | (slots : u32) : bytes -> alloc (slot_bytes * (slots + 1))
+
+// Give the index of a new handle that the instance owns.
+let {public} own :=
+  | (table : bytes) (resource representation : u32) : outcome ->
+    add table 1 resource representation 0
+
+// Give the index of a new handle that lasts as long as the call.
+let {public} borrow :=
+  | (table : bytes) (call resource representation : u32) : outcome ->
+    add table 2 resource representation call
+
+let add :=
+  | (table : bytes) (state resource representation call : u32) : outcome -> (
+    let index := free_index table;
+    let at    := slot_bytes * index;
+    match index with
+      | 0 -> refused full
+      | _ -> (
+        let _ := put_word table at state;
+        let _ := put_word table (at + 4) resource;
+        let _ := put_word table (at + 8) representation;
+        let _ := put_word table (at + 16) call;
+        given index
+      )
+  )
+
+// The index that was freed last, or a fresh one, or 0 when there is none.
+let free_index :=
+  | (table : bytes) : u32 -> (
+    let fresh := word table 0 + 1;
+    let freed := word table 4;
+    match freed with
+      | 0 when fresh < size table / slot_bytes -> (
+        let _ := put_word table 0 fresh;
+        fresh
+      )
+      | 0 -> 0
+      | _ -> (
+        let _ := put_word table 4 (word table (slot_bytes * freed + 4));
+        freed
+      )
+  )
+
+// Free a slot and give the representation that it had.
+let removed :=
+  | (table : bytes) (at : u32) : u32 -> (
+    let _ := put_word table at 0;
+    let _ := put_word table (at + 4) (word table 4);
+    let _ := put_word table 4 (at / slot_bytes);
+    word table (at + 8)
+  )
+
+// Where the slot of a handle to that type of resource starts, unless the
+// table has no such handle.
+let slot := (
+  | own_at u32
+  | borrow_at u32
+  | lent_at u32
+  | missing fault
+)
+
+let look_up :=
+  | (table : bytes) (resource index : u32) : slot -> (
+    let at := slot_bytes * index;
+    match true with
+      | _ when index = 0 -> missing unknown
+      | _ when index < size table / slot_bytes -> match word table at with
+        | 0 -> missing unknown
+        | _ when word table (at + 4) = resource -> held table at
+        | _                                     -> missing another_resource
+      | _                                      -> missing unknown
+  )
+
+let held :=
+  | (table : bytes) (at : u32) : slot -> match word table (at + 12) with
+    | 0 when word table at = 1 -> own_at at
+    | 0 -> borrow_at at
+    | _ -> lent_at at
+
+// Give the resource of an own handle away: its representation, once.
+let {public} give :=
+  | (table : bytes) (resource index : u32) : outcome ->
+    match look_up table resource index with
+      | own_at at   -> given (removed table at)
+      | borrow_at _ -> refused only_borrowed
+      | lent_at _   -> refused on_loan
+      | missing why -> refused why
+
+// Drop a handle. An own handle gives the representation for the destructor.
+let {public} drop :=
+  | (table : bytes) (resource index : u32) : outcome ->
+    match look_up table resource index with
+      | own_at at    -> given (removed table at)
+      | borrow_at at -> (
+        let _ := removed table at;
+        ended
+      )
+      | lent_at _    -> refused on_loan
+      | missing why  -> refused why
+
+// Lend a handle to a call, which borrows the representation.
+let {public} lend :=
+  | (table : bytes) (resource index : u32) : outcome ->
+    match look_up table resource index with
+      | own_at at    -> lent table at
+      | borrow_at at -> lent table at
+      | lent_at at   -> lent table at
+      | missing why  -> refused why
+
+let lent :=
+  | (table : bytes) (at : u32) : outcome -> (
+    let _ := put_word table (at + 12) (word table (at + 12) + 1);
+    given (word table (at + 8))
+  )
+
+// End the loan to a call that has returned.
+let {public} settle :=
+  | (table : bytes) (resource index : u32) : outcome ->
+    match look_up table resource index with
+      | own_at _    -> refused not_on_loan
+      | borrow_at _ -> refused not_on_loan
+      | lent_at at  -> (
+        let _ := put_word table (at + 12) (word table (at + 12) - 1);
+        ended
+      )
+      | missing why -> refused why
+
+// Let a call return, unless a borrow of it is left at some index.
+let {public} finish :=
+  | (table : bytes) (call : u32) : outcome -> finish_from table call 1
+
+let finish_from :=
+  | (table : bytes) (call index : u32) : outcome -> (
+    let at := slot_bytes * index;
+    match size table / slot_bytes - index with
+      | 0 -> ended
+      | _ -> match word table at with
+        | 2 when word table (at + 16) = call -> refused (kept index)
+        | _                                  -> finish_from table call (index + 1)
+  )
+
+let word :=
+  | (table : bytes) (at : u32) : u32 -> (
+    let low := get (table, at) + 256 * get (table, at + 1);
+    low + 65536 * (get (table, at + 2) + 256 * get (table, at + 3))
+  )
+
+let put_word :=
+  | (table : bytes) (at value : u32) : u32 -> (
+    let _ := put (table, at, value % 256);
+    let _ := put (table, at + 1, value / 256   % 256);
+    let _ := put (table, at + 2, value / 65536 % 256);
+    put (table, at + 3, value / 16777216)
+  )
