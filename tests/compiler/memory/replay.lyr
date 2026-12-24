@@ -2,9 +2,9 @@
 // touches the last byte passes, and one that goes past it, or whose address
 // wraps, ends with exit 1 and without output. This holds for the loads and
 // stores of an image, for the arrays of C0, for a word that is read at once
-// and for the slices that a process gives to its imports. The memory also
-// sets how many instructions a program may run. One check builds the longest
-// images that the tools take.
+// and for the slices that a process gives to its imports. A worker gets a copy
+// of all of it. The memory also sets how many instructions a program may run.
+// One check builds the longest images that the tools take.
 let main :=
   | (_ : u32) : u32 -> (
     let _   := select_output 2;
@@ -27,6 +27,7 @@ let subject := (
   | lengths
   | words
   | process
+  | copies u32
   | slices (u32, u32)
 )
 
@@ -37,13 +38,14 @@ let each_size :=
       let mib := get (sizes, i);
       let _   := in_child dir (addresses mib);
       let _   := in_child dir (arrays    mib);
+      let _   := in_child dir (copies    mib);
       each_size dir sizes (i + 1)
     )
 
 let each_import :=
   | (dir : bytes) (mib row : u32) : u32 -> match row with
-    | 9 -> 0
-    | _ -> (
+    | 11 -> 0
+    | _  -> (
       let _ := in_child dir (slices (mib, row));
       each_import dir mib (row + 1)
     )
@@ -61,6 +63,7 @@ let in_child :=
           | lengths           -> check_lengths dir
           | words             -> check_words   dir
           | process           -> check_process dir
+          | copies mib        -> check_copy dir mib
           | slices (mib, row) -> check_slices dir mib row;
         process_exit 0
       )
@@ -72,6 +75,7 @@ let in_child :=
           | lengths           -> "lengths"
           | words             -> "words"
           | process           -> "process"
+          | copies mib        -> append_bytes "copy in MiB " (digits mib)
           | slices (mib, row) -> append_bytes "slices of row " (digits row);
         expect_exit pid 0 name
       )
@@ -217,9 +221,18 @@ let check_process :=
     observe dir (linked dir table "process") "high above" 0 "high above\x02"
   )
 
-// The imports of LRP4 that take a slice: which one it is, how many numbers
-// come before the slice and how a program ends that gives the last byte. That
-// is an empty name, and host_command stops when it cannot run one.
+// A worker finds the last byte of the memory in its own copy.
+let check_copy :=
+  | (dir : bytes) (mib : u32) : u32 -> (
+    let table := append_bytes dir "copy.lrp";
+    let _     := save table (copy_image mib);
+    observe dir (linked dir table "copy") "" 42 ""
+  )
+
+// The imports that take a slice: which one it is, how many numbers come before
+// the slice and how a program ends that gives the last byte. That is an empty
+// name, and host_command stops when it cannot run one. The last two are
+// host_join with a handle that does not exist, and host_finish in the caller.
 let import_at :=
   | 0 -> (2,  1, passes "")
   | 1 -> (6,  1, passes "")
@@ -229,7 +242,9 @@ let import_at :=
   | 5 -> (14, 0, passes "")
   | 6 -> (17, 0, passes "")
   | 7 -> (19, 0, passes "")
-  | _ -> (20, 0, stops  "")
+  | 8 -> (20, 0, stops  "")
+  | 9 -> (22, 1, passes "")
+  | _ -> (23, 0, passes "")
 
 let run_slice :=
   | (dir : bytes) (mib row address length : u32) (want : ending) : u32 -> (
