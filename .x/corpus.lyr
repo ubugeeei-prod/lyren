@@ -36,24 +36,20 @@ let verify_adapter :=
   )
 
 // Exercise the same filter that generates the published table. Even a
-// truncated last record must fail before publishing partial counts.
+// truncated last record must fail before publishing partial counts. A
+// failure prints nothing, or the files that are not on a list.
 let language_fixture :=
-  | (tmp tool cases : u32) (id expected : bytes) -> (
+  | (tmp tool cases : u32) (id : bytes) (exit : u32) (expected : bytes) -> (
     let choice := stage_file tmp "choice" (literal id);
     let input  := stage_file tmp "tree" (run cases choice);
     let status := capture tool input;
     let actual := stream 1;
     let _      := log (stream 2);
-    match size expected with
-      | 0 -> (
-        let _ := ensure (status = 1) "Invalid inventory accepted.\n";
-        ensure (length actual = 0) "Partial language totals.\n"
-      )
-      | _ -> (
-        let _    := ensure (status = 0) "Inventory rejected.\n";
-        let path := join (literal "tests/compiler/languages") (literal expected);
-        ensure (same actual (file path)) "Language totals changed.\n"
-      )
+    let _      := ensure (status = exit) "Unexpected inventory status.\n";
+    let want   := match size expected with
+      | 0 -> 0
+      | _ -> file (join (literal "tests/compiler/languages") (literal expected));
+    ensure (same actual want) "Language totals changed.\n"
   )
 
 // Check paths separately from byte totals so an empty source still counts.
@@ -78,23 +74,31 @@ let check_rust_inputs :=
     ensure (rust_inputs paths) "Only tests/bench/mix.rs may use Rust.\n"
   )
 
-let tracked_sources :=
-  | (tmp : u32) -> (
+// The table of the current commit. It fails on a shell file or a Rust file
+// that is not on its list.
+let language_table :=
+  | (tmp : u32) : u32 -> (
     let c0    := corpus_c0 tmp;
     let src   := file (literal ".x/languages.lyr");
     let tests := file (literal "tests/compiler/languages/cases.lyr");
     let tool  := seed_program tmp c0 "languages"   src;
     let cases := seed_program tmp c0 "inventories" tests;
-    let _     := language_fixture tmp tool cases ""  "mixed.txt";
-    let _     := language_fixture tmp tool cases "1" "limit.txt";
-    let _     := language_fixture tmp tool cases "2" "";
-    let _     := language_fixture tmp tool cases "3" "";
-    let _     := language_fixture tmp tool cases "4" "";
+    let _     := language_fixture tmp tool cases ""  0 "mixed.txt";
+    let _     := language_fixture tmp tool cases "1" 0 "limit.txt";
+    let _     := language_fixture tmp tool cases "2" 1 "";
+    let _     := language_fixture tmp tool cases "3" 1 "";
+    let _     := language_fixture tmp tool cases "4" 1 "";
+    let _     := language_fixture tmp tool cases "5" 1 "unlisted.txt";
+    let _     := check_rust_inputs 0;
     let tree  := stage_file tmp "tree" (command "git\tls-tree\t-rlz\tHEAD");
+    run tool tree
+  )
+
+let tracked_sources :=
+  | (tmp : u32) -> (
     let title := literal "## Tracked source by language\n\n";
     let note := literal "\nSource bytes exclude the three external comparison files.\n";
-    let _    := record ("languages.md", cat title (run tool tree) note);
-    check_rust_inputs 0
+    record ("languages.md", cat title (language_table tmp) note)
   )
 
 // Compare actual destinations in the Japanese book with the emitted links.

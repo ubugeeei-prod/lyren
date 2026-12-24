@@ -1,3 +1,44 @@
+// What the report does with a path. Each language has a row of the table.
+let use := (
+  | skip
+  | count u32
+  | refuse
+)
+
+// The names that decide. C0 keeps each literal that it evaluates until the
+// process exits, so main builds them once.
+let names := new (
+  shell      : [bytes],
+  powershell : [bytes],
+  skipped    : [bytes],
+  endings    : [(bytes, use)],
+  plain      : bytes,
+  program    : bytes,
+)
+
+// The shell files stay on these lists until Lyren replaces them (#233). A
+// new one fails the report until somebody decides to add it here.
+let known :=
+  | (_ : u32) : names -> names (
+    shell := [
+      "x", "x.sh", ".x/boot.sh", ".x/boot-ui.sh", ".x/tasks.sh", ".x/task-ui.sh",
+      ".x/ui.sh", ".x/strings.sh", ".x/lyre.sh", ".x/play.sh", ".x/move_branch.sh",
+    ],
+    powershell := ["x.ps1"],
+    // The comparison inputs and the native seed.
+    skipped := [
+      "tests/bench/mix.rs", "tests/bench/mix.go", "tests/bench/mix.zig",
+      "lyren/bootstrap/b0/mlir/linux0.static",
+    ],
+    endings := [
+      (".lyr", count 1), (".mlir", count 2), (".rs", count 3), (".mjs", count 4),
+      (".js", count 4), (".py", count 5), (".sh", refuse), (".ps1", refuse),
+      (".go", count 8), (".zig", count 9),
+    ],
+    plain   := "100644 blob ",
+    program := "100755 blob ",
+  )
+
 // git ls-tree -rlz HEAD separates the header from the raw path with one tab.
 let header :=
   | (data : bytes) (i : u32) : u32 -> (
@@ -14,7 +55,7 @@ let header :=
       )
   )
 
-// Keep just the last 32 bytes. Short paths still fit in full for exact matches.
+// Keep the last 256 bytes. Every path on a list fits in full.
 let path_length :=
   | (path : bytes) (i : u32) : u32 -> (
     let byte := read 0;
@@ -45,31 +86,27 @@ let suffix :=
       | true  -> false
       | false -> matches path (end - size word) word 0
 
-// The suffix already matched. Exclude only the exact benchmark path.
-let except_mix :=
-  | (path : bytes) (end : u32) (stem extension : bytes) (id : u32) ->
-    match end = size stem + size extension with
-      | false -> id
-      | true  -> match matches path 0 stem 0 with
-        | true  -> 0
-        | false -> id
+let is :=
+  | (path : bytes) (end : u32) (name : bytes) -> match end = size name with
+    | true  -> matches path 0 name 0
+    | false -> false
 
-let language :=
-  | (path : bytes) (end : u32) (stem lyren mlir rs mjs js py sh go zig : bytes) -> (
-    let ends       := suffix path end;
-    let unless_mix := except_mix path end stem;
-    match true with
-      | _ when ends lyren -> 1
-      | _ when ends mlir  -> 2
-      | _ when ends rs    -> unless_mix rs 3
-      | _ when ends mjs   -> 4
-      | _ when ends js    -> 4
-      | _ when ends py    -> 5
-      | _ when ends sh    -> 6
-      | _ when ends go    -> unless_mix go  7
-      | _ when ends zig   -> unless_mix zig 8
-      | _                 -> 0
-  )
+let listed :=
+  | (path : bytes) (end : u32) (list : [bytes]) : bool -> match list with
+    | [] -> false
+    | [name, ..rest] -> match is path end name with
+      | true  -> true
+      | false -> listed path end rest
+
+// What the ending of a path asks for. The other answer is for every ending
+// that is not in the list.
+let by_ending :=
+  | (path : bytes) (end : u32) (other : use) (list : [(bytes, use)]) : use ->
+    match list with
+      | [] -> other
+      | [(word, answer), ..rest] -> match suffix path end word with
+        | true  -> answer
+        | false -> by_ending path end other rest
 
 let label :=
   | 1 -> "Lyren"
@@ -78,8 +115,9 @@ let label :=
   | 4 -> "JavaScript"
   | 5 -> "Python"
   | 6 -> "Shell"
-  | 7 -> "Go"
-  | 8 -> "Zig"
+  | 7 -> "PowerShell"
+  | 8 -> "Go"
+  | 9 -> "Zig"
   | _ -> ""
 
 // Find the final field independently of object ID width and size padding.
@@ -100,8 +138,9 @@ let blob_size :=
         | _                -> blob_size data (i + 1) end (n * 10 + digit)
     )
 
-// Row zero means ignored. Each language has file and byte counts, both u32.
-let row_count := 9
+// Row zero counts the refused files. Each language has file and byte counts,
+// both u32.
+let row_count := 10
 
 let row_width := 8
 
@@ -137,32 +176,70 @@ let record :=
       )
   )
 
-let regular_blob :=
-  | (data : bytes) (end : u32) (regular executable : bytes) ->
-    match true with
-      | _ when end < size regular       -> false
-      | _ when matches data 0 regular 0 -> true
-      | _                               -> matches data 0 executable 0
+let starts :=
+  | (data : bytes) (end : u32) (word : bytes) -> match end < size word with
+    | true  -> false
+    | false -> matches data 0 word 0
 
-// Allocate the literals just once. C0 keeps byte regions until process exit.
+// A path on a list is settled, whatever its mode is: the command x is a link.
+// Any other link adds no code. A program without a known ending can be a
+// script.
+let decide :=
+  | (names (
+      shell      := shell,
+      powershell := powershell,
+      skipped    := skipped,
+      endings    := endings,
+      plain      := plain,
+      program    := program,
+    ) : names)
+    (data : bytes) (end : u32) (path : bytes) (last : u32) : use -> match true with
+    | _ when listed path last shell      -> count 6
+    | _ when listed path last powershell -> count 7
+    | _ when listed path last skipped    -> skip
+    | _ when starts data end plain       -> by_ending path last skip   endings
+    | _ when starts data end program     -> by_ending path last refuse endings
+    | _                                  -> skip
+
 let collect :=
-  | (table data path regular executable stem : bytes)
-    (lyren mlir rs mjs js py sh go zig : bytes) (total : u32) : u32 -> (
+  | (all : names) (table data path : bytes) (total : u32) : u32 -> (
     let end := header data 0;
     match end with
       | 0 -> total
       | _ -> (
-        let path_end := path_length path 0;
-        let row      := match regular_blob data end regular executable with
-          | true  -> language path path_end stem lyren mlir rs mjs js py sh go zig
-          | false -> 0;
-        let next := match row with
-          | 0 -> total
-          | _ -> record table data end row total;
-        collect table data path regular executable stem
-          lyren mlir rs mjs js py sh go zig next
+        let last := path_length path 0;
+        let next := match decide all data end path last with
+          | skip      -> total
+          | count row -> record table data end row total
+          | refuse -> (
+            let _ := refusal table path last;
+            total
+          );
+        collect all table data path next
       )
   )
+
+// Name the refused file, so that its author finds the list.
+let refusal :=
+  | (table path : bytes) (end : u32) : u32 -> (
+    let _ := add table 0 1;
+    let _ := print "Not on the list of .x/languages.lyr: ";
+    print_path path 0 end
+  )
+
+// Show the end of a path on one line. Bytes outside plain text become ?.
+let print_path :=
+  | (path : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end             -> write 10
+    | _ when size path < end - i -> print_path path (i + 1) end
+    | _ -> (
+      let byte := get (path, i % size path);
+      let _    := match true with
+        | _ when byte < 32  -> write 63
+        | _ when 126 < byte -> write 63
+        | _                 -> write byte;
+      print_path path (i + 1) end
+    )
 
 let text :=
   | (s : bytes) (i : u32) : u32 -> match i = size s with
@@ -173,8 +250,8 @@ let text :=
     )
 
 let print :=
-  | (s : bytes)     -> text s 0
-  | (n : u32) : u32 -> (
+  | (s : bytes) : u32 -> text s 0
+  | (n : u32)   : u32 -> (
     let _ := match n < 10 with
       | true  -> 0
       | false -> print (n / 10);
@@ -230,10 +307,12 @@ let rows :=
 let main :=
   | (_ : u32) -> (
     let table := alloc (row_count * row_width);
-    let total := collect table (alloc 128) (alloc 32)
-      "100644 blob " "100755 blob " "tests/bench/mix"
-      ".lyr" ".mlir" ".rs" ".mjs" ".js" ".py" ".sh" ".go" ".zig" 0;
-    let _ := print "| Language | Files | Bytes | Share |\n";
-    let _ := print "| --- | ---: | ---: | ---: |\n";
-    rows table 1 total
+    let total := collect (known 0) table (alloc 128) (alloc 256) 0;
+    match word_at table 0 with
+      | 0 -> (
+        let _ := print "| Language | Files | Bytes | Share |\n";
+        let _ := print "| --- | ---: | ---: | ---: |\n";
+        rows table 1 total
+      )
+      | _ -> write 256
   )
