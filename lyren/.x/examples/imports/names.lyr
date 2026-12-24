@@ -34,9 +34,9 @@ let previous_segment :=
 
 let spell_name :=
   | (path out : bytes) (start i : u32) : u32 ->
-    match (start + i) = (size path) with
-      | true  -> i
-      | false -> (
+    match size path - start - i with
+      | 0 -> i
+      | _ -> (
         let x      := get (path, start + i);
         let letter := match x with
           | 46 -> 95
@@ -49,14 +49,20 @@ let spell_name :=
 // accumulated hash by the golden ratio multiplier modulo 2^32 and
 // use the high ten bits so adjacent spellings do not cluster.
 let name_hash :=
-  | (buf : bytes) (i n h : u32) : u32 -> match i = n with
-    | true  -> (h * 2654435761) / 4194304
-    | false -> name_hash buf (i + 1) n ((h * 31) + (get (buf, i)))
+  | (buf : bytes) (i n h : u32) : u32 -> match i with
+    | _ when i = n -> h * 2654435761 / 4194304
+    | _            -> name_hash buf (i + 1) n (h * 31 + get (buf, i))
+
+// The table keeps each spelling once, for the first that asks for it.
+let name_claim := (
+  | reserved
+  | taken
+)
 
 // Hash collisions advance the probe. Only equal spellings need a
 // longer name. An empty slot has length zero.
 let reserve_name :=
-  | (table buf : bytes) (n slot left : u32) : bool -> (
+  | (table buf : bytes) (n slot left : u32) : name_claim -> (
     let _ := match left with
       | 0 -> write 256
       | _ -> 0;
@@ -66,49 +72,50 @@ let reserve_name :=
       | 0 -> (
         let _ := add_range table (pos + 1) buf 0 n;
         let _ := put (table, pos, n);
-        true
+        reserved
       )
-      | _ -> (
-        let taken := match width = n with
-          | true  -> same_segment table buf (pos + 1) 0 n
-          | false -> false;
-        match taken with
-          | true  -> false
-          | false -> reserve_name table buf n ((slot + 1) % 1024) (left - 1)
-      )
+      | _ when same_spelling table (pos + 1) width buf 0 n -> taken
+      | _ -> reserve_name table buf n ((slot + 1) % 1024) (left - 1)
   )
+
+// A name is the end of the path, or all of it and a number.
+let name_form := (
+  | path_only
+  | numbered
+)
 
 // After exhausting the parents, the picker appends the attempt number.
 // The first numeric suffix is the number of segments in the full path.
 let choose_name :=
-  | (names : import_names) (path : bytes) (start attempt : u32) (numbered : bool)
+  | (names : import_names) (path : bytes) (start attempt : u32) (form : name_form)
     : bytes -> (
     let import_names (table, buf) := names;
     let end := spell_name path buf start 0;
-    let n   := match numbered with
-      | true  -> add_number buf end attempt
-      | false -> end;
+    let n   := match form with
+      | path_only -> end
+      | numbered  -> add_number buf end attempt;
     let slot := name_hash buf 0 n 0;
     match reserve_name table buf n slot 1024 with
-      | true  -> copy_range buf 0 n
-      | false -> match start with
-        | 0 -> choose_name names path 0 (attempt + 1) true
+      | reserved -> copy_range buf 0 n
+      | taken    -> match start with
+        | 0 -> choose_name names path 0 (attempt + 1) numbered
         | _ -> (
           let parent := previous_segment path (start - 1);
-          choose_name names path parent (attempt + 1) false
+          choose_name names path parent (attempt + 1) path_only
         )
   )
 
 let bind_import :=
   | (names : import_names) (root : import_root) (key : bytes) -> (
-    let _ := match ((size key) - 1) < 63 with
-      | true  -> 0
-      | false -> write 256;
+    let _ := match size key with
+      | 0 -> write 256
+      | _ when 63 < size key -> write 256
+      | _                    -> 0;
     let path  := qualified_path root key;
     let start := previous_segment path (size path);
-    let _     := match start = (size path) with
-      | true  -> write 256
-      | false -> 0;
-    let name := choose_name names path start 0 false;
+    let _     := match size path - start with
+      | 0 -> write 256
+      | _ -> 0;
+    let name := choose_name names path start 0 path_only;
     import_binding (name, path)
   )

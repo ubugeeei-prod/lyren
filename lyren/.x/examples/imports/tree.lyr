@@ -17,9 +17,9 @@ let import_tree := new (bytes, child_index, u32)
 
 let sized_tree :=
   | (capacity : u32) -> (
-    let _ := match 65536 < capacity with
-      | true  -> write 256
-      | false -> 0;
+    let _ := match capacity with
+      | _ when 65536 < capacity -> write 256
+      | _                       -> 0;
     let records := alloc ((record_at capacity) + 6);
     let index   := child_index (alloc 2048, records);
     import_tree (alloc capacity, index, 2)
@@ -54,9 +54,10 @@ let segment_end :=
     | _                           -> segment_end path (i + 1)
 
 let same_child :=
-  | (tree path : bytes) (node start n : u32) -> match (segment_size tree node) = n with
-    | true  -> same_segment tree path (node + 6) start n
-    | false -> false
+  | (tree records path : bytes) (node parent start n : u32) ->
+    match node_at records (record_at node) - parent with
+      | 0 -> same_spelling tree (node + 6) (segment_size tree node) path start n
+      | _ -> false
 
 // Hashes narrow the search. Only a matching parent and exact segment
 // identify a child. A collision never changes sibling order.
@@ -64,17 +65,10 @@ let find_child :=
   | (tree records path : bytes) (node parent start n : u32) : u32 ->
     match node with
       | 0 -> 0
+      | _ when same_child tree records path node parent start n -> node
       | _ -> (
-        let at  := record_at node;
-        let hit := match (node_at records at) = parent with
-          | true  -> same_child tree path node start n
-          | false -> false;
-        match hit with
-          | true  -> node
-          | false -> (
-            let next := node_at records (at + 2);
-            find_child tree records path next parent start n
-          )
+        let next := node_at records (record_at node + 2);
+        find_child tree records path next parent start n
       )
 
 // The first child uses the parent's link. Each later child uses the
@@ -98,13 +92,10 @@ let link_child :=
   )
 
 let renamed_bytes :=
-  | (path name : bytes) (start end : u32) -> match true with
-    | _ when end < (size path) -> 0
-    | _ when (end - start) = (size name) ->
-      match same_segment path name start 0 (size name) with
-        | true  -> 0
-        | false -> size name
-    | _                                  -> size name
+  | (path name : bytes) (start end : u32) -> match end with
+    | _ when end < size path -> 0
+    | _ when same_spelling path start (end - start) name 0 (size name) -> 0
+    | _                                                                -> size name
 
 let append_node :=
   | (tree path name : bytes) (node start end : u32) -> (
@@ -121,9 +112,9 @@ let insert_path :=
   | (tree : bytes) (index : child_index) (path name : bytes)
     (parent free start : u32) : u32 -> (
     let end := segment_end path start;
-    let _   := match end = start with
-      | true  -> write 256
-      | false -> 0;
+    let _   := match end - start with
+      | 0 -> write 256
+      | _ -> 0;
     let child_index (buckets, records) := index;
     let slot  := 2 * (name_hash path start end parent);
     let first := node_at buckets slot;
@@ -132,11 +123,11 @@ let insert_path :=
       | 0 -> (
         let next := append_node tree path name free start end;
         let _    := link_child tree index parent slot free;
-        match end = (size path) with
-          | true  -> next
-          | false -> insert_path tree index path name free next (end + 1)
+        match size path - end with
+          | 0 -> next
+          | _ -> insert_path tree index path name free next (end + 1)
       )
-      | _ when end = (size path) -> write 256
+      | _ when end = size path -> write 256
       | _ -> match first_child tree found with
         | 0 -> write 256
         | _ -> insert_path tree index path name found free (end + 1)
