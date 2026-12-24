@@ -349,6 +349,7 @@ generator refuses is listed with its verdict, as a case is.
 | int_count | `n << 40` of such an `n`. | unsupported expression at `40` |
 | int_width | `u24 3`. | unsupported name at `u24` |
 | int_parameter | An input of a sum at `u24`, whose field wraps to 0. | unsupported instance at `held` |
+| int_piped | Numerals as the inputs of pipelines, typed by the last input of the stage. | one log, then `value -1500` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
