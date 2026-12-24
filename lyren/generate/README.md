@@ -364,19 +364,8 @@ value. Status 1 means it failed and already dropped what it held.
   negates `b < a`:
   `let v3 := match v2 < v1 with | true -> 0 | false -> 1;`. `!a` is
   `1 - a`.
-- **Bits.** S0 has no operator on bits, so they become its arithmetic.
-  `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
-  mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,
-  `a | b` or `a ^ b` calls `word_and`, `word_or` or `word_xor`, which only
-  a program that joins bits ends with. `word_and` adds sixteen digits of
-  two bits: digits `a` and `b` have the product 0, 1, 2, 3, 4, 6 or 9,
-  and `177 % (a * b + 1) % 4` is the digit of `a & b` for each. `a | b` is
-  `a + b - word_and a b`, and `a ^ b` takes the shared bits off twice.
-  See their [cost](#limits-and-cost). A count of 32 or more is a type
-  error, as in the checker. A count that is no numeral is unsupported: it
-  needs the check of
-  [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
-  failure this generator does not raise yet.
+- **Bits.** S0 has no operator on bits, so they become its arithmetic, as
+  [bits.md](bits.md) describes with their cost.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`
@@ -624,16 +613,6 @@ close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
 so a function that only joins names with `&&` fits thirteen of them, or
 nine comparisons.
-A shift by a numeral, `~` and a low mask take two B0 instructions beside
-the read of their operand. A call of `word_and` takes 1,516 and one of
-`word_or` or `word_xor` about 1,790, where an addition takes 34, because
-C0 reads a word from memory in some 30 and each digit reads both. A loop
-of 1,000,000 calls took about 2.4 µs for each on Linux x86-64, a shared
-machine. A table of 256 nibble pairs in the machine took as long, and a
-loop over the 32 bits more than ten times as many instructions. So a
-format that packs disjoint fields is much cheaper with `+` than with `|`.
-The three helpers take 1.2 KB of the output, and `word_and` 371 B0
-instructions of a program that calls it.
 Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
 capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name. The collect filter counts every literal of
