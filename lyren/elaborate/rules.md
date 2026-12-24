@@ -156,6 +156,15 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   observes it. A cell that a clause value or a future captured, or that a
   guard only reads, keeps the coarse effect. Where a declaration names a
   region, only a loan of that region fits it.
+- **Fin.** `fin n` holds the naturals below `n`, so `fin 4` takes 3 and
+  no 4, and `fin 0` takes nothing. The bound is a numeral of decimal
+  digits that fits a `u32`, and any other spelling or expression there is
+  unsupported. A numeral checked against `fin n` is a type error unless
+  it is such a natural. The tree image keeps the width of a number rather
+  than its value, so a nonzero hex or exponent spelling that fits a word
+  is unsupported. A `fin` agrees only with its own bound, all bounds
+  share one head for overloads, and neither addition nor a text hole
+  takes one.
 - **Slices.** `slice A` borrows a contiguous initialized range of `A`,
   as [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory)
   describes. The fragment has no length index, so `slice A` is the only

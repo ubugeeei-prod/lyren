@@ -117,8 +117,8 @@ used that way.
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
-`ptr t`, `ptr_mut t`, `provider`, `layout packed t` for a record `t` or
-a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
+`ptr t`, `ptr_mut t`, `provider`, `fin n`, `layout packed t` for a
+record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
 loan, which the effect `state r` may name after it.
 The packed layout is a distinct type whose representation is the
 record's, so `wire_header (magic := 1,)` constructs one, but a `header`
