@@ -115,6 +115,12 @@ let check_instruction :=
         | _ -> invalid vm
     )
     | _ when op == 16    -> check_index vm at limit (word_at vm r_functions)
+    | _ when op == 18    -> (
+      let (index, _) := uleb vm at limit 0 1;
+      match index < word_at vm r_imports with
+        | true  -> invalid vm
+        | false -> check_index vm at limit (word_at vm r_functions)
+    )
     | _ when op == 17    -> (
       let next := check_index vm at limit (word_at vm r_types);
       match code_byte vm next limit with
@@ -314,21 +320,44 @@ let load_module :=
     )
 
 // The entry must be a defined function that takes exactly the requested
-// inputs. Entering it checks their types.
+// inputs.
 let run_entry :=
   | (vm : bytes) : u32 -> (
     let entry := word_at vm r_entry;
     let _     := match entry < word_at vm r_imports + 1 with
       | true  -> invalid vm
-      | false -> (
-        let params := type_byte vm (function_word vm (entry - 1) 0) 0;
-        match params == half_at vm r_values with
-          | true  -> 0
-          | false -> invalid vm
-      );
+      | false -> join_halves vm (function_word vm (entry - 1) 0) 0 0;
     match running vm with
       | true  -> execute vm (enter_function vm (entry - 1) 0) 0
       | false -> 0
+  )
+
+// Input `index` starts at the requested number `from`. One of type i64
+// takes two of them.
+let join_halves :=
+  | (vm : bytes) (type_index index from : u32) : u32 -> (
+    let count := half_at vm r_values;
+    match true with
+      | _ when index == type_byte vm type_index 0 -> match from == count with
+        | true  -> set_half vm r_values index
+        | false -> invalid vm
+      | _ when count < from + 1 -> invalid vm
+      | _ -> (
+        let low := word_at vm (value_at from + 1);
+        let at  := value_at index;
+        match type_byte vm type_index (16 + index) with
+          | 127 -> (
+            let _ := set_word vm (at + 1) low;
+            join_halves vm type_index (index + 1) (from + 1)
+          )
+          | _   -> (
+            let high := word_at vm (value_at (from + 1) + 1);
+            let _    := put (vm, at, 126);
+            let _    := set_word vm (at + 1) low;
+            let _    := set_word vm (at + 5) high;
+            join_halves vm type_index (index + 1) (from + 2)
+          )
+      )
   )
 
 let decimal_digits :=
@@ -339,19 +368,34 @@ let decimal_digits :=
       decimal_digits value (place / 10)
     )
 
-// The result of a requested export is the only value left.
-let entry_result :=
+// The results of a requested export are the only values left.
+let entry_results :=
   | (vm : bytes) : u32 -> match word_at vm r_name with
     | 0 -> 0
-    | _ -> match half_at vm r_values == 1 with
-      | false -> 0
-      | true  -> (
-        let n := word_at vm (value_at 0 + 1);
-        let _ := match n < 2147483648 with
-          | true  -> decimal_number n
-          | false -> (let _ := write 45; decimal_number (0 - n));
-        write 10
-      )
+    | _ -> results_from vm 0
+
+let results_from :=
+  | (vm : bytes) (index : u32) : u32 -> match index == half_at vm r_values with
+    | true  -> write 10
+    | false -> (
+      let at := value_at index;
+      let _  := match index with
+        | 0 -> 0
+        | _ -> write 32;
+      let _ := word_at vm (at + 1) |> signed_number;
+      let _ := match get (vm, at) with
+        | 127 -> 0
+        | _   -> (
+          let _ := write 32;
+          word_at vm (at + 5) |> signed_number
+        );
+      results_from vm (index + 1)
+    )
+
+let signed_number :=
+  | (n : u32) : u32 -> match n < 2147483648 with
+    | true  -> decimal_number n
+    | false -> (let _ := write 45; decimal_number (0 - n))
 
 let decimal_number :=
   | (n : u32) : u32 -> (
@@ -376,6 +420,6 @@ let main :=
     let _ := decimal_digits steps 1000000000;
     let _ := write 10;
     match get (vm, r_stop) == outcome_returned with
-      | true  -> entry_result vm
+      | true  -> entry_results vm
       | false -> 0
   )

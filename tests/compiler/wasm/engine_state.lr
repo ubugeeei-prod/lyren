@@ -2,16 +2,17 @@
 // decodes an MVP module with i32 and i64 code, one table, one memory and
 // the byte or WASI Preview 1 imports of lyren/compiler/backends/wasm, then
 // calls the exported run or _start function. It shares no code with the
-// emitter and knows nothing about B0. Build engine_state.lr, engine_run.lr
-// and engine_module.lr as one C0 unit.
+// emitter and knows nothing about B0. README.md names the files of its C0
+// unit.
 //
 // Input: the module size in decimal, LF, the module, then the guest's
 // standard input. Output: the guest's output, one outcome letter, the
 // number of executed instructions in ten decimal digits, and LF.
 //
 // A space after the size asks for another export: its name, then a space
-// and a signed i32 for each input. An H line is then followed by a line
-// with the signed i32 that the export returned.
+// and a signed i32 for each input, or two for the low and high halves of
+// an i64. An H line is then followed by a line with the results in the
+// same form.
 //
 //   H  the export returned
 //   T  the guest trapped
@@ -90,12 +91,10 @@ let name_at   := 88
 
 let name_room := 40
 
-// Fixed areas follow: 16 types of 8 bytes, 16 globals of 10, 4096 values
-// of 9, 1024 controls of 12, 256 calls of 24 and 512 chunk numbers. The
+// Fixed areas follow: 16 globals of 10 bytes, 4096 values of 9, 1024
+// controls of 12, 256 calls of 24, 512 chunk numbers and 64 types of 32. The
 // module, one 12-byte record per function, the table and the memory pool
 // take the rest.
-let types_at     := 128
-
 let globals_at   := 256
 
 let values_at    := 512
@@ -106,9 +105,11 @@ let frames_at    := 49664
 
 let directory_at := 55808
 
-let module_at    := 57856
+let types_at     := 57856
 
-let state_size   := 917504
+let module_at    := 59904
+
+let state_size   := 919552
 
 let half_at :=
   | (b : bytes) (at : u32) : u32 -> get (b, at) + get (b, at + 1) * 256
@@ -170,29 +171,35 @@ let code_byte :=
     | true  -> get (vm, at)
     | false -> invalid vm
 
-// Unsigned LEB128 of at most five bytes. Return the value and the
-// position after it.
+// Unsigned LEB128 of at most five bytes. The last one has only four bits
+// of the value. Return the value and the position after it.
 let uleb :=
   | (vm : bytes) (at limit value scale : u32) : (u32, u32) -> (
     let x    := code_byte vm at limit;
     let next := value + x % 128 * scale;
     match true with
-      | _ when x < 128            -> (next, at + 1)
-      | _ when scale == 268435456 -> (invalid vm, at + 1)
-      | _                         -> uleb vm (at + 1) limit next (scale * 128)
+      | _ when scale == 268435456 -> match x < 16 with
+        | true  -> (next, at + 1)
+        | false -> (invalid vm, at + 1)
+      | _ when x < 128 -> (next, at + 1)
+      | _              -> uleb vm (at + 1) limit next (scale * 128)
   )
 
 // Signed LEB128 for i32. A sign bit in the last byte extends the value
-// through bit 31. At the fifth byte the subtracted power wraps to zero.
+// through bit 31. At the fifth byte the subtracted power wraps to zero, and
+// the bits past bit 31 have to be copies of it.
 let sleb :=
   | (vm : bytes) (at limit value scale : u32) : (u32, u32) -> (
     let x    := code_byte vm at limit;
     let next := value + x % 128 * scale;
     match true with
-      | _ when x < 64             -> (next, at + 1)
-      | _ when x < 128            -> (next - scale * 128, at + 1)
-      | _ when scale == 268435456 -> (invalid vm, at + 1)
-      | _                         -> sleb vm (at + 1) limit next (scale * 128)
+      | _ when scale == 268435456 -> match true with
+        | _ when 127 < x     -> (invalid vm, at + 1)
+        | _ when x - 8 < 112 -> (invalid vm, at + 1)
+        | _                  -> (next, at + 1)
+      | _ when x < 64  -> (next, at + 1)
+      | _ when x < 128 -> (next - scale * 128, at + 1)
+      | _              -> sleb vm (at + 1) limit next (scale * 128)
   )
 
 let sign_extend64 :=
@@ -202,7 +209,8 @@ let sign_extend64 :=
     | _                  -> (low, high, next)
 
 // Signed LEB128 for i64 as two words. The byte at shift 28 carries bits
-// 28 to 34, so it adds to both words.
+// 28 to 34, so it adds to both words. The tenth byte has only bit 63 and
+// its copies.
 let sleb64 :=
   | (vm : bytes) (at limit low high shift : u32) : (u32, u32, u32) -> (
     let x        := code_byte vm at limit;
@@ -216,10 +224,13 @@ let sleb64 :=
       | _                  -> high + bits * power2 (shift - 32)
     ;
     match true with
-      | _ when x < 64      -> (low_next, high_next, at + 1)
-      | _ when x < 128     -> sign_extend64 low_next high_next (shift + 7) (at + 1)
-      | _ when shift == 63 -> (invalid vm, 0, at + 1)
-      | _                  -> sleb64 vm (at + 1) limit low_next high_next (shift + 7)
+      | _ when shift == 63 -> match x with
+        | 0   -> (low_next, high_next, at + 1)
+        | 127 -> (low_next, high_next, at + 1)
+        | _   -> (invalid vm, 0, at + 1)
+      | _ when x < 64  -> (low_next, high_next, at + 1)
+      | _ when x < 128 -> sign_extend64 low_next high_next (shift + 7) (at + 1)
+      | _              -> sleb64 vm (at + 1) limit low_next high_next (shift + 7)
   )
 
 // Decoding checked every immediate of a body, so execution reads them
