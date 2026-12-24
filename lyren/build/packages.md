@@ -106,8 +106,15 @@ the name. The library header includes public functions in source order
 after explicit aliases, without duplicates. Scoped functions stay internal.
 A public value or type has no entry in the header. Consumers read it from
 source. A use of a name that no scope or dependency makes visible stops the
-build with its place, as in `E26 spec.lyr:3:14 checked_u32 is not visible
-here`. The path is relative to the package.
+build with `error[E26]` at its place, in a file named from the workspace
+root.
+
+```text
+app/run.lyr:3:34  error[E26] Name not visible here
+  |   | (_ : u32) -> write (tens 0 + added 1 - 1)
+  |                                  ^
+  = help: Give it a wider scope or depend on the library that declares it.
+```
 
 A package with no explicit scopes in the build plan keeps the legacy sharing
 rules below. Once a scope is present, the linker enforces module scope
