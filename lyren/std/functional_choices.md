@@ -111,10 +111,16 @@ Plain words win where they are as exact as the established name.
 | `bag` | multiset | Plain and exact. |
 | `path`, `refl`, `symm`, `trans`, `cong` | the same | Kept from the [proofs about paths](proof/README.md#proofs-about-paths). |
 | `same` | `id`, identity | A plain word. "Identity" is also a proof and a unit. |
-| `constant`, `flip` | `const`, `flip` | Kept, in whole words. |
+| `constant`, `flip`, `swap` | `const`, `flip`, `swap` | Kept, in whole words. |
 | `compose g f` | `.`, `∘` | Kept, with the last step first, as in `g (f x)`. A pipeline has the first step first. |
 | `on part f` | ``f `on` part`` | Kept. The part comes first, as in `by .age nat.ranking`, so `equals \|> on age` reads aloud. |
 | `tap` | `tap` in Scala, `inspect` in Rust | Kept. It touches a value and changes nothing. |
+| `fold` of an option or a result | `maybe`, `either` | One answer for each constructor, in their order, as in every derived `fold`. |
+| `and_then`, `or_else` | `>>=`, `flatMap`, `orElse` | What runs next, and what runs otherwise. Both words are the same for an option and a result. |
+| `or_value` | `fromMaybe`, `getOrElse`, `unwrap_or` | `or_else` with a value in place of a function. |
+| `map_err` | `first`, `leftMap` | It names the constructor whose payload changes. |
+| `from_option`, `to_option` | `note` and `hush`, `toRight` and `toOption` | They say which way a value goes. |
+| `transpose` | the same in Rust, `sequence` | Kept. A sequence is the form `a; b` here, and nothing runs. |
 | none | monad, applicative, transformer, natural transformation | The idea is an effect, or an ordinary function. |
 
 ## Questions for the owner
