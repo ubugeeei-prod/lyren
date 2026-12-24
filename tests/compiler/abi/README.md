@@ -248,11 +248,13 @@ memory and of one without pages. Four bytes at 2^32 - 2, whose end wraps to
 offset 2, are outside, and all but one byte of 4 GiB are inside. A view is
 stale after growth, also by no page, and after a run of the guest. A growth
 past the limit is refused and leaves the view as it was. At the last age,
-which stands for 2^32 - 1 such events, no view is taken. A shared memory,
-one with 64-bit offsets and two memories are outside Core32. The WASI
-command starts with 17 pages and grows to 32 at most, its I/O vector at
-0x108000 is inside, and the byte after its last page is only inside once it
-has grown. The core module cannot grow.
+which stands for 2^32 - 1 such events, no view is taken, and another event
+leaves the age there. A shared memory, one with 64-bit offsets and two
+memories are outside Core32. A limit below the first size, more than 65,536
+pages and a byte too many or too few make the module malformed, and an empty
+section is no memory. The WASI command starts with 17 pages and grows to 32
+at most, its I/O vector at 0x108000 is inside, and the byte after its last
+page is only inside once it has grown. The core module cannot grow.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
@@ -553,8 +555,9 @@ invokes the release function, after inner's.
   still holds the startup of the image, although no foreign entry runs it.
   `keep` above shows as much as can be seen that way.
 - `abi_lto` needs a transformation that could break the rule. No function
-  records the CPU features that its code needs, so the inliners of C0 and of
-  [coda/graph](../../../coda/graph/) have no requirement to keep, and no pass
-  works across linked units.
+  records the CPU features that its code needs, so the inliners of
+  [B0](../../../lyren/compiler/inspect/README.md#inlining) and of
+  [Coda](../../../coda/graph/README.md#passes-on-calls) have no requirement to
+  keep, and no pass works across linked units.
 - `abi_wit` and `abi_version` need the component profile of
   [35-abi.md](../../../lyren/.x/spec/35-abi.md#webassembly).

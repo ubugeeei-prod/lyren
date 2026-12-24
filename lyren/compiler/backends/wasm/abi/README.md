@@ -79,7 +79,8 @@ Then `views.use` refuses it, and the host has to take the span again.
 
 Growth makes each earlier view stale, also growth by no page, since a host
 can move the memory then. A run of the guest does so too. The guest can grow
-the memory and can write any byte of it.
+the memory and can write any byte of it. After 2^32 - 1 growths and runs the
+count is used up, and `views.take` answers `views.stale` from then on.
 
 `views.declared` accepts one memory with 32-bit offsets that no thread
 shares, as Core32 asks. The modules of this backend start with 17 pages. The
