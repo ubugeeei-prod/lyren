@@ -211,8 +211,8 @@ any other scalar outside these sets is one error token.
    list. A semicolon ends the list and sequences outside the match.
 5. A body never starts with a clause list. A bar right after the arrow
    begins a sibling and leaves the body missing.
-6. A header is a flat sequence of atoms. Only elaboration can tell a
-   constructor pattern `some x` from two inputs.
+6. A header is a flat sequence of atoms and selections, as `shapes.line`.
+   Only elaboration can tell a constructor pattern `some x` from two inputs.
 7. A [usage](../.x/spec/04-typed-clauses.md#usage-annotations) follows
    its own name, as in `(x @ 1 y : a)`, and binds tighter than
    application. Only `0` and `1` are quantity literals, and parentheses
