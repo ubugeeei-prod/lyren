@@ -6,8 +6,8 @@ archive on stdout. It accepts one decimal member count from 10 through
 extra bytes and out-of-range counts trap before any archive bytes are sent.
 
 Each package has its own configuration and one source. The application
-depends on left and right, which both import the same exported function
-from shared. The remaining N − 4 libraries (a00 through j95 at 1000) are
+depends on left and right, which both import the same function from
+shared. The remaining N − 4 libraries (a00 through j95 at 1000) are
 unrelated. A hundred of them form a group: the package `a` lists a00 to a99
 and holds them in its directory, and the root lists only the groups and the
 first four packages. The CLI evaluates every configuration, but only four

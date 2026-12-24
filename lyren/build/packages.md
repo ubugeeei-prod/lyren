@@ -68,8 +68,8 @@ A file is a module. It sees its own names, the built-in ones and what it
 imports by name at its top, before every declaration. So two files can
 declare the same name, and a local never meets a name of another file. This
 holds for every file of a build in which one of them has an import. A build
-without imports keeps the [older rules](#library-exports-and-aliases) until
-all packages of this repository import by name.
+without imports keeps the [older rules](#builds-without-imports) until all
+packages of this repository import by name.
 
 The path of a module follows from its package and its file.
 
@@ -113,8 +113,7 @@ An import must meet these conditions.
 
 - The plan contains the file. A dependency in the configuration puts it
   there, and a file of another package needs a direct one.
-- The [scope](#library-exports-and-aliases) of the name reaches the importing
-  file. A name without a scope stays in its own file, and `{super}` reaches the
+- The [scope](#scopes) of the name reaches the importing file. A name without a scope stays in its own file, and `{super}` reaches the
   module around it and everything below that one.
 - A name that is passed on reaches no further than its own scope.
 
@@ -154,10 +153,11 @@ from a build:
 An error stands at its place in the file that it is about, which can be one of
 the imported files. `lyren types` prints the names of the given file alone.
 
-## Library exports and aliases
+## Scopes
 
-Put the scope after `let` on a top-level function, value, sum or `new` type.
-Put documentation above the binding. See the [visibility rules](../.x/spec/18-interfaces.md#binding-visibility).
+Write the scope of a top-level function, value, sum or `new` type after `let`,
+and its documentation above the binding. The
+[visibility rules](../.x/spec/18-interfaces.md#binding-visibility) say more.
 
 ```lyren
 let {public} double :=
@@ -180,26 +180,52 @@ let {public} reading := (
 )
 ```
 
-Source files in the same package directory form a module. For a function
-in `compiler/check/terms.lyr` the following scopes apply.
+The file `check/terms.lyr` is the module `check.terms` of its package. These
+files can import a name from it:
 
-| Binding | Who can use the name |
+| Binding | Files that can import the name |
 | --- | --- |
-| `let` or `let {self}` | Files in `compiler/check/` itself |
-| `let {super}` | The `compiler/` module and its descendants |
+| `let` or `let {self}` | None. The name stays in its own file |
+| `let {super}` | The module `check` and everything below it |
 | `let {super.super}` or `let {package}` | The entire package |
-| `let {env.package.compiler}` | The named ancestor and its descendants |
-| `let {public}` | The package and consumers with a direct dependency |
+| `let {env.package.check}` | The named ancestor and everything below it |
+| `let {public}` | The package and every target that depends on the library directly |
 
-Each `super` moves up one directory. Crossing the package root or naming
-a sibling as an ancestor is an error. A consumer in another package must
-depend directly on the exporting target or on a target that re-exports
-the name. The library header includes public functions in source order
-after explicit aliases, without duplicates. Scoped functions stay internal.
-A public value or type has no entry in the header. Consumers read it from
-source. A use of a name that no scope or dependency makes visible stops the
-build with `error[E26]` at its place, in a file named from the workspace
-root.
+Each `super` is one step up. A step above the package and a sibling in place of
+an ancestor are errors.
+
+### Public names of a library
+
+A library offers the `{public}` names of its source and the ones that the source
+passes on. The configuration does not list them. A name of another library stays
+hidden until a file passes it on, so a consumer that wants it from there needs a
+direct dependency on that library.
+
+The [shared package](tests/packages/shared/) of the fixture has two libraries.
+`facade.lyr` passes on the answer of `constant.lyr` and declares a name of its
+own.
+
+```lyren
+let {public} env.package.constant.(answer)
+
+let {public} identity : u32 -> u32 :=
+  | n -> n
+```
+
+A program that depends on `external (package := "shared", name := "facade")`
+imports either name.
+
+```lyren
+let env.deps.shared.facade.(answer)
+```
+
+It cannot import `answer` from `env.deps.shared.constant` without a direct
+dependency on that library.
+
+### Names that a file cannot use
+
+A use of a name that no scope or dependency makes visible stops the build with
+`error[E26]` at its place, in a file named from the workspace root.
 
 ```text
 app/run.lyr:3:34  error[E26] Name not visible here
@@ -208,56 +234,24 @@ app/run.lyr:3:34  error[E26] Name not visible here
   = help: Give it a wider scope or depend on the library that declares it.
 ```
 
-A wrong scope is reported in the same way, and `E15` shows a name that another
-file of the build declares, too. When the configuration exports a name that
-the library does not offer, the report shows the first line of its source.
+A wrong scope is reported in the same way. Standalone C0 checks the syntax of a
+scope only, so use a workspace build for access checks.
 
-A package with no explicit scopes in the build plan keeps the legacy sharing
-rules below. Once a scope is present, the linker enforces module scope
-throughout that package in the plan. An alias cannot widen visibility.
-Standalone C0 checks syntax only. Use a workspace build for access checks.
+### Builds without imports
 
-### Explicit aliases and re-exports
+These rules hold until all packages of this repository import by name.
 
-The configuration can name aliases or forward names from direct
-dependencies. For a package without explicit scopes, it is the only source of
-public names.
+- The files of one directory share their names, so `let` reaches the directory of
+  the file, and each `super` one directory further. A file of the package uses a
+  name that reaches it without an import.
+- A file of another package uses the `{public}` names of the libraries that its
+  target depends on directly.
+- All sources share the names of C0. `E15` shows a name that another file of the
+  build declares too, also a private one.
+- A package with no scope in any file of the build shares all its names.
 
-```lyren
-let constant := lib (
-  name    := "constant",
-  source  := "constant.lyr",
-  aliases := [alias (name := "value", function := "answer")],
-)
-
-let facade := lib (
-  name    := "facade",
-  source  := "facade.lyr",
-  deps    := [constant],
-  exports := ["identity"],
-  aliases := [alias (name := "result", function := "value")],
-)
-```
-
-An alias has a public name and the function that it stands for. An export
-keeps the name of its function. Here constant exports answer under the name
-value. Facade re-exports that function as result and publishes its own
-identity function. An application that depends on
-`external (package := "shared", name := "facade")` can call result and
-identity. It must add a direct dependency on constant to use value. Within a
-legacy package, source dependencies continue to share private implementation
-names.
-
-Evaluating the configuration rejects duplicate public names and reserved
-words. The package graph and the lock record each name and its function.
-Building validates each export against its own target or the public names of
-direct dependencies. It rejects unknown implementations, private
-cross-package references and ambiguous uses. A listed export names a
-function. The linker rewrites identifier tokens and preserves comments
-and quoted bytes. All sources still share C0's global namespace, including
-private implementation names. Avoid collisions across the entire closure.
-A library must type-check with its declared dependencies alone. A binary
-can still assemble mutually dependent source fragments in one package.
+A library must type-check with its declared dependencies alone. A binary can
+still join sources of one package that need each other.
 
 ### Inspect a standalone artifact
 
@@ -271,11 +265,9 @@ lyren run check --frozen
 
 The first command builds a standalone B0 library. The second checks the
 public names, distinct in-range entry points, a live constant and removal
-of an unused function's sentinel. The last command exercises the alias
-from another package and writes A. In a disposable copy, replace result
-in app/main.lyr with answer, value or unused. Each unguarded build of
-//app:run must fail. Listing result twice for the facade must fail while
-evaluating the configuration.
+of an unused function's sentinel. The last command uses answer in another
+package and writes A. In a disposable copy, replace answer in app/main.lyr
+with increment or unused. Each unguarded build of //app:run must fail.
 
 The CLI requests a metadata-bearing plan with a leading exclamation mark.
 A NUL after the backend selector signals extra fields on each source row.
@@ -284,7 +276,7 @@ continues to produce paths for bootstrap tools. Use lyren build for visibility
 checks. B0 is the only standalone library profile. The .b0lib format is
 
 1. ASCII `lyren-library`, a tab, `1` and LF.
-2. Exactly one public name per line in declaration order, then an empty line.
+2. One public function per line in the order of its source, then an empty line.
 3. One decimal B0 instruction index per name in the same order, then an empty line.
 4. A B0 image with its normal header and an inert startup stub.
 

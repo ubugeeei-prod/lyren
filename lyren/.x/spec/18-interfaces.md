@@ -48,12 +48,11 @@ Public visibility alone never roots code in a final executable. Trace
 reachable uses from entry points and explicit output obligations,
 including requested library exports.
 
-The [C0 workspace](../../build/packages.md#library-exports-and-aliases)
-enforces scoped functions, values, sums and `new` types and manifest
-re-exports. The constructors of a sum have its scope there. A
-package with no explicit scope keeps its legacy sharing. The general
-binding rules above
-describe the language target. See the [semantic cases](../tests/interfaces.jsonl)
+The [C0 workspace](../../build/packages.md#scopes) enforces the scopes of
+functions, values, sums and `new` types and of the names that a module passes
+on. The constructors of a sum have its scope there. A build without imports
+keeps its [older rules](../../build/packages.md#builds-without-imports) for now.
+The general binding rules above describe the language target. See the [semantic cases](../tests/interfaces.jsonl)
 and [executable fixtures](../../../tests/compiler/visibility/README.md).
 
 ## Loading and coherence

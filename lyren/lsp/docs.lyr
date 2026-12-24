@@ -9,6 +9,64 @@ let {package} hover_format := (
   | plain_text
 )
 
+// Write these JSON string bytes one at a time. A literal would take arena
+// space for every line of a long comment.
+let json_newline :=
+  | (_ : u32) : u32 -> (
+    let _ := write 92;
+    write 110
+  )
+
+let json_backslash :=
+  | (_ : u32) : u32 -> (
+    let _ := write 92;
+    write 92
+  )
+
+// U+FFFD REPLACEMENT CHARACTER in UTF-8.
+let unprintable :=
+  | (_ : u32) : u32 -> (
+    let _ := write 239;
+    let _ := write 191;
+    write 189
+  )
+
+// CommonMark shows any ASCII punctuation after a backslash as itself.
+let punctuation :=
+  | (x : u32) : bool -> match x with
+    | _ when x - 33 < 15 -> true
+    | _ when x - 58 < 7  -> true
+    | _ when x - 91 < 6  -> true
+    | _                  -> x - 123 < 4
+
+let markdown_byte :=
+  | (x : u32) : u32 -> (
+    let _ := match x with
+      | _ when punctuation x -> json_backslash 0
+      | _                    -> 0;
+    escape x
+  )
+
+// Documentation is untrusted text. Escaping every punctuation byte keeps
+// Markdown from forming markup, links, images or HTML. Control bytes
+// would reach the client raw, so they become U+FFFD.
+let doc_byte :=
+  | (x : u32) (format : hover_format) : u32 -> match x with
+    | 9             -> write 32
+    | 127           -> unprintable 0
+    | _ when x < 32 -> unprintable 0
+    | _ -> match format with
+      | markdown   -> markdown_byte x
+      | plain_text -> escape x
+
+let doc_text :=
+  | (b : bytes) (i end : u32) (format : hover_format) : u32 -> match i with
+    | _ when i = end -> i
+    | _ -> (
+      let _ := doc_byte (get (b, i)) format;
+      doc_text b (i + 1) end format
+    )
+
 // What separates the next documentation text from the output before it.
 let doc_gap := (
   | unwritten
@@ -16,63 +74,48 @@ let doc_gap := (
   | separated
 )
 
+// A blank documentation line parts paragraphs. Markdown joins the other
+// lines of a paragraph, while plain text keeps them as written.
+let separator :=
+  | (gap : doc_gap) : u32 -> (
+    let _ := json_newline 0;
+    match gap with
+      | unwritten  -> json_newline 0
+      | continuing -> 0
+      | separated  -> json_newline 0
+  )
+
+let after_blank :=
+  | (gap : doc_gap) : doc_gap -> match gap with
+    | unwritten  -> unwritten
+    | continuing -> separated
+    | separated  -> separated
+
+let {package} skip_blanks :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> i
+    | _ -> match get (b, i) with
+      | 32 -> skip_blanks b (i + 1) end
+      | 9  -> skip_blanks b (i + 1) end
+      | _  -> i
+
+let without_cr :=
+  | (b : bytes) (text end : u32) : u32 -> match end with
+    | _ when text = end            -> end
+    | _ when get (b, end - 1) = 13 -> end - 1
+    | _                            -> end
+
+// The snapshot is valid UTF-8. Cut before a continuation byte so that a
+// shortened comment still ends with a whole scalar.
+let {package} scalar_start :=
+  | (b : bytes) (text i : u32) : u32 -> match i with
+    | _ when i = text              -> i
+    | _ when get (b, i) - 128 < 64 -> scalar_start b text (i - 1)
+    | _                            -> i
+
 // Show at most limit bytes of text, then an ellipsis. Every line
 // from `line` up to `stop` starts with three slashes.
 let limit := 4096
-
-// Where the line of a declared name starts with its let, if it does.
-let let_line := (
-  | no_let
-  | let_at u32
-)
-
-// Show the documentation of the declaration at source address `declared`.
-let {package} comment :=
-  | (b : bytes) (declared : u32) (format : hover_format) : u32 ->
-    match declaration_line b declared with
-      | no_let      -> 0
-      | let_at line -> lines b (top b line) line limit unwritten format
-
-// As in lyren docs, the let starts in column one and the declared name
-// follows it on the same line.
-let declaration_line :=
-  | (b : bytes) (name : u32) : let_line -> (
-    let end := before_gap b name;
-    let gap := match end with
-      | 270004 -> end
-      | _ when get (b, end - 1) = 125 -> before_scope b (end - 1)
-      | _                             -> end;
-    let start := gap - 3;
-    match start with
-      | _ when gap = name   -> no_let
-      | _ when gap < 270007 -> no_let
-      | _ when spells_let b start -> match start with
-        | 270004 -> let_at start
-        | _ when get (b, start - 1) = 10 -> let_at start
-        | _                              -> no_let
-      | _                         -> no_let
-  )
-
-let {package} before_gap :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 270004 -> i
-    | _ -> match get (b, i - 1) with
-      | 32 -> before_gap b (i - 1)
-      | 9  -> before_gap b (i - 1)
-      | _  -> i
-
-let before_scope :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 270004 -> i
-    | _ -> match get (b, i - 1) with
-      | 10  -> i
-      | 123 -> before_gap   b (i - 1)
-      | _   -> before_scope b (i - 1)
-
-let {package} spells_let :=
-  | (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 108 when get (b, i + 1) = 101 -> get (b, i + 2) = 116
-    | _                             -> false
 
 let lines :=
   | (b : bytes) (line stop left : u32) (gap : doc_gap) (format : hover_format)
@@ -98,119 +141,12 @@ let lines :=
         )
     )
 
-let {package} skip_blanks :=
-  | (b : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> i
-    | _ -> match get (b, i) with
-      | 32 -> skip_blanks b (i + 1) end
-      | 9  -> skip_blanks b (i + 1) end
-      | _  -> i
-
-let without_cr :=
-  | (b : bytes) (text end : u32) : u32 -> match end with
-    | _ when text = end            -> end
-    | _ when get (b, end - 1) = 13 -> end - 1
-    | _                            -> end
-
-let after_blank :=
-  | (gap : doc_gap) : doc_gap -> match gap with
-    | unwritten  -> unwritten
-    | continuing -> separated
-    | separated  -> separated
-
-// A blank documentation line parts paragraphs. Markdown joins the other
-// lines of a paragraph, while plain text keeps them as written.
-let separator :=
-  | (gap : doc_gap) : u32 -> (
-    let _ := json_newline 0;
-    match gap with
-      | unwritten  -> json_newline 0
-      | continuing -> 0
-      | separated  -> json_newline 0
-  )
-
-// Write these JSON string bytes one at a time. A literal would take arena
-// space for every line of a long comment.
-let json_newline :=
-  | (_ : u32) : u32 -> (
-    let _ := write 92;
-    write 110
-  )
-
-let doc_text :=
-  | (b : bytes) (i end : u32) (format : hover_format) : u32 -> match i with
-    | _ when i = end -> i
-    | _ -> (
-      let _ := doc_byte (get (b, i)) format;
-      doc_text b (i + 1) end format
-    )
-
-// Documentation is untrusted text. Escaping every punctuation byte keeps
-// Markdown from forming markup, links, images or HTML. Control bytes
-// would reach the client raw, so they become U+FFFD.
-let doc_byte :=
-  | (x : u32) (format : hover_format) : u32 -> match x with
-    | 9             -> write 32
-    | 127           -> unprintable 0
-    | _ when x < 32 -> unprintable 0
-    | _ -> match format with
-      | markdown   -> markdown_byte x
-      | plain_text -> escape x
-
-// U+FFFD REPLACEMENT CHARACTER in UTF-8.
-let unprintable :=
-  | (_ : u32) : u32 -> (
-    let _ := write 239;
-    let _ := write 191;
-    write 189
-  )
-
-let markdown_byte :=
-  | (x : u32) : u32 -> (
-    let _ := match x with
-      | _ when punctuation x -> json_backslash 0
-      | _                    -> 0;
-    escape x
-  )
-
-// CommonMark shows any ASCII punctuation after a backslash as itself.
-let punctuation :=
-  | (x : u32) : bool -> match x with
-    | _ when x - 33 < 15 -> true
-    | _ when x - 58 < 7  -> true
-    | _ when x - 91 < 6  -> true
-    | _                  -> x - 123 < 4
-
-let json_backslash :=
-  | (_ : u32) : u32 -> (
-    let _ := write 92;
-    write 92
-  )
-
-// The snapshot is valid UTF-8. Cut before a continuation byte so that a
-// shortened comment still ends with a whole scalar.
-let {package} scalar_start :=
-  | (b : bytes) (text i : u32) : u32 -> match i with
-    | _ when i = text              -> i
-    | _ when get (b, i) - 128 < 64 -> scalar_start b text (i - 1)
-    | _                            -> i
-
-let top :=
-  | (b : bytes) (line : u32) : u32 -> match line with
-    | 270004 -> line
-    | _ -> (
-      let above := start_of_line b (line - 1);
-      match line with
-        | _ when doc_line b above (line - 1) -> top b above
-        | _                                  -> line
-    )
-
-// The snapshot's source starts at 270004.
-let start_of_line :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 270004 -> i
-    | _ when get (b, i - 1) = 10 -> i
-    | _                          -> start_of_line b (i - 1)
+// lyren docs reads exactly three slashes in column one. A fourth slash, a
+// blank line or any other line ends the block.
+let slashes :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 47 when get (b, i + 1) = 47 -> get (b, i + 2) = 47
+    | _                           -> false
 
 let doc_line :=
   | (b : bytes) (start end : u32) : bool -> (
@@ -222,9 +158,73 @@ let doc_line :=
       | _                              -> slashes b start
   )
 
-// lyren docs reads exactly three slashes in column one. A fourth slash, a
-// blank line or any other line ends the block.
-let slashes :=
+// The snapshot's source starts at 270004.
+let start_of_line :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 270004 -> i
+    | _ when get (b, i - 1) = 10 -> i
+    | _                          -> start_of_line b (i - 1)
+
+let top :=
+  | (b : bytes) (line : u32) : u32 -> match line with
+    | 270004 -> line
+    | _ -> (
+      let above := start_of_line b (line - 1);
+      match line with
+        | _ when doc_line b above (line - 1) -> top b above
+        | _                                  -> line
+    )
+
+let {package} before_gap :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 270004 -> i
+    | _ -> match get (b, i - 1) with
+      | 32 -> before_gap b (i - 1)
+      | 9  -> before_gap b (i - 1)
+      | _  -> i
+
+let before_scope :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 270004 -> i
+    | _ -> match get (b, i - 1) with
+      | 10  -> i
+      | 123 -> before_gap   b (i - 1)
+      | _   -> before_scope b (i - 1)
+
+let {package} spells_let :=
   | (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 47 when get (b, i + 1) = 47 -> get (b, i + 2) = 47
-    | _                           -> false
+    | 108 when get (b, i + 1) = 101 -> get (b, i + 2) = 116
+    | _                             -> false
+
+// Where the line of a declared name starts with its let, if it does.
+let let_line := (
+  | no_let
+  | let_at u32
+)
+
+// As in lyren docs, the let starts in column one and the declared name
+// follows it on the same line.
+let declaration_line :=
+  | (b : bytes) (name : u32) : let_line -> (
+    let end := before_gap b name;
+    let gap := match end with
+      | 270004 -> end
+      | _ when get (b, end - 1) = 125 -> before_scope b (end - 1)
+      | _                             -> end;
+    let start := gap - 3;
+    match start with
+      | _ when gap = name   -> no_let
+      | _ when gap < 270007 -> no_let
+      | _ when spells_let b start -> match start with
+        | 270004 -> let_at start
+        | _ when get (b, start - 1) = 10 -> let_at start
+        | _                              -> no_let
+      | _                         -> no_let
+  )
+
+// Show the documentation of the declaration at source address `declared`.
+let {package} comment :=
+  | (b : bytes) (declared : u32) (format : hover_format) : u32 ->
+    match declaration_line b declared with
+      | no_let      -> 0
+      | let_at line -> lines b (top b line) line limit unwritten format

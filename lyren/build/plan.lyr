@@ -91,7 +91,6 @@ let tag :=
     | _ when matches b p "binary" 0   -> 6
     | _ when matches b p "suite" 0    -> 6
     | _ when matches b p "depends" 0  -> 7
-    | _ when matches b p "export" 0   -> 8
     | _ when matches b p "generate" 0 -> 9
     | _                               -> check false 1
 
@@ -249,7 +248,6 @@ let index_rows :=
       let after     := stop b last;
       let delimiter := match t with
         | 3 -> row_end b after
-        | 8 -> stop b (field b last)
         | 9 -> pinned_end b last
         | _ -> after;
       let count  := check (get (b, delimiter) = 10) 1;
@@ -297,9 +295,9 @@ let resolve :=
     locate b member (stop b (p + 2) + 1)
   )
 
-// Four bytes per row. Targets store the first and last metadata row.
-// Each depends/export row stores its successor and destination (0 for
-// an export). Append in input order, including forward references.
+// Four bytes per row. Targets store their first and last depends row. Each of
+// those stores its successor and the row of its library. Append in input order,
+// including forward references.
 let fields :=
   | (b : bytes, i : u32) : u32 -> load b (458754 + i * 4)
 
@@ -320,11 +318,6 @@ let link :=
     | true  -> 0
     | false -> (
       let edge := match kind (b, i) with
-        | 8 -> (
-          let api   := locate b (owner (b, i)) (field b i);
-          let valid := check (kind (b, api) = 5) 5;
-          link_field b api i 0
-        )
         | 7 -> (
           let source := locate b (owner (b, i)) (field b i);
           link_field b source i (resolve b (value b i))
@@ -353,10 +346,7 @@ let dependencies :=
   | (b : bytes) (i node n : u32) : u32 -> match i with
     | 0 -> n
     | _ -> (
-      let target := load b (458756 + i * 4);
-      let count  := match target with
-        | 0 -> n
-        | _ -> visit b target n;
+      let count := visit b (load b (458756 + i * 4)) n;
       dependencies b (fields (b, i)) node count
     )
 
@@ -585,25 +575,16 @@ let decimal :=
     write (48 + n % 10)
   )
 
-let api_fields :=
+// Print @ and the place of the library for each dependency.
+let edges :=
   | (b : bytes) (i : u32) : u32 -> match i with
     | 0 -> 0
     | _ -> (
       let _ := write 9;
-      let _ := api_item b i (load b (458756 + i * 4));
-      api_fields b (fields (b, i))
+      let _ := write 64;
+      let _ := decimal (place b (load b (458756 + i * 4)));
+      edges b (fields (b, i))
     )
-
-// An export prints public=implementation, a dependency @ and its place.
-let api_item :=
-  | (b : bytes) (i dest : u32) : u32 -> match dest with
-    | 0 -> (
-      let p := value b i;
-      let _ := output b p;
-      let _ := write 61;
-      output b (field b p)
-    )
-    | _ -> (let _ := write 64; decimal (place b dest))
 
 // The place of a visited unit in the plan, from 1 on. A key covers the plan,
 // so a row must not depend on the rows of targets outside of it.
@@ -639,7 +620,7 @@ let nested_path :=
 // End each unit with its path below the outermost package, which gives its
 // module its name. Nested packages share that package's scopes, so {super}
 // reaches the one around them. The linker checks scopes even on a single
-// source without export rows or dependency edges.
+// source without dependencies.
 let metadata :=
   | (b : bytes) (node : u32) : u32 -> (
     let member := owner (b, node);
@@ -647,7 +628,7 @@ let metadata :=
     let _      := decimal (place b node);
     let _      := write 9;
     let _      := decimal (package_place b node);
-    let _      := api_fields b (fields (b, node));
+    let _      := edges b (fields (b, node));
     let _      := write 9;
     let _      := write 37;
     let _      := nested_path b (field b member);

@@ -41,39 +41,43 @@ let replace_text :=
     replace_at h (buffer h) old new 0 0
   )
 
-// Replace result in app/main.lyr with id and expect check to fail with code.
-let private_name :=
-  | (driver dir original : u32) (id code : bytes) : u32 -> (
-    let update := replace_text original "result" id;
-    let _      := save (under dir "app/main.lyr") update;
+// Replace old in app/main.lyr with new and expect check to fail with code.
+let refused_app :=
+  | (driver dir original : u32) (old new code : bytes) : u32 -> (
+    let _ := save (under dir "app/main.lyr") (replace_text original old new);
     expect_text (assert_cli driver dir "run\tcheck" 1 "") code
   )
 
+// The facade does not offer the private names of constant, and its own
+// identity needs an import here.
 let changed_sources :=
   | (driver dir : u32) : u32 -> (
     let path := under dir "app/main.lyr";
     let src  := file path;
-    let _    := private_name driver dir src "answer" "E26";
-    let _    := private_name driver dir src "value"  "E19";
-    let _    := private_name driver dir src "unused" "E26";
+    let _    := refused_app driver dir src "answer"       "increment"      "E26";
+    let _    := refused_app driver dir src "answer"       "unused"         "E26";
+    let _    := refused_app driver dir src "match answer" "match identity" "E19";
     let args := "run\tcheck\t--frozen";
     let _    := expect_text (assert_cli driver dir args 1 "") "Stale";
     save path src
   )
 
-let changed_exports :=
+// A name that constant does not declare leaves the product as it was. The
+// facade can also declare answer itself. The application stays the same, but its
+// product then has no trace of constant.
+let changed_names :=
   | (driver dir artifact original : u32) : u32 -> (
-    let path := under dir "shared/.config.lyr";
-    let src  := file path;
-    let _    := save path (replace_text src "\"answer\"" "\"absent\"");
-    let _    := expect_text (assert_cli driver dir "run\tcheck" 1 "") "E26";
-    let _    := ensure (same (file artifact) original) "Failure published a build.\n";
-    let _    := save path (replace_text src "\"answer\"" "\"unused\"");
-    let args := "build\t//app:run";
-
-    let _ := expect_text (assert_cli driver dir args 0 "") "Built";
-    let _ := match same (file artifact) original with
-      | true  -> fail "Export change did not affect the artifact.\n"
+    let path   := under dir "shared/facade.lyr";
+    let src    := file path;
+    let _      := save path (replace_text src "answer" "absent");
+    let _      := expect_text (assert_cli driver dir "run\tcheck" 1 "") "E26";
+    let _      := ensure (same (file artifact) original) "Failure published a build.\n";
+    let passed := "let {public} env.package.constant.(answer)\n";
+    let own    := "let {public} answer : u32 -> u32 :=\n  | _ -> 42\n";
+    let _      := save path (replace_text src passed own);
+    let _      := expect_text (assert_cli driver dir "run\tcheck" 0 "A") "Built";
+    let _      := match same (file artifact) original with
+      | true  -> fail "The product still holds the constant library.\n"
       | false -> 0;
     save path src
   )
@@ -164,7 +168,7 @@ let cache_suite :=
     let _        := trace_is repaired "#interfaces\n";
     let _        := ensure (same (file artifact) original) "Artifact not restored.\n";
     let _        := changed_sources driver dir;
-    let _        := changed_exports driver dir artifact original;
+    let _        := changed_names driver dir artifact original;
     library_cache driver dir tools
   )
 

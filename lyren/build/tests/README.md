@@ -16,7 +16,7 @@ with the system linker.
 * [workspace.lyr](workspace.lyr) checks binary stdin and stdout,
   frozen builds and reuse.
 * [cache.lyr](cache.lyr) checks ordered tool calls, damaged artifacts,
-  changed sources and exports, lint cache and library inspection.
+  changed sources and names, lint cache and library inspection.
 * [contracts.lyr](contracts.lyr) checks entry ownership, private names,
   version pins and package graph isolation.
 * [filter_io.lyr](filter_io.lyr) checks copy boundaries, EOF, exit

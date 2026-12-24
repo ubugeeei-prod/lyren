@@ -21,7 +21,8 @@ module dialect that the evaluator supports.
    consumer. Check [binding visibility](../../../lyren/.x/spec/18-interfaces.md)
    and the [workspace fixtures](../../../tests/compiler/visibility/link/).
    Keep module file and child directory names aligned. No special mod.lyr.
-   Preserve original identity through aliases. Reject wider re-exports.
+   A name that a file passes on keeps its identity and never reaches further
+   than its own scope.
 3. For resolution compare a fresh solve, frozen lock, missing input and
    failed update. Preserve the last complete state. Test disabled providers,
    target-specific edges, private origins and supply through an alias.

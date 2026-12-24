@@ -1,6 +1,35 @@
 // What the editor says about an error token: a string that never ends, or a
 // character outside names and aliases. syntax.lyr reports these messages.
 
+// The first byte from i on that is not a quote, or end.
+let quotes_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match source_byte b i with
+      | 34 -> quotes_end b (i + 1) end
+      | _  -> i
+
+let indent_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match source_byte b i with
+      | 9  -> indent_end b (i + 1) end
+      | 32 -> indent_end b (i + 1) end
+      | _  -> i
+
+let line_start :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match source_byte b (i - 1) with
+      | 10 -> i
+      | 13 -> i
+      | _  -> line_start b (i - 1)
+
+let spells_raw :=
+  | (b : bytes) (i : u32) : bool -> match source_byte b i with
+    | 114 when source_byte b (i + 1) = 97 -> source_byte b (i + 2) = 119
+    | _                                   -> false
+
 // Whether an error token opens a string, and at which quote: its first
 // byte, or the first one after the prefix raw and any spaces and tabs.
 let quotation := (
@@ -21,18 +50,16 @@ let opening_quote :=
     )
     | _                         -> no_string
 
-let spells_raw :=
-  | (b : bytes) (i : u32) : bool -> match source_byte b i with
-    | 114 when source_byte b (i + 1) = 97 -> source_byte b (i + 2) = 119
-    | _                                   -> false
-
-let indent_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> end
-    | _ -> match source_byte b i with
-      | 9  -> indent_end b (i + 1) end
-      | 32 -> indent_end b (i + 1) end
-      | _  -> i
+// Whether the last line of a token, up to end, holds only spaces, tabs and
+// exactly width quotes: the closing line of a multiline string.
+let closing_line :=
+  | (b : bytes) (end width : u32) : bool -> (
+    let indent := indent_end b (line_start b end) end;
+    let run    := quotes_end b indent end;
+    match run with
+      | _ when run = end -> run - indent = width
+      | _                -> false
+  )
 
 // The lexer keeps a string it cannot finish as one error token, from its
 // raw prefix or its first quote. One quote opens a string that a line
@@ -52,69 +79,6 @@ let string_message :=
         "A line of the multiline string is indented less than its closing quotes"
       | _                               -> "Unterminated multiline string"
   )
-
-// The first byte from i on that is not a quote, or end.
-let quotes_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> end
-    | _ -> match source_byte b i with
-      | 34 -> quotes_end b (i + 1) end
-      | _  -> i
-
-// Whether the last line of a token, up to end, holds only spaces, tabs and
-// exactly width quotes: the closing line of a multiline string.
-let closing_line :=
-  | (b : bytes) (end width : u32) : bool -> (
-    let indent := indent_end b (line_start b end) end;
-    let run    := quotes_end b indent end;
-    match run with
-      | _ when run = end -> run - indent = width
-      | _                -> false
-  )
-
-let line_start :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ -> match source_byte b (i - 1) with
-      | 10 -> i
-      | 13 -> i
-      | _  -> line_start b (i - 1)
-
-// Any other error token is one character outside names and aliases. A
-// scalar names its code point, so a no-break space or a bidirectional
-// control shows what the eye cannot.
-let put_unsupported :=
-  | (out b : bytes) (start end : u32) : u32 -> (
-    let lead := source_byte b start;
-    match end - start with
-      | 1 -> put_byte_message out lead
-      | 2 -> put_code_point out (scalar_at b (start + 1) end (lead - 192))
-      | 3 -> put_code_point out (scalar_at b (start + 1) end (lead - 224))
-      | 4 -> put_code_point out (scalar_at b (start + 1) end (lead - 240))
-      | _ -> put_text out "Unsupported character" 0
-  )
-
-// A byte the lexer cannot read alone: printable ASCII names itself, a
-// backslash in its JSON escape for the editor, any other ASCII byte its
-// code point and a byte that starts no UTF-8 sequence its value.
-let put_byte_message :=
-  | (out : bytes) (c : u32) : u32 -> match c with
-    | _ when 127 < c -> (
-      let _ := put_text out "Invalid UTF-8 byte 0x" 0;
-      put_hex out c 2
-    )
-    | 92 -> (
-      let _ := put_text out "Unsupported character \\" 0;
-      match form_of out with
-        | json_items -> put_byte out c
-        | row_items  -> 0
-    )
-    | 34 -> put_code_point out c
-    | _ when c - 33 < 94 -> (
-      let _ := put_text out "Unsupported character " 0;
-      put_byte out c
-    )
-    | _                  -> put_code_point out c
 
 // The last digits of n in uppercase hexadecimal.
 let put_hex :=
@@ -144,6 +108,42 @@ let scalar_at :=
   | (b : bytes) (i end value : u32) : u32 -> match i with
     | _ when i = end -> value
     | _              -> scalar_at b (i + 1) end (value * 64 + (source_byte b i - 128))
+
+// A byte the lexer cannot read alone: printable ASCII names itself, a
+// backslash in its JSON escape for the editor, any other ASCII byte its
+// code point and a byte that starts no UTF-8 sequence its value.
+let put_byte_message :=
+  | (out : bytes) (c : u32) : u32 -> match c with
+    | _ when 127 < c -> (
+      let _ := put_text out "Invalid UTF-8 byte 0x" 0;
+      put_hex out c 2
+    )
+    | 92 -> (
+      let _ := put_text out "Unsupported character \\" 0;
+      match form_of out with
+        | json_items -> put_byte out c
+        | row_items  -> 0
+    )
+    | 34 -> put_code_point out c
+    | _ when c - 33 < 94 -> (
+      let _ := put_text out "Unsupported character " 0;
+      put_byte out c
+    )
+    | _                  -> put_code_point out c
+
+// Any other error token is one character outside names and aliases. A
+// scalar names its code point, so a no-break space or a bidirectional
+// control shows what the eye cannot.
+let put_unsupported :=
+  | (out b : bytes) (start end : u32) : u32 -> (
+    let lead := source_byte b start;
+    match end - start with
+      | 1 -> put_byte_message out lead
+      | 2 -> put_code_point out (scalar_at b (start + 1) end (lead - 192))
+      | 3 -> put_code_point out (scalar_at b (start + 1) end (lead - 224))
+      | 4 -> put_code_point out (scalar_at b (start + 1) end (lead - 240))
+      | _ -> put_text out "Unsupported character" 0
+  )
 
 // Whether a token is printable ASCII that needs no JSON escape.
 let plain_token :=

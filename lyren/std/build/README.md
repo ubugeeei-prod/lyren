@@ -29,47 +29,35 @@ name is immaterial.
 | Value | Fields | Meaning |
 | --- | --- | --- |
 | `package` | `targets`, `packages` | All targets in the order of the build plan and the nested packages |
-| `lib` | `name`, `source`, `deps`, `exports`, `aliases` | Code that other targets join |
+| `lib` | `name`, `source`, `deps` | Code that other targets join |
 | `binary` | `name`, `source`, `deps` | A program |
 | `suite` | `name`, `source`, `deps` | A test suite |
 | `external` | `package`, `name` | A library of another package |
 | `generated` | `name`, `output`, `tool`, `arguments` | A file that one run of a pinned tool writes |
 | `tool` | `name`, `version` | A program and its exact version |
-| `alias` | `name`, `function` | A public name for a function of another name |
 
-Write the fields in this order. `name`, `source`, `package`, `output`,
-`tool`, `version` and `function` are required. Every other field is a list
+Write the fields in this order. `name`, `source`, `package`, `output`, `tool`
+and `version` are required. Every other field is a list
 that defaults to `[]`.
 
 A source is a path below the package. A dependency is the value of a library
 that the package lists too, or an `external` one. An external target can only
 be a dependency. A generated target describes one run and starts nothing.
 
-A `{public}` function of a library's own source is visible to other packages
-without an entry. `exports` lists functions that the library forwards from a
-direct dependency, and `aliases` gives a function another public name. The
-build refuses a name that the library cannot see. The
-[shared package](../../build/tests/packages/shared/.config.lyr) of the
-package fixture uses both.
+A library offers the `{public}` names of its source, declared there or
+[passed on](../../build/packages.md#public-names-of-a-library) from another
+module, so the configuration lists no names. The
+[shared package](../../build/tests/packages/shared/.config.lyr) of the package
+fixture has two libraries.
 
 ```lyren
-let env.std.build.(alias, lib, package)
+let env.std.build.(lib, package)
 
-let constant := lib (
-  name    := "constant",
-  source  := "constant.lyr",
-  aliases := [alias (name := "value", function := "answer")],
-)
+let constant := lib (name := "constant", source := "constant.lyr")
 
-let facade := lib (
-  name    := "facade",
-  source  := "facade.lyr",
-  deps    := [constant],
-  exports := ["identity"],
-  aliases := [alias (name := "result", function := "value")],
-)
+let facade   := lib (name := "facade", source := "facade.lyr", deps := [constant])
 
-let {public} project := package (targets := [constant, facade],)
+let {public} project := package (targets := [constant, facade])
 ```
 
 ### Nested packages

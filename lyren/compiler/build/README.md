@@ -73,7 +73,7 @@ host answers.
 
 A `depends` row names a library only by label. Before writing anything,
 the host therefore requires each local dependency to be a library that
-the package lists, with the same name, source, dependencies and exports.
+the package lists, with the same name, source and dependencies.
 A different value under a listed name, an unlisted target or a binary
 dependency stops publication with C8.
 Otherwise the planner would resolve the label to another graph than the
@@ -83,29 +83,18 @@ across packages. A package that lists an external target stops with C5.
 
 The CLI's [package fixture](../../build/tests/packages/) has a root and two
 members. Its `lyren.lock` starts with the rows that the three modules
-publish, and the suite compares them.
-
-## Exports
-
-A library publishes its aliases and then its exports: one row per name,
-after the library row and before its depends rows, with the public name and
-the function that it stands for. In the
-[shared member](../../build/tests/packages/shared/.config.lyr) of that fixture
-constant publishes answer as value, and facade forwards value as result.
+publish, and the suite compares them. The
+[shared member](../../build/tests/packages/shared/.config.lyr) publishes
 
 ```text
 package	shared
 library	constant	constant.lyr
-export	constant	value	answer
 library	facade	facade.lyr
-export	facade	result	value
-export	facade	identity	identity
 depends	facade	//shared:constant
 ```
 
-A reserved or invalid public name or an invalid function name stops
-publication with C5, and a public name listed twice in one library with C6.
-The build checks that each function exists and that the library can see it.
+No row names what a library offers. The
+[sources](../../build/packages.md#public-names-of-a-library) say it.
 
 ## Pinned tools
 
