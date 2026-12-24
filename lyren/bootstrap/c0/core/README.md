@@ -121,7 +121,9 @@ read. lyren carries it as `c0_wide` for
 [the targets that it builds](../../../build/README.md#limits-of-a-target). The
 workspace builder uses it for every packaged filter but `trim` and `lower`, the
 conformance replay for its filters and the native suites through
-`compile_wide`. Give a new place a name in both files.
+`compile_wide`. The binder that the builder makes has the same layout, so the
+processes `lyren`, `lsp` and `editor` have these limits as well. Give a new
+place a name in both files.
 
 ## Output and diagnostics
 
