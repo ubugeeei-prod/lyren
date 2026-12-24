@@ -1,255 +1,482 @@
-// Wire-level checks linked directly with the solver library. Each byte
-// of a session literal is one command word and each byte of an expected
-// literal is one output word. Every case must fail in a bounded way or
-// replay exactly as stated; a mismatch traps after naming the case.
-let wire_byte :=
-  | (x y : bytes) (i : u32) : u32 -> match i < (size x) with
-    | true  -> get (x, i)
-    | false -> get (y, i - (size x))
+// Sessions of the wire format and the exact words that answer them. Phase W
+// writes the sessions as frames and phase C checks what the solver wrote for
+// them. Each byte of a session literal is one command word and each byte of
+// an expected literal is one output word, the first of which is their count.
+// Every session must fail in a bounded way or replay exactly as stated.
+//
+// Word 0 of the context is the place in the results behind the last case.
+let check_sessions :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := wire_cases ctx results;
+    match load_word results (load_word ctx 0) with
+      | 0 -> 0
+      | _ -> wire_mismatch ctx results "an output without a session"
+  )
 
-let wire_fill :=
-  | (dest x y : bytes) (i : u32) : bytes -> match i = (size dest) with
-    | true  -> dest
+let wire_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := store_word ctx 0 0;
+    let _ := rule_cases ctx results;
+    let _ := logic_cases ctx results;
+    let _ := congruence_cases ctx results;
+    let _ := byte_cases ctx results;
+    let _ := induction_cases ctx results;
+    limit_cases ctx results
+  )
+
+// Without results a case writes its session. With them it compares the words
+// that answer it.
+let wire_case :=
+  | (ctx results name expected values : bytes) : u32 -> (
+    let place := load_word ctx 0;
+    match true with
+      | _ when size results = 0 -> (
+        let _ := write_word (size values);
+        write_bytes values 0
+      )
+      | _ when same_output results place expected 0 ->
+        store_word ctx 0 (place + size expected)
+      | _                                           -> wire_mismatch ctx results name
+  )
+
+let write_bytes :=
+  | (values : bytes) (i : u32) : u32 -> match i = size values with
+    | true  -> i
     | false -> (
-      let _ := put (dest, i, wire_byte x y i);
-      wire_fill dest x y (i + 1)
-    )
-
-let joined :=
-  | (x y : bytes) : bytes -> wire_fill (alloc ((size x) + (size y))) x y 0
-
-let session_words :=
-  | (words values : bytes) (i : u32) : bytes -> match i = (size values) with
-    | true  -> words
-    | false -> (
-      let _ := set_word words i (get (values, i));
-      session_words words values (i + 1)
+      let _ := write_word (get (values, i));
+      write_bytes values (i + 1)
     )
 
 let same_output :=
-  | (output expected : bytes) (i : u32) : bool -> match i = (size expected) with
-    | true  -> true
-    | false -> match (word_at output i) = (get (expected, i)) with
-      | true  -> same_output output expected (i + 1)
-      | false -> false
+  | (results : bytes) (p : u32) (expected : bytes) (i : u32) : bool -> match true with
+    | _ when i = size expected -> true
+    | _ when load_word results (p + i) = get (expected, i) ->
+      same_output results p expected (i + 1)
+    | _                                                    -> false
 
-let wire_print :=
-  | (text : bytes) (i : u32) : u32 -> match i = (size text) with
-    | true  -> write 10
-    | false -> (
-      let _ := write (get (text, i));
-      wire_print text (i + 1)
+// Name the case and print the words that came, then trap.
+let wire_mismatch :=
+  | (ctx results name : bytes) : u32 -> (
+    let place := load_word ctx 0;
+    let _     := print_bytes name 0;
+    let _     := print_words results place (load_word results place);
+    let _     := write 10;
+    write 256
+  )
+
+let print_words :=
+  | (results : bytes) (p count : u32) : u32 -> match count with
+    | 0 -> p
+    | _ -> (
+      let _ := write 32;
+      let _ := print_decimal (load_word results p);
+      print_words results (p + 1) (count - 1)
     )
 
-// The arena is reused; every session opens it afresh.
-let wire_case :=
-  | (arena : bytes) (name values expected : bytes) : u32 -> (
-    let input   := session_words (alloc ((size values) * 4)) values 0;
-    let output  := alloc 4096;
-    let written := run_session arena input output;
-    let _       := wire_print name 0;
-    match written = (size expected) with
-      | true  -> match same_output output expected 0 with
-        | true  -> 0
-        | false -> write 256
-      | false -> write 256
+// Signature version 1: comparisons and their certificates.
+let rule_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := "\x01\x01\x01\x02\x01\x02\x02\x04\x01\x00\x01"
+      |> wire_case ctx results "natural plus wrapping is ill-typed"
+        "\x04\x0d\x02\x03";
+    let _ := "\x01\x01\x01\x63"
+      |> wire_case ctx results "an unknown opcode is malformed"
+        "\x04\x0d\x01\x01";
+    let _ := doubling "\x02"
+      |> wire_case ctx results "weight two replays"
+        "\x05\x0c\x00\x0e\x0a";
+    let _ := doubling "\x01"
+      |> wire_case ctx results "weight one fails the rule check"
+        "\x05\x0c\x05\x0e\x0a";
+    let _ := "\x01\x01\x01\x02\x01\x02\x01\x06\x00\x01\x0c\x02\x04\x01\x01\x01"
+      |> followed_by "\x02"
+      |> wire_case ctx results "a header without its nodes is malformed"
+        "\x05\x0c\x01\x0e\x05";
+    let _ := "\x01\x01\x01\x0a"
+      |> wire_case ctx results "a pop without a push is rejected"
+        "\x04\x0d\x07\x01";
+    "\x01\x01\x01\x02\x01\x06\x00\x00\x08\x01\x01\x08\x01\x01"
+      |> wire_case ctx results "a repeated stable identity is rejected"
+        "\x04\x0d\x06\x04"
   )
+
+let doubling :=
+  | (weight : bytes) : bytes -> doubling_problem 0
+    |> followed_by (doubling_premise 0)
+    |> followed_by weight
+    |> followed_by (doubling_goal 0)
 
 // n < 100 entails 2 * n < 200 by weight two. Terms: n, 100, n < 100, 2,
 // 2 * n, 200, the goal. The certificate cites fact 1, then combines it.
 let doubling_problem :=
-  | (_ : u32) -> joined
-    "\x01\x01\x01\x02\x01\x03\x01\x64\x06\x00\x01\x03\x01\x02\x05\x01\x03\x00"
-    "\x03\x01\xc8\x06\x04\x05\x08\x01\x02\x0c\x06\x22\x01\x01\x01\x02"
+  | (_ : u32) : bytes ->
+    "\x01\x01\x01\x02\x01\x03\x01\x64\x06\x00\x01\x03\x01\x02\x05\x01"
+      |> followed_by "\x03\x00\x03\x01\xc8\x06\x04\x05\x08\x01\x02\x0c\x06\x22\x01\x01"
+      |> followed_by "\x01\x02"
 
 let doubling_premise :=
-  | (_ : u32) -> "\x01\x00\x01\x01\x07\x06\x01\x01\x00\x02\x01\x64\x02\x01\x00\x01"
+  | (_ : u32) : bytes ->
+    "\x01\x00\x01\x01\x07\x06\x01\x01\x00\x02\x01\x64\x02\x01\x00\x01"
 
 let doubling_goal :=
-  | (_ : u32) -> "\x0c\x06\x04\x01\x02\x01\x02\x01\x01\x00\x02\x01\xc8"
+  | (_ : u32) : bytes -> "\x0c\x06\x04\x01\x02\x01\x02\x01\x01\x00\x02\x01\xc8"
+
+// Version 2: p, not p, not not p, then one fact and a goal. Version 3:
+// elements x and y with path x y assumed.
+let logic_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := atoms_and_negations 0
+      |> followed_by "\x08\x01\x02\x0b\x00\x00\x64\x00"
+      |> wire_case ctx results "not not p leaves p refuted by a two-world chain"
+        "\x0b\x0b\x04\x04\x04\x01\x01\x00\x02\x0e\x06";
+    let _ := atoms_and_negations 0
+      |> followed_by "\x08\x01\x00\x0b\x02\x00\x64\x00"
+      |> wire_case ctx results "p entails not not p, which no model refutes"
+        "\x07\x0b\x03\x06\x0e\x0e\x06";
+    let _ := "\x01\x01\x01\x02\x03"
+      |> wire_case ctx results "connectives need signature version 2"
+        "\x04\x0d\x02\x01";
+    let _ := joined_elements 0
+      |> followed_by "\x0d\x0f\x00\x01\x0b\x03\x00\x64\x00"
+      |> wire_case ctx results "a path never decides conversion"
+        "\x07\x0b\x03\x07\x00\x0e\x07";
+    // Proofs p and q of path x y, then the goal path p q.
+    joined_elements 0
+      |> followed_by "\x0e\x02\x0e\x02\x0d\x0e\x03\x04\x0b\x05\x00\x64\x00"
+      |> wire_case ctx results "two proofs of one path stay apart"
+        ("\x18\x0b\x05\x11\x01\x04\x01\x02\x00\x00\x01\x03\x00\x01\x01\x00"
+          |> followed_by "\x00\x02\x01\x01\x00\x02\x0e\x09")
+  )
 
 // Terms 0 p, 1 not p and 2 not not p under signature 1 version 2.
 let atoms_and_negations :=
-  | (_ : u32) -> "\x01\x01\x02\x02\x03\x0d\x0a\x00\x00\x0d\x0a\x01\x00"
+  | (_ : u32) : bytes -> "\x01\x01\x02\x02\x03\x0d\x0a\x00\x00\x0d\x0a\x01\x00"
 
 // Terms 0 x, 1 y and 2 path x y under version 3, with fact 1 assumed.
 let joined_elements :=
-  | (_ : u32) -> "\x01\x01\x03\x02\x04\x02\x04\x0d\x0e\x00\x01\x08\x01\x02"
+  | (_ : u32) : bytes -> "\x01\x01\x03\x02\x04\x02\x04\x0d\x0e\x00\x01\x08\x01\x02"
 
-let doubling :=
-  | (weight : bytes) -> joined
-    (joined (doubling_problem 0) (doubling_premise 0))
-    (joined weight (doubling_goal 0))
-
-let repeated :=
-  | (unit : bytes) (n : u32) : bytes -> match n with
-    | 0 -> ""
-    | _ -> joined (repeated unit (n - 1)) unit
+// Version 4: a function f and elements x and y with path x y assumed.
+let congruence_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := rewritten "\x07\x02\x00\x01\x00"
+      |> wire_case ctx results "equal inputs give equal results"
+        "\x05\x0c\x00\x0e\x0b";
+    let _ := mapped_problem 0
+      |> followed_by "\x0b\x06\x0e\x64\x00"
+      |> wire_case ctx results "a path proof needs its rules permitted"
+        "\x07\x0b\x03\x03\x03\x0e\x0b";
+    let _ := rewritten "\x07\x02\x01\x00\x00"
+      |> wire_case ctx results "congruence keeps the order of its premises"
+        "\x05\x0c\x05\x0e\x0b";
+    let _ := rewritten "\x07\x02\x00\x00\x00"
+      |> wire_case ctx results "congruence needs a path between the inputs"
+        "\x05\x0c\x05\x0e\x0b";
+    let _ := rewritten "\x07\x01\x01\x00"
+      |> wire_case ctx results "congruence takes two premises"
+        "\x05\x0c\x05\x0e\x0b";
+    let _ := mapped "\x07\x02\x00\x01\x00\x07\x0e\x01\x04\x01\x01\x04\x02"
+      |> wire_case ctx results "congruence concludes only between applications"
+        "\x05\x0c\x05\x0e\x0b";
+    let _ := "\x07\x02\x00\x01\x00\x11\x0e\x05\x10\x01\x10\x00\x01\x04\x01\x05"
+      |> followed_by "\x10\x01\x10\x00\x01\x04\x02"
+      |> mapped
+      |> wire_case ctx results "an application at another sort is malformed"
+        "\x05\x0c\x01\x0e\x0b";
+    let _ := "\x01\x01\x04\x02\x04\x0f\x00\x00"
+      |> wire_case ctx results "an element takes no input"
+        "\x04\x0d\x02\x02";
+    let _ := "\x01\x01\x03\x10\x00\x00"
+      |> wire_case ctx results "sorts need signature version 4"
+        "\x04\x0d\x02\x01";
+    "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f"
+      |> followed_by "\x00\x02\x0d\x0e\x01\x02\x0d\x0e\x03\x04\x08\x01\x06\x0b\x05\xfe"
+      |> followed_by "\x64\x00"
+      |> wire_case ctx results "equal results keep their inputs apart"
+        ("\x1c\x0b\x05\x15\x03\x05\x01\x01\x00\x00\x01\x02\x00\x01\x01\x00"
+          |> followed_by "\x00\x02\x05\x02\x00\x03\x05\x02\x01\x03\x0e\x0b")
+  )
 
 // Terms 0 f from elements to elements, 1 x, 2 y, 3 f x and 4 f y under
 // version 4, then fact 1 path x y as term 5 and the goal path (f x) (f y).
 let mapped_problem :=
-  | (_ : u32) -> joined
-    "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f\x00\x02"
-    "\x0d\x0e\x01\x02\x08\x01\x05\x0d\x0e\x03\x04"
+  | (_ : u32) : bytes ->
+    "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f"
+      |> followed_by "\x00\x02\x0d\x0e\x01\x02\x08\x01\x05\x0d\x0e\x03\x04"
 
 // Node 0 proves path f f and node 1 cites fact 1. The last node follows.
 let mapped_premises :=
-  | (_ : u32) -> joined
-    "\x01\x01\x04\x03\x04\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x00"
-    "\x01\x00\x01\x01\x07\x0e\x01\x04\x01\x01\x04\x02"
+  | (_ : u32) : bytes ->
+    "\x01\x01\x04\x03\x04\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x00\x01"
+      |> followed_by "\x00\x01\x01\x07\x0e\x01\x04\x01\x01\x04\x02"
 
 // Replay a certificate that ends with this node against the goal.
 let mapped :=
-  | (last : bytes) -> (
-    let command := joined "\x0c\x06" (byte (27 + size last));
-    joined
-      (joined (mapped_problem 0)   command)
-      (joined (mapped_premises 0) last)
+  | (last : bytes) : bytes -> (
+    let used := 27 + size last;
+    mapped_problem 0
+      |> followed_by "\x0c\x06"
+      |> followed_by (byte used)
+      |> followed_by (mapped_premises 0)
+      |> followed_by last
   )
 
 // The last node concludes the goal after this rule, its premises and its
 // parameter count.
 let rewritten :=
-  | (head : bytes) -> mapped (joined head
-    "\x11\x0e\x05\x04\x01\x10\x00\x01\x04\x01\x05\x04\x01\x10\x00\x01\x04\x02")
+  | (head : bytes) : bytes -> head
+    |> followed_by "\x11\x0e\x05\x04\x01\x10\x00\x01\x04\x01\x05\x04\x01\x10\x00\x01"
+    |> followed_by "\x04\x02"
+    |> mapped
+
+// Replay of the eight-bit cases. Kind 6 is less and kind 7 is at most.
+let byte_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := last_case "\x07"
+      |> wire_case ctx results "every case holds"
+        "\x05\x0c\x00\x0e\x0c";
+    let _ := last_case "\x06"
+      |> wire_case ctx results "the last case fails"
+        "\x05\x0c\x05\x0e\x0c";
+    let _ := first_case "\x07"
+      |> wire_case ctx results "the first case holds"
+        "\x05\x0c\x00\x0e\x0b";
+    let _ := first_case "\x06"
+      |> wire_case ctx results "the first case fails"
+        "\x05\x0c\x05\x0e\x0b";
+    // With a at most 127, a * b is never 255 while a or b is 0.
+    let _ := "\x01\x01\x01\x02\x02\x02\x02\x03\x02\x7f\x07\x00\x02\x05\x02\x00"
+      |> followed_by "\x01\x03\x02\xfe\x07\x04\x05\x08\x01\x03\x0c\x06\x21\x01\x01\x01"
+      |> followed_by "\x02\x01\x00\x01\x01\x07\x07\x01\x02\x00\x02\x02\x7f\x03\x01\x00"
+      |> followed_by "\x00\x0c\x07\x04\x02\x01\x02\x00\x01\x02\x01\x02\x02\xfe"
+      |> wire_case ctx results "a case in the middle fails"
+        "\x05\x0c\x05\x0e\x0a";
+    let _ := ground_case "\x07"
+      |> wire_case ctx results "the only case holds"
+        "\x05\x0c\x00\x0e\x04";
+    let _ := ground_case "\x06"
+      |> wire_case ctx results "the only case fails"
+        "\x05\x0c\x05\x0e\x04";
+    let _ := "\x01\x01\x01\x02\x02\x02\x02\x02\x02\x04\x02\x00\x01\x04\x02\x03"
+      |> followed_by "\x02\x03\x02\xff\x07\x04\x05\x0c\x06\x19\x01\x01\x01\x01\x03\x00"
+      |> followed_by "\x00\x11\x07\x03\x02\x03\x02\x01\x02\x00\x01\x02\x01\x01\x02\x02"
+      |> followed_by "\x02\x02\xff"
+      |> wire_case ctx results "three words have too many cases"
+        "\x05\x0c\x05\x0e\x09";
+    "\x01\x01\x01\x02\x01\x07\x00\x00\x0c\x01\x0f\x01\x01\x01\x01\x03"
+      |> followed_by "\x00\x00\x07\x07\x01\x01\x00\x01\x01\x00"
+      |> wire_case ctx results "natural numbers have no last case"
+        "\x05\x0c\x05\x0e\x04"
+  )
+
+// Eight-bit words a and b that are at least 255 by facts 1 and 2, so only the
+// last of all assignments keeps both facts. The goal compares a + b with 254.
+let last_case :=
+  | (kind : bytes) : bytes ->
+    "\x01\x01\x01\x02\x02\x02\x02\x03\x02\xff\x07\x02\x00\x07\x02\x01"
+      |> followed_by "\x04\x02\x00\x01\x03\x02\xfe"
+      |> followed_by kind
+      |> followed_by "\x05\x06\x08\x01\x03\x08\x02\x04\x0c\x07\x2e\x01\x01\x01\x03\x01"
+      |> followed_by "\x00\x01\x01\x07\x07\x02\x02\xff\x01\x02\x00\x01\x00\x01\x02\x07"
+      |> followed_by "\x07\x02\x02\xff\x01\x02\x01\x03\x02\x00\x01\x00\x0c"
+      |> followed_by kind
+      |> followed_by "\x03\x02\x01\x02\x00\x01\x02\x01\x02\x02\xfe"
+
+// The same words at most zero, so only the first assignment keeps both facts.
+// The goal compares 0 with a + b.
+let first_case :=
+  | (kind : bytes) : bytes ->
+    "\x01\x01\x01\x02\x02\x02\x02\x03\x02\x00\x07\x00\x02\x07\x01\x02"
+      |> followed_by "\x04\x02\x00\x01"
+      |> followed_by kind
+      |> followed_by "\x02\x05\x08\x01\x03\x08\x02\x04\x0c\x06\x2e\x01\x01\x01\x03\x01"
+      |> followed_by "\x00\x01\x01\x07\x07\x01\x02\x00\x02\x02\x00\x01\x00\x01\x02\x07"
+      |> followed_by "\x07\x01\x02\x01\x02\x02\x00\x03\x02\x00\x01\x00\x0c"
+      |> followed_by kind
+      |> followed_by "\x02\x02\x00\x03\x02\x01\x02\x00\x01\x02\x01"
+
+// A comparison of a constant with itself has no variable, so it is one case.
+let ground_case :=
+  | (kind : bytes) : bytes -> "\x01\x01\x01\x03\x02\x05"
+    |> followed_by kind
+    |> followed_by "\x00\x00\x0c\x01\x0f\x01\x01\x01\x01\x03\x00\x00\x07"
+    |> followed_by kind
+    |> followed_by "\x02\x02\x05\x02\x02\x05"
+
+// Version 5: laws, constructors and induction.
+let induction_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := inducted "\x0a\x02\x00\x06\x02\x03\x10"
+      |> wire_case ctx results "induction takes one case per constructor"
+        "\x05\x0c\x00\x0e\x17";
+    let _ := "\x0a\x02\x00\x06\x02\x03\x10"
+      |> followed_by (counting_goal 0)
+      |> followed_by "\x01\x00\x20"
+      |> counting "\x09" (counting_steps "\x01\x00\x01\x01")
+      |> wire_case ctx results "a form ends before the next node"
+        "\x05\x0c\x01\x0e\x17";
+    let _ := inducted "\x0a\x01\x00\x01\x03"
+      |> wire_case ctx results "a missing case is refused"
+        "\x05\x0c\x05\x0e\x17";
+    let _ := inducted "\x0a\x02\x06\x00\x02\x03\x10"
+      |> wire_case ctx results "the cases follow the constructors"
+        "\x05\x0c\x05\x0e\x17";
+    let _ := inducted "\x0a\x02\x00\x06\x02\x03\x04"
+      |> wire_case ctx results "a case is about a variable of the certificate"
+        "\x05\x0c\x05\x0e\x17";
+    let _ := inducted "\x0a\x02\x00\x06\x02\x03\x11"
+      |> wire_case ctx results "a case names the variable that it is about"
+        "\x05\x0c\x05\x0e\x17";
+    let _ := counting_goal 0
+      |> counting "\x01" "\x09\x00\x00"
+      |> wire_case ctx results "a goal does not follow from itself"
+        "\x05\x0c\x08\x0e\x17";
+    let _ := "\x01\x00\x01\x01\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x00\x01\x10"
+      |> followed_by "\x00\x09\x00\x00\x16\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11\x01"
+      |> followed_by "\x01\x10\x10\x05\x10\x01\x11\x01\x01\x10\x10\x0a\x02\x00\x01\x02"
+      |> followed_by "\x03\x10\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x03\x01\x10\x03"
+      |> counting "\x03" ""
+      |> wire_case ctx results "a case does not follow from itself"
+        "\x05\x0c\x05\x0e\x17";
+    let _ := "\x01\x00\x01\x01\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x00\x01\x10"
+      |> followed_by "\x00\x01\x00\x01\x02\x1f\x08\x01\x10\x04\x0e\x05\x10\x01\x11\x02"
+      |> followed_by "\x05\x10\x01\x11\x01\x01\x10\x04\x05\x10\x01\x11\x01\x05\x10\x01"
+      |> followed_by "\x11\x02\x01\x10\x04\x08\x01\x01\x00\x1b\x0e\x05\x10\x01\x11\x02"
+      |> followed_by "\x05\x10\x01\x11\x01\x01\x10\x10\x05\x10\x01\x11\x01\x05\x10\x01"
+      |> followed_by "\x11\x02\x01\x10\x00"
+      |> counting "\x03" ""
+      |> wire_case ctx results "an instance gives a variable one value"
+        "\x05\x0c\x05\x0e\x17";
+    let _ := "\x0a\x02\x00\x06\x02\x03\x10"
+      |> followed_by (counting_goal 0)
+      |> counting "\x08" (counting_steps "\x09\x00\x00")
+      |> wire_case ctx results "a hypothesis for a case stays open"
+        "\x05\x0c\x08\x0e\x17";
+    let _ := "\x01\x01\x05\x10\x00\x00\x10\x00\x00\x10\x10\x11\x02\x12\x02\x11"
+      |> followed_by "\x02\x11\x02\x10\x0f\x00\x03\x0d\x0e\x04\x01\x11\x03\x05\x08\x01"
+      |> followed_by "\x06\x0f\x00\x03\x0d\x0e\x07\x02\x11\x03\x08\x08\x02\x09\x0d\x0e"
+      |> followed_by "\x01\x02\x0c\x0a\x6e\x01\x01\x05\x06\x01\x00\x01\x01\x10\x08\x01"
+      |> followed_by "\x10\x03\x0e\x05\x11\x01\x12\x00\x01\x10\x03\x01\x11\x01\x08\x01"
+      |> followed_by "\x00\x00\x0c\x0e\x05\x11\x01\x12\x00\x01\x10\x10\x01\x11\x01\x01"
+      |> followed_by "\x00\x01\x02\x10\x08\x01\x10\x03\x0e\x05\x11\x01\x12\x00\x01\x10"
+      |> followed_by "\x03\x01\x11\x02\x08\x01\x02\x00\x0c\x0e\x05\x11\x01\x12\x00\x01"
+      |> followed_by "\x10\x10\x01\x11\x02\x05\x01\x01\x00\x0c\x0e\x01\x11\x01\x05\x11"
+      |> followed_by "\x01\x12\x00\x01\x10\x10\x06\x02\x04\x03\x00\x07\x0e\x01\x11\x01"
+      |> followed_by "\x01\x11\x02"
+      |> wire_case ctx results "a carrier may have no elements"
+        "\x05\x0c\x08\x0e\x12";
+    let _ := "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x10\x10\x11\x02\x12\x02\x10"
+      |> followed_by "\x02\x10\x12\x00\x0f\x00\x01\x0f\x03\x01\x0d\x0e\x04\x02\x11\x01"
+      |> followed_by "\x05\x08\x01\x06\x0d\x0e\x01\x02\x0c\x07\x43\x01\x01\x05\x03\x01"
+      |> followed_by "\x00\x01\x01\x15\x08\x01\x10\x01\x0e\x05\x10\x05\x11\x01\x12\x00"
+      |> followed_by "\x01\x10\x01\x01\x10\x01\x01\x10\x02\x08\x01\x00\x00\x11\x0e\x05"
+      |> followed_by "\x10\x05\x11\x01\x12\x00\x01\x10\x10\x01\x10\x10\x01\x10\x02\x0a"
+      |> followed_by "\x01\x01\x03\x01\x10\x10\x07\x0e\x01\x10\x01\x01\x10\x02"
+      |> wire_case ctx results "each input of a case has its own variable"
+        "\x05\x0c\x05\x0e\x0f";
+    let _ := "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x10\x11\x10\x02\x12\x12\x00"
+      |> wire_case ctx results "no constructor takes a function on its carrier"
+        "\x04\x0d\x02\x05";
+    let _ := "\x01\x01\x05\x10\x00\x00\x02\x10\x0d\x0e\x00\x00\x11\x00\x01\x0b"
+      |> followed_by "\x02\xf2\x64\x00"
+      |> wire_case ctx results "a law is not a goal"
+        "\x04\x0d\x02\x05";
+    let _ := "\x01\x01\x04\x10\x00\x00\x02\x10\x12\x00"
+      |> wire_case ctx results "constructors need signature version 5"
+        "\x04\x0d\x02\x03";
+    "\x01\x01\x05\x10\x00\x00\x02\x10\x02\x10\x0d\x0e\x01\x00\x09\x12"
+      |> followed_by "\x00\x0b\x02\xf2\x64\x00\x0c\x02\x1c\x01\x01\x05\x02\x04\x00\x00"
+      |> followed_by "\x07\x0e\x01\x10\x00\x01\x10\x00\x0a\x01\x00\x01\x01\x07\x0e\x01"
+      |> followed_by "\x10\x01\x01\x10\x00\x0a\x0c\x02\x1c\x01\x01\x05\x02\x04\x00\x00"
+      |> followed_by "\x07\x0e\x01\x10\x00\x01\x10\x00\x0a\x01\x00\x01\x01\x07\x0e\x01"
+      |> followed_by "\x10\x01\x01\x10\x00"
+      |> wire_case ctx results "a constructor leaves with its scope"
+        "\x0b\x0b\x03\x03\x00\x0c\x00\x0c\x05\x0e\x0b"
+  )
 
 // Version 5: a carrier with constructors zero and suc, a function f, elements
 // n and m, fact 1 `f zero = zero` and law 2 `f (suc m) = suc (f m)` for
 // every m. The last term is the goal `f n = n`.
 let counting_problem :=
-  | (_ : u32) -> joined
-    "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x02\x10\x02\x11\x02\x11\x02\x10\x02\x10\x12"
-    (joined
-      "\x00\x12\x01\x0f\x02\x00\x0d\x0e\x05\x00\x08\x01\x06\x0f\x01\x04\x0f\x02\x07"
-      (joined
-        "\x0f\x02\x04\x0f\x01\x09\x0d\x0e\x08\x0a\x11\x04\x0b\x08\x02\x0c\x0f\x02\x03"
-        "\x0d\x0e\x0d\x03"))
+  | (_ : u32) : bytes ->
+    "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x02\x10\x02\x11\x02\x11\x02"
+      |> followed_by "\x10\x02\x10\x12\x00\x12\x01\x0f\x02\x00\x0d\x0e\x05\x00\x08\x01"
+      |> followed_by "\x06\x0f\x01\x04\x0f\x02\x07\x0f\x02\x04\x0f\x01\x09\x0d\x0e\x08"
+      |> followed_by "\x0a\x11\x04\x0b\x08\x02\x0c\x0f\x02\x03\x0d\x0e\x0d\x03"
 
 // Node 0 states the case of zero by the given rule. Node 6 proves the case of
 // suc for a new variable, slot 16, from the hypothesis that node 3 assumes.
 let counting_steps :=
-  | (rule : bytes) -> joined rule
-    (joined
-      "\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x00\x01\x10\x00\x01\x00\x01\x02\x1f\x08"
-      (joined
-        "\x01\x10\x04\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10\x04\x05\x10"
-        (joined
-          "\x01\x11\x01\x05\x10\x01\x11\x02\x01\x10\x04\x08\x01\x01\x00\x1b\x0e\x05"
-          (joined
-            "\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10\x10\x05\x10\x01\x11\x01\x05"
-            (joined
-              "\x10\x01\x11\x02\x01\x10\x10\x09\x00\x00\x0c\x0e\x05\x10\x01\x11\x02"
-              (joined
-                "\x01\x10\x10\x01\x10\x10\x04\x00\x00\x07\x0e\x01\x11\x01\x01\x11\x01"
-                (joined
-                  "\x07\x02\x04\x03\x00\x16\x0e\x05\x10\x01\x11\x01\x05\x10\x01\x11"
-                  (joined
-                    "\x02\x01\x10\x10\x05\x10\x01\x11\x01\x01\x10\x10\x06\x02\x02\x05"
-                    (joined
-                      "\x00\x16\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10"
-                      "\x10\x05\x10\x01\x11\x01\x01\x10\x10")))))))))
+  | (rule : bytes) : bytes -> rule
+    |> followed_by "\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x00\x01\x10\x00\x01\x00\x01"
+    |> followed_by "\x02\x1f\x08\x01\x10\x04\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11"
+    |> followed_by "\x01\x01\x10\x04\x05\x10\x01\x11\x01\x05\x10\x01\x11\x02\x01\x10"
+    |> followed_by "\x04\x08\x01\x01\x00\x1b\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11"
+    |> followed_by "\x01\x01\x10\x10\x05\x10\x01\x11\x01\x05\x10\x01\x11\x02\x01\x10"
+    |> followed_by "\x10\x09\x00\x00\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x10\x01\x10"
+    |> followed_by "\x10\x04\x00\x00\x07\x0e\x01\x11\x01\x01\x11\x01\x07\x02\x04\x03"
+    |> followed_by "\x00\x16\x0e\x05\x10\x01\x11\x01\x05\x10\x01\x11\x02\x01\x10\x10"
+    |> followed_by "\x05\x10\x01\x11\x01\x01\x10\x10\x06\x02\x02\x05\x00\x16\x0e\x05"
+    |> followed_by "\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10\x10\x05\x10\x01\x11"
+    |> followed_by "\x01\x01\x10\x10"
 
 let counting :=
-  | (count steps last : bytes) -> (
-    let nodes   := joined steps last;
-    let command := joined "\x0c\x0e" (byte (4 + size nodes));
-    joined
-      (joined (counting_problem 0) command)
-      (joined (joined "\x01\x01\x05" count) nodes)
+  | (count steps last : bytes) : bytes -> (
+    let used := 4 + size steps + size last;
+    counting_problem 0
+      |> followed_by "\x0c\x0e"
+      |> followed_by (byte used)
+      |> followed_by "\x01\x01\x05"
+      |> followed_by count
+      |> followed_by steps
+      |> followed_by last
   )
 
 let counting_goal :=
-  | (_ : u32) -> "\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x03\x01\x10\x03"
+  | (_ : u32) : bytes -> "\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x03\x01\x10\x03"
 
 // Node 7 concludes the goal by induction from these premises and
 // parameters.
 let inducted :=
-  | (head : bytes) -> counting "\x08" (counting_steps "\x01\x00\x01\x01")
-    (joined head (counting_goal 0))
+  | (head : bytes) : bytes -> head
+    |> followed_by (counting_goal 0)
+    |> counting "\x08" (counting_steps "\x01\x00\x01\x01")
 
-// Eight-bit words a and b that are at least 255 by facts 1 and 2, so only the
-// last of all assignments keeps both facts. The goal compares a + b with 254.
-let last_case :=
-  | (kind : bytes) -> joined
-    (joined
-      "\x01\x01\x01\x02\x02\x02\x02\x03\x02\xff\x07\x02\x00\x07\x02\x01\x04\x02\x00\x01"
-      (joined "\x03\x02\xfe" kind))
-    (joined
-      "\x05\x06\x08\x01\x03\x08\x02\x04\x0c\x07\x2e\x01\x01\x01\x03\x01\x00\x01\x01\x07"
-      (joined
-        "\x07\x02\x02\xff\x01\x02\x00\x01\x00\x01\x02\x07\x07\x02\x02\xff\x01\x02\x01"
-        (joined
-          (joined "\x03\x02\x00\x01\x00\x0c" kind)
-          "\x03\x02\x01\x02\x00\x01\x02\x01\x02\x02\xfe")))
-
-// The same words at most zero, so only the first assignment keeps both facts.
-// The goal compares 0 with a + b.
-let first_case :=
-  | (kind : bytes) -> joined
-    (joined
-      "\x01\x01\x01\x02\x02\x02\x02\x03\x02\x00\x07\x00\x02\x07\x01\x02\x04\x02\x00\x01"
-      kind)
-    (joined
-      "\x02\x05\x08\x01\x03\x08\x02\x04\x0c\x06\x2e\x01\x01\x01\x03\x01\x00\x01\x01\x07"
-      (joined
-        "\x07\x01\x02\x00\x02\x02\x00\x01\x00\x01\x02\x07\x07\x01\x02\x01\x02\x02\x00"
-        (joined
-          (joined "\x03\x02\x00\x01\x00\x0c" kind)
-          "\x02\x02\x00\x03\x02\x01\x02\x00\x01\x02\x01")))
-
-// A comparison of a constant with itself has no variable, so it is one case.
-let ground_case :=
-  | (kind : bytes) -> joined
-    (joined "\x01\x01\x01\x03\x02\x05" kind)
-    (joined
-      "\x00\x00\x0c\x01\x0f\x01\x01\x01\x01\x03\x00\x00\x07"
-      (joined kind "\x02\x02\x05\x02\x02\x05"))
-
-// Replay of the eight-bit cases. Kind 6 is less and kind 7 is at most.
-let byte_cases :=
-  | (arena : bytes) -> (
-    let _ := wire_case arena "every case holds"
-      (last_case "\x07") "\x05\x0c\x00\x0e\x0c";
-    let _ := wire_case arena "the last case fails"
-      (last_case "\x06") "\x05\x0c\x05\x0e\x0c";
-    let _ := wire_case arena "the first case holds"
-      (first_case "\x07") "\x05\x0c\x00\x0e\x0b";
-    let _ := wire_case arena "the first case fails"
-      (first_case "\x06") "\x05\x0c\x05\x0e\x0b";
-    // With a at most 127, a * b is never 255 while a or b is 0.
-    let _ := wire_case arena "a case in the middle fails"
-      (joined
-        "\x01\x01\x01\x02\x02\x02\x02\x03\x02\x7f\x07\x00\x02\x05\x02\x00\x01\x03\x02"
-        (joined
-          "\xfe\x07\x04\x05\x08\x01\x03\x0c\x06\x21\x01\x01\x01\x02\x01\x00\x01\x01"
-          (joined
-            "\x07\x07\x01\x02\x00\x02\x02\x7f\x03\x01\x00\x00\x0c\x07\x04\x02\x01"
-            "\x02\x00\x01\x02\x01\x02\x02\xfe")))
-      "\x05\x0c\x05\x0e\x0a";
-    let _ := wire_case arena "the only case holds"
-      (ground_case "\x07") "\x05\x0c\x00\x0e\x04";
-    let _ := wire_case arena "the only case fails"
-      (ground_case "\x06") "\x05\x0c\x05\x0e\x04";
-    let _ := wire_case arena "three words have too many cases"
-      (joined
-        "\x01\x01\x01\x02\x02\x02\x02\x02\x02\x04\x02\x00\x01\x04\x02\x03\x02\x03\x02"
-        (joined
-          "\xff\x07\x04\x05\x0c\x06\x19\x01\x01\x01\x01\x03\x00\x00\x11\x07\x03\x02\x03"
-          "\x02\x01\x02\x00\x01\x02\x01\x01\x02\x02\x02\x02\xff"))
-      "\x05\x0c\x05\x0e\x09";
-    wire_case arena "natural numbers have no last case"
-      (joined
-        "\x01\x01\x01\x02\x01\x07\x00\x00\x0c\x01\x0f\x01\x01\x01\x01"
-        "\x03\x00\x00\x07\x07\x01\x01\x00\x01\x01\x00")
-      "\x05\x0c\x05\x0e\x04"
+let limit_cases :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := "\x01\x01\x01"
+      |> followed_by (repeated "\x02\x01" 17)
+      |> wire_case ctx results "a session holds sixteen variables"
+        "\x04\x0d\x04\x11";
+    let _ := "\x01\x01\x01"
+      |> followed_by (repeated "\x09\x0a" 120)
+      |> wire_case ctx results "a session of 241 commands runs to its end"
+        "\x03\x0e\xf1";
+    let _ := "\x01\x00\x01\x01\x41"
+      |> followed_by (repeated "\x0a" 64)
+      |> followed_by "\x09"
+      |> mapped
+      |> wire_case ctx results "a form of 65 levels is malformed"
+        "\x05\x0c\x01\x0e\x0b";
+    "\x01\x01\x02\x0d\x09\x00\x00"
+      |> followed_by (negations 0)
+      |> wire_case ctx results "a term of 65 levels is refused"
+        "\x04\x0d\x04\x41"
   )
 
 // Term n + 1 negates term n, up to 65 of them.
 let negations :=
   | (n : u32) : bytes -> match n with
     | 65 -> ""
-    | _  -> joined (joined "\x0d\x0a" (byte n)) (joined "\x00" (negations (n + 1)))
+    | _  -> "\x0d\x0a"
+      |> followed_by (byte n)
+      |> followed_by "\x00"
+      |> followed_by (negations (n + 1))
+
+let repeated :=
+  | (unit : bytes) (n : u32) : bytes -> match n with
+    | 0 -> ""
+    | _ -> repeated unit (n - 1) |> followed_by unit
 
 let byte :=
   | (n : u32) : bytes -> (
@@ -258,201 +485,19 @@ let byte :=
     one
   )
 
-// Version 5: laws, constructors and induction.
-let induction_cases :=
-  | (arena : bytes) -> (
-    let _ := wire_case arena "induction takes one case per constructor"
-      (inducted "\x0a\x02\x00\x06\x02\x03\x10")
-      "\x05\x0c\x00\x0e\x17";
-    let _ := wire_case arena "a form ends before the next node"
-      (counting "\x09" (counting_steps "\x01\x00\x01\x01") (joined
-          (joined "\x0a\x02\x00\x06\x02\x03\x10" (counting_goal 0)) "\x01\x00\x20"))
-      "\x05\x0c\x01\x0e\x17";
-    let _ := wire_case arena "a missing case is refused"
-      (inducted "\x0a\x01\x00\x01\x03")
-      "\x05\x0c\x05\x0e\x17";
-    let _ := wire_case arena "the cases follow the constructors"
-      (inducted "\x0a\x02\x06\x00\x02\x03\x10")
-      "\x05\x0c\x05\x0e\x17";
-    let _ := wire_case arena "a case is about a variable of the certificate"
-      (inducted "\x0a\x02\x00\x06\x02\x03\x04")
-      "\x05\x0c\x05\x0e\x17";
-    let _ := wire_case arena "a case names the variable that it is about"
-      (inducted "\x0a\x02\x00\x06\x02\x03\x11")
-      "\x05\x0c\x05\x0e\x17";
-    let _ := wire_case arena "a goal does not follow from itself"
-      (counting "\x01" "\x09\x00\x00" (counting_goal 0))
-      "\x05\x0c\x08\x0e\x17";
-    let _ := wire_case arena "a case does not follow from itself"
-      (counting "\x03" "" (joined
-          "\x01\x00\x01\x01\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x00\x01\x10\x00\x09"
-          (joined
-            "\x00\x00\x16\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01\x10\x10\x05"
-            (joined
-              "\x10\x01\x11\x01\x01\x10\x10\x0a\x02\x00\x01\x02\x03\x10\x0c\x0e\x05"
-              "\x10\x01\x11\x02\x01\x10\x03\x01\x10\x03"))))
-      "\x05\x0c\x05\x0e\x17";
-    let _ := wire_case arena "an instance gives a variable one value"
-      (counting "\x03" "" (joined
-          "\x01\x00\x01\x01\x0c\x0e\x05\x10\x01\x11\x02\x01\x10\x00\x01\x10\x00\x01"
-          (joined
-            "\x00\x01\x02\x1f\x08\x01\x10\x04\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11"
-            (joined
-              "\x01\x01\x10\x04\x05\x10\x01\x11\x01\x05\x10\x01\x11\x02\x01\x10\x04"
-              (joined
-                "\x08\x01\x01\x00\x1b\x0e\x05\x10\x01\x11\x02\x05\x10\x01\x11\x01\x01"
-                "\x10\x10\x05\x10\x01\x11\x01\x05\x10\x01\x11\x02\x01\x10\x00")))))
-      "\x05\x0c\x05\x0e\x17";
-    let _ := wire_case arena "a hypothesis for a case stays open"
-      (counting "\x08" (counting_steps "\x09\x00\x00")
-        (joined "\x0a\x02\x00\x06\x02\x03\x10" (counting_goal 0)))
-      "\x05\x0c\x08\x0e\x17";
-    let _ := wire_case arena "a carrier may have no elements"
-      (joined
-        "\x01\x01\x05\x10\x00\x00\x10\x00\x00\x10\x10\x11\x02\x12\x02\x11\x02\x11\x02"
-        (joined
-          "\x10\x0f\x00\x03\x0d\x0e\x04\x01\x11\x03\x05\x08\x01\x06\x0f\x00\x03\x0d"
-          (joined
-            "\x0e\x07\x02\x11\x03\x08\x08\x02\x09\x0d\x0e\x01\x02\x0c\x0a\x6e\x01\x01"
-            (joined
-              "\x05\x06\x01\x00\x01\x01\x10\x08\x01\x10\x03\x0e\x05\x11\x01\x12\x00"
-              (joined
-                "\x01\x10\x03\x01\x11\x01\x08\x01\x00\x00\x0c\x0e\x05\x11\x01\x12\x00"
-                (joined
-                  "\x01\x10\x10\x01\x11\x01\x01\x00\x01\x02\x10\x08\x01\x10\x03\x0e"
-                  (joined
-                    "\x05\x11\x01\x12\x00\x01\x10\x03\x01\x11\x02\x08\x01\x02\x00\x0c"
-                    (joined
-                      "\x0e\x05\x11\x01\x12\x00\x01\x10\x10\x01\x11\x02\x05\x01\x01"
-                      (joined
-                        "\x00\x0c\x0e\x01\x11\x01\x05\x11\x01\x12\x00\x01\x10\x10\x06"
-                        "\x02\x04\x03\x00\x07\x0e\x01\x11\x01\x01\x11\x02")))))))))
-      "\x05\x0c\x08\x0e\x12";
-    let _ := wire_case arena "each input of a case has its own variable"
-      (joined
-        "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x10\x10\x11\x02\x12\x02\x10\x02\x10\x12"
-        (joined
-          "\x00\x0f\x00\x01\x0f\x03\x01\x0d\x0e\x04\x02\x11\x01\x05\x08\x01\x06\x0d"
-          (joined
-            "\x0e\x01\x02\x0c\x07\x43\x01\x01\x05\x03\x01\x00\x01\x01\x15\x08\x01\x10"
-            (joined
-              "\x01\x0e\x05\x10\x05\x11\x01\x12\x00\x01\x10\x01\x01\x10\x01\x01\x10"
-              (joined
-                "\x02\x08\x01\x00\x00\x11\x0e\x05\x10\x05\x11\x01\x12\x00\x01\x10\x10"
-                (joined
-                  "\x01\x10\x10\x01\x10\x02\x0a\x01\x01\x03\x01\x10\x10\x07\x0e\x01"
-                  "\x10\x01\x01\x10\x02"))))))
-      "\x05\x0c\x05\x0e\x0f";
-    let _ := wire_case arena "no constructor takes a function on its carrier"
-      "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x10\x11\x10\x02\x12\x12\x00"
-      "\x04\x0d\x02\x05";
-    let _ := wire_case arena "a law is not a goal"
-      (joined
-        "\x01\x01\x05\x10\x00\x00\x02\x10\x0d\x0e\x00\x00\x11\x00\x01\x0b\x02\xf2\x64"
-        "\x00")
-      "\x04\x0d\x02\x05";
-    let _ := wire_case arena "constructors need signature version 5"
-      "\x01\x01\x04\x10\x00\x00\x02\x10\x12\x00"
-      "\x04\x0d\x02\x03";
-    wire_case arena "a constructor leaves with its scope"
-      (joined
-        "\x01\x01\x05\x10\x00\x00\x02\x10\x02\x10\x0d\x0e\x01\x00\x09\x12\x00\x0b\x02"
-        (joined
-          "\xf2\x64\x00\x0c\x02\x1c\x01\x01\x05\x02\x04\x00\x00\x07\x0e\x01\x10\x00"
-          (joined
-            "\x01\x10\x00\x0a\x01\x00\x01\x01\x07\x0e\x01\x10\x01\x01\x10\x00\x0a\x0c"
-            (joined
-              "\x02\x1c\x01\x01\x05\x02\x04\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x00"
-              "\x0a\x01\x00\x01\x01\x07\x0e\x01\x10\x01\x01\x10\x00"))))
-      "\x0b\x0b\x03\x03\x00\x0c\x00\x0c\x05\x0e\x0b"
+// x and then y, as in x |> followed_by y.
+let followed_by :=
+  | (y x : bytes) : bytes -> (
+    let both := alloc (size x + size y);
+    let _    := copy_into both x 0 0;
+    let _    := copy_into both y (size x) 0;
+    both
   )
 
-let main :=
-  | (_ : u32) -> (
-    let arena := alloc 131072;
-    let _     := wire_case arena "natural plus wrapping is ill-typed"
-      "\x01\x01\x01\x02\x01\x02\x02\x04\x01\x00\x01" "\x04\x0d\x02\x03";
-    let _ := wire_case arena "an unknown opcode is malformed"
-      "\x01\x01\x01\x63" "\x04\x0d\x01\x01";
-    let _ := wire_case arena "weight two replays"
-      (doubling "\x02") "\x05\x0c\x00\x0e\x0a";
-    let _ := wire_case arena "weight one fails the rule check"
-      (doubling "\x01") "\x05\x0c\x05\x0e\x0a";
-    let _ := wire_case arena "a header without its nodes is malformed"
-      "\x01\x01\x01\x02\x01\x02\x01\x06\x00\x01\x0c\x02\x04\x01\x01\x01\x02"
-      "\x05\x0c\x01\x0e\x05";
-    let _ := wire_case arena "a pop without a push is rejected"
-      "\x01\x01\x01\x0a" "\x04\x0d\x07\x01";
-    let _ := wire_case arena "a repeated stable identity is rejected"
-      "\x01\x01\x01\x02\x01\x06\x00\x00\x08\x01\x01\x08\x01\x01" "\x04\x0d\x06\x04";
-    // Signature version 2: p, not p, not not p, then one fact and a goal.
-    let _ := wire_case arena "not not p leaves p refuted by a two-world chain"
-      (joined (atoms_and_negations 0) "\x08\x01\x02\x0b\x00\x00\x64\x00")
-      "\x0b\x0b\x04\x04\x04\x01\x01\x00\x02\x0e\x06";
-    let _ := wire_case arena "p entails not not p, which no model refutes"
-      (joined (atoms_and_negations 0) "\x08\x01\x00\x0b\x02\x00\x64\x00")
-      "\x07\x0b\x03\x06\x0e\x0e\x06";
-    let _ := wire_case arena "connectives need signature version 2"
-      "\x01\x01\x01\x02\x03" "\x04\x0d\x02\x01";
-    // Version 3: elements x and y with path x y assumed.
-    let _ := wire_case arena "a path never decides conversion"
-      (joined (joined_elements 0) "\x0d\x0f\x00\x01\x0b\x03\x00\x64\x00")
-      "\x07\x0b\x03\x07\x00\x0e\x07";
-    // Proofs p and q of path x y, then the goal path p q.
-    let proofs := joined (joined_elements 0) "\x0e\x02\x0e\x02\x0d\x0e\x03\x04";
-    let _      := wire_case arena "two proofs of one path stay apart"
-      (joined proofs "\x0b\x05\x00\x64\x00")
-      (joined
-        "\x18\x0b\x05\x11\x01\x04\x01\x02\x00\x00\x01\x03\x00"
-        "\x01\x01\x00\x00\x02\x01\x01\x00\x02\x0e\x09");
-    let _ := wire_case arena "a session holds sixteen variables"
-      (joined "\x01\x01\x01" (repeated "\x02\x01" 17)) "\x04\x0d\x04\x11";
-    let _ := wire_case arena "a session of 241 commands runs to its end"
-      (joined "\x01\x01\x01" (repeated "\x09\x0a" 120)) "\x03\x0e\xf1";
-    // Version 4: a function f, elements x and y with path x y assumed.
-    let _ := wire_case arena "equal inputs give equal results"
-      (rewritten "\x07\x02\x00\x01\x00")
-      "\x05\x0c\x00\x0e\x0b";
-    let _ := wire_case arena "a path proof needs its rules permitted"
-      (joined (mapped_problem 0) "\x0b\x06\x0e\x64\x00")
-      "\x07\x0b\x03\x03\x03\x0e\x0b";
-    let _ := wire_case arena "congruence keeps the order of its premises"
-      (rewritten "\x07\x02\x01\x00\x00")
-      "\x05\x0c\x05\x0e\x0b";
-    let _ := wire_case arena "congruence needs a path between the inputs"
-      (rewritten "\x07\x02\x00\x00\x00")
-      "\x05\x0c\x05\x0e\x0b";
-    let _ := wire_case arena "congruence takes two premises"
-      (rewritten "\x07\x01\x01\x00")
-      "\x05\x0c\x05\x0e\x0b";
-    let _ := wire_case arena "congruence concludes only between applications"
-      (mapped "\x07\x02\x00\x01\x00\x07\x0e\x01\x04\x01\x01\x04\x02")
-      "\x05\x0c\x05\x0e\x0b";
-    let _ := wire_case arena "an application at another sort is malformed"
-      (mapped (joined
-        "\x07\x02\x00\x01\x00\x11\x0e\x05\x10\x01\x10\x00\x01\x04\x01"
-        "\x05\x10\x01\x10\x00\x01\x04\x02"))
-      "\x05\x0c\x01\x0e\x0b";
-    let _ := wire_case arena "a form of 65 levels is malformed"
-      (mapped (joined
-        "\x01\x00\x01\x01\x41" (joined (repeated "\x0a" 64) "\x09")))
-      "\x05\x0c\x01\x0e\x0b";
-    let _ := wire_case arena "an element takes no input"
-      "\x01\x01\x04\x02\x04\x0f\x00\x00" "\x04\x0d\x02\x02";
-    let _ := wire_case arena "sorts need signature version 4"
-      "\x01\x01\x03\x10\x00\x00" "\x04\x0d\x02\x01";
-    let _ := wire_case arena "a term of 65 levels is refused"
-      (joined
-        "\x01\x01\x02\x0d\x09\x00\x00" (negations 0)) "\x04\x0d\x04\x41";
-    let _ := wire_case arena "equal results keep their inputs apart"
-      (joined
-        "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f\x00\x02"
-        "\x0d\x0e\x01\x02\x0d\x0e\x03\x04\x08\x01\x06\x0b\x05\xfe\x64\x00")
-      (joined
-        "\x1c\x0b\x05\x15\x03\x05\x01\x01\x00\x00\x01\x02\x00\x01"
-        "\x01\x00\x00\x02\x05\x02\x00\x03\x05\x02\x01\x03\x0e\x0b");
-    let _ := byte_cases arena;
-    let _ := induction_cases arena;
-    wire_case (alloc 64) "an arena below the minimum is rejected"
-      "\x01\x01\x01" "\x04\x0d\x04\x00"
-  )
+let copy_into :=
+  | (dest source : bytes) (at i : u32) : u32 -> match i = size source with
+    | true  -> i
+    | false -> (
+      let _ := put (dest, at + i, get (source, i));
+      copy_into dest source at (i + 1)
+    )
