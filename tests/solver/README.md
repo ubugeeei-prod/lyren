@@ -126,8 +126,8 @@ one gives a weaker bound. `chain_gap` and `two_routes_gap` change one bound, and
 the client checks the returned assignments. In `chain_beside` the values that
 the chain search finds break `9 <= 2 * k`, a fact that it cannot read, so the
 answer must come from the enumeration after it. The facts of `chain_circle`
-contradict each other. No assignment can refute its goal, and no rule proves a
-goal from a contradiction yet, so it is open without a countermodel.
+contradict each other. No assignment can refute its goal, and no rule proves
+`n < m` from a contradiction yet, so it is open without a countermodel.
 `chain_escaped` and `chain_cold` repeat the popped premise and the empty budget
 for a chain, and `chain_schedule` the reverse completion order.
 

@@ -131,8 +131,9 @@ at every point.
   one, so the first of two equal routes wins.
 - Stop at the first visit after which the goal follows, or after a pass that
   changes nothing. With v variables a change in pass v + 1 shows that the facts
-  contradict each other. That proves a goal only with the rule for falsity.
-  Until then stop with unknown, because no countermodel exists.
+  contradict each other. Then no countermodel exists, and the rule for falsity
+  proves every goal. Until that rule exists stop with unknown, although one
+  combination of the same facts can prove a goal such as `1 <= 0`.
 - With 16 variables and 64 facts this costs at most 1,360 steps. The
   candidates before it cost at most 2,081, so a proof by differences fits in
   the default budget of 4,096.
@@ -180,11 +181,11 @@ The host can ask for falsity as the goal. A proof says that no execution
 reaches this point, so the branch is dead. A countermodel gives values that
 satisfy every fact.
 
-An [operation precondition](30-execution.md#operation-preconditions) needs
-both. Reject the operation only with a checked proof of the opposite
-comparison, such as `n <= i` for `i < n`, and with such values, checked by the
-host. The proof alone is not enough, because contradictory facts prove
-everything.
+To reject an operation for its
+[precondition](30-execution.md#operation-preconditions), the host needs a
+checked proof of the opposite comparison, such as `n <= i` for `i < n`, and
+values that satisfy every fact, which it checks itself. The proof alone is not
+enough, because contradictory facts prove everything.
 
 This rule is for refutations from facts. An intrinsically invalid constant
 needs neither: a divisor that is [definitionally zero](16-division.md#failure-and-evidence)
