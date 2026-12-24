@@ -1,0 +1,104 @@
+// The client's own exact numbers, with which it evaluates rows of sort nat and int. A
+// number has twelve digits to the base 65,536, the lowest first, each in a word.
+// Number x stands at twelve times x in its region. A number below zero has its
+// complement, so every operation computes modulo 2^192. Nothing here comes from the
+// solver.
+let env.package.solver.formula.(load_word, store_word)
+
+let digits := 12
+
+// How many numbers a region holds.
+let {super} room :=
+  | (b : bytes) : u32 -> size b / 4 / digits
+
+// Set number x to two words and return x. The sign is 1 for a number below zero.
+let {super} set :=
+  | (b : bytes) (x low high sign : u32) : u32 -> (
+    let _ := fill b x (65535 * sign) 4;
+    let _ := set_digit b x 0 (low % 65536);
+    let _ := set_digit b x 1 (low / 65536);
+    let _ := set_digit b x 2 (high % 65536);
+    let _ := set_digit b x 3 (high / 65536);
+    x
+  )
+
+let fill :=
+  | (b : bytes) (x n i : u32) : u32 -> match i = digits with
+    | true  -> x
+    | false -> (
+      let _ := set_digit b x i n;
+      fill b x n (i + 1)
+    )
+
+let set_digit :=
+  | (b : bytes) (x i n : u32) : u32 -> store_word b (digits * x + i) n
+
+// How many digits a number needs. All digits behind these are 0, or 65,535 below
+// zero.
+let {super} length :=
+  | (b : bytes) (x : u32) : u32 ->
+    length_below b x (65535 * (digit b x (digits - 1) / 32768)) digits
+
+let digit :=
+  | (b : bytes) (x i : u32) : u32 -> load_word b (digits * x + i)
+
+let length_below :=
+  | (b : bytes) (x other n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> match digit b x (n - 1) = other with
+      | true  -> length_below b x other (n - 1)
+      | false -> n
+
+// Set number out to x + y, from digit i on.
+let {super} add :=
+  | (b : bytes) (out x y i carry : u32) : u32 -> match i = digits with
+    | true  -> out
+    | false -> (
+      let sum := digit b x i + digit b y i + carry;
+      let _   := set_digit b out i (sum % 65536);
+      add b out x y (i + 1) (sum / 65536)
+    )
+
+// Add x * y, from digit i of y on, to number out, which is zero at first.
+let {super} multiply :=
+  | (b : bytes) (out x y i : u32) : u32 -> match i = digits with
+    | true  -> out
+    | false -> (
+      let _ := add_multiple b out x (digit b y i) i 0 0;
+      multiply b out x y (i + 1)
+    )
+
+// Add the digits of x from i on, times a factor and shifted by some places.
+let add_multiple :=
+  | (b : bytes) (out x factor places i carry : u32) : u32 ->
+    match places + i = digits with
+      | true  -> out
+      | false -> (
+        let at  := places + i;
+        let sum := digit b x i * factor + digit b out at + carry;
+        let _   := set_digit b out at (sum % 65536);
+        add_multiple b out x factor places (i + 1) (sum / 65536)
+      )
+
+// The highest digits tell first which number is less. Theirs are below 32,768 from
+// zero on and above it below zero.
+let {super} less :=
+  | (b : bytes) (x y : u32) : bool -> (
+    let own   := (digit b x (digits - 1) + 32768) % 65536;
+    let other := (digit b y (digits - 1) + 32768) % 65536;
+    match own = other with
+      | true  -> less_below b x y (digits - 1)
+      | false -> own < other
+  )
+
+// Whether the n lowest digits of x are a smaller number than those of y.
+let less_below :=
+  | (b : bytes) (x y n : u32) : bool -> match n with
+    | 0 -> false
+    | _ -> (
+      let own   := digit b x (n - 1);
+      let other := digit b y (n - 1);
+      match own = other with
+        | true  -> less_below b x y (n - 1)
+        | false -> own < other
+    )

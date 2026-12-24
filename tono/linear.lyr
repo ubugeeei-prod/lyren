@@ -132,19 +132,35 @@ let {package} low_byte :=
 let {package} slot_value :=
   | (arena : bytes) (slot : u32) -> word_at arena (value_base + slot)
 
-// Evaluate a well-formed natural term under the current assignment. Its
+let high_value :=
+  | (arena : bytes) (slot : u32) -> word_at arena (value_base + words.slot_limit + slot)
+
+// The two words of a value. An integer below zero has their two's complement.
+let {package} value_words :=
+  | (arena : bytes) (sort_id slot : u32) : (u32, u32) -> (
+    let low  := slot_value arena slot;
+    let high := high_value arena slot;
+    match sort_id with
+      | 7 -> (low, high - low / 2147483648)
+      | _ -> (low, high)
+  )
+
+// Evaluate a well-formed natural or integer term under the current assignment. Its
 // arithmetic is exact; the flag turns false if a value leaves its range.
 let evaluate :=
   | (arena : bytes) (at : u32) : (u32, u32, bool) -> (
     let kind := low_byte arena at;
     match kind with
       | 1 -> (
-        let n := slot_value arena (low_byte arena (at + 2));
-        (at + 3, n, n < words.exact_limit)
+        let slot := low_byte arena (at + 2);
+        let n    := slot_value arena slot;
+        match high_value arena slot with
+          | 0 -> (at + 3, n, in_range arena at n)
+          | _ -> (at + 3, n, false)
       )
       | 2 -> (
         let n := word_at arena (at + 2);
-        (at + 3, n, n < words.exact_limit)
+        (at + 3, n, in_range arena at n)
       )
       | _ -> (
         let (middle, x, left_ok) := evaluate arena (at + 2);
@@ -157,6 +173,15 @@ let evaluate :=
           | false -> (next, 0, false)
       )
   )
+
+// Whether the word n of the leaf at a word position is in the exact range. Only the
+// word of an integer can stand for a number below zero.
+let in_range :=
+  | (arena : bytes) (at n : u32) : bool -> match n < words.exact_limit with
+    | true  -> true
+    | false -> match low_byte arena (at + 1) with
+      | 7 -> words.within_limit n
+      | _ -> false
 
 let operate :=
   | (kind x y : u32) : (u32, bool) -> match kind with
@@ -194,7 +219,8 @@ let {package} holds_byte :=
   )
 
 // 1 when the comparison holds, 0 when it fails and 2 when undefined. The
-// word after its kind and the next kind is the sort of both sides.
+// word after its kind and the next kind is the sort of both sides. Adding 2^31 to
+// both sides puts integers below zero in front.
 let {package} holds :=
   | (arena : bytes) (at : u32) : u32 -> match low_byte arena (at + 2) with
     | 2 -> holds_byte arena at
@@ -203,7 +229,8 @@ let {package} holds :=
       let (_, y, right_ok) := evaluate arena middle;
       match left_ok with
         | true  -> match right_ok with
-          | true  -> truth_of (low_byte arena at) x y
+          | true  ->
+            truth_of (low_byte arena at) (x + 2147483648) (y + 2147483648)
           | false -> 2
         | false -> 2
     )
@@ -218,17 +245,17 @@ let truth_of :=
       | true  -> 0
       | false -> 1
 
-// Assign the digits of k in the given radix to the slots in the mask.
-// A nonzero result means k is past the last assignment.
+// Assign the digits of k in the given radix, each added to the least value, to the
+// slots in the mask. A nonzero result means k is past the last assignment.
 let {package} assign_slots :=
-  | (arena : bytes) (mask k radix slot : u32) : u32 -> match mask with
+  | (arena : bytes) (mask k least radix slot : u32) : u32 -> match mask with
     | 0 -> k
     | _ -> match mask % 2 with
       | 1 -> (
-        let _ := set_word arena (value_base + slot) (k % radix);
-        assign_slots arena (mask / 2) (k / radix) radix (slot + 1)
+        let _ := set_word arena (value_base + slot) (least + k % radix);
+        assign_slots arena (mask / 2) (k / radix) least radix (slot + 1)
       )
-      | _ -> assign_slots arena (mask / 2) k radix (slot + 1)
+      | _ -> assign_slots arena (mask / 2) k least radix (slot + 1)
 
 let {package} first_bytes :=
   | (arena : bytes) : u32 -> words.clear arena value_base 16

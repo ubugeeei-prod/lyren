@@ -167,21 +167,13 @@ counterexamples against all premises and the negated conclusion.
 
 ### Linear arithmetic
 
-[Arithmetic cases](arithmetic.jsonl) state what is still planned of the
-[linear arithmetic](../../lyren/.x/spec/13-solver.md#linear-arithmetic), the
-signed integers, in the form of the solver scenarios with these additions:
-
-- `step` is the [step](../../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic)
-  that a case waits for.
-- `int` is the sort of exact integers, and `int n` reads a natural as one.
-  `symbols` lists the variables of another sort than the row's.
-
-No suite reads this file. A case is pending until its step moves it to a file that
-the [solver replay](../compiler/solver/) reads, together with its expected report.
-The cases about naturals are now rows of the
-[adjacent scenarios](../solver/adjacent.jsonl). There `checked` means only that a
-separate session replays the certificate. Whether the kernel accepts it is
-[recorded apart](../solver/README.md#kernel-checks).
+The acceptance cases of the
+[linear arithmetic](../../lyren/.x/spec/13-solver.md#linear-arithmetic) are rows of
+the [adjacent scenarios](../solver/adjacent.jsonl), which the
+[solver replay](../compiler/solver/) reads. There `checked` means only that a separate
+session replays the certificate. Whether the kernel accepts it is
+[recorded apart](../solver/README.md#kernel-checks). In `signed_index` the length `n`
+is an integer without the fact `0 <= n`, since the goal needs no such fact.
 
 `divisor_zero` and `divisor_large` are two of these rows, and replay must refuse
 their evidence. The divisor is the weight of the negated goal, and divisor zero

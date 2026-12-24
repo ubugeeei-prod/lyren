@@ -41,8 +41,9 @@ units of the adapter, which is less than 0.2 s on Apple silicon. Propositions ha
 reconstruction: their connectives become terms every printer refuses, so a
 replay that states one is refused with reason 6. That includes a disjunction of
 comparisons among the facts, so no proof by [cases](README.md#cases) reaches the
-kernel yet. Neither does one with [bounds](README.md#bounds), since rule 11 has no
-reconstruction (reason 3).
+kernel yet. Neither does one with [bounds](bounds.md), since rule 11 has no
+reconstruction (reason 3). A replay that declares an integer is refused before that
+(reason 6).
 
 ## Induction in the kernel
 
@@ -102,6 +103,7 @@ cause of each gap.
 | --- | --- | --- |
 | A chain of four or more natural facts | E39 | Capacity, as for the weights below. A chain of three passes and needs 4.4 to 5.5 billion fuel units, for which the adapter asks for 2 MiB. More facts in scope or larger numerals can also fill the arena. |
 | A node of bounds, rule 11 | U3 | Arithmetic on naturals: sums and products with their laws, their order, and that a comparison holds or fails. The adapter would need a proof that the terms add up to less than zero. |
+| An integer | U6 | A type of integers with the same arithmetic. |
 | A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n`, or the inner node `j + 1 < n` of `chain_tight` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
 | Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |
 | Constant above 24 | U7 | Arithmetic on `nat` literals. The kernel holds a literal of any size but has no successor, sum or order on it. Its depth guard of 40 counts each successor of a numeral. |

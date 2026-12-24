@@ -74,12 +74,9 @@ paths into conversion or unfold opaque bodies.
 
 This section fixes how the solver reaches a goal that needs more than two
 facts, rounding, contradictory facts, cases, signed integers or products.
-**It is a design that no solver implements in full.** [Tono](../../../tono/README.md#search)
-does everything here for naturals of any size. Signed integers are the part that
-is missing, and their [acceptance cases](../../../tests/elaboration/arithmetic.jsonl)
-wait for it. Tono's README lists
-[goals of programs](../../../tono/goals.md) that it proves, with
-their costs, and [what stays open](../../../tono/goals.md#what-stays-open).
+[Tono](../../../tono/README.md#search) does all of it under version 9 of its
+signature. It lists the [goals of programs](../../../tono/goals.md) that it proves,
+with their costs, and [what stays open](../../../tono/goals.md#what-stays-open).
 
 ### Rows and their combination
 
@@ -108,7 +105,9 @@ and accepts the node only under these conditions:
 - The constant of R is not negative.
 - The coefficient of each natural variable and of each product of such variables
   is not negative.
-- The coefficient of each integer variable is zero.
+- The coefficient of each integer variable is zero, and so is the one of each product
+  of two different ones.
+- The coefficient of the square of an integer variable is not negative.
 
 This is sound. Assume that every premise holds and the conclusion does not.
 Then no factor is negative, so the sum of the terms is at least zero. But R is
@@ -186,6 +185,9 @@ nonnegative, with the simplex method:
   the least label, the slacks in the order of the rows and then the monomials in
   the order in which they arose. So the exchanges never go round, and a budget
   stops the search at the same one each time.
+- An integer variable can be negative, and so can a product of two different ones.
+  Exchange each of them with a slack first, if a row allows it. Its row then says
+  only what its value is, so never take that row again.
 - A row with a negative constant and no positive coefficient is a contradiction.
   Its coefficients at the slacks are the weights of the node. The weight of the
   negated goal is the divisor.
@@ -256,7 +258,9 @@ numbers differ as `i < n or n < i`.
 
 An integer variable has no least value, so its coefficient in R must be zero.
 From `i < n` follows `i < 2 * n` for naturals. For integers -2 and -1 refute
-it. A natural that occurs in an integer term keeps its bound `0 <= v`.
+it. A natural that occurs in an integer term keeps its bound `0 <= v`. If the
+solver has one sort in a node, the host sends this bound as a fact about an integer.
+The range of a signed word is two more facts, such as `-128 <= x` and `x <= 127`.
 
 Read every constant of u64 and i64 exactly, with enough room for weights and
 sums. Such a bound still speaks about naturals and not about words. From
@@ -271,8 +275,8 @@ index into a grid [above](#rows-and-their-combination) shows.
 
 Search multiplies the negated goal and the facts, if their own rows have no
 product. It takes these rows in their order. It multiplies each one by the
-variables that occur in products, in slot order, and then by itself and the later
-rows. The negated goal is not multiplied by itself. Each product costs one step,
+natural variables that occur in products, in slot order, and then by itself and the
+later rows. The negated goal is not multiplied by itself. Each product costs one step,
 even if search does not take it:
 
 - First take only a product whose monomials all occur in earlier rows, so that no
@@ -283,8 +287,9 @@ even if search does not take it:
 
 ### What the host sends
 
-The solver knows no subtraction, division, mask or word addition. The host
-names the result and sends what the definition of the operation proves:
+The solver knows no subtraction of naturals, no division, no mask and no word
+addition. The host names the result and sends what the definition of the operation
+proves:
 
 | Operation on naturals or unsigned words | Facts | Needed first |
 | --- | --- | --- |
@@ -406,12 +411,12 @@ its costs gets a new version of the signature.
 | 2, in Tono as version 9 | Bounds of any shape, with a divisor | Reads a divisor |
 | 3, in Tono as version 9 | Contradictory facts | Lets a combination conclude falsity, and concludes any goal from falsity |
 | 4, in Tono as version 8 | Cases | Lets a hypothesis state a comparison, and closes the hypotheses of a case node |
-| 5, only for naturals | Integers and wide bounds | Reads constants below zero and of more than one word, requires zero for integer variables and computes in a wider range |
+| 5, in Tono as version 9 | Integers and wide bounds | Reads constants below zero and of more than one word, requires zero for integer variables and computes in a wider range |
 | 6, in Tono as version 9 | Products | Multiplies two rows |
 
-One check of Tono serves the steps 2, 3 and 6, the
-[node of bounds](#rows-and-their-combination), and it computes in the range of step
-5. Replay has it since version 7 of the signature. The integers of step 5 are left.
+One check of Tono serves the steps 2, 3, 5 and 6, the
+[node of bounds](#rows-and-their-combination). Replay has it since version 7 of the
+signature, and for integers since version 9.
 
 Two limits stay open next to these steps:
 

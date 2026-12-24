@@ -6,6 +6,9 @@
 // stands for with the one of a column. If a row has a negative constant and no
 // positive number, no values satisfy the rows. If no constant is negative, the
 // constants are such values.
+//
+// A monomial of integers that takes signs has no bound of its own. So it moves to a
+// row first and stays there, and no pivot looks at the constant of that row.
 let env.package.bounds
 let env.package.bounds.(cell_at, column_count)
 let env.package.numbers
@@ -15,7 +18,7 @@ let env.package.words.(set_word, table_rows, word_at)
 let env.std.cmp
 
 // How the pivots end: at the row that no values satisfy, for lack of steps, or
-// with satisfied rows. A number without room ends them like satisfied rows.
+// with satisfied rows.
 let {package} ending := (
   | impossible u32
   | out_of_steps
@@ -34,18 +37,18 @@ let {package} set_label :=
   | (arena : bytes) (i n : u32) : u32 -> set_word arena (words.label_base + i) n
 
 let {package} scale_at :=
-  | (r : u32) : u32 -> 4 * words.scale_base + 24 * r
+  | (r : u32) : u32 -> 4 * words.scale_base + numbers.cell * r
 
 // The scale of the rows that the last pivot changed. Then come the two factors
-// with which change_row works.
-let common_scale := scale_at table_rows
+// with which change_row works, which are free between two pivots.
+let common_scale           := scale_at table_rows
 
-let own_factor   := common_scale + 24
+let {package} own_factor   := common_scale + numbers.cell
 
-let other_factor := common_scale + 48
+let {package} other_factor := common_scale + 2 * numbers.cell
 
 // Copy a number that is not zero.
-let copy :=
+let {package} copy :=
   | (arena : bytes) (to from : u32) : u32 ->
     numbers.copy_limbs arena to from (1 + limb_count arena from)
 
@@ -79,16 +82,18 @@ let open_labels :=
 let {package} run :=
   | (arena : bytes) (budget spent : u32) : (ending, u32) -> (
     let none := 4294967295;
-    let row  := least_label arena (cell_at 0 0) 768 0 (row_count arena) 2 none;
+    let row  := least_label arena (cell_at 0 0) 1024 0 (row_count arena) 2 none;
     let i    := row % 256;
     let left := column_count arena - 1;
     match true with
-      | _ when budget < spent        -> (out_of_steps, budget)
-      | _ when numbers.spoiled arena -> (satisfied, spent)
-      | _ when row = none            -> (satisfied, spent)
+      | _ when budget < spent -> (out_of_steps, budget)
+      | _ when row = none     -> (satisfied, spent)
       | _ -> (
         let first  := table_rows + 1;
-        let column := least_label arena (cell_at i 1) 24 first left 1 none;
+        let free   := free_column arena i;
+        let column := match free = column_count arena with
+          | true  -> least_label arena (cell_at i 1) 32 first left 1 none
+          | false -> table_rows + free;
         match true with
           | _ when column = none  -> (impossible i, spent)
           | _ when spent = budget -> (out_of_steps, budget)
@@ -99,37 +104,83 @@ let {package} run :=
       )
   )
 
+// Whether a label stands for a monomial that takes signs.
+let free_label :=
+  | (arena : bytes) (label : u32) : bool -> match label < table_rows with
+    | true  -> false
+    | false -> bounds.takes_signs arena (bounds.monomial arena (label - table_rows))
+
+// The first column with such a monomial and a number in row i, or the number of the
+// columns.
+let free_column :=
+  | (arena : bytes) (i : u32) : u32 -> match bounds.of_naturals arena with
+    | true  -> column_count arena
+    | false -> free_from arena i 1
+
+let free_from :=
+  | (arena : bytes) (i k : u32) : u32 -> match true with
+    | _ when k = column_count arena             -> k
+    | _ when limb_count arena (cell_at i k) = 0 -> free_from arena i (k + 1)
+    | _ when free_label arena (label_at arena (table_rows + k)) -> k
+    | _ -> free_from arena i (k + 1)
+
 // The least label among those from a place on whose numbers have this sign, 1 for
 // positive and 2 for negative, as 256 times the label plus its place. The numbers
-// stand a step apart.
+// stand a step apart. A label that takes signs does not count.
 let least_label :=
   | (arena : bytes) (p step place left sign best : u32) : u32 -> match left with
     | 0 -> best
     | _ -> (
       let own   := cmp.smaller 1 (limb_count arena p) + get (arena, p);
-      let found := match own = sign with
-        | true  -> cmp.smaller best (256 * label_at arena place + place)
-        | false -> best;
+      let label := label_at arena place;
+      let found := match true with
+        | _ when words.unequal own sign -> best
+        | _ when free_label arena label -> best
+        | _                             -> cmp.smaller best (256 * label + place);
       least_label arena (p + step) step (place + 1) (left - 1) sign found
     )
 
-// Row i takes the monomial or slack of column j over and gives its own away. The
-// number at the crossing becomes its scale. Then every row with a number in column j
-// takes this in. Return the steps, which are more than the budget if it ended the
-// pivot.
+// A pivot needs row i in the common scale. Return the steps, which are more than the
+// budget if it ended the pivot.
 let pivot :=
   | (arena : bytes) (i j budget spent : u32) : u32 -> (
-    let crossing := cell_at i j;
-    let own      := label_at arena i;
-    let ready    := match same_number arena (scale_at i) common_scale with
+    let ready := match same_number arena (scale_at i) common_scale with
       | true  -> spent
       | false -> rescale_row arena i spent;
-    let _     := copy arena own_factor crossing;
-    let _     := bounds.negate_numbers arena i 0;
-    let _     := copy arena crossing     common_scale;
+    match gives_way arena i with
+      | true  -> ready
+      | false -> exchange arena i j budget ready
+  )
+
+// Whether row r had no room for a number. Then it states 0 <= 0 from now on, so the
+// search has one bound less but goes on.
+let gives_way :=
+  | (arena : bytes) (r : u32) : bool -> match numbers.spoiled arena with
+    | false -> false
+    | true  -> (
+      let _ := set_word arena words.number_base 0;
+      let _ := bounds.clear_numbers arena r 0;
+      true
+    )
+
+// Row i takes the monomial or slack of column j over and gives its own away. The
+// number at the crossing becomes its scale, without its sign. Then every row with a
+// number in column j takes this in.
+let exchange :=
+  | (arena : bytes) (i j budget spent : u32) : u32 -> (
+    let crossing := cell_at i j;
+    let below    := get (arena, crossing);
+    let own      := label_at arena i;
+    let _        := copy arena own_factor crossing;
+    let _        := put (arena, own_factor, 0);
+    let _        := match below with
+      | 0 -> bounds.negate_numbers arena i 0
+      | _ -> i;
+    let _     := copy arena crossing common_scale;
+    let _     := put (arena, crossing, below);
     let _     := copy arena common_scale own_factor;
     let _     := copy arena (scale_at i) own_factor;
-    let after := change_rows arena i j 0 budget ready;
+    let after := change_rows arena i j 0 budget spent;
     let _     := set_label arena i (label_at arena (table_rows + j));
     let _     := set_label arena (table_rows + j) own;
     after
@@ -137,15 +188,10 @@ let pivot :=
 
 // Whether two positive numbers are equal.
 let same_number :=
-  | (arena : bytes) (p q : u32) : bool -> (
-    let n := limb_count arena p;
-    match true with
-      | _ when words.unequal n (limb_count arena q)    -> false
-      | _ when numbers.exceeds arena (p + 2) (q + 2) n -> false
-      | _ -> match numbers.exceeds arena (q + 2) (p + 2) n with
-        | true  -> false
-        | false -> true
-  )
+  | (arena : bytes) (p q : u32) : bool -> match true with
+    | _ when numbers.below arena p q -> false
+    | _ when numbers.below arena q p -> false
+    | _                              -> true
 
 let rescale_row :=
   | (arena : bytes) (r spent : u32) : u32 -> (
@@ -165,9 +211,11 @@ let change_rows :=
       | _ when limb_count arena held = 0 -> change_rows arena i j (r + 1) budget spent
       | _ when budget < spent            -> spent
       | _ -> (
-        let _ := copy arena other_factor held;
-        let _ := numbers.clear arena held;
-        change_rows arena i j (r + 1) budget (change_row arena i r spent)
+        let _     := copy arena other_factor held;
+        let _     := numbers.clear arena held;
+        let after := change_row arena i r spent;
+        let _     := gives_way arena r;
+        change_rows arena i j (r + 1) budget after
       )
   )
 
