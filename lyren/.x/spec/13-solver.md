@@ -149,10 +149,12 @@ it fails there, enumerate as before. With the limits above these passes cost
 up to 1,377 steps more, so the default budget can end before a countermodel.
 
 **Elimination.** Take every row and the row of the negated goal, -E - 1.
-Remove one variable at a time in slot order. Add a positive multiple of a row
-in which it is positive to one in which it is negative. A natural variable
-with a negative coefficient can also be dropped from its row. Each new row
-costs one step and keeps the weight of every row that it came from.
+Remove one variable at a time in slot order. Take a row in which it is positive
+and a row in which it is negative, and add the least positive multiples of both
+that cancel it. From 2x - a and b - 3x comes 2b - 3a, which is three times the
+first plus twice the second. A natural variable with a negative coefficient can
+also be dropped from its row. Each new row costs one step and keeps the weight
+of every row that it came from.
 
 - Keep the rows in one order: the facts in scope order, the negated goal, then
   each new row as it arises. Combine every row in which the variable is
