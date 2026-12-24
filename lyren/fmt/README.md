@@ -130,8 +130,9 @@ tree printer of observe.lyr, followed by the width pass of
 [width.lyr](width.lyr) and by [next.lyr](next.lyr). It parses the source
 and writes its
 [layout](../syntax/README.md#layout), which changes
-only whitespace between tokens, once the [clause inputs](#clause-inputs)
-are spelled by application. Comments, literals and glyphs such as `→`
+only whitespace between tokens and prints the [symbols](#symbols) in place
+of their ASCII spellings, once the [clause inputs](#clause-inputs)
+are spelled by application. Comments, literals and arrows
 keep their bytes, but the lines of a
 [multiline string](#multiline-strings) move with the line that opens
 it, which keeps its value. The text parses to the same tree, and a
@@ -260,6 +261,27 @@ offset, and parses the source again before it lays out the tree. The
 widths and the aligned arrows therefore count the layout's own text, and
 a second pass finds nothing left to omit. A source without such a group
 is parsed once.
+
+### Symbols
+
+[The source profile](../.x/spec/03-syntax.md#tokens-and-source-spans)
+gives seven tokens a mathematical symbol and an ASCII input spelling, and
+the layout prints the symbol: `∀` for `forall`, `∃` for `exist`, `≤` for
+`<=`, `≥` for `>=`, `∧` for `&&`, `∨` for `||` and `¬` for `!`. An arrow
+keeps the spelling it has, `->` or `→`. So in
+[symbols.lyr](../../tests/compiler/fmt/symbols.lyr)
+`let same : forall (a : type) -> a -> a := | x -> x` becomes
+
+```text
+let same : ∀ (a : type) -> a -> a :=
+  | x -> x
+```
+
+A comment keeps its bytes and so does a string, also the expressions in
+its holes. A symbol takes one column. It can take a byte more than its
+ASCII spelling, so a layout may pass 65,535 bytes where its source does
+not, and that stops the filter. The S0 formatter leaves every spelling as
+it is.
 
 ### Multiline strings
 
@@ -415,7 +437,7 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 77,361 of the 143,359 bytes that the
+Its trimmed unit is 80,833 of the 143,359 bytes that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since the trim drops
 the spaces that separate no two tokens. Measured as each landed, the
 width pass took 7,204 bytes, the record rule 2,250, the local groups
@@ -430,23 +452,9 @@ the change also reused the lexer's line ends and byte search, compared
 new and raw as packed words and dropped each clause's alignment as it
 breaks. Its second read and write took lexer.lyr and expressions.lyr,
 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
-take 0.17 s. The unit binds 21,910 of 36,998 tokens, its process
-prefix included. Before the wide compiler C0's 21,998 bound what it could
-take: the syntax library, which every next-dialect filter starts with,
-takes most of them, and a change there changes this count too. Folding
-four helpers into the one function that called them took the count from
-21,986 to 21,905, the width table of ed529232 and the pipeline stages of
-9e0f7362 then took it to 21,993, and computing the token after a clause
-body once, folding fmt_list into fmt_wrap and testing a blank gap only
-before a line brought it to 21,940. Later library changes took it to
-21,973 and the open holes of 0454a2ad and 0dc8affa to 22,097, past the
-limit even without the prefix, until the parser of 7ea0181e gave back
-49. Folding report_layout, fmt_blank and fmt_bound into the one function
-that called each, passing fmt_clause's arrow to fmt_header, stopping
-fmt_items at one sibling with one match for the column it reaches and
-naming the column that fmt_through reaches brought it to 21,941, and
-after 1def03dc added 2, letting layout_list pad a single clause by
-nothing and layout_target add one inside a closing delimiter in one arm
-brought it to 21,910. Measure it as the bound unit's tokens, `trim`
-output plus the 68 of the process prefix, before adding to any of these
-sources. The filter stays out of the tool archive.
+take 0.17 s. The unit binds 22,372 of 36,998 tokens, its process prefix
+included. The syntax library, which every next-dialect filter starts with,
+takes most of them, so a change there changes this count too. Measure it
+as the bound unit's tokens, `trim` output plus the 68 of the process
+prefix, before adding to any of these sources. The filter stays out of the
+tool archive.

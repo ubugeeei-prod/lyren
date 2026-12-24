@@ -1,6 +1,7 @@
-// The output buffer that the tree printer and the layout write into. The
-// buffer keeps its write position in its first word and sets its second
-// word once the text no longer fits, so a caller can reject the whole text.
+// The output buffer that the tree printer and the layout write into, and
+// how the layout spells a token and counts its columns. The buffer keeps
+// its write position in its first word and sets its second word once the
+// text no longer fits, so a caller can reject the whole text.
 // A unit that lays out sources but prints no tree, such as the drawn
 // sources test, takes this file without observe.lyr.
 let output_start := 8
@@ -34,6 +35,82 @@ let emit_span :=
     | true  -> (
       let _ := emit out (source_byte b i);
       emit_span out b (i + 1) end
+    )
+
+// The scalar of the mathematical symbol that the layout writes for a token,
+// or zero for a token that keeps its spelling. lyren/.x/spec/03-syntax.md
+// lists the symbols and their ASCII input. An arrow keeps the spelling it
+// has. Nothing here allocates, since a layout measures a token many times.
+let token_symbol :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let kind := token_kind b i;
+    match true with
+      | _ when kind = token_at_most  -> 8804
+      | _ when kind = token_at_least -> 8805
+      | _ when kind = token_and      -> 8743
+      | _ when kind = token_or       -> 8744
+      | _ when kind = token_forall   -> 8704
+      | _ when kind = token_exist    -> 8707
+      | _ when kind = 33             -> 172
+      | _                            -> 0
+  )
+
+let emit_token :=
+  | (out b : bytes) (i : u32) : u32 -> (
+    let symbol := token_symbol b i;
+    match symbol with
+      | 0 -> emit_span out b (token_start b i) (token_end b i)
+      | _ -> emit_symbol out symbol
+  )
+
+// A scalar from U+0080 to U+FFFF in UTF-8.
+let emit_symbol :=
+  | (out : bytes) (x : u32) : u32 -> (
+    let _ := match x < 2048 with
+      | true  -> emit out (192 + x / 64)
+      | false -> (
+        let _ := emit out (224 + x / 4096);
+        emit out (128 + x / 64 % 64)
+      );
+    emit out (128 + x % 64)
+  )
+
+// The column after token i, written at column count.
+let token_columns :=
+  | (b : bytes) (i count : u32) : u32 -> match token_symbol b i with
+    | 0 -> layout_graphemes b (token_start b i) (token_end b i) count
+    | _ -> count + 1
+
+// Combining marks and continuation bytes add no columns.
+let layout_graphemes :=
+  | (b : bytes) (i end count : u32) : u32 -> match i < end with
+    | false -> count
+    | true  -> (
+      let byte  := source_byte b i;
+      let cells := match true with
+        | _ when byte - 128 < 64 -> 0
+        | _ when lex_mark b i    -> 0
+        | _ when byte < 225      -> 1
+        // East Asian wide and fullwidth scalars take two columns, except
+        // U+303F and U+3248 to U+324F. Combining half marks take none.
+        // Emoji width is outside this profile.
+        | _ -> (
+          let x := lex_scalar b i (lex_sequence_end b i);
+          match true with
+            | _ when x - 65056 < 16      -> 0
+            | _ when x = 12351           -> 1
+            | _ when x - 12872 < 8       -> 1
+            | _ when x - 4352 < 96       -> 2
+            | _ when x - 11904 < 30288   -> 2
+            | _ when x - 44032 < 11172   -> 2
+            | _ when x - 63744 < 512     -> 2
+            | _ when x - 65040 < 96      -> 2
+            | _ when x - 65281 < 96      -> 2
+            | _ when x - 65504 < 7       -> 2
+            | _ when x - 131072 < 131072 -> 2
+            | _                          -> 1
+        );
+      layout_graphemes b (i + 1) end (count + cells)
     )
 
 let emit_decimal :=
