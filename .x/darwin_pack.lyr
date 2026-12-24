@@ -64,17 +64,24 @@ let link_object :=
 let building :=
   | (name : bytes) -> log (cat (literal "Building ") (literal name) (lf 0))
 
+// The previous package keeps the text of each unit. Without such a package,
+// every text counts as changed.
+let unit_state := (
+  | unchanged
+  | changed
+)
+
 // Keep the actual bound input, including generated declarations and
 // imports. The launcher checks the previous toolchain and output hashes. A
 // link keeps the file that macOS has scanned before.
 let reuse_process :=
-  | (at : place) (kind : digest) (name : bytes) (unit : u32) : bool -> (
+  | (at : place) (kind : digest) (name : bytes) (unit : u32) : unit_state -> (
     let place (work := work, dir := dir, ..) := at;
     let path := under (under work "units") name;
     let _    := save path unit;
-    match 5 < argc 0 with
-      | false -> false
-      | true  -> (
+    match argc 0 with
+      | _ when argc 0 < 6 -> changed
+      | _ -> (
         let previous := arg 5;
         let old      := under (under previous "units") name;
         let compare  := cat (literal "/usr/bin/cmp\t-s\t") old (literal "\t");
@@ -86,9 +93,9 @@ let reuse_process :=
               | undigested -> source;
             let _ := system_call "/bin/ln\t" (cat files (literal "\t") dir);
             let _ := log (cat (literal "Reusing ") (literal name) (lf 0));
-            true
+            unchanged
           )
-          | _ -> false
+          | _ -> changed
       )
   )
 
@@ -96,8 +103,8 @@ let apple_process :=
   | (at : place) (kind : digest) (name : bytes) (unit : u32) : u32 -> (
     let place (work := work, dir := dir, ..) := at;
     match reuse_process at kind name unit with
-      | true  -> under dir name
-      | false -> (
+      | unchanged -> under dir name
+      | changed   -> (
         let _      := building name;
         let table  := run_filter (under work "bind") unit;
         let object := run_filter (under work "link") table;
@@ -182,9 +189,9 @@ let job_queue :=
   )
 
 let number_jobs :=
-  | (jobs : bytes) (i : u32) : u32 -> match i = size jobs with
-    | true  -> 0
-    | false -> (
+  | (jobs : bytes) (i : u32) : u32 -> match size jobs - i with
+    | 0 -> 0
+    | _ -> (
       let _ := put (jobs, i, i);
       number_jobs jobs (i + 1)
     )
@@ -213,26 +220,25 @@ let start_workers :=
         | _                       -> 1 + start_workers queue (count - 1)
     )
 
-// Empty the queue after a failure, so that no worker takes another job. Wait
-// for every worker even then. The launcher can remove the private directory as
-// soon as this process ends.
+// Return how many workers have failed. Empty the queue after a failure, so
+// that no worker takes another job. Wait for every worker even then. The
+// launcher can remove the private directory as soon as this process ends.
 let await_workers :=
-  | (queue count : u32) : bool -> match count with
-    | 0 -> true
+  | (queue count : u32) : u32 -> match count with
+    | 0 -> 0
     | _ -> match host_wait 4294967295 with
       | 0 -> await_workers queue (count - 1)
       | _ -> (
         let _ := host_read (queue, 0, job_count, alloc job_count);
-        let _ := await_workers queue (count - 1);
-        false
+        1 + await_workers queue (count - 1)
       )
 
 let number :=
   | (b : bytes) (i n : u32) : u32 -> (
     let digit := get (b, i) - 48;
-    match digit < 10 with
-      | true  -> number b (i + 1) (n * 10 + digit)
-      | false -> n
+    match digit with
+      | _ when digit < 10 -> number b (i + 1) (n * 10 + digit)
+      | _                 -> n
   )
 
 let main :=
@@ -248,7 +254,8 @@ let main :=
     let queue   := job_queue 0;
     let started := start_workers queue jobs;
     let _       := ensure (0 < started) "Cannot start a worker.\n";
-    let _       := ensure (await_workers queue started) "Workspace build failed.\n";
+    let failed  := await_workers queue started;
+    let _       := ensure (failed = 0) "Workspace build failed.\n";
     let _       := install_texts dir;
     let helper  := tool_source dir "darwin.lyr\t";
     let _       := apple_process at undigested "lyren-tools" helper;
