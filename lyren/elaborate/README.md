@@ -283,7 +283,13 @@ not a type error.
 `mem.size_of t` and `mem.align_of t` give the size and the alignment of
 the type `t` in bytes, and `mem.offset_of t field` where a field of a
 record starts. The answers are those of `x86_64-linux-none`, the
-[first native profile](../.x/spec/35-abi.md#native), and each is a `u32`.
+[first native profile](../.x/spec/35-abi.md#native). Each has the target's
+index type, which [chapter 43](../.x/spec/43-operations.md) gives to indices and
+lengths. The design book names it `usize` and defines it as
+`uint target.index_bits`, so on this target it is `u64` itself. A query where a
+`u32` is expected is a type error, since
+[chapter 14](../.x/spec/14-data.md#literal-elaboration) converts no machine type
+silently.
 `mem` needs no import, as `ptr` needs none, and a declaration of that name
 hides it.
 
@@ -305,9 +311,7 @@ wrong: a record without `layout`, since
 layout, integers of other widths and of 128 bits, `f16`, `f128`, a declared
 sum, text, a slice, an owner of storage, a function and a type parameter.
 A field that the record lacks and a value in the place of the type are
-rejected. No chapter names the type of the answer, so a query where another
-integer type is expected is `unsupported expression`, as is a query without
-its arguments.
+rejected. A query without its arguments is `unsupported expression`.
 
 ## Rules
 
