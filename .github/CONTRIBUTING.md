@@ -70,6 +70,25 @@ Check every commit on the branch. A compliant PR title alone is insufficient.
    resolve the blocker before landing. Authorized direct updates must
    fast-forward with a linear series of commits. Never force-push to main.
 
+### Move a branch over the new names
+
+Sources now end in `.lyr` instead of `.lr`, and the command `lr` is now
+`lyren`. A branch that started before that change moves with one command.
+Commit your work, then run this on the branch:
+
+```sh
+git fetch origin && bash -c "$(git show origin/main:.x/move_branch.sh)"
+```
+
+In a clone of a fork, fetch the remote of this repository and add
+`- upstream/main`, with its name, to the end of the command. The
+[script](../.x/move_branch.sh) rebuilds each commit on the renamed tree and
+gives the files and texts of the branch the new names. It prints the old tip,
+so `git reset --hard` with that commit undoes the move. Read the files that it
+lists, run `git rebase origin/main` and `./x boot`, then format the changed
+sources, because the longer names can move an alignment. Offsets and sizes
+that a new test pins to a text with such a name need a second look.
+
 ## Keep decisions reproducible
 
 Before landing, ask whether a contributor with a fresh checkout could
