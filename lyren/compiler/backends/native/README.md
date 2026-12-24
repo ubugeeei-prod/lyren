@@ -143,8 +143,10 @@ The image, the state and the code of a program have these properties.
   writes one or two instructions for the call. Fuel and traps stay those of
   the records. A helper that differs is an ordinary call.
 - **Calls.** B0 calls are machine calls, and `rsp` is the return stack, with
-  one page of slack behind its 4,096 entries for system calls. Linux gives
-  the stack of the process, whose address the entry saves.
+  one page of slack behind its 4,096 entries for system calls. The process
+  linker also calls a routine for each stream. A stream takes no entry in B0, so
+  that call has no check, and its return address may lie in the slack. Linux
+  gives the stack of the process, whose address the entry saves.
 - **Threads.** Each access to the memory or the stacks of the program goes
   through `code_fs`. In a program with
   [workers](#worker-threads-on-linux-x86-64) it writes a prefix that adds the
