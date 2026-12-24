@@ -196,6 +196,6 @@ gives this result:
 
 | Result | Cases |
 | --- | --- |
-| As expected | `cancel_gap`, `halve_gap`, `middle_gap`, `subslice_gap`, `live_branch`, `scale_nat` |
-| Open instead of proved | `cancel`, `halve`, `middle`, `subslice`, `dead_branch` |
+| As expected | `cancel_gap`, `halve_gap`, `middle_gap`, `subslice_gap`, `ratio_gap`, `live_branch`, `scale_nat` |
+| Open instead of proved | `cancel`, `halve`, `middle`, `subslice`, `ratio`, `dead_branch` |
 | Not supported by the client or the solver | The other 18 |
