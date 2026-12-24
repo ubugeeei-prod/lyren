@@ -1,0 +1,294 @@
+// Cells, the local state of a computation. cell e makes one that owns the
+// value of e, and cell.set c e replaces its contents in place and drops the
+// old ones, so every loan of c sees the write. A cell is no slot of a
+// provider: making one requests nothing and prints nothing. The runtime
+// keeps it in a table, and its value is the number of its record.
+//
+// A ref input lends a cell, as chapter 21 asks: a local stays with its
+// scope, and a temporary is the call's, which drops it when it ends. cell
+// is a prelude word that a declaration or a local of the same name hides.
+// The checker decides which signatures may hide a write.
+
+// How an owned value of the type leaves: a cell's record goes back to the
+// table, and any other value has a slot.
+let drop_action :=
+  | (ty : u32) : u32 -> match is_cell ty with
+    | true  -> unwind_cell
+    | false -> unwind_drop
+
+// A cell owns a word, a bool, a string, a sum or a box, but no cell.
+let lower_cell :=
+  | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b argument;
+    match true with
+      | _ when generation_failed g         -> (0, 0)
+      | _ when opposite (cell_contents ty) -> not_lowered g (node_start b argument)
+      | _ -> (
+        let cell := fresh_variable g at;
+        let _    := put (g, 127, 1);
+        let _    := note_effect g;
+        let _    := emit_binding g cell;
+        let _    := emit_text g "cell_new m ";
+        let _    := emit_decimal g (owned_count ty);
+        let _    := emit_byte g 32;
+        let _    := emit_operand g b operand;
+        let _    := emit_byte g 59;
+        let _    := set_region g cell (region_of g operand);
+        (cell_type ty, cell)
+      )
+  )
+
+// The local cell that an argument names, in any parentheses, as its index
+// plus one, or zero.
+let named_cell :=
+  | (g b : bytes) (argument : u32) : u32 -> (
+    let place := unwrapped b argument;
+    let local := match node_kind b place = tree_name with
+      | true  -> find_local g b place
+      | false -> 0;
+    match local with
+      | 0 -> 0
+      | _ -> match is_cell (local_type g (local - 1)) with
+        | true  -> local
+        | false -> 0
+  )
+
+// What a loan reads: a local cell stays where it is and its type is that
+// of a loan. A temporary cell has the type of a cell, since the caller of
+// this must drop it. A loan passes as it is.
+let lend_cell :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let local := named_cell g b argument;
+    let index := local - 1;
+    let at    := node_start b argument;
+    match true with
+      | _ when local = 0               -> lower g b argument
+      | _ when local_entry g index = 0 -> failed_pair (refuse g violated_ownership at)
+      | _ -> (loan_type (local_type g index), local_operand g index)
+  )
+
+// A cell that a call or a write has been lent may not move while the rest
+// of the arguments runs, as in f c (close c).
+let still_lent :=
+  | (g b : bytes) (argument : u32) : bool -> (
+    let local := named_cell g b argument;
+    match local with
+      | 0 -> true
+      | _ -> 0 < local_entry g (local - 1)
+  )
+
+// cell.set c e evaluates c, then e, then replaces the contents. A cell made
+// for the write alone is dropped after it, or when e fails.
+let write_cell :=
+  | (g b : bytes) (target contents at : u32) : (u32, u32) -> (
+    let (found, cell) := match contents with
+      | 0 -> failed_pair (lacking g lacking_input at)
+      | _ -> match next_sibling b contents with
+        | 0 -> lend_cell g b target
+        | _ -> failed_pair (lacking g lacking_input at);
+    let made := is_cell found;
+    let lent := match made with
+      | true  -> loan_type found
+      | false -> found;
+    let _ := match made with
+      | true  -> push_unwind g unwind_cell cell at
+      | false -> 0;
+    match true with
+      | _ when generation_failed g     -> (0, 0)
+      | _ when opposite (is_loan lent) -> mistyped g b target
+      | _ -> (
+        let _ := replace_contents g b target contents cell (lent_contents lent) at;
+        let _ := match made with
+          | false -> 0
+          | true  -> (
+            let _ := emit_statement g unwind_cell cell at;
+            pop_unwind g 1
+          );
+        (type_unit, 0)
+      )
+  )
+
+// A cell keeps the set of providers that its first contents may reach, and
+// new contents that reach more are unsupported: they might outlive their
+// provider in the cell, which the loans of a call do not show.
+let replace_contents :=
+  | (g b : bytes) (target contents cell expected at : u32) : u32 -> (
+    let (ty, operand) := lower g b contents;
+    let reached := region_of g cell;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when checked_type g b contents ty expected = 0 -> 0
+      | _ when opposite (still_lent g b target) ->
+        refuse g violated_ownership (node_start b target)
+      | _ when opposite (union_of reached (region_of g operand) = reached) ->
+        lacking g lacking_expression (node_start b contents)
+      | _ -> (
+        let _ := note_effect g;
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line g 0 "let _ := cell_set m ";
+        let _ := emit_operand g b cell;
+        let _ := emit_byte g 32;
+        let _ := emit_operand g b operand;
+        emit_byte g 59
+      )
+  )
+
+// How an argument waits on the unwind stack while the later ones run: an
+// owned one as a live entry, a cell made for a loan as one that the caller
+// keeps, and a copy as a dead one. The evaluator drops such a cell with the
+// callee's inputs, the last first, and the caller drops it after them. That
+// is the same order unless an owned argument stands before the cell, which
+// is unsupported if the drop of the cell can be seen.
+let waiting_action :=
+  | (g : bytes) (found expected count at : u32) : u32 -> (
+    let lent := match is_loan expected with
+      | true  -> is_cell found
+      | false -> false;
+    let top := unwind_count g;
+    match true with
+      | _ when opposite (owned found) -> 0
+      | _ when opposite lent          -> drop_action found
+      | _ when opposite (owned (cell_inside found)) -> unwind_lent
+      | _ when owned_waiting g (top - count) top    -> lacking g lacking_expression at
+      | _                                           -> unwind_lent
+  )
+
+let owned_waiting :=
+  | (g : bytes) (floor entry : u32) : bool -> match floor < entry with
+    | false -> false
+    | true  -> match unwind_action g entry with
+      | 0 -> owned_waiting g floor (entry - 1)
+      | 7 -> owned_waiting g floor (entry - 1)
+      | _ -> true
+
+// Whether a call has cells to drop after it, so it is no tail call.
+let made_lent :=
+  | (g : bytes) (floor entry : u32) : bool -> match floor < entry with
+    | false -> false
+    | true  -> match unwind_action g entry with
+      | 7 -> true
+      | _ -> made_lent g floor (entry - 1)
+
+// The type that an argument has for its input: a cell lent to a loan of it
+// passes as that loan.
+let passed_type :=
+  | (found expected : u32) : u32 -> match is_loan expected with
+    | false -> found
+    | true  -> match is_cell found with
+      | true  -> loan_type found
+      | false -> found
+
+// Whether every cell that the arguments from argument on lend is still
+// held once all of them ran. A moved one is an ownership error there.
+let loans_held :=
+  | (g b : bytes) (pattern argument : u32) : bool -> match true with
+    | _ when generation_failed g -> false
+    | _ when pattern = 0         -> true
+    | _ when argument = 0        -> true
+    | _ -> (
+      let (_, expected) := typed_input g b pattern;
+      let held := match is_loan expected with
+        | true  -> still_lent g b argument
+        | false -> true;
+      match held with
+        | true  -> loans_held g b (next_sibling b pattern) (next_sibling b argument)
+        | false -> (
+          let _ := refuse g violated_ownership (node_start b argument);
+          false
+        )
+    )
+
+// A call takes its arguments off the unwind stack, from the entry after
+// base up to top, but the caller keeps the cells that it lent. Return how
+// many there are, which now stand right above base.
+let keep_lent :=
+  | (g : bytes) (base entry top kept : u32) : u32 -> match entry < top with
+    | false -> (
+      let _ := pop_unwind g (top - base - kept);
+      kept
+    )
+    | true  -> match unwind_action g (entry + 1) with
+      | 7 -> (
+        let record := unwind_record (base + kept + 1);
+        let _      := store_word g (record + 4) (unwind_operand g (entry + 1));
+        let _      := store_word g record unwind_cell;
+        keep_lent g base (entry + 1) top (kept + 1)
+      )
+      | _ -> keep_lent g base (entry + 1) top kept
+
+// The call has returned, so the cells that it was lent go, the last first.
+let drop_lent :=
+  | (g : bytes) (count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_statement g unwind_cell (unwind_operand g (unwind_count g)) at;
+      let _ := pop_unwind g 1;
+      drop_lent g (count - 1) at
+    )
+
+// A program that makes a cell ends with the helpers it calls, so any other
+// one does not pay for them. A record is two words: its state, 1 while it
+// holds a word and 2 while it holds an owned value, and the contents, or in
+// a free record the next free one. Word 44 of the machine is the first free
+// record, counted from one, and word 48 counts the records ever used.
+let emit_cell_helpers :=
+  | (g : bytes) : u32 -> match get (g, 127) with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_cell_free    g;
+      let _ := emit_cell_new     g;
+      let _ := emit_cell_replace g;
+      emit_cell_uses g
+    )
+
+let emit_cell_free :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet cell_record :=\n";
+    let _ := emit_text g "  | (cell : u32) : u32 -> machine_cell_base + cell * 8 - 8\n";
+    let _ := emit_text g "\nlet cell_free :=\n  | (m : bytes) : u32 -> (\n";
+    let _ := emit_text g "    let used := word_at m 48;\n";
+    let _ := emit_text g "    let free := word_at m 44;\n";
+    let _ := emit_text g "    let _ := match free with\n";
+    let _ := emit_text g "      | 0 -> match used < machine_cell_limit with\n";
+    let _ := emit_text g "        | true  -> set_word m 48 (used + 1)\n";
+    let _ := emit_text g "        | false -> machine_fault \"cell space full\"\n";
+    let _ := emit_text g "      | _ -> set_word m 44 ";
+    let _ := emit_text g "(word_at m (cell_record free + 4));\n";
+    emit_text g "    match free with\n      | 0 -> used + 1\n      | _ -> free\n  )\n"
+  )
+
+let emit_cell_new :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet cell_new :=\n";
+    let _ := emit_text g "  | (m : bytes) (owned contents : u32) : u32 -> (\n";
+    let _ := emit_text g "    let cell := cell_free m;\n";
+    let _ := emit_text g "    let _ := set_word m (cell_record cell) (owned + 1);\n";
+    let _ := emit_text g "    let _ := set_word m (cell_record cell + 4) contents;\n";
+    emit_text g "    cell\n  )\n"
+  )
+
+let emit_cell_replace :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet cell_replace :=\n";
+    let _ := emit_text g "  | (m : bytes) (cell state contents : u32) : u32 -> (\n";
+    let _ := emit_text g "    let record := cell_record cell;\n";
+    let _ := emit_text g "    let old := word_at m (record + 4);\n";
+    let _ := emit_text g "    let held := word_at m record;\n";
+    let _ := emit_text g "    let _ := set_word m (record + 4) contents;\n";
+    let _ := emit_text g "    let _ := set_word m record (held * state);\n";
+    let _ := emit_text g "    match held with\n";
+    let _ := emit_text g "      | 0 -> machine_fault ";
+    let _ := emit_text g "\"use of a cell that is not live\"\n";
+    emit_text g "      | 1 -> 0\n      | _ -> slot_drop m old\n  )\n"
+  )
+
+let emit_cell_uses :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet cell_set :=\n";
+    let _ := emit_text g "  | (m : bytes) (cell contents : u32) : u32 ->\n";
+    let _ := emit_text g "    cell_replace m cell 1 contents\n";
+    let _ := emit_text g "\nlet cell_drop :=\n";
+    let _ := emit_text g "  | (m : bytes) (cell : u32) : u32 -> (\n";
+    let _ := emit_text g "    let _ := cell_replace m cell 0 (word_at m 44);\n";
+    emit_text g "    set_word m 44 cell\n  )\n"
+  )

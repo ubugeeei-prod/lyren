@@ -52,6 +52,7 @@ files follow in this order, one LF between files.
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
+| | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -239,8 +240,9 @@ Any of these may have a [module](../elaborate/README.md#modules) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,
-`bool`, `str`, `string`, `option u32`, `provider` or a declared sum,
-applied or not, or the input is `()`, which matches unit. The prelude's
+`bool`, `str`, `string`, `option u32`, `provider`, `cell t`, a loan of a
+cell, `ref (cell t)` or `ref {r} (cell t)`, or a declared sum, applied or
+not, or the input is `()`, which matches unit. The prelude's
 types other than `option` take no argument, so `str u32` is unsupported, as
 the checker reads it. An option, a `u64` and an `i64` take two words, unit
 none and any other input one, and each input starts within the first 14
@@ -253,9 +255,11 @@ the signature, which the parse filter put into the image. The collect
 filter compares the signature with what the clause writes, and the
 generator checks the body against the result, so
 `let f : u32 -> string := | x -> x` is rejected for type at the body, where
-the checker rejects it too. A signature that differs from its clause, one
-with effects, one of several clauses and one of anything but a function
-are unsupported.
+the checker rejects it too. The result may name the effect `log`, `state`
+or `state r`, as in `ref {r} (cell u32) -> u32 / state r`. The generator
+only reads it: the checker decides whether the body stays within it. A
+signature that differs from its clause, one with another effect, one of
+several clauses and one of anything but a function are unsupported.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -278,7 +282,8 @@ chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `a >> 3` by a numeral below 32, `div a 3`, `mod a 3`, `quot a 3` and
 `rem a 3` of a `u32` by a numeral but 0 or by any other `u32`,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
-`false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
+`false`, `a && b`, `a || b` and `!a` of bools, `cell e`,
+`cell.set c e`, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
@@ -359,7 +364,10 @@ byte, UTF-8 beyond ASCII included, stands for itself. A text lives in a
 table of 64 texts and 4,096 bytes, in which `text_of` copies a literal's
 text the first time it runs, so a literal that a loop runs again takes
 no more room. Limit 12 keeps every generated program within the table,
-so a full table, which would be a fault, stays out of reach. A text that
+so a full table, which would be a fault, stays out of reach. A program
+that makes a cell keeps its contents in a table of 1,024 records, and a
+dropped cell gives its record back. One cell more at a time stops the
+program with `fault: cell space full`. A text that
 the program builds lives in a second table, of 256 texts and 16,384
 bytes. Built texts copy, as every text does, so nothing frees them yet,
 and the 257th built text or the 16,385th byte is a fault: `log "${n}"`
@@ -507,7 +515,7 @@ collect and 0.15 s to generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots, 64 literal texts and 256 built ones in
-89,472 bytes and walks trees recursively for drops and the final check.
+97,664 bytes, 8,192 of them the records of cells, and walks trees recursively for drops and the final check.
 
 ## Not yet
 
@@ -521,7 +529,10 @@ handle field through a loan without consuming the value,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators,
-explicit region annotations, a direct initializer that names its
+reading a cell, for which no chapter names an operation yet, a function
+that gives a loan of a cell back, a cell in a cell or in a field, new
+contents of a cell that reach a provider which its first ones do not, a
+loan of anything but a cell, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
 `some (u8 3)`, which the checker accepts, a report of

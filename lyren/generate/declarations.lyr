@@ -75,6 +75,31 @@ let type_result_base := 4096
 
 let type_box_base    := 8192
 
+// A cell of one of the types above, but no cell, and a loan of a cell. Their
+// codes lie above those of nested boxes.
+let type_cell_base := 1048576
+
+let type_loan_base := 2097152
+
+let cell_type :=
+  | (inner : u32) : u32 -> type_cell_base + inner
+
+let is_cell :=
+  | (ty : u32) : bool -> ty - type_cell_base < type_loan_base - type_cell_base
+
+let cell_inside :=
+  | (ty : u32) : u32 -> ty - type_cell_base
+
+// The loan of a cell keeps the code of the cell above its base.
+let loan_type :=
+  | (cell : u32) : u32 -> type_loan_base + cell
+
+let is_loan :=
+  | (ty : u32) : bool -> type_loan_base < ty + 1
+
+let lent_contents :=
+  | (loan : u32) : u32 -> cell_inside (loan - type_loan_base)
+
 let sum_type :=
   | (index : u32) : u32 -> type_sum_base + index
 
@@ -83,13 +108,22 @@ let is_result :=
     | true  -> ty < type_box_base
     | false -> false
 
-// A sum and a box own storage. A word, a provider, a handler and a result
-// do not.
+// A sum and a box own storage, and a cell its contents. A word, a provider,
+// a handler, a result and a loan do not.
 let owned :=
   | (ty : u32) : bool -> match true with
     | _ when ty < type_sum_base -> false
     | _ when is_result ty       -> false
-    | _                         -> true
+    | _                         -> opposite (is_loan ty)
+
+// What a cell may own: a word, a bool, a string, a sum or a box.
+let cell_contents :=
+  | (ty : u32) : bool -> match true with
+    | _ when ty = type_word   -> true
+    | _ when ty = type_bool   -> true
+    | _ when ty = type_string -> true
+    | _ when is_cell ty       -> false
+    | _                       -> owned ty
 
 // An integer type of any width, u32 included.
 let integer_type :=
@@ -377,11 +411,12 @@ let word_argument :=
     | _ -> opposite (listed b (unread_words 2) argument 0)
 
 // A written type is an integer of at most 64 bits, bool, provider, str,
-// string, option u32 or a declared sum, applied to a word or not. The
-// prelude's types other than option take no argument, so u32 u32 is
-// unsupported, as the checker reads it. A type parameter needs an instance
-// of its function for each type, which the generator does not make. feature
-// names what is unsupported when the type is not one of these.
+// string, option u32, a cell of what a cell may own, a loan of a cell or a
+// declared sum, applied to a word or not. The prelude's types other than
+// option take no argument, so u32 u32 is unsupported, as the checker reads
+// it. A type parameter needs an instance of its function for each type,
+// which the generator does not make. feature names what is unsupported when
+// the type is not one of these.
 let value_type :=
   | (g b : bytes) (node feature : u32) : u32 -> (
     let applied := node_kind b node = tree_apply;
@@ -402,6 +437,10 @@ let value_type :=
     let of_words := match argument = 0 with
       | true  -> false
       | false -> sibling_of b argument = 0;
+    let makes_cell := match of_words with
+      | true  -> cell_word b head
+      | false -> false;
+    let lent := lent_node b head argument;
     match true with
       | _ when opposite (node_kind b head = tree_name) -> lacking g feature at
       | _ when 0 < declared -> match declared_kind g (declared - 1) = kind_sum with
@@ -416,9 +455,66 @@ let value_type :=
         | _ when opposite of_words -> lacking g feature at
         | _ when value_type g b argument feature = type_word -> type_option
         | _                                                  -> lacking g feature at
+      | _ when 0 < lent                -> loan_type (value_type g b lent feature)
+      | _ when makes_cell              -> written_cell g b argument feature
       | _ when parameter_letter b head -> lacking g lacking_instance at
       | _                              -> out_of_scope g b head
   )
+
+let cell_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 99 101 108 108) 0
+
+let cell_applied :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_apply with
+    | true  -> cell_word b (first_child b node)
+    | false -> false
+
+// The cell that ref (cell t) or ref {r} (cell t) lends, or zero. The region
+// has no meaning here: the checker compares the regions of loans.
+let lent_node :=
+  | (b : bytes) (head argument : u32) : u32 -> (
+    let target := match true with
+      | _ when argument = 0 -> 0
+      | _ when node_with b argument tree_group 123 -> next_sibling b argument
+      | _                                          -> argument;
+    let inner := child_of b target;
+    match true with
+      | _ when opposite (spelled b head 3 (packed 114 101 102 0) 0) -> 0
+      | _ when 0 < sibling_of b target  -> 0
+      | _ when inner = 0                -> 0
+      | _ when 0 < next_sibling b inner -> 0
+      | _ when cell_applied b inner     -> inner
+      | _                               -> 0
+  )
+
+let written_cell :=
+  | (g b : bytes) (argument feature : u32) : u32 -> (
+    let inner := value_type g b argument feature;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when cell_contents inner -> cell_type inner
+      | _                          -> lacking g feature (node_start b argument)
+  )
+
+// The result that a function writes, without the effect that may follow it,
+// as in u32 / state r. log and state have a meaning here, and the checker
+// decides whether the body stays within them. Any other effect stays, so
+// the type is unsupported.
+let without_effect :=
+  | (b : bytes) (node : u32) : u32 -> match node_with b node tree_infix 47 with
+    | false -> node
+    | true  -> (
+      let result := first_child b node;
+      let effect := sibling_of b result;
+      let name   := match node_kind b effect = tree_apply with
+        | true  -> first_child b effect
+        | false -> effect;
+      match true with
+        | _ when spelled b name 5 (packed 115 116 97 116) 101 -> result
+        | _ when opposite (name = effect) -> node
+        | _ when log_word b name          -> result
+        | _                               -> node
+    )
 
 // A written type where () may stand for unit, as in a signature.
 let written_type :=

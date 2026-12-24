@@ -132,7 +132,10 @@ let function_body :=
       | _ when node_kind b body = tree_guard -> lacking g lacking_input at
       | _ -> (
         let written := match stated with
-          | true  -> written_type g b (child_of b result) lacking_input
+          | true  -> (
+            let plain := without_effect b (child_of b result);
+            written_type g b plain lacking_input
+          )
           | false -> 0;
         let _  := store_word g 112 written;
         let _  := expect g b body written;
@@ -168,7 +171,7 @@ let bind_input :=
   | (g b : bytes) (pattern name ty number : u32) : u32 -> (
     let at    := node_start b pattern;
     let entry := match owned ty with
-      | true  -> push_unwind g unwind_drop number at
+      | true  -> push_unwind g (drop_action ty) number at
       | false -> 0;
     let plain := match owned ty with
       | true  -> false
@@ -210,7 +213,10 @@ let drop_inputs :=
       let index := top - 1;
       let _     := match local_entry g index with
         | 0 -> 0
-        | _ -> emit_statement g unwind_drop (local_operand g index) at;
+        | _ -> (
+          let action := drop_action (local_type g index);
+          emit_statement g action (local_operand g index) at
+        );
       drop_inputs g index floor at
     )
 
@@ -253,9 +259,10 @@ let emit_function :=
     let _ := match member with
       | true  -> emit_text g "\n    )"
       | false -> emit_text g "\n  )\n";
-    match is_result ty with
-      | true  -> lacking g lacking_handler (node_start b body)
-      | false -> ty
+    match true with
+      | _ when is_result ty -> lacking g lacking_handler    (node_start b body)
+      | _ when is_loan ty   -> lacking g lacking_expression (node_start b body)
+      | _                   -> ty
   )
 
 let open_function :=
@@ -368,9 +375,11 @@ let emit_report :=
   )
 
 // A reported value must be an integer, a bool, unit, text or an option of a
-// word.
+// word. Not even an unreported one is a cell, which the runtime's last
+// check does not look into.
 let reportable :=
   | (reported : bool) (ty : u32) : bool -> match true with
+    | _ when is_cell ty        -> false
     | _ when opposite reported -> true
     | _ when integer_type ty   -> true
     | _ when ty = type_bool    -> true
@@ -486,7 +495,8 @@ let generate_unit :=
           );
         let _ := emit_text g "// Generated from a next-dialect unit.\n";
         let _ := lower_functions g b 0;
-        let _ := emit_bit_helpers g;
+        let _ := emit_bit_helpers  g;
+        let _ := emit_cell_helpers g;
         emit_entry g b reported
       );
     generation_verdict g

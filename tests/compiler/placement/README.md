@@ -291,7 +291,8 @@ generator refuses is listed with its verdict, as a case is.
 | signed_texts | Functions whose signatures type their clauses, as RUN.UNIT.024. | `value "(((((((((((((((x)))))))))))))))"` |
 | signed_word | Signatures of a word and of the unit input. | `value 4` |
 | signed_input | A signature whose input type is not the clause's. | unsupported declaration |
-| signed_effects | A signature with effects. | unsupported declaration |
+| signed_effects | A signature with the effect `log`. | `log a`, then `value 3` |
+| signed_diverge | One with another effect. | unsupported declaration |
 | signed_result | A body of another type than its signature's result. | rejected type at `x` |
 | bool_order | `<`, `>`, `<=` and `>=` of lower, equal and higher words on both sides of 2^31. | `value true` |
 | bool_less | `u32 7 < 3`. | `value false` |
@@ -426,6 +427,24 @@ generator refuses is listed with its verdict, as a case is.
 | pattern_deep | Seven list cells with their numerals in one pattern. | 13 requests, as many drops, then `value 10` |
 | pattern_deeper | An eighth cell. | limit 7 at `match` |
 | pattern_steps | Eight arms that each test other places of a tree of three levels. | limit 4 at an arm |
+| cell_region | A write through a loan of region `r`, as EFF.STATE.001. | `value 7` |
+| cell_second | Two loans, as EFF.STATE.003. | `value 9` |
+| cell_arm | A match arm lends a cell that it made. | `value 6` |
+| cell_give | A cell moves through two functions, and `main` writes it. | `value 6` |
+| cell_contents | Cells of strings and bools. | `log done`, then `value 1` |
+| cell_owned | Each write drops the old tree in place, and the scope the last one. | `r-1` before `log set`, `r-2` before `log end`, `r-N r-4 r-3` at the end |
+| cell_temporary | Two cells made for a call end with it, the last first. | `r-2 r-5` before `log out` |
+| cell_failure | Failed contents leave the old ones. | `empty!3 r-2 empty!6`, and `r-1` after `log after` |
+| cell_reuse | 3,240 cells through 1,024 records. | `value 40` |
+| cell_type | A bool for a cell of words. | rejected type at `true` |
+| cell_word | A word for a loan of a cell. | rejected type at `1` |
+| cell_loan | A cell moves into an argument beside its loan. | rejected ownership at `c` |
+| cell_moved | A cell moves into its own new contents. | rejected ownership at `c` |
+| cell_result | A function gives a loan back. | unsupported expression at `c` |
+| cell_region_escape | Contents of a local arena for an older cell. | unsupported expression at `leaf` |
+| cell_order | A cell made for a call after an owned argument. | unsupported expression at `cell` |
+| cell_nested | A cell in a cell. | unsupported expression at `cell` |
+| cell_entry | A cell as the value of `main`. | unsupported entry at `main` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -463,8 +482,8 @@ wide_word unsupported. The `.out` files of the
 wide programs hold numbers worked out with integers of any size.
 text_built matches its numerals, which the checker
 does not read yet. It accepts signed_texts and signed_word, whose runs
-give the same values, and signed_effects, whose effects the generator
-does not read, and rejects signed_input and signed_result for type at
+give the same values, and signed_effects and signed_diverge, whose runs
+give `value 3`, and rejects signed_input and signed_result for type at
 the signature, where the generator leaves the first unsupported and
 rejects the second at its body. It rejects bool_cover, bool_foreign and
 bool_pattern at the same offsets, and accepts bool_option, whose run gives
@@ -496,6 +515,15 @@ runs give 0 and 9999, since the limits are the generator's own. It accepts patte
 although it leaves an arm on a sum that earlier arms cover unsupported
 elsewhere: it misses some, here one whose numeral an earlier binder
 covers. The run gives `value 1`.
+
+The checker accepts cell_region, cell_second, cell_give and cell_contents,
+whose runs give the same values and log, and cell_result, cell_nested and
+cell_entry. It rejects cell_type and cell_word at the generator's offsets
+and cell_loan and cell_moved for ownership at the `c` that moves, where
+the generator names the lent one. It does not read `with (alloc r)` around
+these trees, so the events of cell_owned, cell_temporary and cell_failure
+follow from the evaluator's rule that a write drops the old contents in
+the running call, worked out by hand.
 
 ## Controls
 
@@ -622,6 +650,17 @@ Each of these changes made the replay fail when it was tried.
   `value false`.
 - `&&` is decided by true and `||`'s word stays: value program bool_demand
   logs `a`, `b`, `c` and never `d`.
+
+- A write keeps the old contents of a cell alive: value program cell_owned
+  prints no `r-1` before `log set` and stops with `fault: a live slot has no
+  owner`.
+- A dropped cell keeps its record: cell_reuse stops with `fault: cell space
+  full`.
+- A caller forgets the cells that it made for a call: cell_temporary stops
+  with `fault: a live slot has no owner`.
+- A write takes any contents: cell_region_escape prints `r+1 a+2 r-1`, then
+  the runtime stops it with `fault: a closed provider still holds a live
+  slot`.
 
 ## Run on Apple silicon
 
