@@ -3,7 +3,8 @@
 // the image it names, then everything the run wrote. Request p writes the
 // profile: function entries counted exactly, with no clock and no
 // sampling. Request o writes the program's own bytes as the program wrote
-// them without instrumentation.
+// them without instrumentation. Request t profiles a suite: it sets the
+// entries of the suite's runner apart and gives the hotspots their places.
 //
 // Before it reads the run, the report checks the pair and that the image
 // carries the escape routine and every entry code of codes.lyr, with no
@@ -290,10 +291,25 @@ let say_name :=
     say.span table name_at (name_at + sidecar.subject table k 2)
   )
 
+// What ends a hotspot's line: nothing, or an @ and its name's offset.
+let hot_ending := (
+  | unplaced
+  | at_offset
+)
+
+let say_ending :=
+  | (table : bytes) (k : u32) (ending : hot_ending) : u32 -> match ending with
+    | unplaced  -> write 10
+    | at_offset -> (
+      let _ := say.text " @";
+      let _ := say.number (sidecar.subject table k 0);
+      write 10
+    )
+
 // hot N of TOTAL NAME for the subjects that rank after the pick, most
 // entries first and then in declaration order, up to hot_limit lines.
 let say_hot :=
-  | (table totals : bytes) (rank pe pk total : u32) : u32 -> (
+  | (table totals : bytes) (rank pe pk total : u32) (ending : hot_ending) : u32 -> (
     let subjects := meta.load table meta.subjects;
     let k        := next_hot totals 0 subjects pe pk subjects;
     let e        := words.load totals (k * 4);
@@ -307,8 +323,8 @@ let say_hot :=
         let _ := say.number total;
         let _ := write 32;
         let _ := say_name table k;
-        let _ := write 10;
-        say_hot table totals (rank + 1) e k total
+        let _ := say_ending table k ending;
+        say_hot table totals (rank + 1) e k total ending
       )
   )
 
@@ -329,7 +345,60 @@ let say_report :=
     let _        := say.number own;
     let _        := write 10;
     let _        := say_subjects table firsts totals 0 total;
-    say_hot table totals 0 4294967295 0 total
+    say_hot table totals 0 4294967295 0 total unplaced
+  )
+
+// The names that a suite leaves to its runner: main and every name that
+// starts with suite_ (lyren/test/README.md).
+let runner_owns :=
+  | (table : bytes) (k : u32) : bool -> (
+    let name_at := sidecar.names_at + sidecar.subject table k 1;
+    let length  := sidecar.subject table k 2;
+    match true with
+      | _ when length = 4 -> name_starts table name_at "main"   0
+      | _ when 5 < length -> name_starts table name_at "suite_" 0
+      | _                 -> false
+  )
+
+// The table joins its names without a separator, so ask only about a name
+// that is at least as long as the text.
+let name_starts :=
+  | (table : bytes) (at : u32) (text : bytes) (i : u32) : bool ->
+    match size text - i with
+      | 0 -> true
+      | _ -> match get (table, at + i) - get (text, i) with
+        | 0 -> name_starts table at text (i + 1)
+        | _ -> false
+
+// Take the entries of the runner's subjects from k on out of totals and
+// add them to runner.
+let set_aside :=
+  | (table totals : bytes) (k runner : u32) : u32 ->
+    match meta.load table meta.subjects - k with
+      | 0 -> runner
+      | _ -> match runner_owns table k with
+        | false -> set_aside table totals (k + 1) runner
+        | true  -> (
+          let count := words.load totals (k * 4);
+          let _     := words.store totals (k * 4) 0;
+          set_aside table totals (k + 1) (runner + count)
+        )
+
+// The entries of the suite's own functions, those of its runner, then the
+// hotspots among the suite's own, counted out of the first number.
+let say_suite :=
+  | (table counts firsts : bytes) (count : u32) : u32 -> (
+    let subjects := meta.load table meta.subjects;
+    let totals   := alloc ((subjects + 1) * 4);
+    let _        := total_subjects counts firsts totals 0 subjects;
+    let runner   := set_aside table totals 0 0;
+    let total    := entries_from counts 0 count 0 - runner;
+    let _        := say.text   "entries ";
+    let _        := say.number total;
+    let _        := say.text   "\nrunner ";
+    let _        := say.number runner;
+    let _        := write 10;
+    say_hot table totals 0 4294967295 0 total at_offset
   )
 
 // The checks of the passes, then that the image carries the trace.
@@ -352,6 +421,7 @@ let main :=
     let _       := match request with
       | 111 -> 0
       | 112 -> 0
+      | 116 -> 0
       | _   -> say.refuse_at "malformed request@" 0;
     let cell     := alloc 4;
     let _        := words.store cell 0 1;
@@ -367,5 +437,6 @@ let main :=
     let own      := split_run counts count request 0 0;
     match request with
       | 112 -> say_report table counts firsts count own
+      | 116 -> say_suite table counts firsts count
       | _   -> 0
   )

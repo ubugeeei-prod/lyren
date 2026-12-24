@@ -311,9 +311,23 @@ Request `o` writes the own bytes as it decodes them. Run `p` first, which
 checks the whole run before its first byte, so that a refusal never
 follows a partial output.
 
+Request `t` profiles an expanded [suite](../../test/README.md#function-entries)
+and makes the same checks. A suite leaves main and the names that start with
+`suite_` to its runner, so their entries form a line of their own and never
+rank as hotspots. A hotspot ends with the offset of its name:
+
+```text
+entries 16
+runner 69
+hot 15 of 16 fib @9668
+hot 1 of 16 suite @9778
+```
+
+`lyren test --profile` shows the file, line and column in place of the offset.
+
 | Refusal, one line and exit 1 | When |
 | --- | --- |
-| `malformed request@0` | The first byte is neither `p` nor `o`. |
+| `malformed request@0` | The first byte is not `p`, `o` or `t`. |
 | `malformed sidecar@N`, `sidecar limit@N`, `rejected target` | As for the lookup. |
 | `malformed image`, `rejected identity` | As for the lookup, and an image shorter than its sidecar says. |
 | `unsupported sidecar`, `unexpected function layout` | As for the pass. |

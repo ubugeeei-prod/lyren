@@ -3,31 +3,258 @@
 // lyren/compiler/inspect/session.lyr with the packaged filters: origins
 // finds the functions in the image, profile makes each announce its
 // entries, and report counts them in what the run wrote. OUTPUT receives
-// the program's own bytes.
+// the program's own bytes. lyren test --profile runs a suite through the
+// same steps.
 let profile_command :=
   | (path : u32) : u32 -> (
     let output  := option 3;
     let _       := ensure (option 4 = 0) "Expected lyren profile FILE [OUTPUT].";
     let program := program_source path;
     let image   := analyze "c0" path program;
-    let pair    := append (execute ("origins", program)) image;
-    let traced  := inspection "profile" "i" pair;
-    let summary := inspection "profile" "s" pair;
-
-    // A run that traps still has a profile, up to the trap.
-    let (written, ending) := match end_of (run_image traced (read_stdin 0)) with
-      | finished text -> (text, "run completed\n")
-      | stopped text  -> (text, "run trapped\n");
+    let (run, completed) := counted_run program image (read_stdin 0);
 
     // Request p checks the whole run, so request o cannot fail after it.
-    let run   := cat summary traced written;
     let table := inspection "report" "p" run;
     let _     := match output with
       | 0 -> 0
       | _ -> write_file output (inspection "report" "o" run);
-    out (append table (literal ending))
+
+    // A run that traps still has a profile, up to the trap.
+    let ending := match completed with
+      | true  -> literal "run completed\n"
+      | false -> literal "run trapped\n";
+    out (append table ending)
   )
 
 let inspection :=
   | (unit request : bytes) (input : u32) : u32 ->
     execute (unit, append (literal request) input)
+
+// Run the program with its entries traced. The result is what the report
+// reads, and whether the program ended without a trap.
+let counted_run :=
+  | (program image input : u32) : (u32, bool) -> (
+    let pair    := append (execute ("origins", program)) image;
+    let traced  := inspection "profile" "i" pair;
+    let summary := inspection "profile" "s" pair;
+    let (written, completed) := match end_of (run_image traced input) with
+      | finished text -> (text, true)
+      | stopped text  -> (text, false);
+    (cat summary traced written, completed)
+  )
+
+// lyren test --profile runs a suite as lyren test does, on the cases that
+// LYREN_TEST_CASE selects, and shows its report. Then come the entries of
+// the suite's own functions, those of its runner and the functions entered
+// most often with their places. input is what the suite translator reads,
+// and module the line of it on which the suite's own module starts.
+let profiled_suite :=
+  | (path input : u32) (files : bytes) (first module : u32) : u32 -> (
+    let unit    := suite_unit path input;
+    let program := c0_text unit;
+    let image   := analyze "c0" (literal "<expanded suite>") program;
+    let cases   := read_env (literal "LYREN_TEST_CASE");
+    let (run, completed) := counted_run program image cases;
+
+    // As above, request o cannot fail after request t. A trap may leave the
+    // report's last line open.
+    let table := inspection "report" "t" run;
+    let _     := out (whole_lines (inspection "report" "o" run));
+    let text  := buffer unit;
+    let lines := suite_lines text first module;
+    let map   := suite_map (buffer program, text, lines, files);
+    let _     := out_placed table (buffer table) 0 map;
+    match completed with
+      | true  -> 0
+      | false -> fail "Test failed."
+  )
+
+// A file suite is the only file of its input.
+let profile_file :=
+  | (path : u32) : u32 -> (
+    let files := alloc 8;
+    let _     := store_word files 0 path;
+    let _     := store_word files 4 4294967295;
+    profiled_suite path (file_suite_input path) files 0 1
+  )
+
+// The input of a label suite holds its libraries and then its own file,
+// each after an LF. The profile runs B0 whatever the dev profile builds.
+let profile_label :=
+  | (dir plan target : u32) : u32 -> (
+    let b     := buffer plan;
+    let _     := ensure (plans_suite b) "Expected a suite after --profile.";
+    let first := line_end b 0 + 1;
+    let data  := sources b first dir (literal "T");
+    let (input, rows, module) := match get (b, first) with
+      | 0 -> (
+        let row  := first + 1;
+        let unit := link_units (tool "interfaces") data dir b row;
+        (unit, row, module_line unit)
+      )
+      | _ -> (data, first, 1);
+
+    // The linker closes each file but the last with a header when the files
+    // are modules. Only then does the suite's module start after line 1.
+    let added := match module with
+      | 1 -> 1
+      | _ -> 2;
+    let files := alloc (8 * line_feeds b rows (size b) 0);
+    let _     := list_files dir b rows files 0 added;
+    profiled_suite target input files 1 module
+  )
+
+// The linker ends its output with the number of this line, a tab before it
+// and an LF after it.
+let module_line :=
+  | (unit : u32) : u32 -> (
+    let b   := buffer unit;
+    let end := length unit - 1;
+    read_count (slice unit (after_tab b end) end) 0 0
+  )
+
+let after_tab :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i - 1) with
+    | 9 -> i
+    | _ -> after_tab b (i - 1)
+
+// A plan starts with T for a B0 suite and with ET or MT for a native one.
+let plans_suite :=
+  | (b : bytes) : bool -> match get (b, 0) with
+    | 84 -> true
+    | 69 -> get (b, 1) = 84
+    | 77 -> get (b, 1) = 84
+    | _  -> false
+
+// Entry k of files is a path from the workspace root and how many lines the
+// file takes in the input, from the plan's rows in the same order. These
+// are its LFs and those that the linker added.
+let list_files :=
+  | (dir : u32) (b : bytes) (row : u32) (files : bytes) (at added : u32) : u32 ->
+    match get (b, row) with
+      | 0 -> 0
+      | _ -> (
+        let path := column b row;
+        let text := buffer (file (join dir path));
+        let _    := store_word files at path;
+        let own  := line_feeds text 0 (size text) 0;
+        let _    := store_word files (at + 4) (own + added);
+        list_files dir b (line_end b row + 1) files (at + 8) added
+      )
+
+// The LFs of text from i up to end, added to n.
+let line_feeds :=
+  | (text : bytes) (i end n : u32) : u32 -> match true with
+    | _ when i = end            -> n
+    | _ when get (text, i) = 10 -> line_feeds text (i + 1) end (n + 1)
+    | _                         -> line_feeds text (i + 1) end n
+
+// Where the lines of the input are in an expanded suite. The runtime and
+// the LF after it come first. The import of the runtime stands before line
+// module of the input and ends at the first blank line. Lines count from 0:
+// the first file starts at line start, and the import adds lines from line
+// import on.
+let line_map := new (u32, u32, u32)
+
+let suite_lines :=
+  | (text : bytes) (first module : u32) : line_map -> (
+    let runtime := buffer (suite_runtime 0);
+    let lines   := 1 + line_feeds runtime 0 (size runtime) 0;
+    let import  := lines + module - 1;
+    let next    := blank_line text (line_start text 0 import) import;
+    line_map (lines + first, import, next - import)
+  )
+
+let line_start :=
+  | (text : bytes) (i lines : u32) : u32 -> match lines with
+    | 0 -> i
+    | _ -> line_start text (line_end text i + 1) (lines - 1)
+
+// The number of the line after the first blank one, from line n at i on.
+let blank_line :=
+  | (text : bytes) (i n : u32) : u32 -> match get (text, i) with
+    | 10 -> n + 1
+    | _  -> blank_line text (line_end text i + 1) (n + 1)
+
+// A line of the table that ends with @OFFSET names a function there in the
+// program. Show the place of that name in the suite's files instead. The map
+// has the program, the expanded suite before c0_text, its lines and files.
+let suite_map := new (bytes, bytes, line_map, bytes)
+
+let out_placed :=
+  | (table : u32) (b : bytes) (i : u32) (map : suite_map) : u32 ->
+    match get (b, i) with
+      | 0 -> 0
+      | _ -> (
+        let end  := line_end b i;
+        let mark := mark_end b i;
+        let line := match mark = end with
+          | true  -> slice table i end
+          | false -> (
+            let offset := read_count (slice table (mark + 1) end) 0 0;
+            append (slice table i mark) (place_of map offset)
+          );
+        let _ := out (append line (lf 0));
+        out_placed table b (end + 1) map
+      )
+
+let mark_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 10 -> i
+    | 64 -> i
+    | _  -> mark_end b (i + 1)
+
+// FILE:LINE:COLUMN of the name at offset in the program. Trimming keeps
+// every LF and, on the line of a declaration, every byte that is no blank.
+// So the name has the same line in the suite and stands behind as many
+// other bytes there.
+let place_of :=
+  | (suite_map (program, text, lines, files) : suite_map) (offset : u32) : u32 -> (
+    let line_map (start, import, added) := lines;
+    let raw  := line_feeds program 0 offset 0;
+    let line := match raw < import with
+      | true  -> raw - start
+      | false -> raw - added - start;
+    let before := solid_bytes program (line_open program offset) offset 0;
+    let from   := line_start text 0 raw;
+    let at     := after_solid text from before;
+    let (path, number) := file_line files 0 line;
+    let head := cat path (literal ":") (digits (number + 1));
+    cat head (literal ":") (digits (at - from + 1))
+  )
+
+let is_blank :=
+  | (x : u32) : bool -> match x with
+    | 9  -> true
+    | 32 -> true
+    | _  -> false
+
+// The bytes from i up to end that are no blanks, added to n.
+let solid_bytes :=
+  | (text : bytes) (i end n : u32) : u32 -> match true with
+    | _ when i = end -> n
+    | _ when is_blank (get (text, i)) -> solid_bytes text (i + 1) end n
+    | _                               -> solid_bytes text (i + 1) end (n + 1)
+
+// The place of the byte behind n others from i on that are no blanks.
+let after_solid :=
+  | (text : bytes) (i n : u32) : u32 -> match true with
+    | _ when is_blank (get (text, i)) -> after_solid text (i + 1) n
+    | _ when n = 0 -> i
+    | _            -> after_solid text (i + 1) (n - 1)
+
+let line_open :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (text, i - 1) = 10 -> i
+    | _                             -> line_open text (i - 1)
+
+// The file of a line that counts from 0 at the first file, and the line
+// in that file.
+let file_line :=
+  | (files : bytes) (at line : u32) : (u32, u32) -> (
+    let lines := load_word files (at + 4);
+    match line < lines with
+      | true  -> (load_word files at, line)
+      | false -> file_line files (at + 8) (line - lines)
+  )
