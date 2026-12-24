@@ -172,10 +172,12 @@ let stated_reading :=
       | _ -> (fail_replay "reading" "cites another row", 0)
   )
 
+// One fixture or none that the row matched, and the fixture where the search
+// for the next row starts.
 let check_row :=
-  | (input : bytes) (start stop rows fixtures n : u32) : u32 -> (
+  | (input : bytes) (start stop rows fixtures n from : u32) : (u32, u32) -> (
     let (id, id_stop) := text_field input "\"id\"" start stop;
-    let found := find_fixture input fixtures n id id_stop;
+    let found := fixture_from input from fixtures n id id_stop;
     let (said, said_end) := verdict_of input 0 rows id id_stop;
     let (expected, expected_end) := expectation input start stop rows fixtures;
     let _ := print_span input id id_stop;
@@ -184,31 +186,31 @@ let check_row :=
       | _ when expected = 0 -> (
         let _ := print_text "pending\n" 0;
         match n - found with
-          | 0 -> 0
-          | _ -> fail_replay "fixture" "has no reading"
+          | 0 -> (0, from)
+          | _ -> (fail_replay "fixture" "has no reading", n)
       )
-      | _ when found = n    -> fail_replay "fixture" "missing for a reading"
-      | _ when said = said_end -> fail_replay "verdict" "missing for a fixture"
+      | _ when found = n    -> (fail_replay "fixture" "missing for a reading", n)
+      | _ when said = said_end -> (fail_replay "verdict" "missing for a fixture", n)
       | _ -> (
         let _            := compare_verdict input expected expected_end said said_end;
         let fixture_stop := fixture_end input found n;
         let _            := print_verdict input said said_end found fixture_stop;
         let _            := write 10;
-        1
+        (1, fixture_stop)
       )
   )
 
 // Every line with an id is a scenario row or an adjacent case. A reading
 // has none.
 let check_rows :=
-  | (input : bytes) (i rows fixtures n matched : u32) : u32 -> match i with
+  | (input : bytes) (i rows fixtures n matched from : u32) : u32 -> match i with
     | _ when i < fixtures -> (
       let stop := line_end input i fixtures;
       let (id, id_stop) := text_field input "\"id\"" i stop;
-      let used := match id_stop - id with
-        | 0 -> 0
-        | _ -> check_row input i stop rows fixtures n;
-      check_rows input (stop + 1) rows fixtures n (matched + used)
+      let (used, next) := match id_stop - id with
+        | 0 -> (0, from)
+        | _ -> check_row input i stop rows fixtures n from;
+      check_rows input (stop + 1) rows fixtures n (matched + used) next
     )
     | _                   -> matched
 
@@ -218,7 +220,7 @@ let main :=
     let n        := read_input input 0;
     let rows     := first_row     input 0    n;
     let fixtures := first_fixture input rows n;
-    let matched  := check_rows input rows rows fixtures n 0;
+    let matched  := check_rows input rows rows fixtures n 0 fixtures;
     match count_fixtures input fixtures n 0 - matched with
       | 0 -> print_text "judgments: every fixture checked against its row\n" 0
       | _ -> fail_replay "fixtures" "a fixture has no row or two rows"

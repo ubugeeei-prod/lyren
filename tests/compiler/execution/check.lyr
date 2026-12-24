@@ -38,6 +38,16 @@ let said_of :=
     )
     | _               -> (stop, stop)
 
+// The same from the line at from, which goes on at the first one, as
+// fixture_from does.
+let said_from :=
+  | (input : bytes) (from stop id id_stop : u32) : (u32, u32) -> (
+    let (said, finish) := said_of input from stop id id_stop;
+    match said with
+      | _ when said < stop -> (said, finish)
+      | _                  -> said_of input 0 from id id_stop
+  )
+
 // The first offset of text in [i, stop), or stop.
 let find_text :=
   | (input text : bytes) (i stop : u32) : u32 -> match i with
@@ -228,35 +238,38 @@ let compare_row :=
       | _                    -> compare_case     input row stop said finish
   )
 
+// One fixture or none that the row matched, and the fixture and the line
+// where the search for the next row starts.
 let check_row :=
-  | (input : bytes) (row stop rows fixtures n : u32) : u32 -> (
+  | (input : bytes) (row stop rows fixtures n from line : u32) : (u32, u32, u32) -> (
     let (id, id_stop) := text_field input "\"id\"" row stop;
-    let found := find_fixture input fixtures n id id_stop;
-    let (said, finish) := said_of input 0 rows id id_stop;
-    let _ := print_span input id id_stop;
-    let _ := write 32;
+    let found := fixture_from input from fixtures n id id_stop;
+    let _     := print_span input id id_stop;
+    let _     := write 32;
     match found with
-      | _ when found = n     -> (
+      | _ when found = n -> (
         let _ := print_text "pending\n" 0;
-        0
+        (0, from, line)
       )
-      | _ when said = finish -> fail_replay "verdict" "missing for a fixture"
       | _ -> (
-        let _ := compare_row input row stop said finish;
+        let (said, finish) := said_from input line rows id id_stop;
+        let _ := match finish - said with
+          | 0 -> fail_replay "verdict" "missing for a fixture"
+          | _ -> compare_row input row stop said finish;
         let _ := print_span input said finish;
         let _ := write 10;
-        1
+        (1, found, finish + 1)
       )
   )
 
 let check_rows :=
-  | (input : bytes) (i rows fixtures n matched : u32) : u32 -> match i with
+  | (input : bytes) (i rows fixtures n matched from line : u32) : u32 -> match i with
     | _ when i < fixtures -> (
       let stop := line_end input i fixtures;
-      let used := match stop with
-        | _ when stop = i -> 0
-        | _               -> check_row input i stop rows fixtures n;
-      check_rows input (stop + 1) rows fixtures n (matched + used)
+      let (used, found, said) := match stop with
+        | _ when stop = i -> (0, from, line)
+        | _               -> check_row input i stop rows fixtures n from line;
+      check_rows input (stop + 1) rows fixtures n (matched + used) found said
     )
     | _                   -> matched
 
@@ -266,7 +279,7 @@ let main :=
     let n        := read_input input 0;
     let rows     := first_row     input 0    n;
     let fixtures := first_fixture input rows n;
-    let matched  := check_rows input rows rows fixtures n 0;
+    let matched  := check_rows input rows rows fixtures n 0 fixtures 0;
     match matched - count_fixtures input fixtures n 0 with
       | 0 -> print_text "execution: every fixture checked against its row\n" 0
       | _ -> fail_replay "fixtures" "a fixture has no row or two rows"
