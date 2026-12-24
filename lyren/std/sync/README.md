@@ -42,8 +42,9 @@ This reports E37 at `trivial`. Diagnostics print reduced tables, so
 
 The checked definition receives the operations as parameters, since the
 fragment has no primitives, effects or sealed modules. A definition that
-declares a weaker operation type of its own escapes the tables. Cells
-hold u32 and evidence stays explicit until the checker inserts implicit
-arguments. Only order legality is checked. Executions, races, progress
-and target support are not. See the
+declares a weaker operation type of its own escapes the tables. Cells hold
+u32. Evidence stays explicit, since no other argument would fix an
+[implicit one](../../compiler/dependent/README.md#implicit-inputs). Only
+order legality is checked. Executions, races, progress and target support
+are not. See the
 [memory rows](../../../tests/compiler/evidence/README.md#memory-rows).

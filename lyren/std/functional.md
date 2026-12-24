@@ -459,7 +459,9 @@ more:
 
 - `proofs`: the next-dialect checker accepts paths, proofs by recursion and
   proof fields in records.
-- `effects`: a type can bind an effect variable, as `∀ {e : effect} ->`.
+- `effects`: a declared type can bind an effect variable, as
+  `∀ {e : effect} ->`. A signature already can, by a letter as in
+  `(a -> b / e) -> option a -> option b / e`.
 - `eta`: `| x -> f x` converts to `f`, and a pair to the pair of its
   projections. Without it, function composition is not a checked monoid.
 - `quotients`: the kernel admits higher inductive types such as `bag`.
@@ -478,17 +480,23 @@ more:
 | derived `fold`, derived focus of a field | code from the description of a type | `comptime` | 16 | None |
 | `bag` | `bag`, finite sets, quotients by a relation | `quotients`, `proofs` | after 17 | None |
 
-What works on 2026-12-24:
+What works on 2026-12-25:
 
 - **Checked.** Laws, structures as dependent pairs and proofs by
-  calculation, for any type and level. The fragment has no recursion, so no law
-  about `nat` or `list` can be proved in it yet.
-- **Read, not checked.** The termination rules accept `gather` and `value` as
-  written with written input types. The next checker stops there with
-  `unsupported recursion` and `unsupported binder`.
+  calculation, for any type and level. A law about a sum that the unit
+  declares has a proof by
+  [induction](../compiler/dependent/sums.md): `map_fuses` holds for a `list`
+  whose `map` is written with `elim`. The fragment has no recursive functions,
+  and no induction over its own `nat`.
+- **Read, not checked.** The termination rules accept `map`, `gather` and
+  `value` as written. The next checker stops there, with `unsupported generic`
+  at a function of several clauses for any type and `unsupported type` at
+  `nat`.
 - **Run.** A program for the dependent checker may use a structure, because
   the structure [reduces away](../compiler/dependent/pairs.md). In the next
-  dialect nothing of this page runs.
+  dialect a `gather` of one clause that takes the empty value and the operation
+  as two inputs runs in the evaluator and as native code. So does a `value` of
+  one clause over `u32`.
 
 ## How laws pay off
 

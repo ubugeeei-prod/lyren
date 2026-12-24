@@ -264,8 +264,8 @@ evaluator.
   usual, as in `grown` above.
 - **Pairs.** `curry` and `uncurry` of
   [chapter 2](../../.x/spec/02-language.md#curried-calls-and-product-adapters)
-  and a result of two values need a product without labels, which the checker
-  does not read in a type.
+  are not here yet. The checker reads the
+  [products without labels](../../elaborate/products.md) that they need.
 - **All causes.** `and_then` stops at the first failure. A function that joins
   the causes of two steps needs a
   [semigroup](../functional.md#structures) of them, and the checker does not
