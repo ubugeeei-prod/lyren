@@ -17,16 +17,17 @@ for the filter. Pass units over 122,879 bytes through
 2. [tokens.lyr](tokens.lyr) holds the kinds of the tokens, their table, the
    failure and depth registers and the limits, which only a parse uses.
 3. [lexer.lyr](lexer.lyr) splits the source into tokens.
-4. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
-5. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
+4. [blocks.lyr](blocks.lyr) adds the signs that [blocks](#blocks) leave out.
+5. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
+6. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
    and holds the node builders, the repair count and the loop budget,
    which only a parser needs.
-6. [clauses.lyr](clauses.lyr) reads clause lists, matches and declarations.
-7. [output.lyr](output.lyr) holds the output buffer for trees and layouts.
-8. [observe.lyr](observe.lyr) prints a tree as an S-expression.
-9. [layout.lyr](layout.lyr) decides where each token of a source goes.
-10. [writer.lyr](writer.lyr) writes the tokens and comments there.
-11. [declarations.lyr](declarations.lyr) keeps the declarations that did not parse.
+7. [clauses.lyr](clauses.lyr) reads clause lists, matches and declarations.
+8. [output.lyr](output.lyr) holds the output buffer for trees and layouts.
+9. [observe.lyr](observe.lyr) prints a tree as an S-expression.
+10. [layout.lyr](layout.lyr) decides where each token of a source goes.
+11. [writer.lyr](writer.lyr) writes the tokens and comments there.
+12. [declarations.lyr](declarations.lyr) keeps the declarations that did not parse.
 
 A unit that prints no tree can leave out observe.lyr, about 7 KB.
 
@@ -55,9 +56,10 @@ match x with
 ## Grammar
 
 A source that starts with `let` is a unit of declarations. Any other
-source is one standalone expression. Line breaks and indentation never
-select a parse. Only one choice depends on spacing at all: a bracket
-indexes the operand it touches (rule 14).
+source is one standalone expression. Two choices depend on spacing: a
+bracket indexes the operand it touches (rule 14), and columns separate the
+steps of a [block](#blocks). No other line break or indentation selects a
+parse.
 
 ```text
 unit        = declaration+
@@ -355,6 +357,43 @@ below arithmetic. The rest follows Rust and is not yet a declared
 precedence graph. A function type `a -> b -> c` associates right outside
 the slots.
 
+## Blocks
+
+A sequence on lines of its own needs no parentheses and semicolons, by the
+[layout rules](../.x/spec/03-syntax.md#layout-of-sequences). The parser does
+not know about it. After each token [blocks.lyr](blocks.lyr) compares the line
+of the next one with the open blocks and adds the signs that are missing as
+tokens of no width, so both spellings give one tree:
+
+```text
+$ printf 'T| x ->\n  f x\n  g' | syntax
+parsed
+(clauses (clause (x) (group (seq (app f x) g))))
+$ printf 'T| x -> (f x; g)' | syntax
+parsed
+(clauses (clause (x) (group (seq (app f x) g))))
+```
+
+- Only the arrow of a clause and a `:=` at the end of a line open a block. The
+  pass follows the clause lists, the heads of clauses, bindings and matches and
+  the groups to tell that arrow from one in a type, a bar of a list from an
+  operator and a comma in a row of effects from a separator.
+- A block of one step adds nothing, so its tree has no group. The parenthesis
+  goes in at the second step, and at once in front of a `let`, which needs a
+  step behind it.
+- A sign stands right behind the token before it. The parenthesis that ends a
+  block stands behind the comments that belong to the block, so a reader of
+  tokens finds them inside.
+- A line at the column of no step gives its first token the kind
+  `token_lost`, which reads as an error node, and so does a tab in front of a
+  line that is compared. The editor reports it as
+  [N17](../lsp/README.md#next-dialect-sources).
+- A hole of a string stays on one line and has no blocks.
+
+`hidden` tells such a sign from a token of the source. Several tokens can start
+at one offset, where `token_at` gives the last one, which is the one of the
+source if there is any.
+
 ## Recovery
 
 Recovery never scans ahead for an arrow and never consumes the next
@@ -386,6 +425,8 @@ before it.
 | `"""`, `a ${f "b` and `"""` on three lines | the hole keeps `(app f (error "b))` and `(missing close)` |
 | `"""`, `a ${"b<ff>"} c` and `"""` on three lines, then `let g := 2` | the literal is two error tokens, split after `<ff>`, and `let g` stays a declaration |
 | `let f : a / x, := g` | the row keeps `(missing operand)` after its comma |
+| `\| x ->`, six spaces and `a`, four spaces and `b` on three lines | the line at the column of no step keeps `(error b)` behind `a` |
+| `let f :=` and `let g := 1` on two lines | the first declaration keeps `(missing value)` |
 
 A local binding that reaches the end of input or another `let` without
 its semicolon was never local. The parser returns to that `let`, ends the
@@ -454,6 +495,11 @@ after one space where a line break would open a multiline string, as in
   grapheme that East Asian Width marks wide or fullwidth, such as kana,
   Han, Hangul or a fullwidth form, takes two, so `| ユーザー -> 1` lines up
   with `| id       -> 2`. A comment inside a header keeps the list unaligned.
+- A block puts its steps one level below the line of the arrow or the `:=` in
+  front of it. A comment behind its last step stays with the steps. A source
+  that spells a sequence with signs keeps them, and its group breaks as below.
+- A body or value that a comment moves to its own line is one step of a block,
+  so what continues it behind another comment goes one level further in.
 - Two or more pipes align one level below their input. See
   [stage layout](../.x/spec/02-language.md#canonical-layout). A group with such a
   chain, other clauses, a match, a sequence, a sum or a comment breaks one level
@@ -485,7 +531,8 @@ For example, `(match a with | x -> f x; g y)` becomes
 ```
 
 The layout is a fixed point. Line breaks between tokens never change it,
-apart from comment spacing, a break before an index or named selection,
+apart from comment spacing, the lines of a block, a break before an index or
+named selection,
 which makes the brackets or projection an argument, and a break between
 `raw` and a string, which makes the string an argument of `raw`.
 
@@ -498,7 +545,7 @@ next source. The filter prints `L<reason>@<offset>` and traps.
 | Reason | Limit |
 | --- | --- |
 | 1 | 65,535 source bytes. The filter stops reading one byte past it. |
-| 2 | 16,384 tokens, including the end token |
+| 2 | 16,384 tokens, including the end token and the signs that a block adds |
 | 3 | 24,576 nodes |
 | 4 | 32 nested expression, operand and hole levels |
 | 5 | 1,024 missing and error nodes |

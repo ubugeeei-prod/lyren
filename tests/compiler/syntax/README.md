@@ -3,7 +3,7 @@
 These programs test the [syntax library](../../../lyren/syntax/) against
 the [clause boundary rules](../../../lyren/.x/spec/05-bars.md). The
 [document runner](../document/runner.lyr) builds and runs them in the
-Linux bootstrap job. Each program starts with the eleven library sources
+Linux bootstrap job. Each program starts with the twelve library sources
 in their documented order, then [checks.lyr](checks.lyr).
 
 [units.md](units.md) lists the sources and standard input of every
@@ -59,7 +59,8 @@ The line break and LF rewrites must give the same bytes, and the CRLF
 rewrite the same layout with CRLF. The comment rewrite must keep the tree
 and reach a fixed point after one pass. It prints
 `relaid: 16 bars layouts under four rewrites`. A copy whose layout
-ignores CRLF fails on the `plain` row.
+ignores CRLF fails on the `plain` row. [blocks.md](blocks.md) describes the
+sources that spell a sequence by its columns.
 
 ## Broken declarations
 

@@ -92,8 +92,9 @@ let layout_defaults :=
       | 46 when kind = token_name -> token_layout b (i - 1) = layout_space
       | _                         -> false;
     let mode := match kind with
-      | _ when apart -> layout_space
-      | _            -> default_layout previous kind;
+      | _ when hidden b i -> layout_glue
+      | _ when apart      -> layout_space
+      | _                 -> default_layout previous kind;
     let _ := set_layout b i mode 0;
     let _ := put (b, token_row i + 3, 0);
     match kind with
@@ -103,15 +104,27 @@ let layout_defaults :=
 
 // Tokens are sorted by start, so a binary search finds the first token
 // that starts at or after an offset.
-let token_at :=
+let token_from :=
   | (b : bytes) (offset low high : u32) : u32 -> match low with
     | _ when low < high -> (
       let middle := (low + high) / 2;
       match middle with
-        | _ when token_start b middle < offset -> token_at b offset (middle + 1) high
-        | _                                    -> token_at b offset low middle
+        | _ when token_start b middle < offset -> token_from b offset (middle + 1) high
+        | _                                    -> token_from b offset low middle
     )
     | _                 -> low
+
+// The last token at the offset of token i. Signs that end a block come before
+// a token of the source at the same offset.
+let token_shown :=
+  | (b : bytes) (i : u32) : u32 -> match token_kind b i with
+    | 0 -> i
+    | _ when token_start b (i + 1) = token_start b i -> token_shown b (i + 1)
+    | _                                              -> i
+
+let token_at :=
+  | (b : bytes) (offset low high : u32) : u32 ->
+    token_shown b (token_from b offset low high)
 
 let first_token :=
   | (b : bytes) (node : u32) : u32 -> token_at b (node_start b node) 0 (token_count b)
@@ -201,6 +214,49 @@ let layout_children :=
       layout_children b (next_sibling b node) line
     )
 
+// The parts of a clause, a binding or an assignment, of which the last is the
+// body or the value.
+let layout_parts :=
+  | (b : bytes) (node line : u32) : u32 -> (
+    let next := next_sibling b node;
+    match next with
+      | 0 -> layout_walk b node (layout_body b node line)
+      | _ -> (
+        let _ := layout_walk b node line;
+        layout_parts b next line
+      )
+  )
+
+// Behind a comment the first token of a body or a value sets the column of a
+// block, so it starts a row, and the lines that continue it go one level
+// further in. A callback binding starts with its with.
+let layout_body :=
+  | (b : bytes) (node line : u32) : u32 -> (
+    let start := first_token b node;
+    let first := match start with
+      | 0 -> 0
+      | _ when token_kind b (start - 1) = 7 -> start - 1
+      | _                                   -> start;
+    match first with
+      | _ when layout_opened b first -> (
+        let level := token_indent b (load_word b layout_started) + 1;
+        let _     := set_layout b first layout_line level;
+        level
+      )
+      | _                            -> line
+  )
+
+// Whether token i stands behind an arrow or a := and a comment. A bar there
+// starts a clause list, which has a level of its own and opens no block.
+let layout_opened :=
+  | (b : bytes) (i : u32) : bool -> match i with
+    | 0 -> false
+    | _ when token_kind b i = token_bar -> false
+    | _ -> match token_kind b (i - 1) with
+      | 9  -> after_comment b i
+      | 10 -> after_comment b i
+      | _  -> false
+
 // Each bar starts a line at the given indentation. The header, the slots
 // and the body continue the bar's line.
 let layout_clauses :=
@@ -208,7 +264,7 @@ let layout_clauses :=
     | 0 -> 0
     | _ -> (
       let _ := set_layout b (first_token b clause) layout_line indent;
-      let _ := layout_children b (first_child b clause) indent;
+      let _ := layout_parts b (first_child b clause) indent;
       layout_clauses b (next_sibling b clause) indent
     )
 
@@ -377,15 +433,27 @@ let group_breaks :=
     | 1 -> true
     | _ -> opposite (close < next_commented b (first_token b node + 1))
 
+// The steps of a block start lines at its level. The sign that ends it only
+// says where comments behind the last step go. Of the blocks that end at one
+// place the innermost has the first sign, so it sets the level last.
+let layout_block :=
+  | (b : bytes) (node first level : u32) : u32 -> (
+    let close := token_from b (node_end b node) 0 (token_count b);
+    let _     := put (b, token_row close + 2, level);
+    layout_elements b first level
+  )
+
 // A group that breaks puts its elements one level in and its closing
-// delimiter back on the line that opened it.
+// delimiter back on the line that opened it. A block is a sequence.
 let layout_group :=
   | (b : bytes) (node : u32) : u32 -> (
     let content := first_child b node;
     let line    := layout_level b (node_start b node);
     let close   := token_at b (node_end b node - 1) 0 (token_count b);
     match close with
-      | _ when group_breaks b node close -> (
+      | _ when hidden b (first_token b node) ->
+        layout_block b node (first_child b content) (line + 1)
+      | _ when group_breaks b node close     -> (
         let first := match node_kind b content with
           | 9  -> first_child b content
           | 10 -> first_child b content
@@ -393,7 +461,7 @@ let layout_group :=
         let _ := layout_elements b first (line + 1);
         set_layout b close layout_line line
       )
-      | _                                -> layout_children b content line
+      | _                                    -> layout_children b content line
   )
 
 // A string keeps every byte, the holes in it included.
@@ -411,10 +479,12 @@ let layout_walk :=
           let before := node_start b node - 1;
           layout_list b (first_child b node) (layout_level b before + 1)
         )
-      | _ when kind = tree_prefix    -> layout_glued b node line
-      | _ when kind = tree_spread    -> layout_glued b node line
-      | _ when kind = tree_index     -> layout_glued b node line
-      | _                            -> layout_children b (first_child b node) line
+      | _ when kind = tree_binding   -> layout_parts b (first_child b node) line
+      | _ when kind = tree_assignment -> layout_parts b (first_child b node) line
+      | _ when kind = tree_prefix     -> layout_glued b node line
+      | _ when kind = tree_spread     -> layout_glued b node line
+      | _ when kind = tree_index      -> layout_glued b node line
+      | _                             -> layout_children b (first_child b node) line
   )
 
 // A prefix operator or a spread stays against its operand, as in -0.0 and
