@@ -47,7 +47,9 @@ hold inside them.
   constructor has no payload or one, and a payload of several parts, as
   `(a, shape a)`, is a [product](products.md). Of a second parameter, a
   labeled part, a stated result, a `lazy` part and a payload that holds a
-  loan or a cell, none is read. Each use of a constructor instantiates
+  loan or a cell, none is read, and neither is a parameter spelled as a
+  word of the prelude, as `option`, unless that word is `ieee` or `bits`,
+  which name no type. Each use of a constructor instantiates
   the parameter afresh, and its arguments, the expected type and a match
   subject unify with it, so `leaf true` is no `shape u32`. No chapter
   gives the variance of a parameter, so two instances must agree both

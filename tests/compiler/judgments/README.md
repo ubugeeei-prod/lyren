@@ -183,6 +183,7 @@ changes once the evaluator can run it.
 | [bits_float](cases/bits_float.lyr) | bits_truth | Nor on floating numbers, so `f64 3 & 1` is unsupported. |
 | [bounded_float](cases/bounded_float.lyr) | bits_float | `checked.add` at `f64` is unsupported, since [chapter 15](../../../lyren/.x/spec/15-numeric.md#floating-semantics) asks it for reports of its own. Before: the checker accepted it, and the evaluator ended without an answer. |
 | [divided_truth](cases/divided_truth.lyr) | minus_truth | No quotient takes a truth value: a type error at `true`. |
+| [relation_sum](cases/relation_sum.lyr) | bits_sum | `(equal \| different)` may be a sum as well: `equal` is a member of `ieee` and `bits` and no name of its own, so nothing binds it. |
 | [operator_numeral](cases/operator_numeral.lyr) | minus_numerals | `(_ - _) 7` saves a numeral whose type only the next input could give. |
 | [operator_untyped](cases/operator_untyped.lyr) | minus_numerals | `(_ + _)` without a signature or an operand leaves its numeric type open. |
 | [operator_equality](cases/operator_equality.lyr) | less_equal | `(_ = _) m 3` in a guard: equality keeps its own judgment, so it is no condition there. |
