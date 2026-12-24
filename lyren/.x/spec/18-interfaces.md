@@ -98,8 +98,8 @@ No hidden effectful top-level initialization.
 
 Several modules can also share one source text. There the header
 `let env.module := env.path` names the module of the declarations before
-it and closes it, and a later module imports from it by that path. The
-last module needs no header. No path may have two headers.
+it and closes it, and any other module of the text imports from it by that
+path. The last module needs no header. No path may have two headers.
 
 The public bindings form the module’s exported product. No special
 field name is required. Bind local names with := in grouped imports.
