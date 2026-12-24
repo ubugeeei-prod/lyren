@@ -39,18 +39,13 @@ let min :=
 let source_end :=
   | (b : bytes) -> source_base + word b 5
 
-let window :=
-  | (start : u32, point : u32) -> match point - start < 72 with
-    | true  -> start
-    | false -> point - 72
-
-let excerpt_end :=
+let line_end :=
   | (b : bytes) (i end : u32) : u32 -> match i < end with
     | false -> end
     | true  -> match get (b, i) with
       | 10 -> i
       | 13 -> i
-      | _  -> excerpt_end b (i + 1) end
+      | _  -> line_end b (i + 1) end
 
 // Stop at a requested line or at the supplied byte boundary (target zero).
 let line_at :=
@@ -58,7 +53,7 @@ let line_at :=
     match line = target with
       | true  -> row (start, line)
       | false -> (
-        let stop := excerpt_end b start end;
+        let stop := line_end b start end;
         match stop = end with
           | true  -> row (start, line)
           | false -> (
@@ -66,28 +61,6 @@ let line_at :=
             line_at (b, row (next, line + 1), end, target)
           )
       )
-
-// S0 is ASCII. Keep one display cell per byte for the caret.
-let display_byte :=
-  | (x : u32) -> match true with
-    | _ when 126 < x -> 63
-    | _ when x < 32  -> 32
-    | _              -> x
-
-let snippet :=
-  | (b : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> 0
-    | true  -> (
-      let shown := write (display_byte (get (b, i)));
-      snippet b (i + 1) end
-    )
-
-let spaces :=
-  | 0 : u32 -> write 94
-  | n -> (
-    let gap := write 32;
-    spaces (n - 1)
-  )
 
 let terminal_byte :=
   | (x : u32) -> match x with
@@ -216,16 +189,6 @@ let human_message :=
     terminal b pos n
   )
 
-let excerpt :=
-  | (b : bytes) (start point : u32) -> (
-    let first  := window (start, point);
-    let limit  := min (source_end b) (first + 144);
-    let gutter := emit "\n  | ";
-    let src    := snippet b first (excerpt_end b first limit);
-    let guide  := emit "\n  | ";
-    spaces (point - first)
-  )
-
 // Every catalog entry has a hint. A rule's finding may have none.
 let help :=
   | (span (b, start, n) : span) -> match n with
@@ -242,9 +205,9 @@ let human :=
     explanation (title, hint, detail, _) : explanation
   ) -> (
     let record (b, _, _) := r;
-    let path       := human_location b line (point - start + 1);
+    let path       := human_location b line (column_of b start point);
     let message    := human_message (r, title, detail);
-    let context    := excerpt b start point;
+    let context    := excerpt b start point (line_end b start (source_end b));
     let suggestion := help hint;
     write 10
   )
@@ -262,7 +225,7 @@ let json_location :=
     let label      := emit ",\"path\":";
     let path       := quote b 16 (word b 1);
     let vertical   := labeled_number ",\"line\":" line;
-    let horizontal := labeled_number ",\"column\":" (point - start + 1);
+    let horizontal := labeled_number ",\"column\":" (column_of b start point);
     labeled_number ",\"offset\":" (point - source_base)
   )
 
