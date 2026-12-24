@@ -88,7 +88,7 @@ This is a man, a joiner and a girl. The program prints
 The rules stand as rows at the top of [cluster.lyr](cluster.lyr), one for each
 state. A byte of ASCII takes 20 ns to count, against 15 for the check of
 [text.utf8](../utf8.lyr), and needs no table. A code point beyond ASCII takes
-about 160 ns.
+about 170 ns.
 
 A byte that is no part of a scalar counts as U+FFFD alone, here and in all other
 modules. Nothing stops the program and nothing is lost.
