@@ -345,19 +345,19 @@ as many functions would count the same way.
 compiles `scale.lyr`. C0 has far more than 127 functions, so most of them
 enter with long codes, and its output is a B0 image full of bytes from 128
 up. Request `o` gives back exactly the 1,604 bytes the plain C0 writes, and
-the profile counts 7,041 entries:
+the profile counts 7,046 entries:
 
 ```text
-hot 2285 of 7041 word
-hot 1589 of 7041 save
-hot 567 of 7041 position
-hot 356 of 7041 pc
-hot 339 of 7041 emit
-hot 322 of 7041 patch
-hot 294 of 7041 peek
-hot 199 of 7041 ins
-hot 198 of 7041 take
-hot 164 of 7041 letter
+hot 2288 of 7046 word
+hot 1590 of 7046 save
+hot 567 of 7046 position
+hot 356 of 7046 pc
+hot 339 of 7046 emit
+hot 322 of 7046 patch
+hot 294 of 7046 peek
+hot 199 of 7046 ins
+hot 198 of 7046 take
+hot 164 of 7046 letter
 ```
 
 Instrumentation costs fuel and output. Each entry spends 2 more records,

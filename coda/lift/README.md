@@ -21,8 +21,9 @@ image runs.
 
 ## What becomes of an image
 
-An image of C0 starts with 271 records that are always the same: a trap, seven
-routines and the entry. The functions of the program follow. The module has a
+An image of C0 starts with 271 records: a trap, seven routines and the entry.
+They are always the same, but for the two around the call of `main`, which
+depend on its type. The functions of the program follow. The module has a
 function `main` for the entry, `alloc` for the routine that takes memory, and
 `fN` for the function whose first record is N.
 

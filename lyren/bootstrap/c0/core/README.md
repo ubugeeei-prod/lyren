@@ -144,9 +144,10 @@ size. Reason 8 is a `==` and reason 9 a `=` where a binding needs `:=`.
 Reasons 10–22 cover expected token, type mismatch, product shape, type name,
 identifier, duplicate declaration, frame size, shadowing, arm, unknown name,
 depth, expression and missing entry. Reasons 23–25 cover variant count, arm
-name and duplicate arm. Reason 64 is a step of a sequence that does not give
+name and duplicate arm. Reason 46 is a `main` whose input or result is neither
+u32 nor `()`, at its name. Reason 64 is a step of a sequence that does not give
 `()`, and reason 65 a line of a block that stands at the column of no step.
-The dependent stage has 30 to 49.
+The dependent stage has 30 to 49 and shares 46.
 Parser positions refer to the current lookahead. A size error may report
 offset zero.
 
@@ -242,11 +243,12 @@ For `//compiler:check`, join [the nine core sources](#c0-core) and
 [check_entry.lyr](../../../compiler/check_entry.lyr) with LF and compile
 the result with `compiler.b0`. It accepts one or
 more complete declarations, including forward references, without requiring
-an entry point. It performs the same name resolution, type checks and layout
-checks as executable mode, but never emits an image or runs user code. An
-accepted input produces no output. The same error protocol applies.
-An extra closing parenthesis is diagnosed during delimiter scanning (E10)
-before expression parsing. Nesting over 64 parentheses reports E20.
+an entry point. A `main` that is there must be able to start (E46). It performs
+the same name resolution, type checks and layout checks as executable mode, but
+never emits an image or runs user code. An accepted input produces no output.
+The same error protocol applies. An extra closing parenthesis is diagnosed during
+delimiter scanning (E10) before expression parsing. Nesting over 64 parentheses
+reports E20.
 
 Revision 3 decodes byte literals in the consumed part of the input buffer.
 Token positions still refer to the original source. E7 denotes a bad escape,

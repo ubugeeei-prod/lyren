@@ -10,8 +10,9 @@ lyren check example.lyr
 lyren build example.lyr > example && chmod 700 example
 ```
 
-Check accepts fragments and never calls the user's main. Build requires
-`main : u32 -> u32`. Both hosts write the same Linux x86-64 executable as the
+Check accepts fragments and never calls the user's main. Build requires a
+`main` whose input and result are each `u32` or `()`. Both hosts write the same
+Linux x86-64 executable as the
 [direct compiler](../compiler/backends/native/#direct-source-to-elf-compiler).
 Use a fresh output path. Redirection truncates an existing file before lyren
 starts. Discard the output on any failure. Only run trusted programs.
