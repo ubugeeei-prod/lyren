@@ -11,18 +11,21 @@ let array_type :=
     let number := match element with
       | 0 -> 0
       | _ -> next_sibling b element;
-    match true with
-      | _ when number = 0                -> unsupported e missing_type_form at
-      | _ when 0 < next_sibling b number -> unsupported e missing_type_form at
-      | _ when opposite (node_kind b number = tree_number) ->
-        unsupported e missing_type_form (node_start b number)
-      | _ when opposite (plain_word b number) ->
-        unsupported e missing_type_form (node_start b number)
-      | _ -> (
-        let ty := type_of_tree b e element;
-        new_type e type_array ty (digits_of b number) 0 at
-      )
+    let length := stated_length b e number at;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> new_type e type_array (type_of_tree b e element) length 0 at
   )
+
+let stated_length :=
+  | (b e : bytes) (number at : u32) : u32 -> match true with
+    | _ when number = 0                -> unsupported e missing_type_form at
+    | _ when 0 < next_sibling b number -> unsupported e missing_type_form at
+    | _ when opposite (node_kind b number = tree_number) ->
+      unsupported e missing_type_form (node_start b number)
+    | _ when opposite (plain_word b number) ->
+      unsupported e missing_type_form (node_start b number)
+    | _                                     -> digits_of b number
 
 // let buf := stack.array t n binds an array of n values of t in the frame of
 // its function, chapter 21. A local or a declaration takes the name stack. No
@@ -124,13 +127,30 @@ let known_index :=
 
 // The element that a numeral names as a range, or every one.
 let constant_index :=
-  | (b : bytes) (index : u32) : (u32, u32) -> match plain_bound b index with
-    | true  -> (digits_of b (unwrapped b index), digits_of b (unwrapped b index) + 1)
-    | false -> (0, most_word)
+  | (b : bytes) (index : u32) : (u32, u32) -> constant_range b index index 1
+
+// Lend xs while its index, its bounds or a new element runs, as a call lends
+// an argument for a ref or a mut input, the type kind, while the later
+// arguments run.
+let lend_operand :=
+  | (b e : bytes) (operand held kind at : u32) : u32 -> (
+    let place := new_type e kind held 0 0 at;
+    lend_argument b e (new_type e type_arrow place held 0 at) operand 0
+  )
+
+// What the index of xs[i] must be, for xs of the type held. The settling
+// filter decides it, see bounds.lyr.
+let check_index :=
+  | (b e : bytes) (index held at : u32) : u32 -> (
+    let ty := match true with
+      | _ when index = 0 -> unsupported e missing_expression at
+      | _ when numeral_node b (unwrapped b index) -> held
+      | _                                         -> known_index b e index held;
+    defer b e (reads_array index) (new_type e type_pair held ty 0 at)
+  )
 
 // xs[i] selects an element in place, also through a loan of the array or a
-// slice. It
-// lends xs while the index runs, as a call lends an argument for a ref input
+// slice. It lends xs while the index runs, as a call lends an argument for a ref input
 // while the later ones run. Read by value the element must copy, and a
 // shared use, as a hole of a text or an input that takes a ref, reads it
 // where it is, as a field is read, see project_field.
@@ -141,21 +161,12 @@ let synth_index :=
     let at      := node_start b node;
     let kept    := load_word e 52;
     let (low, high) := constant_index b index;
-    let found := resolve e (synth_part b e operand use_shared low high);
-    let held  := match type_kind e found with
-      | 8 -> resolve e (type_first e found)
-      | 9 -> resolve e (type_first e found)
-      | _ -> found;
+    let found   := resolve e (synth_part b e operand use_shared low high);
+    let held    := behind_loan e found;
     let element := type_first e held;
-    let place   := new_type e type_ref held 0 0 at;
-    let lent    := lend_argument b e (new_type e type_arrow place element 0 at)
-      operand 0;
-    let ty := match true with
-      | _ when index = 0 -> unsupported e missing_expression at
-      | _ when numeral_node b (unwrapped b index) -> held
-      | _                                         -> known_index b e index held;
-    let _ := defer b e (reads_array index) (new_type e type_pair held ty 0 at);
-    let _ := match type_kind e held with
+    let lent    := lend_operand b e operand held type_ref at;
+    let _       := check_index b e index held at;
+    let _       := match type_kind e held with
       | 45 -> end_loans e lent element
       | 28 -> end_loans e lent element
       | _  -> unsupported e missing_expression at;
@@ -171,4 +182,124 @@ let synth_index :=
         element
       )
       | _                         -> unsupported e missing_expression at
+  )
+
+let behind_loan :=
+  | (e : bytes) (ty : u32) : u32 -> match type_kind e ty - type_ref < 2 with
+    | true  -> resolve e (type_first e ty)
+    | false -> ty
+
+// The byte of a local in the open table, see division.lyr, says of an array
+// whether it may be written. let x := mut e; introduces a mutable place, by
+// chapter 02, and a plain let does not. No chapter says whether an input that
+// owns its array, or a name of a pattern, is one.
+let place_mutable := 4
+
+let place_fixed   := 8
+
+// The value e of let x := mut e; when e makes a new one, a call or an array
+// literal, or zero. mut before a place would lend that place.
+let mutable_value :=
+  | (b e : bytes) (value : u32) : u32 -> (
+    let head  := first_child b value;
+    let given := unwrapped b (next_sibling b head);
+    match true with
+      | _ when opposite (node_kind b value = tree_apply) -> 0
+      | _ when next_sibling b head = 0 -> 0
+      | _ when 0 < next_sibling b (next_sibling b head)  -> 0
+      | _ when opposite (prelude_head b e head word_mut) -> 0
+      | _ when node_kind b given = tree_apply            -> given
+      | _ when node_kind b given = tree_array            -> given
+      | _                                                -> 0
+  )
+
+// Say of a new local whether it is a mutable place. Only an array is one.
+let mark_place :=
+  | (e : bytes) (index : u32) (mutable : bool) (at : u32) : u32 -> (
+    let state := match mutable with
+      | true  -> place_mutable
+      | false -> place_fixed;
+    match binding_kind e index = type_array with
+      | true  -> put (e, elaborate_open_base + index, state)
+      | false -> match mutable with
+        | true  -> unsupported e missing_expression at
+        | false -> 0
+  )
+
+// Whether xs[i] := e; may write to a local, counted from one, of the type
+// found. A shared loan never becomes exclusive, a type error as for a mut
+// input. An immutable place is an ownership error, and so is a declared one,
+// which every use shares.
+let check_writable :=
+  | (b e : bytes) (operand owner found at : u32) : u32 -> (
+    let start := node_start b operand;
+    let state := match owner with
+      | 0 -> match declared_operand b e operand with
+        | 0 -> 0
+        | _ -> place_fixed
+      | _ when owner < capture_floor e + 1 -> 0
+      | _ -> match type_kind e found with
+        | 45 -> get (e, elaborate_open_base + owner - 1)
+        | 9  -> place_mutable
+        | 8  -> 3
+        | 28 -> 3
+        | _  -> 0;
+    match state with
+      | 3 -> reject_rule e rule_type start
+      | 4 -> 0
+      | 8 -> reject_rule e rule_ownership start
+      | _ -> unsupported e missing_expression at
+  )
+
+// xs[i] := e; checks the index, then e, and then writes, as chapter 10 reads
+// the right side first. So e may read xs, and any other exclusive use of xs in
+// it conflicts, as in a call that takes xs exclusively. The write ends the
+// loans that share the element. A write through a loan is an update of its
+// region, which chapter 21 makes the effect state.
+let assign_element :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let target  := first_child b node;
+    let place   := unwrapped b target;
+    let operand := first_child b place;
+    let index   := first_child b (next_sibling b operand);
+    let at      := node_start b node;
+    let owner   := match node_kind b place = tree_index with
+      | true  -> local_operand b e operand
+      | false -> 0;
+    let found := match owner with
+      | 0 -> 0
+      | _ -> resolve e (binding_type e (owner - 1));
+    let held := behind_loan e found;
+    let _    := match true with
+      | _ when opposite (node_detail b node = 2) ->
+        unsupported e missing_expression at
+      | _ when selects_range b place -> unsupported e missing_expression at
+      | _                            -> check_writable b e operand owner found at;
+    let _ := match type_kind e held with
+      | 28 -> 0
+      | 45 -> 0
+      | _  -> unsupported e missing_expression at;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let element := type_first e held;
+        let mark    := borrow_count e;
+        let kept    := load_word e 52;
+        let lent    := lend_operand b e operand held type_mut at;
+        let _       := check_index b e index held at;
+        let _       := match elaborate_failed e with
+          | true  -> 0
+          | false -> checked_as b e (next_sibling b target) element;
+        let _ := end_loans e lent (prim type_unit);
+        let _ := match true with
+          | _ when elaborate_failed e  -> 0
+          | _ when loan_free e element -> 0
+          | _                          -> unsupported e missing_region at;
+        let (low, high) := constant_index b index;
+        let _ := synth_part b e operand use_exclusive low high;
+        let _ := drop_pending e mark;
+        let _ := store_word e 52 kept;
+        let _ := add_effect_word e (lent_state b e operand found);
+        prim type_unit
+      )
   )

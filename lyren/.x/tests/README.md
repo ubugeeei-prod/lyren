@@ -74,7 +74,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [handler values](../spec/28-computation.md#handler-values) | [Values](effects/handlers/values.lyr), legacy [operations](effects/handlers/operations.lyr), [resumption](effects/handlers/resumption.lyr) |
 | TYP.CONV | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [binding visibility](../spec/18-interfaces.md#binding-visibility), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [conversion](types/conversion/conversion.lyr) |
 | TYP.LAYOUT | [Validity, layout and optimization 1](../spec/24-layout.md), [places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [draft 0.15, 8.11](../book/language-design.html) | [Packed](types/layout/packed.lyr) |
-| TYP.ARRAY | [Placement and costs](../spec/21-resources.md#placement-and-costs), [operation preconditions](../spec/30-execution.md#operation-preconditions) | [Literals](types/arrays/literals.lyr), [elements](types/arrays/elements.lyr), [storage](types/arrays/storage.lyr) |
+| TYP.ARRAY | [Placement and costs](../spec/21-resources.md#placement-and-costs), [operation preconditions](../spec/30-execution.md#operation-preconditions) | [Literals](types/arrays/literals.lyr), [elements](types/arrays/elements.lyr), [storage](types/arrays/storage.lyr), [writes](types/arrays/writes.lyr) |
 | TYP.SLICE | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [storage operations](../spec/43-operations.md#storage-text-and-services) | [Operations](types/slice/operations.lyr), [ranges](types/slice/ranges.lyr) |
 | TYP.BYTES | [Text representations](../spec/14-data.md#text-representations), [quotation and interpolation](../spec/14-data.md#quotation-and-interpolation) | [Bytes](types/text/bytes.lyr) |
 | TYP.PROOF | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [checked transport](../spec/27-transport.md) | Legacy [proofs](types/proofs/proofs.lyr) |
@@ -301,7 +301,9 @@ fails shows its exit status, never a verdict.
   call, so `overlapping_loans` is ownership, as INF.PROJ.025 observes. A
   failure payload that keeps a loan of the frame it leaves is
   `ownership` at the payload, so `escaping_loan` is ownership, as
-  EFF.FAIL.073 observes. A field of an external binding that chapter 35
+  EFF.FAIL.073 observes. A write to a place that `mut` did not bind is
+  `ownership` at the write, so `immutable_place` is ownership, as
+  TYP.ARRAY.092 observes. A field of an external binding that chapter 35
   does not admit is `type` at its value, so `abi_symbol`, `abi_direction`,
   `abi_target`, `abi_convention`, `abi_failure`, `abi_subject` and
   `abi_signature` are type, and `abi_duplicate` is type at the second

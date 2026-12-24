@@ -105,7 +105,8 @@ inputs, type parameters, sums, records and overload sets.
   so the sequence's value must hold no loan of it: a sequence that binds a
   local gives a truth value, an integer, a text or unit, and any other
   value, such as a loan or a function, is unsupported, as are several
-  names or a pattern, `let x := mut e;` and `let _ := with h;`.
+  names or a pattern, `let _ := with h;` and `let x := mut e;` of anything
+  but an [array](README.md#arrays).
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as

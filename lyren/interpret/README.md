@@ -321,9 +321,15 @@ the run as unsupported, although the checker accepts none. A report spells
 an array as its literal, `value [7, 5, 12]`. An element that is an owner or
 holds a loan or a future is unsupported.
 
-The array of `stack.array u8 16` has a length and no records, since no
-chapter says what its elements hold. It can be lent and sliced. Reading an
-element or moving the array ends the run as unsupported.
+`xs[i] := e` lends `xs`, runs `i`, then `e`, and writes the value into the
+record of the element. A `mut` binding, a loan and a slice share the records
+of their owner, so each of them sees the write.
+
+The array of `stack.array u8 16` starts with a length and no records, since no
+chapter says what its elements hold. The first write to an element adds a
+record with its index, which a read of the array or of a slice of it finds, so
+4,096 elements cost only those written. Reading an element that was never
+written, or moving the array, ends the run as unsupported.
 
 A slice `xs[a..b]` is a loan of an array value that shares the records of
 `xs` from `a` up to `b`, so making one copies no element, and `mut` changes
@@ -610,8 +616,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 117,339 of the
-655,359 bytes and about 31,200 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 120,007 of the
+655,359 bytes and about 31,900 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 40,310 bytes and about 11,300 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
