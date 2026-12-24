@@ -4,7 +4,7 @@
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
 network, libc or global allocator. Every word of state lives in regions
-the caller owns: an arena of at least 32,704 bytes, the command stream
+the caller owns: an arena of at least 34,816 bytes, the command stream
 and the output region. Exhaustion is reported as a failure code. The
 library itself never allocates.
 
@@ -71,6 +71,68 @@ and `word_at` and `set_word` in words.lr, the three functions marked
 `{public}`. It needs direct dependencies on `imported ("tono", "session")`
 and `imported ("tono", "words")`. Any other name of the library, such as
 `open_arena`, fails that package's build with E26.
+
+## Calling Tono from a checker
+
+A checker sends one obligation as one session, reads the answer and
+replays it in a second session. It needs the three public functions and
+no other knowledge of the solver:
+
+| Function | Use |
+| --- | --- |
+| `set_word region i n` | Write command word i |
+| `run_session arena input output` | Run the commands, return the number of output words or 0 when the output region is too small |
+| `word_at region i` | Read output word i |
+
+`arena` has at least 34,816 bytes, and more room keeps more proofs in the
+cache. `input` holds exactly the command words. `output` takes at most
+2,052 words per solve, 2 per replay and 3 at the end. The regions must not
+overlap. Their old contents do not matter, and nothing is kept between
+calls. Input that is malformed in any way gives a failure code. Only a
+host that calls `run_session` below more than about 100 frames of its own
+can exhaust the frames of the runtime.
+
+1. **Translate.** Send the [signature](#signature-1-version-1), then each
+   type the obligation needs as a sort, then a variable for every name and
+   for every subterm that the theory does not read, such as a call in a
+   bound. Two subterms may share a variable only if the checker's own
+   conversion says they are equal. Then send the terms, one `assume` per
+   local proof with a stable identity, and the goal last. Leave out a fact
+   the theory cannot state. That can lose a proof but never prove more.
+2. **Solve** with command 11 and read the record.
+
+   | Status | Meaning for the obligation |
+   | --- | --- |
+   | 1 | Proved, if step 3 succeeds. Word 2 of the record is the length of the certificate, which starts at word 4. |
+   | 2, 4, 5 | Open. The payload is a candidate countermodel to show, never a proof of the negation. |
+   | 3 | Open. Reason 1 means that the budget ran out, so a larger one may answer. |
+
+3. **Replay.** Open a new session with the same words up to the facts,
+   then send command 12 with the goal, the length and the certificate.
+   Accept only the output 12, 0 for this command. Rebuild the proof term
+   from the nodes in order: every node names earlier premises, and node
+   conclusions use slots, which are the variables in declaration order.
+   The kernel must then check the term against the original goal.
+4. **Undo.** Between obligations of one scope the checker can keep a
+   session's words and append to them. Commands 9 and 10 bracket the facts
+   of an inner scope.
+
+For `i + 1 < n` with the goal `i < n` the first session is
+
+| Words | Command | Term |
+| --- | --- | --- |
+| 1, 1, 1 | signature 1 version 1 | |
+| 2, 1 | variable i | 0 |
+| 2, 1 | variable n | 1 |
+| 3, 1, 1 | constant 1 | 2 |
+| 4, 1, 0, 2 | i + 1 | 3 |
+| 6, 3, 1 | i + 1 < n | 4 |
+| 8, 7, 4 | assume it with identity 7 | |
+| 6, 0, 1 | i < n | 5 |
+| 11, 5, 14, 4096, 0 | solve with rules 1 to 3 and 4,096 steps | |
+
+and it answers 11, 1 with a certificate of two nodes, which cite fact 7
+and combine it with weight one.
 
 ## Batch process
 
@@ -292,9 +354,39 @@ Propositions have no reconstruction:
 their connectives become terms every printer refuses, so a replay that
 states one is refused with reason 6.
 
+### What the kernel lacks
+
+Replay accepts `double`, `bounds_sum` and `many_names`, but the kernel
+does not check them. The missing proofs were written by hand to find the
+cause of each gap.
+
+| Certificate | Refusal | Cause |
+| --- | --- | --- |
+| Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |
+| Constant above 24 | U7 | Arithmetic on `nat` literals. The kernel holds a literal of any size but has no successor, sum or order on it. Its depth guard of 40 counts each successor of a numeral. |
+| Eight-bit cases | U6 | A finite type with an eliminator, or a computation the kernel can run. One case split has up to 65,536 assignments. |
+
+The first gap is not a missing rule. Two bounds add up without an axiom
+once each variable comes with its own induction principle, the usual
+definition of a natural. The proof has to move one summand past another:
+
+- The lemmas before that step use 3.6 of the 5 billion fuel units of a
+  process, 1.6 of them for the prelude that the adapter prints today.
+- The step itself fills the arena of 960,000 bytes (E39), even when every
+  lemma it uses is assumed.
+
+An inductive `nat` with an eliminator, or definitions that stay folded
+until a comparison needs them, would remove this cause. Stated for any
+type with Peano's axioms, `m + n = n + m` does check today, with 2.4
+billion units. The adapter does not use that form, because it would
+change what the goal says.
+
+The depth guard counts binders as well as nested applications, so the
+number of names and facts also bounds what the kernel can check.
+
 ## Limits
 
-The arena holds 8 variable slots, 256 terms, 64 facts, 16 scopes and
+The arena holds 16 variable slots, 256 terms, 64 facts, 16 scopes and
 64 certificate nodes. The cache key with the goal and every fact in scope
 fits in 1,536 words. Combinations use at most two premises, and the
 first multiplier of a pair stays below 9. Products need a constant
@@ -303,12 +395,8 @@ Propositions have countermodels of at most three worlds and no proofs.
 Functions take and return elements, not naturals, words or proofs, so a
 path and a comparison share no term. A term has at most 64 levels, and a
 certificate form with more is malformed. Rational, polynomial and
-inductive theories are not implemented. The kernel adapter cannot rebuild weights
-above one, pairs that do not chain, large numerals or eight-bit cases, so
-`double` and `bounds_sum` are replayed but not kernel checked. Church
-numerals have no induction, so a sum of bounds would need another
-encoding. The trimmed adapter unit is about 77 KB and 23,100 C0 tokens of
-the 27,097 allowed.
+inductive theories are not implemented. The [kernel adapter](#what-the-kernel-lacks)
+rebuilds fewer certificates than replay accepts.
 
 The library with the wire checks is about 100 KB of source. Like the
 adapter it passes through the workspace's input filter, which leaves
