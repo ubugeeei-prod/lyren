@@ -1,0 +1,195 @@
+// What lyren keeps below .work fits into a budget. These cases run the filter
+// that chooses what goes, and then lyren on copies of the workspace packages.
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _      := initialize_driver 0;
+    let tools  := arg 1;
+    let work   := arg 2;
+    let driver := under tools "lyren";
+    let _      := check_choice (under tools "evict");
+    let _      := check_sizes driver (budget_copy work "sizes") wrong_sizes;
+    let _      := check_generations driver work;
+    let _      := check_running     driver work;
+    out (literal "Cache budget passed.\n")
+  )
+
+// The request names products, plans and rows of modules, and files that lyren did
+// not make. One of these has a name of two lines, and the second line looks like
+// a file outside of .work. Without the rows below the first package no product can
+// go.
+let check_choice :=
+  | (filter : u32) : u32 -> (
+    let request := fixture "request.txt";
+    let b       := buffer request;
+    let first   := slice request 0 (text_at b "package\t" 0);
+    let rest    := slice request (text_at b "\n\n" 0 + 1) (length request);
+    let whole   := answers filter request ["1000", "48", "39", "20", "0"];
+    let actual  := append whole (answers filter (append first rest) ["20"]);
+    match same actual (fixture "answers.txt") with
+      | true  -> 0
+      | false -> (
+        let _ := log actual;
+        fail (bytes "The filter chose other files.\n")
+      )
+  )
+
+let fixture :=
+  | (leaf : bytes) : u32 ->
+    file (append (literal "lyren/build/tests/budget/") (literal leaf))
+
+let answers :=
+  | (filter request : u32) (budgets : [bytes]) : u32 -> match budgets with
+    | [] -> 0
+    | [budget, ..rest] -> (
+      let kib   := literal budget;
+      let input := cat kib (literal "\t/a b/.work/\n") request;
+      let reply := buffer (run_filter filter input);
+      let _     := part_lines reply 0;
+      let head  := cat (literal "== ") kib (lf 0);
+      let shown := append head (slice (literal reply) 0 (size reply - 1));
+      append shown (answers filter request rest)
+    )
+
+// Each path in an answer ends with a zero byte.
+let part_lines :=
+  | (reply : bytes) (i : u32) : u32 -> match size reply - 1 - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := match get (reply, i) with
+        | 0 -> put (reply, i, 10)
+        | _ -> 0;
+      part_lines reply (i + 1)
+    )
+
+let budget_copy :=
+  | (work : u32) (case : bytes) : u32 -> (
+    let dir := copy_fixture work "packages" case;
+    let _   := save (under dir ".config.lyr") (fixture "root.lyr");
+    dir
+  )
+
+let wrong_sizes : [bytes] := [
+  "64",
+  "64KB",
+  "KiB",
+  "0x40KiB",
+  "1234567890KiB",
+  "4096GiB",
+]
+
+let check_sizes :=
+  | (driver dir : u32) (sizes : [bytes]) : u32 -> match sizes with
+    | [] -> 0
+    | [text, ..rest] -> (
+      let option := cat (literal "\t--cache\t") (literal text) (literal "\tbuild");
+      let status := capture_in (append driver option) 0 dir;
+      let _      := reports (stream 2) "Expected --cache SIZE";
+      let _      := ensure (status = 1) "Built with a wrong size.\n";
+      let _      := remain dir "";
+      check_sizes driver dir rest
+    )
+
+// All files below .work, each on a line.
+let remain :=
+  | (dir : u32) (expected : bytes) : u32 -> (
+    let list := "sh\t-c\t[ ! -e .work ] || find .work -type f | LC_ALL=C sort";
+    let left := must_run (literal list) 0 dir;
+    match is left expected with
+      | true  -> 0
+      | false -> (
+        let _ := log left;
+        fail (bytes "Other files remain below .work.\n")
+      )
+  )
+
+// Build a program under three names, one after the other. The products of the
+// first two are 101 KiB large then.
+let check_generations :=
+  | (driver work : u32) : u32 -> (
+    let dir   := budget_copy work "generations";
+    let _     := evicts driver dir "\t--cache\t1GiB\tbuild\t//app:run" "";
+    let first := file (under dir ".work/dev/app/run.b0");
+    let _     := swell dir ".work/dev/app/run.b0";
+    let _     := edit dir "app/.config.lyr" "\"run\"" "\"two\"";
+    let _     := evicts driver dir "\t--cache\t1GiB\tbuild\t//app:two" "";
+    let _     := swell dir ".work/dev/app/two.b0";
+    let _     := edit dir "app/.config.lyr" "\"two\"" "\"three\"";
+
+    // The product that was not used for the longest time goes. Under the budget
+    // of the workspace the plan of its build and the other product follow.
+    let large := "\t--cache\t150KiB\tbuild\t//app:three";
+    let _     := evicts driver dir large " Evicted  1 entry  101 KiB\n";
+    let plain := "\tbuild\t//app:three";
+    let _     := evicts driver dir plain " Evicted  2 entries  102 KiB\n";
+    let _     := evicts driver dir plain "";
+    let none  := "\t--cache\t0KiB\tbuild\t//app:three";
+    let _     := evicts driver dir none " Evicted  5 entries  5 KiB\n";
+    let _     := remain dir
+      ".work/.config/use.log\n.work/dev/app/three.b0\n.work/dev/app/three.b0.key\n";
+    let _ := evicts driver dir plain "";
+    let _ := check_cold driver dir plain;
+
+    // What has gone is built again.
+    let _     := edit dir "app/.config.lyr" "\"three\"" "\"run\"";
+    let _     := evicts driver dir "\tbuild\t//app:run" "";
+    let again := file (under dir ".work/dev/app/run.b0");
+    ensure (same first again) "An evicted product is another one now.\n"
+  )
+
+// Run lyren in dir. The last line of its report says what has gone. No bytes mean
+// that nothing has.
+let evicts :=
+  | (driver dir : u32) (args expected : bytes) : u32 -> (
+    let (_, err) := answered driver dir args 0;
+    let from := chunk (text_at (buffer err) " Evicted" 0, length err);
+    match is (slice err from (length err)) expected with
+      | true  -> 0
+      | false -> (
+        let _ := log (cat (literal args) (lf 0) err);
+        fail (bytes "Lyren let go of something else.\n")
+      )
+  )
+
+let swell :=
+  | (dir : u32) (product : bytes) : u32 ->
+    save (under dir product) (literal (alloc 102400))
+
+// The same build without any of these files leaves the same ones.
+let check_cold :=
+  | (driver dir : u32) (args : bytes) : u32 -> (
+    let _ := must_run (literal "mv\t.work\twarm") 0 dir;
+    let _ := evicts driver dir args "";
+    let _ := must_run (literal "diff\t-r\twarm\t.work") 0 dir;
+    0
+  )
+
+// While a command runs, all that is there stays. Nothing goes through a link, and
+// files that are not from lyren always stay.
+let check_running :=
+  | (driver work : u32) : u32 -> (
+    let dir   := budget_copy work "owner";
+    let other := budget_copy work "user";
+    let _     := system_call "ln\t-s\t../owner/.work\t" (under other ".work");
+    let _     := system_call "mkdir\t-p\t" (under dir ".work/boot.aaaaaaaa");
+    let _     := evicts driver dir "\tbuild\t//app:run" "";
+    let _     := swell dir ".work/boot.aaaaaaaa/tool";
+    let _     := swell dir ".work/dev/app/mine";
+    let _     := swell dir ".work/dev/app/run.b0";
+    let _     := edit dir "app/.config.lyr" "\"run\"" "\"two\"";
+
+    // A pipe holds less than this input. So when all of it is written, the task
+    // has read a part of it.
+    let (pid, feed) := launched (append driver (literal "\trun\twait")) dir;
+    let _      := emit_data feed (must_run (literal "printf\t%200000s") 0 0);
+    let clean  := "\t--cache\t0KiB\tbuild";
+    let _      := evicts driver dir clean "";
+    let _      := io_result (host_close feed);
+    let status := io_result (host_wait  pid);
+    let _      := ensure (status = 0) "The task failed.\n";
+
+    let _ := evicts driver other "\t--cache\t0KiB\trun\twait" "";
+    let _ := evicts driver dir clean " Evicted  6 entries  106 KiB\n";
+    let _ := file (under dir ".work/boot.aaaaaaaa/tool");
+    file (under dir ".work/dev/app/mine")
+  )

@@ -142,9 +142,31 @@ let open_workspace :=
     let pending   := alloc (length rows + 8192);
     let _         := stage pending (root_slot 0) entry;
     let _         := workspace_tools dir section activate;
-    let graph     := workspace_graph dir rows    pending;
+    let book      := open_ledger dir rows;
+    let graph     := workspace_graph dir rows pending;
     let unchanged := load_word pending 0 = 0;
-    (section, planning (dir, graph, pending, unchanged))
+    let planned   := planning (
+      dir      := dir,
+      graph    := graph,
+      pending  := pending,
+      reusable := unchanged,
+      ledger   := book,
+    );
+    (section, planned)
+  )
+
+// A file suite needs the rows of the root alone, so the module of a member
+// cannot stop it. There are none outside of a workspace or for no directory.
+let open_root :=
+  | (start : u32) : planning -> (
+    let (dir, _, rows, _) := find_root start true;
+    planning (
+      dir      := dir,
+      graph    := graph_rows rows,
+      pending  := alloc 4,
+      reusable := false,
+      ledger   := open_ledger dir rows,
+    )
   )
 
 // Without a label, build every binary of the graph. Each one uses the plan
@@ -154,7 +176,7 @@ let open_workspace :=
 // are staged here, all of them before the first target is built.
 let build_all :=
   | (inputs : planning) (source profile : u32) (choice : lane_choice) : u32 -> (
-    let planning (dir, graph, _, _) := inputs;
+    let planning (dir := dir, graph := graph, ..) := inputs;
     let b       := buffer graph;
     let count   := binaries b 0 0;
     let targets := alloc (count * 4);
@@ -239,7 +261,7 @@ let runs_steps :=
 let workspace :=
   | (cmd target base : u32) : u32 -> (
     let (source, inputs) := open_workspace 0;
-    let planning (dir, graph, pending, _) := inputs;
+    let planning (dir := dir, graph := graph, ..) := inputs;
 
     // --frozen may come first or last, around one flag or a pair of an option
     // and its value.
@@ -297,14 +319,13 @@ let workspace :=
         lint_workspace dir (lint_walk dir graph) false 0 (own_turns from_machine)
       | _                          -> fail "Unknown command. Try lyren --help.\n";
 
-    // Only a completed run or build publishes the staged cache entries.
-    // A dry run, an explanation and every other command leave the cache
-    // alone.
+    // A dry run, an explanation and every command but run and build leave the
+    // cache alone.
     let update := match true with
       | _ when matches cmd "run" -> runs_steps flag
       | _                        -> matches cmd "build";
     let _ := match update with
-      | true  -> publish dir pending (load_word pending 0)
+      | true  -> commit inputs
       | false -> 0;
     result
   )

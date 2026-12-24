@@ -101,6 +101,14 @@ program for each backend. An image that is too long to run must still build as
 B0. Past each other [limit of a target](../README.md#limits-of-a-target) all
 three must stop with its own message.
 
+[budget.lyr](budget.lyr) runs as its own program on copies of the package
+fixture with a small [cache](../README.md#budget-of-the-cache). The filter that
+chooses what goes must give the [answers](budget/answers.txt) to one request with
+several budgets. Then a build with products of an earlier name evicts the one that
+was not used for the longest time, a warm build evicts nothing, and the build after
+an eviction leaves the files of a cold one. A running task keeps all of them.
+Through a link to the `.work` of another workspace nothing goes.
+
 [installs.lyr](installs.lyr) runs the program that
 [removes old installs](../../bootstrap/b0/native/README.md#old-installs) after a
 boot. It makes installs of a few files for each rule and one with the whole

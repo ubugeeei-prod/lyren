@@ -167,9 +167,9 @@ rule](../lint/README.md) from `.x` on the files that Git tracks.
 Only the listed tasks are commands. The [task reader](tasks.lyr) plans them
 from the task rows of the evaluated root. To try it, compile
 command_names.lyr and tasks.lyr in that order. Supply the task name, or
-nothing for a list, then LF and what the root prints from the empty line
-after its graph rows on. It prints each task once, dependencies first, as
-tab-separated name, action and arguments. Empty arguments are significant.
+nothing for a list, then LF and what the root prints from its first empty
+line on. It prints each task once, dependencies first, as tab-separated
+name, action and arguments. Empty arguments are significant.
 
 Each member of a workspace can list tasks of its own. `lyren tasks` names
 them `MEMBER#TASK` after the root's tasks, and `lyren run app#test` runs one
@@ -270,6 +270,42 @@ in a process of its own. These processes and the steps beside them share the N o
 
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.
+
+### Budget of the cache
+
+What lyren keeps below `.work` may take 512 MiB. The [`cache` of a
+workspace](../std/build/README.md#workspaces) states another budget, and
+`--cache SIZE` before the command one for a single `build`, `run` or `test`:
+
+```sh
+lyren --cache 64MiB build
+```
+
+SIZE is a number of at most nine digits and `KiB`, `MiB` or `GiB`. If the files
+take more, lyren deletes some of them after the command has succeeded and
+reports ` Evicted  3 entries  5 KiB`, or `{"evicted":3,"kib":5}` under `--ai`.
+What was not used for the longest time goes first, then what is larger. These
+can go:
+
+- a product with its key, once no target of the workspace has its name;
+- the rows of a package that the workspace no longer lists;
+- stored plans, the digests of a lint rule, and the programs of file suites and
+  of `--linked`.
+
+Products of present targets, rows of present modules and files that lyren did not
+make always stay, even over the budget. A budget of 0 lets the rows go too and
+leaves only the products. Evicted files are made again when a command needs them,
+with the same bytes.
+
+`.work/.config/use.log` lists what the commands used, the latest last. A command
+looks at the sizes only if it adds something to that list, has another budget or
+runs with `--linked`. So a warm build costs nothing more, and a product that has
+grown counts from the next look on.
+
+Nothing is deleted while another command runs in the workspace. Each command holds
+a shared lock on the directory, and only one that gets the exclusive lock deletes
+anything. What was left goes with the next one. If `.work` is a symbolic link,
+nothing goes through it.
 
 ### Generate API documentation
 

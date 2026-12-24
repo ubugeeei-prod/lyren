@@ -1,17 +1,44 @@
 // Every request of one command plans against the same workspace directory,
 // graph and staging buffer. Stored plans are reusable only when the graph
-// came entirely from cached rows, so no tracked input changed.
-let planning := new (u32, u32, bytes, bool)
+// came entirely from cached rows, so no tracked input changed. The ledger gets
+// a note for each product that a request names (budget.lyr).
+let planning := new (
+  dir      : u32,
+  graph    : u32,
+  pending  : bytes,
+  reusable : bool,
+  ledger   : ledger,
+)
+
+// Only a command that has succeeded publishes its staged entries and its notes.
+let commit :=
+  | (planned : planning) : u32 -> (
+    let planning (dir := dir, graph := graph, pending := pending, ..) := planned;
+    let planning (ledger := book, ..) := planned;
+    let _ := publish dir pending (load_word pending 0);
+    settle dir graph book
+  )
 
 // Cache plans like the rows of a module, under the planner and with one
 // slot per request row. A new plan is staged beside those rows and
 // published only when the command succeeds.
 let profile_plan :=
-  | (planning (dir, graph, pending, reusable) : planning) (target profile : u32)
-    : u32 -> (
-    let rich      := append (literal "!") target;
-    let row       := cat rich (literal "\t") (name profile);
-    let plan_slot := append (literal ".work/.config/plan.") (cache_key row 0 0);
+  | (planned : planning) (target profile : u32) : u32 -> (
+    let rich   := append (literal "!") target;
+    let row    := cat rich (literal "\t") (name profile);
+    let key    := cache_key row 0 0;
+    let plan   := stored_plan planned row key;
+    let suffix := output_mode (record_byte plan 0);
+    let planning (ledger := book, ..) := planned;
+    let _ := note_use book [key, target, profile, suffix];
+    plan
+  )
+
+let stored_plan :=
+  | (planned : planning) (row key : u32) : u32 -> (
+    let planning (dir := dir, graph := graph, ..) := planned;
+    let planning (pending := pending, reusable := reusable, ..) := planned;
+    let plan_slot := append (literal ".work/.config/plan.") key;
     let cached    := match reusable with
       | true  -> relative_path dir plan_slot
       | false -> 0;
@@ -125,6 +152,7 @@ let artifact :=
 
 let output_mode :=
   | (mode : u32) : u32 -> match mode with
+    | 78 -> 0
     | 84 -> literal ".b0"
     | 66 -> literal ".b0"
     | 76 -> literal ".b0lib"
@@ -324,15 +352,6 @@ let suite_unit :=
       )
   )
 
-// File suites have no package label. Only opt in on an exact dev record.
-// Every graph row ends with LF, and the buffer with a zero byte, so the
-// comparison stops inside it.
-let native_dev :=
-  | (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 0 -> false
-    | _ when equal_chunk b i "profile\tdev\tnative\n" 0 19 -> true
-    | _ -> native_dev b (line_end b i + 1)
-
 // A failed test program has already printed its report, so its stdout,
 // the handle without the failure bit, passes through unchanged before lyren
 // exits with status 1. LYREN_TEST_CASE reaches the program on stdin, and a
@@ -351,22 +370,31 @@ let tested :=
 // the hash of its absolute path and writes straight to stdout. Label suites
 // get their mark from the interface linker.
 let suite :=
-  | (base : u32, records : u32, path : u32) : u32 -> (
+  | (dir path plan : u32) : u32 -> (
     let unit     := suite_unit path (file_suite_input path);
     let expanded := literal "<expanded suite>";
-    let (dir, _, graph, _) := match base with
-      | 0 -> find_root (current_path 0) true
-      | _ -> (base, 0, records, 0);
-    match native_dev (buffer graph) 0 with
-      | false -> tested (c0_unit expanded unit)
-      | true  -> (
-        let folder   := join dir (literal ".work/dev/.suites");
-        let absolute := match record_byte path 0 = 47 with
-          | true  -> path
-          | false -> cat (current_path 0) (literal "/") path;
-        let output := join folder (cache_key absolute 0 0);
+    match plan with
+      | 0 -> tested (c0_unit expanded unit)
+      | _ -> (
+        let output := join dir (append (literal ".work/") plan);
         let _      := publish_code output (native_code unit expanded);
         run_suite dir output
+      )
+  )
+
+// The path of the program of a file suite below .work, or 0 if it runs in B0.
+let suite_plan :=
+  | (planning (ledger := book, ..) : planning) (path : u32) : u32 -> (
+    let ledger (suites := form, ..) := book;
+    match form with
+      | b0_suites     -> 0
+      | native_suites -> (
+        let absolute := match record_byte path 0 with
+          | 47 -> path
+          | _  -> cat (current_path 0) (literal "/") path;
+        let output := append (literal "dev/.suites/") (cache_key absolute 0 0);
+        let _      := note_use book [output];
+        output
       )
   )
 
