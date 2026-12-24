@@ -13,7 +13,7 @@ process and exits zero with empty stderr.
 3. Build the [solver process](../../../tono/) and the
    [second client](../../solver/) as separate executables. The client
    includes no solver or compiler source.
-4. Build the first files of the library with
+4. Build three files of the library with
    [parts.lyr](../../solver/parts.lyr) and run its checks.
 5. Pass the sessions of [wire.lyr](../../solver/wire.lyr), client phase W,
    through the solver process and let client phase C check the outputs.
@@ -40,6 +40,6 @@ buffer, so their size does not depend on its arena. These limits remain:
 A larger file fails the suite with a line that names the file and the
 limit, such as `DIR/outputs holds more than 131072 bytes`.
 
-On failure inspect `DIR/phase`, `DIR/frames`, `DIR/outputs`,
-`DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/kernel-input`,
-`DIR/kernel` and `DIR/forged`.
+On failure inspect `DIR/parts-output`, `DIR/phase`, `DIR/frames`,
+`DIR/outputs`, `DIR/second`, `DIR/wire-cases`, `DIR/report`,
+`DIR/kernel-input`, `DIR/kernel` and `DIR/forged`.

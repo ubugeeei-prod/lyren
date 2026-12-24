@@ -4,7 +4,7 @@
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
 network, libc or global allocator. Every word of state lives in regions
-the caller owns: an arena of at least 36,480 bytes, the command stream
+the caller owns: an arena of at least 46,808 bytes, the command stream
 and the output region. Exhaustion is reported as a failure code. The
 library itself never allocates.
 
@@ -14,6 +14,7 @@ library itself never allocates.
 | [terms.lyr](terms.lyr) | Signature, sorts, typed term graph, facts, scopes |
 | [forms.lyr](forms.lyr) | Prefix forms, laws and constructors |
 | [linear.lyr](linear.lyr) | Natural rows, evaluation and variable masks |
+| [numbers.lyr](numbers.lyr) | Exact integers below 2^176 and exact division |
 | [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
 | [replay.lyr](replay.lyr) | Independent certificate replay |
 | [search.lyr](search.lyr) | Candidates of at most two facts, budgets and countermodels |
@@ -43,7 +44,7 @@ limit, so it first passes through `.work/trim`, built the same way from
 indentation and whole-line comments.
 
 ```sh
-cat tono/{words,terms,forms,linear,replay_rules,replay}.lyr \
+cat tono/{words,terms,forms,linear,numbers,replay_rules,replay}.lyr \
   tono/{search,differences,paths,logic,solve,session,main}.lyr > .work/joined.lyr
 .work/trim < .work/joined.lyr > .work/solver.lyr
 "$M/compiler" < .work/solver.lyr > .work/solver.b0
@@ -89,7 +90,7 @@ no other knowledge of the solver:
 | `run_session arena input output` | Run the commands, return the number of output words or 0 when the output region is too small |
 | `word_at region i` | Read output word i |
 
-`arena` has at least 36,480 bytes, and more room keeps more proofs in the
+`arena` has at least 46,808 bytes, and more room keeps more proofs in the
 cache. `input` holds exactly the command words. `output` takes at most
 2,052 words per solve, 2 per replay and 3 at the end. The regions must not
 overlap. Their old contents do not matter, and nothing is kept between

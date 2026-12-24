@@ -1,0 +1,242 @@
+// Wide integers for bounds. A number is a cell of 24 bytes: its sign, 1 for
+// negative, the count of its limbs, then up to eleven limbs of two bytes, the
+// lowest first. A number below 32,768 has at most one limb and takes a short
+// path through words. Every other one has at least two. All of them stay
+// below 2^176. A larger result sets the spoiled flag. It stays set until the
+// caller clears it, and nothing computed under it counts.
+let limb :=
+  | (arena : bytes) (p : u32) : u32 -> get (arena, p) + 256 * get (arena, p + 1)
+
+let put_limb :=
+  | (arena : bytes) (p n : u32) : u32 -> (
+    let _ := put (arena, p, n % 256);
+    put (arena, p + 1, n / 256)
+  )
+
+let limb_count :=
+  | (arena : bytes) (p : u32) : u32 -> get (arena, p + 1)
+
+let negate :=
+  | (arena : bytes) (p : u32) : u32 ->
+    put (arena, p, smaller (limb_count arena p) (1 - get (arena, p)))
+
+let spoiled :=
+  | (arena : bytes) : bool -> 0 < word_at arena number_base
+
+// Set the flag and return zero, which stands for the lost result.
+let spoil :=
+  | (arena : bytes) : u32 -> set_word arena number_base 1 - 1
+
+// Store a sign and a magnitude of one word.
+let put_number :=
+  | (arena : bytes) (p sign n : u32) : u32 -> match true with
+    | _ when n = 0     -> clear_number arena p
+    | _ when n < 32768 -> (
+      let _ := put (arena, p, sign);
+      let _ := put (arena, p + 1, 1);
+      put_limb arena (p + 2) n
+    )
+    | _ -> (
+      let _ := put (arena, p, sign);
+      let _ := put (arena, p + 1, 2);
+      let _ := put_limb arena (p + 2) (n % 65536);
+      put_limb arena (p + 4) (n / 65536)
+    )
+
+let clear_number :=
+  | (arena : bytes) (p : u32) : u32 -> (
+    let _ := put (arena, p, 0);
+    let _ := put (arena, p + 1, 0);
+    let _ := put (arena, p + 2, 0);
+    put (arena, p + 3, 0)
+  )
+
+// Two limbs of a number as a word. The limbs after its count are zero.
+let number_word :=
+  | (arena : bytes) (p i : u32) : u32 ->
+    limb_of arena p (2 * i) + 65536 * limb_of arena p (2 * i + 1)
+
+let limb_of :=
+  | (arena : bytes) (p i : u32) : u32 -> match i < limb_count arena p with
+    | true  -> limb arena (p + 2 + 2 * i)
+    | false -> 0
+
+// Write (a * b + c * d) / e to a cell, which may be one of the operands. The
+// divisor e is positive and leaves no remainder.
+let fuse :=
+  | (arena : bytes) (out a b c d e : u32) : u32 -> (
+    let left  := get (arena, a + 1) / 2 + get (arena, b + 1) / 2;
+    let right := get (arena, c + 1) / 2 + get (arena, d + 1) / 2;
+    match left + right + get (arena, e + 1) / 2 with
+      | 0 -> (
+        let x   := short_value arena a * short_value arena b;
+        let sum := x + short_value arena c * short_value arena d;
+        put_number arena out (sum / 2147483648) (magnitude sum / limb arena (e + 2))
+      )
+      | _ -> fuse_widely arena out a b c d e
+  )
+
+let short_value :=
+  | (arena : bytes) (p : u32) : u32 -> match get (arena, p) with
+    | 0 -> limb arena (p + 2)
+    | _ -> 0 - limb arena (p + 2)
+
+// The first of two totals of 24 limbs takes the positive products and the
+// second the negative ones. Their difference has at most n limbs.
+let fuse_widely :=
+  | (arena : bytes) (out a b c d e : u32) : u32 -> (
+    let left  := limb_count arena a + limb_count arena b;
+    let right := limb_count arena c + limb_count arena d;
+    let n     := 1 + larger left right;
+    let _     := clear_words arena total_base 24;
+    let x     := 4 * total_base;
+    let y     := x + 48;
+    let _     := take_product arena x a b n;
+    let _     := take_product arena x c d n;
+    match exceeds arena y x n with
+      | true  -> store_quotient arena out y x n e 1
+      | false -> store_quotient arena out x y n e 0
+  )
+
+let take_product :=
+  | (arena : bytes) (x a b n : u32) : u32 -> (
+    let to := x + 48 * ((get (arena, a) + get (arena, b)) % 2);
+    take_multiples arena to a b (limb_count arena a) n
+  )
+
+// Add the k lowest limbs of a, each times b, to a total of n limbs.
+let take_multiples :=
+  | (arena : bytes) (to a b k n : u32) : u32 -> match k with
+    | 0 -> to
+    | _ -> (
+      let i := k - 1;
+      let _ := take_multiple arena (to + 2 * i) (b + 2) (limb_count arena b)
+        (limb arena (a + 2 + 2 * i)) 0 (n - i);
+      take_multiples arena to a b i n
+    )
+
+// Add the m limbs at b times a limb, and the carry, to the n limbs at a
+// place. What leaves them is dropped.
+let take_multiple :=
+  | (arena : bytes) (to b m factor carry n : u32) : u32 -> match true with
+    | _ when n = 0         -> to
+    | _ when m + carry = 0 -> to
+    | _ -> (
+      let digit := match m with
+        | 0 -> 0
+        | _ -> get (arena, b) + 256 * get (arena, b + 1);
+      let sum := factor * digit + get (arena, to) + 256 * get (arena, to + 1) + carry;
+      let _   := put (arena, to, sum % 256);
+      let _   := put (arena, to + 1, sum / 256 % 256);
+      take_multiple arena (to + 2) (b + 2) (m - smaller m 1) factor (sum / 65536)
+        (n - 1)
+    )
+
+// Whether the n limbs at x make a larger number than those at y.
+let exceeds :=
+  | (arena : bytes) (x y n : u32) : bool -> match n with
+    | 0 -> false
+    | _ -> (
+      let high := limb arena (x + 2 * n - 2);
+      let low  := limb arena (y + 2 * n - 2);
+      match high = low with
+        | true  -> exceeds arena x y (n - 1)
+        | false -> low < high
+    )
+
+// Store the total at x less the one at y, divided by e.
+let store_quotient :=
+  | (arena : bytes) (out x y n e sign : u32) : u32 -> (
+    let _ := subtract_limbs arena x y n 0;
+    let (at, left) := divide_total arena x n (e + 2) (limb_count arena e);
+    let used := used_limbs arena at left;
+    match true with
+      | _ when used < 2  -> put_number arena out sign (limb arena at)
+      | _ when used < 12 -> (
+        let _ := copy_limbs arena (out + 2) at used;
+        let _ := put (arena, out, sign);
+        put (arena, out + 1, used)
+      )
+      | _                -> spoil arena
+  )
+
+let subtract_limbs :=
+  | (arena : bytes) (x y n borrow : u32) : u32 -> match n with
+    | 0 -> x
+    | _ -> (
+      let rest := 65536 + limb arena x - limb arena y - borrow;
+      let _    := put_limb arena x (rest % 65536);
+      subtract_limbs arena (x + 2) (y + 2) (n - 1) (1 - rest / 65536)
+    )
+
+let used_limbs :=
+  | (arena : bytes) (x n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> match limb arena (x + 2 * n - 2) with
+      | 0 -> used_limbs arena x (n - 1)
+      | _ -> n
+
+let copy_limbs :=
+  | (arena : bytes) (to from n : u32) : u32 -> match n with
+    | 0 -> to
+    | _ -> (
+      let _ := put_limb arena to (limb arena from);
+      copy_limbs arena (to + 2) (from + 2) (n - 1)
+    )
+
+// Divide the n limbs at x by the m limbs at e, which leave no remainder.
+// Return the place and the number of the limbs of the quotient. The digits
+// of a long quotient come from the lowest limb on, which needs an odd
+// divisor. So both numbers first lose the factors of two of the divisor.
+let divide_total :=
+  | (arena : bytes) (x n e m : u32) : (u32, u32) -> match true with
+    | _ when n = 0            -> (x, 0)
+    | _ when limb arena e = 0 -> divide_total arena (x + 2) (n - 1) (e + 2) (m - 1)
+    | _ when m = 1 -> (
+      let _ := divide_limbs arena x x n (limb arena e) 0;
+      (x, n)
+    )
+    | _ -> (
+      let twos := lowest_bit (limb arena e) 1;
+      let odd  := 4 * total_base + 96;
+      let _    := divide_limbs arena x   x n twos 0;
+      let _    := divide_limbs arena odd e m twos 0;
+      let a    := limb arena odd;
+      let near := refine a (refine a (refine a a));
+      let _    := exact_limbs arena x n odd m (0 - near) 0;
+      (x, n)
+    )
+
+let lowest_bit :=
+  | (n bit : u32) : u32 -> match n % 2 with
+    | 1 -> bit
+    | _ -> lowest_bit (n / 2) (2 * bit)
+
+// Divide n limbs by a number of at most 32,768, from the highest limb on.
+let divide_limbs :=
+  | (arena : bytes) (to from n divisor rest : u32) : u32 -> match n with
+    | 0 -> rest
+    | _ -> (
+      let at   := 2 * n - 2;
+      let part := 65536 * rest + limb arena (from + at);
+      let _    := put_limb arena (to + at) (part / divisor);
+      divide_limbs arena to from (n - 1) divisor (part % divisor)
+    )
+
+// Twice as many low bits of z as before invert the odd number a. Three of a
+// itself do.
+let refine :=
+  | (a z : u32) : u32 -> z * (2 - a * z)
+
+// Add multiples of the odd divisor until all limbs are zero. The multiples
+// make up the negated quotient. Its negation takes the place of the limbs.
+let exact_limbs :=
+  | (arena : bytes) (x n odd m inverse borrow : u32) : u32 -> match n with
+    | 0 -> x
+    | _ -> (
+      let times := limb arena x * inverse % 65536;
+      let _     := take_multiple arena x odd m times 0 n;
+      let _     := put_limb arena x ((131072 - times - borrow) % 65536);
+      let taken := smaller 1 (times + borrow);
+      exact_limbs arena (x + 2) (n - 1) odd m inverse taken
+    )

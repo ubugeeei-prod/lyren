@@ -186,6 +186,8 @@ For chains they fix every word of a proof from three facts under version 6,
 stop the same search one step earlier and see that version 5 still finds no
 proof. A mismatch traps after the name of the case and the words that came.
 
-[parts.lyr](parts.lyr) follows the first files of the library in a unit of
-its own. It checks what no session can show, such as the refusal of an
-arena below the minimum.
+[parts.lyr](parts.lyr) follows three files of the library in a unit of its own.
+It checks what no session can show. An arena below the minimum is refused, and
+the [numbers](../../tono/numbers.lyr) keep the laws of arithmetic: sums and
+products of ten samples, exact quotients, the words of 3^100 and the refusal of
+2^176. A failure prints the name of the check to `DIR/parts-output`.
