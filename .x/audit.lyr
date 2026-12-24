@@ -54,22 +54,24 @@ let hash_id :=
       hash_id b (p + 1) (n - 1) (h * 31 + x)
     )
 
+let holds_id :=
+  | (ids : bytes) (slot : u32) (b : bytes) (p n : u32) -> match get (ids, slot + 1) with
+    | _ when get (ids, slot + 1) = n -> equal ids (slot + 2) b p n
+    | _                              -> false
+
 // Up to ten bytes of ID, its length and the last completed audit stage.
 // Compare full bytes on collisions. The table holds at most 4,158 keys.
 let intern_id :=
   | (ids b : bytes) (p n h : u32) : u32 -> (
     let slot := h % 8192 * 12;
-    let len  := get (ids, slot + 1);
-    match len with
+    match get (ids, slot + 1) with
       | 0 -> (
         let _ := put (ids, slot + 1, n);
         let _ := copy_id ids (slot + 2) b p n;
         slot
       )
-      | _ when len = n -> match equal ids (slot + 2) b p n with
-        | true  -> slot
-        | false -> intern_id ids b p n (h + 1)
-      | _              -> intern_id ids b p n (h + 1)
+      | _ when holds_id ids slot b p n -> slot
+      | _                              -> intern_id ids b p n (h + 1)
   )
 
 let copy_id :=
@@ -161,13 +163,13 @@ let form_check :=
   )
 
 let observations :=
-  | (b : bytes) (observe key end count : u32) : u32 -> match key = end with
-    | true  -> count
-    | false -> (
+  | (b : bytes) (observe key end count : u32) : u32 -> match end - key with
+    | 0 -> count
+    | _ -> (
       let value := key + 12;
-      let _     := match matches b key "status" with
-        | true  -> 0
-        | false -> (
+      let _     := match key with
+        | _ when matches b key "status" -> 0
+        | _ -> (
           let _ := require (same_key b key observe);
           match kind (b, value) with
             | 34 -> 0
@@ -177,20 +179,28 @@ let observations :=
       observations b observe (following b value) end (count + 1)
     )
 
+// What the compiler does with a case.
+let verdict := (
+  | accepts
+  | rejects
+)
+
+// A check observes the status alone, and any other case one more field.
 let expectation :=
-  | (b : bytes) (obj : u32) : bool -> (
+  | (b : bytes) (obj : u32) : verdict -> (
     let observe  := nonempty b obj "observe";
     let expected := field b obj "expect";
     let status   := text_field b expected "status";
     let n        := observations b observe (expected + 12) (following b expected) 0;
-    let _        := match matches b observe "check" with
-      | true  -> require (n = 1)
-      | false -> require (n = 2);
-    match matches b status "accepted" with
-      | true  -> true
-      | false -> (
+    let fields   := match observe with
+      | _ when matches b observe "check" -> 1
+      | _                                -> 2;
+    let _ := require (n = fields);
+    match status with
+      | _ when matches b status "accepted" -> accepts
+      | _ -> (
         let _ := require (matches b status "rejected");
-        false
+        rejects
       )
   )
 
@@ -199,9 +209,9 @@ let digest_chars :=
     | 0 -> 0
     | _ -> (
       let x := get (b, p);
-      let _ := match x - 48 < 10 with
-        | true  -> 0
-        | false -> require (x - 97 < 6);
+      let _ := match x with
+        | _ when x - 48 < 10 -> 0
+        | _                  -> require (x - 97 < 6);
       digest_chars b (p + 1) (n - 1)
     )
 
@@ -213,9 +223,9 @@ let checksum :=
     let start  := start_at b digest + 1;
     let _      := digest_chars b start 64;
     let empty  := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-    let _      := match matches b digest empty with
-      | true  -> write 256
-      | false -> 0;
+    let _      := match digest with
+      | _ when matches b digest empty -> write 256
+      | _                             -> 0;
     let _ := send (b, start, 64);
     let _ := emit directory;
     let _ := send (b, start_at b file + 1, length b file);
@@ -265,15 +275,15 @@ let audit_case :=
     let _     := match field b obj "case" with
       | 0 -> manifest_file ids b obj named
       | _ -> legacy_file_row ids b obj named;
-    let _        := form_check b obj;
-    let accepted := expectation b obj;
+    let _      := form_check b obj;
+    let wanted := expectation b obj;
     match get (b, p) with
       | 80 -> (
         let _ := require (n = 4);
         let _ := require (two_digits b (p + 1) < 20);
-        let _ := match accepted with
-          | true  -> require (get (b, p + 3) = 97)
-          | false -> require (get (b, p + 3) = 98);
+        let _ := match wanted with
+          | accepts -> require (get (b, p + 3) = 97)
+          | rejects -> require (get (b, p + 3) = 98);
         1
       )
       | _  -> 0
@@ -282,9 +292,9 @@ let audit_case :=
 // Every interned ID ended at its row: no law lacks a case and no file in
 // tests/cases lacks a row.
 let settled :=
-  | (ids : bytes) (slot : u32) : u32 -> match slot = size ids with
-    | true  -> 0
-    | false -> (
+  | (ids : bytes) (slot : u32) : u32 -> match size ids - slot with
+    | 0 -> 0
+    | _ -> (
       let _ := match get (ids, slot + 1) with
         | 0 -> 0
         | _ -> require (get (ids, slot) = 3);
