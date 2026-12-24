@@ -79,7 +79,8 @@ cursor's declaration. Offsets and lines stay where they were.
 ```lyren
 let a : type 0 := 7
 
-let b := | (x : u32) : u32 -> x
+let b :=
+  | (x : u32) : u32 -> x
 ```
 
 On the last `x` the first check stops at `7` with E38. The second check

@@ -272,10 +272,9 @@ let euclidean :
   ∀ (v u : level) (a : type v) (r : a -> a -> type u) ->
     symmetric v u a r -> transitive v u a r ->
     ∀ (x y z : a) -> r x y -> r x z -> r y z :=
-  | (v u : level) (a : type v) (r : a -> a -> type u)
-    (sym : symmetric v u a r) (trans : transitive v u a r)
-    (x y z : a) (h : r x y) (k : r x z) : r y z ->
-    trans y x z (sym x y h) k
+  | (v u : level) (a : type v) (r : a -> a -> type u) (sym : symmetric v u a r)
+    (trans : transitive v u a r) (x y z : a) (h : r x y) (k : r x z) : r y z ->
+      trans y x z (sym x y h) k
 ```
 
 A use instantiates the quantifiers by application, as `trans y x z`
@@ -392,9 +391,11 @@ domains. Braces mark implicit binders. The prelude supplies `nat` and
 `usage` in `type 0` after every lexical and global name.
 
 ```lyren
-let ignore := | (n @ 0 : nat) -> 7
+let ignore :=
+  | (n @ 0 : nat) -> 7
 
-let forward := | (k @ 0 : nat) -> ignore k
+let forward :=
+  | (k @ 0 : nat) -> ignore k
 
 let shared :=
   | {q : usage} (f : ∀ (v @ q : nat) -> nat) (x @ q : nat) -> f x
