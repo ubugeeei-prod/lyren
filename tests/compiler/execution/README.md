@@ -542,6 +542,10 @@ Each of these changes made the replay fail when its cases were added.
 - Ending an arena without asking for the boxes that it still holds. Cases
   box_escape and box_escape_cell then complete.
 - Never marking an arena as ended. Case box_outlived_tree then gives 1.
+- Consuming the place that the body of an `alloc` scope names, as `attempt`
+  does. RUN.STORE.041 and 044 then end `invalid 1`, and 042 and 043
+  `invalid 3`.
+- Passing `attempt` as such a scope. RUN.STORE.045 then ends `invalid 3`.
 - Not restoring the surrounding provider after an `alloc` scope.
   RUN.STORE.006, 007 and 011 then fail with `oom`.
 - Before options printed, cases option_wide, option_nested and
