@@ -71,7 +71,7 @@ let append :=
       | {n : num} (x : (a, vec a n)) (r : vec a (plus n m)) -> cons (x.0, r)
     )
 
-let one : vec u32 (succ zero) := cons (1, nil {a := u32})
+let one : vec u32 (succ zero) := cons (1, nil)
 
 let two : vec u32 (succ (succ zero)) := append u32 (succ zero) one one
 ```
@@ -85,9 +85,9 @@ let two : vec u32 (succ (succ zero)) := append u32 (succ zero) one one
   statement it builds the sum at the parameters alone. An index cannot
   mention the sum (E58) nor live above its universe (E38).
 - **Constructors.** They take the parameters as implicit inputs, then those
-  that the alternative binds in braces, then the payload. An argument
-  [fixes them](README.md#implicit-inputs) where its type mentions them.
-  `nil` has no argument, so it needs `{a := u32}`.
+  that the alternative binds in braces, then the payload. The type expected
+  of the whole call [fixes them](README.md#implicit-inputs), or else the type
+  of the payload. If neither does, write `nil {a := u32}`.
 - **Induction.** The motive takes the indices before the element. The
   parameters are those of the motive's domain. A method takes the inputs of
   its constructor with their braces, and each hypothesis is about a component

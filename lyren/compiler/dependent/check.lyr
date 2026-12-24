@@ -167,13 +167,17 @@ let contextual :=
 
 // A function with implicit inputs, used where an explicit function type
 // is expected, is instantiated as an argument of that type's domain would
-// instantiate it. Without such a type it keeps its schema.
+// instantiate it. A value that has implicit inputs alone takes them from
+// the expected type itself. Without such a type both keep their schema.
 let instantiated :=
   | (b : bytes) (env term entry expected : u32) : u32 -> (
+    let alone  := explicit_after b (second b entry) = 0;
     let filled := match tag_of b expected with
-      | 11 when braces b (first b expected) = 0 ->
-        implicit_inputs b env entry term (second b expected)
-      | _                                       -> 0;
+      | 0 -> 0
+      | _ when implicit_input b expected -> 0
+      | _ when alone -> implicit_inputs b env entry term 0 expected
+      | 11           -> implicit_inputs b env entry term (second b expected) 0
+      | _            -> 0;
     match filled with
       | 0 -> entry
       | _ -> filled
@@ -240,25 +244,25 @@ let inhabits :=
       | _ -> value
   )
 
-// Fill the implicit inputs before an explicit one from the type actual of
-// its argument arg, so each use instantiates the schema afresh. A level
-// needs no check, a type must inhabit its domain. Each value becomes an
-// ordinary argument, which the kernel rechecks. Zero if an input has no
-// solution.
+// Fill the implicit inputs before an explicit one from the type wanted of
+// the call or the type actual of its argument arg, so each use instantiates
+// the schema afresh. A level needs no check, a type must inhabit its domain.
+// Each value becomes an ordinary argument, which the kernel rechecks. Zero
+// if an input has no solution.
 let implicit_inputs :=
-  | (b : bytes) (env fn arg actual : u32) : u32 -> (
+  | (b : bytes) (env fn arg actual wanted : u32) : u32 -> (
     let ty := second b fn;
     match true with
       | _ when failed b -> 0
       | _ when implicit_input b ty -> (
-        let found := solution b env (first b ty) (third b ty) actual;
+        let found := solution b env (first b ty) (third b ty) actual wanted;
 
         let value := match tag_of b ty with
           | 17 -> found
           | _  -> inhabits b env arg found (second b ty);
         match value with
           | 0 -> 0
-          | _ -> implicit_inputs b env (applied b env fn value) arg actual
+          | _ -> implicit_inputs b env (applied b env fn value) arg actual wanted
       )
       | _                          -> fn
   )
@@ -269,18 +273,34 @@ let multiplier :=
     | true  -> 0
     | false -> scaled b (second b key)
 
-// A positional argument fills the first explicit input. Infer it once at
-// that input's multiplier, since inference records each occurrence, then
-// fill the implicit inputs before it and check it against the filled
-// domain (E37). An implicit input it does not determine rejects it (E36).
+// A positional argument fills the first explicit input. The type wanted of
+// a constructor's call fixes its implicit inputs, so its payload checks
+// against a known domain.
 let implicit_call :=
-  | (b : bytes) (env fn arg : u32) -> (
+  | (b : bytes) (env fn arg expected : u32) -> (
+    let wanted := match tag_of b (head_of b (first b fn)) with
+      | 50 -> expected
+      | _  -> 0;
+    let filled := match wanted with
+      | 0 -> 0
+      | _ -> implicit_inputs b env fn arg 0 wanted;
+    match filled with
+      | 0 -> inferred_call b env fn arg wanted
+      | _ -> applied b env filled (argument b env filled arg)
+  )
+
+// Infer the argument once at the multiplier of its input, since inference
+// records each occurrence, then fill the implicit inputs before it and
+// check it against the filled domain (E37). An implicit input that nothing
+// determines rejects it (E36).
+let inferred_call :=
+  | (b : bytes) (env fn arg wanted : u32) : u32 -> (
     let explicit := explicit_after b (second b fn);
     match explicit with
       | 0 -> reject_at b 36 arg
       | _ -> (
         let entry  := infer_at b env arg (multiplier b (first b explicit));
-        let filled := implicit_inputs b env fn arg (second b entry);
+        let filled := implicit_inputs b env fn arg (second b entry) wanted;
         match filled with
           | 0 -> reject_at b 36 arg
           | _ -> applied b env filled (fits b arg entry (second b (second b filled)) 37)
@@ -291,7 +311,7 @@ let implicit_call :=
 // {x := v} fills the next input if it is implicit and named x. Its label
 // records the domain of that input as its fact.
 let argument :=
-  | (b : bytes) (env fn arg : u32) -> (
+  | (b : bytes) (env fn arg : u32) : u32 -> (
     let ty    := second b fn;
     let key   := first b ty;
     let fills := match tag_of b arg with
@@ -345,7 +365,7 @@ let named_call :=
   )
 
 let call :=
-  | (b : bytes) (env head arg : u32) -> (
+  | (b : bytes) (env head arg expected : u32) -> (
     let fn := synthesize b env head 0;
     let ty := second b fn;
     match tag_of b ty with
@@ -371,7 +391,7 @@ let call :=
           alternatives b left right (third b ty - 1)
         )
       | _ when tag_of b arg = 20   -> named_call b env fn arg
-      | _ when implicit_input b ty -> implicit_call b env fn arg
+      | _ when implicit_input b ty -> implicit_call b env fn arg expected
       | _                          -> applied b env fn (argument b env fn arg)
   )
 
@@ -522,7 +542,7 @@ let synthesize :=
       )
       | _ when scalar_type kind -> typed b term (universe b (level b 0 0))
       | _ when kind - 7 < 2     -> typed b term (node b 6 pos 0 0 0)
-      | 10 -> call b env (first b term) (second b term)
+      | 10 -> call b env (first b term) (second b term) expected
       | 11 -> quantified b env term
       | 46 -> quantified b env term
       | 45 when tag_of b expected = 46 -> package b env term expected

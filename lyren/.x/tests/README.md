@@ -411,7 +411,9 @@ the exit status, the reply and an empty line, as in
   `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
   `unused_linear` E49. A name that no scope resolves is E32 at that name,
   so `unbound_name` and `forward_reference`, a later binder's name, are
-  E32 too, as INF.NAME.007 and 012 observe. An argument outside its
+  E32 too, as INF.NAME.007 and 012 observe. An argument that leaves an
+  implicit input open is E36 at it, so `undetermined_input` is E36, as
+  PRF.SUM.034 observes. An argument outside its
   domain is E37 at it, so `input_mismatch` is E37, as PRF.REL.012
   observes. A value whose type or universe is not the declared one is
   E38, so `result_mismatch` and `level_mismatch` are E38, as PRF.REL.013
