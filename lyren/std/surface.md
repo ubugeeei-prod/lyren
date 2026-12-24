@@ -67,7 +67,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `parameters` | Declared types with two or more parameters, as `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Function inputs and clause values in generated code | checker and eval run them, gen `unsupported input` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |
-| `failure` | Failure effects with a payload type, as `fail oom`, and the postfix `?` | `unsupported effects`, `unsupported expression` | [#11](https://github.com/ubugeeei-prod/lyren/issues/11) |
+| `failure` | Failures of several types in one computation, as `fail oom, fail closed`. Results, `fail` and `?` in generated code. | `unsupported effects`, gen `unsupported name` | [#11](https://github.com/ubugeeei-prod/lyren/issues/11) |
 | `integers` | Division, shifts, bit operators and an equality test. Widths other than `u32` in generated code. | `div` is `rejected scope`, `&` and `==` are `unsupported expression`, gen `unsupported name` | [#64](https://github.com/ubugeeei-prod/lyren/issues/64), [#16](https://github.com/ubugeeei-prod/lyren/issues/16) |
 | `storage` | Arrays, byte literals, indexing, and any way to make a slice or a vector | `unsupported type`, `unsupported expression` | [#70](https://github.com/ubugeeei-prod/lyren/issues/70) |
 | `views` | A result that keeps the loan of its input, as a slice of a text does | [22 cases](../.x/tests/inference/views/) pending | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
