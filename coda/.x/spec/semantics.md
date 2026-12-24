@@ -38,7 +38,7 @@ defined. Every instruction on the way runs, even when nothing uses its result.
 
 ### Actions
 
-A run has a memory, an input, an output, a budget and a count of frames. Only
+A run has a memory, an input, an output, a budget and room for frames. Only
 actions read or change them. All their operands and results are words of 32
 bits.
 
@@ -61,10 +61,13 @@ names. If fewer are left it takes none, and the run ends *exhausted*, which is
 neither a result nor a trap. The budget belongs to the program, while the
 [fuel](#fuel) of an interpreter is a limit from outside.
 
-The count of frames starts at 0. `enter` traps if it is 255 and otherwise adds
-one. `leave` takes one away, modulo 2^32, and `frames` gives the count. No call
-and no return changes it. A producer whose language limits nested calls puts
-`enter` and `leave` where it needs them.
+A module says how many bytes of room its frames have together. `enter` takes the
+bytes that it names, and traps if fewer are left. `leave` gives as many back,
+modulo 2^32, and `room` says how many are left. No call and no return changes
+the room. A producer whose language limits nested calls puts `enter` and `leave`
+where it needs them. They count what that language takes for a frame, not what
+the machine code needs. So a call finds no room at the same place in every
+form of a program.
 
 ### Fuel
 
@@ -89,6 +92,7 @@ remove one that can happen.
 Actions keep their order among each other, among the calls and among the traps.
 A pass may drop one only if no run can tell. So the results stay the same, and
 so do the output, the end of a run and the units that it has spent by then.
+Only the [joined charges](#charges) below give up a part of this.
 
 No instruction is undefined for some input. A form that would let a pass
 assume something is not part of any version: an operation that promises not
@@ -99,6 +103,33 @@ again. Without either, the check stays in the program.
 
 A guess is an ordinary branch. The path for the wrong guess is the original
 code, so the program means the same if the guess is always wrong.
+
+### Charges
+
+`spend`, `enter` and `leave` are charges. A pass may join two of one kind in a
+block, if the sum is at most 2147483647.
+
+- `spend a` and a later `spend b` become `spend a+b` at the place of the first.
+  Between them stands no call, nothing that can trap, and no action other than
+  `leave` and `room`. The run ends exhausted for the same budgets as before and
+  with the same output. It can end before it has paid a, so an exhausted run may
+  have spent fewer units. A run with any other end has spent the same.
+- `enter a` and a later `enter b` become `enter a+b` at the place of the first.
+  Between them stands no call, nothing that can trap, and no action. The run
+  traps if less room than a+b is left, as before. Nobody can tell which of the
+  two found too little.
+- `leave a` and a later `leave b` become `leave a+b` at the place of either one.
+  Between them stands no call, no `enter` and no `room`. A trap may stand there,
+  since nothing reads the room after the end of a run.
+
+A load or a store may stand between two charges too if a fact or a check in
+front of it shows that it cannot trap.
+
+The numbers in a charge belong to the program. An inlined body keeps the `enter`
+and the `leave` of its function, which these rules can join with those of the
+caller. No pass takes less room for a call than the producer has asked for, and
+none changes the room that the module states. Otherwise a program could nest
+more calls after a pass, and its result would depend on the optimizer.
 
 ## Memory
 
