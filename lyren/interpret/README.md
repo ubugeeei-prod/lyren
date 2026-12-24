@@ -38,7 +38,7 @@ between files. For the run filter, then join these files in this order.
 7. [operators.lyr](operators.lyr) runs the operators on integers and truth
    values.
 8. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
-   `saturating.add`.
+   `saturating.add`, and the same forms of `sub` and `mul`.
 9. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
 10. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
 11. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
@@ -337,8 +337,9 @@ the caller's scope, then runs the clause in a frame of its own. As
 
 `+`, `-`, `*`, `&`, `|`, `^` and the comparisons take two integers of one
 type, `~` and the shifts one, and `∧`, `∨` and `¬` take truth values.
-`checked.add`, `overflowing.add`, `saturating.add`, `div`, `mod`, `quot` and
-`rem` take two integers as `+` does. How they run, and how an addition finds the
+`checked.add`, `overflowing.add` and `saturating.add`, the same forms of `sub`
+and `mul`, `div`, `mod`, `quot` and `rem` take two integers as `+` does. How
+they run, and how an addition finds the
 width at which it wraps, are on [a page of their own](operators.md).
 
 ## Arrays
@@ -625,10 +626,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 119,032 of the
-655,359 bytes and about 31,700 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 120,932 of the
+655,359 bytes and about 32,200 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 39,449 bytes and about 11,200 tokens. A written byte
+the lexer's text decoder, 39,849 bytes and about 11,300 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.

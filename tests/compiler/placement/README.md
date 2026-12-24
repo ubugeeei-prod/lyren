@@ -450,6 +450,9 @@ generator refuses is listed with its verdict, as a case is.
 | sum_partial | `checked.add (u32 1)`, a call with one operand. | unsupported input at `checked.add` |
 | sum_right | `checked.add (u32 1) true`. | rejected type at `true` |
 | sum_hidden | `checked.add` where a parameter is named `checked`. | unsupported expression at `checked.add` |
+| difference_model | The same three forms of `sub`, on eight pairs of edge words and eight random ones. | the lines that Python's integers give |
+| difference_left | `checked.sub true (u32 1)`. | rejected type at `true` |
+| product_model | The same three forms of `mul`, with zero on either side and 65536 squared among the edge words. | the lines that Python's integers give |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at

@@ -107,7 +107,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-172,400 bytes and 44,800 tokens, the settling filter 56,600 bytes
+172,800 bytes and 44,900 tokens, the settling filter 57,000 bytes
 and 15,500 tokens, and the parse filter 84,200 bytes and 23,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -235,7 +235,7 @@ supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the constructors
 `f32 : f32 -> f32` and `f64 : f64 -> f64`, `checked.add`, `overflowing.add` and `saturating.add` on two integers of
-one type, the storage words
+one type and the same forms of `sub` and `mul`, the storage words
 `box` and `box.init : a -> box a / alloc, fail`,
 `arena : u32 -> provider` and `alloc`, which makes a handler of a
 provider, the members of `ptr`, see the [rules](rules.md), the failure

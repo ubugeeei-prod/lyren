@@ -208,8 +208,12 @@ inputs, type parameters, sums, records and overload sets.
   result, the second for an overflow flag and the third to clamp. For
   operands of type `t` this fragment gives them the types `option t`,
   `bool` and `t`. A call needs both operands, so `checked.add x` is
-  unsupported. The [reference evaluator](../interpret/operators.md#sums-that-may-overflow)
-  runs them at up to 64 bits.
+  unsupported. The [reference evaluator](../interpret/operators.md#results-that-may-overflow)
+  runs them at up to 64 bits. `sub` and `mul` in the place of `add` give the
+  same three forms of a difference and a product. No chapter spells these:
+  they follow `checked.add`, as `checked_sub` and `checked_mul` follow
+  `checked_add` in the [library](../std/README.md). The three members are no
+  prelude words, so `sub` and `mul` stay free as names.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
