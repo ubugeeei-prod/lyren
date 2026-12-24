@@ -1,6 +1,7 @@
 // Typed term graph. Sorts: 1 exact natural, 2 eight-bit wrapping, 3 proposition.
 // Kinds: 1 variable, 2 constant, 3 addition, 4 multiplication, 5 application
-// of a function to one input, 6 strict and 7 non-strict comparison. A term
+// of a function to one input, 6 strict and 7 non-strict comparison and 8 a
+// law, which holds for every value of a variable. A term
 // may only refer to earlier terms, so every graph is acyclic. Term t
 // occupies five words: kind, sort, two operands and its depth.
 let failure_capacity :=
@@ -23,6 +24,7 @@ let open_arena :=
         let _ := set_word arena 8 (cache_base 0);
         let _ := set_word arena 9  words;
         let _ := set_word arena 10 0;
+        let _ := set_word arena 14 0;
         0
       )
   )
@@ -32,11 +34,12 @@ let open_arena :=
 // 11 and, 12 or and 13 implies. Version 3 also adds abstract elements of
 // sort 4, proofs of sort 5 that inhabit a path, 14 path between two
 // elements of one type and 15 conversion, a judgement no search decides.
-// Version 4 adds declared sorts and application.
+// Version 4 adds declared sorts and application, version 5 laws and the
+// constructors of a declared sort.
 let declare_signature :=
   | (arena : bytes) (id version : u32) : u32 -> match true with
     | _ when 0 < word_at arena 2 -> fail_arena arena 5
-    | _ when id == 1 -> match version - 1 < 4 with
+    | _ when id == 1 -> match version - 1 < 5 with
       | true  -> (
         let _ := set_word arena 2 id;
         set_word arena 3 version
@@ -52,6 +55,9 @@ let paths :=
 
 let functions :=
   | (arena : bytes) : bool -> 3 < word_at arena 3
+
+let laws :=
+  | (arena : bytes) : bool -> 4 < word_at arena 3
 
 let term_word :=
   | (arena : bytes) (t field : u32) -> word_at arena (term_base 0 + t * 5 + field)
@@ -273,12 +279,20 @@ let find_assumption :=
     | _ when assumption_word arena i 0 == stable -> i
     | _                                          -> find_assumption arena stable (i + 1)
 
+// A fact is a proposition or a law of sort 6. A goal is never a law: its
+// variables already stand for any value.
+let stateless :=
+  | (arena : bytes) (t : u32) : bool -> match sort_of_known arena t with
+    | 3 -> false
+    | 6 -> false
+    | _ -> true
+
 // Stable identities are unique among the facts in scope.
 let assume :=
   | (arena : bytes) (stable t : u32) : u32 -> (
     let n := assumption_count arena;
     match true with
-      | _ when unequal (sort_of_known arena t) 3  -> fail_arena arena 2
+      | _ when stateless arena t -> fail_arena arena 2
       | _ when find_assumption arena stable 0 < n -> fail_arena arena 6
       | _ when n == assumption_limit 0 -> fail_arena arena (failure_capacity 0)
       | _ -> (
@@ -290,8 +304,8 @@ let assume :=
   )
 
 // A snapshot records every count. Popping it removes later variables,
-// terms, facts, sorts and cached results, including results derived from
-// them.
+// terms, facts, sorts, constructors and cached results, including results
+// derived from them.
 let push_scope :=
   | (arena : bytes) : u32 -> (
     let depth := scope_depth arena;
@@ -300,10 +314,11 @@ let push_scope :=
       | false -> (
         let at := scope_base 0 + depth * scope_width 0;
         let _  := set_word arena at (slot_count arena);
-        let _  := set_word arena (at + 1) (term_count       arena);
-        let _  := set_word arena (at + 2) (assumption_count arena);
-        let _  := set_word arena (at + 3) (cache_end        arena);
-        let _  := set_word arena (at + 4) (sort_count       arena);
+        let _  := set_word arena (at + 1) (term_count        arena);
+        let _  := set_word arena (at + 2) (assumption_count  arena);
+        let _  := set_word arena (at + 3) (cache_end         arena);
+        let _  := set_word arena (at + 4) (sort_count        arena);
+        let _  := set_word arena (at + 5) (constructor_count arena);
         set_word arena 7 (depth + 1)
       )
   )
@@ -320,6 +335,7 @@ let pop_scope :=
         let _  := set_word arena 6  (word_at arena (at + 2));
         let _  := set_word arena 8  (word_at arena (at + 3));
         let _  := set_word arena 10 (word_at arena (at + 4));
+        let _  := set_word arena 14 (word_at arena (at + 5));
         set_word arena 7 (depth - 1)
       )
   )
@@ -404,10 +420,8 @@ let check_leaf :=
     match true with
       | _ when kind == 9    -> (at + 1, 3)
       | _ when end < at + 3 -> (0, 0)
-      | _ when kind == 1    -> match operand < slot_count arena with
-        | true  -> match slot_word arena operand % 256 == sort_id with
-          | true  -> (at + 3, sort_id)
-          | false -> (0, 0)
+      | _ when kind == 1    -> match variable_known arena operand sort_id with
+        | true  -> (at + 3, sort_id)
         | false -> (0, 0)
       | _ -> match fits_sort sort_id operand with
         | true  -> (at + 3, sort_id)
@@ -423,6 +437,7 @@ let form_sort :=
     let stated := word_at arena (at + 1);
     match true with
       | _ when kind == 5          -> applied_sort arena stated left right
+      | _ when kind == 8          -> law_sort arena at middle left right
       | _ when unequal left right -> 0
       | _ when kind - 3 < 2  -> match true with
         | _ when unequal stated left -> 0
@@ -503,3 +518,135 @@ let same_form :=
       | true  -> same_words arena x y length
       | false -> false
   )
+
+// Laws and constructors, which version 5 of the signature adds. A law is a
+// path that holds for every value of the variables it lists. Its form is
+// kind 8, the variable and the rest of the law. The constructors of a
+// carrier are functions into it that together reach each of its elements,
+// so a claim about every element follows from one case per constructor.
+let declare_law :=
+  | (arena : bytes) (v body : u32) : u32 -> match true with
+    | _ when law_variable arena v -> match law_body arena body with
+      | false -> fail_arena arena 2
+      | true  -> match lists_slot arena body (term_word arena v 2) with
+        | true  -> fail_arena arena 2
+        | false -> add_term arena 8 6 v body
+    | _                           -> fail_arena arena 2
+
+let law_variable :=
+  | (arena : bytes) (v : u32) : bool -> match laws arena with
+    | false -> false
+    | true  -> match element_sort arena (sort_of_known arena v) with
+      | true  -> term_kind arena v == 1
+      | false -> false
+
+// The rest is another law or a path between elements. A path between
+// proofs has no law, because the type of a proof can name a variable.
+let law_body :=
+  | (arena : bytes) (body : u32) : bool -> match sort_of_known arena body with
+    | 6 -> true
+    | 3 -> match term_kind arena body with
+      | 14 -> element_sort arena (term_sort arena (term_word arena body 2))
+      | _  -> false
+    | _ -> false
+
+let lists_slot :=
+  | (arena : bytes) (body slot : u32) : bool -> match term_kind arena body with
+    | 8 -> match term_word arena (term_word arena body 2) 2 == slot with
+      | true  -> true
+      | false -> lists_slot arena (term_word arena body 3) slot
+    | _ -> false
+
+// The sort of an untrusted law form, or zero.
+let law_sort :=
+  | (arena : bytes) (at middle left right : u32) : u32 -> match true with
+    | _ when unequal (word_at arena (at + 1)) 1 -> 0
+    | _ when element_sort arena left -> match right with
+      | 6 -> 6
+      | 3 -> match word_at arena middle with
+        | 14 -> 6
+        | _  -> 0
+      | _ -> 0
+    | _                              -> 0
+
+// The sort after every input of a function sort.
+let result_sort :=
+  | (arena : bytes) (sort_id : u32) : u32 -> match sort_of_arrow arena sort_id 1 with
+    | 0 -> sort_id
+    | _ -> result_sort arena (sort_of_arrow arena sort_id 1)
+
+let input_count :=
+  | (arena : bytes) (sort_id n : u32) : u32 -> match sort_of_arrow arena sort_id 1 with
+    | 0 -> n
+    | _ -> input_count arena (sort_of_arrow arena sort_id 1) (n + 1)
+
+let constructor_slot :=
+  | (arena : bytes) (k : u32) -> word_at arena (constructor_base 0 + k)
+
+// The carrier that constructor k builds.
+let built_sort :=
+  | (arena : bytes) (k : u32) : u32 ->
+    result_sort arena (slot_word arena (constructor_slot arena k))
+
+let find_constructor :=
+  | (arena : bytes) (slot k : u32) : u32 -> match true with
+    | _ when k == constructor_count arena     -> k
+    | _ when constructor_slot arena k == slot -> k
+    | _                                       -> find_constructor arena slot (k + 1)
+
+// An input is the carrier itself or a sort declared before it. No such sort
+// can mention the carrier, so no constructor takes a function on it.
+let inputs_fit :=
+  | (arena : bytes) (sort_id carrier : u32) : bool ->
+    match sort_of_arrow arena sort_id 0 with
+      | 0 -> true
+      | _ when carrier < sort_of_arrow arena sort_id 0 -> false
+      | _ -> inputs_fit arena (sort_of_arrow arena sort_id 1) carrier
+
+// Declare a variable as the next constructor of the carrier it leads to.
+let declare_constructor :=
+  | (arena : bytes) (t : u32) : u32 -> (
+    let n       := constructor_count arena;
+    let sort_id := sort_of_known arena t;
+    let carrier := result_sort arena sort_id;
+    let valid   := match law_variable arena t with
+      | false -> false
+      | true  -> match declared_sort arena carrier with
+        | true  -> inputs_fit arena sort_id carrier
+        | false -> false;
+    match true with
+      | _ when n == constructor_limit 0 -> fail_arena arena (failure_capacity 0)
+      | _ when valid -> (
+        let slot := term_word arena t 2;
+        match find_constructor arena slot 0 < n with
+          | true  -> fail_arena arena 2
+          | false -> (
+            let _ := set_word arena (constructor_base 0 + n) slot;
+            set_word arena 14 (n + 1)
+          )
+      )
+      | _            -> fail_arena arena 2
+  )
+
+// Slots from 16 are variables of the certificate itself. Such a slot has
+// one sort in the whole certificate, fixed by its first use.
+let local_slot :=
+  | (slot : u32) : bool -> slot - 16 < 16
+
+let local_sort :=
+  | (arena : bytes) (slot : u32) : u32 -> word_at arena (local_base 0 + slot - 16)
+
+let claim_local :=
+  | (arena : bytes) (slot sort_id : u32) : bool -> match local_sort arena slot with
+    | 0 -> match laws arena with
+      | false -> false
+      | true  -> match element_sort arena sort_id with
+        | true  -> set_word arena (local_base 0 + slot - 16) sort_id == sort_id
+        | false -> false
+    | _ -> local_sort arena slot == sort_id
+
+let variable_known :=
+  | (arena : bytes) (slot sort_id : u32) : bool -> match true with
+    | _ when slot < slot_count arena -> slot_word arena slot % 256 == sort_id
+    | _ when local_slot slot         -> claim_local arena slot sort_id
+    | _                              -> false

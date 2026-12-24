@@ -4,7 +4,7 @@
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
 network, libc or global allocator. Every word of state lives in regions
-the caller owns: an arena of at least 34,816 bytes, the command stream
+the caller owns: an arena of at least 35,904 bytes, the command stream
 and the output region. Exhaustion is reported as a failure code. The
 library itself never allocates.
 
@@ -84,7 +84,7 @@ no other knowledge of the solver:
 | `run_session arena input output` | Run the commands, return the number of output words or 0 when the output region is too small |
 | `word_at region i` | Read output word i |
 
-`arena` has at least 34,816 bytes, and more room keeps more proofs in the
+`arena` has at least 35,904 bytes, and more room keeps more proofs in the
 cache. `input` holds exactly the command words. `output` takes at most
 2,052 words per solve, 2 per replay and 3 at the end. The regions must not
 overlap. Their old contents do not matter, and nothing is kept between
@@ -162,6 +162,8 @@ acyclic.
 | 14 | element | path term the proof inhabits |
 | 15 | apply | function term, input term |
 | 16 | sort | domain and codomain, or two zeros |
+| 17 | law | variable term, path or law term |
+| 18 | constructor | variable term |
 
 Output word 0 holds the number of output words. A solve appends 11,
 status, detail, cost and a payload. Status 1 is a proof whose detail is
@@ -220,6 +222,24 @@ and reuses its number.
 
 `path f g` between two functions is a proposition like any other path.
 Popping a scope also removes the sorts declared since the push.
+
+## Laws and constructors
+
+Version 5 adds laws and constructors. Command 17 puts a variable in front
+of a path between elements, or in front of another law, and gives a term
+that only `assume` accepts. The law `∀ (m : nat) -> f (suc m) = suc (f m)`
+is the path, then command 17 with m. A law lists a variable once. The
+variable is an ordinary one of the session, and its other uses mean what
+they meant before.
+
+Command 18 declares a variable as the next constructor of the carrier that
+its sort leads to. Each input of a constructor is the carrier or a sort
+declared before it. Declare every constructor before the first goal that
+needs induction: a proof has one case for each constructor in scope.
+Popping a scope removes the constructors declared since the push.
+
+Search does not use laws or constructors yet. With either in scope, a path
+goal without a derivation answers 3 with reason 3 and claims no model.
 
 ## Paths
 
@@ -308,10 +328,21 @@ earlier nodes. The last node must conclude the goal.
 | 5 path symmetry | none | The conclusion swaps the sides of its one premise |
 | 6 path transitivity | none | The right side of the first premise is the left of the second |
 | 7 path congruence | none | Both sides are applications, the first premise joins their functions and the second their inputs |
+| 8 instance | none | The conclusion is the path of the law in the premise with one form for each listed variable |
+| 9 hypothesis | none | The conclusion is a path. It stays open |
+| 10 induction | slot of the variable, then a slot for each input of each constructor | Each premise proves the case of one constructor, in the order of their declaration |
+
+Rules 8 to 10 need version 5. Slots 16 to 31 are variables of the
+certificate. The first use of such a slot fixes its sort. In rule 10 the
+inputs of a case are such variables. They are distinct, and neither the
+conclusion nor a hypothesis that stays open may use them. An instance needs
+a form for every listed variable, so a law that lists a variable without
+using it has none.
 
 Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
-rule, 4 foreign assumption, 5 failed rule check, 6 other goal and
-7 other signature. An invalid certificate never falls back to search.
+rule, 4 foreign assumption, 5 failed rule check, 6 other goal,
+7 other signature and 8 a hypothesis or a certificate variable that is still
+open. An invalid certificate never falls back to search.
 
 ## Lyren kernel
 
@@ -394,12 +425,13 @@ factor. The eight-bit enumeration stops at two variables.
 Propositions have countermodels of at most three worlds and no proofs.
 Functions take and return elements, not naturals, words or proofs, so a
 path and a comparison share no term. A term has at most 64 levels, and a
-certificate form with more is malformed. Rational, polynomial and
-inductive theories are not implemented. The [kernel adapter](#what-the-kernel-lacks)
-rebuilds fewer certificates than replay accepts.
+certificate form with more is malformed. A session has 16 constructors
+and a certificate 16 variables of its own. Rational and polynomial
+theories are not implemented. The [kernel adapter](#what-the-kernel-lacks)
+rebuilds fewer certificates than replay accepts, and none with rules 8
+to 10.
 
-The library with the wire checks is about 100 KB of source. Like the
+The library with the wire checks is about 130 KB of source. Like the
 adapter it passes through the workspace's input filter, which leaves
-about 64 KB and 18,400 C0 tokens. A further theory still fits beside it,
-but the C0 token limit will call for a unit of its own behind the same
-wire format.
+about 82 KB and 22,400 of the 27,097 C0 tokens that a unit may have. A
+further theory will need a unit of its own behind the same wire format.
