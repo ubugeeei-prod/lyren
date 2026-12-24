@@ -35,7 +35,8 @@ the library modules written in that dialect, so far `option`. The other
 libraries in [lyren/std](README.md) are written in
 S0. They hold words and bytes only, because S0 has no type parameters. They
 show the contracts and their tests, and each has to be written again as a
-generic module.
+generic module. Many are [modules](README.md#modules) that an S0 program can
+import, and the tools of this repository [move to them](helpers.md).
 
 ## How to read the tables
 
