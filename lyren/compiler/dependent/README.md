@@ -229,8 +229,10 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
 - Each ordinary argument must inhabit the next domain. The checker
   substitutes it into the codomain and the function body, freshening
   remaining binders and reducing applications exposed by substitution.
-  It compares Pi types under a shared fresh variable. Partial applications
-  retain the remaining parameters. Result annotations are optional.
+  It compares Pi types under a shared fresh variable, and a clause with any
+  other function by [what both give there](../../.x/spec/12-kernel.md#eta-for-functions).
+  Partial applications retain the remaining parameters. Result annotations are
+  optional.
 
 For example, the following declarations exercise grouped parameters,
 type-valued functions, partial application and a value-dependent domain.
@@ -550,5 +552,6 @@ fourteen exhaust the arena (E39). The
 This fragment requires written universe levels, apart from the one-letter
 level names that a signature or a declaration's clause inputs leave
 unbound. It omits bare `type` inference, usage inference beyond zero, eta
-conversion, local lets, patterns, tactics, recursive functions, arithmetic
-on values and code for more than [scalar programs](specialize.md).
+for pairs and paths, local lets, patterns, tactics, recursive functions,
+arithmetic on values and code for more than
+[scalar programs](specialize.md).

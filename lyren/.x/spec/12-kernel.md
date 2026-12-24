@@ -97,6 +97,22 @@ faces and systems of this section. The [dependent checker](../../compiler/depend
 has no dimensions, systems or composition yet. [Its plan](../../compiler/dependent/cubical.md)
 says in which order they come and what the kernel checks.
 
+## Eta for functions
+
+A clause converts to a function if both agree at a fresh input. This is the
+stage contract of the [dependent checker](../../compiler/dependent/README.md):
+
+```text
+(| (x : a) -> t) and g convert if t and g x do, for a fresh x : a
+```
+
+- The rule holds in either order, below several inputs, for an implicit input and
+  where the type of the result depends on x. Usage and braces belong to the type,
+  which both sides share.
+- Two variables or calls still convert only as terms. So `refl` does not prove
+  that two functions are equal because their values are. That needs a path.
+- Pairs and paths have no such rule.
+
 ## Path induction
 
 The [dependent checker](../../compiler/dependent/paths.md) has no interval
