@@ -123,6 +123,22 @@ value. Status 1 means it failed and already dropped what it held.
   parts left to right, as [decisions](#lowering) do the fields of a sum. Each tuple
   type has one record with the types of its parts, so two that are written apart
   are equal words. A program that prints one ends with its own `report_product`.
+- **Floating numbers.** S0 has none, so the program computes on the bits of
+  IEEE 754. An `f32` is a word and an `f64` is two, which pass, return and land
+  as the halves of a `u64` do. The generator rounds the exact value of a
+  numeral once, to nearest with ties to even, as the
+  [evaluator](../interpret/floats.md#literals) does and with the same code, and
+  spells its bits: `f32 0.1` is `1036831949`. `f32_order` and `f64_order` give 0
+  for the first number below the second, 1 for equal ones, as the two zeros
+  are, 2 for the first above and 3 with a NaN. An order selects from them:
+  `let v5 := match f64_order v1 v2 v3 v4 with | 0 -> 1 | 1 -> 1 | _ -> 0;` is
+  `x ≤ y`, which is not the negation of `y < x`, since a NaN stands in no
+  order. `ieee.equal` is the 1 alone, and `bits.equal` compares the words.
+  A numeral counts the work on its digits, a step for each eight bytes of the
+  long integers. One of 2,000 digits fits, and one of 4,000 reaches limit 4. An
+  order of two `f32`s takes about 1,060 B0 instructions and one of two `f64`s
+  3,040, and a program that prints an `f64` has 740 more than one that prints a
+  `u64`.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,

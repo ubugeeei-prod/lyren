@@ -1,0 +1,173 @@
+// What a generated program needs for floating numbers, which S0 does not have:
+// it computes on their bits. It joins after runtime_integers.lyr, and only the
+// programs whose first line ends in floats need it, see floats.lyr. An f32 is a
+// word, and an f64 is two, its low and its high half.
+let f32_nan :=
+  | (x : u32) : bool -> 4278190080 < x * 2
+
+let f64_nan :=
+  | (low high : u32) : bool -> match high * 2 = 4292870144 with
+    | true  -> 0 < low
+    | false -> 4292870144 < high * 2
+
+// The bits of a number as a word that S0's < orders. The bits of a positive
+// number grow with it and those of a negative one shrink, and both zeros give
+// 2^31.
+let f32_key :=
+  | (x : u32) : u32 -> match x < 2147483648 with
+    | true  -> x + 2147483648
+    | false -> 0 - x
+
+let f64_key :=
+  | (low high : u32) : (u32, u32) -> match high < 2147483648 with
+    | true  -> (low, high + 2147483648)
+    | false -> wide_difference 0 0 low high
+
+// 0 for the first number below the second, 1 for equal ones, 2 for the first
+// above and 3 with a NaN.
+let f32_order :=
+  | (x y : u32) : u32 -> (
+    let first  := f32_key x;
+    let second := f32_key y;
+    match true with
+      | _ when f32_nan x      -> 3
+      | _ when f32_nan y      -> 3
+      | _ when first < second -> 0
+      | _ when first = second -> 1
+      | _                     -> 2
+  )
+
+let f64_order :=
+  | (low high other other_high : u32) : u32 -> (
+    let (first,  first_high)  := f64_key low   high;
+    let (second, second_high) := f64_key other other_high;
+    match true with
+      | _ when f64_nan low high         -> 3
+      | _ when f64_nan other other_high -> 3
+      | _ when wide_below first first_high second second_high -> 0
+      | _ when wide_same first first_high second second_high  -> 1
+      | _                                                     -> 2
+  )
+
+// A number as the reference evaluator prints it: an integer below 2^64 in
+// decimal, as 16777216, and any other in hex, as 0x1.8p+0 for 1.5. A subnormal
+// one starts with 0x0 and has the least normal exponent. Zero keeps its sign,
+// and what no numeral names prints as inf, -inf or nan.
+let report_f32 :=
+  | (m : bytes) (outcome bits : u32) : u32 ->
+    report_float m outcome (bits, 0) 8388608 255
+
+let report_f64 :=
+  | (m : bytes) (outcome low : u32) : u32 ->
+    report_float m outcome (kept m 0, low) 1048576 2047
+
+// A part of a product and the text behind it.
+let say_f32 :=
+  | (m : bytes) (bits : u32) (after : bytes) : u32 -> (
+    let _ := print_float m (bits, 0) 8388608 255;
+    say m after
+  )
+
+let say_f64 :=
+  | (m : bytes) (low high : u32) (after : bytes) : u32 -> (
+    let _ := print_float m (high, low) 1048576 2047;
+    say m after
+  )
+
+// words holds the bits from the sign down, step is two to the bits of the
+// fraction in the first word, and last is the field of an infinity.
+let report_float :=
+  | (m : bytes) (outcome : u32) (words : (u32, u32)) (step last : u32) : u32 ->
+    match outcome with
+      | 0 -> (
+        let _ := machine_text m "value " 0;
+        let _ := print_float m words step last;
+        machine_write m 10
+      )
+      | _ -> 0
+
+// The fraction prints from a pair of words whose highest bit is its first.
+let print_float :=
+  | (m : bytes) (words : (u32, u32)) (step last : u32) : u32 -> (
+    let (word, rest) := words;
+    let field := word / step % (last + 1);
+    let high  := word % step * (last + 1) * 2 + rest / step;
+    let low   := rest * (last + 1) * 2;
+    let blank := match high with
+      | 0 -> low = 0
+      | _ -> false;
+    let nan := match field = last with
+      | true  -> match blank with
+        | true  -> false
+        | false -> true
+      | false -> false;
+    let _ := match true with
+      | _ when nan               -> 0
+      | _ when word < 2147483648 -> 0
+      | _                        -> machine_write m 45;
+    match field with
+      | 0 when blank -> machine_write m 48
+      | 0            -> print_scaled m 48 high low 1 (last / 2)
+      | _ when nan   -> machine_text m "nan" 0
+      | _ when 0 < last - field -> print_normal m high low field (last / 2)
+      | _                       -> machine_text m "inf" 0
+  )
+
+// A normal number, 1 and the fraction times two to the field less one.
+let print_normal :=
+  | (m : bytes) (high low field one : u32) : u32 -> (
+    let upper := 2147483648 + high / 2;
+    let lower := high % 2 * 2147483648 + low / 2;
+    let down  := 63 - (field - one);
+    let scale := float_power (down % 32) 1;
+    let (whole, units, left) := match down < 32 with
+      | true  -> (
+        let moved := upper % scale * float_power (32 - down) 1;
+        (upper / scale, moved + lower / scale, lower % scale)
+      )
+      | false -> match lower with
+        | 0 -> (0, upper / scale, upper % scale)
+        | _ -> (0, 0, 1);
+    match true with
+      | _ when 63 < down -> print_scaled m 49 high low field one
+      | _ when 0 < left  -> print_scaled m 49 high low field one
+      | _                -> print_wide m units whole
+  )
+
+let float_power :=
+  | (n power : u32) : u32 -> match n with
+    | 0 -> power
+    | _ -> float_power (n - 1) (power * 2)
+
+let print_scaled :=
+  | (m : bytes) (lead high low field one : u32) : u32 -> (
+    let _ := machine_text m "0x" 0;
+    let _ := machine_write m lead;
+    let _ := match high with
+      | 0 when low = 0 -> 0
+      | _ -> (
+        let _ := machine_write m 46;
+        print_fraction m high low
+      );
+    let _ := machine_write m 112;
+    match field < one with
+      | true  -> (
+        let _ := machine_write m 45;
+        machine_decimal m (one - field)
+      )
+      | false -> (
+        let _ := machine_write m 43;
+        machine_decimal m (field - one)
+      )
+  )
+
+let print_fraction :=
+  | (m : bytes) (high low : u32) : u32 -> match high with
+    | 0 when low = 0 -> 0
+    | _ -> (
+      let digit := high / 268435456;
+      let _     := match digit < 10 with
+        | true  -> machine_write m (48 + digit)
+        | false -> machine_write m (87 + digit);
+      print_fraction m (high * 16 + low / 268435456) (low * 16)
+    )

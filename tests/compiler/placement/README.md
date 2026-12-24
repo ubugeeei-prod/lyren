@@ -334,6 +334,8 @@ Each of these changes made the replay fail when it was tried.
   `value false`.
 - `wide_same` compares the low halves alone: wide_match logs `10 20 10`.
 - `keep` keeps nothing: wide_flow logs `5` first.
+- `f32_key` or `f64_key` leaves negative numbers as they are: float_order logs
+  ` yynn` for -1 and -2, or for minus infinity and the least number.
 - A numeral that nothing types is rejected where a `u32` does not hold it:
   wide_word is rejected for type.
 - A result of a box is taken for a box, as before: attempt_box drops its

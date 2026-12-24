@@ -248,14 +248,26 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_bare | `3 = 3`, two numerals without a type. | unsupported expression at `3` |
 | equal_signs | `i64 1 = u64 1`. | rejected type at `u64` |
 | equal_guessed | `n = i64 3` after `let n := 3;`. | unsupported expression at `i64` |
-| name_float | `f32 1`. | unsupported name at `f32` |
-| float_relation | `ieee.equal` of two numbers. | unsupported expression at `ieee.equal` |
-| name_input | An input of the type `f64`. | unsupported name at `f64` |
+| name_float | `f32 1`. | `value 1` |
+| float_relation | `ieee.equal` and `bits.equal` of the two zeros of `f64`. | `value true` |
+| name_input | An input and a result of the type `f64`. | `value 0x1p-1` |
 | name_held | An input of a sum at `f32`, whose field rounds. | unsupported instance at `held` |
 | name_passed | `arena` as a value. | unsupported name at `arena` |
 | name_exact | An input of the type `int`. | unsupported name at `int` |
 | name_member | `add 3`, a member without its family. | rejected scope at `add` |
 | name_value | `some` as a type. | rejected scope at `some` |
+| float_rounded | Ties, a number just above one, and the ends of both ranges, as bits. | `value "yyyyy yyyyy"` |
+| float_order | `<`, `≤`, `>` and `≥` at `f32` and `f64`: zeros, signs, neighbors and infinities. | logs four letters for each pair, then `value " yynn"` |
+| float_least | `f32 (-2.5e-40)`, a subnormal number. | `value -0x0.0571ccp-126` |
+| float_whole | The greatest `f64` below 2^64. | `value 18446744073709549568` |
+| float_infinity | `f64 (-1e400)`. | `value -inf` |
+| float_passed | An `f64` in calls, a match with a guard and an instance beside one at `f32`. | `value 0x1.6p+1` |
+| float_mixed | `x < n` of an `f64` and a `u32`. | rejected type at `n` |
+| float_wider | An `f32` where a call takes an `f64`. | rejected type at `f32` |
+| float_guess | `n < x` of an `f64` after `let n := 3;`. | unsupported expression at `x` |
+| float_pattern | `1` as a pattern of an `f32`. | unsupported expression at `1` |
+| float_sum | `f64 0.1 + 0.2`. | unsupported expression at `f64` |
+| float_bounded | `div (f32 3) 2`, which takes integers. | unsupported expression at `div` |
 | cell_region | A write through a loan of region `r`, as EFF.STATE.001. | `value 7` |
 | cell_second | Two loans, as EFF.STATE.003. | `value 9` |
 | cell_give | A cell moves through two functions, and `main` writes it. | `value 6` |
@@ -357,6 +369,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | future_tail | 100,000 awaits that end their bodies. | `value 100000` |
 | future_module | A declaration named `future`. | `value 4` |
 | future_wide | A function returns a future that holds two words. | `value 3` |
+| future_float | Futures that hold an `f64` and an `f32`, whose zero keeps its sign. | logs `kept`, then `value 0x1.999999999999ap-4` |
 | future_spread | A function returns one that holds nine words. | `log 140`, then `value 5000000000` |
 | future_choice | A match whose arms give two futures. | unsupported expression at the second |
 | future_owner | A future that names an owned tree. | unsupported input at `t` |
@@ -365,6 +378,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | tuple_tail | 100,000 calls that pass a tuple on. | `value 200001` |
 | tuple_long | A tuple of 16 words. | unsupported expression at `1` |
 | tuple_owner | A part that is a slot. | unsupported expression at `held 1` |
+| tuple_float | A tuple of an `f64`, an `f32` and an order, whose numerals take the types of the parts. | `value ((0x1.999999999999ap-4, false), -0, 0x1.99999ap-4)` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
@@ -484,6 +498,12 @@ The checker accepts name_float, float_relation, name_input, name_held and
 name_passed, whose run gives a function, which prints as `other`. It leaves
 name_exact unsupported and rejects name_member and name_value at the same
 offsets.
+
+It accepts float_rounded, float_order, float_least, float_whole, float_infinity
+and float_passed, whose runs give the same values, and float_guess and
+float_sum, whose runs give `true` and `0x1.3333333333334p-2`. It rejects
+float_mixed and float_wider at the same offsets, and leaves float_pattern and
+float_bounded unsupported.
 
 The checker accepts cell_region, cell_second, cell_give, cell_contents,
 cell_unmade and cell_piped, whose runs give the same values and log, and

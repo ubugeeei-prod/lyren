@@ -32,8 +32,8 @@ writes the program. Both units start with the same files:
 verdicts, [declarations.lyr](declarations.lyr), which finds names and
 reads written types, literals and the prelude's words,
 [products.lyr](products.lyr), which keeps the types of a product's parts,
-[letters.lyr](letters.lyr), which reads what a type parameter stands for, and
-[report.lyr](report.lyr), which writes the output and a verdict. These
+[letters.lyr](letters.lyr), which reads what a type parameter stands for and
+the names of number types, and [report.lyr](report.lyr), which writes the output and a verdict. These
 files follow in this order, one LF between files.
 
 | Collect filter | Generator |
@@ -60,6 +60,7 @@ files follow in this order, one LF between files.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
+| | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers their orders, `ieee.equal` and `bits.equal`. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of `u32`s. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
@@ -84,7 +85,9 @@ main's value after the outcome, see [Values](#values). These four write
 the program of a test. Join [runtime.lyr](runtime.lyr),
 [runtime_integers.lyr](runtime_integers.lyr),
 [runtime_events.lyr](runtime_events.lyr) and the program with one LF
-between them and compile the result with C0. `P` has no restriction either
+between them and compile the result with C0. If the first line of the program
+ends in `with floats`, also join [runtime_floats.lyr](runtime_floats.lyr)
+after runtime_integers.lyr. `P` has no restriction either
 and writes the program of a user, which joins
 [another runtime](program.md). A malformed image or table is an
 unsupported tree, and a table's links are not checked, as an image's are
@@ -272,21 +275,21 @@ Any of these may have a [module](../elaborate/modules.md) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,
-`bool`, `str`, `string`, `option u32`, `provider`, a cell `cell t`, a loan
-of one, `ref (cell t)` or `ref {r} (cell t)`, or a declared sum, applied or
+`f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option u32`,
+`provider`, a cell `cell t`, a loan of one, `ref (cell t)` or `ref {r} (cell t)`, or a declared sum, applied or
 not, or the input is `()`, which matches unit. The prelude's other types
 take no argument, so `str u32` is unsupported, as the checker reads it. An
-option, a `u64` and an `i64` take two words, unit none and any other input
+option, a `u64`, an `i64` and an `f64` take two words, unit none and any other input
 one, and each input starts within the first 14 words of a function.
 
-The parts of a tuple type, `(t, u)` or `(t,)`, are integers, `bool`, `()`,
+The parts of a tuple type, `(t, u)` or `(t,)`, are numbers, `bool`, `()`,
 `str`, `string`, `option u32` and tuples of these, in at most 15 words. An input
 may name the parts: `((x, y) : (u32, bool))` and `(x : u32, y : bool)` write
 their types, and `(x, y)` has those of the signature.
 
 A letter that no declaration names, as `a` in `(x : a)`, is a type
 parameter in the inputs, the result and the signature of a function with
-one clause. It stands for an integer type, `bool`, `str`, `string`, unit,
+one clause. It stands for a number type, `bool`, `str`, `string`, unit,
 `provider`, an option of a word, a tuple, a sum, a box or a cell, as the
 argument tells, and `option a` takes `u32` alone, as every option does. The
 parts of a tuple may name several, as in `(a, b) -> (b, a)`. `cell a` needs
@@ -340,7 +343,7 @@ declared provider,
 `f ()` or `f a b` with every argument and no more,
 as `f () 3` for a nullary `f` would apply a word, a pipeline `b |> f a`,
 which runs `b` before `a`,
-`u32 e` of a `u32` `e` and so on for each integer type, `a + b`, `a - b`
+`u32 e` of a `u32` `e` and so on for each number type, `a + b`, `a - b`
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
@@ -349,7 +352,8 @@ and `rem a b` of two `u32`s, whose `b` is no numeral 0, a
 [layout query](../elaborate/README.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
 `~a` of `u32`s, `a << 3` and `a >> 3` by a numeral below 32,
-`a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
+`a < b`, `a > b`, `a <= b` and `a >= b` of two numbers of one type,
+`ieee.equal a b` and `bits.equal a b` of two `f32`s or two `f64`s, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
 integers of one type or two bools, `cell e`, `cell.set c e`,
 `box e`, `box.init e`, the handler `alloc p` for
@@ -420,8 +424,11 @@ unwinding, calls, matches and handlers.
 ## Runtime
 
 Every program joins runtime.lyr, which keeps the words, the texts and the
-providers of a machine and prints a value, and runtime_integers.lyr. The rest
-depends on who runs it. runtime_events.lyr is for a test and shows what
+providers of a machine and prints a value, and runtime_integers.lyr. A program
+that names `f32` or `f64` says so in its first line and joins
+runtime_floats.lyr, too. C0 leaves out the functions that a program does not
+reach, so the condition saves the others no instruction, but 3,700 of the bytes
+and 1,100 of the tokens that C0 reads. The rest depends on who runs it. runtime_events.lyr is for a test and shows what
 happened to each slot. This section describes it, and
 [Programs of a user](program.md) what program.lyr does instead. Either
 file lays out the tables of the machine, grants and drops the slots and
@@ -501,7 +508,7 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `f32`, `u128` or `await`, is unsupported `name` instead, never out of
+as `u128` or `await`, is unsupported `name` instead, never out of
 scope, and so is an integer type of another width, as `u24`. The parse filter
 leaves the code of its prelude word with each name, so a new word is
 unsupported here without a list to extend. Only a word that means nothing
@@ -590,9 +597,9 @@ so eight arms that each test other places of three levels reach limit 4. Each
 numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
-The arena takes 106,684 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 215,000 of the 655,359 input bytes and
-about 58,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+The arena takes 106,700 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 234,000 of the 655,359 input bytes and
+about 61,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 60,600 bytes and about 16,500 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
@@ -629,7 +636,9 @@ through a loan without consuming the value, a division of integers other than
 `u32`,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
-on anything but integers and the other operators, `checked.add` and its
+on anything but numbers and the other operators, `+`, `-`, `*` and `/` of
+floating numbers, `float 16` and `float 128`, a floating number in a hole, an
+option or a field, `checked.add` and its
 siblings on another integer than a `u32`,
 reading a cell, for which no chapter names an operation yet, a function
 that gives a loan of a cell back, a cell in a cell or in a field, new
@@ -640,8 +649,8 @@ region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
 `some (u8 3)`, which the checker accepts, a report of a value other than an
-integer, a bool, unit, text, an option of a word or a tuple of these,
-the other prelude words that the checker reads, as `u128`, a numeral in hex
+number, a bool, unit, text, an option of a word or a tuple of these,
+the other prelude words that the checker reads, as `u128`, an integer in hex
 or with a point or an exponent, a field of `bool`, `str`, `string` or an
 integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a
