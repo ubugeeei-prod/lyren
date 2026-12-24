@@ -52,8 +52,12 @@ between files. For the run filter, then join these files in this order.
     payloads in patterns and takes fields out of what a match consumes.
 15. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-16. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-17. [main.lyr](main.lyr) is the run filter.
+16. [extents.lyr](../compiler/layout/extents.lyr) and
+    [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
+    type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
+    `mem.align_of` and `mem.offset_of` with them.
+17. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+18. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a

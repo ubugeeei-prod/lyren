@@ -1,10 +1,14 @@
 # Native layouts
 
-[layout.lyr](layout.lyr) computes native profile 1 layouts of closed
-representation types under the rules in
-[24-layout.md](../../.x/spec/24-layout.md). It is plain S0, so C0 compiles
-it into any program that appends it. No front end produces these types
-yet. Callers build them with the constructors, which spell the types as
+[extents.lyr](extents.lyr) does the arithmetic of native profile 1 layouts
+under the rules in [24-layout.md](../../.x/spec/24-layout.md): the sizes
+of scalars, where a field goes and the codec of an option.
+[layout.lyr](layout.lyr), which follows it, computes the layouts of closed
+representation types. Both are plain S0, so C0 compiles them into any
+program that appends them. No front end produces these representation
+types yet. The next-dialect filters join extents.lyr alone and walk the
+[types that a source writes](../../elaborate/README.md#layout-queries)
+with [layouts.lyr](../../elaborate/layouts.lyr). Callers build them with the constructors, which spell the types as
 the specification does:
 
 ```lyren
@@ -18,11 +22,9 @@ wasm32, both little endian.
 
 `size_of (target, r)` and `align_of (target, r)` expose the extent and
 alignment directly. `offset_of (target, first, second, field)` gives the
-offset of a pair field, zero for the first field and one for the second;
-a source-level `mem.offset_of` field name is resolved to that index by
-the checker. These are the target-dependent queries behind the source
-`mem.size_of`, `mem.align_of` and `mem.offset_of` built-ins; the source
-built-ins still need checker integration.
+offset of a pair field, zero for the first field and one for the second.
+The source queries `mem.size_of`, `mem.align_of` and `mem.offset_of` use
+the same arithmetic on records of any number of fields.
 
 The empty-input probe also checks these queries on fixed-width integers,
 references, an option over `uint 64`, a pair and `fin 0` before it runs
