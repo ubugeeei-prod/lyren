@@ -55,6 +55,7 @@ files follow in this order, one LF between files.
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
+| | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
