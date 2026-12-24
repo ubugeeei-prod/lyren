@@ -75,7 +75,8 @@ workspace (
 Only lines that read as a table align. A new column starts at a line that
 
 - would make the headers of its column differ by more than 16 bytes, or by
-  more than 4 when the body of one of its arms follows on more lines,
+  more than 4 when the body of one of its arms or the value of one of its
+  declarations follows on more lines,
 - would push a line of its column past 88 columns, or
 - is an arm without `->` on the line of its bar.
 
