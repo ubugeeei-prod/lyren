@@ -34,9 +34,9 @@ let halfword :=
 // with a byte below 128 is the own byte 128 + y, or with y from 128 up and
 // z it enters function 127 + (y - 128) * 128 + z.
 let split_trace :=
-  | (output own counts : bytes) (i n : u32) : u32 -> match i < size output with
-    | false -> n
-    | true  -> (
+  | (output own counts : bytes) (i n : u32) : u32 -> match size output - i with
+    | 0 -> n
+    | _ -> (
       let x := get (output, i);
       match true with
         | _ when x < 128 -> (
@@ -60,9 +60,9 @@ let split_trace :=
 
 // entry K COUNT for every function the run entered.
 let say_counts :=
-  | (fd : u32) (counts : bytes) (k : u32) : u32 -> match 2 * k == size counts with
-    | true  -> 0
-    | false -> (
+  | (fd : u32) (counts : bytes) (k : u32) : u32 -> match size counts - 2 * k with
+    | 0 -> 0
+    | _ -> (
       let count := halfword counts k;
       let _     := match count with
         | 0 -> 0
@@ -98,23 +98,34 @@ let traced_output :=
     output_of dir program (empty_input dir)
   )
 
+// What a program prints: text, which the listing keeps, or other bytes.
+let prints := (
+  | readable bytes
+  | octets bytes
+)
+
+let expect_prints :=
+  | (fd : u32) (kept : bytes) (expected : prints) : u32 -> match expected with
+    | octets wrote   -> expect_answer kept wrote
+    | readable wrote -> (
+      let _ := expect_answer kept wrote;
+      write_text fd kept
+    )
+
 // The program's own bytes must be what the C0 build prints. The listing
-// keeps them, when they are text, and the entries of each function.
+// names the run, then the entries of each function.
 let traced_run :=
-  | (place : bench) (leaf expected : bytes) (listed : bool) : bytes -> (
+  | (place : bench) (leaf : bytes) (expected : prints) : bytes -> (
     let bench (dir, _, fd) := place;
     let raw     := traced_output dir leaf;
     let own     := alloc (size raw);
     let counts  := alloc 512;
     let kept    := span own 0 (split_trace raw own counts 0 0);
-    let _       := expect_answer kept expected;
     let heading := append_bytes "case run " leaf;
     let _       := write_text fd (append_bytes heading ".traced\n");
-    let _       := match listed with
-      | true  -> write_text fd kept
-      | false -> 0;
-    let _ := say_counts fd counts 0;
-    let _ := write_text fd "exit 0\n";
+    let _       := expect_prints fd kept expected;
+    let _       := say_counts fd counts 0;
+    let _       := write_text fd "exit 0\n";
     counts
   )
 
