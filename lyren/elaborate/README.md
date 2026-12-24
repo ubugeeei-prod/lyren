@@ -57,16 +57,18 @@ files. The second starts with the first eight of them.
     and truth values and `¬`.
 15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-17. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-18. [declarations.lyr](declarations.lyr) checks clauses and declarations
+16. [conversions.lyr](conversions.lyr) gives the type of a conversion
+    between integer types.
+17. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+18. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+19. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-19. [records.lyr](records.lyr) checks record declarations with field
+20. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-20. [sums.lyr](sums.lyr) checks declared sums and their constructors.
-21. [variants.lyr](variants.lyr) checks the patterns on a sum.
-22. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+21. [sums.lyr](sums.lyr) checks declared sums and their constructors.
+22. [variants.lyr](variants.lyr) checks the patterns on a sum.
+23. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after scope.lyr with these files.
@@ -78,15 +80,17 @@ The settling filter goes on after scope.lyr with these files.
 3. [findings.lyr](findings.lyr) holds the checks that only give a verdict,
    as that of a shift count or an unknown name.
 4. [replay.lyr](replay.lyr) replays the trail.
-5. [report.lyr](report.lyr) prints a verdict.
-6. [residues.lyr](residues.lyr) decides whether two numerals have one value.
-7. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
+5. [evidence.lyr](evidence.lyr) keeps the guards that hold and decides
+   whether they or the types prove that a conversion fits.
+6. [report.lyr](report.lyr) prints a verdict.
+7. [residues.lyr](residues.lyr) decides whether two numerals have one value.
+8. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
    is quoted, spells.
-8. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
+9. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
    subject and that each is reachable.
-9. [external.lyr](external.lyr) checks an external binding's metadata
-   record.
-10. [settle.lyr](settle.lyr) is the filter. It loads both images, has the
+10. [external.lyr](external.lyr) checks an external binding's metadata
+    record.
+11. [settle.lyr](settle.lyr) is the filter. It loads both images, has the
     trail replayed and makes the checks on finished types.
 
 ### Where a rule belongs
@@ -118,8 +122,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-115,600 bytes and 29,800 tokens, the settling filter 71,800 bytes
-and 19,800 tokens, and the parse filter 77,700 bytes and 21,700 tokens.
+117,900 bytes and 30,400 tokens, the settling filter 77,100 bytes
+and 21,100 tokens, and the parse filter 77,700 bytes and 21,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -359,7 +363,7 @@ may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
 The arena takes 102,528 bytes beside the syntax arena, and that of the
-settling filter 214,144. On Apple silicon
+settling filter 214,532. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were

@@ -1,0 +1,83 @@
+// Explicit conversions of integers: the name of an integer type applied to
+// a number of another one, as u32 x or u8 n. Chapter 30 lets a conversion
+// run without a check when evidence shows that the destination holds the
+// value. The two types are such evidence, and so is the guard of an arm or
+// a clause around the conversion, as law R133 asks. Without it the check
+// requests fail out_of_range, an effect that this fragment has no name for,
+// so the conversion is unsupported. No conversion is ever implicit. The
+// settling filter looks for the evidence, see evidence.lyr.
+
+// Whether a call names an integer type and gives it one argument other than
+// a numeral, whose range literals.lyr decides.
+let converts :=
+  | (b e : bytes) (head argument : u32) : bool -> match true with
+    | _ when argument = 0                -> false
+    | _ when 0 < next_sibling b argument -> false
+    | _ when opposite (node_kind b head = tree_name) -> false
+    | _ when opposite (integer_scalar b head)        -> false
+    | _ when numeral_node b (unwrapped b argument)   -> false
+    | _ when 0 < find_local b e head                 -> false
+    | _                                              -> find_declaration b e head = 0
+
+// The type that a call such as u8 x gives. An argument with a type of its
+// own is checked alone. Any other one takes the type that the call names, as
+// its numerals need, though a function that it calls may still give another.
+let convert :=
+  | (b e : bytes) (head argument : u32) : u32 -> (
+    let target := scalar_named b e head;
+    let whole  := unwrapped b argument;
+    let at     := node_start b argument;
+    let found  := match node_kind b whole with
+      | _ when elaborate_failed e    -> 0
+      | _ when typed_value b e whole -> synth b e argument use_consume
+      | 7 when descend e at          -> ascend e (synth_apply b e whole target)
+      | _                            -> checked_as b e argument target;
+    let ty := resolve e found;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when integer_type e ty  -> (
+        let _ := leave b e row_fits argument (type_index ty * 4096 + type_index target);
+        target
+      )
+      | _ when numeral_type e ty  -> unsupported e missing_expression at
+      | _ when unify e target ty  -> target
+      | _                         -> reject_rule e rule_type at
+  )
+
+// Whether an expression has a type of its own, where a numeral, or a match
+// or a sequence that gives one, takes the type that is expected of it. A
+// call may take the type of its first argument. Each turn takes a step, so
+// nodes linked into a ring end with a limit.
+let typed_value :=
+  | (b e : bytes) (written : u32) : bool -> (
+    let node  := unwrapped b written;
+    let first := first_child b node;
+    match node_kind b node with
+      | _ when opposite (elaborate_step e (node_start b node)) -> true
+      | _ when numeral_node b node -> false
+      | 1 -> match word_code b node with
+        | 0 -> true
+        | _ -> 0 < find_local b e node + find_declaration b e node
+      | 6 -> true
+      | 7 when integer_scalar b first -> true
+      | 7  -> typed_value b e (next_sibling b first)
+      | 10 -> typed_value b e (last_element b e first)
+      | 17 -> match first_child b (next_sibling b first) with
+        | 0 -> false
+        | _ -> typed_value b e
+          (clause_body b (first_child b (next_sibling b first)))
+      | 26 -> true
+      | 27 -> true
+      | _  -> false
+  )
+
+let last_element :=
+  | (b e : bytes) (element : u32) : u32 -> match next_sibling b element with
+    | 0 -> element
+    | _ -> match elaborate_step e (node_start b element) with
+      | false -> 0
+      | true  -> last_element b e (next_sibling b element)
+
+// Where a type stands among the records, of which there are 4,096.
+let type_index :=
+  | (ty : u32) : u32 -> (ty - elaborate_type_base) / 16
