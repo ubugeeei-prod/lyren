@@ -47,7 +47,8 @@ DIR/browser/search.html
 
 Open the page in your own browser and look for the same nodes there. The message
 `the browser ended before DOM.getDocument` after two minutes means that this
-command never got an answer.
+command never got an answer. If it ends with `this many workers: 0`, a worker
+of the playground did not end.
 
 ## What a check may use
 
@@ -55,10 +56,11 @@ The client speaks the [DevTools protocol][cdp] over two pipes, so nothing listen
 on a port. A check never runs JavaScript of its own. It presses keys, inserts
 text and counts the nodes that an XPath or a CSS selector finds. Use XPath for
 text and attributes. The browser also counts a text that contains the query
-itself, so keep CSS for `:focus` and `:target`. Write Japanese as `\\uXXXX`,
-since a source of the bootstrap language has ASCII only. Finish with a page
-before you open the next one. The browser draws no frame for a covered tab, and
-the accessibility tree waits for a frame.
+itself, so keep CSS for what only it can ask, such as `:focus`, `:target`,
+`:checked` and `:enabled`. Write Japanese as `\\uXXXX`, since a source of the
+bootstrap language has ASCII only. Finish with a page before you open the next
+one. The browser draws no frame for a covered tab, and the accessibility tree
+waits for a frame.
 
 [cdp]: https://chromedevtools.github.io/devtools-protocol/
 
