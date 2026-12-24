@@ -38,13 +38,12 @@ let kept_elements :=
   | (b : bytes) (element want : u32) : bool -> match element with
     | 0 -> true
     | _ -> (
-      let start  := node_start b element;
-      let placed := match kept_leads b start with
-        | true  -> kept_indent b start = want
-        | false -> false;
-      match placed with
-        | true  -> kept_elements b (next_sibling b element) want
-        | false -> false
+      let start := node_start b element;
+      match start with
+        | _ when opposite (kept_leads b start) -> false
+        | _ when kept_indent b start = want    ->
+          kept_elements b (next_sibling b element) want
+        | _                                    -> false
     )
 
 // A group whose close starts a line puts each element on a line of its own
@@ -84,19 +83,18 @@ let kept_listed :=
 // bars one level past the line of the token before the first bar.
 let kept_bars :=
   | (b : bytes) (node : u32) : bool -> (
-    let bar    := node_start b node;
-    let first  := token_at b bar 0 (token_count b);
-    let listed := match first with
+    let bar   := node_start b node;
+    let first := token_at b bar 0 (token_count b);
+    match first with
       | 0 -> true
-      | _ -> kept_listed (token_kind b (first - 1));
-    let owner := match listed with
-      | true  -> 0
-      | false -> token_start b (first - 1);
-    match true with
-      | _ when listed              -> true
-      | _ when kept_inside b owner -> true
-      | _ when kept_leads b bar    -> kept_indent b bar = kept_indent b owner + 2
-      | _                          -> false
+      | _ when kept_listed (token_kind b (first - 1)) -> true
+      | _ -> (
+        let owner := token_start b (first - 1);
+        match bar with
+          | _ when kept_inside b owner -> true
+          | _ when kept_leads b bar    -> kept_indent b bar = kept_indent b owner + 2
+          | _                          -> false
+      )
   )
 
 let kept_none := 4294967295
@@ -107,9 +105,10 @@ let kept_arrow :=
   | (b : bytes) (clause : u32) : u32 -> (
     let arrow := token_start b (clause_arrow b clause);
     let line  := kept_line b arrow;
-    match line = kept_line b (node_start b clause) with
-      | true  -> layout_graphemes b line arrow 0
-      | false -> kept_none
+    match line with
+      | _ when line = kept_line b (node_start b clause) ->
+        layout_graphemes b line arrow 0
+      | _                                               -> kept_none
   )
 
 // The widest arrow column from clause on, or none once an arrow left its
@@ -128,9 +127,8 @@ let kept_widest :=
 let kept_at :=
   | (b : bytes) (clause column : u32) : bool -> match clause with
     | 0 -> true
-    | _ -> match kept_arrow b clause = column with
-      | true  -> kept_at b (next_sibling b clause) column
-      | false -> false
+    | _ when kept_arrow b clause = column -> kept_at b (next_sibling b clause) column
+    | _                                   -> false
 
 // Sibling clauses whose arrows all stay on their bars' lines put them in
 // one column, unless the widest header, from the bar to the space before
@@ -148,9 +146,9 @@ let kept_aligned :=
   )
 
 let kept_clauses :=
-  | (b : bytes) (node : u32) : bool -> match kept_bars b node with
-    | true  -> kept_aligned b node
-    | false -> false
+  | (b : bytes) (node : u32) : bool -> match node with
+    | _ when kept_bars b node -> kept_aligned b node
+    | _                       -> false
 
 // A node in a hole of a string starts inside the string's token, since the
 // token table drops the tokens of a hole, and the layout keeps those bytes
@@ -163,9 +161,8 @@ let kept_in_string :=
   )
 
 let kept_levels_from :=
-  | (b : bytes) (node last : u32) : bool -> match node < last with
-    | false -> true
-    | true  -> (
+  | (b : bytes) (node last : u32) : bool -> match node with
+    | _ when node < last -> (
       let kind := node_kind b node;
       let kept := match true with
         | _ when kept_in_string b node -> true
@@ -173,10 +170,11 @@ let kept_levels_from :=
         | _ when kind = tree_brackets  -> kept_group   b node
         | _ when kind = tree_clauses   -> kept_clauses b node
         | _                            -> true;
-      match kept with
-        | true  -> kept_levels_from b (node + 20) last
-        | false -> false
+      match node with
+        | _ when kept -> kept_levels_from b (node + 20) last
+        | _           -> false
     )
+    | _                  -> true
 
 // Whether every group and clause list of the last parse, which must be of
 // a layout, sits at the levels that lyren/syntax/README.md#layout gives.
