@@ -300,6 +300,7 @@ Each case changes one thing next to a row or another case.
 | [stage_owner](cases/stage_owner.lyr) | stage_kept | A handle made at build time would have many owners: `comptime unsupported 1`. |
 | [stage_storage](cases/stage_storage.lyr) | stage_kept | A recursive constructor allocates, and no chapter says that a build may: `unsupported effects`. |
 | [stage_index](cases/stage_index.lyr) | stage_kept | An index that must be evaluated is `unsupported type`, since the checker runs nothing. |
+| [stage_argument](cases/stage_argument.lyr) | stage_kept | In `square comptime 7` the word is an argument of `square`: `unsupported type` at it, and never `square (comptime 7)`. |
 
 ## Controls
 
