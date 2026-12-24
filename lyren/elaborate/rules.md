@@ -156,6 +156,19 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   length and are missing. No slice can be constructed yet, because the
   array view of [chapter 10](../.x/spec/10-elaboration.md#application)
   needs an array. A local or declaration named `slice` hides the word.
+- **Storage.** `box t` and `vec t` own what they hold and never copy, so
+  a second consuming use of a place is an ownership error. `box e` and
+  `box.init e` give a box of the payload's type and add the `alloc` and
+  `fail` effects, so a pure signature does not admit them. Here the
+  direct initializer `box.init` has the same type as `box`. `vec t` has
+  no construction form yet. `arena n` makes a `provider` from a `u32`
+  capacity, and `alloc p` makes a handler from a provider. A `with` scope
+  of that handler checks its body as it is, as
+  [construction in place](../.x/spec/25-placement.md) asks. The checker
+  tracks no provider regions, so it accepts a value that escapes a local
+  provider, as MEM.ALLOC.025 records. The
+  [placement replay](../../tests/compiler/placement/README.md) owns those
+  rules in the generator.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
@@ -303,8 +316,8 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `(with attempt (risky stop); 2)` is accepted where `(risky stop; 2)`
   is an effect error, while a `log` inside the scope still reaches the
   signature. A known value that is no handler, as `u32 3` in
-  `with (u32 3) (e)`, is a type error at it, and `alloc` is unsupported.
-  The scope gives `result t e`, which this fragment cannot hold, so it
+  `with (u32 3) (e)`, is a type error at it. An `alloc p` scope has the
+  type and effects of `e`, see storage. An `attempt` scope gives `result t e`, which this fragment cannot hold, so it
   supports only a scope that a sequence discards: any element but the
   last, and the last before a trailing semicolon. A body whose effects
   hold an effect variable is unsupported too, since the variable may
