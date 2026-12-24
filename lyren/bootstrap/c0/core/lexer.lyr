@@ -302,11 +302,27 @@ let read_memory :=
     word b at_stop
   )
 
-// Only parentheses introduce local bindings. Count tokens so parentheses
-// inside strings and comments cannot affect scope placement.
+// What can follow a token: a body or a value behind -> and :=, which a block
+// can hold, or anything else.
+let lex_state := (
+  | expects_body
+  | expects_any
+)
+
+// Only groups and blocks introduce local bindings. depth counts the groups that
+// are open in the innermost block, or in the unit outside of any. It goes by
+// tokens, so parentheses inside strings and comments cannot affect scope
+// placement.
 let lex :=
-  | (b : bytes) (from p depth : u32) : u32 -> (
-    let i    := skip b from;
+  | (b : bytes) (from row depth : u32) (state : lex_state) : u32 -> (
+    let i     := skip b from;
+    let opens := match state with
+      | expects_body -> opens_block b (row - 12) from i depth
+      | expects_any  -> false;
+    let (p, inside) := match depth with
+      | _ when opens -> open_block b row i depth
+      | 0 when 0 < get (b, block_open) -> read_line b row from i
+      | _                              -> (row, depth);
     let room := match p < token_last with
       | true  -> 0
       | false -> reject 5 i;
@@ -343,13 +359,161 @@ let lex :=
         let next := save b at_stop (i + length);
         op
       );
-    let _ := match kind with
-      | 128 -> binding_scope b (skip b (i + 3)) depth
-      | _   -> 0;
     let done := save b p kind;
+    let next := match kind with
+      | _ when last_mark < kind -> inside
+      | 40  -> inside + 1
+      | 91  -> inside + 1
+      | 41  -> inside - 1
+      | 93  -> inside - 1
+      | 128 -> (
+        let _ := binding_scope b (skip b (i + 3)) (inside + get (b, block_open));
+        inside
+      )
+      | _   -> inside;
     match kind with
-      | 0  -> p
-      | 40 -> lex b (i + 1) (p + 12) (depth + 1)
-      | 41 -> lex b (i + 1) (p + 12) (depth - 1)
-      | _  -> lex b (word b at_stop) (p + 12) depth
+      | 0   -> p
+      | 137 -> lex b (i + 2) (p + 12) next expects_body
+      | 139 -> lex b (i + 2) (p + 12) next expects_body
+      | _   -> lex b (word b at_stop) (p + 12) next expects_any
   )
+
+// A sequence can stand on lines of its own, without parentheses and
+// semicolons. The lexer draws them, so nothing behind it knows of blocks. The
+// innermost open block is known by the row of the -> or := in front of it. The
+// literal there keeps the block around it and, times link_groups, the groups
+// that are open between the two.
+let link_groups := 4194304
+
+// At the start of a line a body or a value opens a block, further right than
+// the block around it and not with a bar. The arrow of a type opens none.
+let opens_block :=
+  | (b : bytes) (row from i depth : u32) : bool -> match get (b, i) with
+    | _ when i - from < 2 -> false
+    | 124                 -> false
+    | _ when in_signature b row -> false
+    | _ -> match depth with
+      | 0 when 0 < get (b, block_open) -> block_edge b < line_spaces b i 1
+      | _                              -> 1 < line_spaces b i 1
+
+let in_signature :=
+  | (b : bytes) (row : u32) : bool -> match word b row with
+    | 0   -> false
+    | 124 -> false
+    | 128 -> true
+    | 139 -> false
+    | _   -> in_signature b (row - 12)
+
+// A let needs a parenthesis in any case. Any other block gets one with its
+// second step.
+let open_block :=
+  | (b : bytes) (row i depth : u32) : (u32, u32) -> (
+    let _ := save b (row - 8) (word b at_block + depth * link_groups);
+    let _ := save b at_block (row - 12);
+    match word b i with
+      | 544499052 -> (draw_sign b row 40 i, 0)
+      | _         -> (row, 0)
+  )
+
+// The column of the steps of the innermost block, counted from one.
+let block_edge :=
+  | (b : bytes) : u32 -> line_spaces b (word b (word b at_block + 20)) 1
+
+// One more than the spaces before a token that starts its line, or zero.
+let line_spaces :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | 0 -> n
+    | _ -> match get (b, i - 1) with
+      | 32 -> line_spaces b (i - 1) (n + 1)
+      | 10 -> n
+      | _  -> 0
+
+// Read the token at i in a block, and give the row where it belongs and the
+// groups that are open there. A sign that ends a group or an item of one ends
+// the blocks in it wherever it stands, as if it stood at the first column.
+let read_line :=
+  | (b : bytes) (row from i : u32) : (u32, u32) -> (
+    let column := match get (b, i) with
+      | 0  -> 1
+      | 41 -> 1
+      | 44 -> 1
+      | 59 -> 1
+      | 93 -> 1
+      | _  -> line_spaces b i 1;
+    match column with
+      | 0 -> (row, 0)
+      | _ -> compare_line b row from i column no_block_ended
+  )
+
+// Whether a line ended a block before it is compared with the next one.
+let line_state := (
+  | no_block_ended
+  | block_ended
+)
+
+// At the column of a block its next step begins, and further left the block
+// ends. A line that starts with a bar or a pipe goes on with a step. No other
+// line stands between two columns, and no step starts with an operator.
+let compare_line :=
+  | (b : bytes) (row from i column : u32) (state : line_state) : (u32, u32) -> (
+    let edge := block_edge b;
+    match get (b, i) with
+      | _ when column < edge -> leave_block b row from i column
+      | 124 -> (row, 0)
+      | _ when edge < column -> match state with
+        | no_block_ended -> (row, 0)
+        | block_ended    -> (reject 65 i, 0)
+      | _ when 0 < operation (get (b, i)) -> (reject 65 i, 0)
+      | _                                 -> (next_step b row from, 0)
+  )
+
+let leave_block :=
+  | (b : bytes) (row from i column : u32) : (u32, u32) -> (
+    let first := word b at_block + 12;
+    let saved := word b (first - 8);
+    let outer := save b at_block (saved % link_groups);
+    let depth := saved / link_groups;
+    let end   := match drawn b first with
+      | true  -> draw_sign b row 41 from
+      | false -> row;
+    match depth with
+      | 0 when 0 < outer  -> compare_line b end from i column block_ended
+      | 0 when 1 < column -> match get (b, i) with
+        | 124 -> (end, 0)
+        | _   -> (reject 65 i, 0)
+      | _                 -> (end, depth)
+  )
+
+let next_step :=
+  | (b : bytes) (row from : u32) : u32 -> (
+    let first := word b at_block + 12;
+    match drawn b first with
+      | true  -> draw_sign b row 59 from
+      | false -> (
+        let _ := shift_rows b first row;
+        draw_sign b (row + 12) 59 from
+      )
+  )
+
+// The parenthesis of a block starts where the token behind it does.
+let drawn :=
+  | (b : bytes) (first : u32) : bool -> word b (first + 8) = word b (first + 20)
+
+// Write a sign that the source leaves out. One that ends a step stands at the
+// end of the line before.
+let draw_sign :=
+  | (b : bytes) (row kind at : u32) : u32 -> (
+    let _ := save b row kind;
+    let _ := save b (row + 8) at;
+    row + 12
+  )
+
+// Make room for a parenthesis: move the tokens from first on by a row, the
+// last one first.
+let shift_rows :=
+  | (b : bytes) (first end : u32) : u32 -> match end with
+    | _ when end = first -> save b first 40
+    | _ -> (
+      let _ := save b (end + 8) (word b (end - 4));
+      shift_rows b first (end - 4)
+    )

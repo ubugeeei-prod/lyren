@@ -103,7 +103,7 @@ Neither tool needs arguments. This optional step leaves the ordinary
 lowerer's input format and the resulting program's I/O unchanged.
 
 ```
-cat "$native/process.lyr" "$work/core.lyr" "$core/b0_entry.lyr" \
+code "$native/process.lyr" "$work/core.lyr" "$core/b0_entry.lyr" \
   > "$work/fast-c0.lyr"
 cat "$native"/{process,darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr \
   > "$work/fast-lower.lyr"

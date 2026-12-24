@@ -472,7 +472,7 @@ chmod 700 "$work/c0"
 n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/trim" "$work/lower"
-cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
+sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
   "$c"/{variants,emit,clauses,b0_entry}.lyr |
   "$work/c0" | "$work/lower" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"

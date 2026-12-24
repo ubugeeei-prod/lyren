@@ -456,7 +456,7 @@ let main :=
 
 This prints `HI!`, the lines 0, 1 and 2 and a full stop. `a; b` runs `a` and
 then `b`, as `let () := a; b` does. So each step before a semicolon has type
-`()`. A step of another type is E30 at its first token: bind its value, or
+`()`. A step of another type is E64 at its first token: bind its value, or
 write `let _ :=` in front to drop it on purpose. This holds for `write` and
 `put` too, which return the byte. The group has the value of its last
 expression. A semicolon behind that expression gives `()` instead, as in
@@ -464,7 +464,8 @@ expression. A semicolon behind that expression gives `()` instead, as in
 
 A semicolon also ends the last arm of a match, so a match is a step without
 parentheses of its own. A comma does not follow a semicolon in the same group.
-`(a; b, c)` is E10 at the comma.
+`(a; b, c)` is E10 at the comma. [Blocks](blocks.md) spell a sequence without
+these signs, one step on each line.
 
 The pattern `()` takes a value of this type and binds nothing. It is E11 for
 any other type. After a constructor whose payload has labels, `shape ()` still
