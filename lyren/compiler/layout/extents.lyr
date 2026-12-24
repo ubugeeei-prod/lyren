@@ -84,9 +84,9 @@ let boolean_layout :=
   | (_ : u32) : layout -> layout (1, 1, 0, 1, 2, 254)
 
 let larger :=
-  | (x y : u32) : u32 -> match x < y with
-    | true  -> y
-    | false -> x
+  | (x y : u32) : u32 -> match x with
+    | _ when x < y -> y
+    | _            -> x
 
 // Where a field goes after the fields placed so far: at the next offset that
 // meets its alignment, or directly after them when the product is packed.
@@ -94,9 +94,9 @@ let field_start :=
   | (placed field : layout) (tight : bool) : u32 -> (
     let layout (used, _, _, _, _, _)  := placed;
     let layout (_, align, _, _, _, _) := field;
-    match tight with
-      | true  -> used
-      | false -> round_up used align
+    match used with
+      | _ when tight -> used
+      | _            -> round_up used align
   )
 
 // The fields placed so far with one more, in declaration order. The
@@ -108,12 +108,13 @@ let add_field :=
     let layout (_, before, at, width, start, spare) := placed;
     let layout (extent, needed, niche, carrier, code, codes) := field;
     let offset := field_start placed field tight;
-    let align  := match tight with
-      | true  -> 1
-      | false -> larger before needed;
-    match spare < codes with
-      | false -> layout (offset + extent, align, at, width, start, spare)
-      | true  -> layout (offset + extent, align, offset + niche, carrier, code, codes)
+    let align  := match before with
+      | _ when tight -> 1
+      | _            -> larger before needed;
+    match spare with
+      | _ when spare < codes ->
+        layout (offset + extent, align, offset + niche, carrier, code, codes)
+      | _                    -> layout (offset + extent, align, at, width, start, spare)
   )
 
 // A product whose fields are all placed: its size rounds up to its
@@ -124,19 +125,25 @@ let closed :=
     layout (round_up used align, align, at, width, start, spare)
   )
 
-// The codec of option over a payload with this layout: 0 when the payload
-// is empty and none is the sole value, 1 when none takes the lowest spare
-// code of the payload, 2 for an explicit tag. The second field is the code
-// of none.
+// How an option tells none from some. None is the sole value over an empty
+// payload, and it takes the lowest spare code of another one. A payload
+// without a spare code stands behind an explicit tag.
+let codec := (
+  | sole_none
+  | spare_code u32
+  | explicit_tag
+)
+
+// The codec of option over a payload with this layout, which has a value or
+// not.
 let codec_of :=
-  | (inhabits : bool) (inner : layout) : (u32, u32) -> match inhabits with
-    | false -> (0, 0)
-    | true  -> (
-      let layout (_, _, _, _, start, spare) := inner;
-      match spare with
-        | 0 -> (2, 0)
-        | _ -> (1, start)
-    )
+  | (inhabits : bool) (inner : layout) : codec -> (
+    let layout (_, _, _, _, start, spare) := inner;
+    match spare with
+      | 0 when inhabits -> explicit_tag
+      | _ when inhabits -> spare_code start
+      | _               -> sole_none
+  )
 
 // A tag of one byte puts none at 0 and some at 1. The payload follows at
 // its own alignment, and the other tag codes stay spare for an enclosing
@@ -150,13 +157,11 @@ let tagged_layout :=
 
 // An option over a payload with this layout, which has a value or not.
 let option_over :=
-  | (inhabits : bool) (inner : layout) : layout -> (
-    let (codec, _) := codec_of inhabits inner;
-    match codec with
-      | 0 -> bare_layout 0 1
-      | 1 -> (
+  | (inhabits : bool) (inner : layout) : layout ->
+    match codec_of inhabits inner with
+      | sole_none    -> bare_layout 0 1
+      | spare_code _ -> (
         let layout (extent, align, at, width, start, spare) := inner;
         layout (extent, align, at, width, start + 1, spare - 1)
       )
-      | _ -> tagged_layout inner
-  )
+      | explicit_tag -> tagged_layout inner
