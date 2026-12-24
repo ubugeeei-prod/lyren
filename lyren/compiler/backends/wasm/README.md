@@ -7,7 +7,8 @@ writes a WebAssembly binary. It supports programs with one MiB of
 [memory](../../../bootstrap/b0/README.md#memory) and rejects an image that
 asks for more. Check the process status before using the output. The reader
 validates all records before emission,
-including unreachable instructions. The limit is 65,536 instructions.
+including unreachable instructions. The limit is 65,536 instructions. A
+longer image ends with exit 1 after the line `image limit`.
 lower.lyr holds the validation and the lowering both targets share, and
 templates.lyr the function bodies that every module has. Each
 entry file holds its target's types, imports, memory and exports, its

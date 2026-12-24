@@ -71,7 +71,7 @@ harness or host self-test entry belongs in this translation unit.
 | 20 | Jump, Zero and Call to PC 65,535 in a full table |
 | 21 | Compile tree.lyr, run it natively and in the engine for byte 0x41 and compare two full emissions per target |
 | 22–33 | All original malformed inputs including dead instructions and 65,537 records |
-| 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte |
+| 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte. This byte and the 65,537 records of 33 leave the line `image limit`, the other images no output |
 | 72–75 | Real root, bootstrap and compiler records, evaluated as the driver does. Exact planner selectors W, 1, 2 and 3, flags and example path |
 | 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
