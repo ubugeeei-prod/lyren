@@ -1,6 +1,7 @@
-// Replay the proofs of lyren/std/path.lr through the CLI filter. The
-// fragment has no imports, so the library precedes every source of
-// tests/dependent/path. The helpers come from binders.lr.
+// Replay the proofs of lyren/std/path.lr and algebra.lr through the CLI
+// filter. The fragment has no imports, so path.lr precedes every source of
+// tests/dependent/path, and both files precede every source of
+// tests/dependent/algebra. The helpers come from binders.lr.
 
 // A rejection names its code and the text at the reported offset. A line
 // break after a name tells the last argument from an earlier use of it.
@@ -10,23 +11,31 @@ let proof_verdict := (
 )
 
 let proof_case :=
-  | 0 -> ("carry", proved)
-  | 1 -> ("backward", refuted ("E37@", "w\n"))
-  | 2 -> ("order",    refuted ("E37@", "h\n"))
-  | 3 -> ("erased",   refuted ("E49@", "p @ 0"))
-  | _ -> ("assumed",  refuted ("E38@", "refl\n"))
+  | 0 -> ("path/carry", proved)
+  | 1 -> ("path/backward", refuted ("E37@", "w\n"))
+  | 2 -> ("path/order",    refuted ("E37@", "h\n"))
+  | 3 -> ("path/erased",   refuted ("E49@", "p @ 0"))
+  | 4 -> ("path/assumed",  refuted ("E38@", "refl\n"))
+  | 5 -> ("algebra/regroup", proved)
+  | 6 -> ("algebra/undo",    proved)
+  | 7 -> ("algebra/gap", refuted ("E37@", "left e)\n"))
+  | 8 -> ("algebra/not_a_unit", refuted ("E37@", "| (x : nat) -> refl, |"))
+  | _ -> ("algebra/no_law",     refuted ("E37@", "| (x y z : nat) -> refl)\n"))
 
 let proof_unit :=
   | (name : bytes) : bytes -> (
-    let library := read_text "lyren/std/path.lr";
-    let path    := append_bytes "tests/dependent/path/" (append_bytes name ".lr");
-    append_bytes library (append_bytes "\n" (read_text path))
+    let path    := read_text "lyren/std/path.lr";
+    let library := match get (name, 0) with
+      | 97 -> append_bytes path (append_bytes "\n" (read_text "lyren/std/algebra.lr"))
+      | _  -> path;
+    let source := append_bytes "tests/dependent/" (append_bytes name ".lr");
+    append_bytes library (append_bytes "\n" (read_text source))
   )
 
 let proof_cases :=
   | (dir cli : bytes) (i : u32) : u32 -> match i with
-    | 5 -> 0
-    | _ -> (
+    | 10 -> 0
+    | _  -> (
       let (name, verdict) := proof_case i;
       let source := proof_unit name;
       let status := cli_status dir cli "D" source;
@@ -40,15 +49,16 @@ let proof_cases :=
       proof_cases dir cli (i + 1)
     )
 
-// An LF requests executable specialization. Every proof in the program is
+// An LF requests executable specialization. Every proof in the programs is
 // refl, so only the exchanged value is left.
 let proof_program :=
-  | (dir cli : bytes) : u32 -> (
-    let status := cli_status dir cli "\n" (proof_unit "carry");
-    let _      := require (status == 0) "carry is not specialized";
-    let golden := read_text "tests/dependent/path/carry_s0.lr";
-    let body   := read_text (append_bytes dir "stdout");
-    require (same_text body golden) "a proof reaches the S0 of carry"
+  | (dir cli name : bytes) : u32 -> (
+    let status := cli_status dir cli "\n" (proof_unit name);
+    let _      := require_row name (status == 0);
+    let stem   := append_bytes "tests/dependent/" name;
+    let golden := read_text (append_bytes stem "_s0.lr");
+    let body   := read_text (append_bytes dir  "stdout");
+    require (same_text body golden) "a proof reaches the S0 of a program"
   )
 
 // Fork like the binder replay so the later rows keep their arena.
@@ -59,7 +69,8 @@ let verify_library :=
       | 0 -> (
         let cli := append_bytes dir "evidence-cli";
         let _   := proof_cases dir cli 0;
-        let _   := proof_program dir cli;
+        let _   := proof_program dir cli "path/carry";
+        let _   := proof_program dir cli "algebra/regroup";
         process_exit 0
       )
       | _ -> expect_exit pid 0 "path proofs"

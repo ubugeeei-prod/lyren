@@ -406,6 +406,8 @@ no rule for it.
 | `symm h` | `h : x = y` | `y = x` |
 | `trans h k` | `h : x = y`, `k : y = z` | `x = z` |
 | `cong f h` | `h : x = y` | `f x = f y` |
+| `start x` | a term `x` | `x = x`, the start of a chain |
+| `to z k` | `k : y = z`, then `h : x = y` | `x = z`, one more stage |
 
 `transport (cong f h) w` takes a value `w` of `f x` to `f y`, so a proof
 about two numbers changes the type of a value that they index. The
@@ -422,6 +424,53 @@ Along `refl` each function reduces to its input. A path is used once and
 stays at run time unless it reduces, so an `@ 0` path cannot be an input
 of `transport` (E49). A bare `refl` gives no path type to an argument.
 Name it first, as in `let same : bool = bool := refl`.
+
+## Operations with laws
+
+[algebra.lr](algebra.lr) is the first module of the
+[functional library](functional.md#laws). It follows path.lr. A law is a
+type, and a structure is an operation next to the proofs of its laws.
+
+| Name | Meaning |
+| --- | --- |
+| `associative f`, `commutative f`, `idempotent f` | Laws of an operation `f : a -> a -> a` |
+| `left_unit f e`, `right_unit f e` | `e` changes nothing on that side |
+| `semigroup a` | An associative operation, `(f, law)` |
+| `monoid a` | A semigroup with a unit, `(semigroup, (e, (left, right)))` |
+| `combine m`, `empty m` | The operation and the unit of a monoid |
+| `first a`, `last a` | The semigroups that keep the first or the last value |
+| `flipped m` | The monoid with its inputs exchanged |
+| `units_agree` | A left unit equals every right unit of the same operation |
+
+A proof by calculation is a pipeline. Each stage names the next term and the
+reason:
+
+```lr
+let units_agree :=
+  | {u : level} {a : type u} {f : a -> a -> a} {e : a} (left : left_unit f e) {i : a}
+    (right : right_unit f i) : e = i ->
+    start e
+      |> to (f e i) (symm (right e))
+      |> to i (left i)
+```
+
+[undo.lr](../../tests/dependent/algebra/undo.lr) has a chain of five stages.
+In [regroup.lr](../../tests/dependent/algebra/regroup.lr) a law changes the
+type of a value, and the compiled program holds no trace of the proof:
+
+```sh
+cat lyren/std/path.lr lyren/std/algebra.lr \
+  tests/dependent/algebra/regroup.lr > unit.lr
+lr check --dependent unit.lr
+```
+
+- **Pairs, not records.** The fragment has no records yet, so the parts have
+  no names: `m.0.0` is the operation of a monoid.
+- **No function composition.** `| x -> f x` does not convert to `f` here, so
+  composition is no checked monoid.
+- **Long chains are expensive.** The checker stops without a verdict when its
+  fuel runs out. path.lr, algebra.lr and undo.lr together use half of it. So
+  keep a unit to a few long chains.
 
 ## Atomic orders
 

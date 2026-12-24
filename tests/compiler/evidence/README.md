@@ -202,16 +202,22 @@ companion's README lists the steps to try it in an editor.
 
 [library.lr](library.lr) puts [lyren/std/path.lr](../../../lyren/std/path.lr)
 and one LF before each source of [tests/dependent/path](../../dependent/path/)
-and checks it with request D. `carry` must check, and its specialized S0
-must equal `carry_s0.lr`, where no proof is left. The other sources must
+and checks it with request D. The sources of
+[tests/dependent/algebra](../../dependent/algebra/) follow
+[lyren/std/algebra.lr](../../../lyren/std/algebra.lr) too. `carry`, `regroup`
+and `undo` must check. The specialized S0 of the first two must equal the
+file with `_s0` in its name, where no proof is left. The other sources must
 fail at the place that is wrong:
 
 | Source | Observation |
 | --- | --- |
-| `backward` | E37 at the value, since the proof leads the other way |
-| `order` | E37 at the second path, since the two do not meet |
-| `erased` | E49 at the binder of an `@ 0` path that transport uses |
-| `assumed` | E38, since transport along an assumed path does not reduce. Along a proof that is `refl` it does. |
+| `path/backward` | E37 at the value, since the proof leads the other way |
+| `path/order` | E37 at the second path, since the two do not meet |
+| `path/erased` | E49 at the binder of an `@ 0` path that transport uses |
+| `path/assumed` | E38, since transport along an assumed path does not reduce. Along a proof that is `refl` it does. |
+| `algebra/gap` | E37 at the reason of the second stage, which is about another term |
+| `algebra/not_a_unit` | E37 at the laws of a monoid whose value is no unit |
+| `algebra/no_law` | E37 at `refl` for an operation that is not known to be associative |
 
 ## Memory rows
 
