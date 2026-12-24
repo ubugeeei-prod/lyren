@@ -11,9 +11,10 @@ preallocated providers and the
 `alloc p` and `attempt` with their scopes `with h (e)` and
 `let _ := with h;`. The generated program requests each payload slot
 from the selected provider, in evaluation order, and undoes what it
-holds on every failure. The [next-dialect checker](../elaborate/) does
-not read sums, providers or handlers yet, so the generator resolves this
-fragment itself and refuses everything else.
+holds on every failure. The [next-dialect checker](../elaborate/)
+reads only a part of this fragment, with no signature that names `alloc`
+or `fail`, so the generator resolves it itself and refuses everything
+else.
 
 `alloc.in p e` is the earlier stage spelling of `with (alloc p) (e)`.
 [placement.jsonl](../.x/tests/placement.jsonl) still uses it, and it
@@ -613,7 +614,7 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 83,299 of the 122,879 input bytes and
+The generator's trimmed unit has 83,299 of the 135,167 input bytes and
 about 22,500 of the 35,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 39,928 bytes and about 11,300 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,

@@ -36,8 +36,10 @@ between files. For the run filter, then join these files in this order.
    values.
 8. [locals.lr](locals.lr) runs sequences, binds their locals and drops
    them when they end.
-9. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-10. [main.lr](main.lr) is the run filter.
+9. [sums.lr](sums.lr) constructs values of declared sums, binds their
+   payloads in patterns and takes fields out of what a match consumes.
+10. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+11. [main.lr](main.lr) is the run filter.
 
 For the observer, join [text.lr](../syntax/text.lr) and
 [fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
@@ -142,6 +144,13 @@ frame ends, in reverse order of acquisition, and a view never does.
   `cell.set` lends the cell, replaces the contents in place, so every
   loan sees the write, and drops the old contents in the running call. A
   cell made for the write alone is dropped after it.
+- A value of a declared sum is no resource of its own. It owns its
+  payload, so it moves when the payload holds a resource. A match takes
+  the bound payloads out of its subject and drops the others. Dropping a
+  pair drops the right part, then the left, the reverse of the order that
+  made them. When a later part fails, the parts made before it drop. A
+  value nested in more than 16 levels of sums and pairs is `limit 7`,
+  since dropping it takes a native frame for each.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the
@@ -529,10 +538,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 85,247 of the
-122,879 bytes and about 22,600 of the 35,998 tokens that the
+Trimmed as the replays build them, the run filter takes @EB@ of the
+135,167 bytes and about @ET@ of the 35,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 32,408 bytes and about 9,200 tokens. A written byte
+the lexer's text decoder, @OB@ bytes and about @OT@ tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
@@ -544,7 +553,9 @@ partial applications of a callee that owns its captures, captures of a
 view of a future, suspension itself, loans kept inside other values, the
 exclusivity of a `mut` loan taken as a value, products other than
 records, moving a field that does not copy out by value, the leading-dot
-projection function `.name`, sums beyond `option`, a `result` that a
+projection function `.name`, a pair whose right name is a scalar alias, a
+number without a known width in a field of a sum's parameter type where
+arithmetic needs the width, a `result` that a
 scope keeps, effects other than `log` and `fail`, handlers
 other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice

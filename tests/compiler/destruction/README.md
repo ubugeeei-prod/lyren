@@ -384,11 +384,11 @@ on one program.
 cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
-  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,locals,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:

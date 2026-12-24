@@ -51,14 +51,18 @@ files.
     It also checks an external binding's metadata record.
 15. [operators.lr](operators.lr) checks the infix operators on integers
     and truth values and `!`.
+16. [sums.lr](sums.lr) checks declared sums, their constructors and what
+    may copy.
+17. [variants.lr](variants.lr) checks the patterns on a sum and the
+    coverage of a match on one.
 
 Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
-Trimmed, the filter takes 108,459 of its 122,879 input bytes and about
-28,300 of its 35,998 tokens, and the parse filter 58,904 bytes and about
+Trimmed, the filter takes @CB@ of its 135,167 input bytes and about
+@CT@ of its 35,998 tokens, and the parse filter 58,904 bytes and about
 16,500 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -114,6 +118,7 @@ used that way.
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32` | A transparent alias: the scalar type itself, and `word 3` is `u32 3`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
+| `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload, one field or a pair. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
@@ -124,7 +129,7 @@ used that way.
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
-`ptr t`, `ptr_mut t`, `provider`, `fin n`, `layout packed t` for a
+`ptr t`, `ptr_mut t`, a declared sum with its argument, `provider`, `fin n`, `layout packed t` for a
 record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
 loan, which the effect `state r` may name after it.
 The packed layout is a distinct type whose representation is the
@@ -165,7 +170,8 @@ future `future e`, its postfix await `f.await`, a field projection
 sequence discards if `h` is `attempt`. An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
 as in `some (some n)` or `some none`, a numeral such as `0xff` or `(-5)`
-for a subject of an integer type, or a record pattern such as
+for a subject of an integer type, a constructor of a declared sum with
+a pattern for its field or `(p, q)` for its pair, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
 arm may have a guard. A subject that is a `ref` or `mut` loan matches a
 name, which binds the loan. No chapter says yet how a constructor
@@ -309,7 +315,8 @@ values outside a scope, the regions of providers, the sequence form
 linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, projections that move
 a field or lend it exclusively, the leading-dot projection function `.name`,
-sums, module paths, local `let`, other
+sums of several parameters, wider, labeled or `lazy` payloads,
+copying a sum, module paths, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor set used as a value, candidates
 that split after their first input, literal clauses, numeral patterns of a

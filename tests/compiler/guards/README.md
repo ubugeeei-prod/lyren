@@ -128,11 +128,11 @@ one program with the filters.
 cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
-  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
-  lyren/interpret/{guards,numerals,records,handlers,operators,locals,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{guards,numerals,records,handlers,operators,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 cat parser.lr lyren/elaborate/{words,print}.lr \
@@ -143,6 +143,6 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator | ./observer
 ```
 
-The trimmed units have 39,876, 63,375, 42,333 and 53,270 of the wide
-compiler's 122,879 input bytes. The whole suite took 8.0 s on Darwin, including
+The trimmed units have 58,904, 129,827, 85,727 and 32,550 of the
+wide compiler's 135,167 input bytes. The whole suite took 8.0 s on Darwin, including
 four compilations, 46 parses, 46 checks and 20 runs.

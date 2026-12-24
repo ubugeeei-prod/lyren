@@ -1,0 +1,253 @@
+// TYP.MATCH - 02, Grouping and evaluation, and 26, Exit paths: a value of a
+// sum owns its payload. A match consumes its subject, an arm moves out the
+// parts that it binds, and what no owner takes over is dropped once.
+
+// The arm moves the handle to close, whose frame drops it.
+let payload_moves := (
+  id := "TYP.MATCH.121",
+  source := raw """
+    let handle := new u32
+
+    let held := (
+      | full handle
+      | empty
+    )
+
+    let close :=
+      | (h : handle) : u32 -> 1
+
+    let use :=
+      | (x : held) : u32 -> match x with
+        | full h -> close h
+        | empty  -> 0
+
+    let main :=
+      | () -> use (full (handle 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close",),
+    destroys := ("handle",),
+  ),
+)
+
+// _ binds nothing, so the handle goes with the subject in use.
+let payload_ignored := (
+  id := "TYP.MATCH.122",
+  source := raw """
+    let handle := new u32
+
+    let held := (
+      | full handle
+      | empty
+    )
+
+    let use :=
+      | (x : held) : u32 -> match x with
+        | full _ -> 1
+        | empty  -> 0
+
+    let main :=
+      | () -> use (full (handle 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("use",),
+    destroys := ("handle",),
+  ),
+)
+
+// l and r leave the arm in the reverse order of their binding.
+let pair_drops_backwards := (
+  id := "TYP.MATCH.123",
+  source := raw """
+    let left := new u32
+
+    let right := new u32
+
+    let pair := (
+      | both (left, right)
+    )
+
+    let use :=
+      | (p : pair) : u32 -> match p with
+        | both (l, r) -> 2
+
+    let main :=
+      | () -> use (both (left 1, right 2))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("use", "use"),
+    destroys := ("right", "left"),
+  ),
+)
+
+// The first call takes x with the handle it may hold.
+let owner_used_twice := (
+  id := "TYP.MATCH.124",
+  source := raw """
+    let handle := new u32
+
+    let held := (
+      | full handle
+      | empty
+    )
+
+    let use :=
+      | (x : held) : u32 -> match x with
+        | full h -> 1
+        | empty  -> 0
+
+    let twice :=
+      | (x : held) : u32 -> use x + use x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 14, text := "+ use x"),
+    message := "The first call moved x.",
+  ),
+)
+
+// A recursive sum owns its nodes, so it never copies.
+let recursive_used_twice := (
+  id := "TYP.MATCH.125",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let head :=
+      | (xs : list) : u32 -> match xs with
+        | nil         -> 0
+        | cons (n, _) -> n
+
+    let twice :=
+      | (xs : list) : u32 -> head xs + head xs
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 12, text := "+ head xs"),
+    message := "The first call moved xs.",
+  ),
+)
+
+// The guard only reads h, so the next arm still finds the handle.
+let guard_views_payload := (
+  id := "TYP.MATCH.126",
+  source := raw """
+    let handle := new u32
+
+    let held := (
+      | full handle
+      | empty
+    )
+
+    let check :=
+      | (h : ref handle) : bool -> false
+
+    let close :=
+      | (h : handle) : u32 -> 1
+
+    let use :=
+      | (x : held) : u32 -> match x with
+        | full h when check h -> 5
+        | full h              -> close h
+        | empty               -> 0
+
+    let main :=
+      | () -> use (full (handle 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close",),
+    destroys := ("handle",),
+  ),
+)
+
+// 2 + 3 + 5 is 10.
+let recursive_list := (
+  id := "TYP.MATCH.127",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let total : list -> u32 :=
+      | (xs : list) : u32 -> match xs with
+        | nil         -> 0
+        | cons (n, t) -> n + total t
+
+    let main :=
+      | () -> total (cons (2, cons (3, cons (5, nil))))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "10", native := pass),
+)
+
+// No arm takes the pair apart, and its parts still go from the last.
+let pair_dropped_whole := (
+  id := "TYP.MATCH.128",
+  source := raw """
+    let left := new u32
+
+    let right := new u32
+
+    let pair := (
+      | both (left, right)
+    )
+
+    let use :=
+      | (p : pair) : u32 -> 2
+
+    let main :=
+      | () -> use (both (left 1, right 2))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("use", "use"),
+    destroys := ("right", "left"),
+  ),
+)

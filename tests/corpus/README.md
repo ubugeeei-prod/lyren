@@ -120,11 +120,14 @@ Run this from the repository root in Bash after building `$work/c0` as
 ```bash
 seed=lyren/bootstrap/b0/mlir/linux0.static
 "$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
-chmod 700 "$work/trim"
+c=lyren/bootstrap/c0/core
+cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$c/b0_entry.lr" | "$work/c0" | "$seed" > "$work/c0_wide"
+chmod 700 "$work/trim" "$work/c0_wide"
 cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr lyren/elaborate/parse.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,arena,words,types,scope,ownership,effects,expressions,guards,declarations,print,report,records,main}.lr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/elaborate"
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,arena,words,types,literals,scope,ownership,effects,expressions,guards,forms,declarations,print,report,records,sums,variants,main}.lr |
+  "$work/trim" | "$work/c0_wide" | "$seed" > "$work/elaborate"
 chmod 700 "$work/parse" "$work/elaborate"
 for src in 'let s : str := "a"' 'let s : str := "\x41"' 'let s : string := "a"' 'let s : string := "\x41"' ; do
   printf 'I%s' "$src" | "$work/parse" > "$work/image"

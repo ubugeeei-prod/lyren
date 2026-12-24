@@ -1,0 +1,270 @@
+// Declared sums: constructors as declarations of the unit, construction and
+// the patterns that name them. A value of a sum is no resource of its own.
+// It owns its payload, so it moves when the payload holds a resource and is
+// shared like a number otherwise.
+let tree_alternative := 23
+
+// Walks of a value, such as its drop, nest a native frame for each level of
+// a pair, and B0 code has 255, of which 31 levels of evaluation take most,
+// see run_enter. So a value of more levels than this ends the run.
+let run_height_limit := 16
+
+// The sum that a declaration's value declares, in parentheses and after a
+// clause of its type parameters or not, or zero.
+let sum_declared :=
+  | (b : bytes) (value : u32) : u32 -> (
+    let clause := first_clause b value;
+    let group  := match clause with
+      | 0 -> value
+      | _ -> clause_body b clause;
+    let inner := match node_kind b group == tree_group with
+      | true  -> first_child b group
+      | false -> 0;
+    match inner with
+      | 0 -> 0
+      | _ when node_kind b inner == tree_sum -> inner
+      | _                                    -> 0
+  )
+
+// Every constructor is a declaration of the unit whose value is its
+// alternative.
+let collect_sum :=
+  | (b v : bytes) (alternative : u32) : u32 -> match true with
+    | _ when alternative == 0 -> 0
+    | _ when run_halted v     -> 0
+    | _ -> (
+      let name := first_child b (first_child b alternative);
+      let _    := add_run_declaration b v name alternative (node_start b name);
+      collect_sum b v (next_sibling b alternative)
+    )
+
+// The declaration of the sum whose alternatives hold the constructor's,
+// from index i on, plus one, or zero.
+let sum_of :=
+  | (b v : bytes) (constructor i : u32) : u32 ->
+    match i == run_declaration_count v with
+      | true  -> 0
+      | false -> (
+        let at    := node_start b (run_declaration_value v constructor);
+        let value := run_declaration_value v i;
+        let holds := match sum_declared b value with
+          | 0 -> false
+          | _ -> at - node_start b value < node_end b value - node_start b value;
+        let _ := take_steps v 1;
+        match holds with
+          | true  -> i + 1
+          | false -> sum_of b v constructor (i + 1)
+      )
+
+let sum_class :=
+  | (b v : bytes) (head : u32) : (u32, u32) -> (
+    let found := lookup_declaration b v head;
+    match sum_declared b (run_declaration_value v (found - 1)) with
+      | 0 -> (0, 0)
+      | _ -> (value_sum, found)
+  )
+
+// The type of a constructor's payload, or zero without one.
+let payload_written :=
+  | (b v : bytes) (constructor : u32) : u32 -> (
+    let header := first_child b (run_declaration_value v constructor);
+    next_sibling b (first_child b header)
+  )
+
+// A constructor without a payload is a value. Any other is a function,
+// whose record also holds its sum, plus one.
+let made_constructor :=
+  | (b v : bytes) (index at : u32) : u32 -> match payload_written b v index with
+    | 0 -> new_value v value_sum index 0 1 at
+    | _ -> new_value v value_constructor index (sum_of b v index 0) 0 at
+
+let value_height :=
+  | (v : bytes) (value : u32) : u32 -> match value_kind v value with
+    | 7  -> value_height v (value_first v value)
+    | 22 -> value_third v value
+    | 23 -> value_third v value
+    | _  -> 0
+
+// A field owns its value, so it keeps no loan. A number takes the width of
+// the scalar that the field writes, see written_as, unless the field's
+// type is the sum's parameter, which names no scalar here. Such a number of
+// more than 32 bits, or below zero, has no width to print by, so it is
+// unsupported.
+let field_value :=
+  | (b v : bytes) (sum ty argument : u32) : u32 -> (
+    let value  := evaluate b v argument take_consume;
+    let at     := node_start b argument;
+    let clause := first_clause b (run_declaration_value v (sum - 1));
+    let bound  := match clause with
+      | 0 -> 0
+      | _ -> first_input b clause;
+    let generic := match true with
+      | _ when bound == 0 -> false
+      | _ when opposite (node_kind b ty == tree_name) -> false
+      | _                                             -> same_name b bound ty;
+    let held := match generic with
+      | true  -> value
+      | false -> written_as b v ty value;
+    match value_kind v held with
+      | _ when run_halted v -> held
+      | 2 when value_second v held == 0 -> match value_third v held with
+        | 0 -> held
+        | _ -> lacking v lacking_expression at
+      | 19 -> lacking v lacking_loan at
+      | _  -> held
+  )
+
+// The product in parentheses, or zero for any other node.
+let pair_in :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := inside_parentheses b node;
+    match node_kind b inner == tree_tuple with
+      | true  -> first_child b inner
+      | false -> 0
+  )
+
+// The parts of a pair run left to right. While the right one runs, the
+// left one has an owner, which drops it when the right one halts.
+let pair_value :=
+  | (b v : bytes) (sum types argument : u32) : u32 -> (
+    let base  := run_binding_count v;
+    let at    := node_start b argument;
+    let first := field_value b v sum types argument;
+    let _     := match run_halted v with
+      | true  -> drop_value v first at
+      | false -> bind_value v 0 first held_owner at;
+    let second := match run_halted v with
+      | true  -> 0
+      | false -> field_value b v sum (next_sibling b types) (next_sibling b argument);
+    match run_halted v with
+      | true  -> (
+        let _ := drop_value v second at;
+        release v base at
+      )
+      | false -> (
+        let _      := store_word v 16 base;
+        let left   := value_height v first;
+        let right  := value_height v second;
+        let height := match left < right with
+          | true  -> right
+          | false -> left;
+        new_value v value_pair first second height at
+      )
+  )
+
+// Construction takes a level of its own beside the evaluation that applies
+// the constructor, as that of a nominal value does.
+let construct_sum :=
+  | (b v : bytes) (callee argument at : u32) : u32 -> match run_enter v at with
+    | false -> 0
+    | true  -> run_leave v (build_sum b v callee argument at)
+
+let build_sum :=
+  | (b v : bytes) (callee argument at : u32) : u32 -> (
+    let index  := value_first  v callee;
+    let sum    := value_second v callee;
+    let ty     := payload_written b v index;
+    let types  := pair_in b ty;
+    let parts  := pair_in b argument;
+    let single := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument == 0;
+    let payload := match true with
+      | _ when opposite single -> lacking v lacking_call at
+      | _ when types == 0      -> field_value b v sum ty argument
+      | _ when parts == 0      -> lacking v lacking_call at
+      | _                      -> pair_value b v sum types parts;
+    let height := value_height v payload + 1;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when run_height_limit < height -> (
+        let _ := exceeded v exceeded_depth at;
+        drop_value v payload at
+      )
+      | _ -> new_value v value_sum index payload height at
+  )
+
+// The constructor that a pattern's head names, as a declaration plus one,
+// or zero. A local of the same name wins, as in the checker.
+let constructor_at :=
+  | (b v : bytes) (head : u32) : u32 -> (
+    let found := match node_kind b head == tree_name with
+      | true  -> lookup_declaration b v head
+      | false -> 0;
+    match true with
+      | _ when found == 0 -> 0
+      | _ when opposite
+        (node_kind b (run_declaration_value v (found - 1)) == tree_alternative) -> 0
+      | _ when local_place b v head -> 0
+      | _                           -> found
+  )
+
+// A constructor matches its own values, and its payload's pattern, if any,
+// the payload.
+let bind_constructor :=
+  | (b v : bytes) (head argument value : u32) : bool -> (
+    let same := match value_kind v value == value_sum with
+      | true  -> value_first v value + 1 == constructor_at b v head
+      | false -> false;
+    let payload := value_second v value;
+    let parts   := pair_in b argument;
+    match true with
+      | _ when opposite same -> false
+      | _ when argument == 0 -> true
+      | _ when opposite (value_kind v payload == value_pair) ->
+        bind_arm b v argument payload
+      | _ when parts == 0 -> true
+      | _                 -> bind_pair b v parts payload
+  )
+
+// Match both parts of a pair, left to right. In (x, y) the name y follows
+// x where a typed binder has its type, so a y that is also an alias of a
+// scalar would give x a width, see written_width, and is unsupported.
+let bind_pair :=
+  | (b v : bytes) (left pair : u32) : bool -> (
+    let right := next_sibling b left;
+    let _     := match scalar_width b v right with
+      | 0 -> 0
+      | _ -> lacking v lacking_expression (node_start b right);
+    match true with
+      | _ when run_halted v -> false
+      | _ when bind_arm b v left (value_first v pair) ->
+        bind_arm b v right (value_second v pair)
+      | _                                             -> false
+  )
+
+// Whether a value holds a resource that was dropped already, as a view
+// does once the owner it was lent from has been consumed and dropped.
+let dropped_resource :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 5  -> opposite (resource_state v (value_third v value) == resource_live)
+    | 7  -> dropped_resource v (value_first  v value)
+    | 13 -> dropped_resource v (value_first  v value)
+    | 22 -> dropped_resource v (value_second v value)
+    | 23 -> match dropped_resource v (value_first v value) with
+      | true  -> true
+      | false -> dropped_resource v (value_second v value)
+    | _  -> false
+
+// Empty the place inside held that holds value, so dropping held no longer
+// drops what moved out of it: a field of a record, a payload, or a part of
+// a pair.
+let take_out :=
+  | (v : bytes) (held value : u32) : u32 -> (
+    let first  := value_first  v held;
+    let second := value_second v held;
+    match value_kind v held with
+      | 5 when value_kind v second == value_record ->
+        clear_field v (value_first v second) value
+      | 7 when first == value -> store_word v (held + 4) 0
+      | 7 -> take_out v first value
+      | 22 when second == value -> store_word v (held + 8) 0
+      | 22 -> take_out v second value
+      | 23 when first  == value -> store_word v (held + 4) 0
+      | 23 when second == value -> store_word v (held + 8) 0
+      | 23 -> (
+        let _ := take_out v first value;
+        take_out v second value
+      )
+      | _  -> 0
+  )
