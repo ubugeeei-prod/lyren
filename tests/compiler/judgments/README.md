@@ -116,8 +116,10 @@ changes once the evaluator can run it.
 | [less_equal](cases/less_equal.lyr) | less | `==` belongs to the first dialect, so `u8 2 == u8 2` is an operator error at it. |
 | [minus_truth](cases/minus_truth.lyr) | judgments_bad_add | No arithmetic takes a truth value: a type error at `true`. |
 | [minus_truth_right](cases/minus_truth_right.lyr) | minus_truth | So on the right of a numeral. |
+| [minus_truth_grouped](cases/minus_truth_grouped.lyr) | minus_truth_right | An operator finds fault with its operand past the parentheses, in `2 - (true)` at `true`. |
 | [both](cases/both.lyr) | judgments_select | `false ∧ (log "right"; true)` gives `false` and logs nothing. |
 | [both_number](cases/both_number.lyr) | both | After a truth value the right operand of `∧` must be one too. |
+| [both_grouped](cases/both_grouped.lyr) | both_number | Past the parentheses too: `true ∧ (u8 1)` is a type error at `u8`. |
 | [not_number](cases/not_number.lyr) | both | `¬` takes no octet. |
 | [minus_numerals](cases/minus_numerals.lyr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
 | [divided](cases/divided.lyr) | difference | `/` is not for integers, as law R127 of [chapter 16](../../../lyren/.x/spec/16-division.md#failure-and-evidence) says: an operator error at it. |
