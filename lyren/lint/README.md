@@ -143,9 +143,10 @@ A file [reads from top to bottom](../../.github/CONTRIBUTING.md#read-a-file-from
 The `lint_file_order` task runs the [order rule](../../.x/lint/order.lyr), which
 reports L9 for each function that stands above all its callers in the file. It
 says nothing of a function with the scope `{public}`, of one that the `env.test`
-block calls, of a macro template, and of the first of functions that call each
-other. It takes a name in a comment, in a text, behind a dot or before a colon
-for no call, and it does not look for calls in the holes of a text.
+block calls, of a macro template, of one whose result is a type, and of the first
+of functions that call each other. It takes a name in a comment, in a text, behind
+a dot or before a colon for no call, and it does not look for calls in the holes
+of a text.
 
 The tree moves to this order one directory at a time. The rule has a list of the
 places that follow it, and a change that converts a directory adds it there.
