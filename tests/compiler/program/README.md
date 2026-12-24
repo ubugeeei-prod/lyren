@@ -17,7 +17,7 @@ error and its exit status. An output of 4,096 bytes or more shows its length.
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
 | [full](full.lyr) | A heap without a slot left, which fails with the same word. |
 | [divide](divide.lyr) | A zero divisor after a refused request that was handled. |
-| [nested](nested.lyr) | More nested calls than B0 has frames, which no message names. |
+| [nested](nested.lyr) | The last call that has room, with the longest chain of the runtime below it, and one call more. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 
 The suite does not ask the checker, which accepts all of them. The
@@ -30,4 +30,5 @@ Each of these changes makes the suite fail:
 - A drop that forgets the slot: reuse prints `main failed with oom`.
 - A slot from the list that drops nothing: reuse prints the same.
 - A buffer that starts over when it is full: output prints its last 9 bytes.
-- An entry that waits for the end: nested prints no `before`.
+- An entry that waits for the end: texts prints no `before`.
+- Functions that leave room for 10 calls instead of 20: nested completes.
