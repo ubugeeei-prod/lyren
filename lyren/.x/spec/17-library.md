@@ -28,9 +28,7 @@ Start completion at `env.`. A path describes where to find a binding. Availabili
 let env.(std, package, deps)
 
 let std.(
-  iter,
-  iter.(from, filter, map, collect),
-  option.(optional_map := map, and_then),
+  iter, iter.(from, filter, map, collect), option.(optional_map := map, and_then),
   io.(read_header := read_exact, writer.write_all),
 )
 

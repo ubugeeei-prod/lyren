@@ -41,7 +41,7 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Dialect | [sample.in](sample.in) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lyren: Expected lyren fmt [--next] [--write\|--check] FILE.` |
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lyren: Missing source file PATH`, then nothing |
-| S0 | The six [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
+| S0 | The first seven [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
 | S0 bodies | [bodies.in](bodies.in), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
 | S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
 
@@ -181,6 +181,17 @@ start with `forall` and a declaration that did not parse, which all keep
 their bytes. With its four symbols `boundary` takes exactly 88 columns,
 while its ASCII spelling takes 91, and `past` takes 89 and moves its body,
 so the width pass measures the text it writes.
+
+The imports fixture groups imports, and it fills lines with the
+[names](../../../lyren/fmt/README.md#names-of-an-import) of each list that
+passes 88 columns. `tools` and `tasks` hold the same names, on one line and on
+six, so a layout that kept line breaks of the source would tell them apart.
+`fits` takes 88 columns and stays, and `wider` takes 89. The comma of the last
+name on a line ends at column 88 in `edge` and would end at 89 in `over`, and
+`last` ends its line at 88 without one. The comment of `noted` does not count,
+and a name longer than a line stands alone in `alone`. A renamed name and a
+nested list stay whole while they fit on a line. Comments stand behind a name,
+on lines of their own, behind the opening parenthesis and in a nested list.
 
 The strings fixture holds multiline strings of
 [03-syntax.md](../../../lyren/.x/spec/03-syntax.md#literals), whose

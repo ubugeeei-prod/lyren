@@ -192,8 +192,10 @@ bindings that merely pass a result along.
 - Order each file [from top to bottom](#read-a-file-from-top-to-bottom). Keep
   local bindings and initialization in dependency order.
 - Leave one blank line between top-level `let` declarations. Imports on
-  adjacent lines form a group. Keep related local bindings together. Inside a function, use blank lines only to
-  separate distinct groups of work.
+  adjacent lines form a group. A long list of imported names
+  [fills lines](../lyren/fmt/README.md#names-of-an-import). Keep related local
+  bindings together. Inside a function, use blank lines only to separate
+  distinct groups of work.
 - Put clauses, constructors and `match` arms on separate lines. Indent
   and align sibling bars. `lyren fmt` [aligns](../lyren/fmt/README.md#alignment)
   the labels, bindings, arrows and words of related lines in both dialects.

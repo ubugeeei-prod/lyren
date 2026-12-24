@@ -348,6 +348,77 @@ let fmt_group :=
     fmt_wrap b content
   )
 
+// A selection breaks no line between its dots, only in what it selects from and
+// in the list of names that it takes, as in env.demo.(first, second).
+let fmt_selection :=
+  | (b : bytes) (base : u32) : u32 -> (
+    let _     := fmt_wrap b base;
+    let taken := next_sibling b base;
+    match fmt_grouped b taken with
+      | true  -> fmt_names b taken
+      | false -> 0
+  )
+
+// The names of a list fill lines one level past the line that opens it, once
+// that line passes the limit or a comment stands in the list.
+let fmt_names :=
+  | (b : bytes) (list : u32) : u32 -> (
+    let content := first_child b list;
+    let open    := first_token b list;
+    let close   := token_at b (node_end b list - 1) 0 (token_count b);
+    let names   := match node_kind b content = tree_tuple with
+      | true  -> first_child b content
+      | false -> content;
+    let breaks := match true with
+      | _ when content = 0 -> false
+      | _ when starts_line (token_layout b close) -> 0 < load_word b fmt_left
+      | _                                         -> fmt_too_wide b open;
+    match breaks with
+      | false -> fmt_wrap b content
+      | true  -> (
+        let level := fmt_level b (fmt_line_start b open);
+        let _     := fmt_spend b (close - open);
+        let _     := fmt_fill b names close (level + 1) fmt_columns;
+        let _     := set_layout b close layout_line level;
+        fmt_children b names
+      )
+  )
+
+// Fill lines at level with the names from item on, up to the token close. A
+// name goes on the line that ends at column if all of it fits there with its
+// comma. Any other name starts a line, and so does one behind a comment. A name
+// that takes more than a line leaves no room behind it.
+let fmt_fill :=
+  | (b : bytes) (item close level column : u32) : u32 -> match item with
+    | 0 -> 0
+    | _ -> (
+      let first := first_token b item;
+      let next  := next_sibling b item;
+      let after := match next with
+        | 0 -> close
+        | _ -> first_token b next;
+      let _     := set_layout b first layout_space 0;
+      let width := fmt_name_width b (first + 1) after (fmt_advance b first 0);
+      let ahead := match fmt_starts b first with
+        | true  -> fmt_columns
+        | false -> column;
+      let reached := match fmt_columns < ahead + width with
+        | false -> ahead + width
+        | true  -> (
+          let _ := set_layout b first layout_line level;
+          level * 2 - 1 + width
+        );
+      fmt_fill b next close level reached
+    )
+
+// The columns of the tokens from i to end behind the first column ones, or more
+// than a line has if one of them starts a line.
+let fmt_name_width :=
+  | (b : bytes) (i end column : u32) : u32 -> match true with
+    | _ when i = end        -> column
+    | _ when fmt_starts b i -> fmt_columns + 1
+    | _                     -> fmt_name_width b (i + 1) end (fmt_advance b i column)
+
 // Whether a type starts with a quantifier over binders and an arrow.
 let fmt_quantified :=
   | (b : bytes) (node : u32) : bool -> match token_kind b (first_token b node) with
@@ -538,6 +609,7 @@ let fmt_wrap :=
         | _ when kind = tree_clauses    -> fmt_clauses     b first
         | _ when kind = tree_binding    -> fmt_value_first b first
         | _ when kind = tree_assignment -> fmt_value_first b first
+        | _ when kind = tree_select     -> fmt_selection   b first
         | _ when fmt_grouped b node     -> fmt_group       b node
         | _                             -> fmt_children    b first
     )
