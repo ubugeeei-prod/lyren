@@ -1,0 +1,359 @@
+// RUN.UNIT - 26, Exit paths: a product owns its components. What
+// drops it drops them from the last to the first, the reverse of the order that
+// made them. A pattern takes the components that it names out of the product and
+// the owner of the product keeps the rest. drops names the declaration whose
+// frame dropped each value, in order, and destroys the declaration of each value.
+
+// _ discards the product, and its second component goes first.
+let dropped_backwards := (
+  id := "RUN.UNIT.041",
+  source := raw """
+    let left  := new u32
+
+    let right := new u32
+
+    let main :=
+      | () -> (
+        let _ := (left 1, right 2);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main"),
+    destroys := ("right", "left"),
+    native := pending,
+  ),
+)
+
+// The outer product drops right, and then its first component drops both of its own.
+let nested_product := (
+  id := "RUN.UNIT.042",
+  source := raw """
+    let left   := new u32
+
+    let middle := new u32
+
+    let right  := new u32
+
+    let main :=
+      | () -> (
+        let _ := ((left 1, middle 2), right 3);
+        4
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    drops := ("main", "main", "main"),
+    destroys := ("right", "middle", "left"),
+    native := pending,
+  ),
+)
+
+// x, y and z are three inputs of the frame, which drops them from the last one bound.
+let parts_as_inputs := (
+  id := "RUN.UNIT.043",
+  source := raw """
+    let left   := new u32
+
+    let middle := new u32
+
+    let right  := new u32
+
+    let ignore :=
+      | (x : left, y : middle) (z : right) -> 5
+
+    let main :=
+      | () -> ignore (left 1, middle 2) (right 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("ignore", "ignore", "ignore"),
+    destroys := ("right", "middle", "left"),
+    native := pending,
+  ),
+)
+
+// close takes the second part out of the product, and ignore drops the others.
+let part_moved := (
+  id := "RUN.UNIT.044",
+  source := raw """
+    let left   := new u32
+
+    let middle := new u32
+
+    let right  := new u32
+
+    let close :=
+      | (h : middle) -> 6
+
+    let ignore :=
+      | (x : left, y : middle) (z : right) -> close y
+
+    let main :=
+      | () -> ignore (left 1, middle 2) (right 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6",
+    drops := ("close", "ignore", "ignore"),
+    destroys := ("middle", "right", "left"),
+    native := pending,
+  ),
+)
+
+// The frame drops z and x, which it named. The argument goes last, with middle in it.
+let input_part_unnamed := (
+  id := "RUN.UNIT.053",
+  source := raw """
+    let left   := new u32
+
+    let middle := new u32
+
+    let right  := new u32
+
+    let ignore :=
+      | (x : left, _ : middle) (z : right) -> 5
+
+    let main :=
+      | () -> ignore (left 1, middle 2) (right 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("ignore", "ignore", "ignore"),
+    destroys := ("right", "left", "middle"),
+    native := pending,
+  ),
+)
+
+// The arm drops x, which it took. Then the match drops the product with what is left in
+// it.
+let part_unnamed := (
+  id := "RUN.UNIT.045",
+  source := raw """
+    let left  := new u32
+
+    let right := new u32
+
+    let main :=
+      | () -> match (left 1, right 2) with
+        | (x, _) -> 7
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    drops := ("main", "main"),
+    destroys := ("left", "right"),
+    native := pending,
+  ),
+)
+
+// The first arm fails after its guard, so the second one still finds the handle.
+let guard_takes_nothing := (
+  id := "RUN.UNIT.046",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) -> 8
+
+    let main :=
+      | () -> match (handle 1, u32 5) with
+        | (x, n) when n < 3 -> 0
+        | (x, _)            -> close x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "8",
+    drops := ("close",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// The second component fails, so the first one drops before the scope ends.
+let later_component_fails := (
+  id := "RUN.UNIT.047",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (n : u32) : u32 -> fail n
+
+    let main :=
+      | () -> (
+        with attempt ((handle 1, stop 2));
+        log "after";
+        9
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "9",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// The partial application keeps the product until the call that uses it ends.
+let waits_in_a_call := (
+  id := "RUN.UNIT.048",
+  source := raw """
+    let handle := new u32
+
+    let add :=
+      | (h : handle, m : u32) (n : u32) -> m + n
+
+    let main :=
+      | () -> (
+        let more := add (handle 1, 4);
+        more 6
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "10",
+    drops := ("add",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// The product is one argument, so the pipeline gives it to the last input.
+let through_a_pipeline := (
+  id := "RUN.UNIT.049",
+  source := raw """
+    let add :=
+      | (k : u32) (x : u32, y : u32) -> x + y + k
+
+    let main :=
+      | () -> (3, 4) |> add 5
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "12", native := pending),
+)
+
+// A product of numbers copies as each of them does.
+let copied_twice := (
+  id := "RUN.UNIT.050",
+  source := raw """
+    let first :=
+      | (p : (u32, bool)) : u32 -> match p with
+        | (x, _) -> x
+
+    let main :=
+      | () -> (
+        let p := (u32 7, true);
+        first p + first p
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "14", native := pending),
+)
+
+// One component that does not copy is enough to move the whole.
+let moved_twice := (
+  id := "RUN.UNIT.051",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (p : (handle, u32)) -> 0
+
+    let main :=
+      | () -> (
+        let p := (handle 1, u32 2);
+        close p;
+        close p
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 10, text := "close p"),
+    message := "The first call took p.",
+  ),
+)
+
+// The first component takes the handle before the second one reads it.
+let component_moved_twice := (
+  id := "RUN.UNIT.052",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let _ := (h, h);
+        0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 6, text := "h)"),
+    message := "h is already in the product.",
+  ),
+)

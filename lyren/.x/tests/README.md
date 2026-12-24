@@ -67,7 +67,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [floating semantics](../spec/15-numeric.md#floating-semantics), [integer division](../spec/16-division.md#arithmetic) | [Fixed widths](evaluation/numbers/fixed.lyr), [floating types](evaluation/numbers/float_types.lyr), [rounding](evaluation/numbers/rounding.lyr), [float operators](evaluation/numbers/float_operators.lyr), [other widths](evaluation/numbers/widths_arbitrary.lyr), [checked sums](evaluation/numbers/sums.lyr), [their differences and products](evaluation/numbers/bounded.lyr), [operators](evaluation/numbers/operators.lyr), [comparisons](evaluation/numbers/comparisons.lyr), [equality](evaluation/numbers/equality.lyr), [payloads](evaluation/numbers/payloads.lyr), [bits](evaluation/numbers/bits.lyr), legacy [addition](evaluation/numbers/addition.lyr), [division](evaluation/numbers/division.lyr), [widths](evaluation/numbers/widths.lyr), [exact](evaluation/numbers/exact.lyr), [floats](evaluation/numbers/floats.lyr), [approximation](evaluation/numbers/approximation.lyr), [constructions](evaluation/numbers/constructions.lyr), [negative by negative](evaluation/numbers/negative_by_negative.lyr), [negative by positive](evaluation/numbers/negative_by_positive.lyr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lyr), [positive by negative](evaluation/numbers/positive_by_negative.lyr), [positive by positive](evaluation/numbers/positive_by_positive.lyr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lyr), [20–3f](evaluation/numbers/byte_successors_20_3f.lyr), [40–5f](evaluation/numbers/byte_successors_40_5f.lyr), [60–7f](evaluation/numbers/byte_successors_60_7f.lyr), [80–9f](evaluation/numbers/byte_successors_80_9f.lyr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lyr), [c0–df](evaluation/numbers/byte_successors_c0_df.lyr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lyr) |
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lyr), [budgets](evaluation/costs/budgets.lyr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Connectives](evaluation/terms/connectives.lyr), legacy [sharing](evaluation/terms/sharing.lyr), [order](evaluation/terms/order.lyr), [clauses](evaluation/terms/clauses.lyr), [application](evaluation/terms/application.lyr) |
-| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr), [products](evaluation/units/products.lyr) |
 | EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lyr) |
@@ -77,7 +77,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | TYP.SLICE | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [storage operations](../spec/43-operations.md#storage-text-and-services) | [Operations](types/slice/operations.lyr) |
 | TYP.PROOF | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [checked transport](../spec/27-transport.md) | Legacy [proofs](types/proofs/proofs.lyr) |
 | TYP.SPEC | [Higher kinds and dictionaries](../spec/09-types.md#higher-kinds-and-dictionaries) | Legacy [specialization](types/specialization/specialization.lyr), [dictionaries](types/specialization/dictionaries.lyr) |
-| TYP.PROD | [Labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [products](../spec/07-defaults.md#products) | Legacy [labels](types/products/labels.lyr), [defaults](types/products/defaults.lyr), [spreads](types/products/spreads.lyr), [assignment](types/products/assignment.lyr) |
+| TYP.PROD | [Products, sums and nominal identity](../spec/02-language.md#products-sums-and-nominal-identity), [labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [pattern annotations](../spec/04-typed-clauses.md#pattern-annotations), [products](../spec/07-defaults.md#products) | [Components](types/products/components.lyr), [patterns](types/products/patterns.lyr), legacy [labels](types/products/labels.lyr), [defaults](types/products/defaults.lyr), [spreads](types/products/spreads.lyr), [assignment](types/products/assignment.lyr) |
 | TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation), [labels](../spec/02-language.md#labels-spread-and-assignment) | [Options](types/matches/options.lyr), [records](types/matches/records.lyr), [Booleans](types/matches/booleans.lyr), [integers](types/matches/integers.lyr), [declared sums](types/matches/sums.lyr), [their payloads](types/matches/payloads.lyr), [results](types/matches/results.lyr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lyr), [rejections](types/usage/rejections.lyr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lyr), [evidence](types/erasure/evidence.lyr), [interfaces](types/erasure/interfaces.lyr) |
@@ -275,49 +275,52 @@ fails shows its exit status, never a verdict.
   signature exactly that type, and the replay requires the signature of
   `target` to parse as the `context`. The checker shows no erased input, so
   such a check claims no `zero` list.
-- A rejection must print the word of its rule at an offset within the
-  text of its `at`, as in `rejected scope@13`. The checker's
+- A rejection must print the word of its rule at an offset within the text
+  of its `at`, as in `rejected scope@13`. The checker's
   [report.lyr](../../elaborate/report.lyr) names the words. A name that
   neither the unit nor the prelude gives a meaning is `scope`, so
   `unbound_name` is scope, as INF.NAME.004 observes, and so are
   `private_name`, `duplicate_name` and `misplaced_import`, as LIB.MOD.004,
-  007 and 006 observe. The checker knows
-  no kind but type, and a value where a type belongs is `type` at that
-  name, so `kind_mismatch` is type, as INF.NAME.006 observes. A value of
-  one type where another belongs is `type` at that value, so
-  `type_mismatch` is type, as RUN.UNIT.017 observes, and so are
-  `result_mismatch` and `input_mismatch`, as INF.NAME.018 and 019
-  observe. An input that does not fit the written signature is `type` at
-  that input, as INF.NAME.031 and INF.PAT.028 observe, and
-  `missing_awaitable` is type at the `.await` of a value that is no
-  future, as INF.PROJ.011 observes. A postfix `?` after a value that is no
-  result is `type` at the operand, so `expected_result` is type, as
-  EFF.FAIL.015 and INF.PIPE.015 observe. A stage that does not take the
-  input of its pipeline is `type` at the stage, so `domain_mismatch` is
-  type, as INF.PIPE.021 observes. A label that a record does not
+  007 and 006 observe. The checker knows no kind but type, and a value
+  where a type belongs is `type` at that name, so `kind_mismatch` is type,
+  as INF.NAME.006 observes. A value of one type where another belongs is
+  `type` at that value, so `type_mismatch` is type, as RUN.UNIT.017
+  observes, and so are `result_mismatch` and `input_mismatch`, as
+  INF.NAME.018 and 019 observe. An input that does not fit the written
+  signature is `type` at that input, as INF.NAME.031 and INF.PAT.028
+  observe, and `missing_awaitable` is type at the `.await` of a value that
+  is no future, as INF.PROJ.011 observes. A postfix `?` after a value that
+  is no result is `type` at the operand, so `expected_result` is type, as
+  EFF.FAIL.015 and INF.PIPE.015 observe. A label that a record does not
   declare, in a projection or a pattern, and a field of a scalar are
   `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
-  and TYP.MATCH.017 observe, and a record pattern by position is `type`
-  at it, so `pattern_labels` is type, as TYP.MATCH.018 observes. An
-  operand of another type than its operator takes is `type` at that
-  operand, so `operand_type` is type, as INF.OP.018 observes, and
+  and TYP.MATCH.017 observe, and a record pattern by position is `type` at
+  it, so `pattern_labels` is type, as TYP.MATCH.018 observes. A pattern
+  that has another shape than what it matches, or states another type, is
+  `type` at the pattern, so `pattern_shape` and `pattern_domain` are type,
+  as INF.PAT.005 and 007 observe. A pipeline whose stage does not take its
+  input, or takes no input at all, is `type` at the stage, so
+  `domain_mismatch` and `not_callable` are type, as INF.PIPE.004, 005 and
+  021 observe. An operand of another type than its operator takes is `type` at
+  that operand, so `operand_type` is type, as INF.OP.018 observes, and
   `operator_domain` is type at an operator that takes no such input, as
-  INF.OP.019 observes. A use
-  of a place that an earlier use moved is `ownership` at that use, so
-  `use_after_move` is ownership, as INF.PROJ.020 and TYP.MATCH.019
-  observe, and so is a loan that overlaps an exclusive loan of the same
-  call, so `overlapping_loans` is ownership, as INF.PROJ.025 observes. A
-  failure payload that keeps a loan of the frame it leaves is
-  `ownership` at the payload, so `escaping_loan` is ownership, as
-  EFF.FAIL.073 observes. A field of an external binding that chapter 35
-  does not admit is `type` at its value, so `abi_symbol`, `abi_direction`,
-  `abi_target`, `abi_convention`, `abi_failure`, `abi_subject` and
-  `abi_signature` are type, and `abi_duplicate` is type at the second
-  symbol, as ABI.LINK.006 and 015 to 021 observe. A use that leaves more than one candidate of an
-  overload set is `ambiguous`, so `ambiguous_input` is ambiguous, as
-  TYP.TERM.007 observes. A match whose arms leave a value of its subject
-  uncovered is `coverage` at the match, so `missing_case` is coverage,
-  as RUN.UNIT.009 observes. A rule without a word stays `pending` there.
+  INF.OP.019 observes. A use of a place that an earlier use moved is `ownership` at
+  that use, so `use_after_move` is ownership, as INF.PROJ.020 and
+  TYP.MATCH.019 observe, and so is `moved_input`, where the pipeline moved
+  the place, as INF.PIPE.011 observes, and a loan that overlaps an
+  exclusive loan of the same call, so `overlapping_loans` is ownership, as
+  INF.PROJ.025 observes. A failure payload that keeps a loan of the frame
+  it leaves is `ownership` at the payload, so `escaping_loan` is
+  ownership, as EFF.FAIL.073 observes. A field of an external binding that
+  chapter 35 does not admit is `type` at its value, so `abi_symbol`,
+  `abi_direction`, `abi_target`, `abi_convention`, `abi_failure`,
+  `abi_subject` and `abi_signature` are type, and `abi_duplicate` is type
+  at the second symbol, as ABI.LINK.006 and 015 to 021 observe. A use that
+  leaves more than one candidate of an overload set is `ambiguous`, so
+  `ambiguous_input` is ambiguous, as TYP.TERM.007 observes. A match whose
+  arms leave a value of its subject uncovered is `coverage` at the match,
+  so `missing_case` is coverage, as RUN.UNIT.009 observes. A rule without
+  a word stays `pending` there.
 - Any other line is evidence, not a claim. An unsupported feature, an
   exhausted limit or a false rejection never earns a pass.
 

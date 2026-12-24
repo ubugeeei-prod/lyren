@@ -156,8 +156,9 @@ let holds_boolean :=
       | false -> false
 
 // The head of a pattern and the pattern of its payload, or zero, as the
-// checker reads them: parentheses change nothing, and an arm's patterns,
-// as some x, and a payload pattern some n read like applications.
+// checker reads them: parentheses and the type in (x : u8) change nothing,
+// and an arm's patterns, as some x, and a payload pattern some n read like
+// applications.
 let pattern_head :=
   | (b : bytes) (node : u32) : (u32, u32) -> (
     let inner    := inside_parentheses b node;
@@ -167,6 +168,7 @@ let pattern_head :=
       | 14 when argument = 0 -> pattern_head b head
       | 14 -> (head, argument)
       | 7  -> (head, argument)
+      | 11 -> pattern_head b head
       | _  -> (inner, 0)
   )
 
@@ -174,16 +176,20 @@ let pattern_head :=
 // what it matches, the whole subject for a lone name, and the pattern
 // after some matches the payload of a some, in a loop, so some (some n)
 // binds n to the payload's payload and some none needs an empty one. A
-// record pattern matches every record, see bind_fields, a numeral the
-// number it names, see numerals.lyr, and a constructor of the unit its own
-// values, see bind_constructor. ok and err match as some does.
+// record pattern matches every record, see bind_fields, and (x, y) every
+// product that its parts match, see bind_components, a numeral the number it
+// names, see numerals.lyr, and a constructor of the unit its own values, see
+// constructed_by. ok and err match as some does.
 let bind_arm :=
   | (b v : bytes) (node value : u32) : bool -> (
     let (head, argument) := pattern_head b node;
     let kind := value_kind v value;
     let word := pattern_word b head argument;
     match word with
-      | _ when 0 < constructor_at b v head -> bind_constructor b v head argument value
+      | _ when 0 < constructor_at b v head -> match argument with
+        | _ when opposite (constructed_by b v head value) -> false
+        | 0 -> true
+        | _ -> bind_arm b v argument (value_second v value)
       | _ when result_word word -> match holds_result b v head value with
         | false -> false
         | true  -> bind_arm b v argument (value_second v value)
@@ -193,8 +199,9 @@ let bind_arm :=
       | 2 -> kind = value_none
       | 3 -> holds_boolean v value 1
       | 4 -> holds_boolean v value 0
-      | _ when node_kind b head = tree_tuple ->
-        bind_fields b v (first_child b head) value
+      | _ when node_kind b head = tree_tuple -> match kind with
+        | 23 -> bind_components b v (first_child b head) value
+        | _  -> bind_fields     b v (first_child b head) value
       | _ when numeral_pattern b head -> matches_numeral b v head value
       | _ -> (
         let _ := bind_view b v head value (node_start b head);
@@ -202,31 +209,9 @@ let bind_arm :=
       )
   )
 
-// A record pattern, as (width := w, height := h), gives each field it
-// names a binder, which becomes a view of that field of the subject's
-// record, or binds nothing for _. The checker accepts only a name or _
-// there. A binder of a field that holds a resource takes it out of the
-// record once the arm is taken, see move_bound_fields.
-let bind_fields :=
-  | (b v : bytes) (element value : u32) : bool -> match element with
-    | 0 -> true
-    | _ -> (
-      let label  := first_child b element;
-      let binder := next_sibling b label;
-      let field  := field_of b v value label;
-      let rest   := next_sibling b element;
-      match true with
-        | _ when opposite (node_kind b element = tree_assignment) -> false
-        | _ when field = 0 -> false
-        | _ -> (
-          let _ := bind_view b v binder field (node_start b element);
-          bind_fields b v rest value
-        )
-    )
-
-// Whether an arm's pattern binds fields of a record or of a constructor,
-// under any somes, as (width := w), some (width := w) and leaf x do. Its
-// binders view the fields, so the subject stays with its hidden owner,
+// Whether an arm's pattern binds fields of a record, a product or a
+// constructor, under any somes, as (width := w), some (x, y) and leaf x do.
+// Its binders view the fields, so the subject stays with its hidden owner,
 // which drops it after the arm.
 let fields_pattern :=
   | (b v : bytes) (node : u32) : bool -> (
@@ -251,11 +236,10 @@ let guard_holds :=
 // The guard held or there was none. The arm's view becomes the owner, and
 // the hidden owner of the subject gives up what the view holds. A loan
 // subject owns nothing, so its arm's binder stays a view. The views of a
-// record's fields leave the record to the hidden owner, see
-// move_bound_fields.
+// record's fields leave the record to the hidden owner, see take_parts.
 let commit_arm :=
   | (v : bytes) (mark hidden : u32) (fields : bool) (at : u32) : u32 -> match true with
-    | _ when fields -> move_bound_fields v mark hidden at
+    | _ when fields -> take_parts v mark hidden at
     | _ when run_binding_count v = mark             -> 0
     | _ when run_binding_state v hidden = held_view -> 0
     | _ -> (
@@ -392,6 +376,7 @@ let type_class :=
       | _ when kind = tree_name     -> named_class b v ty hops
       | _ when kind = tree_apply    -> applied_class b v ty hops
       | _ when arrow                -> (value_function, 0)
+      | _ when kind = tree_tuple    -> (value_product,  0)
       | _ when opposite grouped     -> (0, 0)
       | _ when first_child b ty = 0 -> (value_unit, 0)
       | _                           -> type_class b v (first_child b ty) (hops + 1)
@@ -434,15 +419,16 @@ let applied_class :=
       | _                                     -> (0, 0)
   )
 
-// The class of value an input admits: () admits unit, and a name what the
-// class of its type does. Any other pattern may take any value.
+// The class of value an input admits: () admits unit, (x, y) a product and a
+// name what the class of its type does. Any other pattern may take any value.
 let input_class :=
   | (b v : bytes) (pattern : u32) : (u32, u32) -> (
     let ty := input_type b pattern;
     match true with
       | _ when 0 < ty               -> type_class b v ty 0
-      | _ when unit_group b pattern -> (value_unit, 0)
-      | _                           -> (0, 0)
+      | _ when unit_group b pattern -> (value_unit,    0)
+      | _ when node_kind b (input_place b pattern) = tree_tuple -> (value_product, 0)
+      | _                                                       -> (0, 0)
   )
 
 // Whether an input may take the value, a loan as what it lends. A number
@@ -588,34 +574,18 @@ let chosen_clause :=
     | 0 -> clause
     | _ -> select_clause b v clause (run_binding_value v base) 0
 
-// Name the hidden arguments from index on after the inputs of a clause.
-// Unit and a wildcard stay hidden. A number takes the width of the scalar
-// its input has, see written_as, so relay 7 gives describe an octet when
-// the input of relay is a u8, as the checker typed the 7.
-let name_inputs :=
-  | (b v : bytes) (pattern index : u32) : u32 -> match pattern with
-    | 0 -> 0
-    | _ when braced b pattern -> name_inputs b v (next_sibling b pattern) index
-    | _ -> (
-      let binder := input_name b pattern;
-      let _      := match binder with
-        | 0 -> 0
-        | _ when wildcard b binder -> 0
-        | _                        -> store_word v (run_binding_row index) binder;
-      let _ := written_as b v (input_type b pattern) (run_binding_value v index);
-      name_inputs b v (next_sibling b pattern) (index + 1)
-    )
-
 // Of the group whose first clause is first, the clause whose guard holds
 // first, in source order, or that has none, as chapter 06 executes a
 // clause with when: each clause names the argument bound at base after its
 // own inputs and runs its guard once, in the callee's frame. A failed
-// guard destroys nothing, so the next clause finds the argument intact.
+// guard destroys nothing, so the next clause finds the argument intact, once
+// the views of its components are gone.
 // Gives zero when a guard halts the run, and when no clause passes, which
 // the checker's coverage rules out, the run ends invalid 4. A guarded
 // group reports the clause it selected, as a guarded match does.
 let passing_clause :=
   | (b v : bytes) (index base captures first clause : u32) : u32 -> (
+    let mark   := run_binding_count v;
     let member := match true with
       | _ when clause = 0     -> false
       | _ when clause = first -> true
@@ -624,18 +594,23 @@ let passing_clause :=
       | true  -> clause_guard b clause
       | false -> 0;
     let _ := match member with
-      | true  -> name_inputs b v (first_input b clause) base
+      | true  -> name_inputs b v (first_input b clause) base mark
       | false -> 0;
     let passed := match true with
       | _ when opposite member -> false
       | _ when slot = 0        -> true
       | _                      -> guard_in_frame b v index base captures slot;
     let guarded := 0 < clause_guard b first;
+    let _       := match passed with
+      | true  -> take_parts v mark base (node_start b clause)
+      | false -> 0;
     match true with
       | _ when run_halted v -> 0
       | _ when clause = 0   -> broken v broken_uncovered (node_start b first)
-      | _ when opposite passed ->
+      | _ when opposite passed -> (
+        let _ := store_word v 16 mark;
         passing_clause b v index base captures first (next_sibling b clause)
+      )
       | _ when guarded -> (
         let _ := observe v event_arm (arm_name b clause) 0 (node_start b clause);
         clause

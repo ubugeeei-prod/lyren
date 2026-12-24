@@ -24,8 +24,9 @@ let synth_node :=
       | false -> unsupported e missing_expression (node_start b node)
     | 3  -> text_literal b e node (prim type_string)
     | 6  -> synth_infix b e node
-    | 7  -> synth_apply   b e node 0
-    | 8  -> synth_group   b e node how
+    | 7  -> synth_apply b e node 0
+    | 8  -> synth_group b e node how
+    | 9  -> synth_product b e (first_child b node) 0 0
     | 12 -> synth_closure b e node goal_open
     | 17 -> check_match b e node (fresh_meta e (node_start b node))
     | 26 -> synth_select b e node how
@@ -98,8 +99,8 @@ let synth_closure :=
     ty
   )
 
-// A parenthesized expression keeps the place it contains. Braces, products
-// and ascriptions are not values in this fragment yet.
+// A parenthesized expression keeps the place it contains. Braces and
+// ascriptions are not values in this fragment yet.
 let synth_group :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let inner := first_child b node;
@@ -113,18 +114,17 @@ let synth_group :=
   )
 
 // A sequence scopes its locals to its end, which no binding is. Its value
-// holds no loan of one: a truth value, a number, a text or unit.
+// holds no loan of one, see may_leave.
 let local_scope :=
   | (b e : bytes) (node expected : u32) : u32 -> (
     let mark  := binding_count e;
     let ty    := synth_sequence b e (first_child b node) (node_detail b node) expected;
-    let plain := plain_value e (resolve e ty);
     let bound := mark < binding_count e;
     let _     := pop_bindings e mark;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when opposite bound     -> ty
-      | _ when plain              -> ty
+      | _ when may_leave e ty     -> ty
       | _ -> unsupported e missing_expression (node_start b node)
   )
 
@@ -159,7 +159,7 @@ let bind_local :=
       | _ when node_kind b value = tree_apply ->
         opposite (word_code b (first_child b value) = 10)
       | _ when 0 < signature -> true
-      | _                    -> opposite (numeral_node b (unwrapped b value));
+      | _                    -> opposite (numeral_among b e value);
     let deferred := runs_later b e value;
     let _        := match deferred with
       | true  -> (
@@ -294,13 +294,13 @@ let check_against :=
         0 < ascend e (check_match b e inner expected)
       | 10 when descend_by e 6 (node_start b inner) ->
         unify e expected (ascend_by e 6 (local_scope b e inner expected))
-      | 12 when kind = type_arrow ->
+      | 9 when kind = type_product -> check_product b e inner target
+      | 12 when kind = type_arrow  ->
         unify e expected (closure_against b e inner target)
       | 28 -> scope_against b e inner expected how
       | 7 when known_default b e inner kind -> default_now b e inner target
       | 6 when path_for_bool b e inner kind -> false
       | _ when kind = type_record           -> check_record b e node target
-      | _ when kind = type_pair             -> check_pair   b e node target
       | 7 when descend_by e 6 (node_start b inner) ->
         unify e expected (ascend_by e 6 (synth_apply b e inner expected))
       | _ -> unify e expected (synth b e node how)

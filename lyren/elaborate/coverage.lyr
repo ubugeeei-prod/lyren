@@ -130,14 +130,16 @@ let covered :=
 // Coverage. What is known of the subject is a tree of records: a code, the
 // type of the value and what is known of its parts. The code is zero while
 // the constructor is unknown, the word code of some, none, true, false, ok or
-// err, known_pair, or known_constructors plus the index of a declared one. The
-// arms are tried in order. An arm that needs an unknown constructor splits
-// the value into one case for each, so the walk visits the cases that
-// the arms tell apart. The records come from the end of the type table,
-// which a split gives back. An integer splits at the numeral of an arm into
-// that value and the rest: its record is known_numeral with the node, or
-// unknown with a list of the numerals that it is not.
-let known_pair         := 5
+// err, or known_constructors plus the index of a declared one. A product has a
+// record for each component, known_product with what is known of it and the
+// record of the next one, or zero after the last. The arms are tried in order.
+// An arm that needs an unknown constructor splits the value into one case for
+// each, so the walk visits the cases that the arms tell apart. The records come
+// from the end of the type table, which a split gives back. An integer splits at
+// the numeral of an arm into that value and the rest: its record is
+// known_numeral with the node, or unknown with a list of the numerals that it is
+// not.
+let known_product      := 5
 
 let known_numeral      := 6
 
@@ -146,14 +148,27 @@ let known_constructors := 256
 let unknown_value :=
   | (e : bytes) (ty at : u32) : u32 -> (
     let t := resolve e ty;
-    match type_kind e t = type_pair with
-      | false -> new_type e 0 t 0 0 at
-      | true  -> (
-        let left  := new_type e 0 (type_first  e t) 0 0 at;
-        let right := new_type e 0 (type_second e t) 0 0 at;
-        new_type e known_pair t left right at
-      )
+    match type_kind e t with
+      | 44 when descend e at -> ascend e (unknown_product e t 0 0 at)
+      | _                    -> new_type e 0 t 0 0 at
   )
+
+// The records of the components from product on, after the record last of
+// those that start at first.
+let unknown_product :=
+  | (e : bytes) (product first last at : u32) : u32 -> match product with
+    | 0 -> first
+    | _ -> (
+      let part := unknown_value e (type_first e product) at;
+      let made := new_type e known_product product part 0 at;
+      let _    := match last with
+        | 0 -> 0
+        | _ -> store_word e (last + 12) made;
+      let start := match first with
+        | 0 -> made
+        | _ -> first;
+      unknown_product e (type_second e product) start made at
+    )
 
 // How a pattern meets a value: it matches, it fails, it may match, as a
 // pattern this walk does not read, or the address of the record to split.
@@ -173,8 +188,8 @@ let meets :=
     let known := load_word e value;
     match node_kind b head with
       | _ when opposite (elaborate_step e (node_start b head)) -> meets_never
-      | _ when numeral_node b head -> meets_numeral b e head value
-      | 9 when known = known_pair  -> meets_both    b e head value
+      | _ when numeral_node b head   -> meets_numeral b e head value
+      | 9 when known = known_product -> meets_product b e head value
       | 9 -> meets_always
       | _ when opposite (node_kind b head = tree_name) -> meets_maybe
       | _ when code = 0                -> meets_always
@@ -214,22 +229,24 @@ let excluded_count :=
     | 0 -> count
     | _ -> excluded_count e (type_second e list) (count + 1)
 
-let meets_both :=
+let meets_product :=
   | (b e : bytes) (tuple value : u32) : u32 -> match descend e (node_start b tuple) with
     | false -> meets_never
-    | true  -> (
-      let left  := first_child b tuple;
-      let first := meets b e left (type_second e value);
-      let both  := match true with
-        | _ when first = meets_never -> first
-        | _ when meets_maybe < first -> first
-        | _ -> (
-          let second := meets b e (next_sibling b left) (type_effects e value);
-          match second with
-            | 0 -> first
-            | _ -> second
-        );
-      ascend e both
+    | true  -> ascend e (meets_parts b e (first_child b tuple) value meets_always)
+
+// The first component that fails or asks for a split decides. Else seen tells
+// whether one before may match.
+let meets_parts :=
+  | (b e : bytes) (element value seen : u32) : u32 -> match element with
+    | 0 -> seen
+    | _ -> (
+      let found := meets b e element (type_second e value);
+      let next  := next_sibling b element;
+      let rest  := type_effects e value;
+      match found with
+        | 0 -> meets_parts b e next rest seen
+        | 2 -> meets_parts b e next rest meets_maybe
+        | _ -> found
     )
 
 // Follow the value from arm clause on. row counts the arm in the snapshot
@@ -312,30 +329,20 @@ let split_sum :=
       | _ -> split_sum b e clause value unknown next row at
   )
 
-// Whether no value has this type: never, a pair with such a part or a
+// Whether no value has this type: never, a product with such a component or a
 // result of two. A payload of such a type has no case to cover.
 let uninhabited :=
   | (e : bytes) (ty : u32) : bool -> (
-    let t      := resolve e ty;
-    let kind   := type_kind e t;
-    let parted := match kind with
-      | 33 -> branch e 0
-      | 44 -> branch e 0
-      | _  -> false;
-    match parted with
-      | false -> kind = type_never
-      | true  -> (
-        let first  := uninhabited e (type_first  e t);
-        let second := uninhabited e (type_second e t);
-        let _      := ascend e 0;
-        match first with
-          | true  -> match kind = type_result with
-            | true  -> second
-            | false -> true
-          | false -> match kind = type_result with
-            | true  -> false
-            | false -> second
-      )
+    let t     := resolve e ty;
+    let kind  := type_kind e t;
+    let empty := match kind with
+      | 33 when branch e 0 -> ascended e (uninhabited e (type_first e t))
+      | 44 when branch e 0 -> ascended e (uninhabited e (type_first e t))
+      | _                  -> kind = type_never;
+    match kind with
+      | 33 when empty          -> uninhabited e (type_second e t)
+      | 44 when opposite empty -> uninhabited e (type_second e t)
+      | _                      -> empty
   )
 
 // Follow the case in which the unknown record has this constructor, unless
@@ -385,8 +392,9 @@ let reached :=
     | _ when get (e, row) = 0   -> unsupported e missing_pattern (node_start b clause)
     | _                         -> reached b e (next_sibling b clause) (row + 1)
 
-// The arms from clause on must cover a subject that holds a sum or a result.
-let cover_sum :=
+// The arms from clause on must cover a subject that holds a sum, a result or a
+// product.
+let cover_shapes :=
   | (b e : bytes) (clause subject at : u32) : u32 -> (
     let mark  := load_word e 12;
     let row   := elaborate_snapshot_base + load_word e 44;

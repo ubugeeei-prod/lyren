@@ -1,0 +1,206 @@
+// Products without labels, as (a, b) and (a,): the types and the values that
+// are written so and the patterns that take one apart. types.lyr says how a
+// product type keeps its components. records.lyr reads the fields of a
+// declared record. Any other product with labels, as (x := 1, y := 2) and the
+// type (x : u8, y : u8), is not read yet.
+
+// Add a component of the type ty after the record last of the product that
+// starts at first, or start one where both are zero. Return the two for the
+// next component. A long product is made in a loop, which nests no frames.
+let with_component :=
+  | (e : bytes) (first last ty at : u32) : (u32, u32) -> (
+    let made := new_type e type_product ty 0 0 at;
+    let _    := match last with
+      | 0 -> 0
+      | _ -> store_word e (last + 8) made;
+    match first with
+      | 0 -> (made,  made)
+      | _ -> (first, made)
+  )
+
+// The type (t, u) from its component element on.
+let product_type :=
+  | (b e : bytes) (element first last : u32) : u32 -> match element with
+    | 0 -> first
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let ty := type_of_tree b e element;
+      let (start, on) := with_component e first last ty (node_start b element);
+      product_type b e (next_sibling b element) start on
+    )
+
+// (x, y) evaluates its components from left to right and owns each. A set of
+// clauses, kind 12, has no type until something chooses one of them.
+let synth_product :=
+  | (b e : bytes) (element first last : u32) : u32 -> match element with
+    | 0 -> first
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let at := node_start b element;
+      let ty := synth b e element use_consume;
+      let _  := match type_kind e (resolve e ty) with
+        | 12 -> unsupported e missing_clause_set at
+        | _  -> 0;
+      let (start, on) := with_component e first last ty at;
+      synth_product b e (next_sibling b element) start on
+    )
+
+// (x, y) against a product type, which gives each component its own, so a
+// numeral has the width asked for. A product of another length is a type
+// error of the whole, which the caller reports.
+let check_product :=
+  | (b e : bytes) (tuple product : u32) : bool ->
+    match descend e (node_start b tuple) with
+      | false -> false
+      | true  -> (
+        let fits := check_components b e (first_child b tuple) product;
+        let _    := ascend e 0;
+        fits
+      )
+
+let check_components :=
+  | (b e : bytes) (element product : u32) : bool -> match element with
+    | _ when elaborate_failed e -> false
+    | 0 -> product = 0
+    | _ when product = 0 -> false
+    | _ -> (
+      let _ := check_component b e element (resolve e (type_first e product));
+      check_components b e (next_sibling b element) (type_second e product)
+    )
+
+// No chapter says whether a component that has to be a loan borrows a place
+// by itself, as an argument does, so one that is no loan yet is unsupported.
+let check_component :=
+  | (b e : bytes) (element ty : u32) : u32 ->
+    match check_against b e element ty use_consume with
+      | true  -> ty
+      | false -> match type_kind e ty with
+        | 8 -> unsupported e missing_expression (node_start b element)
+        | 9 -> unsupported e missing_expression (node_start b element)
+        | _ -> reject_rule e rule_type (node_start b element)
+
+// Whether an expression from element on is a numeral, or a product with one,
+// whose type nothing says.
+let numeral_among :=
+  | (b e : bytes) (element : u32) : bool -> match element with
+    | 0 -> false
+    | _ when opposite (elaborate_step e (node_start b element)) -> false
+    | _ -> (
+      let inner := unwrapped b element;
+      let found := match node_kind b inner with
+        | 9 when descend e 0 -> (
+          let held := numeral_among b e (first_child b inner);
+          let _    := ascend e 0;
+          held
+        )
+        | _                  -> numeral_node b inner;
+      match found with
+        | true  -> true
+        | false -> numeral_among b e (next_sibling b element)
+    )
+
+// Whether a type holds truth values, numbers, texts and unit alone, by itself
+// or in products. A value of one keeps no loan of a local and owns nothing, so
+// it may leave the scope that made it.
+let may_leave :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when plain_value e t -> true
+      | 44 when branch e 0     -> match ascended e (may_leave e (type_first e t)) with
+        | true  -> may_leave e (type_second e t)
+        | false -> false
+      | _                      -> false
+  )
+
+// A pattern (p, q) takes a product apart and a pattern (x := p, y := q) a
+// record, see check_fields. Labels and positions never stand for each other,
+// so each is a type error at what the other matches. No chapter says how a
+// product matches through a loan, and a subject still unknown tells no parts.
+let tuple_pattern :=
+  | (b e : bytes) (tuple subject at : u32) : u32 -> (
+    let element := first_child b tuple;
+    let labeled := node_kind b element = tree_assignment;
+    let s       := resolve e subject;
+    let kind    := type_kind e s;
+    match kind with
+      | _ when elaborate_failed e -> 0
+      | 44 when labeled           -> reject_rule e rule_type (node_start b element)
+      | 44 when descend e at      -> ascend e (component_patterns b e element s at)
+      | 44             -> 0
+      | _ when labeled -> check_fields b e tuple subject at
+      | _ when 0 < fields_of e s   -> check_fields b e tuple subject at
+      | _ when kind - type_ref < 2 -> unsupported e missing_pattern at
+      | 11 -> unsupported e missing_pattern at
+      | _  -> reject_rule e rule_type at
+  )
+
+let component_patterns :=
+  | (b e : bytes) (element product at : u32) : u32 -> (
+    let mark := binding_count e;
+    let _    := match match_components b e element product with
+      | true  -> 0
+      | false -> reject_rule e rule_type at;
+    bound_once b e mark (binding_count e)
+  )
+
+// Whether the patterns from element on are as many as the components.
+let match_components :=
+  | (b e : bytes) (element product : u32) : bool -> match element with
+    | 0 -> product = 0
+    | _ when product = 0 -> false
+    | _ -> (
+      let _ := check_pattern b e element (type_first e product);
+      match_components b e (next_sibling b element) (type_second e product)
+    )
+
+// An input (p, q) binds the parts of one product, as chapter 04 says. The
+// type that its function accepts, if any is known, gives each part its own,
+// and a part that states a type has to agree. Else each part states one.
+let bind_product :=
+  | (b e : bytes) (tuple accepted at : u32) : u32 -> (
+    let element := first_child b tuple;
+    let labeled := node_kind b element = tree_assignment;
+    let t       := resolve e accepted;
+    let mark    := binding_count e;
+    let ty      := match type_kind e t with
+      | _ when t = 0    -> match descend e at with
+        | false -> 0
+        | true  -> ascend e (stated_components b e element 0 0)
+      | 44 when labeled -> reject_rule e rule_type (node_start b element)
+      | 44 when descend e at -> (
+        let whole := bind_components b e element t;
+        let _     := ascend e 0;
+        match whole with
+          | true  -> t
+          | false -> reject_rule e rule_type at
+      )
+      | 44 -> 0
+      | 8  -> unsupported e missing_binder_type at
+      | 9  -> unsupported e missing_binder_type at
+      | 11 -> unsupported e missing_binder_type at
+      | _  -> reject_rule e rule_type at;
+    let _ := bound_once b e mark (binding_count e);
+    ty
+  )
+
+let bind_components :=
+  | (b e : bytes) (element product : u32) : bool -> match element with
+    | 0 -> product = 0
+    | _ when product = 0 -> false
+    | _ -> (
+      let accepted := type_first e product;
+      let domain   := bind_parameter b e element accepted;
+      let _        := meet_input e domain accepted (node_start b element);
+      bind_components b e (next_sibling b element) (type_second e product)
+    )
+
+let stated_components :=
+  | (b e : bytes) (element first last : u32) : u32 -> match element with
+    | 0 -> first
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let ty := bind_parameter b e element 0;
+      let (start, on) := with_component e first last ty (node_start b element);
+      stated_components b e (next_sibling b element) start on
+    )

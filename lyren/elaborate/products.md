@@ -1,0 +1,45 @@
+# Products in the next-dialect checker
+
+What the [checker](README.md) asks of products without labels, beside the
+[other rules](rules.md). [products.lyr](products.lyr) checks them.
+
+`(t, u)` is the type of `(a, b)`, and `(t,)` that of `(a,)`, as
+[chapter 2](../.x/spec/02-language.md#products-sums-and-nominal-identity)
+says, while `(t)` is `t`. Two products are one type when they have as many
+components and each agrees with the one in its position, so `(a, (b, c))`,
+`((a, b), c)` and `(a, b, c)` are three types. The components run once each,
+from left to right. A known type gives each component its own, so `(3, 4)` is
+a `(u8, u32)`, and a component of another type is a type error at that
+component, as [TYP.PROD](../.x/tests/types/products/components.lyr) shows. A
+product copies when each of its components does.
+
+A pattern `(p, q)` has a pattern for each component, in an arm, under a
+constructor and as an input, as the
+[cases of patterns](../.x/tests/types/products/patterns.lyr) show. As an input
+it takes one product: `| (x : u8, y : u8) -> x` is a function of a `(u8, u8)`,
+not of two octets. Under a signature its names may leave their types out.
+Without one each has to state its type or stand in a pattern that does, as
+`((x, y) : (u8, u8))`. A type after a pattern has to be the type there and
+tests nothing, as
+[chapter 4](../.x/spec/04-typed-clauses.md#pattern-annotations) says. A pattern
+of another length is a type error, and so are labels against a product without
+them.
+
+A match splits a product into its components, so `(true, _)` and `(_, true)`
+leave `(false, false)` without an arm, a coverage error.
+
+A product may be the payload of a constructor of a
+[declared sum](declarations.md). Its components may name the sum itself, as in
+`node (u32, list)`, but none may hold a loan or a cell.
+
+## Not yet
+
+No chapter says how a product matches through a loan, nor whether a component
+that has to be a loan borrows a place by itself, as an argument does, so both
+are unsupported. So are `=` on products and a product with labels that no
+record declares. `let pair := (u8, u8)` is a product of two constructors, which
+full Lyren also reads as a type, so `pair` as a type is unsupported.
+
+A type may hold one component many times over, as when each local is a pair of
+the one before. A walk over such a type counts four steps for each component,
+so a type of a hundred thousand of them ends with `limit steps`.

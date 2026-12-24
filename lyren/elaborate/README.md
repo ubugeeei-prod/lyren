@@ -71,7 +71,9 @@ files. The second starts with the first six of them.
 21. [variants.lyr](variants.lyr) checks the patterns on a sum.
 22. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-23. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+23. [products.lyr](products.lyr) checks products, their types and the
+    patterns that take one apart.
+24. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -104,8 +106,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-148,000 bytes and 38,200 tokens, the settling filter 76,500 bytes
-and 21,100 tokens, and the parse filter 92,100 bytes and 25,800 tokens.
+153,400 bytes and 39,500 tokens, the settling filter 63,900 bytes
+and 17,400 tokens, and the parse filter 89,200 bytes and 24,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -206,7 +208,7 @@ used that way.
 | `let word := u32` | A transparent alias: the scalar type itself, and `word 3` is `u32 3`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let subtract := \| (x y : u32) -> x - y` | One clause with two inputs of the same type. |
-| `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload, one field or a pair. |
+| `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload or one, which may be a product. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
@@ -218,12 +220,13 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
-A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
-`option t`, `result t e`, `never`, which has no value, `ref t`, `mut t`,
-`cell t`, `slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum
-with its argument, `provider`, `fin n`, `layout packed t` for a
-record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
-loan, which the effect `state r` may name after it.
+A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
+[product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
+`result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
+`slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum with its
+argument, `provider`, `fin n`, `layout packed t` for a record `t` or a function
+`a -> b`. `ref {r} t` and `mut {r} t` name the region of a loan, which the
+effect `state r` may name after it.
 The packed layout is a distinct type whose representation is the
 record's, so `wire_header (magic := 1,)` constructs one, but a `header`
 and a `layout packed header` do not convert. Only the packed modifier is
@@ -255,30 +258,28 @@ result `: b / e`. The variable takes no argument.
 
 An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
-quotient `a / b` of floating numbers, a bit operation
-`a & b`, `(a | b)`, `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a
-numeral, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
-a disjunction `a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`,
-`()`, a parenthesized expression, a sequence
-`(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
-future `future e`, its postfix await `f.await`, the propagation `e?` of a
-result, a field projection
-`p.name`, a match, a handler scope `with h (e)` or a
-[layout query](#layout-queries). An arm's pattern is a
-name for what it matches, `_`,
-`none`, `true`, `false`, `some p` with a pattern `p` for the payload,
-as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
-a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
-constructor of a declared sum with
-a pattern for its field or `(p, q)` for its pair, or a record pattern such as
-`(width := w, height := _)`, and parentheses change none of them. Any
-arm may have a guard, whose condition may also state an equality
-`x = y` or join such statements with `∧`, `∨` and `¬`. The ASCII
-spellings `<=`, `>=`, `&&`, `||` and `!` mean the same. A subject that is a `ref` or `mut` loan matches a
-name, which binds the loan. No chapter says yet how a constructor
-matches through a loan, as chapter 26 says how a projection reads
-through one, so `some n` against a `ref (option u8)` is unsupported,
-not a type error.
+quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
+`a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a comparison with
+`<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`, a negation
+`¬a`, the decision `decide_bool (a = b)`, `()`, a parenthesized expression, a
+product `(a, b)` or `(a,)`, a sequence `(a; b)`, a clause value such as
+`(| (h : ref handle) -> true)`, a future `future e`, its postfix await
+`f.await`, the propagation `e?` of a result, a field projection `p.name`, a
+match, a handler scope `with h (e)` or a [layout query](#layout-queries). An
+arm's pattern is a name for what it matches, `_`, `none`, `true`, `false`,
+`some p` with a pattern `p` for the payload, as in `some (some n)` or
+`some none`, `ok p` or `err p` for a result, a numeral such as `0xff` or
+`(-5)` for a subject of an integer type, a constructor of a declared sum with
+a pattern for its payload, a pattern `(p, q)` or `(p,)` for each component of
+a product, or a record pattern such as `(width := w, height := _)`, and
+parentheses change none of them. A type may follow a pattern, as in
+`(n : u32, _)`, and has to be the type there. Any arm may have a guard, whose
+condition may also state an equality `x = y` or join such statements with `∧`,
+`∨` and `¬`. The ASCII spellings `<=`, `>=`, `&&`, `||` and `!` mean the same.
+A subject that is a `ref` or `mut` loan matches a name, which binds the loan.
+No chapter says yet how a constructor matches through a loan, as chapter 26
+says how a projection reads through one, so `some n` against a
+`ref (option u8)` is unsupported, not a type error.
 
 ### Layout queries
 
@@ -331,7 +332,8 @@ to twice the steps of a size.
 
 [rules.md](rules.md) states what the checker asks of a unit, rule by rule,
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
-type parameters, sums, records and overload sets.
+type parameters, sums, records and overload sets. [Results](results.md) and
+[products](products.md) have rules of their own.
 
 ## Verdicts
 
@@ -375,11 +377,11 @@ A declaration is checked on its first use, so a use of a later
 declaration nests its check inside the user's. Each level takes 11 of the
 255 native frames that B0 code has beside those of the expression around the
 use, and a chain of 26 such uses trapped before the `nesting` limit existed.
-The `depth` counts frames for that reason. A check of a call, a sequence or a
-name takes 6, one of an operator 5, of a group 4, of a match, a guard, a
-condition or a prefix 3, and any other walk 5. While it counted 48 levels
-alike, a chain of five functions that each nest five operators around the
-next call trapped without a verdict. Random programs of up to eight functions
+The `depth` counts frames for that reason. A check of a call, a sequence, a
+product or a name takes 6, one of an operator 5, of a group 4, of a match, a
+guard, a condition or a prefix 3, and any other walk 5. While it counted 48
+levels alike, a chain of five functions that each nest five operators around
+the next call trapped without a verdict. Random programs of up to eight functions
 with nine nested forms in each now take at most 246 frames.
 
 A call walks its arguments in a tail call and ends their loans after the last
@@ -558,9 +560,9 @@ certificates in the checker, reading a cell, `sync`, written future types,
 a kept `attempt` of several failure types, handler values outside a scope, the
 regions of providers, the sequence form `let _ := with h;`, randomness,
 usage annotations, linear values, one-shot clause values, destructors,
-products other than records, positional and spread record arguments,
+products with labels that no record declares, positional and spread record arguments,
 projections that move a field or lend it exclusively, the leading-dot
-projection function `.name`, sums of several parameters, wider, labeled or
+projection function `.name`, sums of several parameters, labeled or
 `lazy` payloads, copying a sum, selections inside an import list, a selected
 name in a pattern that is no constructor, scopes beyond one module and on local
 bindings, abstract types with default evidence, a constructor set used as

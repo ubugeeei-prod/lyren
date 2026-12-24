@@ -1,0 +1,205 @@
+// Products, as (a, b) and (a,). A product is no resource of its own. It owns
+// its components, so it moves when one of them holds a resource and is shared
+// like a number otherwise.
+
+// The components run from left to right. Each value has a hidden owner,
+// which drops it when a later component halts, until the product takes all.
+let product_value :=
+  | (b v : bytes) (tuple : u32) : u32 -> (
+    let base := run_binding_count v;
+    let at   := node_start b tuple;
+    let _    := component_values b v (first_child b tuple);
+    let made := chain_components v (run_binding_count v) base 0 0 at;
+    let _    := match admits_height v (value_height v made) with
+      | true  -> 0
+      | false -> exceeded v exceeded_depth at;
+    match run_halted v with
+      | true  -> release v base at
+      | false -> (
+        let _ := store_word v 16 base;
+        made
+      )
+  )
+
+let component_values :=
+  | (b v : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let value := evaluate b v element take_consume;
+      let _     := bind_field v 0 value (node_start b element);
+      component_values b v (next_sibling b element)
+    )
+
+// The values bound from base up to index before the components of rest, whose
+// greatest height is height.
+let chain_components :=
+  | (v : bytes) (index base rest height at : u32) : u32 -> match true with
+    | _ when index = base -> rest
+    | _ -> (
+      let value := run_binding_value v (index - 1);
+      let own   := value_height v value;
+      let tall  := match height < own with
+        | true  -> own
+        | false -> height;
+      let made := new_value v value_product value rest tall at;
+      chain_components v (index - 1) base made tall at
+    )
+
+// Match the components from left to right. A pattern with a type, its own or
+// one that a signature gives it, gives the number that it takes the width of
+// that type, see written_as.
+let bind_components :=
+  | (b v : bytes) (element component : u32) : bool -> match element with
+    | 0 -> true
+    | _ -> (
+      let held  := value_first  v component;
+      let next  := value_second v component;
+      let value := written_as b v (input_type b element) held;
+      match bind_arm b v element value with
+        | true  -> bind_components b v (next_sibling b element) next
+        | false -> false
+    )
+
+// A record pattern, as (width := w, height := h), gives each field it
+// names a binder, which becomes a view of that field of the subject's
+// record, or binds nothing for _. The checker accepts only a name or _
+// there. A binder of a field that holds a resource takes it out of the
+// record once the arm is taken, see take_parts.
+let bind_fields :=
+  | (b v : bytes) (element value : u32) : bool -> match element with
+    | 0 -> true
+    | _ -> (
+      let label  := first_child b element;
+      let binder := next_sibling b label;
+      let field  := field_of b v value label;
+      let rest   := next_sibling b element;
+      match true with
+        | _ when opposite (node_kind b element = tree_assignment) -> false
+        | _ when field = 0 -> false
+        | _ -> (
+          let _ := bind_view b v binder field (node_start b element);
+          bind_fields b v rest value
+        )
+    )
+
+// Name the hidden arguments from index on, which end at mark, after the
+// inputs of a clause. Unit and a wildcard stay hidden. A number takes the
+// width of the scalar its input has, see written_as, so relay 7 gives
+// describe an octet when the input of relay is a u8, as the checker typed the
+// 7. An input (x, y) binds views of its components behind the arguments. A
+// later argument then follows them as a view too, so that the frame drops
+// what it owns in reverse order. All of them take over what they view once
+// the clause is taken, see take_parts.
+let name_inputs :=
+  | (b v : bytes) (pattern index mark : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when braced b pattern ->
+      name_inputs b v (next_sibling b pattern) index mark
+    | _ -> (
+      let at := node_start b pattern;
+      let (head, _) := pattern_head b pattern;
+      let value := written_as b v (input_type b pattern)
+        (run_binding_value v index);
+      let place := match true with
+        | _ when run_binding_count v = mark -> index
+        | _                                 -> bind_value v 0 value held_view at;
+      let _ := match node_kind b head with
+        | 9 -> match bind_components b v (first_child b head) value with
+          | true  -> 0
+          | false -> lacking v lacking_expression at
+        | 1 when opposite (wildcard b head) ->
+          store_word v (run_binding_row place) head
+        | _                                 -> 0;
+      name_inputs b v (next_sibling b pattern) (index + 1) mark
+    )
+
+// Give the numbers in a product the scalars that its type writes from the
+// component at written on, see sized_within, and return whole.
+let sized_components :=
+  | (b v : bytes) (written bound argument component whole : u32) : u32 ->
+    match written with
+      | 0 -> whole
+      | _ when component = 0 -> whole
+      | _ -> (
+        let next := next_sibling b written;
+        let rest := value_second v component;
+        let _    := sized_within b v written bound argument (value_first v component)
+          whole;
+        sized_components b v next bound argument rest whole
+      )
+
+// The components that the source writes in parentheses, from the first one
+// on, or zero for any other node.
+let written_product :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := inside_parentheses b node;
+    match node_kind b inner with
+      | 9 -> first_child b inner
+      | _ -> 0
+  )
+
+// An arm or a clause was taken. Each binding from binding on that views a
+// value with a resource takes it over from the binding that owns it, of those
+// from owner on, as chapter 26 moves h alone out of s. The arm or the frame
+// then drops it, and the owner the rest.
+let take_parts :=
+  | (v : bytes) (binding owner at : u32) : u32 -> match true with
+    | _ when binding = run_binding_count v -> 0
+    | _ -> (
+      let _ := match bears_resource v (run_binding_value v binding) with
+        | true  -> take_part v binding owner at
+        | false -> 0;
+      take_parts v (binding + 1) owner at
+    )
+
+// The value is a part of what the binding at i holds, or all of what a hidden
+// one holds, whose state the taker then has. A loan owns nothing to give, so
+// taking a part out of one is unsupported.
+let take_part :=
+  | (v : bytes) (binding i at : u32) : u32 -> (
+    let value  := run_binding_value v binding;
+    let held   := run_binding_value v i;
+    let state  := run_binding_state v i;
+    let hidden := match run_binding_name v i with
+      | 0 -> held = value
+      | _ -> false;
+    let place := place_of v held value;
+    match true with
+      | _ when i = binding        -> 0
+      | _ when state = held_moved -> take_part v binding (i + 1) at
+      | _ when hidden    -> (
+        let _ := set_held v binding state;
+        set_held v i held_moved
+      )
+      | _ when place = 0 -> take_part v binding (i + 1) at
+      | _ when state = held_view -> lacking v lacking_expression at
+      | _ -> (
+        let _ := store_word v place 0;
+        set_held v binding held_owner
+      )
+  )
+
+// The word inside held that holds value, or zero: of a field of a record, of
+// a payload or of a component. Once it is empty, dropping held no longer drops
+// what moved out of it.
+let place_of :=
+  | (v : bytes) (held value : u32) : u32 -> (
+    let first  := value_first  v held;
+    let second := value_second v held;
+    match value_kind v held with
+      | 5 when value_kind v second = value_record ->
+        place_holding v (value_first v second) value
+      | 7 when first = value -> held + 4
+      | 7 -> place_of v first value
+      | 22 when second = value -> held + 8
+      | 22 -> place_of v second value
+      | 23 when first = value -> held + 4
+      | 23 -> (
+        let inside := place_of v first value;
+        match inside with
+          | 0 -> place_of v second value
+          | _ -> inside
+      )
+      | _  -> 0
+  )
