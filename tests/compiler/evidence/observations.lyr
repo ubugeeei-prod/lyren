@@ -1,14 +1,9 @@
 // The stream probe and native replay share tool names, requests and responses.
+
 let observation := (
   | invoke (bytes, bytes, u32, bytes)
   | execute_with (bytes, bytes)
 )
-
-let error_answer :=
-  | (code offset : u32) (detail : bytes) -> (
-    let position := surround (digits code) "@" (digits offset);
-    (1, surround "E" position (append_bytes detail "\n"))
-  )
 
 // What the specializer prints a definition for: the entry point of a
 // program, which takes one number, or a function that a test program joins.
@@ -16,62 +11,6 @@ let residual_role := (
   | entry_point
   | joined_function
 )
-
-let residual :=
-  | (target : entry) (role : residual_role) -> match target with
-    | missing     -> (1, "E45@22\n")
-    | polymorphic -> (1, "E46@4\n")
-    | binary -> match role with
-      | entry_point     -> (1, "E46@179\n")
-      | joined_function -> (
-        let head := "let specialized :=\n  | (x1 : u32) (x2 : u32) : u32 -> ";
-        (0, append_bytes head "op0 (op0 x1 x2) x1\n")
-      )
-    | scalar (expression, _) -> (
-      let name := match role with
-        | entry_point     -> "main"
-        | joined_function -> "specialized";
-      let header := surround "let " name " :=\n  | (x0 : u32) : u32 -> ";
-      (0, surround header expression "\n")
-    )
-
-let checker_answer :=
-  | (result : verdict) -> match result with
-    | accepted _                 -> (0, "")
-    | rejected (code, offset, _) -> error_answer code offset ""
-
-let stage_answer :=
-  | (result : verdict) (role : residual_role) -> match result with
-    | accepted (target, _, _)    -> residual target role
-    | rejected (code, offset, _) -> error_answer code offset ""
-
-// The request T asks for the types of a checked program as well.
-let cli_answer :=
-  | (request : bytes) (result : verdict) -> match result with
-    | rejected (code, offset, detail) -> error_answer code offset detail
-    | accepted (_, facts, _) -> match get (request, 0) with
-      | 84 -> (0, append_bytes "D" facts)
-      | _  -> (0, "D")
-
-let cli_query :=
-  | (request source : bytes) (result : verdict) -> (
-    let (code, output) := cli_answer request result;
-    invoke ("cli", append_bytes request source, code, output)
-  )
-
-// Only a checked function has a driver. Every other case must reach
-// the embedded rejection test with its original input.
-let after_specialization :=
-  | (source : bytes) (result : verdict) -> (
-    let silent := invoke ("rejection", source, 0, "");
-    match result with
-      | rejected _ -> silent
-      | accepted (target, _, _) -> match target with
-        | missing            -> silent
-        | polymorphic        -> silent
-        | binary             -> execute_with ("binary.lyr", "!")
-        | scalar (_, output) -> execute_with ("scalar.lyr", output)
-  )
 
 let observation_for :=
   | (index : u32) (source : bytes) (result : verdict) -> match index with
@@ -91,3 +30,65 @@ let observation_for :=
     | 7 -> invoke ("function", source, stage_answer result joined_function)
     | 8 -> after_specialization source result
     | _ -> invoke ("", "", write 256, "")
+
+let checker_answer :=
+  | (result : verdict) : (u32, bytes) -> match result with
+    | accepted _                 -> (0, "")
+    | rejected (code, offset, _) -> error_answer code offset ""
+
+let stage_answer :=
+  | (result : verdict) (role : residual_role) : (u32, bytes) -> match result with
+    | accepted (target, _, _)    -> residual target role
+    | rejected (code, offset, _) -> error_answer code offset ""
+
+let error_answer :=
+  | (code offset : u32) (detail : bytes) : (u32, bytes) -> (
+    let position := surround (digits code) "@" (digits offset);
+    (1, surround "E" position (append_bytes detail "\n"))
+  )
+
+let residual :=
+  | (target : entry) (role : residual_role) : (u32, bytes) -> match target with
+    | missing     -> (1, "E45@22\n")
+    | polymorphic -> (1, "E46@4\n")
+    | binary -> match role with
+      | entry_point     -> (1, "E46@179\n")
+      | joined_function -> (
+        let head := "let specialized :=\n  | (x1 : u32) (x2 : u32) : u32 -> ";
+        (0, append_bytes head "op0 (op0 x1 x2) x1\n")
+      )
+    | scalar (expression, _) -> (
+      let name := match role with
+        | entry_point     -> "main"
+        | joined_function -> "specialized";
+      let header := surround "let " name " :=\n  | (x0 : u32) : u32 -> ";
+      (0, surround header expression "\n")
+    )
+
+let cli_query :=
+  | (request source : bytes) (result : verdict) : observation -> (
+    let (code, output) := cli_answer request result;
+    invoke ("cli", append_bytes request source, code, output)
+  )
+
+// The request T asks for the types of a checked program as well.
+let cli_answer :=
+  | (request : bytes) (result : verdict) : (u32, bytes) -> match result with
+    | rejected (code, offset, detail) -> error_answer code offset detail
+    | accepted (_, facts, _) -> match get (request, 0) with
+      | 84 -> (0, append_bytes "D" facts)
+      | _  -> (0, "D")
+
+// Only a checked function has a driver. Every other case must reach
+// the embedded rejection test with its original input.
+let after_specialization :=
+  | (source : bytes) (result : verdict) : observation -> (
+    let silent := invoke ("rejection", source, 0, "");
+    match result with
+      | rejected _ -> silent
+      | accepted (target, _, _) -> match target with
+        | missing            -> silent
+        | polymorphic        -> silent
+        | binary             -> execute_with ("binary.lyr", "!")
+        | scalar (_, output) -> execute_with ("scalar.lyr", output)
+  )

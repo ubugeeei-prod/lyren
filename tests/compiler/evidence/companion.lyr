@@ -3,11 +3,48 @@
 // must agree byte for byte. Then check the size budgets, the module's
 // imports and what the companion's README promises about its scripts.
 // No editor or JavaScript engine runs here.
-let companion_file :=
-  | (leaf : bytes) -> append_bytes "lyren/goals/" leaf
 
-let scratch :=
-  | (dir leaf : bytes) -> append_bytes dir leaf
+let verify_companion :=
+  | (dir : bytes) : u32 -> (
+    let _ := companion_part dir 0;
+    let _ := companion_part dir 1;
+    let _ := companion_part dir 2;
+    companion_part dir 3
+  )
+
+// Each part runs in a child of its own, since the arena keeps every
+// buffer. Packing the VSIX reads the files that the first two parts wrote.
+let companion_part :=
+  | (dir : bytes) (part : u32) : u32 -> (
+    let pid := checked (host_fork 0) "companion fork";
+    match pid with
+      | 0 -> (
+        let buffer := alloc 65536;
+        let _      := match part with
+          | 0 -> companion_scripts dir buffer
+          | 1 -> module_checks dir buffer
+          | 2 -> vsix_package dir buffer
+          | _ -> vsix_read dir;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "companion"
+  )
+
+let companion_scripts :=
+  | (dir buffer : bytes) : u32 -> (
+    let (files_unit, host_unit, session_unit) := generator_units dir buffer;
+    let files   := compile dir files_unit   "companion-files";
+    let host    := compile dir host_unit    "companion-host";
+    let session := compile dir session_unit "companion-session";
+    let _       := manifest_checks (generated dir files "p" "package.json" 2048);
+    let _       := worker_checks (generated dir files "w" "worker.js" 2048);
+    let _       := host_checks (host_script dir host session);
+    let unknown := scratch dir "companion-unknown.request";
+    let _       := save unknown "x";
+    let refused := scratch dir "companion-unknown";
+    let _       := run dir files unknown refused false 1;
+    expect files refused ""
+  )
 
 // Every generator starts with the editor's byte helpers and advice table.
 // extension.js comes from two units, the helpers and tree first and the
@@ -33,19 +70,25 @@ let generator_units :=
     (files, host, session)
   )
 
-// Run a generator on a request twice. The budget is the largest file
-// accepted: reading into a buffer of that size refuses a longer one.
-let generated :=
-  | (dir tool request name : bytes) (budget : u32) : bytes -> (
-    let input  := scratch dir (append_bytes name ".request");
-    let _      := save input request;
-    let first  := scratch dir name;
-    let again  := scratch dir (append_bytes name ".again");
-    let _      := run dir tool input first false 0;
-    let _      := run dir tool input again false 0;
-    let _      := identical first again;
-    let buffer := alloc budget;
-    slice buffer 0 (checked (read_file first buffer) first)
+let scratch :=
+  | (dir leaf : bytes) : bytes -> append_bytes dir leaf
+
+let companion_file :=
+  | (leaf : bytes) : bytes -> append_bytes "lyren/goals/" leaf
+
+// The manifest contributes one view and its own Copy Goal command, and
+// nothing the base extension owns.
+let manifest_checks :=
+  | (text : bytes) : u32 -> (
+    let file := "package.json";
+    let _    := require_text file text "\"main\": \"./extension.js\"";
+    let _    := require_text file text "\"untrustedWorkspaces\": {\"supported\": true}";
+    let _    := require_text file text "\"id\": \"lyrenGoals.view\"";
+    let _    := require_text file text "\"command\": \"lyrenGoals.copy\"";
+    let _    := forbid_text file text "\"configuration\"";
+    let _    := forbid_text file text "\"languages\"";
+    let _    := forbid_text file text "\"grammars\"";
+    forbid_text file text "\"command\": \"lyren."
   )
 
 let require_text :=
@@ -68,19 +111,27 @@ let forbid_text :=
         fail pattern
       )
 
-// The manifest contributes one view and its own Copy Goal command, and
-// nothing the base extension owns.
-let manifest_checks :=
+// Run a generator on a request twice. The budget is the largest file
+// accepted: reading into a buffer of that size refuses a longer one.
+let generated :=
+  | (dir tool request name : bytes) (budget : u32) : bytes -> (
+    let input  := scratch dir (append_bytes name ".request");
+    let _      := save input request;
+    let first  := scratch dir name;
+    let again  := scratch dir (append_bytes name ".again");
+    let _      := run dir tool input first false 0;
+    let _      := run dir tool input again false 0;
+    let _      := identical first again;
+    let buffer := alloc budget;
+    slice buffer 0 (checked (read_file first buffer) first)
+  )
+
+let worker_checks :=
   | (text : bytes) : u32 -> (
-    let file := "package.json";
-    let _    := require_text file text "\"main\": \"./extension.js\"";
-    let _    := require_text file text "\"untrustedWorkspaces\": {\"supported\": true}";
-    let _    := require_text file text "\"id\": \"lyrenGoals.view\"";
-    let _    := require_text file text "\"command\": \"lyrenGoals.copy\"";
-    let _    := forbid_text file text "\"configuration\"";
-    let _    := forbid_text file text "\"languages\"";
-    let _    := forbid_text file text "\"grammars\"";
-    forbid_text file text "\"command\": \"lyren."
+    let file := "worker.js";
+    let _    := script_forbids file text;
+    let _    := require_text file text "if (written === limit) throw full";
+    require_text file text "const {checker, request, limit} = workerData"
   )
 
 // Scripts move bytes and text only: no webview, process, file system,
@@ -140,14 +191,6 @@ let reveal_checks :=
     require_text file text "item.command = {command: REVEAL, title, arguments: [at]}"
   )
 
-let worker_checks :=
-  | (text : bytes) : u32 -> (
-    let file := "worker.js";
-    let _    := script_forbids file text;
-    let _    := require_text file text "if (written === limit) throw full";
-    require_text file text "const {checker, request, limit} = workerData"
-  )
-
 // Any other request than p or w traps before writing a byte.
 // extension.js is both parts in order and must fit 16 KiB as a whole.
 let host_script :=
@@ -158,58 +201,6 @@ let host_script :=
     let _       := require (size script < 16385) "extension.js exceeds 16 KiB";
     let _       := save (scratch dir "extension.js") script;
     script
-  )
-
-let companion_scripts :=
-  | (dir buffer : bytes) : u32 -> (
-    let (files_unit, host_unit, session_unit) := generator_units dir buffer;
-    let files   := compile dir files_unit   "companion-files";
-    let host    := compile dir host_unit    "companion-host";
-    let session := compile dir session_unit "companion-session";
-    let _       := manifest_checks (generated dir files "p" "package.json" 2048);
-    let _       := worker_checks (generated dir files "w" "worker.js" 2048);
-    let _       := host_checks (host_script dir host session);
-    let unknown := scratch dir "companion-unknown.request";
-    let _       := save unknown "x";
-    let refused := scratch dir "companion-unknown";
-    let _       := run dir files unknown refused false 1;
-    expect files refused ""
-  )
-
-let file_size :=
-  | (path : bytes) -> (
-    let fd    := checked (open_file path 0 0) path;
-    let total := measure fd (alloc 4096) 0;
-    let _     := checked (host_close fd) path;
-    total
-  )
-
-// Copy the next n bytes of a file to another one, or drop them for file 0.
-let pass_bytes :=
-  | (path : bytes) (from to : u32) (chunk : bytes) (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let room := match n with
-        | _ when n < size chunk -> n
-        | _                     -> size chunk;
-      let got := checked (host_read (from, 0, room, chunk)) path;
-      let _   := require (0 < got) path;
-      let _   := match to with
-        | 0 -> 0
-        | _ -> write_part to chunk 0 got;
-      pass_bytes path from to chunk (n - got)
-    )
-
-// The n bytes at one place of a file, which may be longer than the arena.
-let file_slice :=
-  | (path : bytes) (start n : u32) -> (
-    let fd   := checked (open_file path 0 0) path;
-    let _    := pass_bytes path fd 0 (alloc 4096) start;
-    let part := alloc n;
-    let got  := checked (transfer true fd part 0) path;
-    let _    := checked (host_close fd) path;
-    let _    := require (got = n) path;
-    part
   )
 
 // wasm1 writes the magic and version, a type section of four signatures
@@ -235,28 +226,38 @@ let module_checks :=
     require imports "goals.wasm imports more than the two byte streams"
   )
 
-// Each part runs in a child of its own, since the arena keeps every
-// buffer. Packing the VSIX reads the files that the first two parts wrote.
-let companion_part :=
-  | (dir : bytes) (part : u32) : u32 -> (
-    let pid := checked (host_fork 0) "companion fork";
-    match pid with
-      | 0 -> (
-        let buffer := alloc 65536;
-        let _      := match part with
-          | 0 -> companion_scripts dir buffer
-          | 1 -> module_checks dir buffer
-          | 2 -> vsix_package dir buffer
-          | _ -> vsix_read dir;
-        process_exit 0
-      )
-      | _ -> expect_exit pid 0 "companion"
+let file_size :=
+  | (path : bytes) : u32 -> (
+    let fd    := checked (open_file path 0 0) path;
+    let total := measure fd (alloc 4096) 0;
+    let _     := checked (host_close fd) path;
+    total
   )
 
-let verify_companion :=
-  | (dir : bytes) : u32 -> (
-    let _ := companion_part dir 0;
-    let _ := companion_part dir 1;
-    let _ := companion_part dir 2;
-    companion_part dir 3
+// The n bytes at one place of a file, which may be longer than the arena.
+let file_slice :=
+  | (path : bytes) (start n : u32) : bytes -> (
+    let fd   := checked (open_file path 0 0) path;
+    let _    := pass_bytes path fd 0 (alloc 4096) start;
+    let part := alloc n;
+    let got  := checked (transfer true fd part 0) path;
+    let _    := checked (host_close fd) path;
+    let _    := require (got = n) path;
+    part
   )
+
+// Copy the next n bytes of a file to another one, or drop them for file 0.
+let pass_bytes :=
+  | (path : bytes) (from to : u32) (chunk : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let room := match n with
+        | _ when n < size chunk -> n
+        | _                     -> size chunk;
+      let got := checked (host_read (from, 0, room, chunk)) path;
+      let _   := require (0 < got) path;
+      let _   := match to with
+        | 0 -> 0
+        | _ -> write_part to chunk 0 got;
+      pass_bytes path from to chunk (n - got)
+    )
