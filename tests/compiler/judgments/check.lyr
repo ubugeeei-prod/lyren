@@ -13,35 +13,35 @@
 
 // The first line that starts with a brace, or n.
 let first_row :=
-  | (input : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> n
-    | true  -> match get (input, i) with
+  | (input : bytes) (i n : u32) : u32 -> match i with
+    | _ when i < n -> match get (input, i) with
       | 123 -> i
       | _   -> first_row input (line_end input i n + 1) n
+    | _            -> n
 
 // The verdict that follows the id in its line, or an empty span at stop.
 let verdict_of :=
-  | (input : bytes) (i stop id id_stop : u32) : (u32, u32) -> match i < stop with
-    | false -> (stop, stop)
-    | true  -> (
+  | (input : bytes) (i stop id id_stop : u32) : (u32, u32) -> match i with
+    | _ when i < stop -> (
       let finish  := line_end input i stop;
       let spelled := name_end input i finish;
-      match same_spans input i spelled id id_stop with
-        | true  -> (spelled + 1, finish)
-        | false -> verdict_of input (finish + 1) stop id id_stop
+      match spelled with
+        | _ when same_spans input i spelled id id_stop -> (spelled + 1, finish)
+        | _ -> verdict_of input (finish + 1) stop id id_stop
     )
+    | _               -> (stop, stop)
 
 // The line of the reading for the row [id, id_stop), or stop.
 let reading_of :=
-  | (input : bytes) (i stop id id_stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> (
+  | (input : bytes) (i stop id id_stop : u32) : u32 -> match i with
+    | _ when i < stop -> (
       let finish := line_end input i stop;
       let (row, row_end) := text_field input "\"row\"" i finish;
-      match same_spans input row row_end id id_stop with
-        | true  -> i
-        | false -> reading_of input (finish + 1) stop id id_stop
+      match i with
+        | _ when same_spans input row row_end id id_stop -> i
+        | _ -> reading_of input (finish + 1) stop id id_stop
     )
+    | _               -> stop
 
 // A reading cites its row's scenario and expectation word for word, so a
 // changed row cannot keep an old reading.
@@ -51,16 +51,17 @@ let cites :=
     let (cited, cited_end) := text_field input "\"scenario\"" reading reading_end;
     let (words, words_end) := text_field input "\"expect\"" row row_end;
     let (says, says_end) := text_field input "\"says\"" reading reading_end;
-    match same_spans input scenario scenario_end cited cited_end with
-      | true  -> same_spans input words words_end says says_end
-      | false -> false
+    match true with
+      | _ when same_spans input scenario scenario_end cited cited_end ->
+        same_spans input words words_end says says_end
+      | _                                                             -> false
   )
 
 // A verdict word ends at a space, at the offset sign or with its line.
 let word_end :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match get (input, i) with
+  | (input : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i = stop -> stop
+    | _ -> match get (input, i) with
       | 32 -> i
       | 64 -> i
       | _  -> word_end input (i + 1) stop
@@ -73,31 +74,34 @@ let compare_verdict :=
   | (input : bytes) (start stop said said_end : u32) : u32 -> (
     let (status, status_end) := text_field input "\"status\"" start stop;
     let (named, named_end) := text_field input "\"rule\"" start stop;
-    let (rule, rule_end) := match named = named_end with
-      | true  -> text_field input "\"feature\"" start stop
-      | false -> (named, named_end);
+    let (rule, rule_end) := match named_end - named with
+      | 0 -> text_field input "\"feature\"" start stop
+      | _ -> (named, named_end);
     let (run, run_end) := text_field input "\"run\"" start stop;
     let verb := word_end input said said_end;
-    let noun := match verb < said_end with
-      | true  -> word_end input (verb + 1) said_end
-      | false -> verb;
-    let same_rule := match rule = rule_end with
-      | true  -> true
-      | false -> same_spans input (verb + 1) noun rule rule_end;
-    let (ran, unrun) := match verb < said_end with
-      | true  -> (spells input " entries " verb 0, spells input " unsupported " verb 0)
-      | false -> (false, false);
+    let noun := match said_end - verb with
+      | 0 -> verb
+      | _ -> word_end input (verb + 1) said_end;
+    let same_rule := match rule_end - rule with
+      | 0 -> true
+      | _ -> same_spans input (verb + 1) noun rule rule_end;
     match true with
       | _ when opposite (same_spans input said verb status status_end) ->
         fail_replay "verdict" "differs from the status"
       | _ when opposite same_rule -> fail_replay "verdict" "names another rule"
       | _ when opposite (same_text input said verb "accepted") -> 0
-      | _ when same_text input run run_end "unsupported" -> match unrun with
-        | true  -> 0
-        | false -> fail_replay "run" "differs from the case"
-      | _ when ran -> 0
-      | _          -> fail_replay "run" "did not complete"
+      | _ when same_text input run run_end "unsupported" ->
+        compare_run input verb said_end " unsupported " "differs from the case"
+      | _ -> compare_run input verb said_end " entries " "did not complete"
   )
+
+// The evaluator's report follows an accepted verdict, which ends at i, and
+// must start with word.
+let compare_run :=
+  | (input : bytes) (i stop : u32) (word why : bytes) : u32 -> match stop - i with
+    | 0 -> fail_replay "run" why
+    | _ when spells input word i 0 -> 0
+    | _                            -> fail_replay "run" why
 
 let name_byte :=
   | (c : u32) : bool -> match true with
@@ -107,26 +111,24 @@ let name_byte :=
     | _                  -> c - 48 < 10
 
 let name_after :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match name_byte (get (input, i)) with
-      | true  -> name_after input (i + 1) stop
-      | false -> i
+  | (input : bytes) (i stop : u32) : u32 -> match i with
+    | _ when stop < i + 1               -> stop
+    | _ when name_byte (get (input, i)) -> name_after input (i + 1) stop
+    | _                                 -> i
 
 let decimal_at :=
-  | (input : bytes) (i stop n : u32) : u32 -> match i < stop with
-    | false -> n
-    | true  -> (
+  | (input : bytes) (i stop n : u32) : u32 -> match i with
+    | _ when i < stop -> (
       let digit := get (input, i) - 48;
       decimal_at input (i + 1) stop (n * 10 + digit)
     )
+    | _               -> n
 
 let sign_at :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match get (input, i) = 64 with
-      | true  -> i
-      | false -> sign_at input (i + 1) stop
+  | (input : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i = stop            -> stop
+    | _ when get (input, i) = 64 -> i
+    | _                          -> sign_at input (i + 1) stop
 
 // A verdict without its offset, followed by the name at the offset when
 // the offset points at one. A run follows an accepted verdict whole.
@@ -134,9 +136,9 @@ let print_verdict :=
   | (input : bytes) (said said_end fixture fixture_stop : u32) : u32 -> (
     let sign  := sign_at input said said_end;
     let at    := fixture + decimal_at input (sign + 1) said_end 0;
-    let named := match at < fixture_stop with
-      | true  -> name_after input at fixture_stop
-      | false -> at;
+    let named := match at with
+      | _ when at < fixture_stop -> name_after input at fixture_stop
+      | _                        -> at;
     let _ := print_span input said sign;
     match true with
       | _ when sign = said_end -> 0
@@ -152,9 +154,9 @@ let print_verdict :=
 let expectation :=
   | (input : bytes) (start stop rows fixtures : u32) : (u32, u32) -> (
     let (case, case_end) := text_field input "\"neighbor\"" start stop;
-    match case < case_end with
-      | true  -> (start, stop)
-      | false -> stated_reading input start stop rows fixtures
+    match case_end - case with
+      | 0 -> stated_reading input start stop rows fixtures
+      | _ -> (start, stop)
   )
 
 // Reading a line's row takes 20 bytes of C0's arena, which never shrinks,
@@ -181,9 +183,9 @@ let check_row :=
     match true with
       | _ when expected = 0 -> (
         let _ := print_text "pending\n" 0;
-        match found = n with
-          | true  -> 0
-          | false -> fail_replay "fixture" "has no reading"
+        match n - found with
+          | 0 -> 0
+          | _ -> fail_replay "fixture" "has no reading"
       )
       | _ when found = n    -> fail_replay "fixture" "missing for a reading"
       | _ when said = said_end -> fail_replay "verdict" "missing for a fixture"
@@ -199,16 +201,16 @@ let check_row :=
 // Every line with an id is a scenario row or an adjacent case. A reading
 // has none.
 let check_rows :=
-  | (input : bytes) (i rows fixtures n matched : u32) : u32 -> match i < fixtures with
-    | false -> matched
-    | true  -> (
+  | (input : bytes) (i rows fixtures n matched : u32) : u32 -> match i with
+    | _ when i < fixtures -> (
       let stop := line_end input i fixtures;
       let (id, id_stop) := text_field input "\"id\"" i stop;
-      let used := match id = id_stop with
-        | true  -> 0
-        | false -> check_row input i stop rows fixtures n;
+      let used := match id_stop - id with
+        | 0 -> 0
+        | _ -> check_row input i stop rows fixtures n;
       check_rows input (stop + 1) rows fixtures n (matched + used)
     )
+    | _                   -> matched
 
 let main :=
   | (_ : u32) -> (
@@ -217,7 +219,7 @@ let main :=
     let rows     := first_row     input 0    n;
     let fixtures := first_fixture input rows n;
     let matched  := check_rows input rows rows fixtures n 0;
-    match matched = count_fixtures input fixtures n 0 with
-      | true  -> print_text "judgments: every fixture checked against its row\n" 0
-      | false -> fail_replay "fixtures" "a fixture has no row or two rows"
+    match count_fixtures input fixtures n 0 - matched with
+      | 0 -> print_text "judgments: every fixture checked against its row\n" 0
+      | _ -> fail_replay "fixtures" "a fixture has no row or two rows"
   )
