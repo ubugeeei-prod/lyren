@@ -181,6 +181,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cycle_forward | A member whose whole body is a call, in a ring that 100,000 rounds run. | `value 5` |
 | cycle_wide | An `i64` and nested patterns in two functions that take a list apart in turn. | the events, a log of three numbers, then `value 9223372021854775803` |
 | cycle_piped | 100,000 calls round a ring as the last stages of pipelines. | `value 249999999999999` |
+| drop_list | 192 cells, each the last field of the next, and the [drop](README.md#depth-of-a-drop) of them all. | 192 times `heap-N`, `heap 192`, then `value 5` |
+| drop_chain | 256 cells, each the first field of the next: more than the native frames. | 256 times `heap-N`, `heap 256`, then `value 5` |
+| drop_tree | 128 nodes, each the last field of the next, over leaves with a number. | 128 times `heap-N`, `heap-0` to `heap-128`, `heap 257`, then `value 5` |
 | pattern_cover | `cons (x, nil)` and `nil` leave longer lists over. | rejected coverage at `match` |
 | pattern_foreign | `nil` where a word is. | rejected type at `nil` |
 | pattern_wide | A numeral that no `u32` holds. | rejected type at the numeral |
@@ -375,6 +378,9 @@ arena the evaluator does not read. It rejects divide_zero and divide_truth at
 the same offsets, or at the parenthesis before one. divide_value and divide_guard are
 unsupported there too, and so is divide_ordered, whose divisor is a call:
 nothing says whether it may give zero.
+
+It accepts drop_list, drop_chain and drop_tree, whose runs reach limit 7 at
+the 16th cell or node, so their events come from the rules, worked out by hand.
 
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
 pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,

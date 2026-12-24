@@ -250,6 +250,64 @@ say of the same unit. `library_bits` imports a module of
 [lyren/std/next](../../../lyren/std/next/README.md), whose file
 [programs.lyr](programs.lyr) joins before it.
 
+## Depth of a drop
+
+A type that names itself allows a value as deep as the slots reach. The value
+programs drop_list, drop_chain and drop_tree build a deep value and drop it,
+and their `.out` files list every slot in order. A node goes before its fields
+and its last field before its first. So drop_tree ends its 128 nodes from the
+outside in, then its leaves from the inside out.
+
+This is where each stage ends for a value that functions build as in these
+programs. Cells are those of a list and nodes those of a tree with a leaf on
+the other side.
+
+| Stage | Deepest value | One level more |
+| --- | --- | --- |
+| Checker | No bound, since a type holds no depth. It accepts 4,097 cells. | |
+| Reference evaluator | 15 cells or nodes, as suite 47's [sum_deepest](../execution/cases/sum_deepest.lyr) | `limit 7` |
+| Drop in the program of a test, next cell in the first field | 4,096 cells or 2,047 nodes, all slots | `fail oom` |
+| Drop in the program of a test, next cell in the last field | 250 cells or 249 nodes | trap |
+| Final check of a result, next cell in the first field | 250 cells or 249 nodes | trap |
+| Final check of a result, next cell in the last field | 4,096 cells or 2,047 nodes | trap, since the failed request drops the value |
+
+A value written out in one expression ends sooner, and at a limit: the
+generator stops at 13 cells or 6 nodes with `limit 6`, the parser at 14 of
+either with L4.
+
+The trap is a silent stop with exit status 1. The program has run a part of
+its drops then and prints no outcome. That is no stated limit, so the scenario
+`deep_drop` is pending. The smallest program that shows it is drop_list with a
+fourth `many`.
+
+The reason is `slot_drop` in
+[runtime_events.lyr](../../../lyren/generate/runtime_events.lyr). It calls
+itself for the last field and goes on with the first one in a loop. `claim`,
+the final check, does it the other way round. A program has
+[255 native frames](../../../lyren/.x/spec/s0/README.md#nested-calls) of 256
+bytes. `main` takes two of them and an event three, which leaves 250 for the
+cells. A function that drops its input takes one more.
+
+Only the program of a test ends like this. The
+[program of a user](../../../lyren/generate/README.md#the-program-of-a-user)
+puts a dropped slot on a list, and the request that takes it from there drops
+what it owned. [deep](../program/deep.lyr) drops 196,608 cells that way.
+
+A walk in a loop needs one frame for any depth. A slot whose other field waits
+goes into a list of its own, linked by the last word of each slot, which
+nothing else uses. A private copy of runtime_events.lyr with such a walk
+printed the same output for the value programs and 40 random trees. It dropped
+4,096 cells and 2,047 nodes on either side, and one level more was `fail oom`.
+These are the B0 instructions for each level, from the request to the drop:
+the run of a value program less that of the same one with one `many` fewer,
+divided by its 64 levels.
+
+| Program | Calls | Loop |
+| --- | --- | --- |
+| drop_list | 50,623 | 52,316 |
+| drop_chain | 50,525 | 52,380 |
+| drop_tree, a node and its leaf | 104,447 | 113,156 |
+
 ## Controls
 
 Each of these changes made the replay fail when it was tried.
@@ -382,6 +440,10 @@ Each of these changes made the replay fail when it was tried.
   value program cycle_inputs.
 - A function's body that is a call checks the callee's status: value program
   cycle_forward traps in the native frames.
+- A drop goes on with a first field by a call: value program drop_chain traps
+  after 250 of its 256 drops and prints no outcome.
+- A drop takes the first field before the last: value program drop_tree prints
+  `heap-128` after its first `heap-N`.
 - `≤` and `≥` are not negated: value program bool_order prints
   `value false`.
 - `∧` is decided by true and `∨`'s word stays: value program bool_demand
