@@ -28,8 +28,8 @@ tests](../../tests/compiler/fmt/) run both through `lr`.
 
 ## S0
 
-[align.lr](align.lr) followed by [fmt.lr](fmt.lr) is a standalone Lyren
-program. Follow the
+[table.lr](table.lr), [align.lr](align.lr) and [fmt.lr](fmt.lr) in this order
+are a standalone Lyren program. Follow the
 [native build instructions](../../.x/checks.md) through
 `probes pack`. The resulting `workspace-tools/fmt` filter takes a source
 file on stdin and writes the formatted bytes to stdout.
@@ -64,16 +64,49 @@ workspace (
 ```
 
 - **Labels** on consecutive lines align their `:=`, or their `:` in a type.
-- **Local bindings** of one name each, on consecutive lines, align their
-  `:=`. A blank line, a comment, a pattern or `let _` ends the list.
-- A value that goes on over more lines ends the list after its own line.
-- **Arms** of one match, and the clauses of one function, align their `->`
-  whatever their bodies hold.
+- **Local bindings** of one name each align their `:=`, `let _` included. A
+  blank line, a comment or a pattern ends the list.
+- **Declarations** whose values start on their own lines align their `:=`.
+  Blank lines may separate them, and a comment or any other declaration ends
+  the list.
+- **Arms** of one match, and the clauses of one function, align their `->`.
+- A value that goes on over more lines ends its list after that line.
 
-A list stays unaligned when one of its lines would then pass 88 columns, or
-when an arm has no `->` on the line of its bar. Each operator then follows
-one space. Top-level declarations do not align with each other. Text
-that lays out to 256 KiB or more, or to 8,191 lines or more, is written
+Only lines that read as a table align. A new column starts at a line that
+
+- would make the headers of its column differ by more than 16 bytes, or by
+  more than 4 when the body of one of its arms follows on more lines,
+- would push a line of its column past 88 columns, or
+- is an arm without `->` on the line of its bar.
+
+A last arm `| _` with its body on the same line joins the guards above it
+however long they are. An operator alone in its column follows one space.
+
+### Columns
+
+Neighboring lines of one list that read as a table also align their words:
+
+```
+workspace (
+  profiles := repository_profiles dev,
+  tasks    := repository_tasks    dev,
+)
+```
+
+The operator splits a line into a header and a value, and each part of an
+arm may form a table. Values form one only when they end on their own lines.
+Two parts belong together when they
+
+- differ only in their names, numbers and strings,
+- have at least one of these in common, apart from `_` and `when`, and
+- start with the same word, with names that share what stands before an
+  underscore, or both with a parenthesis.
+
+The words of a column differ by at most 8 bytes in width, or by 4 in a table
+of two lines. A line that would pass 88 columns starts another table. Words
+outside a table are one space apart.
+
+Text that lays out to 256 KiB or more, or to 8,191 lines or more, is written
 without this step.
 
 The [line document library](../document/) maintains versioned snapshots,
