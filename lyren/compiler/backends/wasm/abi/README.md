@@ -133,13 +133,40 @@ last is the next one given. An instance that implements the type itself
 borrows the representation without a handle, so that call does not come
 here.
 
+## Worlds of a component
+
+[worlds.lyr](worlds.lyr) decides whether a component may import an
+interface. A world is the list of the interfaces that a build locks, each
+by its name with a version:
+
+```lyren
+let output  := ["wasi:cli/stdout@0.2.6", "wasi:io/streams@0.2.6"]
+
+let streams := worlds.bind output "wasi:io/streams@0.2.6"
+```
+
+An import is `worlds.bound` when the world has the same name with the same
+version. Otherwise it is `worlds.refused` for one of these faults:
+
+| Fault | Cause |
+| --- | --- |
+| `worlds.unversioned` | The import has no version of three numbers |
+| `worlds.another_version locked` | The world has the interface as `locked`, with another version |
+| `worlds.not_in_world` | The world does not have the interface |
+
+Versions follow the [rule for packages](../../../../.x/spec/44-packages.md#resolution-inputs).
+Nothing is compatible by itself, so a later patch is another version. A
+preview release such as `0.3.0-rc-1` binds only to itself. The module name
+`wasi_snapshot_preview1` has no version, so a component does not fall back
+to Preview 1.
+
 ## Checks
 
 [Suite 44](../../../../../tests/compiler/abi/) resolves the imports of the
 modules that both emitters write under several lists of capabilities, next
 to a native import. It checks spans and growths of the memories that these
-modules declare, and the rows `abi_wasm`, `abi_grow` and `abi_wit` of the
-[ABI scenarios](../../../../.x/tests/abi.jsonl).
+modules declare, and the rows `abi_wasm`, `abi_grow`, `abi_wit` and
+`abi_version` of the [ABI scenarios](../../../../.x/tests/abi.jsonl).
 
 ## Limits
 
@@ -151,7 +178,9 @@ such as one that takes a reference, is malformed here.
 A view does not name its memory, so a host with several guests has to keep
 their views apart. Nothing forces a host to ask before it reads.
 
-This backend emits no component, so no guest of its own holds a handle yet.
+This backend emits no component, so no guest of its own holds a handle or
+imports an interface yet. Nothing reads a world from a WIT file or the
+imports from a component.
 The number of a call is the caller's, which has to give each call in
 progress its own. Destructors, calls between two components and asynchronous
 calls are not modeled.

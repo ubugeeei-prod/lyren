@@ -2,7 +2,7 @@
 
 Suite 44 of the [native replay](../native/) runs [replay.lyr](replay.lyr),
 joined after [tools.lyr](tools.lyr), which holds the builders and the run
-helpers. It builds eleven programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
+helpers. It builds twelve programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
 and the [Wasm boundary modules](../../../lyren/compiler/backends/wasm/abi/README.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
@@ -32,6 +32,7 @@ and every import, last the text helpers of [words.lyr](words.lyr).
 | Host capabilities | abi.lyr, abi/calls.lyr, abi/selection.lyr and, of the Wasm backend, abi/sections.lyr, abi/imports.lyr | [capabilities.lyr](capabilities.lyr) | [capabilities.txt](capabilities.txt) |
 | Views of a memory | abi.lyr and, of the Wasm backend, abi/sections.lyr, abi/views.lyr | [views.lyr](views.lyr) | [views.txt](views.txt) |
 | Resource handles | abi.lyr and, of the Wasm backend, abi/handles.lyr | [handles.lyr](handles.lyr) | [handles.txt](handles.txt) |
+| Component worlds | abi.lyr and, of the Wasm backend, abi/worlds.lyr | [worlds.lyr](worlds.lyr) | [worlds.txt](worlds.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -68,6 +69,7 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_wasm` | Views of a memory | Four bytes at offset 0 of a memory with one page |
 | `abi_grow` | Views of a memory | A view of those bytes used after the memory grew from one page to two, then the same bytes taken again |
 | `abi_wit` | Resource handles | A call that gets a borrow handle and returns without dropping it |
+| `abi_version` | Component worlds | An import of version 2.4.2 of an interface that the world locks at 1.4.2, next to an import of 1.4.2 |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -272,6 +274,15 @@ since its slot holds what the table counts and could pass for one. A third
 handle is refused as full. Of two freed indices the last one comes back
 first.
 
+The adjacent imports bind to a world of five names. An interface binds only
+with the version that is locked, not with a later or earlier patch, another
+minor or another major version. One interface is locked in two versions and
+binds with both. A preview release binds only with its whole suffix. A name
+that is shorter or longer than one of the world is another interface. A name
+without three numbers is unversioned, as is one with a leading zero, a
+fourth number or another suffix, and the module name of Preview 1. Such a
+name does not bind even to a world that has it.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -316,7 +327,9 @@ although the span is still inside, which taking it again shows. A check that
 took offset zero for null, or a view that growth left alone, makes them
 trap. `abi_wit` is checked at the table: it passes only when the return is
 refused for the borrow that is left at its index, not for a borrow that was
-never made.
+never made. `abi_version` is checked at the world: it passes only when the
+locked version binds and the other one is refused with the name that the
+world locks.
 
 ## Calls across the SysV boundary on x86-64
 
@@ -523,7 +536,7 @@ modules() {
 ```
 
 The table of programs above gives the modules and files of the other
-ten, which are joined in the same order, and their listings. Those of the
+eleven, which are joined in the same order, and their listings. Those of the
 Wasm backend come from `modules wasm`, after the native ones. The
 object program reads `abi.jsonl`, one NUL byte and
 `lyren/bootstrap/b0/mlir/linux0.static`. For the capability and view
@@ -577,5 +590,3 @@ invokes the release function, after inner's.
   [B0](../../../lyren/compiler/inspect/README.md#inlining) and of
   [Coda](../../../coda/graph/README.md#passes-on-calls) have no requirement to
   keep, and no pass works across linked units.
-- `abi_version` needs the versioned worlds of the component profile in
-  [35-abi.md](../../../lyren/.x/spec/35-abi.md#webassembly).
