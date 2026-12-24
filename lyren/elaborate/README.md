@@ -363,8 +363,9 @@ of 236 inputs ends with a verdict at the top level, and one of 244 traps.
 A tree image is input like any other. The checker first cuts each link
 that leads to no node and each span that leaves the source. It then gives
 the verdict that the rest deserves, and `unsupported tree` instead of
-accepting it. It does not look for rings. A match checked against a type
-takes a level of depth without passing through synthesis, so an image
+accepting it. The settling filter cuts the same ones, so the replay goes
+through the same tree. Neither looks for rings. A match checked against a
+type takes a level of depth without passing through synthesis, so an image
 whose first arm links back to its own match ends with `limit depth`. When
 every match was synthesized, each level took more native frames, and the
 same image trapped before the limit. Each hole of a string must end past

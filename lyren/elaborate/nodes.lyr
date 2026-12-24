@@ -1,5 +1,6 @@
 // What trees of the kinds that both the checker and the settling filter read
-// look like: numerals, patterns, pairs and records. No type is needed.
+// look like: numerals, patterns, pairs and records. No type is needed. Both
+// mend a damaged image first, see mend_tree.
 
 // The value of the decimal digits from i on, which fit a word.
 let digits_value :=
@@ -172,3 +173,50 @@ let record_elements :=
 
 let record_value :=
   | (b : bytes) (value : u32) : bool -> 0 < record_elements b value
+
+// A link is zero or the address of a node before last.
+let linked :=
+  | (link last : u32) : bool -> match link with
+    | 0 -> true
+    | _ when link < syntax_node_base -> false
+    | _ when link < last             -> (link - syntax_node_base) % 20 = 0
+    | _                              -> false
+
+// The checker goes on past a node that a row of the trail will reject, so a
+// broken link after it would trap where a verdict is due. Each such link is
+// cut, and a span ends within the source and not before its start. The
+// settling filter does the same, so its replay reads the tree that the checker
+// walked. Return how many words were wrong.
+let mend_link :=
+  | (b : bytes) (at last : u32) : u32 -> match linked (load_word b at) last with
+    | true  -> 0
+    | false -> mend_word b at 0
+
+let mend_word :=
+  | (b : bytes) (at value : u32) : u32 -> (
+    let _ := store_word b at value;
+    1
+  )
+
+let mend_span :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let bound := source_length b;
+    let start := match bound < node_start b node with
+      | true  -> mend_word b (node + 4) bound
+      | false -> 0;
+    match true with
+      | _ when bound < node_end b node -> mend_word b (node + 8) bound
+      | _ when node_end b node < node_start b node ->
+        mend_word b (node + 8) (node_start b node)
+      | _                                          -> start
+  )
+
+let mend_tree :=
+  | (b : bytes) (node last wrong : u32) : u32 -> match node < last with
+    | false -> wrong
+    | true  -> (
+      let span  := mend_span b node;
+      let child := mend_link b (node + 12) last;
+      let next  := mend_link b (node + 16) last;
+      mend_tree b (node + 20) last (wrong + span + child + next)
+    )

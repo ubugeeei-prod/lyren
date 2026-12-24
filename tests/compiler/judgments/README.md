@@ -375,10 +375,15 @@ reads a link without looking where it leads. So it first cuts each link
 that leads to no node. The suite makes the last declaration of case
 [nested_move](../destruction/cases/nested_move.lyr) link to an address
 inside a node. Without the cut the checker trapped there, and the use of
-the moved value before it stayed without its verdict.
+the moved value before it stayed without its verdict. The settling filter
+reads the same image and cuts the same links, since its replay must go
+through the tree that the checker walked. The suite gives the first arm of case
+[pattern_guard](cases/pattern_guard.lyr) such a link, where the coverage
+check of that filter trapped.
 
 ```text
 a stray link after a use of a moved value keeps the verdict on it
+a stray link after an arm leaves the others out of the match
 ```
 
 ## Text verdicts
