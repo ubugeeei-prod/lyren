@@ -5,16 +5,6 @@
 // pointer either. It names a registration, and the registry hands out the
 // registered loan only while that registration is current.
 
-// Check a number returned by foreign code against the loan the caller
-// kept: count elements of width bytes at that number must lie within the
-// loan, aligned, with the loan still live. The result is a loan of exactly
-// those elements. The number alone chooses no origin.
-let {public} foreign_view :=
-  | (heap : pool) (loan : pointer) (number count width : u32) : derivation ->
-    match with_address loan number with
-      | derived q             -> view heap q count width
-      | derive_refused reason -> derive_refused reason
-
 // Registry identity, slot and generation. A handle from an ended
 // registration never matches the slot's next registration, even when that
 // one lends the same address.
@@ -34,11 +24,22 @@ let {public} enrollment :=
   | enroll_refused refusal
 )
 
-let registry_record :=
-  | (slot : u32) : u32 -> slot * 44
+// What a handle names: the record of its registration while that is current.
+let named_record :=
+  (
+  | current_record u32
+  | ended_registration
+)
 
-let registry_total :=
-  | (table : bytes) : u32 -> size table / 44
+// Check a number returned by foreign code against the loan the caller
+// kept: count elements of width bytes at that number must lie within the
+// loan, aligned, with the loan still live. The result is a loan of exactly
+// those elements. The number alone chooses no origin.
+let {public} foreign_view :=
+  | (heap : pool) (loan : pointer) (number count width : u32) : derivation ->
+    match with_address loan number with
+      | derived q             -> view heap q count width
+      | derive_refused reason -> derive_refused reason
 
 // A registry of 1 to 4,096 slots. Any other count traps.
 let {public} create_registry :=
@@ -49,45 +50,23 @@ let {public} create_registry :=
     registry (alloc length, identity)
   )
 
-// The registry holds a loan, never the owner, so it records at most
-// exclusive.
-let loan_code :=
-  | (right : permission) : u32 -> match right with
-    | shared    -> 0
-    | exclusive -> 1
-    | owned     -> 1
-
-let code_permission :=
-  | (0 : u32) : permission -> shared
-  | (_ : u32) : permission -> exclusive
-
-let store_loan :=
-  | (table : bytes) (record : u32) (pointer (from, location) : pointer) : u32 -> (
-    let origin (owner, slot, generation, low, high, right, loan, lent_at) := from;
-    let _ := pool_store_word table (record + 8)  owner;
-    let _ := pool_store_word table (record + 12) slot;
-    let _ := pool_store_word table (record + 16) generation;
-    let _ := pool_store_word table (record + 20) low;
-    let _ := pool_store_word table (record + 24) high;
-    let _ := pool_store_word table (record + 28) (loan_code right);
-    let _ := pool_store_word table (record + 32) loan;
-    let _ := pool_store_word table (record + 36) lent_at;
-    pool_store_word table (record + 40) location
+// Register a live pointer for callbacks. The registry holds its own loan
+// until the registration ends.
+let {public} register :=
+  | (callbacks : registry) (heap : pool) (lender : pointer) : enrollment -> (
+    let registry (table, _) := callbacks;
+    let pointer (from, _) := lender;
+    let total := registry_total table;
+    let slot  := free_record table 0 44 0 total;
+    match origin_check heap from with
+      | denied reason -> enroll_refused reason
+      | permitted     -> match slot with
+        | _ when slot = total -> registry_full
+        | _                   -> enroll callbacks heap lender slot
   )
 
-let stored_loan :=
-  | (table : bytes) (record : u32) : pointer -> (
-    let owner      := pool_word table (record + 8);
-    let slot       := pool_word table (record + 12);
-    let generation := pool_word table (record + 16);
-    let low        := pool_word table (record + 20);
-    let high       := pool_word table (record + 24);
-    let right      := code_permission (pool_word table (record + 28));
-    let loan       := pool_word table (record + 32);
-    let lent_at    := pool_word table (record + 36);
-    let from       := origin (owner, slot, generation, low, high, right, loan, lent_at);
-    pointer (from, pool_word table (record + 40))
-  )
+let registry_total :=
+  | (table : bytes) : u32 -> size table / 44
 
 // Keep a loan in a free slot: a child of the registered pointer over its
 // range, never the owner, which unregister ends.
@@ -106,27 +85,40 @@ let enroll :=
       )
   )
 
-// Register a live pointer for callbacks. The registry holds its own loan
-// until the registration ends.
-let {public} register :=
-  | (callbacks : registry) (heap : pool) (lender : pointer) : enrollment -> (
-    let registry (table, _) := callbacks;
-    let pointer (from, _) := lender;
-    let total := registry_total table;
-    let slot  := free_record table 0 44 0 total;
-    match origin_check heap from with
-      | denied reason -> enroll_refused reason
-      | permitted     -> match slot with
-        | _ when slot = total -> registry_full
-        | _                   -> enroll callbacks heap lender slot
+let registry_record :=
+  | (slot : u32) : u32 -> slot * 44
+
+let store_loan :=
+  | (table : bytes) (record : u32) (pointer (from, location) : pointer) : u32 -> (
+    let origin (owner, slot, generation, low, high, right, loan, lent_at) := from;
+    let _ := pool_store_word table (record + 8)  owner;
+    let _ := pool_store_word table (record + 12) slot;
+    let _ := pool_store_word table (record + 16) generation;
+    let _ := pool_store_word table (record + 20) low;
+    let _ := pool_store_word table (record + 24) high;
+    let _ := pool_store_word table (record + 28) (loan_code right);
+    let _ := pool_store_word table (record + 32) loan;
+    let _ := pool_store_word table (record + 36) lent_at;
+    pool_store_word table (record + 40) location
   )
 
-// What a handle names: the record of its registration while that is current.
-let named_record :=
-  (
-  | current_record u32
-  | ended_registration
-)
+// The registry holds a loan, never the owner, so it records at most
+// exclusive.
+let loan_code :=
+  | (right : permission) : u32 -> match right with
+    | shared    -> 0
+    | exclusive -> 1
+    | owned     -> 1
+
+// The registered loan, for a callback holding a current handle. The loan
+// itself is checked again by whatever access the callback makes.
+let {public} callback_loan :=
+  | (callbacks : registry) (handle : registration) : derivation -> (
+    let registry (table, _) := callbacks;
+    match handle_record callbacks handle with
+      | current_record record -> derived (stored_loan table record)
+      | ended_registration    -> derive_refused stale_registration
+  )
 
 let handle_record :=
   | (registry (table, identity) : registry)
@@ -140,15 +132,23 @@ let handle_record :=
       | _                                             -> ended_registration
   )
 
-// The registered loan, for a callback holding a current handle. The loan
-// itself is checked again by whatever access the callback makes.
-let {public} callback_loan :=
-  | (callbacks : registry) (handle : registration) : derivation -> (
-    let registry (table, _) := callbacks;
-    match handle_record callbacks handle with
-      | current_record record -> derived (stored_loan table record)
-      | ended_registration    -> derive_refused stale_registration
+let stored_loan :=
+  | (table : bytes) (record : u32) : pointer -> (
+    let owner      := pool_word table (record + 8);
+    let slot       := pool_word table (record + 12);
+    let generation := pool_word table (record + 16);
+    let low        := pool_word table (record + 20);
+    let high       := pool_word table (record + 24);
+    let right      := code_permission (pool_word table (record + 28));
+    let loan       := pool_word table (record + 32);
+    let lent_at    := pool_word table (record + 36);
+    let from       := origin (owner, slot, generation, low, high, right, loan, lent_at);
+    pointer (from, pool_word table (record + 40))
   )
+
+let code_permission :=
+  | (0 : u32) : permission -> shared
+  | (_ : u32) : permission -> exclusive
 
 // End a registration once its callbacks are quiescent. Its loan ends, if
 // the reservation has not ended it already, and its slot moves to the

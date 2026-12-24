@@ -38,19 +38,6 @@ let {public} release_result :=
   | release_refused refusal
 )
 
-// The slot table starts with the number of storage bytes that loads and
-// stores have touched. Each slot then has a record of three words: its
-// generation, its state and the length of its reservation.
-let slot_record :=
-  | (slot : u32) : u32 -> 4 + slot * 12
-
-let slot_total :=
-  | (slots : bytes) : u32 -> (size slots - 4) / 12
-
-let count_touched :=
-  | (slots : bytes) (width : u32) : u32 ->
-    pool_store_word slots 0 (pool_word slots 0 + width)
-
 // A pool of count slots of slot_size bytes, the first at base. Base and
 // slot size are multiples of eight, so every slot is aligned for any
 // scalar, and the one-past marker of the last slot fits in 32 bits. The
@@ -98,41 +85,14 @@ let {public} reserve :=
       )
   )
 
-let clear_from :=
-  | (shadow : bytes) (pos count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (shadow, pos, 0);
-      clear_from shadow (pos + 1) (count - 1)
-    )
+let slot_total :=
+  | (slots : bytes) : u32 -> (size slots - 4) / 12
 
-// End the reservation in a slot: its bytes become uninitialized, its loans
-// end and its generation moves on, so every origin made from it is dead.
-// At the largest generation the slot retires and is never reserved again.
-let end_reservation :=
-  | (pool (_, shadow, slots, loans, _, _, slot_size) : pool) (slot : u32) : u32 -> (
-    let _ := clear_from shadow (slot * slot_size) slot_size;
-    let _ := end_slot_loans loans slot 0;
-    slot_record slot |> end_record slots
-  )
-
-// Whether a live origin is the whole reservation as reserve returned it:
-// owned, no loan, over every reserved byte, at the first address.
-let whole_owner :=
-  | (pool (_, _, slots, _, _, base, slot_size) : pool)
-    (pointer (origin (_, slot, _, low, high, right, loan, _), location) : pointer)
-    : bool -> (
-    let start        := base + slot * slot_size;
-    let reserved_end := start + pool_word slots (slot_record slot + 8);
-    match right with
-      | shared    -> false
-      | exclusive -> false
-      | owned     -> match true with
-        | _ when differs loan 0            -> false
-        | _ when differs low start         -> false
-        | _ when differs high reserved_end -> false
-        | _                                -> location = start
-  )
+// The slot table starts with the number of storage bytes that loads and
+// stores have touched. Each slot then has a record of three words: its
+// generation, its state and the length of its reservation.
+let slot_record :=
+  | (slot : u32) : u32 -> 4 + slot * 12
 
 // Release the reservation through its owner. A loan, a narrowed origin or
 // a pointer elsewhere in the range cannot release it, and neither can a
@@ -150,24 +110,6 @@ let {public} release :=
         )
         | _                         -> release_refused not_owner
   )
-
-let reset_from :=
-  | (heap : pool) (slot ended : u32) : u32 -> (
-    let pool (_, _, slots, _, _, _, _) := heap;
-    match slot with
-      | _ when slot = slot_total slots -> ended
-      | _ when slot_record slot |> record_live slots -> (
-        let _ := end_reservation heap slot;
-        reset_from heap (slot + 1) (ended + 1)
-      )
-      | _                                            -> reset_from heap (slot + 1) ended
-  )
-
-// End every live reservation at once, as an arena reset does. Returns how
-// many it ended. Their addresses come back from reserve under new
-// generations.
-let {public} reset :=
-  | (heap : pool) : u32 -> reset_from heap 0 0
 
 // Whether the origin still names the live reservation it was made from:
 // the same pool, its slot live at the same generation, every loan from
@@ -193,33 +135,58 @@ let {package} origin_check :=
           | _                          -> permitted
       )
 
-// A view aligns to the largest power of two that divides its element
-// width, up to eight bytes. That is the alignment of every scalar. It may
-// be stricter than a record of smaller scalars needs, never weaker.
-let natural_alignment :=
-  | (width : u32) : u32 -> match true with
-    | _ when width = 0     -> 1
-    | _ when width % 8 = 0 -> 8
-    | _ when width % 4 = 0 -> 4
-    | _ when width % 2 = 0 -> 2
-    | _                    -> 1
+// Whether a live origin is the whole reservation as reserve returned it:
+// owned, no loan, over every reserved byte, at the first address.
+let whole_owner :=
+  | (pool (_, _, slots, _, _, base, slot_size) : pool)
+    (pointer (origin (_, slot, _, low, high, right, loan, _), location) : pointer)
+    : bool -> (
+    let start        := base + slot * slot_size;
+    let reserved_end := start + pool_word slots (slot_record slot + 8);
+    match right with
+      | shared    -> false
+      | exclusive -> false
+      | owned     -> match true with
+        | _ when differs loan 0            -> false
+        | _ when differs low start         -> false
+        | _ when differs high reserved_end -> false
+        | _                                -> location = start
+  )
 
-// An exclusive loan forms like a write over its range and a shared one like a
-// read.
-let lending_purpose :=
-  | (right : permission) : access_purpose -> match right with
-    | shared    -> to_read
-    | exclusive -> to_write
-    | owned     -> to_write
+// End the reservation in a slot: its bytes become uninitialized, its loans
+// end and its generation moves on, so every origin made from it is dead.
+// At the largest generation the slot retires and is never reserved again.
+let end_reservation :=
+  | (pool (_, shadow, slots, loans, _, _, slot_size) : pool) (slot : u32) : u32 -> (
+    let _ := clear_from shadow (slot * slot_size) slot_size;
+    let _ := end_slot_loans loans slot 0;
+    slot_record slot |> end_record slots
+  )
 
-// Lend once the other live loans allow it.
-let {package} lend_checked :=
-  | (heap : pool) (from : origin) (low high location : u32) (right : permission)
-    : derivation -> (
-    let pool (_, _, _, loans, _, _, _) := heap;
-    match lending_purpose right |> loan_conflict loans from low high with
-      | denied reason -> derive_refused reason
-      | permitted     -> lend loans from low high location right
+let clear_from :=
+  | (shadow : bytes) (pos count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (shadow, pos, 0);
+      clear_from shadow (pos + 1) (count - 1)
+    )
+
+// End every live reservation at once, as an arena reset does. Returns how
+// many it ended. Their addresses come back from reserve under new
+// generations.
+let {public} reset :=
+  | (heap : pool) : u32 -> reset_from heap 0 0
+
+let reset_from :=
+  | (heap : pool) (slot ended : u32) : u32 -> (
+    let pool (_, _, slots, _, _, _, _) := heap;
+    match slot with
+      | _ when slot = slot_total slots -> ended
+      | _ when slot_record slot |> record_live slots -> (
+        let _ := end_reservation heap slot;
+        reset_from heap (slot + 1) (ended + 1)
+      )
+      | _                                            -> reset_from heap (slot + 1) ended
   )
 
 // A typed view of count elements of width bytes at p: a loan of exactly
@@ -242,6 +209,35 @@ let {public} view :=
         | denied reason -> derive_refused reason
         | permitted     -> lend_checked heap from location finish location (lent right)
   )
+
+// A view aligns to the largest power of two that divides its element
+// width, up to eight bytes. That is the alignment of every scalar. It may
+// be stricter than a record of smaller scalars needs, never weaker.
+let natural_alignment :=
+  | (width : u32) : u32 -> match true with
+    | _ when width = 0     -> 1
+    | _ when width % 8 = 0 -> 8
+    | _ when width % 4 = 0 -> 4
+    | _ when width % 2 = 0 -> 2
+    | _                    -> 1
+
+// Lend once the other live loans allow it.
+let {package} lend_checked :=
+  | (heap : pool) (from : origin) (low high location : u32) (right : permission)
+    : derivation -> (
+    let pool (_, _, _, loans, _, _, _) := heap;
+    match lending_purpose right |> loan_conflict loans from low high with
+      | denied reason -> derive_refused reason
+      | permitted     -> lend loans from low high location right
+  )
+
+// An exclusive loan forms like a write over its range and a shared one like a
+// read.
+let lending_purpose :=
+  | (right : permission) : access_purpose -> match right with
+    | shared    -> to_read
+    | exclusive -> to_write
+    | owned     -> to_write
 
 // Lend p for reading only, over the same range and at the same address.
 // Equal addresses do not give equal permissions: the loan never writes,
@@ -273,42 +269,16 @@ let {public} end_loan :=
         )
   )
 
-let initialized_from :=
-  | (shadow : bytes) (pos width : u32) : bool -> match width with
-    | 0 -> true
-    | _ -> match get (shadow, pos) with
-      | 0 -> false
-      | _ -> initialized_from shadow (pos + 1) (width - 1)
+let {public} load_u8 :=
+  | (heap : pool) (p : pointer) : load -> load_bytes heap p 1 1
 
-let {package} gather_from :=
-  | (storage : bytes) (pos width word scale : u32) : u32 -> match width with
-    | 0 -> word
-    | _ -> (
-      let byte := get (storage, pos) * scale;
-      gather_from storage (pos + 1) (width - 1) (word + byte) (scale * 256)
-    )
-
-let scatter_from :=
-  | (storage shadow : bytes) (pos width word : u32) : u32 -> match width with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (storage, pos, word % 256);
-      let _ := put (shadow, pos, 1);
-      scatter_from storage shadow (pos + 1) (width - 1) (word / 256)
-    )
-
-// Every byte must be initialized before it is read.
-let read_checked :=
-  | (pool (storage, shadow, slots, _, _, base, _) : pool) (location width : u32)
-    : load -> (
-    let pos := location - base;
-    match pos with
-      | _ when initialized_from shadow pos width -> (
-        let _ := count_touched slots width;
-        loaded (gather_from storage pos width 0 1)
-      )
-      | _                                        -> load_refused uninitialized
-  )
+// Load width bytes, little endian, at an address that is a multiple of
+// alignment.
+let load_bytes :=
+  | (heap : pool) (pointer (from, location) : pointer) (width alignment : u32)
+    : load -> match access_check heap from location width alignment to_read with
+    | denied reason -> load_refused reason
+    | permitted     -> read_checked heap location width
 
 // Every rule an access of width bytes at location meets before its bytes,
 // in order: a live origin, its placement, then the other live loans of the
@@ -325,16 +295,37 @@ let access_check :=
         | permitted     -> loan_conflict loans from location (location + width) purpose
   )
 
-// Load width bytes, little endian, at an address that is a multiple of
-// alignment.
-let load_bytes :=
-  | (heap : pool) (pointer (from, location) : pointer) (width alignment : u32)
-    : load -> match access_check heap from location width alignment to_read with
-    | denied reason -> load_refused reason
-    | permitted     -> read_checked heap location width
+// Every byte must be initialized before it is read.
+let read_checked :=
+  | (pool (storage, shadow, slots, _, _, base, _) : pool) (location width : u32)
+    : load -> (
+    let pos := location - base;
+    match pos with
+      | _ when initialized_from shadow pos width -> (
+        let _ := count_touched slots width;
+        loaded (gather_from storage pos width 0 1)
+      )
+      | _                                        -> load_refused uninitialized
+  )
 
-let {public} load_u8 :=
-  | (heap : pool) (p : pointer) : load -> load_bytes heap p 1 1
+let initialized_from :=
+  | (shadow : bytes) (pos width : u32) : bool -> match width with
+    | 0 -> true
+    | _ -> match get (shadow, pos) with
+      | 0 -> false
+      | _ -> initialized_from shadow (pos + 1) (width - 1)
+
+let count_touched :=
+  | (slots : bytes) (width : u32) : u32 ->
+    pool_store_word slots 0 (pool_word slots 0 + width)
+
+let {package} gather_from :=
+  | (storage : bytes) (pos width word scale : u32) : u32 -> match width with
+    | 0 -> word
+    | _ -> (
+      let byte := get (storage, pos) * scale;
+      gather_from storage (pos + 1) (width - 1) (word + byte) (scale * 256)
+    )
 
 let {public} load_u32 :=
   | (heap : pool) (p : pointer) : load -> load_bytes heap p 4 4
@@ -354,6 +345,15 @@ let {public} store_u32 :=
         stored
       )
   )
+
+let scatter_from :=
+  | (storage shadow : bytes) (pos width word : u32) : u32 -> match width with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (storage, pos, word % 256);
+      let _ := put (shadow, pos, 1);
+      scatter_from storage shadow (pos + 1) (width - 1) (word / 256)
+    )
 
 // The unsafe boundary: load four bytes at the address of p without the
 // checks above. The caller must already know the access is valid. It still
