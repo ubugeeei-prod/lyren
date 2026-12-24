@@ -90,11 +90,15 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
 | bit_right | `u32 1 & true`. | rejected type at `true` |
 | divide_model | `div`, `mod`, `quot` and `rem` by five numerals, on 0, 1, 2^31, 2^32 - 1 and four random words. | the lines that Python's integers give |
-| divide_dynamic | A divisor that may be zero, which needs a check that may fail. | unsupported expression at `y` |
+| divide_dynamic | The four by an input, on 0, 1, 2, 7, 2^31 and 2^32 - 1 and on six random pairs. | the lines that Python's integers give |
+| divide_failure | `div x y` by an input that is 0, while a box is held. | `heap+7 heap-7`, heap 1, fail zero_divisor |
+| divide_refused | A zero divisor that `attempt` handles, then a request that an arena refuses. | `empty!1`, then fail oom |
 | divide_zero | `rem (u32 7) (u32 0)`. | rejected type at `u32` |
 | divide_value | `div` alone, which no call completes. | unsupported name at `div` |
 | divide_truth | `div (u32 7) true`. | rejected type at `true` |
 | divide_piped | `u32 7 \|> rem (3 \|> div (u32 100))`. | `value 5` |
+| divide_ordered | `say 3 \|> div (say 20)`, where `say` logs its input: the divisor runs first. | `log 3`, `log 20`, then `value 6` |
+| divide_guard | A guard that divides by an input, so it may fail. | unsupported expression at `div` |
 | divide_width | `div (u8 200) 7`. | unsupported expression at `div` |
 | sum_model | `checked.add`, `overflowing.add` and `saturating.add` on eight pairs of edge words and eight random ones, of which half overflow. | the lines that Python's integers give |
 | sum_order | Both operands of `checked.add` log once, the left one first. | `log left`, `log right`, then `value none` |
@@ -359,10 +363,12 @@ programs recurse on words, which nothing certifies, so without a signature
 that writes `/ diverge` the checker leaves them unsupported, and their values
 come from the rules, worked out by hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
 
-It accepts divide_model, divide_piped and divide_width, whose runs give the
-same values and 28, and rejects divide_zero and divide_truth at the same
-offsets, or at the parenthesis before one. divide_dynamic and divide_value are
-unsupported there too.
+It accepts divide_model, divide_dynamic, divide_piped and divide_width, whose
+runs give the same values and 28, and divide_failure and divide_refused, whose
+arena the evaluator does not read. It rejects divide_zero and divide_truth at
+the same offsets, or at the parenthesis before one. divide_value and divide_guard are
+unsupported there too, and so is divide_ordered, whose divisor is a call:
+nothing says whether it may give zero.
 
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
 pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,

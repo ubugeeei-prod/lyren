@@ -111,8 +111,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-171,000 bytes and 44,200 tokens, the settling filter 78,600 bytes
-and 21,600 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
+174,300 bytes and 45,100 tokens, the settling filter 78,700 bytes
+and 21,700 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -268,17 +268,18 @@ An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
 quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
 `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a division
-`div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one that is not zero, a
-comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction
-`a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`, `()`, a
-parenthesized expression, a product `(a, b)` or `(a,)`, a sequence `(a; b)`, a
-clause value such as `(| (h : ref handle) -> true)`, a future `future e`,
-`join (f, g)` or `race (f, g)`, its postfix await `f.await`, the propagation
-`e?` of a result, a field projection `p.name`, a match, a handler scope
-`with h (e)` or a [layout query](#layout-queries). An arm's pattern is a name
-for what it matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p`
-for the payload, as in `some (some n)` or `some none`, `ok p` or `err p` for a
-result, a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
+`div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one that is not zero or by
+[an input](rules.md), a comparison with `<`, `>`, `≤` or `≥`, a conjunction
+`a ∧ b`, a disjunction `a ∨ b`, a negation `¬a`, the decision
+`decide_bool (a = b)`, `()`, a parenthesized expression, a product `(a, b)` or
+`(a,)`, a sequence `(a; b)`, a clause value such as
+`(| (h : ref handle) -> true)`, a future `future e`, `join (f, g)` or
+`race (f, g)`, its postfix await `f.await`, the propagation `e?` of a result, a
+field projection `p.name`, a match, a handler scope `with h (e)` or a
+[layout query](#layout-queries). An arm's pattern is a name for what it
+matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p` for the
+payload, as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
+a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
 constructor of a declared sum with a pattern for its payload, a pattern
 `(p, q)` or `(p,)` for each component of a product, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. A type may
@@ -431,7 +432,12 @@ out any later one, so a conversion that needs it is `unsupported
 expression`. When each conversion read the guards around it again, 752
 conversions under four guards of 36 comparisons ran out of native fuel.
 
-The arena takes 103,816 bytes beside the syntax arena, and that of the
+A divisor that is the name of a constant is followed to its numeral through
+at most eight constants, and one further away is `unsupported expression`. A
+walk through 118 of them trapped without a verdict, and since each step
+searches a name, many divisions by a long chain ran out of native fuel.
+
+The arena takes 104,340 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one

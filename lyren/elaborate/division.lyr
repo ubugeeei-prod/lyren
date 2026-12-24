@@ -6,46 +6,186 @@ let division_head :=
     | _ when 0 < find_local b e head  -> false
     | _                               -> find_declaration b e head = 0
 
+// What the scope says of a divisor: that it is zero, that it is not, that it may
+// be any value of its type, or something that this fragment does not read.
+let divisor := (
+  | known_zero
+  | never_zero
+  | maybe_zero
+  | unread_zero
+)
+
 // div : t -> t -> t for the integer type of both operands, which follow the
 // rule of synth_operands, and so do the other three. A call with one operand
 // or three is unsupported. A divisor known to be zero is a type error
 // whatever the dividend holds, and one known to be another number needs no
-// check. Any other one needs evidence or a check that requests fail
-// zero_divisor, which this fragment does not infer yet.
+// check. One that is any value of its type, as far as the scope says, needs
+// a check that requests fail zero_divisor. Any other one is unsupported. The
+// input of a pipeline is the divisor and is checked first where the order
+// matters, see earlier_input.
 let synth_division :=
-  | (b e : bytes) (left : u32) : u32 -> (
+  | (b e : bytes) (node left : u32) : u32 -> (
     let right := next_sibling b left;
     let both  := match right with
       | 0 -> false
       | _ -> next_sibling b right = 0;
     let ty := match both with
-      | true  -> synth_operands b e left counted
-      | false -> unsupported e missing_expression (node_start b left);
-    let at     := node_start b right;
-    let number := match elaborate_failed e with
+      | false -> unsupported e missing_expression (node_start b left)
+      | true  -> match earlier_input b e node with
+        | 0 -> synth_operands b e left counted
+        | _ -> typed_operands b e right left counted;
+    let at := node_start b right;
+    match elaborate_failed e with
       | true  -> 0
-      | false -> written_number b e right;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when number = 0         -> unsupported e missing_expression at
-      | _ when number_size b (unsigned_number b number) = 0 ->
-        reject_rule e rule_type at
-      | _                                                   -> ty
+      | false -> match divisor_of b e right with
+        | known_zero  -> reject_rule e rule_type at
+        | never_zero  -> ty
+        | unread_zero -> unsupported e missing_expression at
+        | maybe_zero  -> (
+          let _ := add_effect_word e effect_fail;
+          ty
+        )
   )
 
-// The numeral that an operand is, perhaps in parentheses or under the
-// constructor of an integer type, as in u8 3, or zero for any other operand.
-let written_number :=
-  | (b e : bytes) (operand : u32) : u32 -> (
-    let node    := unwrapped b operand;
-    let head    := first_child b node;
-    let applied := match node_kind b node = tree_apply with
-      | true  -> integer_scalar b head
-      | false -> false;
+let divisor_of :=
+  | (b e : bytes) (operand : u32) : divisor -> (
+    let numeral := written_number b e operand 0;
     match true with
-      | _ when numeral_node b node           -> node
-      | _ when opposite applied              -> 0
-      | _ when 0 < find_local b e head       -> 0
-      | _ when 0 < find_declaration b e head -> 0
-      | _                                    -> written_number b e (next_sibling b head)
+      | _ when open_local e (named_local b e operand) -> maybe_zero
+      | _ when numeral = 0 -> unread_zero
+      | _ when number_size b (unsigned_number b numeral) = 0 -> known_zero
+      | _                                                    -> never_zero
   )
+
+// The numeral that an operand is, perhaps in parentheses or under the name of
+// an integer type, as in u8 3, or that a declaration of the unit gives the name
+// that it is. Zero is any other operand. A local hides a name where the operand
+// stands, but not in the value of a declaration. Every declaration on the way
+// takes a search, so the walk enters at most constant_limit of them.
+let constant_limit := 8
+
+let written_number :=
+  | (b e : bytes) (operand entered : u32) : u32 -> (
+    let node   := unwrapped b operand;
+    let called := node_kind b node = tree_apply;
+    let head   := match called with
+      | true  -> first_child b node
+      | false -> node;
+    let hidden := match entered with
+      | 0 -> find_local b e head
+      | _ -> 0;
+    match true with
+      | _ when numeral_node b node -> node
+      | _ when 0 < hidden          -> 0
+      | _ when called -> match integer_type e (nominal_named b e head) with
+        | true  -> written_number b e (next_sibling b head) entered
+        | false -> 0
+      | _ when entered = constant_limit -> 0
+      | _ -> (
+        let value := constant_value b e node;
+        match value with
+          | 0 -> 0
+          | _ -> written_number b e value (entered + 1)
+      )
+  )
+
+// The value of the declaration that a name denotes if it is no function and no
+// type, or zero.
+let constant_value :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let declared := match node_kind b node = tree_name with
+      | true  -> find_declaration b e node
+      | false -> 0;
+    match true with
+      | _ when declared = 0 -> 0
+      | _ when declaration_kind e (declared - 1) = kind_value ->
+        declaration_value e (declared - 1)
+      | _                                                     -> 0
+  )
+
+// Chapter 30 lets a branch or a guard prove or refute that a divisor is
+// nonzero, so a check may be inferred only where nothing in scope can. A local,
+// counted from one, is open while nothing around it speaks of its value: an
+// input, or a name of an arm that takes a part of an open local. The value of
+// let x := e; is known, so x is never open. The floor closes every local below
+// it at once.
+let open_local :=
+  | (e : bytes) (found : u32) : bool -> match get (e, elaborate_open + found) with
+    | 1 -> load_word e elaborate_floor < found
+    | _ -> false
+
+let open_binding :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let _ := put (e, elaborate_open + index + 1, 1);
+    index
+  )
+
+// Close the locals below an index, as a guard or the left operand of && or ||
+// may speak of every local before it. Return the floor to restore.
+let close_below :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let floor := load_word e elaborate_floor;
+    let _     := match floor < index with
+      | true  -> store_word e elaborate_floor index
+      | false -> 0;
+    floor
+  )
+
+// What a clause binds after its inputs is open again.
+let open_above :=
+  | (e : bytes) (index : u32) : u32 -> match index < load_word e elaborate_floor with
+    | true  -> store_word e elaborate_floor index
+    | false -> 0
+
+// The arms of a match on an open local speak of it alone, so it closes and the
+// others stay. A name for an integer subject is that subject, so it is not open
+// either. Any other subject may speak of every local before it and give the
+// names of its arms known values. Return what leave_arms restores.
+let enter_arms :=
+  | (b e : bytes) (node subject : u32) : (u32, u32, u32) -> (
+    let found := named_local b e node;
+    let open  := open_local e found;
+    let part  := match integer_type e (resolve e subject) with
+      | true  -> 0
+      | false -> 1;
+    let arms := load_word e elaborate_arms;
+    match open with
+      | true  -> (
+        let _ := put (e, elaborate_open + found, 0);
+        let _ := store_word e elaborate_arms part;
+        (load_word e elaborate_floor, arms, found)
+      )
+      | false -> (
+        let _ := store_word e elaborate_arms 0;
+        (close_below e (binding_count e), arms, 0)
+      )
+  )
+
+let leave_arms :=
+  | (e : bytes) (state : (u32, u32, u32)) : u32 -> (
+    let (floor, arms, found) := state;
+    let _ := store_word e elaborate_floor floor;
+    let _ := store_word e elaborate_arms  arms;
+    match found with
+      | 0 -> 0
+      | _ -> open_binding e (found - 1)
+  )
+
+// The names of an arm, from index on, are open if the match says so.
+let open_names :=
+  | (e : bytes) (index stop : u32) : u32 -> match index < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put (e, elaborate_open + index + 1, load_word e elaborate_arms);
+      open_names e (index + 1) stop
+    )
+
+// The guard of an arm that did not run may have spoken of every local before
+// the arm and of what the later ones name.
+let pass_arm :=
+  | (b e : bytes) (slot mark : u32) : u32 -> match node_kind b slot = tree_guard with
+    | false -> 0
+    | true  -> (
+      let _ := close_below e mark;
+      store_word e elaborate_arms 0
+    )
