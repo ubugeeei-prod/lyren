@@ -6,34 +6,12 @@
 // One scratch buffer serves every copy. C0 never frees its 983,040-byte
 // arena, and exhausting it exits 1 without a message, so a 64 KiB buffer
 // per step would end the suite silently before its fifteenth step.
-let unit_file :=
-  | (unit : bytes) : u32 -> checked (open_file unit 577 384) unit
-
-// A probe program: modules of the native and of the Wasm backend, then its
-// own files of tests/compiler/abi, which form one module, compiled as
-// abi-name.
-let probe_program :=
-  | (dir modules wasm files name : bytes) : bytes -> (
-    let program := append_bytes "abi-" name;
-    compile dir (joined_unit dir modules wasm files program) program
-  )
-
-// Join the modules and then the files. All are lists of names separated by
-// spaces.
-let joined_unit :=
-  | (dir modules wasm files name : bytes) : bytes -> (
-    let native  := source_paths "lyren/compiler/backends/native/" modules;
-    let others  := source_paths "lyren/compiler/backends/wasm/"   wasm;
-    let library := append_bytes native others;
-    let program := append_bytes "-- " (source_paths "tests/compiler/abi/" files);
-    let unit    := append_bytes dir (append_bytes name ".lyr");
-    join_unit (append_bytes library program) unit
-  )
-
-let probe_path :=
-  | (name : bytes) : bytes -> source_path "tests/compiler/abi/" name
 
 let rows := "lyren/.x/tests/abi.jsonl"
+
+// The suite's directory, the scratch buffer, the test binder, the peers
+// program and the test linker.
+let abi_tools := new (bytes, bytes, bytes, bytes, bytes)
 
 // The rows, a NUL byte, then the seed ELF built for x86_64-linux-none.
 let object_input :=
@@ -46,6 +24,9 @@ let object_input :=
     let _     := checked (host_close fd) input;
     input
   )
+
+let unit_file :=
+  | (unit : bytes) : u32 -> checked (open_file unit 577 384) unit
 
 // The rows, a NUL byte, then the modules of the Wasm backend for an image
 // that only halts: the WASI command and the core module.
@@ -108,6 +89,27 @@ let export_binder :=
 let peer_writer :=
   | (dir : bytes) : bytes -> probe_program dir "" "" "callers peers" "peers"
 
+// A probe program: modules of the native and of the Wasm backend, then its
+// own files of tests/compiler/abi, which form one module, compiled as
+// abi-name.
+let probe_program :=
+  | (dir modules wasm files name : bytes) : bytes -> (
+    let program := append_bytes "abi-" name;
+    compile dir (joined_unit dir modules wasm files program) program
+  )
+
+// Join the modules and then the files. All are lists of names separated by
+// spaces.
+let joined_unit :=
+  | (dir modules wasm files name : bytes) : bytes -> (
+    let native  := source_paths "lyren/compiler/backends/native/" modules;
+    let others  := source_paths "lyren/compiler/backends/wasm/"   wasm;
+    let library := append_bytes native others;
+    let program := append_bytes "-- " (source_paths "tests/compiler/abi/" files);
+    let unit    := append_bytes dir (append_bytes name ".lyr");
+    join_unit (append_bytes library program) unit
+  )
+
 // The test linker: the modules with adapter.lyr, which links an ELF with
 // SysV peers through a subject's export or import adapter.
 let adapter_linker :=
@@ -118,9 +120,10 @@ let adapter_linker :=
     probe_program dir modules "" "adapter" "adapter"
   )
 
-// The suite's directory, the scratch buffer, the test binder, the peers
-// program and the test linker.
-let abi_tools := new (bytes, bytes, bytes, bytes, bytes)
+// A program of tests/compiler/abi on its own.
+let bound_elf :=
+  | (tools : abi_tools) (name : bytes) : (bytes, bytes) ->
+    bound_source tools name (probe_path name)
 
 // Compile a program through the test binder and lower its image with the
 // backend under test. The binder's output starts with seven words, the
@@ -143,10 +146,8 @@ let bound_source :=
     (slice buffer 0 28, elf)
   )
 
-// A program of tests/compiler/abi on its own.
-let bound_elf :=
-  | (tools : abi_tools) (name : bytes) : (bytes, bytes) ->
-    bound_source tools name (probe_path name)
+let probe_path :=
+  | (name : bytes) : bytes -> source_path "tests/compiler/abi/" name
 
 // A program of tests/compiler/abi joined after the modules that it uses.
 let library_elf :=
@@ -155,6 +156,13 @@ let library_elf :=
     let unit := joined_unit dir modules "" name (append_bytes "abi-" name);
     bound_source tools name unit
   )
+
+// A SysV caller of the subject's export adapter: status 0 when it sees the
+// expected value, 3 when it does not.
+let export_run :=
+  | (tools : abi_tools) (built : (bytes, bytes)) (subject expected : u32) (name : bytes)
+    (status : u32) : u32 ->
+    linked_run tools built (101, subject, expected) name status (alloc 0)
 
 // Write the peers for a mode, a subject and a parameter, then link those
 // three bytes, the binder's seven words, the peers and the ELF into an
@@ -184,13 +192,6 @@ let linked_run :=
     let _       := run dir linker input exe true 0;
     observe dir exe (alloc 0) status output
   )
-
-// A SysV caller of the subject's export adapter: status 0 when it sees the
-// expected value, 3 when it does not.
-let export_run :=
-  | (tools : abi_tools) (built : (bytes, bytes)) (subject expected : u32) (name : bytes)
-    (status : u32) : u32 ->
-    linked_run tools built (101, subject, expected) name status (alloc 0)
 
 // A SysV provider behind the subject's import adapter, adding increment.
 let import_run :=

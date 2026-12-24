@@ -8,49 +8,22 @@ let env.deps.compiler.backends.native.abi
 
 let env.deps.compiler.backends.native.abi.strings
 
-let string_refusal_words :=
-  | (refusal : strings.refusal) : bytes -> match refusal with
-    | strings.unterminated    -> "unterminated"
-    | strings.ill_formed   at -> joined "ill-formed at "   (decimal at)
-    | strings.interior_nul at -> joined "interior NUL at " (decimal at)
-    | strings.no_room         -> "no room"
-
-let view_words :=
-  | (view : strings.view) : bytes -> match view with
-    | strings.text_of length  -> joined "text of " (decimal length)
-    | strings.refused refusal -> joined "refused, " (string_refusal_words refusal)
-
-// A byte as two lowercase hexadecimal digits.
-let byte_text :=
-  | (byte : u32) : bytes -> (
-    let text := alloc 2;
-    let _    := put (text, 0, hex_digit (byte / 16));
-    let _    := put (text, 1, hex_digit (byte % 16));
-    text
-  )
-
-// The bytes of out from k in hexadecimal, separated by spaces.
-let bytes_text :=
-  | (out : bytes) (k : u32) : bytes -> match true with
-    | _ when k + 1 < size out ->
-      spaced (byte_text (get (out, k))) (bytes_text out (k + 1))
-    | _ when k < size out     -> byte_text (get (out, k))
-    | _                       -> ""
-
-// A string from C, the accessible bytes given in hexadecimal.
-let lifted :=
-  | (hex : bytes) (encoding : abi.encoding) : bytes ->
-    view_words (strings.lift (hex_bytes hex) encoding)
-
-// Text into C, then the bytes of out afterwards.
-let lowered :=
-  | (text : bytes) (encoding : abi.encoding) (out : bytes) : bytes -> (
-    let seen := view_words (strings.lower text encoding out);
-    joined seen (joined ", out " (bytes_text out 0))
-  )
-
 let probe :=
   | (_ : bytes, _ : bytes) : bytes -> ""
+
+// Sixteen strings from C, then six into C.
+let string_cases := 22
+
+let adjacent_rows :=
+  | (_ k : u32) (extra : bytes) : u32 -> match string_cases - k with
+    | 0 -> 0
+    | _ -> (
+      let (label, seen) := match true with
+        | _ when k < 16 -> from_case k
+        | _             -> into_case (k - 16);
+      let _ := adjacent_line label seen;
+      adjacent_rows 0 (k + 1) extra
+    )
 
 // Strings from C: k picks which.
 let from_case :=
@@ -72,17 +45,22 @@ let from_case :=
     | 14 -> ("above U+10FFFF", lifted "f490808000" abi.utf8)
     | _  -> ("raw bytes", lifted "fffe00" abi.raw)
 
-let filled :=
-  | (out : bytes, k : u32) : bytes -> match size out - k with
-    | 0 -> out
-    | _ -> (
-      let _ := put (out, k, 170);
-      filled (out, k + 1)
-    )
+// A string from C, the accessible bytes given in hexadecimal.
+let lifted :=
+  | (hex : bytes) (encoding : abi.encoding) : bytes ->
+    view_words (strings.lift (hex_bytes hex) encoding)
 
-// An output of n bytes, each aa.
-let output :=
-  | (n : u32) : bytes -> filled (alloc n, 0)
+let view_words :=
+  | (view : strings.view) : bytes -> match view with
+    | strings.text_of length  -> joined "text of " (decimal length)
+    | strings.refused refusal -> joined "refused, " (string_refusal_words refusal)
+
+let string_refusal_words :=
+  | (refusal : strings.refusal) : bytes -> match refusal with
+    | strings.unterminated    -> "unterminated"
+    | strings.ill_formed   at -> joined "ill-formed at "   (decimal at)
+    | strings.interior_nul at -> joined "interior NUL at " (decimal at)
+    | strings.no_room         -> "no room"
 
 // Strings into C: k picks which.
 let into_case :=
@@ -94,18 +72,40 @@ let into_case :=
     | 4 -> ("empty text into C", lowered "" abi.utf8 (output 1))
     | _ -> ("raw bytes into C", lowered (hex_bytes "fffe") abi.raw (output 3))
 
-// Sixteen strings from C, then six into C.
-let string_cases := 22
+// Text into C, then the bytes of out afterwards.
+let lowered :=
+  | (text : bytes) (encoding : abi.encoding) (out : bytes) : bytes -> (
+    let seen := view_words (strings.lower text encoding out);
+    joined seen (joined ", out " (bytes_text out 0))
+  )
 
-let adjacent_rows :=
-  | (_ k : u32) (extra : bytes) : u32 -> match string_cases - k with
-    | 0 -> 0
+// The bytes of out from k in hexadecimal, separated by spaces.
+let bytes_text :=
+  | (out : bytes) (k : u32) : bytes -> match true with
+    | _ when k + 1 < size out ->
+      spaced (byte_text (get (out, k))) (bytes_text out (k + 1))
+    | _ when k < size out     -> byte_text (get (out, k))
+    | _                       -> ""
+
+// A byte as two lowercase hexadecimal digits.
+let byte_text :=
+  | (byte : u32) : bytes -> (
+    let text := alloc 2;
+    let _    := put (text, 0, hex_digit (byte / 16));
+    let _    := put (text, 1, hex_digit (byte % 16));
+    text
+  )
+
+// An output of n bytes, each aa.
+let output :=
+  | (n : u32) : bytes -> filled (alloc n, 0)
+
+let filled :=
+  | (out : bytes, k : u32) : bytes -> match size out - k with
+    | 0 -> out
     | _ -> (
-      let (label, seen) := match true with
-        | _ when k < 16 -> from_case k
-        | _             -> into_case (k - 16);
-      let _ := adjacent_line label seen;
-      adjacent_rows 0 (k + 1) extra
+      let _ := put (out, k, 170);
+      filled (out, k + 1)
     )
 
 let main :=

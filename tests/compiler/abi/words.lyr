@@ -2,48 +2,6 @@
 // bytes, decimal and hexadecimal numbers, the fields of one JSON line and
 // the replay of the rows. The probe program before this file defines probe,
 // the words of its rows, and adjacent_rows, its adjacent lines.
-let put_all :=
-  | (whole_text part : bytes) (start k : u32) : bytes ->
-    match size part - k with
-      | 0 -> whole_text
-      | _ -> (
-        let _ := put (whole_text, start + k, get (part, k));
-        put_all whole_text part start (k + 1)
-      )
-
-let joined :=
-  | (first second : bytes) : bytes -> (
-    let whole_text := put_all (alloc (size first + size second)) first 0 0;
-    put_all whole_text second (size first) 0
-  )
-
-let listed :=
-  | (first : bytes, second : bytes) : bytes -> joined first (joined ", " second)
-
-let spaced :=
-  | (first second : bytes) : bytes -> joined first (joined " " second)
-
-let decimal :=
-  | (number : u32) : bytes -> (
-    let last := alloc 1;
-    let _    := put (last, 0, 48 + number % 10);
-    match number / 10 with
-      | 0 -> last
-      | _ -> joined (decimal (number / 10)) last
-  )
-
-let hex_digit :=
-  | (nibble : u32) : u32 -> match true with
-    | _ when nibble < 10 -> 48 + nibble
-    | _                  -> 87 + nibble
-
-let hex_word :=
-  | (text : bytes) (start word_value k : u32) : u32 -> match k with
-    | 8 -> 0
-    | _ -> (
-      let _ := put (text, start + 7 - k, hex_digit (word_value % 16));
-      hex_word text start (word_value / 16) (k + 1)
-    )
 
 // 0x and sixteen hexadecimal digits of the high and the low word.
 let hex_quad :=
@@ -56,6 +14,37 @@ let hex_quad :=
     text
   )
 
+let hex_word :=
+  | (text : bytes) (start word_value k : u32) : u32 -> match k with
+    | 8 -> 0
+    | _ -> (
+      let _ := put (text, start + 7 - k, hex_digit (word_value % 16));
+      hex_word text start (word_value / 16) (k + 1)
+    )
+
+let hex_digit :=
+  | (nibble : u32) : u32 -> match true with
+    | _ when nibble < 10 -> 48 + nibble
+    | _                  -> 87 + nibble
+
+let hex_of :=
+  | (value : u32) : bytes -> joined "0x" (hex_text_of value)
+
+let joined :=
+  | (first second : bytes) : bytes -> (
+    let whole_text := put_all (alloc (size first + size second)) first 0 0;
+    put_all whole_text second (size first) 0
+  )
+
+let put_all :=
+  | (whole_text part : bytes) (start k : u32) : bytes ->
+    match size part - k with
+      | 0 -> whole_text
+      | _ -> (
+        let _ := put (whole_text, start + k, get (part, k));
+        put_all whole_text part start (k + 1)
+      )
+
 // A word in hexadecimal without leading zeros.
 let hex_text_of :=
   | (value : u32) : bytes -> (
@@ -66,13 +55,9 @@ let hex_text_of :=
       | _ -> joined (hex_text_of (value / 16)) digit
   )
 
-let hex_of :=
-  | (value : u32) : bytes -> joined "0x" (hex_text_of value)
-
-let hex_value :=
-  | (character : u32) : u32 -> match true with
-    | _ when character < 58 -> character - 48
-    | _                     -> character - 87
+// Bytes from pairs of lowercase hexadecimal digits, first byte first.
+let hex_bytes :=
+  | (text : bytes) : bytes -> fill_hex (alloc (size text / 2)) text 0
 
 let fill_hex :=
   | (out text : bytes) (k : u32) : bytes -> match size out - k with
@@ -84,17 +69,22 @@ let fill_hex :=
       fill_hex out text (k + 1)
     )
 
-// Bytes from pairs of lowercase hexadecimal digits, first byte first.
-let hex_bytes :=
-  | (text : bytes) : bytes -> fill_hex (alloc (size text / 2)) text 0
+let hex_value :=
+  | (character : u32) : u32 -> match true with
+    | _ when character < 58 -> character - 48
+    | _                     -> character - 87
 
-let print :=
-  | (text : bytes) (k : u32) : u32 -> match size text - k with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (text, k));
-      print text (k + 1)
-    )
+// What a row stands for when its words were seen, otherwise the words seen.
+let claim :=
+  | (seen wanted stands_for : bytes) : bytes -> match true with
+    | _ when same_text seen wanted -> stands_for
+    | _                            -> seen
+
+let same_text :=
+  | (first second : bytes) : bool ->
+    match size first - size second with
+      | 0 -> same_at first 0 second 0
+      | _ -> false
 
 let same_at :=
   | (src : bytes) (start : u32) (key : bytes) (k : u32) : bool ->
@@ -103,61 +93,6 @@ let same_at :=
       | _ -> match get (src, start + k) - get (key, k) with
         | 0 -> same_at src start key (k + 1)
         | _ -> false
-
-let same_text :=
-  | (first second : bytes) : bool ->
-    match size first - size second with
-      | 0 -> same_at first 0 second 0
-      | _ -> false
-
-// What a row stands for when its words were seen, otherwise the words seen.
-let claim :=
-  | (seen wanted stands_for : bytes) : bytes -> match true with
-    | _ when same_text seen wanted -> stands_for
-    | _                            -> seen
-
-let copy_into :=
-  | (part src : bytes) (start k : u32) : bytes ->
-    match size part - k with
-      | 0 -> part
-      | _ -> (
-        let _ := put (part, k, get (src, start + k));
-        copy_into part src start (k + 1)
-      )
-
-let copy_out :=
-  | (src : bytes) (start stop : u32) : bytes ->
-    copy_into (alloc (stop - start)) src start 0
-
-let line_end :=
-  | (src : bytes) (k : u32) : u32 -> match true with
-    | _ when k = size src      -> k
-    | _ when get (src, k) = 10 -> k
-    | _                        -> line_end src (k + 1)
-
-// The rows quote no character inside a string.
-let quote_end :=
-  | (src : bytes) (k : u32) : u32 -> match get (src, k) with
-    | 34 -> k
-    | _  -> quote_end src (k + 1)
-
-// The string after key within the row [k, stop). A missing key traps.
-let string_field :=
-  | (src : bytes) (k stop : u32) (key : bytes) : bytes -> match true with
-    | _ when stop < k + size key -> (
-      let _ := write 256;
-      alloc 0
-    )
-    | _ when same_at src k key 0 -> (
-      let start := k + size key;
-      copy_out src start (quote_end src start)
-    )
-    | _                          -> string_field src (k + 1) stop key
-
-let target_name :=
-  | (target_key : abi.target) : bytes -> match target_key with
-    | abi.linux -> "x86_64-linux-none"
-    | abi.board -> "thumbv7m-none-eabi"
 
 // One spelling when both targets agree, otherwise each target's.
 let both_words :=
@@ -169,6 +104,17 @@ let both_words :=
         listed (first, spaced (target_name abi.board) board_words)
       )
 
+let spaced :=
+  | (first second : bytes) : bytes -> joined first (joined " " second)
+
+let target_name :=
+  | (target_key : abi.target) : bytes -> match target_key with
+    | abi.linux -> "x86_64-linux-none"
+    | abi.board -> "thumbv7m-none-eabi"
+
+let listed :=
+  | (first : bytes, second : bytes) : bytes -> joined first (joined ", " second)
+
 let adjacent_line :=
   | (label seen : bytes) : u32 -> (
     let _ := print "adjacent\t" 0;
@@ -177,6 +123,67 @@ let adjacent_line :=
     let _ := print seen         0;
     write 10
   )
+
+let print :=
+  | (text : bytes) (k : u32) : u32 -> match size text - k with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, k));
+      print text (k + 1)
+    )
+
+// Replay the rows on stdin, then the program's adjacent lines, then the
+// count of checked rows. A NUL byte after the rows starts extra bytes, an
+// object for instance, which the probes receive. The rows, the NUL and
+// the 70,696 byte seed ELF take 73,766 bytes.
+let replay_listing :=
+  | (_ : u32) : u32 -> (
+    let buffer := alloc 131072;
+    let n      := input_bytes buffer 0;
+    let input  := copy_out buffer 0 n;
+    let stop   := rows_end input 0;
+    let extra  := match n - stop with
+      | 0 -> alloc 0
+      | _ -> copy_out input (stop + 1) n;
+    let checked := replay_rows (copy_out input 0 stop) 0 0 extra;
+    let _       := adjacent_rows 0 0 extra;
+    let _       := print "checked " 0;
+    let _       := print (decimal checked) 0;
+    write 10
+  )
+
+// Read stdin into the buffer. More than it holds traps.
+let input_bytes :=
+  | (buffer : bytes) (n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> n
+      | _ -> (
+        let _ := put (buffer, n, x);
+        input_bytes buffer (n + 1)
+      )
+  )
+
+let copy_out :=
+  | (src : bytes) (start stop : u32) : bytes ->
+    copy_into (alloc (stop - start)) src start 0
+
+let copy_into :=
+  | (part src : bytes) (start k : u32) : bytes ->
+    match size part - k with
+      | 0 -> part
+      | _ -> (
+        let _ := put (part, k, get (src, start + k));
+        copy_into part src start (k + 1)
+      )
+
+// The first NUL byte, or the end. Rows are text, so the first NUL ends
+// them.
+let rows_end :=
+  | (input : bytes) (k : u32) : u32 -> match true with
+    | _ when k = size input     -> k
+    | _ when get (input, k) = 0 -> k
+    | _                         -> rows_end input (k + 1)
 
 // Print each row's id with checked, pending or the observation that
 // differs from its expect, which traps. Each program defines probe, which
@@ -208,42 +215,36 @@ let replay_rows :=
       replay_rows rows (stop + 1) (checked + counted) extra
     )
 
-// Read stdin into the buffer. More than it holds traps.
-let input_bytes :=
-  | (buffer : bytes) (n : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295 -> n
-      | _ -> (
-        let _ := put (buffer, n, x);
-        input_bytes buffer (n + 1)
-      )
-  )
+let line_end :=
+  | (src : bytes) (k : u32) : u32 -> match true with
+    | _ when k = size src      -> k
+    | _ when get (src, k) = 10 -> k
+    | _                        -> line_end src (k + 1)
 
-// The first NUL byte, or the end. Rows are text, so the first NUL ends
-// them.
-let rows_end :=
-  | (input : bytes) (k : u32) : u32 -> match true with
-    | _ when k = size input     -> k
-    | _ when get (input, k) = 0 -> k
-    | _                         -> rows_end input (k + 1)
+// The string after key within the row [k, stop). A missing key traps.
+let string_field :=
+  | (src : bytes) (k stop : u32) (key : bytes) : bytes -> match true with
+    | _ when stop < k + size key -> (
+      let _ := write 256;
+      alloc 0
+    )
+    | _ when same_at src k key 0 -> (
+      let start := k + size key;
+      copy_out src start (quote_end src start)
+    )
+    | _                          -> string_field src (k + 1) stop key
 
-// Replay the rows on stdin, then the program's adjacent lines, then the
-// count of checked rows. A NUL byte after the rows starts extra bytes, an
-// object for instance, which the probes receive. The rows, the NUL and
-// the 70,696 byte seed ELF take 73,766 bytes.
-let replay_listing :=
-  | (_ : u32) : u32 -> (
-    let buffer := alloc 131072;
-    let n      := input_bytes buffer 0;
-    let input  := copy_out buffer 0 n;
-    let stop   := rows_end input 0;
-    let extra  := match n - stop with
-      | 0 -> alloc 0
-      | _ -> copy_out input (stop + 1) n;
-    let checked := replay_rows (copy_out input 0 stop) 0 0 extra;
-    let _       := adjacent_rows 0 0 extra;
-    let _       := print "checked " 0;
-    let _       := print (decimal checked) 0;
-    write 10
+// The rows quote no character inside a string.
+let quote_end :=
+  | (src : bytes) (k : u32) : u32 -> match get (src, k) with
+    | 34 -> k
+    | _  -> quote_end src (k + 1)
+
+let decimal :=
+  | (number : u32) : bytes -> (
+    let last := alloc 1;
+    let _    := put (last, 0, 48 + number % 10);
+    match number / 10 with
+      | 0 -> last
+      | _ -> joined (decimal (number / 10)) last
   )

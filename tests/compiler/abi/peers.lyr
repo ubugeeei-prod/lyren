@@ -27,197 +27,20 @@
 // with a null address where a null address stands for no string. Keeping the peers apart leaves the linker's unit room
 // below C0's source limit.
 
-// The inner provider, 19 bytes: twice edi when rsp + 8 is a multiple of
-// 16 on entry, as the psABI requires at the call, and 1000 otherwise.
-let inner_provider :=
-  | (_ : u32) : bytes ->
-    decode_hex (alloc 19) "488d442408a80f75048d043fc3b8e8030000c3" 0
-
-// The ly_apply provider, 10 bytes: mov rax, rdi, then mov rdi, rsi and mov
-// esi, edx, so that the callback gets its context first and x second, then
-// jmp rax, so that it returns to apply's own caller. The code pointer must
-// arrive in rdi and the context in rsi, otherwise it jumps into the stack.
-let apply_provider :=
-  | (_ : u32) : bytes -> decode_hex (alloc 10) "4889f84889f789d6ffe0" 0
-
-// The ly_store provider, 25 bytes, which takes the frame that forward
-// passes on and releases it at once: after sub rsp, 8, so that rsp is
-// aligned at the call, it calls the release function in rcx with the
-// context from rdx, the address from rdi and the length from rsi, then
-// returns status 0. A frame passed in other registers makes it call
-// another address or release another span.
-let store_provider :=
-  | (_ : u32) : bytes ->
-    decode_hex (alloc 25) "4883ec084889f84889d74889f24889c6ffd14883c40831c0c3" 0
-
-// The ly_store provider of Q and X, 6 bytes: mov eax, 22, then ret. It
-// refuses the frame and leaves it to its caller.
-let refusing_provider :=
-  | (_ : u32) : bytes -> decode_hex (alloc 6) "b816000000c3" 0
-
-// inner's provider in mode n: outer's, ly_apply for relay and lend,
-// ly_store for forward and settle or the refusing one for Q and X, or none
-// for each, hook, again, ingest and their variants.
-let nested_provider :=
-  | (subject : u32) : bytes -> match subject with
-    | 81  -> refusing_provider 0
-    | 88  -> refusing_provider 0
-    | 111 -> inner_provider 0
-    | 113 -> store_provider 0
-    | 118 -> apply_provider 0
-    | 120 -> store_provider 0
-    | 121 -> apply_provider 0
-    | _   -> alloc 0
-
-// The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
-// plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
-// and the tag from dil with its low bit flipped in al. The padding bits of
-// rdi are ignored.
-let change_provider :=
-  | (increment : u32) : bytes ->
-    code_with "4889f948c1e92083c10248c1e120400fb6c783f0014809c8c3" 9 increment
-
-// The ly_add provider, 5 bytes: lea eax, [rdi + rsi + the increment at
-// offset 3], then ret.
-let add_provider :=
-  | (increment : u32) : bytes -> code_with "8d443700c3" 3 increment
-
-// The seven-word provider, 39 bytes: a + 2b + 3c + 4d + 5e + 6f + 7g from
-// edi, esi, edx, ecx, r8d, r9d and the stack word above the return address,
-// built with lea, add and sub, plus the increment at offset 37.
-let seven_provider :=
-  | (increment : u32) : bytes -> (
-    let registers := "8d04778d045001d08d0488428d04804401c0428d0488428d0448";
-    let stacked   := "8b4c24088d04c829c883c000c3";
-    code_with (glued registers stacked) 37 increment
+let main :=
+  | (_ : u32) -> (
+    let mode      := read 0;
+    let subject   := read 0;
+    let parameter := read 0;
+    match mode with
+      | 101 -> emitted (caller_of   subject parameter)
+      | 105 -> emitted (provider_of subject parameter)
+      | 110 -> (
+        let _ := emitted (caller_of subject parameter);
+        emitted (nested_provider subject)
+      )
+      | _   -> write 256
   )
-
-// The bell provider, 29 bytes, of a function with no parameters and a void
-// result. It writes one byte, edi plus 0x41 plus the increment at offset
-// 5, with the write system call, which leaves 1 in rax. edi holds 0 unless
-// an adapter passes the word that stands for the empty parameter list.
-let bell_provider :=
-  | (increment : u32) : bytes -> (
-    let byte    := "8d474183c00050";
-    let written := "4889e6ba01000000bf01000000b8010000000f0559c3";
-    code_with (glued byte written) 5 increment
-  )
-
-// The add64 provider, 9 bytes: lea rax, [rdi + rsi], then add rax, the
-// increment at offset 7, and ret.
-let add64_provider :=
-  | (increment : u32) : bytes -> code_with "488d04374883c000c3" 7 increment
-
-// The negate provider, 20 bytes: xorpd xmm0 with the sign bit, moved into
-// xmm1 through rax, whose low byte at offset 2 is the increment, so that
-// the increment also flips the lowest mantissa bits.
-let negate_provider :=
-  | (increment : u32) : bytes ->
-    code_with "48b8000000000000008066480f6ec8660f57c1c3" 2 increment
-
-// The swap provider, 19 bytes: movq rax, xmm0, rol rax, 32, then add rax,
-// the increment at offset 12, so that it reaches the first float's low
-// byte, and movq xmm0, rax.
-let swap_provider :=
-  | (increment : u32) : bytes ->
-    code_with "66480f7ec048c1c0204883c00066480f6ec0c3" 12 increment
-
-// The digest provider, 24 bytes: edi plus each of the rdx bytes from rsi,
-// read with movzx, plus the increment at offset 22. An empty span reads no
-// byte.
-let digest_provider :=
-  | (increment : u32) : bytes ->
-    code_with "89f84885d2740d0fb60e01c848ffc648ffca75f383c000c3" 22 increment
-
-// The late digest provider, 38 bytes: the sum of edi, esi, edx, ecx and
-// r8d, then each byte from r9, as many as the stack word above the return
-// address says, plus the increment at offset 36.
-let late_digest_provider :=
-  | (increment : u32) : bytes -> (
-    let words := "8d043701d001c84401c0488b5424084885d2740e";
-    code_with (glued words "410fb60901c849ffc148ffca75f283c000c3") 36 increment
-  )
-
-// The measure provider, 48 bytes: from esi and edx it stores the sum plus
-// the increment at offset 5, the difference, the product and the quotient,
-// then the remainder as a half and below as a byte at rdi, and returns
-// rdi in rax.
-let measure_provider :=
-  | (increment : u32) : bytes -> (
-    let sum  := "89d18d440e00890789f029c889470489f00fafc189470889f031d2f7f1";
-    let rest := "89470c6689571039ce0f92c08847124889f8c3";
-    code_with (glued sum rest) 5 increment
-  )
-
-// The measure provider storing 2 as below: mov al, 2 and a nop in place of
-// setb al at offset 38. The import adapter must trap at that Boolean
-// before main sees the record.
-let bad_measure_provider :=
-  | (increment : u32) : bytes -> (
-    let code := measure_provider increment;
-    let _    := put (code, 38, 176);
-    let _    := put (code, 39, 2);
-    let _    := put (code, 40, 144);
-    code
-  )
-
-// The tally provider, 52 bytes: the members' weights 1 to 6 from the
-// record above its return address, the half with movzx word and the
-// Boolean with movzx byte, so padding is never read, plus the increment at
-// offset 50.
-let tally_provider :=
-  | (increment : u32) : bytes -> (
-    let words  := "8b4424088b4c240c8d04488b4c24108d0c4901c88b4c24148d0488";
-    let narrow := "0fb74c24188d0c8901c80fb64c241a8d0c498d044883c000c3";
-    code_with (glued words narrow) 50 increment
-  )
-
-// The greet provider, 16 bytes: the length of the C string at rdi, counted
-// in eax up to its zero byte with cmp byte [rdi + rax], 0, plus the
-// increment at offset 14. It reads every byte before the terminator, so a
-// string without one sends it past the bytes that greet's caller holds.
-let greet_provider :=
-  | (increment : u32) : bytes ->
-    code_with "31c0803c07007404ffc0ebf683c000c3" 14 increment
-
-// The ly_label provider, 16 bytes: lea rax, [rip + 1] and ret, then the
-// string's 8 accessible bytes, "Lyren", its terminator, which the parameter
-// replaces at offset 13, and "!!". With 1 there, no zero byte is among the
-// 8, while the adapter after them starts with 81, which begins no UTF-8
-// sequence, and holds zero bytes.
-let label_provider :=
-  | (terminator : u32) : bytes ->
-    code_with "488d0501000000c34c7972656e002121" 13 terminator
-
-// H's ly_greet provider, 27 bytes: 99 for a null address after test rdi,
-// rdi and jz, otherwise greet's count of the bytes before the zero byte,
-// plus the increment at offset 19.
-let none_greet_provider :=
-  | (increment : u32) : bytes -> (
-    let counted := "4885ff741031c0803c07007404ffc0ebf683c000c3";
-    code_with (glued counted "b863000000c3") 19 increment
-  )
-
-// The ly_label provider of R and O, 3 bytes: xor eax, eax, then ret.
-let null_label_provider :=
-  | (_ : u32) : bytes -> decode_hex (alloc 3) "31c0c3" 0
-
-// The grow provider, 28 bytes: rax from rdi with y plus one and the width
-// plus edx, then edx as the height from esi plus twice edx and the
-// increment at offset 26.
-let grow_provider :=
-  | (increment : u32) : bytes -> (
-    let wide := "4889f889d14805000001004989c849c1e0204c01c0";
-    code_with (glued wide "8d144e83c200c3") 26 increment
-  )
-
-let emit_all :=
-  | (part : bytes) (k n : u32) : u32 -> match n - k with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (part, k));
-      emit_all part (k + 1) n
-    )
 
 // A length word, then the code.
 let emitted :=
@@ -229,6 +52,14 @@ let emitted :=
     let _ := write (n / 16777216);
     emit_all code 0 n
   )
+
+let emit_all :=
+  | (part : bytes) (k n : u32) : u32 -> match n - k with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (part, k));
+      emit_all part (k + 1) n
+    )
 
 let caller_of :=
   | (subject expected : u32) : bytes -> match subject with
@@ -292,17 +123,186 @@ let provider_of :=
     | 119 -> add64_provider increment
     | _   -> add_provider increment
 
-let main :=
-  | (_ : u32) -> (
-    let mode      := read 0;
-    let subject   := read 0;
-    let parameter := read 0;
-    match mode with
-      | 101 -> emitted (caller_of   subject parameter)
-      | 105 -> emitted (provider_of subject parameter)
-      | 110 -> (
-        let _ := emitted (caller_of subject parameter);
-        emitted (nested_provider subject)
-      )
-      | _   -> write 256
+// The measure provider storing 2 as below: mov al, 2 and a nop in place of
+// setb al at offset 38. The import adapter must trap at that Boolean
+// before main sees the record.
+let bad_measure_provider :=
+  | (increment : u32) : bytes -> (
+    let code := measure_provider increment;
+    let _    := put (code, 38, 176);
+    let _    := put (code, 39, 2);
+    let _    := put (code, 40, 144);
+    code
   )
+
+// The measure provider, 48 bytes: from esi and edx it stores the sum plus
+// the increment at offset 5, the difference, the product and the quotient,
+// then the remainder as a half and below as a byte at rdi, and returns
+// rdi in rax.
+let measure_provider :=
+  | (increment : u32) : bytes -> (
+    let sum  := "89d18d440e00890789f029c889470489f00fafc189470889f031d2f7f1";
+    let rest := "89470c6689571039ce0f92c08847124889f8c3";
+    code_with (glued sum rest) 5 increment
+  )
+
+// H's ly_greet provider, 27 bytes: 99 for a null address after test rdi,
+// rdi and jz, otherwise greet's count of the bytes before the zero byte,
+// plus the increment at offset 19.
+let none_greet_provider :=
+  | (increment : u32) : bytes -> (
+    let counted := "4885ff741031c0803c07007404ffc0ebf683c000c3";
+    code_with (glued counted "b863000000c3") 19 increment
+  )
+
+// The ly_label provider, 16 bytes: lea rax, [rip + 1] and ret, then the
+// string's 8 accessible bytes, "Lyren", its terminator, which the parameter
+// replaces at offset 13, and "!!". With 1 there, no zero byte is among the
+// 8, while the adapter after them starts with 81, which begins no UTF-8
+// sequence, and holds zero bytes.
+let label_provider :=
+  | (terminator : u32) : bytes ->
+    code_with "488d0501000000c34c7972656e002121" 13 terminator
+
+// The ly_label provider of R and O, 3 bytes: xor eax, eax, then ret.
+let null_label_provider :=
+  | (_ : u32) : bytes -> decode_hex (alloc 3) "31c0c3" 0
+
+// The bell provider, 29 bytes, of a function with no parameters and a void
+// result. It writes one byte, edi plus 0x41 plus the increment at offset
+// 5, with the write system call, which leaves 1 in rax. edi holds 0 unless
+// an adapter passes the word that stands for the empty parameter list.
+let bell_provider :=
+  | (increment : u32) : bytes -> (
+    let byte    := "8d474183c00050";
+    let written := "4889e6ba01000000bf01000000b8010000000f0559c3";
+    code_with (glued byte written) 5 increment
+  )
+
+// The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
+// plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
+// and the tag from dil with its low bit flipped in al. The padding bits of
+// rdi are ignored.
+let change_provider :=
+  | (increment : u32) : bytes ->
+    code_with "4889f948c1e92083c10248c1e120400fb6c783f0014809c8c3" 9 increment
+
+// The digest provider, 24 bytes: edi plus each of the rdx bytes from rsi,
+// read with movzx, plus the increment at offset 22. An empty span reads no
+// byte.
+let digest_provider :=
+  | (increment : u32) : bytes ->
+    code_with "89f84885d2740d0fb60e01c848ffc648ffca75f383c000c3" 22 increment
+
+// The negate provider, 20 bytes: xorpd xmm0 with the sign bit, moved into
+// xmm1 through rax, whose low byte at offset 2 is the increment, so that
+// the increment also flips the lowest mantissa bits.
+let negate_provider :=
+  | (increment : u32) : bytes ->
+    code_with "48b8000000000000008066480f6ec8660f57c1c3" 2 increment
+
+// The grow provider, 28 bytes: rax from rdi with y plus one and the width
+// plus edx, then edx as the height from esi plus twice edx and the
+// increment at offset 26.
+let grow_provider :=
+  | (increment : u32) : bytes -> (
+    let wide := "4889f889d14805000001004989c849c1e0204c01c0";
+    code_with (glued wide "8d144e83c200c3") 26 increment
+  )
+
+// The late digest provider, 38 bytes: the sum of edi, esi, edx, ecx and
+// r8d, then each byte from r9, as many as the stack word above the return
+// address says, plus the increment at offset 36.
+let late_digest_provider :=
+  | (increment : u32) : bytes -> (
+    let words := "8d043701d001c84401c0488b5424084885d2740e";
+    code_with (glued words "410fb60901c849ffc148ffca75f283c000c3") 36 increment
+  )
+
+// The swap provider, 19 bytes: movq rax, xmm0, rol rax, 32, then add rax,
+// the increment at offset 12, so that it reaches the first float's low
+// byte, and movq xmm0, rax.
+let swap_provider :=
+  | (increment : u32) : bytes ->
+    code_with "66480f7ec048c1c0204883c00066480f6ec0c3" 12 increment
+
+// The seven-word provider, 39 bytes: a + 2b + 3c + 4d + 5e + 6f + 7g from
+// edi, esi, edx, ecx, r8d, r9d and the stack word above the return address,
+// built with lea, add and sub, plus the increment at offset 37.
+let seven_provider :=
+  | (increment : u32) : bytes -> (
+    let registers := "8d04778d045001d08d0488428d04804401c0428d0488428d0448";
+    let stacked   := "8b4c24088d04c829c883c000c3";
+    code_with (glued registers stacked) 37 increment
+  )
+
+// The tally provider, 52 bytes: the members' weights 1 to 6 from the
+// record above its return address, the half with movzx word and the
+// Boolean with movzx byte, so padding is never read, plus the increment at
+// offset 50.
+let tally_provider :=
+  | (increment : u32) : bytes -> (
+    let words  := "8b4424088b4c240c8d04488b4c24108d0c4901c88b4c24148d0488";
+    let narrow := "0fb74c24188d0c8901c80fb64c241a8d0c498d044883c000c3";
+    code_with (glued words narrow) 50 increment
+  )
+
+// The greet provider, 16 bytes: the length of the C string at rdi, counted
+// in eax up to its zero byte with cmp byte [rdi + rax], 0, plus the
+// increment at offset 14. It reads every byte before the terminator, so a
+// string without one sends it past the bytes that greet's caller holds.
+let greet_provider :=
+  | (increment : u32) : bytes ->
+    code_with "31c0803c07007404ffc0ebf683c000c3" 14 increment
+
+// The add64 provider, 9 bytes: lea rax, [rdi + rsi], then add rax, the
+// increment at offset 7, and ret.
+let add64_provider :=
+  | (increment : u32) : bytes -> code_with "488d04374883c000c3" 7 increment
+
+// The ly_add provider, 5 bytes: lea eax, [rdi + rsi + the increment at
+// offset 3], then ret.
+let add_provider :=
+  | (increment : u32) : bytes -> code_with "8d443700c3" 3 increment
+
+// inner's provider in mode n: outer's, ly_apply for relay and lend,
+// ly_store for forward and settle or the refusing one for Q and X, or none
+// for each, hook, again, ingest and their variants.
+let nested_provider :=
+  | (subject : u32) : bytes -> match subject with
+    | 81  -> refusing_provider 0
+    | 88  -> refusing_provider 0
+    | 111 -> inner_provider 0
+    | 113 -> store_provider 0
+    | 118 -> apply_provider 0
+    | 120 -> store_provider 0
+    | 121 -> apply_provider 0
+    | _   -> alloc 0
+
+// The ly_store provider of Q and X, 6 bytes: mov eax, 22, then ret. It
+// refuses the frame and leaves it to its caller.
+let refusing_provider :=
+  | (_ : u32) : bytes -> decode_hex (alloc 6) "b816000000c3" 0
+
+// The inner provider, 19 bytes: twice edi when rsp + 8 is a multiple of
+// 16 on entry, as the psABI requires at the call, and 1000 otherwise.
+let inner_provider :=
+  | (_ : u32) : bytes ->
+    decode_hex (alloc 19) "488d442408a80f75048d043fc3b8e8030000c3" 0
+
+// The ly_store provider, 25 bytes, which takes the frame that forward
+// passes on and releases it at once: after sub rsp, 8, so that rsp is
+// aligned at the call, it calls the release function in rcx with the
+// context from rdx, the address from rdi and the length from rsi, then
+// returns status 0. A frame passed in other registers makes it call
+// another address or release another span.
+let store_provider :=
+  | (_ : u32) : bytes ->
+    decode_hex (alloc 25) "4883ec084889f84889d74889f24889c6ffd14883c40831c0c3" 0
+
+// The ly_apply provider, 10 bytes: mov rax, rdi, then mov rdi, rsi and mov
+// esi, edx, so that the callback gets its context first and x second, then
+// jmp rax, so that it returns to apply's own caller. The code pointer must
+// arrive in rdi and the context in rsi, otherwise it jumps into the stack.
+let apply_provider :=
+  | (_ : u32) : bytes -> decode_hex (alloc 10) "4889f84889f789d6ffe0" 0

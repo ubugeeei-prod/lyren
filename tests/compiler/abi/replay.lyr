@@ -13,25 +13,62 @@
 // peers that peers.lyr writes. tools.lyr, joined before this file, builds
 // the programs and runs each subject.
 
-// ly_change (c) and ly_add (a) of the peer fixtures exported to SysV
-// callers, then imported from SysV providers. Each second run must differ:
-// a caller expecting another value exits 3, and a provider adding one more
-// writes another byte, so neither a missing comparison nor a stub can pass.
-let fixture_runs :=
-  | (tools : abi_tools) : u32 -> (
-    let changed := bound_elf tools "change";
-    let _       := export_run tools changed 99 42 "change-exported" 0;
-    let _       := export_run tools changed 99 43 "change-mismatch" 3;
-    let calling := bound_elf tools "call";
-    let _       := import_run tools calling 99 2 "call-imported"   "\x00\x2a";
-    let _       := import_run tools calling 99 3 "call-plus-three" "\x00\x2b";
-    let summed  := bound_elf tools "add";
-    let _       := export_run tools summed 97 1 "add-exported" 0;
-    let _       := export_run tools summed 97 2 "add-mismatch" 3;
-    let summing := bound_elf tools "add_call";
-    let _       := import_run tools summing 97 0 "add-imported" "\x01";
-    import_run tools summing 97 1 "add-plus-one" "\x02"
+let main :=
+  | (_ : u32) -> (
+    let _      := select_output 2;
+    let _      := require (argc 0 = 3) "usage: abi LOWER0 DIR";
+    let dir    := append_bytes (path_arg 2) "/";
+    let buffer := alloc 65536;
+    let _      := listings dir buffer 0;
+    let _      := adapted_runs dir buffer;
+    show "abi rows passed\n"
   )
+
+// Compile each probe program, run it on its input and compare its listing
+// with name.txt.
+let listings :=
+  | (dir buffer : bytes) (k : u32) : u32 -> match k with
+    | 12 -> 0
+    | _  -> (
+      let (modules, wasm, files, name) := probes k;
+      let input    := probe_input dir buffer k;
+      let program  := probe_program dir modules wasm files name;
+      let listing  := append_bytes program ".out";
+      let expected := append_bytes "tests/compiler/abi/" (append_bytes name ".txt");
+      let _        := run dir program input listing false 0;
+      let _        := identical expected listing;
+      listings dir buffer (k + 1)
+    )
+
+// The probe programs: the modules of the C profile, those of the Wasm
+// boundary, the program's own files and the name of its listing.
+let probes :=
+  | (k : u32) : (bytes, bytes, bytes, bytes) -> match k with
+    | 0  -> ("abi abi/records abi/calls", "", "probes calls words", "rows")
+    | 1  -> ("abi abi/records abi/spans abi/status", "", "spans status words", "spans")
+    | 2  -> ("abi abi/callbacks",       "", "callbacks words", "callbacks")
+    | 3  -> ("abi abi/transfers",       "", "transfers words", "transfers")
+    | 4  -> ("abi abi/calls abi/peers", "", "bindings words",  "bindings")
+    | 5  -> ("abi abi/calls abi/selection", "", "resolutions words", "resolutions")
+    | 6  -> ("abi abi/strings", "", "strings words", "strings")
+    | 7  -> ("abi abi/objects", "", "objects words", "objects")
+    | 8  -> (
+      let modules := "abi abi/calls abi/selection";
+      let wasm    := "abi/sections abi/imports";
+      (modules, wasm, "capabilities words", "capabilities")
+    )
+    | 9  -> ("abi", "abi/sections abi/views", "views words", "views")
+    | 10 -> ("abi", "abi/handles", "handles words", "handles")
+    | _  -> ("abi", "abi/worlds",  "worlds words",  "worlds")
+
+// What a program reads: the rows, for some with binaries after them. The
+// modules that the capability program reads serve the next one again.
+let probe_input :=
+  | (dir buffer : bytes) (k : u32) : bytes -> match k with
+    | 7 -> object_input dir buffer
+    | 8 -> module_input dir buffer
+    | 9 -> module_path dir
+    | _ -> rows
 
 // The tools, then each group of runs, the peer fixtures first. Every local
 // takes a frame slot of C0's 62 words, so a group keeps its own.
@@ -65,6 +102,26 @@ let adapted_runs :=
     let _      := string_import_runs tools;
     let _      := spell_runs tools;
     label_runs tools
+  )
+
+// ly_change (c) and ly_add (a) of the peer fixtures exported to SysV
+// callers, then imported from SysV providers. Each second run must differ:
+// a caller expecting another value exits 3, and a provider adding one more
+// writes another byte, so neither a missing comparison nor a stub can pass.
+let fixture_runs :=
+  | (tools : abi_tools) : u32 -> (
+    let changed := bound_elf tools "change";
+    let _       := export_run tools changed 99 42 "change-exported" 0;
+    let _       := export_run tools changed 99 43 "change-mismatch" 3;
+    let calling := bound_elf tools "call";
+    let _       := import_run tools calling 99 2 "call-imported"   "\x00\x2a";
+    let _       := import_run tools calling 99 3 "call-plus-three" "\x00\x2b";
+    let summed  := bound_elf tools "add";
+    let _       := export_run tools summed 97 1 "add-exported" 0;
+    let _       := export_run tools summed 97 2 "add-mismatch" 3;
+    let summing := bound_elf tools "add_call";
+    let _       := import_run tools summing 97 0 "add-imported" "\x01";
+    import_run tools summing 97 1 "add-plus-one" "\x02"
   )
 
 // Seven words, the last on the stack: 1 to 7 weigh 140 in either
@@ -418,61 +475,4 @@ let label_runs :=
     let _        := linked_run tools labelled (105, 82, 0) "label-null" 1 (alloc 0);
     let _        := import_run tools labelled 76 0 "label-optional" "\x05";
     import_run tools labelled 79 0 "label-none" "\x00"
-  )
-
-// The probe programs: the modules of the C profile, those of the Wasm
-// boundary, the program's own files and the name of its listing.
-let probes :=
-  | (k : u32) : (bytes, bytes, bytes, bytes) -> match k with
-    | 0  -> ("abi abi/records abi/calls", "", "probes calls words", "rows")
-    | 1  -> ("abi abi/records abi/spans abi/status", "", "spans status words", "spans")
-    | 2  -> ("abi abi/callbacks",       "", "callbacks words", "callbacks")
-    | 3  -> ("abi abi/transfers",       "", "transfers words", "transfers")
-    | 4  -> ("abi abi/calls abi/peers", "", "bindings words",  "bindings")
-    | 5  -> ("abi abi/calls abi/selection", "", "resolutions words", "resolutions")
-    | 6  -> ("abi abi/strings", "", "strings words", "strings")
-    | 7  -> ("abi abi/objects", "", "objects words", "objects")
-    | 8  -> (
-      let modules := "abi abi/calls abi/selection";
-      let wasm    := "abi/sections abi/imports";
-      (modules, wasm, "capabilities words", "capabilities")
-    )
-    | 9  -> ("abi", "abi/sections abi/views", "views words", "views")
-    | 10 -> ("abi", "abi/handles", "handles words", "handles")
-    | _  -> ("abi", "abi/worlds",  "worlds words",  "worlds")
-
-// What a program reads: the rows, for some with binaries after them. The
-// modules that the capability program reads serve the next one again.
-let probe_input :=
-  | (dir buffer : bytes) (k : u32) : bytes -> match k with
-    | 7 -> object_input dir buffer
-    | 8 -> module_input dir buffer
-    | 9 -> module_path dir
-    | _ -> rows
-
-// Compile each probe program, run it on its input and compare its listing
-// with name.txt.
-let listings :=
-  | (dir buffer : bytes) (k : u32) : u32 -> match k with
-    | 12 -> 0
-    | _  -> (
-      let (modules, wasm, files, name) := probes k;
-      let input    := probe_input dir buffer k;
-      let program  := probe_program dir modules wasm files name;
-      let listing  := append_bytes program ".out";
-      let expected := append_bytes "tests/compiler/abi/" (append_bytes name ".txt");
-      let _        := run dir program input listing false 0;
-      let _        := identical expected listing;
-      listings dir buffer (k + 1)
-    )
-
-let main :=
-  | (_ : u32) -> (
-    let _      := select_output 2;
-    let _      := require (argc 0 = 3) "usage: abi LOWER0 DIR";
-    let dir    := append_bytes (path_arg 2) "/";
-    let buffer := alloc 65536;
-    let _      := listings dir buffer 0;
-    let _      := adapted_runs dir buffer;
-    show "abi rows passed\n"
   )

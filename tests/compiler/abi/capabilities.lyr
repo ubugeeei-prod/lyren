@@ -17,28 +17,76 @@ let env.deps.compiler.backends.wasm.abi.imports
 let probe :=
   | (_ : bytes, _ : bytes) : bytes -> ""
 
-let resolved_words :=
-  | (count : u32) : bytes -> spaced "resolved, imports" (decimal count)
+let adjacent_rows :=
+  | (_ _ : u32) (extra : bytes) : u32 -> (
+    let command := after_length extra 0;
+    let core    := after_length extra (4 + size command);
+    case_rows command core 0
+  )
 
-let fault_words :=
-  | (fault : imports.fault) : bytes -> match fault with
-    | imports.not_granted       -> "not granted"
-    | imports.another_signature -> "another signature"
-    | imports.not_a_function    -> "not a function"
+let after_length :=
+  | (extra : bytes) (at : u32) : bytes ->
+    copy_out extra (at + 4) (at + 4 + abi.word extra at)
 
-let resolution_words :=
-  | (resolution : imports.resolution) : bytes -> match resolution with
-    | imports.resolved count -> resolved_words count
-    | imports.refused (module, name, fault) -> (
-      let import := joined module (joined "." name);
-      joined "refused, " (listed (import, fault_words fault))
+let case_rows :=
+  | (command core : bytes) (k : u32) : u32 -> match k with
+    | 32 -> 0
+    | _  -> (
+      let (label, seen) := adjacent_case command core k;
+      let _ := adjacent_line label seen;
+      case_rows command core (k + 1)
     )
-    | imports.malformed -> "malformed"
 
-let count_bindings :=
-  | (bindings : selection.bindings) (n : u32) : u32 -> match bindings with
-    | selection.no_bindings             -> n
-    | selection.binding_then (_, later) -> count_bindings later (n + 1)
+let four_words := [imports.i32, imports.i32, imports.i32, imports.i32]
+
+let fd_read    := with_errno "wasi_snapshot_preview1" "fd_read"  four_words
+
+let fd_write   := with_errno "wasi_snapshot_preview1" "fd_write" four_words
+
+let read_byte  := imports.capability (
+  module  := "env",
+  name    := "read",
+  inputs  := [],
+  outputs := [imports.i32],
+)
+
+let write_byte := imports.capability (
+  module  := "env",
+  name    := "write",
+  inputs  := [imports.i32],
+  outputs := [],
+)
+
+// Every kind of lane, in an import that no emitter writes.
+let mix := imports.capability (
+  module  := "env",
+  name    := "mix",
+  inputs  := [imports.i32, imports.i64, imports.f32, imports.f64],
+  outputs := [],
+)
+
+// The native import, nine grants to the WASI command, four to the core
+// module, then 14 modules with sections of their own and four files.
+let adjacent_case :=
+  | (command core : bytes) (k : u32) : (bytes, bytes) -> match true with
+    | _ when k = 0  -> ("a native import, nothing granted", native_words 0)
+    | _ when k < 10 -> (
+      let (label, granted) := command_case (k - 1);
+      line_of (joined "the WASI command, " label) granted command
+    )
+    | _ when k < 14 -> (
+      let (label, granted) := core_case (k - 10);
+      line_of (joined "the core module, " label) granted core
+    )
+    | _ when k < 28 -> (
+      let (label, sections) := section_case (k - 14);
+      let binary := joined "\x00asm\x01\x00\x00\x00" sections;
+      line_of label [read_byte, write_byte, mix] binary
+    )
+    | _ -> (
+      let (label, file) := file_case command (k - 28);
+      line_of label [read_byte, write_byte, mix] file
+    )
 
 // The import of ly_add from an object of a C peer, as add_call.lyr makes
 // it. resolve takes the target and the bindings and has no input for a
@@ -57,35 +105,13 @@ let native_words :=
       | selection.unresolved (_, _)      -> "refused"
   )
 
-let four_words := [imports.i32, imports.i32, imports.i32, imports.i32]
+let resolved_words :=
+  | (count : u32) : bytes -> spaced "resolved, imports" (decimal count)
 
-// A function that returns an errno, as every one of Preview 1 here.
-let with_errno :=
-  | (module name : bytes) (inputs : [imports.lane]) : imports.capability ->
-    imports.capability (
-      module  := module,
-      name    := name,
-      inputs  := inputs,
-      outputs := [imports.i32],
-    )
-
-let fd_read   := with_errno "wasi_snapshot_preview1" "fd_read"  four_words
-
-let fd_write  := with_errno "wasi_snapshot_preview1" "fd_write" four_words
-
-let read_byte := imports.capability (
-  module  := "env",
-  name    := "read",
-  inputs  := [],
-  outputs := [imports.i32],
-)
-
-let write_byte := imports.capability (
-  module  := "env",
-  name    := "write",
-  inputs  := [imports.i32],
-  outputs := [],
-)
+let count_bindings :=
+  | (bindings : selection.bindings) (n : u32) : u32 -> match bindings with
+    | selection.no_bindings             -> n
+    | selection.binding_then (_, later) -> count_bindings later (n + 1)
 
 // What the WASI command may use: k picks which.
 let command_case :=
@@ -113,6 +139,35 @@ let command_case :=
       ("fd_read with an i64 granted", [wide, fd_write])
     )
 
+// A function that returns an errno, as every one of Preview 1 here.
+let with_errno :=
+  | (module name : bytes) (inputs : [imports.lane]) : imports.capability ->
+    imports.capability (
+      module  := module,
+      name    := name,
+      inputs  := inputs,
+      outputs := [imports.i32],
+    )
+
+let line_of :=
+  | (label : bytes) (granted : [imports.capability]) (binary : bytes) : (bytes, bytes)
+    -> (label, resolution_words (imports.resolve granted binary))
+
+let resolution_words :=
+  | (resolution : imports.resolution) : bytes -> match resolution with
+    | imports.resolved count -> resolved_words count
+    | imports.refused (module, name, fault) -> (
+      let import := joined module (joined "." name);
+      joined "refused, " (listed (import, fault_words fault))
+    )
+    | imports.malformed -> "malformed"
+
+let fault_words :=
+  | (fault : imports.fault) : bytes -> match fault with
+    | imports.not_granted       -> "not granted"
+    | imports.another_signature -> "another signature"
+    | imports.not_a_function    -> "not a function"
+
 // What the core module may use.
 let core_case :=
   | (k : u32) : (bytes, [imports.capability]) -> match k with
@@ -128,19 +183,6 @@ let core_case :=
       );
       ("env.write with a result granted", [read_byte, echo])
     )
-
-// Every kind of lane, in an import that no emitter writes.
-let mix := imports.capability (
-  module  := "env",
-  name    := "mix",
-  inputs  := [imports.i32, imports.i64, imports.f32, imports.f64],
-  outputs := [],
-)
-
-let chained :=
-  | (parts : [bytes]) : bytes -> match parts with
-    | []              -> ""
-    | [first, ..rest] -> joined first (chained rest)
 
 // Modules that no emitter writes, each as what follows its header. Only 60
 // starts a function type. A structure with one i32, 5f 01 7f 00, would read
@@ -199,6 +241,11 @@ let section_case :=
        chained [custom, types, import, tags, counts])
     )
 
+let chained :=
+  | (parts : [bytes]) : bytes -> match parts with
+    | []              -> ""
+    | [first, ..rest] -> joined first (chained rest)
+
 // Files that are no core module.
 let file_case :=
   | (command : bytes) (k : u32) : (bytes, bytes) -> match k with
@@ -207,53 +254,6 @@ let file_case :=
     | 1 -> ("seven bytes of a header", copy_out command 0 7)
     | 2 -> ("a component", "\x00asm\x0d\x00\x01\x00")
     | _ -> ("another magic word", "\x00ASM\x01\x00\x00\x00")
-
-let after_length :=
-  | (extra : bytes) (at : u32) : bytes ->
-    copy_out extra (at + 4) (at + 4 + abi.word extra at)
-
-let line_of :=
-  | (label : bytes) (granted : [imports.capability]) (binary : bytes) : (bytes, bytes)
-    -> (label, resolution_words (imports.resolve granted binary))
-
-// The native import, nine grants to the WASI command, four to the core
-// module, then 14 modules with sections of their own and four files.
-let adjacent_case :=
-  | (command core : bytes) (k : u32) : (bytes, bytes) -> match true with
-    | _ when k = 0  -> ("a native import, nothing granted", native_words 0)
-    | _ when k < 10 -> (
-      let (label, granted) := command_case (k - 1);
-      line_of (joined "the WASI command, " label) granted command
-    )
-    | _ when k < 14 -> (
-      let (label, granted) := core_case (k - 10);
-      line_of (joined "the core module, " label) granted core
-    )
-    | _ when k < 28 -> (
-      let (label, sections) := section_case (k - 14);
-      let binary := joined "\x00asm\x01\x00\x00\x00" sections;
-      line_of label [read_byte, write_byte, mix] binary
-    )
-    | _ -> (
-      let (label, file) := file_case command (k - 28);
-      line_of label [read_byte, write_byte, mix] file
-    )
-
-let adjacent_rows :=
-  | (_ _ : u32) (extra : bytes) : u32 -> (
-    let command := after_length extra 0;
-    let core    := after_length extra (4 + size command);
-    case_rows command core 0
-  )
-
-let case_rows :=
-  | (command core : bytes) (k : u32) : u32 -> match k with
-    | 32 -> 0
-    | _  -> (
-      let (label, seen) := adjacent_case command core k;
-      let _ := adjacent_line label seen;
-      case_rows command core (k + 1)
-    )
 
 let main :=
   | (_ : u32) -> replay_listing 0

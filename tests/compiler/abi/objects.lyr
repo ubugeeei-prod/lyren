@@ -9,6 +9,21 @@ let env.deps.compiler.backends.native.abi
 
 let env.deps.compiler.backends.native.abi.objects
 
+// The probe that answers the object row. The others are pending here.
+let probe :=
+  | (id : bytes, object : bytes) : bytes -> match true with
+    | _ when same_text id "abi_target" -> target_row object
+    | _                                -> ""
+
+// abi_target: the object must first serve x86_64-linux-none, so that it
+// is a SysV object, then is offered to the board's binding.
+let target_row :=
+  | (object : bytes) : bytes -> match objects.offer abi.linux object with
+    | objects.refused fault -> joined "not a SysV object, " (fault_text fault)
+    | objects.serves -> match objects.offer abi.board object with
+      | objects.serves        -> "serves"
+      | objects.refused fault -> target_refusal fault
+
 let fault_text :=
   | (fault : objects.fault) : bytes -> match fault with
     | objects.not_elf          -> "reject, not an ELF object"
@@ -19,17 +34,6 @@ let fault_text :=
     | objects.wrong_machine    -> "reject, wrong machine"
     | objects.wrong_eabi       -> "reject, wrong Arm EABI"
     | objects.hard_float       -> "reject, hardware floating point"
-
-let verdict_text :=
-  | (verdict : objects.verdict) : bytes -> match verdict with
-    | objects.serves        -> "serves"
-    | objects.refused fault -> fault_text fault
-
-let both_offers :=
-  | (object : bytes) : bytes -> (
-    let linux_words := verdict_text (objects.offer abi.linux object);
-    both_words linux_words (verdict_text (objects.offer abi.board object))
-  )
 
 // A refusal by target, its class or its machine, is what the row means by
 // reject. Any other refusal keeps its reason.
@@ -44,55 +48,15 @@ let target_refusal :=
     | objects.wrong_eabi       -> fault_text fault
     | objects.hard_float       -> fault_text fault
 
-// abi_target: the object must first serve x86_64-linux-none, so that it
-// is a SysV object, then is offered to the board's binding.
-let target_row :=
-  | (object : bytes) : bytes -> match objects.offer abi.linux object with
-    | objects.refused fault -> joined "not a SysV object, " (fault_text fault)
-    | objects.serves -> match objects.offer abi.board object with
-      | objects.serves        -> "serves"
-      | objects.refused fault -> target_refusal fault
-
-// The probe that answers the object row. The others are pending here.
-let probe :=
-  | (id : bytes, object : bytes) : bytes -> match true with
-    | _ when same_text id "abi_target" -> target_row object
-    | _                                -> ""
-
-// An ELF32 header of 52 bytes: the magic 7f 45 4c 46, class 1, the byte
-// order, header version, type, machine, e_version 1, two bytes of e_flags
-// and e_ehsize 52. The Arm EABI version is the top byte of e_flags, and
-// the float ABI flags sit in its second byte.
-let elf32_header :=
-  | (order version kind machine float_flags eabi : u32) : bytes -> (
-    let header := alloc 52;
-    let _      := put (header, 0,  127);
-    let _      := put (header, 1,  69);
-    let _      := put (header, 2,  76);
-    let _      := put (header, 3,  70);
-    let _      := put (header, 4,  1);
-    let _      := put (header, 5,  order);
-    let _      := put (header, 6,  version);
-    let _      := put (header, 16, kind);
-    let _      := put (header, 18, machine);
-    let _      := put (header, 20, 1);
-    let _      := put (header, 37, float_flags);
-    let _      := put (header, 39, eabi);
-    let _      := put (header, 40, 52);
-    header
-  )
-
-// A relocatable little-endian Arm object with these float flags and EABI.
-let arm_object :=
-  | (float_flags eabi : u32) : bytes ->
-    elf32_header 1 1 1 40 float_flags eabi
-
-// The first n bytes of the object, with one byte replaced.
-let patched :=
-  | (object : bytes) (n at byte_value : u32) : bytes -> (
-    let copy := copy_out object 0 n;
-    let _    := put (copy, at, byte_value);
-    copy
+let adjacent_rows :=
+  | (group i : u32) (object : bytes) : u32 -> (
+    let (label, seen) := adjacent_object object i;
+    match size label with
+      | 0 -> 0
+      | _ -> (
+        let _ := adjacent_line label seen;
+        adjacent_rows group (i + 1) object
+      )
   )
 
 // The given object, its header as a shared object and cut one byte short,
@@ -133,15 +97,51 @@ let adjacent_object :=
     )
     | _  -> ("", "")
 
-let adjacent_rows :=
-  | (group i : u32) (object : bytes) : u32 -> (
-    let (label, seen) := adjacent_object object i;
-    match size label with
-      | 0 -> 0
-      | _ -> (
-        let _ := adjacent_line label seen;
-        adjacent_rows group (i + 1) object
-      )
+let both_offers :=
+  | (object : bytes) : bytes -> (
+    let linux_words := verdict_text (objects.offer abi.linux object);
+    both_words linux_words (verdict_text (objects.offer abi.board object))
+  )
+
+let verdict_text :=
+  | (verdict : objects.verdict) : bytes -> match verdict with
+    | objects.serves        -> "serves"
+    | objects.refused fault -> fault_text fault
+
+// The first n bytes of the object, with one byte replaced.
+let patched :=
+  | (object : bytes) (n at byte_value : u32) : bytes -> (
+    let copy := copy_out object 0 n;
+    let _    := put (copy, at, byte_value);
+    copy
+  )
+
+// A relocatable little-endian Arm object with these float flags and EABI.
+let arm_object :=
+  | (float_flags eabi : u32) : bytes ->
+    elf32_header 1 1 1 40 float_flags eabi
+
+// An ELF32 header of 52 bytes: the magic 7f 45 4c 46, class 1, the byte
+// order, header version, type, machine, e_version 1, two bytes of e_flags
+// and e_ehsize 52. The Arm EABI version is the top byte of e_flags, and
+// the float ABI flags sit in its second byte.
+let elf32_header :=
+  | (order version kind machine float_flags eabi : u32) : bytes -> (
+    let header := alloc 52;
+    let _      := put (header, 0,  127);
+    let _      := put (header, 1,  69);
+    let _      := put (header, 2,  76);
+    let _      := put (header, 3,  70);
+    let _      := put (header, 4,  1);
+    let _      := put (header, 5,  order);
+    let _      := put (header, 6,  version);
+    let _      := put (header, 16, kind);
+    let _      := put (header, 18, machine);
+    let _      := put (header, 20, 1);
+    let _      := put (header, 37, float_flags);
+    let _      := put (header, 39, eabi);
+    let _      := put (header, 40, 52);
+    header
   )
 
 let main :=

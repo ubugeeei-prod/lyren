@@ -8,20 +8,21 @@ let env.deps.compiler.backends.native.abi
 
 let env.deps.compiler.backends.native.abi.callbacks
 
-let refusal_words :=
-  | (reason : callbacks.refusal) : bytes -> match reason with
-    | callbacks.unknown       -> "unknown"
-    | callbacks.full          -> "full"
-    | callbacks.revoked       -> "revoked"
-    | callbacks.not_in_flight -> "not in flight"
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_callback" -> revoked_call (callbacks.create 2)
+    | _ when same_text id "abi_quiesce"  -> quiesce_row (callbacks.create 2)
+    | _                                  -> ""
 
-// A rejection for the revocation itself is the row's word.
-let rejection_words :=
-  | (reason : callbacks.refusal) : bytes -> match reason with
-    | callbacks.revoked       -> "reject"
-    | callbacks.unknown       -> "reject, unknown"
-    | callbacks.full          -> "reject, full"
-    | callbacks.not_in_flight -> "reject, not in flight"
+// abi_callback: register, revoke, then a call. Only a rejection for the
+// revocation itself spells the row's word.
+let revoked_call :=
+  | (registry : bytes) : bytes -> match register_probe registry with
+    | callbacks.unregistered _ -> "not registered"
+    | callbacks.registered   handle -> (
+      let _ := callbacks.revoke registry handle;
+      admission_words (callbacks.enter registry handle)
+    )
 
 let admission_words :=
   | (admission : callbacks.admission) : bytes -> match admission with
@@ -33,49 +34,18 @@ let admission_words :=
     )
     | callbacks.rejected reason -> rejection_words reason
 
-let lifetime_words :=
-  | (lifetime : callbacks.lifetime) : bytes -> match lifetime with
-    | callbacks.live            -> "live"
-    | callbacks.draining flight -> joined "draining, in flight " (decimal flight)
-    | callbacks.quiescent (context_low, _) ->
-      joined "release context " (hex_of context_low)
-    | callbacks.refused reason -> joined "refused, " (refusal_words reason)
+// A rejection for the revocation itself is the row's word.
+let rejection_words :=
+  | (reason : callbacks.refusal) : bytes -> match reason with
+    | callbacks.revoked       -> "reject"
+    | callbacks.unknown       -> "reject, unknown"
+    | callbacks.full          -> "reject, full"
+    | callbacks.not_in_flight -> "reject, not in flight"
 
-let registration_words :=
-  | (registration : callbacks.registration) : bytes -> match registration with
-    | callbacks.registered (index, generation) -> (
-      let slot := joined "slot " (decimal index);
-      listed (slot, joined "generation " (decimal generation))
-    )
-    | callbacks.unregistered reason -> joined "refused, " (refusal_words reason)
-
-// A registration's words, then those of a call through its handle.
-let registered_call :=
-  | (registry : bytes) (registration : callbacks.registration) : bytes ->
-    match registration with
-      | callbacks.registered handle -> (
-        let called := admission_words (callbacks.enter registry handle);
-        listed (registration_words registration, called)
-      )
-      | callbacks.unregistered _    -> registration_words registration
-
-let register_probe :=
-  | (registry : bytes) : callbacks.registration ->
-    callbacks.register registry (16, 0) (32, 0)
-
-let register_other :=
-  | (registry : bytes) : callbacks.registration ->
-    callbacks.register registry (48, 0) (64, 0)
-
-// abi_callback: register, revoke, then a call. Only a rejection for the
-// revocation itself spells the row's word.
-let revoked_call :=
+let quiesce_row :=
   | (registry : bytes) : bytes -> match register_probe registry with
-    | callbacks.unregistered _ -> "not registered"
-    | callbacks.registered   handle -> (
-      let _ := callbacks.revoke registry handle;
-      admission_words (callbacks.enter registry handle)
-    )
+    | callbacks.unregistered _      -> "not registered"
+    | callbacks.registered   handle -> quiesced registry handle
 
 // abi_quiesce: a call begins, the registration is revoked while it is in
 // flight, a second call is asked for, then the first returns. The row's
@@ -95,25 +65,42 @@ let quiesced :=
     claim trace wanted "stop new invocations, release context after last return"
   )
 
-let quiesce_row :=
-  | (registry : bytes) : bytes -> match register_probe registry with
-    | callbacks.unregistered _      -> "not registered"
-    | callbacks.registered   handle -> quiesced registry handle
+let lifetime_words :=
+  | (lifetime : callbacks.lifetime) : bytes -> match lifetime with
+    | callbacks.live            -> "live"
+    | callbacks.draining flight -> joined "draining, in flight " (decimal flight)
+    | callbacks.quiescent (context_low, _) ->
+      joined "release context " (hex_of context_low)
+    | callbacks.refused reason -> joined "refused, " (refusal_words reason)
 
-let probe :=
-  | (id : bytes, _ : bytes) : bytes -> match true with
-    | _ when same_text id "abi_callback" -> revoked_call (callbacks.create 2)
-    | _ when same_text id "abi_quiesce"  -> quiesce_row (callbacks.create 2)
-    | _                                  -> ""
+let refusal_words :=
+  | (reason : callbacks.refusal) : bytes -> match reason with
+    | callbacks.unknown       -> "unknown"
+    | callbacks.full          -> "full"
+    | callbacks.revoked       -> "revoked"
+    | callbacks.not_in_flight -> "not in flight"
 
-// The probe's handle in the only slot of a new registry, or (0, 0), which
-// names no registration, so a failed registration shows in every case.
-let only_handle :=
-  | (registry : bytes) : (u32, u32) -> match register_probe registry with
-    | callbacks.registered   handle -> handle
-    | callbacks.unregistered _      -> (0, 0)
+let adjacent_rows :=
+  | (_ k : u32) (extra : bytes) : u32 -> (
+    let (label, seen) := adjacent_case k;
+    match size label with
+      | 0 -> 0
+      | _ -> (
+        let _ := adjacent_line label seen;
+        adjacent_rows 0 (k + 1) extra
+      )
+  )
 
-// Requests through handles of that registration and others: k picks which.
+let adjacent_case :=
+  | (k : u32) : (bytes, bytes) -> match k < 12 with
+    | true  -> (
+      let registry := callbacks.create 1;
+      one_slot_case registry (only_handle registry) k
+    )
+    | false -> boundary_case (k - 12)
+
+// Requests through the handles of a registration and of others: k picks
+// which.
 let one_slot_case :=
   | (registry : bytes) (handle : (u32, u32)) (k : u32) : (bytes, bytes) -> (
     let (_, generation) := handle;
@@ -152,6 +139,22 @@ let one_slot_case :=
       | _ -> reused_case registry handle k
   )
 
+let registration_words :=
+  | (registration : callbacks.registration) : bytes -> match registration with
+    | callbacks.registered (index, generation) -> (
+      let slot := joined "slot " (decimal index);
+      listed (slot, joined "generation " (decimal generation))
+    )
+    | callbacks.unregistered reason -> joined "refused, " (refusal_words reason)
+
+let register_probe :=
+  | (registry : bytes) : callbacks.registration ->
+    callbacks.register registry (16, 0) (32, 0)
+
+let register_other :=
+  | (registry : bytes) : callbacks.registration ->
+    callbacks.register registry (48, 0) (64, 0)
+
 // Requests about the slot after the registration ended, or while it drains.
 let reused_case :=
   | (registry : bytes) (handle : (u32, u32)) (k : u32) : (bytes, bytes) -> match k with
@@ -183,15 +186,22 @@ let reused_case :=
     )
     | _  -> ("", "")
 
-// A registry of one slot that took n registrations, as its generation word
-// says. Writing the word stands in for 2^32 - 2 or 2^32 - 1 registrations,
-// which no probe could make.
-let aged_registry :=
-  | (n : u32) : bytes -> (
-    let registry := callbacks.create 1;
-    let _        := abi.put_word registry 24 n;
-    registry
-  )
+// A registration's words, then those of a call through its handle.
+let registered_call :=
+  | (registry : bytes) (registration : callbacks.registration) : bytes ->
+    match registration with
+      | callbacks.registered handle -> (
+        let called := admission_words (callbacks.enter registry handle);
+        listed (registration_words registration, called)
+      )
+      | callbacks.unregistered _    -> registration_words registration
+
+// The probe's handle in the only slot of a new registry, or (0, 0), which
+// names no registration, so a failed registration shows in every case.
+let only_handle :=
+  | (registry : bytes) : (u32, u32) -> match register_probe registry with
+    | callbacks.registered   handle -> handle
+    | callbacks.unregistered _      -> (0, 0)
 
 // Generations and table sizes at their limits: k picks which.
 let boundary_case :=
@@ -219,23 +229,14 @@ let boundary_case :=
     )
     | _ -> ("", "")
 
-let adjacent_case :=
-  | (k : u32) : (bytes, bytes) -> match k < 12 with
-    | true  -> (
-      let registry := callbacks.create 1;
-      one_slot_case registry (only_handle registry) k
-    )
-    | false -> boundary_case (k - 12)
-
-let adjacent_rows :=
-  | (_ k : u32) (extra : bytes) : u32 -> (
-    let (label, seen) := adjacent_case k;
-    match size label with
-      | 0 -> 0
-      | _ -> (
-        let _ := adjacent_line label seen;
-        adjacent_rows 0 (k + 1) extra
-      )
+// A registry of one slot that took n registrations, as its generation word
+// says. Writing the word stands in for 2^32 - 2 or 2^32 - 1 registrations,
+// which no probe could make.
+let aged_registry :=
+  | (n : u32) : bytes -> (
+    let registry := callbacks.create 1;
+    let _        := abi.put_word registry 24 n;
+    registry
   )
 
 let main :=
