@@ -134,6 +134,7 @@ Each case changes one thing next to a row or another case.
 | [lookup_cost](cases/lookup_cost.lyr) | argument_order | 1,110 calls beside 200 unused declarations stay inside the step budget, since a lookup compares one name bucket. |
 | [depth_within](cases/depth_within.lyr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
 | [depth_calls](cases/depth_calls.lyr) | depth_within | A chain of 34 ends with `limit 7`, where it used to run out of B0's native frames and print nothing. |
+| [depth_operand](cases/depth_operand.lyr) | depth_calls | A chain of 29 calls whose last one adds ends with `limit 7`: its operand is the level past the limit, and the outcome there still has native frames. |
 | [depth_records](cases/depth_records.lyr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
 | [depth_locals](cases/depth_locals.lyr) | depth_within | A local that the last of 30 calls binds ends with `limit 7`, where the frames of the calls left none for it. |
 | [record_wide](cases/record_wide.lyr) | depth_records | A record of 130 fields made below 22 calls is accepted and read, where the checker and the evaluator each nested frames for every field and ended without a line. |
@@ -267,6 +268,9 @@ Each case changes one thing next to a row or another case.
 | [division_failure](cases/division_failure.lyr) | division_widths | A zero divisor raises `zero_divisor`, which unwinds like `fail`. |
 | [wide_bits](cases/wide_bits.lyr) | bits_widths | The same at `u65`, `i128` and `u256`. Before: `unsupported 1`, as for each `wide_` case below. |
 | [wide_sums](cases/wide_sums.lyr) | wide_bits | Sums, differences, products, clamped sums and order at `i65`, `u128`, `i256` and `u1000`, against Python's integers. |
+| [wide_bounds](cases/wide_bounds.lyr) | bounded_widths | `checked`, `saturating` and `overflowing` with `sub` and `mul` at `i65`, `u128` and `i256`: products at each end of the range and one past it, against Python's integers. |
+| [wide_conversions](cases/wide_conversions.lyr) | convert_widths | Conversions to and from `u65`, `i65`, `u128`, `i128`, `i129`, `u256` and `i300` keep the number, and a guard lets the ends of `i8`, `u64` and `u65` through. |
+| [wide_division](cases/wide_division.lyr) | division_widths | A `u128` does not divide yet: `unsupported 1`, never the quotient of its low 64 bits. |
 | [wide_mixed](cases/wide_mixed.lyr) | wide_sums | Numerals of one, two, three and seven words at one `u256`, and an arm for 2^64: 7. |
 | [wide_float](cases/wide_float.lyr) | float_literals | Integer numerals of more than 64 bits round once at `f32` and `f64`, at a tie and beside it, in a unit that also runs a `u128`. |
 | [wide_steps](cases/wide_steps.lyr) | call_budget | A product of two `u65535` near 2^65535 ends with `limit 6` before it starts. |

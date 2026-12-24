@@ -67,12 +67,14 @@ compares each width with Python's integers.
 ## Conversions
 
 `u32 x` of a number of another type makes a new number, so `x` keeps its
-own type. Both words stay as they are, since they hold the value extended
+own type. Its words stay as they are, since they hold the value extended
 past its width. The checker accepts a conversion only when the
 destination holds the value, and one that does not is unsupported 1,
 never cut to the width. The
 [RUN.NUM conversions](../.x/tests/evaluation/numbers/conversions.lyr) pin
-these runs.
+these runs, and
+[wide_conversions](../../tests/compiler/execution/cases/wide_conversions.lyr)
+those to and from types of more than 64 bits.
 
 ## Division
 
@@ -85,13 +87,14 @@ remainder 0. A divisor of 0 raises `zero_divisor` once both operands ran,
 and it unwinds as `fail` does. The [RUN.NUM quotients](../.x/tests/evaluation/numbers/quotients.lyr)
 pin these runs, and
 [division_widths](../../tests/compiler/execution/cases/division_widths.lyr)
-compares each width with Python's integers.
+compares each width with a name up to 64 bits with Python's integers. At a
+type of more bits a division is unsupported 1.
 
 ## Wide numbers
 
-Every operator runs at each width from 1 to 65535, the range of
-[numeric profile 1](../.x/spec/15-numeric.md), and wraps, compares and
-shifts as at the smaller widths: `u128 0 - 1` is 2^128 - 1 and
+Every operator but the divisions runs at each width from 1 to 65535, the
+range of [numeric profile 1](../.x/spec/15-numeric.md), and wraps, compares
+and shifts as at the smaller widths: `u128 0 - 1` is 2^128 - 1 and
 `saturating.add (i128 1 << 127) (-1)` is -2^127. A number of a type of more
 than 64 bits, and a numeral that no type reached, is exact. Its record
 holds two words and its sign, or the offset of more words when two do not
@@ -111,16 +114,18 @@ number too large for the run ends it with a limit, never with wrong bits:
 | Printing in decimal | 6n² + 20n of the observer's 4,750,000 units for n words, see [digits.lyr](digits.lyr) | 28,000 bits, then `value other` |
 
 The checker counts a decimal numeral of at most 380 digits past 256 bits,
-and a hex one at any width. The types `nat` and `int`, whose numbers have
-no width, do not reach the evaluator: the checker gives `nat` no type yet,
-unsupported, and does not know the name `int`.
-[wide_bits](../../tests/compiler/execution/cases/wide_bits.lyr) and
-[wide_sums](../../tests/compiler/execution/cases/wide_sums.lyr) compare
-seven widths from 65 to 1,000 with Python's integers, and
+and a hex one below 2^65533. The types `nat` and `int`, whose numbers have
+no width, do not reach the evaluator, since the checker reports them as
+unsupported.
+[wide_bits](../../tests/compiler/execution/cases/wide_bits.lyr),
+[wide_sums](../../tests/compiler/execution/cases/wide_sums.lyr) and
+[wide_bounds](../../tests/compiler/execution/cases/wide_bounds.lyr) compare
+widths from 65 to 1,000 with Python's integers, and
 [wide_steps](../../tests/compiler/execution/cases/wide_steps.lyr),
+[wide_arms](../../tests/compiler/execution/cases/wide_arms.lyr),
 [wide_values](../../tests/compiler/execution/cases/wide_values.lyr) and
 [wide_unprinted](../../tests/compiler/execution/cases/wide_unprinted.lyr)
-reach the three limits.
+reach the limits.
 
 ## Addition
 
