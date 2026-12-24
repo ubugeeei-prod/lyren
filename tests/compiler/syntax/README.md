@@ -177,10 +177,12 @@ the complete handler neighbors of scopes.lyr, `new u8 with` among the
 first nine, and three the [constructor results](#constructors). The
 book's console record, a product, stays on its line, its `read_text` joins its
 signature on the line of its `let`, and a callback in a hole keeps its bytes,
-which levels.lyr skips. It prints no tree: each layout must also keep its
+which levels.lyr skips. Two of the last six keep a callback of one clause on
+its line, nested and in a pipeline, and four break one: two clauses, a match
+in its body, a comment and braces. It prints no tree: each layout must also keep its
 source's tree, as [laid.lyr](laid.lyr) checks, and a copy of the layout that
 glues a name to the next token fails `table` with `tree changed`. The runner
-checks `aligned: 39 layouts at a fixed point`.
+checks `aligned: 45 layouts at a fixed point`.
 
 [fixtures.lyr](fixtures.lyr) reads the 11 next-dialect fixtures at the top of
 [tests/dependent](../../dependent/) in a third process. Each must parse
