@@ -22,6 +22,22 @@ logs nothing, fails nothing and moves nothing: in `now && close h` with
 [RUN.NUM comparisons](../.x/tests/evaluation/numbers/comparisons.lr) pin
 these runs.
 
+## Sums that may overflow
+
+`checked.add x y`, `overflowing.add x y` and `saturating.add x y` run
+their operands as `x + y` does and find its width the same way. A sum
+that fits gives `some` of it, `false` and the sum. One that leaves the
+range gives `none`, `true` and the end of the range that it passed:
+`saturating.add (i8 (-128)) (-1)` is -128 and
+`checked.add (u64 18446744073709551615) 1` is `none`. The checker chose
+these result types, since
+[chapter 14](../.x/spec/14-data.md#arithmetic) names none. The three run
+at every width that `+` does, so a `u128` or an `i128` is unsupported 1.
+A sum fits a signed type unless it lies on the wrong side of its first
+operand, which the sign of the second one tells, so the evaluator needs
+no wider number. The
+[RUN.NUM sums](../.x/tests/evaluation/numbers/sums.lr) pin each result.
+
 ## Addition
 
 An addition of two integers of one type runs its left operand, then its

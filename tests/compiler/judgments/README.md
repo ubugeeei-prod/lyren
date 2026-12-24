@@ -449,7 +449,7 @@ cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr 
   lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,locals,sums,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,overflow,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:
