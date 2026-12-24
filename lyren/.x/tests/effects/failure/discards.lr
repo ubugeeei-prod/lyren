@@ -141,8 +141,8 @@ let lent_in_scope := (
 
 // run calls the clause value inside the scope, so the failure that it
 // raises never leaves caught's frame, and the payload's loan of h ends
-// with the scope. The checker cannot tell where a clause value is called,
-// so it counts the raise as caught's own and rejects it at the payload.
+// with the scope. h was bound before the scope began, so the failure
+// leaves it in place.
 let caught_clause_raise := (
   id := "EFF.FAIL.081",
   source := raw """
@@ -156,6 +156,132 @@ let caught_clause_raise := (
 
     let caught :=
       | (h : handle) : u32 -> (with attempt (run (| () : u32 -> fail (same h))); 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// k belongs to the clause value's own frame, which the failure leaves on its
+// way to the handler.
+let clause_input := (
+  id := "EFF.FAIL.085",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let feed :=
+      | (f : handle -> u32 / fail) : u32 / fail -> f (handle 1)
+
+    let caught :=
+      | () : u32 -> (with attempt (feed (| (k : handle) : u32 -> fail (same k))); 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "(same k)"),
+    message := "The payload borrows k, which the clause value drops.",
+  ),
+)
+
+// The arm binds k inside the scope, so the failure drops k before attempt
+// takes the payload.
+let arm_payload := (
+  id := "EFF.FAIL.086",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (h : option handle) : u32 -> (
+        with attempt (match h with
+          | some k -> fail (same k)
+          | none -> 1);
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "(same k)"),
+    message := "The payload borrows k, which the arm drops.",
+  ),
+)
+
+// The second failure is outside the scope, which has ended.
+let raise_after := (
+  id := "EFF.FAIL.087",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 -> (with attempt (fail 1); fail (same h))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "(same h)"),
+    message := "The payload borrows h, which leak drops while the failure leaves.",
+  ),
+)
+
+// The future runs where the scope awaits it, so attempt handles its failure
+// too.
+let caught_future := (
+  id := "EFF.FAIL.088",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (h : handle) : u32 / async -> (
+        with attempt ((future (fail (same h))).await);
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// f is only called inside the scope. The checker does not follow f from
+// where it is made to where it is called, so it rejects f's payload.
+let clause_before := (
+  id := "EFF.FAIL.089",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let run :=
+      | (f : () -> u32 / fail) : u32 / fail -> f ()
+
+    let caught :=
+      | (h : handle) : u32 -> (
+        let f := | () : u32 -> fail (same h);
+        with attempt (run f);
+        2
+      )
     """,
   check := (
     status := pending,

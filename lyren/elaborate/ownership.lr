@@ -84,8 +84,9 @@ let lend_argument :=
 
 // A call's loans end when it returns, after its last argument, even if
 // its result keeps one. A result that holds a loan may keep any of them,
-// so word 52 counts each loan of an owned binding that such a call took,
-// see apply_call. The walk is a tail call, so it nests no native frames.
+// so word 52 counts each loan that such a call took of an owned binding
+// from the attempt floor on, see apply_call. The walk is a tail call, so
+// it nests no native frames.
 let end_loans :=
   | (e : bytes) (lent result : u32) : u32 -> match lent with
     | 0 -> result
@@ -104,40 +105,54 @@ let holds_loan :=
     | true  -> true
     | false -> holds_kind e ty type_mut
 
-// Whether a result may keep the loan of a binding that owns its place:
-// the result holds a loan, and the binding's type is none.
+// Bindings below the attempt floor were made before the innermost attempt
+// scope began, so a failure that the scope handles leaves them in place.
+// Without a scope the floor is zero. A declaration checked on its first
+// use binds above the floor of its user, so no scope there covers it.
+let attempt_floor :=
+  | (e : bytes) : u32 -> load_word e 92
+
+// Whether a result may keep the loan of a binding that a failure raised
+// here drops: the binding owns its place, no attempt scope keeps it, and
+// the result holds a loan.
 let owned_loan :=
   | (e : bytes) (index result : u32) : bool ->
     match type_kind e (resolve e (binding_type e index)) with
+      | _ when index < attempt_floor e -> false
       | 8 -> false
       | 9 -> false
       | _ -> holds_loan e result
+
+// A value that a sequence drops takes the loans it keeps with it, so the
+// count goes back to what it was before that value.
+let drop_loans :=
+  | (e : bytes) (kept : u32) : u32 -> store_word e 52 kept
 
 // The code of the prelude word fail, which words.lr spells. The evaluator
 // names the same code in lyren/interpret/arena.lr.
 let word_fail := 15
 
 // Apply a callee to its arguments. fail x raises x past every frame up to
-// its handler. Outside an attempt scope, the frame of the declaration that
-// raises it drops what it owns as the failure leaves, so a payload that
-// keeps a loan of one of its bindings would escape the cleanup, which
-// chapter 21 rejects for ownership at the payload. A payload that holds a
-// loan keeps every loan of an owned binding that a call inside it took
-// for a result that holds a loan, as same h does for same : ref handle ->
-// ref handle and grab h for grab : mut handle -> mut handle, with h an
-// owned input. A clause value's failure may leave the declaration
-// wherever the value is called, so a raise in one is the declaration's
-// even inside an attempt scope. A loan of a loan input may outlive the
-// handler or not, which needs regions, so it passes unchecked. The head
-// is compared with the prelude words last, only for an arrow that fails
-// applied to such a payload.
+// its handler. A failure drops what those frames own as it leaves them, the
+// bindings from the attempt floor on, so a payload that keeps a loan of one
+// would escape the cleanup, which chapter 21 rejects for ownership at the
+// payload. A payload that holds a loan keeps every such loan that a call
+// inside it took for a result that holds a loan, as same h does for
+// same : ref handle -> ref handle and grab h for grab : mut handle -> mut
+// handle, with h an owned input, unless a sequence dropped that result. A
+// clause value or a future made in an attempt scope runs there or never,
+// since the scope's value is discarded and no cell of functions can be
+// read, so its raise has the floor of the scope. One made outside may run
+// anywhere and has the floor where it was made. A loan of a loan input may
+// outlive the handler or not, which needs regions, so it passes unchecked.
+// The head is compared with the prelude words last, only for an arrow that
+// fails applied to such a payload.
 let apply_call :=
   | (b e : bytes) (head callee payload : u32) : u32 -> (
     let kept   := load_word e 52;
     let result := apply_arguments b e callee payload 0;
     match true with
       | _ when opposite (type_effects e callee == effect_fail) -> result
-      | _ when mask_has (effects e) attempt_body               -> result
       | _ when load_word e 52 == kept -> result
       | _ when opposite (holds_loan e (type_first e callee)) -> result
       | _ when opposite (prelude_head b e head word_fail)    -> result

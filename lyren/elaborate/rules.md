@@ -471,27 +471,31 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `ref` input. A reader inside an argument's own call has ended by then,
   so `reserve stream (size stream)` is accepted, and so is a copy.
 - **Failure payloads.** `fail x` raises `x` past every frame up to its
-  handler. Outside an attempt scope, the frame of the declaration that
-  raises it drops what it owns as the failure leaves, so the payload may
-  keep no loan of it, as the boundaries of
+  handler, and each of them drops what it owns as the failure leaves. So
+  the payload may keep no loan of it, as the boundaries of
   [typed failure composition](../.x/spec/21-resources.md#typed-failure-composition)
-  ask. A call whose result holds a `ref` or a `mut` may keep every loan
-  it took, so a payload that holds one keeps each loan of an owned
-  binding that a call inside it took for such a result. So
-  `fail (same h)`, for an owned input `h` and
+  ask. Without an attempt scope that is every owned binding in scope.
+  Inside one it is what was bound since the scope began: an arm's
+  payload, or the input of a clause value. What was bound before stays in
+  place, so `(with attempt (fail (same h)); 2)` is accepted. A call whose
+  result holds a `ref` or a `mut` may keep every loan it took, so a
+  payload that holds one keeps each such loan that a call inside it took
+  for such a result. So `fail (same h)`, for an owned input `h` and
   `same : ref handle -> ref handle`, is an ownership error at the
   payload, and so are `fail (grab h)` for `grab : mut handle -> mut
   handle`, `fail (same (same h))` and `fail (pick h g)`, while `fail h`
-  moves `h` into the failure,
-  `fail (size (same h))` raises a `u32`, and
-  `(with attempt (fail (same h)); 2)` handles the failure inside the
-  frame. A clause value's failure may leave the declaration wherever the
-  value is called, so its raise counts as the declaration's even inside
-  an attempt scope. Without regions the payload's value is not traced to
-  its loans: a loan that the payload drops, as in `fail (same h; r)`,
-  counts as well, while the loan of a loan input passes unchecked.
-  [EFF.FAIL](../.x/tests/effects/failure/ownership.lr) holds these
-  cases, the limits pending.
+  moves `h` into the failure and `fail (size (same h))` raises a `u32`.
+  An element that a sequence drops takes its loans with it, so
+  `fail (same h; r)` raises only `r`. A clause value or a future counts
+  as raised where it is made. One made inside an attempt scope runs there
+  or never: the scope's value is discarded, and this fragment cannot read
+  a function back from a cell. One made before the scope that calls it is
+  rejected as if it escaped. The payload's value is not traced to its
+  loans, so a local that holds one, as `k` in
+  `(let k := same h; fail k)`, passes unchecked, and so does the loan of
+  a loan input. [Ownership](../.x/tests/effects/failure/ownership.lr) and
+  [discards](../.x/tests/effects/failure/discards.lr) of EFF.FAIL hold
+  these cases, the limits pending.
 - **Guards.** Every guard is checked in every arm and clause, whatever
   the subject. It starts with no effects and must end with none. Each
   place bound before the guard is external to it: the candidate payload,
