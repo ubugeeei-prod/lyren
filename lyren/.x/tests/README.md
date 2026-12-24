@@ -444,10 +444,7 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
-c=lyren/bootstrap/c0/core
-cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  "$c/b0_entry.lyr" | "$work/c0" | "$seed" > "$work/c0_wide"
-chmod 700 "$work/trim" "$work/c0_wide"
+chmod 700 "$work/trim"
 lexer=(lyren/syntax/{arena,tokens,lexer}.lyr)
 common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lyr)
 helpers=(tests/compiler/syntax/{checks,trees}.lyr)
