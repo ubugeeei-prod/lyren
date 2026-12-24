@@ -35,9 +35,9 @@ tests](../../tests/compiler/fmt/) run both through `lyren`.
 file on stdin and writes the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.
-A declaration has one blank line before it. An import on the line after
-another stays there, so related imports form a group, as in
-[7.out](../../tests/compiler/tooling/layout/7.out).
+A declaration has one blank line before it. An import after another stays
+on the line below it unless a line parts them, so related imports form a
+group, as in [7.out](../../tests/compiler/tooling/layout/7.out).
 A typed clause starts on its own line with a two-space indent. When the
 first clause leaves the line of its `let`, the later lines of the
 declaration move two spaces in with it, up to a line that starts a
@@ -223,11 +223,11 @@ much longer than its source.
 
 ### Imports in a group
 
-An import on the line after another stays there, so related imports form a
-group, as `lyren fmt` keeps them without `--next`. Everywhere else a
-declaration has one blank line before it: an import after a blank line, a
-comment or any other declaration, and whatever follows the imports. So in
-[imports.lyr](../../tests/compiler/fmt/imports.lyr)
+An import after another stays on the line below it unless a line parts them,
+so related imports form a group, as `lyren fmt` keeps them without `--next`.
+Everywhere else a declaration has one blank line before it: an import after
+a blank line, a comment or any other declaration, and whatever follows the
+imports. So in [imports.lyr](../../tests/compiler/fmt/imports.lyr)
 
 ```text
 let env.demo.points
@@ -240,7 +240,6 @@ becomes
 ```text
 let env.demo.points
 let env.demo.arcs
-
 let env.demo.curves
 
 let origin := 0
