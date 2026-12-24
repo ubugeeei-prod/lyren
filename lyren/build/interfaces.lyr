@@ -96,50 +96,48 @@ let parent_length :=
 
 // Consume one directory per super, stopping at the package boundary.
 let relative_scope :=
-  | (b : bytes) (i path n : u32) : (u32, u32) -> (
-    let _      := require (starts b i "super" 0);
-    let _      := require (0 < n);
-    let length := parent_length b path (n - 1);
+  | (b : bytes) (p i n : u32) : (u32, u32) -> (
+    let _      := accept b p i (starts b i "super" 0);
+    let _      := accept b p i (0 < n);
+    let length := parent_length b (load b (p + 12)) (n - 1);
     match get (b, i + 5) with
-      | 46 -> relative_scope b (i + 6) path length
+      | 46 -> relative_scope b p (i + 6) length
       | _  -> (length + 2, i + 5)
   )
 
 // Match env.package components directly against directory segments.
 // A partial segment or a sibling directory cannot be an ancestor.
 let ancestor_scope :=
-  | (b : bytes) (i path n : u32) : (u32, u32) -> match get (b, i) with
+  | (b : bytes) (p i n : u32) : (u32, u32) -> match get (b, i) with
     | 46 -> (
       let start    := i + 1;
-      let _        := require (initial (get (b, start)));
       let end      := finish b start;
       let length   := end - start;
-      let _        := require (common_prefix b start (path + n) length);
+      let path     := load b (p + 12);
       let boundary := n + length;
-      let _        := require (get (b, path + boundary) = 47);
-      ancestor_scope b end path (boundary + 1)
+      let _        := accept b p start (initial (get (b, start)));
+      let _        := accept b p start (common_prefix b start (path + n) length);
+      let _        := accept b p start (get (b, path + boundary) = 47);
+      ancestor_scope b p end (boundary + 1)
     )
     | _  -> (n + 2, i)
 
 let visibility_scope :=
-  | (b : bytes) (p i : u32) -> (
-    let path := load b (p + 12);
-    match true with
-      | _ when starts b i "public" 0  -> (1, i + 6)
-      | _ when starts b i "self" 0    -> (0, i + 4)
-      | _ when starts b i "package" 0 -> (2, i + 7)
-      | _ when starts b i "env.package" 0 ->
-        ancestor_scope b (i + 11) path 0
-      | _                                 -> relative_scope b i path (load b (p + 15))
-  )
+  | (b : bytes) (p i : u32) -> match true with
+    | _ when starts b i "public" 0      -> (1, i + 6)
+    | _ when starts b i "self" 0        -> (0, i + 4)
+    | _ when starts b i "package" 0     -> (2, i + 7)
+    | _ when starts b i "env.package" 0 -> ancestor_scope b p (i + 11) 0
+    | _                                 -> relative_scope b p i (load b (p + 15))
 
 // Return the visible name offset. Both passes skip the exact same scope
 // so an alias such as package cannot rewrite any part of the header.
 let scoped_name :=
   | (b : bytes) (p brace : u32) -> (
-    let (scope, end) := visibility_scope b p (skip b (brace + 1));
+    let start := skip b (brace + 1);
+    let (scope, end) := visibility_scope b p start;
     let close := skip b end;
-    let _     := require (get (b, close) = 125);
+    let _     := accept b p start (get (b, close) = 125);
     (scope, skip b (close + 1))
   )
 
@@ -167,8 +165,10 @@ let symbol :=
 // A four-byte name may be main, the entry of a binary.
 let define :=
   | (b : bytes) (p i kind : u32) : u32 -> (
-    let slot     := symbol b i;
-    let unique   := require (load b slot = 0);
+    let slot   := symbol b i;
+    let unique := match load b slot with
+      | 0 -> 0
+      | _ -> refuse b p "E15" i;
     let count    := store b 399993 (load b 399993 + 1);
     let spelling := store b slot i;
     let owner    := store b (slot + 3) p;
@@ -197,10 +197,10 @@ let binding :=
 let marked_binding :=
   | (b : bytes) (p i scope : u32) : u32 -> (
     let name    := skip b i;
-    let _       := require (initial (get (b, name)));
+    let _       := accept b p name (initial (get (b, name)));
     let nominal := binding b p name;
     let slot    := symbol b name;
-    let _       := require (load b slot = name);
+    let _       := accept b p name (load b slot = name);
     let _       := store b (slot + 7) scope;
     let _       := match scope with
       | 1 when get (b, slot + 6) = 1 -> (
@@ -243,7 +243,7 @@ let index :=
       | 40  -> index (b, p, i + 1, nominal, depth + 1)
       | 41  -> index (b, p, i + 1, nominal, depth - 1)
       | 34  -> index (b, p, quoted b (i + 1), nominal, depth)
-      | 35  -> require false
+      | 35  -> refuse b p "E10" i
       | 124 -> (
         let _ := match nominal with
           | 0 -> 0
@@ -257,7 +257,7 @@ let index :=
           | false -> index (b, p, end, nominal, depth)
           | true  -> match get (b, header) with
             | 123 -> (
-              let _ := require (depth = 0);
+              let _ := accept b p i (depth = 0);
               let (scope, name) := scoped_name b p header;
               let _   := put (b, package_flag b p, 1);
               let sum := marked_binding b p name scope;
@@ -344,7 +344,7 @@ let resolve :=
           | true  -> load b slot
           | false -> hidden b p name
       | _ when belongs -> (
-        let _ := require (load b slot = direct);
+        let _ := accept b p name (load b slot = direct);
         direct
       )
       | _              -> direct
@@ -353,17 +353,33 @@ let resolve :=
 let emit_name :=
   | (b : bytes) (i : u32) : u32 -> emit b i (finish b i)
 
-// Refuse the first use that no dependency makes visible. The driver reads
-// the node of its source and, after a tab, its place E26@OFFSET there.
-let hidden :=
-  | (b : bytes) (p name : u32) : u32 -> (
+// Refuse the name at i of the source p. The driver reads the node of the
+// source and, after a tab, the place CODE@OFFSET there.
+let refuse :=
+  | (b : bytes) (p : u32) (code : bytes) (i : u32) : u32 -> (
     let node := p + 24;
     let _    := emit b node (stop b node);
-    let _    := emit "\tE26@" 0 5;
-    let _    := decimal (name - load b (p + 9));
+    let _    := write 9;
+    let _    := emit code 0 (size code);
+    let _    := write 64;
+    let _    := decimal (i - load b (p + 9));
     let _    := write 10;
     write 256
   )
+
+let hidden :=
+  | (b : bytes) (p i : u32) : u32 -> refuse b p "E26" i
+
+let accept :=
+  | (b : bytes) (p i : u32) (valid : bool) : u32 -> match valid with
+    | true  -> 0
+    | false -> hidden b p i
+
+// The configuration names what a library exports. No source spells it there,
+// so the place of a wrong name is the start of the library's file.
+let accept_export :=
+  | (b : bytes) (p : u32) (valid : bool) : u32 ->
+    accept b p (load b (p + 9)) valid
 
 // Check collisions before emitting either list. A manifest identity
 // export keeps its original position and suppresses the discovered copy.
@@ -372,17 +388,17 @@ let manifest_name :=
     let end   := finish b public;
     let _     := require (get (b, end) = 61);
     let impl  := export_ref b p (end + 1);
-    let _     := require (0 < impl);
+    let _     := accept_export b p (0 < impl);
     let slot  := symbol b impl;
-    let _     := require (get (b, slot + 6) = 1);
+    let _     := accept_export b p (get (b, slot + 6) = 1);
     let entry := match mode with
       | 0 -> bare_export b p public
       | _ -> 0;
     let _ := match entry with
       | 0 -> 0
       | _ -> (
-        let _ := require (entry = slot);
-        let _ := require (get (b, entry + 13) = 0);
+        let _ := accept_export b p (entry = slot);
+        let _ := accept_export b p (get (b, entry + 13) = 0);
         put (b, entry + 13, 1)
       );
     render_name b public impl mode
@@ -530,7 +546,8 @@ let main :=
     let _ := match mode with
       | 84 -> 0
       | 76 -> 0
-      | _  -> require (load b 399990 = root);
+      | _ when load b 399990 = root -> 0
+      | _                           -> refuse b root "E22" (load b (root + 9));
     let _ := match mode with
       | 76 -> (
         let fields := load b (root + 6);
@@ -556,7 +573,7 @@ let export_ref :=
           | 1 -> true
           | _ -> false;
 
-        let _ := require allowed;
+        let _ := accept_export b p allowed;
 
         load b slot
       )
