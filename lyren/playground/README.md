@@ -12,7 +12,7 @@ WebAssembly and runs them in a worker.
 | inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
 | share | [share.lr](share.lr) | Encode and decode a shared address |
 | lint | [lint.lr](../lint/lint.lr) itself | Lint: the source lint's L1 to L6 |
-| format | [table.lr](../fmt/table.lr), [align.lr](../fmt/align.lr), then [fmt.lr](../fmt/fmt.lr) | Format: the S0 formatter |
+| format | [utf8.lr](../std/text/utf8.lr), [table.lr](../fmt/table.lr), [align.lr](../fmt/align.lr), then [fmt.lr](../fmt/fmt.lr) | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -63,7 +63,8 @@ chmod 700 "$work/wasm1"
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
 "$work/c0" < lyren/lint/lint.lr > "$work/lint.b0"
 "$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
-{ cat lyren/fmt/table.lr; echo; cat lyren/fmt/align.lr; echo; cat lyren/fmt/fmt.lr; } > "$work/format.lr"
+for f in lyren/std/text/utf8.lr lyren/fmt/{table,align,fmt}.lr
+do cat "$f"; echo; done > "$work/format.lr"
 "$work/c0" < "$work/format.lr" > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
 for f in lyren/lsp/common.lr lyren/build/messages.lr "$page/codes.lr"

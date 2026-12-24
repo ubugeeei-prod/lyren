@@ -86,6 +86,22 @@ let word_end :=
       | 34 -> word_end text (string_end text (i + 1)) end
       | _  -> word_end text (i + 1) end
 
+// The columns that a character takes, counted at its first byte. The bytes
+// that continue one, 128 to 191, take none. From U+3000 on, where the first
+// byte is 227, a character is two columns wide, as those of Japanese,
+// Chinese and Korean are.
+let byte_columns :=
+  | (x : u32) : u32 -> match true with
+    | _ when x - 128 < 64 -> 0
+    | _ when x < 227      -> 1
+    | _                   -> 2
+
+// The columns of the text from i to end, and the n before it.
+let measure :=
+  | (text : bytes) (i end n : u32) : u32 -> match i == end with
+    | true  -> n
+    | false -> measure text (i + 1) end (n + byte_columns (get (text, i)))
+
 // The end of a name, a number or a string at i, or i before anything else.
 let atom_end :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
@@ -203,7 +219,7 @@ let {public} larger :=
 let {public} table_width :=
   | (text columns : bytes) (i end column width limit : u32) : u32 -> (
     let stop := word_end text i end;
-    let word := stop - i;
+    let word := measure text i stop 0;
     let low  := smaller (low_width columns column) word;
     let high := larger (high_width columns column) word;
     match true with
@@ -221,7 +237,7 @@ let {public} table_width :=
 let {public} start_columns :=
   | (text columns : bytes) (i end column : u32) : u32 -> (
     let stop := word_end text i end;
-    let word := smaller (stop - i) 255;
+    let word := smaller (measure text i stop 0) 255;
     let _    := put (columns, column * 2, word);
     let _    := put (columns, column * 2 + 1, word);
     match true with
@@ -233,8 +249,9 @@ let {public} start_columns :=
 let {public} widen_columns :=
   | (text columns : bytes) (i end column : u32) : u32 -> (
     let stop := word_end text i end;
-    let low  := smaller (low_width columns column) (stop - i);
-    let high := larger (high_width columns column) (stop - i);
+    let word := measure text i stop 0;
+    let low  := smaller (low_width columns column) word;
+    let high := larger (high_width columns column) word;
     let _    := put (columns, column * 2, low);
     let _    := put (columns, column * 2 + 1, high);
     match stop == end with
@@ -246,10 +263,11 @@ let {public} widen_columns :=
 // The width of a part with one space between its words.
 let {public} spaced_width :=
   | (text : bytes) (i end width : u32) : u32 -> (
-    let stop := word_end text i end;
+    let stop  := word_end text i end;
+    let after := measure text i stop width;
     match stop == end with
-      | true  -> width + (stop - i)
-      | false -> spaced_width text (after_spaces text stop) end (width + (stop - i) + 1)
+      | true  -> after
+      | false -> spaced_width text (after_spaces text stop) end (after + 1)
   )
 
 let {public} write_spaced :=
@@ -283,7 +301,7 @@ let {public} write_columns :=
     match stop == end with
       | true  -> 0
       | false -> (
-        let _ := write_spaces (high_width columns column + 1 - (stop - i));
+        let _ := write_spaces (high_width columns column + 1 - measure text i stop 0);
         write_columns text columns (after_spaces text stop) end (column + 1)
       )
   )
