@@ -1,0 +1,130 @@
+// Scopes of a handler alloc p, chapter 25. The scope supplies the storage that
+// its body requests, and regions.lyr tells which arena served a box.
+
+// Where the provider of a handler comes from. A place, as r or p.store,
+// outlives a scope that names it. The arena of alloc (arena n) is a
+// temporary of the scope, and no more is known of any other expression.
+let provider_place   := 0
+
+let provider_arena   := 1
+
+let provider_unknown := 2
+
+let provider_origin :=
+  | (b e : bytes) (handler : u32) : u32 -> (
+    let node     := unwrapped b handler;
+    let head     := unwrapped b (first_child b node);
+    let argument := next_sibling b (first_child b node);
+    match node_kind b node with
+      | _ when node_kind b (projected_place b e node) = tree_name -> provider_place
+      | 7 when prelude_head b e head word_arena -> provider_arena
+      | 7 when prelude_head b e head word_alloc ->
+        provider_origin b e argument
+      | _                                       -> provider_unknown
+  )
+
+// A type of providers. A unit without one has no arena to follow.
+let new_provider :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let _ := store_word e region_seen 1;
+    new_type e type_provider 0 0 0 at
+  )
+
+// arena n makes an arena that ends before every place bound so far.
+let mark_arena :=
+  | (b e : bytes) (ty : u32) : u32 -> (
+    let made := resolve e ty;
+    let _    := store_word e (made + 4) (binding_count e + 1);
+    ty
+  )
+
+// alloc p makes a handler of the arena of p.
+let mark_handler :=
+  | (b e : bytes) (provider ty : u32) : u32 -> (
+    let made  := resolve e ty;
+    let given := local_type b e provider;
+    let end   := match provider_origin b e provider with
+      | 0 -> arena_end e given
+      | 1 -> binding_count e + 1
+      | _ -> 0;
+    let _ := store_word e (made + 4) end;
+    let _ := store_word e (made + 8) given;
+    ty
+  )
+
+// The body's effects are those of the enclosing computation, except that box
+// marks its type with the region of a local arena or of an input. A scope
+// within that one has a provider of its own. What a body that requests no
+// storage gives was made before, so it keeps its origin. The body gives its own
+// type and meets the expected one later, since check_region tells what the
+// scope made by the region in the type of a box. Where an expression computes
+// the handler, the arena only may be the one that its type tells.
+let storage_within :=
+  | (b e : bytes) (handler found body how at : u32) : u32 -> (
+    let origin := provider_origin b e handler;
+    let saved  := body_effects e;
+    let end    := type_first  e found;
+    let given  := type_second e found;
+    let marker := match 0 < end + given with
+      | true  -> arena_body
+      | false -> 0;
+    let kind := match origin with
+      | 2 -> type_reachable
+      | _ -> type_region;
+    let region := new_type e kind end at given at;
+    let around := load_word e region_current;
+    let _      := store_word e region_current region;
+    let _      := restore_effects e marker;
+    let ty     := synth b e body how;
+    let latent := body_effects e - marker;
+    let _      := restore_effects e saved;
+    let _      := store_word e region_current around;
+    let _      := add_effect_word e latent;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (may_have latent effect_alloc) -> ty
+      | _ when origin = provider_place                 -> reach_region e ty region
+      | _ -> (
+        let _ := check_region e ty region how at;
+        ty
+      )
+  )
+
+// Whether a computation with these effects may have the given one. The effects
+// of a callback that nothing names may be any, and a region is none.
+let may_have :=
+  | (word effect : u32) : bool -> match true with
+    | _ when mask_has (effect_bits word) effect -> true
+    | _ when is_region (effect_variable word)   -> false
+    | _                                         -> 0 < open_variable word
+
+// The value of a scope whose provider ends with it may hold none of its
+// storage. A box that the scope made, whose type has its region, escapes the
+// arena's region. A number, a truth value or unit holds no storage. Any other
+// value may hold some, as the box that a function returns, and a discarded
+// box ends with the arena in an order that no chapter gives, so both are
+// unsupported.
+let check_region :=
+  | (e : bytes) (ty region how at : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let made := match kind with
+      | 29 when type_second e t = region -> 1
+      | _                                -> 0;
+    let inner := match kind with
+      | 6 -> type_second e t
+      | 7 -> type_first  e t
+      | _ -> 0;
+    match true with
+      | _ when kind = type_string  -> unsupported e missing_region at
+      | _ when kind < type_nominal -> 0
+      | _ when is_open e t         -> 0
+      | _ when integer_type e t    -> 0
+      | _ when kind - type_fin < 6 -> 0
+      | _ when inner + made = 0    -> unsupported e missing_region at
+      | _ when inner = 0 -> match how = use_discard with
+        | true  -> unsupported e missing_region at
+        | false -> escape_at e region at
+      | _ when opposite (elaborate_step e at) -> 0
+      | _                                     -> check_region e inner region how at
+  )

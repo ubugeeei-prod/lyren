@@ -1,0 +1,72 @@
+// What a value may hold of an arena, by its type, see regions.lyr.
+
+// Whether a value of this type holds no storage that an arena may serve. No
+// operation of this fragment requests storage for a string from a provider.
+let storage_free :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t     := resolve e ty;
+    let kind  := type_kind  e t;
+    let first := type_first e t;
+    match true with
+      | _ when elaborate_failed e  -> true
+      | _ when t = 0               -> false
+      | _ when kind < type_nominal -> true
+      | _ when is_open e t         -> true
+      | _ when integer_type e t    -> true
+      | _ when kind - type_fin < 5 -> true
+      | _ when kind = type_str     -> true
+      | _ when kind = type_never   -> true
+      | _ when kind - type_provider < 2      -> true
+      | _ when opposite (elaborate_step e 0) -> true
+      | _ when kind = type_nominal           -> storage_free e (type_second e t)
+      | _ when kind = type_layout_of         -> storage_free e first
+      | _ when kind = type_option            -> storage_free e first
+      | _ when kind = type_array             -> storage_free e first
+      | _ when kind = type_product           -> members_free e t
+      | _ when kind = type_result -> match storage_free e first with
+        | true  -> storage_free e (type_second e t)
+        | false -> false
+      | _                         -> false
+  )
+
+let members_free :=
+  | (e : bytes) (component : u32) : bool -> match component with
+    | 0 -> true
+    | _ -> match storage_free e (type_first e component) with
+      | true  -> members_free e (type_second e component)
+      | false -> false
+
+// Whether a loan of this type may reach a cell that can hold such storage. A
+// kind that is not named here may.
+let reaches_cell :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t     := resolve e ty;
+    let kind  := type_kind  e t;
+    let first := type_first e t;
+    let inner := match kind with
+      | 6  -> type_second e t
+      | 7  -> first
+      | 8  -> first
+      | 9  -> first
+      | 28 -> first
+      | 29 -> first
+      | 30 -> first
+      | 46 -> first
+      | _  -> 0;
+    match true with
+      | _ when opposite (elaborate_step e 0) -> false
+      | _ when 0 < inner           -> reaches_cell e inner
+      | _ when kind = type_cell    -> opposite (storage_free e first)
+      | _ when kind = type_product -> reaches_among e t
+      | _ when kind = type_result  -> reaches_among e t
+      | _                          -> opposite (storage_free e t)
+  )
+
+// The same for a result, whose two words hold types, and for a product, whose
+// second word holds the rest of its components or zero.
+let reaches_among :=
+  | (e : bytes) (t : u32) : bool -> match reaches_cell e (type_first e t) with
+    | true  -> true
+    | false -> match type_second e t with
+      | 0 -> false
+      | _ -> reaches_cell e (type_second e t)

@@ -334,22 +334,9 @@ have the rules for [guards and patterns](guards.md) and for
   MEM.OWN.024 shows. `attempt` consumes what its body gives instead. The
   [placement replay](../../tests/compiler/placement/README.md) owns those
   rules in the generator.
-- **Storage regions.** A provider that a name or a field names outlives the
-  scope that uses it. The arena of `with (alloc (arena n)) (e)` has no name,
-  so this checker takes its region to end with the scope. A box that `e`
-  makes and gives as its value, alone or in an option, escapes that region
-  and is rejected for `region` at the scope. Numbers, truth values and unit
-  hold no storage, and a scope whose body requests none gives only what was
-  there before. A body whose effects hold a variable may request some, as
-  the callback that has them does. Any other value of such a scope is
-  unsupported `region`, as is one of a scope whose provider another
-  expression computes: a type does not name the region of its storage, so
-  the box that a function returns may lie in the arena or not. Only the
-  value is followed. A box that leaves by a write to an outer cell, as in
-  MEM.ALLOC.034, or in the result of a call that took the arena, as in
-  MEM.ALLOC.035, is still accepted, and so is one made under a name that a
-  match binds to a new arena. The [evaluator](../interpret/storage.md)
-  ends such a run as `invalid 5`.
+- **Storage regions.** A box may not outlive the arena that serves it.
+  [Storage regions](regions.md) says which ways out are rejected, which are
+  unsupported and which are still open.
 - **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`
   one that also writes. `ptr.from_ref` derives the first from a `ref`
   origin and `ptr.from_mut` the second from a `mut` origin, as
