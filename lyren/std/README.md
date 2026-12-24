@@ -2,8 +2,9 @@
 
 The library is split by subject. Each directory below has its own guide.
 [artifact](artifact/README.md), [collections](collections/README.md),
-[io](io/README.md), [num](num/README.md), [random](random/README.md),
-[sync](sync/README.md) and [text](text/README.md) are
+[io](io/README.md), [mem](mem/README.md), [num](num/README.md),
+[random](random/README.md), [sync](sync/README.md) and
+[text](text/README.md) are
 [nested packages](build/README.md#nested-packages) of `std`, so
 `//std/num:division` is a library that any package can name. The others
 hold sources that a program joins before its own code, and
@@ -36,7 +37,7 @@ hold sources that a program joins before its own code, and
 Only the `{public}` names of a library reach the package that depends on
 it. Run `./x std_tests` to check every package. `//std:spec` links the five
 libraries of the table below and evaluates its named cases. collections, io,
-random and sync have suites of their own, such as `//std/io:spec`. The
+mem, random and sync have suites of their own, such as `//std/io:spec`. The
 workspace check task runs all of them.
 
 The [plan of the standard library](surface.md) lists every module that the
