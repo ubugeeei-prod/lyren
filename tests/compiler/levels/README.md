@@ -11,8 +11,9 @@ that run it.
 
 [reader.lr](reader.lr) reads each shard as data and runs nothing. It
 takes line comments and products of the family's shape, token by token.
-It decodes a plain string without escapes, holes or line breaks, and a
-raw multiline string of printable ASCII without quotes as
+It decodes a plain string without escapes, holes or line breaks, which may
+hold symbols such as `∀`, and a raw multiline string of printable ASCII
+without quotes as
 [lyren/syntax/text.lr](../../../lyren/syntax/text.lr) does. Anything else
 stops the replay with the shard, the line and the reason. So does a case
 whose fields disagree with its phase or source: a pending case with a

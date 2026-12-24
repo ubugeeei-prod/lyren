@@ -253,16 +253,16 @@ levels of both. Applying the law gives the premise or result it states.
 ```lr
 let symmetric :=
   | (v u : level) (a : type v) (r : a -> a -> type u) : type (max v u) ->
-    forall (x y : a) -> r x y -> r y x
+    ∀ (x y : a) -> r x y -> r y x
 
 let transitive :=
   | (v u : level) (a : type v) (r : a -> a -> type u) : type (max v u) ->
-    forall (x y z : a) -> r x y -> r y z -> r x z
+    ∀ (x y z : a) -> r x y -> r y z -> r x z
 
 let euclidean :
-  forall (v u : level) (a : type v) (r : a -> a -> type u) ->
+  ∀ (v u : level) (a : type v) (r : a -> a -> type u) ->
     symmetric v u a r -> transitive v u a r ->
-    forall (x y z : a) -> r x y -> r x z -> r y z :=
+    ∀ (x y z : a) -> r x y -> r x z -> r y z :=
   | (v u : level) (a : type v) (r : a -> a -> type u)
     (sym : symmetric v u a r) (trans : transitive v u a r)
     (x y z : a) (h : r x y) (k : r x z) : r y z ->
@@ -318,23 +318,23 @@ the call's other inputs. A level can no longer be passed positionally to
 an implicit `{u : level}`. Write `(u : level)` for that.
 
 A first-class use of such a function where an explicit function type is
-expected, as in `let on_nat : forall (x : nat) -> nat := id` or as an
+expected, as in `let on_nat : ∀ (x : nat) -> nat := id` or as an
 argument, reads its implicit inputs off that type's domain in the same
 way. Without an expected function type it keeps its schema. Conversely, a
 clause checked against an implicit input that it does not bind takes the
 input from the expected type under the signature's name, so
-`let pick : forall {a : type 0} -> forall (x : a) -> a := | (x : a) -> x`
+`let pick : ∀ {a : type 0} -> ∀ (x : a) -> a := | (x : a) -> x`
 checks. The leading level binders of a signature form a schema, as those
 of a clause do, so the chapter's `id` can be declared as
-`forall {u : level} -> forall {a : type u} -> forall (x : a) -> a` with
+`∀ {u : level} -> ∀ {a : type u} -> ∀ (x : a) -> a` with
 the clause `| (x : a) -> x`. Schemas convert binder by binder.
 
 [Eligible signature names](../../.x/spec/10-elaboration.md#which-names-can-be-omitted)
 abbreviate level binders. While a declaration's signature checks, a
 one-letter name `a` to `z` in a level that no local or global binds
 becomes a level parameter at its first occurrence, so
-`forall {a : type u} -> forall (x : a) -> a` declares the same schema as
-`forall {u : level} -> forall {a : type u} -> forall (x : a) -> a`. Such
+`∀ {a : type u} -> ∀ (x : a) -> a` declares the same schema as
+`∀ {u : level} -> ∀ {a : type u} -> ∀ (x : a) -> a`. Such
 names become implicit level binders after the written leading ones, in
 the order of their first occurrence, and later occurrences share them.
 A binder of the signature reserves its name, so a level inserted for that
@@ -347,7 +347,7 @@ at 1, and zero there means no signature.
 The typed inputs of a clause are a handwritten signature too, so a
 declaration given by one clause inserts the levels of its inputs in the
 same way: `let pick := | {a : type u} (x : a) : a -> x` has the interface
-`forall {u : level} -> forall {a : type u} -> forall (x : a) -> a`, and
+`∀ {u : level} -> ∀ {a : type u} -> ∀ (x : a) -> a`, and
 its value takes `u` as a leading implicit level. The chain is paused
 while the clause's body checks, since a body is no signature, so
 `| (n : u32) -> type v` still reports E32 at `v`. The levels that the
@@ -381,7 +381,7 @@ let ignore := | (n @ 0 : nat) -> 7
 let forward := | (k @ 0 : nat) -> ignore k
 
 let shared :=
-  | {q : usage} (f : forall (v @ q : nat) -> nat) (x @ q : nat) -> f x
+  | {q : usage} (f : ∀ (v @ q : nat) -> nat) (x @ q : nat) -> f x
 ```
 
 - In `(x @ 1 y : nat)` only `x` has a usage. A missing quantity, a second
@@ -398,7 +398,7 @@ let shared :=
   unrestricted, which only rejects more programs.
 - The usage and braces belong to the binder key. Substitution keeps them
   and conversion compares them, so a function that reads its input cannot
-  stand in for `forall (v @ 0 : nat) -> u32`.
+  stand in for `∀ (v @ 0 : nat) -> u32`.
 - A positional argument fills only explicit inputs. No argument type
   determines an implicit usage parameter, so a call through one reports
   E36, see [implicit inputs](#implicit-inputs). Clauses split only at an

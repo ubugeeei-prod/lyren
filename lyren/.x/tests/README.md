@@ -390,7 +390,7 @@ the exit status, the reply and an empty line, as in
   as INF.APP.003 fails at its first byte.
 - A check that names `checker := dependent` must accept, and its
   `inferred` type must be the type of the first fact named `target`,
-  without the `forall` that the filter writes before each binder. Text
+  without the `∀` that the filter writes before each binder. Text
   equality is stricter than conversion, so a renamed binder fails. Its
   `zero` list must name the binders of that type's outer telescope that
   print `@ 0`, in order. A quantity inside a domain belongs to a nested

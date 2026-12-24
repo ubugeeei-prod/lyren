@@ -36,7 +36,7 @@ prints `D` when it accepts. Otherwise it prints one diagnostic and the
 line reads `rejected` before it, or `limit` for E39:
 
 ```text
-inference_partial rejected E42@273 at input 1. Candidates are forall (y : u32) -> u32 | forall (b : bool) -> u32.
+inference_partial rejected E42@273 at input 1. Candidates are ∀ (y : u32) -> u32 | ∀ (b : bool) -> u32.
 ```
 
 [replay.lr](replay.lr) names the programs of each pipeline, and each line
