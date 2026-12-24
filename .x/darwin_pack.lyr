@@ -1,8 +1,13 @@
-// Start with the native binder and process linker in a private directory.
-// Build the buffered compiler and lowerer first. Only the final symlink
-// exposes a complete workspace package.
+// Build the tools of a workspace on Apple silicon:
+//
+//     pack WORK SDK LINKER JOBS [PREVIOUS]
+//
+// Start with the native binder and process linker in the private directory
+// WORK. The input filter comes first. Then up to JOBS workers take the other
+// tools from a queue. Only the final symlink exposes a complete package.
+//
 // The packaging host uses TAB between arguments. Reject control bytes
-// before appending a directory to a command, including the SDK response.
+// before appending a directory to a command, including the SDK and the linker.
 let check_directory :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> i
@@ -19,94 +24,95 @@ let absolute_directory :=
     path
   )
 
-let apple_sdk :=
-  | (_ : u32) -> (
-    let query := literal "/usr/bin/xcrun\t--sdk\tmacosx\t--show-sdk-path";
-    let row   := must_run query 0 0;
-    let b     := buffer row;
-    let _     := ensure (1 < length row) "Missing macOS SDK.\n";
-    let end   := length row - 1;
-    let _     := ensure (get (b, end) = 10) "Incomplete SDK path.\n";
-    absolute_directory (slice row 0 end)
+// Where the parts are and what links them. A fork inherits the record file
+// and its seek position, so each worker opens its own and reads this again.
+let place := new (
+  work   : u32,
+  dir    : u32,
+  sdk    : u32,
+  linker : u32,
+)
+
+let here :=
+  | (_ : u32) : place -> (
+    let _    := initialize_driver 0;
+    let work := absolute_directory (arg 1);
+    place (
+      work   := work,
+      dir    := under work "workspace-tools",
+      sdk    := absolute_directory (arg 2),
+      linker := absolute_directory (arg 3),
+    )
   )
 
-// The launcher names another linker in LYREN_LD.
-let apple_linker :=
-  | (_ : u32) -> match capture_in (literal "/usr/bin/printenv\tLYREN_LD") 0 0 with
-    | 0 -> (
-      let row := stream 1;
-      match length row < 2 with
-        | true  -> literal "/usr/bin/ld"
-        | false -> absolute_directory (slice row 0 (length row - 1))
-    )
-    | _ -> literal "/usr/bin/ld"
-
+// The launcher removes the objects.
 let link_object :=
-  | (dir : u32) (name : bytes) (sdk object : u32) -> (
-    let path   := under dir name;
-    let input  := append path (literal ".o");
+  | (at : place) (into : u32) (name : bytes) (object : u32) : u32 -> (
+    let place (work := work, sdk := sdk, linker := linker, ..) := at;
+    let path   := under into name;
+    let input  := append (under (under work "objects") name) (literal ".o");
     let _      := save input object;
     let host   := literal "\t-arch\tarm64\t-platform_version\tmacos\t13.0\t13.0";
-    let ld     := cat (apple_linker 0) host (literal "\t-syslibroot\t");
+    let ld     := cat linker host (literal "\t-syslibroot\t");
     let flags  := append ld sdk;
     let output := cat flags (literal "\t-lSystem\t-o\t") path;
     let _      := must_run (cat output (literal "\t") input) 0 0;
     let _      := log (cat (literal "Linked ") (literal name) (lf 0));
-    let _      := system_call "/bin/rm\t" input;
     path
   )
 
 let building :=
   | (name : bytes) -> log (cat (literal "Building ") (literal name) (lf 0))
 
+// lyren names some tools in the keys of its caches. Such a tool has its digest
+// beside it.
+let digest := (
+  | digested
+  | undigested
+)
+
 // Keep the actual bound input, including generated declarations and
-// imports. The launcher checks the previous toolchain and output hashes.
+// imports. The launcher checks the previous toolchain and output hashes. A
+// link keeps the file that macOS has scanned before.
 let reuse_process :=
-  | (dir : u32) (name : bytes) (unit : u32) -> (
-    let path := under (under (arg 1) "units") name;
+  | (at : place) (kind : digest) (name : bytes) (unit : u32) : bool -> (
+    let place (work := work, dir := dir, ..) := at;
+    let path := under (under work "units") name;
     let _    := save path unit;
-    match argc 0 with
-      | 3 -> (
-        let previous := arg 2;
+    match 5 < argc 0 with
+      | false -> false
+      | true  -> (
+        let previous := arg 5;
         let old      := under (under previous "units") name;
         let compare  := cat (literal "/usr/bin/cmp\t-s\t") old (literal "\t");
         match capture_in (append compare path) 0 0 with
           | 0 -> (
             let source := under (under previous "workspace-tools") name;
-            let target := under dir name;
-            let _      := system_call "/bin/cp\t" (cat source (literal "\t") target);
-            let _      := log (cat (literal "Reusing ") (literal name) (lf 0));
+            let files  := match kind with
+              | digested   -> cat source (literal "\t") (append source (literal ".id"))
+              | undigested -> source;
+            let _ := system_call "/bin/ln\t" (cat files (literal "\t") dir);
+            let _ := log (cat (literal "Reusing ") (literal name) (lf 0));
             true
           )
           | _ -> false
       )
-      | _ -> false
   )
 
 let apple_process :=
-  | (work dir : u32) (name : bytes) (sdk unit : u32) ->
-    match reuse_process dir name unit with
+  | (at : place) (kind : digest) (name : bytes) (unit : u32) : u32 -> (
+    let place (work := work, dir := dir, ..) := at;
+    match reuse_process at kind name unit with
       | true  -> under dir name
       | false -> (
         let _      := building name;
         let table  := run_filter (under work "bind") unit;
         let object := run_filter (under work "link") table;
-        link_object dir name sdk object
+        let path   := link_object at dir name object;
+        match kind with
+          | digested   -> identify path
+          | undigested -> path
       )
-
-let bootstrap_pair :=
-  | (work dir sdk : u32) -> (
-    let imports  := literal "lyren/compiler/backends/native/process.lyr\t";
-    let core     := cat (core_inputs 0) (literal "\t") (core_file "b0_entry.lyr");
-    let compiler := unit_text (append imports core);
-    let c0       := apple_process work dir "c0" sdk compiler;
-    let source   := unit_text (append imports (darwin_sources 0));
-    let lower    := apple_process work dir "darwin_arm64" sdk source;
-    let actual   := run_filter c0 (unit_text core);
-    let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
-    let _        := ensure (same actual expected) "Compiler fixed point failed.\n";
-    let _        := identify c0;
-    identify lower
   )
 
 let identify :=
@@ -114,16 +120,8 @@ let identify :=
     let hash := literal "/usr/bin/openssl\tdgst\t-sha256";
     let row  := must_run hash path 0;
     let _    := ensure (length row = 65) "Unexpected SHA-256 format.\n";
-    save (append path (literal ".id")) (slice row 0 64)
-  )
-
-// Bind each filter as a buffered LRP1 process, as the Linux filter emitter
-// buffers its streams. Plain lowering spends one system call per byte of
-// input and output. The five process imports stay unused.
-let apple_filter :=
-  | (work dir : u32) (name : bytes) (sdk paths : u32) : u32 -> (
-    let unit := run_filter (under dir "trim") (filter_source paths);
-    identify (apple_process work dir name sdk unit)
+    let _    := save (append path (literal ".id")) (slice row 0 64);
+    path
   )
 
 // The binder looks for main in the last module, so the process imports stand
@@ -134,142 +132,180 @@ let filter_source :=
     unit_text (append imports paths)
   )
 
-// Stride across independent outputs. Only the parent installs lyren-tools,
-// which reads check.id, after every worker has exited.
-let worker_count := 4
-
-let apple_filters :=
-  | (work dir sdk i : u32) : u32 -> match i < filter_count with
-    | false -> 0
-    | true  -> (
-      let (name, paths) := filter_spec i;
-      let _ := apple_filter work dir name sdk paths;
-      apple_filters work dir sdk (i + worker_count)
-    )
-
-let apple_next_editor :=
-  | (work dir sdk i : u32) : u32 ->
-    match i < next_editor_count with
-      | false -> 0
-      | true  -> (
-        let (name, paths) := next_editor_spec i;
-        let _ := apple_filter work dir name sdk paths;
-        apple_next_editor work dir sdk (i + worker_count)
-      )
-
-let apple_inspectors :=
-  | (work dir sdk i : u32) : u32 -> match i < inspector_count with
-    | false -> 0
-    | true  -> (
-      let (name, paths) := inspector i;
-      let _ := apple_filter work dir name sdk paths;
-      apple_inspectors work dir sdk (i + worker_count)
-    )
-
-let apple_unit :=
-  | (paths : u32) -> unit_text (append (process_sources 0) paths)
-
-let apple_generator :=
-  | (work dir : u32) (name : bytes) (sdk source : u32) -> (
-    let _      := building name;
-    let image  := run_filter (under dir "c0") source;
-    let object := run_filter (under dir "darwin_arm64") image;
-    link_object work name sdk object
+// Bind each filter as a buffered LRP1 process, as the Linux filter emitter
+// buffers its streams. Plain lowering spends one system call per byte of
+// input and output. The five process imports stay unused.
+let apple_filter :=
+  | (at : place) (name : bytes) (paths : u32) : u32 -> (
+    let place (dir := dir, ..) := at;
+    let unit := run_filter (under dir "trim") (filter_source paths);
+    apple_process at digested name unit
   )
 
 // The input filter keeps bound units within C0's source limit. Build it
 // once, before the first unit that needs it. lyren build uses it beside c0.
 let input_filter :=
-  | (work dir sdk : u32) -> (
-    let source := filter_source (trim_source 0);
-    identify (apple_process work dir "trim" sdk source)
-  )
+  | (at : place) -> apple_process at digested "trim" (filter_source (trim_source 0))
 
-let apple_driver :=
-  | (work dir sdk : u32) -> (
-    let paths  := driver_inputs false "native/darwin.lyr\t";
-    let source := run_filter (under dir "trim") (unit_text paths);
-    apple_process work dir "lyren" sdk source
+// The name and the paths of each filter that a worker trims, binds and links.
+let unit_count := filter_count + next_editor_count + inspector_count + 2
+
+let filter_unit :=
+  | (i : u32) : (bytes, u32) -> match i with
+    | 0 -> ("fmt_next", next_formatter 0)
+    | 1 -> ("lower", lowerer_unit "program_entry.lyr")
+    | _ -> listed_unit (i - 2)
+
+let listed_unit :=
+  | (i : u32) : (bytes, u32) -> match i < filter_count with
+    | true  -> filter_spec i
+    | false -> next_unit (i - filter_count)
+
+let next_unit :=
+  | (i : u32) : (bytes, u32) -> match i < next_editor_count with
+    | true  -> next_editor_spec i
+    | false -> inspector (i - next_editor_count)
+
+let bootstrap_pair :=
+  | (at : place) : u32 -> (
+    let core     := cat (core_inputs 0) (literal "\t") (core_file "b0_entry.lyr");
+    let c0       := apple_process at digested "c0" (filter_source core);
+    let actual   := run_filter c0 (unit_text core);
+    let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
+    let _        := ensure (same actual expected) "Compiler fixed point failed.\n";
+    let lowerer  := filter_source (darwin_sources 0);
+    apple_loaders at c0 (apple_process at digested "darwin_arm64" lowerer)
   )
 
 // Reuse the same emitter prefix that built the process linker. One
-// generator writes the command shim and the loader of lowered programs.
-let apple_tools :=
-  | (work dir sdk : u32) -> (
+// generator writes the command shim and the loader of lowered programs. It is
+// the first program of the new compiler and lowerer.
+let apple_loaders :=
+  | (at : place) (c0 lower : u32) : u32 -> (
+    let place (work := work, dir := dir, ..) := at;
     let emitter   := file (under work "arm64.lyr");
     let command   := file (tool_module "darwin_sys.lyr");
     let loader    := file (tool_module "darwin_run.lyr");
     let entry     := file (tool_module "darwin_shim.lyr");
     let source    := cat emitter command (append loader entry);
-    let generator := apple_generator work dir "shim" sdk source;
-    let object    := run_filter generator (literal "r");
-    let _         := identify (link_object dir "lyren-run" sdk object);
-    let _         := link_object dir "lyren-sys" sdk (run_filter generator 0);
-    let helper    := tool_source dir "darwin.lyr\t";
-    apple_process work dir "lyren-tools" sdk helper
+    let _         := building "shim";
+    let object    := run_filter lower (run_filter c0 source);
+    let generator := link_object at work "shim" object;
+    let runner    := run_filter generator (literal "r");
+    let _         := identify (link_object at dir "lyren-run" runner);
+    link_object at dir "lyren-sys" (run_filter generator 0)
   )
 
-// A fork inherits the record file and its seek position. Give each
-// worker its own file before constructing any handles in that worker.
-let build_partition :=
-  | (index : u32) -> (
-    let _    := initialize_driver 0;
-    let work := absolute_directory (arg 1);
-    let dir  := under work "workspace-tools";
-    let sdk  := apple_sdk 0;
-    let _    := apple_filters     work dir sdk index;
-    let _    := apple_next_editor work dir sdk index;
-    let _    := apple_inspectors  work dir sdk index;
-    match index with
-      | 0 -> apple_process work dir "editor" sdk (apple_unit (editor_sources 0))
-      | 1 -> apple_process work dir "lsp"    sdk (apple_unit (lsp_sources    0))
-      | 2 -> apple_filter work dir "fmt_next" sdk (next_formatter 0)
-      | _ -> (
-        let sources := lowerer_unit "program_entry.lyr";
-        apple_filter work dir "lower" sdk sources
-      )
+let apple_driver :=
+  | (at : place) : u32 -> (
+    let place (dir := dir, ..) := at;
+    let source := unit_text (driver_inputs false "native/darwin.lyr\t");
+    apple_process at undigested "lyren" (run_filter (under dir "trim") source)
   )
 
-// Unwind through every wait even if a sibling failed. The launcher can
-// remove the private directory as soon as the parent returns.
-let build_partitions :=
-  | (index : u32) : bool -> match index = worker_count with
-    | true  -> true
+let apple_tool :=
+  | (at : place) (name : bytes) (sources : u32) : u32 ->
+    apple_process at undigested name (unit_text (append (process_sources 0) sources))
+
+// The jobs of the queue. None of them reads what another one writes.
+let job_count := unit_count + 4
+
+let build_job :=
+  | (at : place) (i : u32) : u32 -> match i with
+    | 0 -> bootstrap_pair at
+    | 1 -> apple_driver at
+    | 2 -> apple_tool at "lsp"    (lsp_sources    0)
+    | 3 -> apple_tool at "editor" (editor_sources 0)
+    | _ -> (
+      let (name, paths) := filter_unit (i - 4);
+      apple_filter at name paths
+    )
+
+// The queue is a pipe with one byte for each job. It is full and closed
+// before the first worker starts, so a worker takes the next job as soon as
+// it is free and stops at the end of the pipe.
+let job_queue :=
+  | (_ : u32) : u32 -> (
+    let (queue, entry) := host_pipe 0;
+    let _    := io_result queue;
+    let jobs := alloc job_count;
+    let _    := number_jobs jobs 0;
+    let _    := write_all entry jobs 0 job_count;
+    let _    := io_result (host_close entry);
+    queue
+  )
+
+let number_jobs :=
+  | (jobs : bytes) (i : u32) : u32 -> match i = size jobs with
+    | true  -> 0
     | false -> (
+      let _ := put (jobs, i, i);
+      number_jobs jobs (i + 1)
+    )
+
+let work_off :=
+  | (at : place) (queue : u32) (next : bytes) : u32 ->
+    match io_result (host_read (queue, 0, 1, next)) with
+      | 0 -> 0
+      | _ -> (
+        let _ := build_job at (get (next, 0));
+        work_off at queue next
+      )
+
+// Return how many workers have started. Fewer than asked for do all jobs, too.
+let start_workers :=
+  | (queue count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
       let pid := host_fork 0;
       match pid with
         | 0 -> (
-          let _ := build_partition index;
-          let _ := process_exit 0;
-          false
+          let _ := work_off (here 0) queue (alloc 1);
+          process_exit 0
         )
-        | _ when 2147483647 < pid -> false
-        | _ -> (
-          let siblings := build_partitions (index + 1);
-          match host_wait pid with
-            | 0 -> siblings
-            | _ -> false
-        )
+        | _ when 2147483647 < pid -> 0
+        | _                       -> 1 + start_workers queue (count - 1)
     )
+
+// Empty the queue after a failure, so that no worker takes another job. Wait
+// for every worker even then. The launcher can remove the private directory as
+// soon as this process ends.
+let await_workers :=
+  | (queue count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match host_wait 4294967295 with
+      | 0 -> await_workers queue (count - 1)
+      | _ -> (
+        let _ := host_read (queue, 0, job_count, alloc job_count);
+        let _ := await_workers queue (count - 1);
+        false
+      )
+
+let number :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit < 10 with
+      | true  -> number b (i + 1) (n * 10 + digit)
+      | false -> n
+  )
 
 let main :=
   | (_ : u32) -> (
-    let _ := initialize_driver 0;
-    let _ := match argc 0 with
-      | 2 -> 0
-      | 3 -> absolute_directory (arg 2)
-      | _ -> fail "Expected a private directory and optional prior build.\n";
-    let work   := absolute_directory (arg 1);
-    let dir    := under work "workspace-tools";
-    let sdk    := apple_sdk 0;
-    let _      := system_call "/bin/mkdir\t-m\t700\t" dir;
-    let _      := system_call "/bin/mkdir\t-m\t700\t" (under work "units");
-    let _      := bootstrap_pair work dir sdk;
-    let _      := input_filter work dir sdk;
-    let _      := log (literal "Parallel build x4\n");
-    let _      := ensure (build_partitions 0) "Workspace build failed.\n";
-    let _      := install_texts dir;
-    let _      := apple_tools  work dir sdk;
-    let driver := apple_driver work dir sdk;
+    let at := here 0;
+    let place (work := work, dir := dir, ..) := at;
+    let jobs    := chunk (number (buffer (arg 4)) 0 0, job_count);
+    let _       := ensure (0 < jobs) "Expected the number of jobs.\n";
+    let units   := append (under work "units\t") (under work "objects\t");
+    let _       := system_call "/bin/mkdir\t-m\t700\t" (append units dir);
+    let _       := input_filter at;
+    let _       := log (cat (literal "Parallel build x") (digits jobs) (lf 0));
+    let queue   := job_queue 0;
+    let started := start_workers queue jobs;
+    let _       := ensure (0 < started) "Cannot start a worker.\n";
+    let _       := ensure (await_workers queue started) "Workspace build failed.\n";
+    let _       := install_texts dir;
+    let helper  := tool_source dir "darwin.lyr\t";
+    let _       := apple_process at undigested "lyren-tools" helper;
+    let driver  := under dir "lyren";
     system_call "/bin/ln\t-s\t" (cat driver (literal "\t") (under work "lyren"))
   )

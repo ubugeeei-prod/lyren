@@ -70,8 +70,10 @@ Only the last successful installation in this checkout is eligible.
 The launcher compares the SDK, linker and bootstrap inputs and verifies
 the previous tool hashes. With unchanged sources it checks the installed
 driver and returns immediately. Otherwise the packer can reuse process
-executables whose complete input bytes still match. It regenerates
-auxiliary files. A failed build leaves the previous marker in place. Use `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build.
+executables whose complete input bytes still match, with their digests. Both
+are links to the previous files, which macOS has scanned before. It
+regenerates auxiliary files. A failed build leaves the previous marker in
+place. Use `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build.
 Keep the checkout and its private .work directory under trusted control.
 
 ## C0 recovery set

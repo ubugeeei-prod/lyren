@@ -322,20 +322,26 @@ let start_job :=
 Use the native binder, linker, emitter prefix and SDK from
 [Build lyren](#build-lyren). Start at the repository root. Keep the package
 in a fresh private directory on a trusted filesystem. The builder uses
-system utilities on PATH and the macOS command line tools.
+system utilities on PATH and the macOS command line tools. It binds every
+unit with the wide layout, and its own first line asks for memory.
 
 ```bash
 package=$(mktemp -d)
-cp "$work"/{bind,link,arm64.lyr} "$package/"
-cat "$native"/{process,host_process,report_process}.lyr \
-  lyren/build/native/records.lyr .x/native_host.lyr > "$package/api.lyr"
-cat "$package/api.lyr" .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr \
-  > "$package/pack.lyr"
+cp "$work"/{link,arm64.lyr} "$package/"
+code "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$native"/{process_entry,process}.lyr > "$package/bind.lyr"
+cat lyren/cli/memory.lyr "$native"/{process,host_process,report_process}.lyr \
+  lyren/build/native/records.lyr .x/native_host.lyr \
+  .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr > "$package/pack.lyr"
+"$work/bind" < "$package/bind.lyr" > "$package/bind.lrp"
+"$package/link" < "$package/bind.lrp" > "$package/bind.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$package/bind" "$package/bind.o"
 "$package/bind" < "$package/pack.lyr" > "$package/pack.lrp"
 "$package/link" < "$package/pack.lrp" > "$package/pack.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$package/pack" "$package/pack.o"
-"$package/pack" "$package"
+"$package/pack" "$package" "$sdk" /usr/bin/ld 4
 env -i PATH="$package" lyren --help
 env -i "$package/lyren" run check
 cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
@@ -360,10 +366,13 @@ next dialect's filters need. It writes the same table as the ordinary layout
 for every unit that fits both. The Linux bootstrap checks that all other units
 fit the ordinary limits.
 
-Once the input filter is ready, four workers build independent tools.
-Each has its own record file and writes distinct outputs. The parent
-waits for all four before building `lyren-tools`, which embeds the digest
-of `check`. A failed worker prevents publication.
+Once the input filter is ready, workers build the other tools at the same
+time. Each takes its next tool from a queue, has its own record file and
+writes distinct outputs. `./x boot --jobs N` limits their number, from 1 to
+64. The default is the number of processors, and the files are the same for
+every N. After a failure no worker starts another tool. The builder waits for
+all of them before it builds `lyren-tools`, which embeds the digest of
+`check`. A failed worker prevents publication.
 
 On a terminal, `./x boot` draws its five steps as strings, with the time of
 each step and the active tools. Several tools can be in flight at once. A

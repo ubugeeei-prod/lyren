@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 # Build only the binder, linker and workspace packer before handing off to Lyren.
 set -euo pipefail
+if [[ $# == 0 ]]; then
+    jobs=$(getconf _NPROCESSORS_ONLN)
+elif [[ $# == 2 && $1 == --jobs && $2 =~ ^[1-9][0-9]?$ && $2 -le 64 ]]; then
+    jobs=$2
+else
+    echo 'Usage: ./x boot [--jobs N], with N from 1 to 64' >&2
+    exit 2
+fi
 # On a terminal, show the plain output of a second run of this script.
 if [[ $(uname -sm) == "Darwin arm64" ]] && source .x/boot-ui.sh; then
     set +e
-    boot_console
+    boot_console "$jobs"
     exit
 fi
 
@@ -39,9 +47,9 @@ darwin_cache() {
         /usr/bin/xcrun --sdk macosx --show-sdk-version
         /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,join.sh,native_host.lyr,build_steps.lyr,workspace.lyr,darwin_sources.lyr,darwin_pack.lyr} \
             "$seed" "$c/compiler.b0" "$c"/*.lyr "$n"/*.lyr \
-            lyren/build/native/records.lyr
+            lyren/build/native/records.lyr lyren/cli/memory.lyr
     } > "$w/toolchain"
-    find lyren -name .x -prune -o -name '*.lyr' -exec /usr/bin/shasum -a 256 {} + |
+    find .config.lyr lyren -name .x -prune -o -name '*.lyr' -exec /usr/bin/shasum -a 256 {} + |
         LC_ALL=C sort > "$w/sources"
     [[ ${LYREN_BOOT_REBUILD:-0} != 1 && -f .work/boot-path ]] || return 0
     IFS= read -r driver < .work/boot-path || return 0
@@ -98,9 +106,13 @@ darwin_tools() {
     mv "$w/bind_wide.lyr" "$w/bind.lyr"
     echo 'Building bind and link' >&2
     darwin_pair darwin_buffered
+    # The first line of the packer asks for memory, as in the driver. One worker
+    # can build every tool.
     echo 'Building workspace packer' >&2
-    join "${api[@]}" .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr |
-        "$w/bind" | "$w/link" > "$w/pack.o"
+    join lyren/cli/memory.lyr "${api[@]}" \
+        .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr |
+        "$w/bind" > "$w/pack.lrp" || { cat "$w/pack.lrp" >&2; exit 1; }
+    "$w/link" < "$w/pack.lrp" > "$w/pack.o"
     mach pack
 }
 
@@ -150,8 +162,9 @@ case $(uname -s)-$(uname -m) in
 esac
 
 echo 'Building workspace tools' >&2
-if [[ -n $previous ]]; then
-    "$w/pack" "$w" "$previous"
+if [[ -f $w/toolchain ]]; then
+    "$w/pack" "$w" "$sdk" "$linker" "$jobs" ${previous:+"$previous"}
+    rm -r "$w/objects"
 else
     "$w/pack" "$w"
 fi
