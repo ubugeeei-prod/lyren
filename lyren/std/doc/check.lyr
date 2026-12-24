@@ -1,3 +1,8 @@
+let {public} doc_content :=
+  | (s : bytes) -> match size s with
+    | _ when utf8_valid_prefix s = size s -> doc_visible s 0
+    | _                                   -> false
+
 // A byte in the text of a document. Tabs and line feeds are blank, so
 // examples can hold them. The other control characters are forbidden,
 // because HTML would discard or reinterpret them, including NUL and CR.
@@ -6,15 +11,6 @@ let text_byte := (
   | legible
   | forbidden
 )
-
-let text_byte_of :=
-  | (byte : u32) : text_byte -> match byte with
-    | 9                -> blank
-    | 10               -> blank
-    | 32               -> blank
-    | 127              -> forbidden
-    | _ when byte < 32 -> forbidden
-    | _                -> legible
 
 // Whether a text holds more than blanks and nothing forbidden.
 let doc_visible :=
@@ -25,6 +21,15 @@ let doc_visible :=
       | legible   -> doc_readable s (i + 1)
       | forbidden -> false
 
+let text_byte_of :=
+  | (byte : u32) : text_byte -> match byte with
+    | 9                -> blank
+    | 10               -> blank
+    | 32               -> blank
+    | 127              -> forbidden
+    | _ when byte < 32 -> forbidden
+    | _                -> legible
+
 // Whether the rest of a text holds nothing forbidden.
 let doc_readable :=
   | (s : bytes) (i : u32) : bool -> match i with
@@ -34,20 +39,15 @@ let doc_readable :=
       | legible   -> doc_readable s (i + 1)
       | forbidden -> false
 
-let {public} doc_content :=
-  | (s : bytes) -> match size s with
-    | _ when utf8_valid_prefix s = size s -> doc_visible s 0
-    | _                                   -> false
+let {public} doc_id_valid :=
+  | (chapter_id name : chapter_id) -> match size name with
+    | 0 -> false
+    | _ when doc_letter (get (name, 0)) -> doc_id_tail name 1
+    | _                                 -> false
 
 // IDs use [a-z][a-z0-9-]* so the same bytes work in id and href.
 let doc_letter :=
-  | (byte : u32) -> byte - 97 < 26
-
-let doc_id_byte :=
-  | (byte : u32) -> match byte with
-    | 45 -> true
-    | _ when doc_letter byte -> true
-    | _                      -> byte - 48 < 10
+  | (byte : u32) : bool -> byte - 97 < 26
 
 let doc_id_tail :=
   | (name : bytes) (i : u32) : bool -> match true with
@@ -55,11 +55,11 @@ let doc_id_tail :=
     | _ when doc_id_byte (get (name, i)) -> doc_id_tail name (i + 1)
     | _                                  -> false
 
-let {public} doc_id_valid :=
-  | (chapter_id name : chapter_id) -> match size name with
-    | 0 -> false
-    | _ when doc_letter (get (name, 0)) -> doc_id_tail name 1
-    | _                                 -> false
+let doc_id_byte :=
+  | (byte : u32) : bool -> match byte with
+    | 45 -> true
+    | _ when doc_letter byte -> true
+    | _                      -> byte - 48 < 10
 
 let {public} doc_id_equal :=
   | (a b : bytes) (i : u32) : bool -> match true with
@@ -79,16 +79,12 @@ let {public} has_chapter :=
       | _ when same_chapter id other -> true
       | _                            -> has_chapter id rest
 
-// Check all chapter names before resolving links, including forward links.
-let check_chapters :=
-  | (items : chapters) : doc_result -> match items with
+let {public} check_bodies :=
+  | (all items : chapters) : doc_result -> match items with
     | end_book -> doc_ok
-    | chapter (id, title, _, rest) -> match true with
-      | _ when doc_id_valid id -> match true with
-        | _ when has_chapter id rest -> rejected duplicate_id
-        | _ when doc_content title   -> check_chapters rest
-        | _                          -> rejected invalid_heading
-      | _                      -> rejected invalid_id
+    | chapter (_, _, body, rest) -> match check_blocks all body with
+      | doc_ok         -> check_bodies all rest
+      | rejected cause -> rejected cause
 
 let check_blocks :=
   | (all : chapters) (body : blocks) : doc_result -> match body with
@@ -108,13 +104,6 @@ let check_blocks :=
         | _                         -> rejected missing_target
       | _                        -> rejected invalid_label
 
-let {public} check_bodies :=
-  | (all items : chapters) : doc_result -> match items with
-    | end_book -> doc_ok
-    | chapter (_, _, body, rest) -> match check_blocks all body with
-      | doc_ok         -> check_bodies all rest
-      | rejected cause -> rejected cause
-
 let {public} check_document :=
   | (document (_, title, items) : document) -> match items with
     | end_book  -> rejected empty_book
@@ -123,3 +112,14 @@ let {public} check_document :=
         | doc_ok         -> check_bodies items items
         | rejected cause -> rejected cause
       | _                        -> rejected invalid_title
+
+// Check all chapter names before resolving links, including forward links.
+let check_chapters :=
+  | (items : chapters) : doc_result -> match items with
+    | end_book -> doc_ok
+    | chapter (id, title, _, rest) -> match true with
+      | _ when doc_id_valid id -> match true with
+        | _ when has_chapter id rest -> rejected duplicate_id
+        | _ when doc_content title   -> check_chapters rest
+        | _                          -> rejected invalid_heading
+      | _                      -> rejected invalid_id

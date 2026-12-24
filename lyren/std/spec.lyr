@@ -1,3 +1,16 @@
+// The runtime decoder sees actual octets, independent of literal syntax.
+// Return the first mismatch or 256 when all single-byte inputs agree.
+let check_single_octet :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 256 -> i
+    | _   -> (
+      let _ := put (b, 0, i);
+      match utf8_valid_prefix b with
+        | 1 when i < 128 -> check_single_octet b (i + 1)
+        | 0 when 127 < i -> check_single_octet b (i + 1)
+        | _              -> i
+    )
+
 // The checked word, or default when the operation refused it.
 let result_or :=
   | (value : checked_u32) (default : u32) : u32 -> match value with
@@ -31,115 +44,22 @@ let rem_or :=
     | nonzero evidence -> rem format x evidence
     | zero_divisor     -> default
 
-// The runtime decoder sees actual octets, independent of literal syntax.
-// Return the first mismatch or 256 when all single-byte inputs agree.
-let check_single_octet :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 256 -> i
-    | _   -> (
-      let _ := put (b, 0, i);
-      match utf8_valid_prefix b with
-        | 1 when i < 128 -> check_single_octet b (i + 1)
-        | 0 when 127 < i -> check_single_octet b (i + 1)
-        | _              -> i
+let framing :=
+  | (region : bytes) : u32 -> framing_for region (test_target 0)
+
+let framing_for :=
+  | (region : bytes) (target : bytes) : u32 -> read_code (read_container region target)
+
+// 1000 times the interface offset plus its length, 1 for a miss or 100
+// plus the fault.
+let read_code :=
+  | (result : container_read) : u32 -> match result with
+    | framed section -> (
+      let container_section (_, offset, length, _) := section;
+      offset * 1000 + length
     )
-
-// Store a little-endian word at byte offset at.
-let store_word :=
-  | (region : bytes) (at word : u32) : u32 -> (
-    let _ := put (region, at, word % 256);
-    let _ := put (region, at + 1, word / 256   % 256);
-    let _ := put (region, at + 2, word / 65536 % 256);
-    put (region, at + 3, word / 16777216)
-  )
-
-let fill :=
-  | (region : bytes) (at count value : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (region, at, value);
-      fill region (at + 1) (count - 1) value
-    )
-
-let filled :=
-  | (count value : u32) : bytes -> (
-    let region := alloc count;
-    let _      := fill region 0 count value;
-    region
-  )
-
-// The test target's identity is 32 bytes of 7 and every digest in an
-// index is 32 bytes of 9. A digest provider is the caller's: these cases
-// check the comparison, not SHA-256.
-let test_target :=
-  | (_ : u32) : bytes -> filled 32 7
-
-// A header for the test target with count entries, followed by zeroed
-// entries and payload bytes of payload.
-let blank :=
-  | (count payload : u32) : bytes -> (
-    let region := alloc (48 + count * 64 + payload);
-    let _      := put (region, 0, 76);
-    let _      := put (region, 1, 89);
-    let _      := put (region, 2, 82);
-    let _      := put (region, 3, 65);
-    let _      := store_word region 4 1;
-    let _      := fill region 8 32 7;
-    let _      := store_word region 40 count;
-    region
-  )
-
-// Fill in entry index. Both lengths are length and the digest is 9s.
-let put_entry :=
-  | (region : bytes) (index kind flags offset length : u32) : bytes -> (
-    let at := 48 + index * 64;
-    let _  := store_word region at kind;
-    let _  := store_word region (at + 4)  flags;
-    let _  := store_word region (at + 8)  offset;
-    let _  := store_word region (at + 16) length;
-    let _  := store_word region (at + 24) length;
-    let _  := fill region (at + 32) 32 9;
-    region
-  )
-
-let single :=
-  | (kind flags offset length payload : u32) : bytes ->
-    put_entry (blank 1 payload) 0 kind flags offset length
-
-// The smallest valid container: a required one-byte interface.
-let minimal :=
-  | (_ : u32) : bytes -> single 1 1 112 1 1
-
-// Two entries whose interface takes the first byte after the index and
-// whose second entry is not yet filled in.
-let blank_pair :=
-  | (payload : u32) : bytes -> put_entry (blank 2 payload) 0 1 1 176 1
-
-// Two entries whose payloads take one byte each after the index.
-let pair :=
-  | (first second second_flags : u32) : bytes -> (
-    let region := put_entry (blank 2 2) 0 first 1 176 1;
-    put_entry region 1 second second_flags 177 1
-  )
-
-// Entries from index up to count: one-byte payloads, the interface first,
-// then optional unknown kinds 8, 9 and so on.
-let put_entries :=
-  | (region : bytes) (count index : u32) : bytes -> match index with
-    | _ when index = count -> region
-    | _ -> (
-      let offset := 48 + count * 64 + index;
-      let _      := match index with
-        | 0 -> put_entry region 0 1 1 offset 1
-        | _ -> put_entry region index (index + 7) 0 offset 1;
-      put_entries region count (index + 1)
-    )
-
-let with_word :=
-  | (region : bytes) (at word : u32) : bytes -> (
-    let _ := store_word region at word;
-    region
-  )
+    | target_miss    -> 1
+    | rejected fault -> 100 + fault_code fault
 
 let fault_code :=
   | (fault : container_fault) : u32 -> match fault with
@@ -161,22 +81,108 @@ let fault_code :=
     | trailing_bytes    -> 16
     | missing_interface -> 17
 
-// 1000 times the interface offset plus its length, 1 for a miss or 100
-// plus the fault.
-let read_code :=
-  | (result : container_read) : u32 -> match result with
-    | framed section -> (
-      let container_section (_, offset, length, _) := section;
-      offset * 1000 + length
+// The test target's identity is 32 bytes of 7 and every digest in an
+// index is 32 bytes of 9. A digest provider is the caller's: these cases
+// check the comparison, not SHA-256.
+let test_target :=
+  | (_ : u32) : bytes -> filled 32 7
+
+let filled :=
+  | (count value : u32) : bytes -> (
+    let region := alloc count;
+    let _      := fill region 0 count value;
+    region
+  )
+
+let fill :=
+  | (region : bytes) (at count value : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (region, at, value);
+      fill region (at + 1) (count - 1) value
     )
-    | target_miss    -> 1
-    | rejected fault -> 100 + fault_code fault
 
-let framing_for :=
-  | (region : bytes) (target : bytes) : u32 -> read_code (read_container region target)
+// The smallest valid container: a required one-byte interface.
+let minimal :=
+  | (_ : u32) : bytes -> single 1 1 112 1 1
 
-let framing :=
-  | (region : bytes) : u32 -> framing_for region (test_target 0)
+let single :=
+  | (kind flags offset length payload : u32) : bytes ->
+    put_entry (blank 1 payload) 0 kind flags offset length
+
+// Fill in entry index. Both lengths are length and the digest is 9s.
+let put_entry :=
+  | (region : bytes) (index kind flags offset length : u32) : bytes -> (
+    let at := 48 + index * 64;
+    let _  := store_word region at kind;
+    let _  := store_word region (at + 4)  flags;
+    let _  := store_word region (at + 8)  offset;
+    let _  := store_word region (at + 16) length;
+    let _  := store_word region (at + 24) length;
+    let _  := fill region (at + 32) 32 9;
+    region
+  )
+
+// Store a little-endian word at byte offset at.
+let store_word :=
+  | (region : bytes) (at word : u32) : u32 -> (
+    let _ := put (region, at, word % 256);
+    let _ := put (region, at + 1, word / 256   % 256);
+    let _ := put (region, at + 2, word / 65536 % 256);
+    put (region, at + 3, word / 16777216)
+  )
+
+// A header for the test target with count entries, followed by zeroed
+// entries and payload bytes of payload.
+let blank :=
+  | (count payload : u32) : bytes -> (
+    let region := alloc (48 + count * 64 + payload);
+    let _      := put (region, 0, 76);
+    let _      := put (region, 1, 89);
+    let _      := put (region, 2, 82);
+    let _      := put (region, 3, 65);
+    let _      := store_word region 4 1;
+    let _      := fill region 8 32 7;
+    let _      := store_word region 40 count;
+    region
+  )
+
+let with_word :=
+  | (region : bytes) (at word : u32) : bytes -> (
+    let _ := store_word region at word;
+    region
+  )
+
+// Two entries whose payloads take one byte each after the index.
+let pair :=
+  | (first second second_flags : u32) : bytes -> (
+    let region := put_entry (blank 2 2) 0 first 1 176 1;
+    put_entry region 1 second second_flags 177 1
+  )
+
+// Two entries whose interface takes the first byte after the index and
+// whose second entry is not yet filled in.
+let blank_pair :=
+  | (payload : u32) : bytes -> put_entry (blank 2 payload) 0 1 1 176 1
+
+// Entries from index up to count: one-byte payloads, the interface first,
+// then optional unknown kinds 8, 9 and so on.
+let put_entries :=
+  | (region : bytes) (count index : u32) : bytes -> match index with
+    | _ when index = count -> region
+    | _ -> (
+      let offset := 48 + count * 64 + index;
+      let _      := match index with
+        | 0 -> put_entry region 0 1 1 offset 1
+        | _ -> put_entry region index (index + 7) 0 offset 1;
+      put_entries region count (index + 1)
+    )
+
+let changed :=
+  | (region : bytes) (at value : u32) : bytes -> (
+    let _ := put (region, at, value);
+    region
+  )
 
 // The offset and length code of an admitted interface, 1 for a digest
 // mismatch, or 2 and 3 when framing already failed.
@@ -194,12 +200,17 @@ let admit_code :=
       | rejected _     -> 3
   )
 
-// Whether text holds part at offset at.
-let holds_part :=
-  | (text : bytes) (at : u32) (part : bytes) (i : u32) : bool -> match i with
-    | _ when i = size part -> true
-    | _ when get (text, at + i) = get (part, i) -> holds_part text at part (i + 1)
-    | _                                         -> false
+// The descriptor of x86_64-linux-none, sysv64 and little endian with
+// pointer_bits and features: 1 when tail follows the names, 0 for other
+// bytes and 2 for none.
+let linux_spelling :=
+  | (pointer_bits : u32) (features tail : bytes) : u32 -> (
+    let triple := "x86_64-linux-none";
+    let little := "little";
+    match target_descriptor triple "sysv64" little pointer_bits features with
+      | not_canonical  -> 2
+      | canonical text -> spelled text tail
+  )
 
 // 1 when text is the test target's three names followed by tail.
 let spelled :=
@@ -215,17 +226,12 @@ let spelled :=
       | _                                    -> 0
   )
 
-// The descriptor of x86_64-linux-none, sysv64 and little endian with
-// pointer_bits and features: 1 when tail follows the names, 0 for other
-// bytes and 2 for none.
-let linux_spelling :=
-  | (pointer_bits : u32) (features tail : bytes) : u32 -> (
-    let triple := "x86_64-linux-none";
-    let little := "little";
-    match target_descriptor triple "sysv64" little pointer_bits features with
-      | not_canonical  -> 2
-      | canonical text -> spelled text tail
-  )
+// Whether text holds part at offset at.
+let holds_part :=
+  | (text : bytes) (at : u32) (part : bytes) (i : u32) : bool -> match i with
+    | _ when i = size part -> true
+    | _ when get (text, at + i) = get (part, i) -> holds_part text at part (i + 1)
+    | _                                         -> false
 
 // 2 when a 64-bit target with these names and no features has no
 // descriptor.
@@ -248,12 +254,6 @@ let slice_code :=
         let text_view (_, start, stop) := view;
         start * 100 + (stop - start)
       )
-
-let changed :=
-  | (region : bytes) (at value : u32) : bytes -> (
-    let _ := put (region, at, value);
-    region
-  )
 
 env.test (
   let env.test.(expect, to_be);
