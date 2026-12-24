@@ -1,6 +1,8 @@
 // Synthesize the type of an expression and add the effects of evaluating
 // it to the current computation. A place uses the given mode. Any other
-// expression yields a fresh temporary, which the caller may consume.
+// expression yields a fresh temporary, which the caller may consume. A value
+// of a type that holds no loan ends those that its parts took, unless it is
+// a field that is lent and not read.
 let synth :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let at := node_start b node;
@@ -8,8 +10,22 @@ let synth :=
       | false -> 0
       | true  -> match descend e at with
         | false -> 0
-        | true  -> ascend e (synth_node b e node how)
+        | true  -> (
+          let base := loan_count e;
+          let ty   := ascend e (synth_node b e node how);
+          let _    := match true with
+            | _ when loan_count e = base    -> 0
+            | _ when lends_field b node how -> 0
+            | _ when loan_free e ty         -> end_value e base held_by_value false
+            | _                             -> 0;
+          ty
+        )
   )
+
+let lends_field :=
+  | (b : bytes) (node how : u32) : bool -> match how = use_shared with
+    | false -> false
+    | true  -> selects b (unwrapped b node)
 
 // Without an expected type a numeral is a u32 in this fragment, where full
 // Lyren keeps the exact integer or fraction until a type is chosen. One
@@ -81,8 +97,10 @@ let synth_closure :=
   | (b e : bytes) (node : u32) : u32 -> (
     let saved_effects := own_effects e;
     let floor         := enter_capture e;
+    let base          := loan_count e;
     let ty            := check_function b e node;
     let _             := store_word e 88 floor;
+    let _             := end_capture e base 0;
     let _             := restore_effects e saved_effects;
     ty
   )
@@ -106,10 +124,13 @@ let synth_group :=
 let local_scope :=
   | (b e : bytes) (node expected : u32) : u32 -> (
     let mark  := binding_count e;
+    let base  := loan_count e;
     let ty    := synth_sequence b e (first_child b node) (node_detail b node) expected;
     let kind  := type_kind e (resolve e ty);
     let bound := mark < binding_count e;
+    let _     := drop_stale e mark (binding_count e);
     let _     := pop_bindings e mark;
+    let _     := end_value e base held_by_value (opposite bound);
     match true with
       | _ when opposite bound      -> ty
       | _ when kind < type_nominal -> ty
@@ -140,7 +161,7 @@ let bind_local :=
     let name      := first_child b patterns;
     let value     := declaration_body b patterns;
     let signature := declaration_signature b patterns;
-    let kept      := swap_loans e 0;
+    let base      := loan_count e;
     let plain     := match true with
       | _ when node_detail b binding = 7               -> false
       | _ when 0 < next_sibling b name                 -> false
@@ -160,9 +181,7 @@ let bind_local :=
       | _ when opposite plain -> unsupported e missing_expression (node_start b binding)
       | _ when signature = 0  -> synth b e value use_consume
       | _ -> checked_as b e value (type_of_tree b e (first_child b signature));
-    let _      := settle_loans e 0 ty;
-    let newest := swap_loans e kept;
-    let later  := match deferred with
+    let later := match deferred with
       | true  -> (
         let found := load_word e 112;
         let _     := store_word e 108 floor;
@@ -171,12 +190,14 @@ let bind_local :=
       )
       | false -> 0;
     match wildcard b name with
-      | true  -> ty
+      | true  -> (
+        let _ := end_value e base held_by_value false;
+        ty
+      )
       | false -> (
         let index := push_binding b e name ty;
-        let row   := binding_row index;
-        let _     := store_half e (row + 10) newest;
-        let _     := store_half e (row + 14) later;
+        let _     := hold_value e index base (node_start b value);
+        let _     := store_half e (binding_row index + 14) later;
         index
       )
   )
@@ -190,12 +211,12 @@ let bind_local :=
 let synth_sequence :=
   | (b e : bytes) (element trailing expected : u32) : u32 -> (
     let next := next_sibling b element;
-    let kept := load_word e 52;
+    let base := loan_count e;
     let ty   := match true with
       | _ when node_kind b element = tree_binding -> bind_local b e element
       | _ when 0 < next + trailing -> (
         let dropped := synth b e element use_discard;
-        let _       := swap_loans e kept;
+        let _       := end_value e base held_by_value false;
         dropped
       )
       | _ when expected = 0 -> synth b e element use_consume
@@ -314,7 +335,7 @@ let synth_name :=
       | 0 -> synth_global b e node how
       | _ -> (
         let _ := use_binding e (found - 1) how (node_start b node);
-        let _ := use_loans e (found - 1) (node_start b node);
+        let _ := use_loans   e (found - 1) how (node_start b node);
         binding_type e (found - 1)
       )
   )
@@ -361,6 +382,7 @@ let lend_input :=
       | _ -> solve e region (lent_state b e argument lent);
     let kind  := type_kind  e lent;
     let inner := type_first e loan;
+    let _     := lend_temporary b e argument lent;
     match true with
       | _ when kind = type_kind e loan -> unify_loans e loan lent
       | _ when unify e inner lent      -> true
@@ -405,9 +427,17 @@ let apply_arguments :=
     | 0 -> end_loans e lent callee
     | _ when elaborate_failed e -> 0
     | _ -> (
+      let base   := loan_count e;
+      let next   := next_sibling b argument;
       let result := apply_argument b e callee argument;
-      let more   := lend_argument b e callee argument lent;
-      apply_arguments b e result (next_sibling b argument) more
+      let apart  := regions_apart e (type_first e (resolve e callee))
+        (last_result b e result next);
+      let more := lend_argument b e callee argument lent apart;
+      let _    := use_value e base (node_start b argument);
+      let _    := match apart with
+        | 0 -> 0
+        | _ -> flag_loans e base loan_distant true;
+      apply_arguments b e result next more
     )
 
 // An argument selects a constructor as it selects a candidate of an
@@ -473,11 +503,14 @@ let retain :=
     let at            := node_start b body;
     let saved_effects := own_effects e;
     let floor         := enter_capture e;
+    let base          := loan_count e;
     let ty            := match next_sibling b body with
       | 0 -> synth b e body use_consume
       | _ -> unsupported e missing_expression at;
     let latent := body_effects e;
+    let _      := use_value e base at;
     let _      := store_word e 88 floor;
+    let _      := end_capture e base loan_owing;
     let _      := restore_effects e saved_effects;
     new_type e type_future ty 0 latent at
   )
@@ -554,14 +587,18 @@ let slice_get :=
 // suspend. What an unknown, kind 11, stands for is not known yet.
 let await_future :=
   | (b e : bytes) (atom at : u32) : u32 -> (
+    let base  := loan_count e;
     let found := resolve e (synth b e atom use_consume);
+    let _     := flag_loans e base loan_owing false;
     match type_kind e found with
       | _ when elaborate_failed e -> 0
       | 11 -> unsupported e missing_expression at
       | 14 -> (
-        let _ := add_effect_word e (type_effects e found);
-        let _ := add_effect_word e effect_async;
-        type_first e found
+        let _  := add_effect_word e (type_effects e found);
+        let _  := add_effect_word e effect_async;
+        let ty := type_first e found;
+        let _  := end_value e base held_by_value (opposite (loan_free e ty));
+        ty
       )
       | _  -> reject_rule e rule_type at
   )
@@ -593,6 +630,7 @@ let synth_apply :=
     let argument := next_sibling b head;
     let base     := load_word e 64;
     let top      := load_word e 60;
+    let rows     := loan_count e;
     let generic  := names_default b e head;
     let nominal  := match generic with
       | true  -> 0
@@ -619,6 +657,9 @@ let synth_apply :=
         let value := construct b e nominal argument;
         apply_arguments b e value (next_sibling b argument) 0
       );
+    let _ := match retained with
+      | true  -> 0
+      | false -> end_call b e head argument rows result;
     let _ := store_word e 60 top;
     let _ := store_word e 64 base;
     result

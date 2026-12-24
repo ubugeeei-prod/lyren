@@ -51,10 +51,10 @@ let execution_cases :=
 let local_cases :=
   | (_ : u32) : bytes -> (
     let values   := "bound_value bound_width bound_wide bound_initializer bound_once ";
-    let scopes   := "bound_scope bound_failure bound_loan bound_dangling bound_unread ";
+    let scopes   := "bound_scope bound_failure bound_loan bound_dangling ";
     let captures := "bound_capture bound_inside bound_hiding bound_beside ";
     let futures  := "bound_future bound_cancelled bound_guard bound_numeral ";
-    let fields   := "bound_fields input_fields bound_budget ";
+    let fields   := "bound_fields input_fields bound_budget bound_opaque bound_unread ";
     let later    := append_bytes captures (append_bytes futures fields);
     append_bytes values (append_bytes scopes later)
   )
@@ -169,24 +169,38 @@ let request_input :=
     file
   )
 
+// What goes between a verdict and the run that follows it: a space after an
+// accepted program, and "; " after one refused for a loan that a value
+// keeps, whose run is a witness of what the rule prevents. No run follows
+// any other verdict.
+let run_separator :=
+  | (said : bytes) (n : u32) : bytes -> match true with
+    | _ when begins said "accepted" n           -> " "
+    | _ when begins said "rejected ownership" n -> "; "
+    | _ when begins said "unsupported region" n -> "; "
+    | _                                         -> ""
+
+let begins :=
+  | (said prefix : bytes) (n : u32) : bool -> match n < size prefix with
+    | true  -> false
+    | false -> equal_prefix said prefix (size prefix)
+
 // Append the line that a filter wrote to said, without the line break, to
-// the listing. Return whether it accepted. The line goes through the join
-// buffer, which the filter's input no longer needs, so no fixture takes
-// arena space for it.
+// the listing. Return what separates it from a run. The line goes through
+// the join buffer, which the filter's input no longer needs, so no fixture
+// takes arena space for it.
 let listed :=
-  | (buffer : bytes) (listing : u32) (said : bytes) : bool -> (
+  | (buffer : bytes) (listing : u32) (said : bytes) : bytes -> (
     let n := checked (read_file said buffer) said;
     let _ := require (0 < n) "empty verdict";
     let _ := write_part listing buffer 0 (n - 1);
-    match n < 8 with
-      | true  -> false
-      | false -> equal_prefix buffer "accepted" 8
+    run_separator buffer n
   )
 
 // The run filter writes the trace of the run that the request asks for,
 // and the observer prints the line.
 let evaluated :=
-  | (dir buffer : bytes) (listing : u32) (request image : bytes) : bool -> (
+  | (dir buffer : bytes) (listing : u32) (request image : bytes) : bytes -> (
     let traced   := append_bytes dir "execution-trace";
     let said     := append_bytes dir "execution-said";
     let runner   := append_bytes dir "execution-evaluate";
@@ -198,21 +212,23 @@ let evaluated :=
   )
 
 // Write the fixture's tree image and check it with request C. Once the
-// checker accepts it, the evaluator runs it with request L, so the line
-// lists its log entries, and the observation follows the verdict.
+// checker accepts it, or refuses it for a loan that a value keeps, the
+// evaluator runs it with request L, so the line lists its log entries, and
+// the observation follows the verdict.
 let run_fixture :=
   | (dir buffer : bytes) (listing : u32) (id path : bytes) : u32 -> (
-    let image := append_bytes dir "execution-image";
-    let parse := append_bytes dir "execution-parse";
-    let _     := run dir parse (request_input dir buffer "I" path) image false 0;
-    let _     := write_part listing id 0 (size id);
-    let _     := write_part listing " " 0 1;
-    let said  := append_bytes dir "execution-said";
-    let _     := check_image dir buffer "execution" image said;
-    let _     := match listed buffer listing said with
-      | false -> false
-      | true  -> (
-        let _ := write_part listing " " 0 1;
+    let image   := append_bytes dir "execution-image";
+    let parse   := append_bytes dir "execution-parse";
+    let _       := run dir parse (request_input dir buffer "I" path) image false 0;
+    let _       := write_part listing id 0 (size id);
+    let _       := write_part listing " " 0 1;
+    let said    := append_bytes dir "execution-said";
+    let _       := check_image dir buffer "execution" image said;
+    let between := listed buffer listing said;
+    let _       := match size between with
+      | 0 -> between
+      | _ -> (
+        let _ := write_part listing between 0 (size between);
         evaluated dir buffer listing "L" image
       );
     write_part listing "\n" 0 1
