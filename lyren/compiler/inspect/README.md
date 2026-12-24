@@ -334,7 +334,7 @@ hot 1 of 16 suite @9778
 | `not instrumented` | The routine or an entry code is missing, or another record writes or branches into them. |
 | `malformed trace@N` | The code at offset N of the run is cut off or holds a byte from 128 up where one below 128 belongs. |
 | `unexpected trace@N` | The code at offset N names a function the image does not have. |
-| `run limit` | The run passes 2 MiB. |
+| `run limit` | The run passes 4 MiB. |
 
 The trace carries no identity of its own, so a run of another image with
 as many functions would count the same way.
@@ -372,9 +372,10 @@ the checked-in [compiler.b0](../../bootstrap/c0/core/compiler.b0) in
 1.9 s.
 
 The report's fuel bounds the run limit. Short entry codes cost it the
-most per byte: 2 MiB of them took 1.0 s of user time, 2.5 MB still ran
-within the native fuel and 3 MB did not. These figures describe one
-machine and set no performance claim.
+most per byte: 2.5 MB of them ran within the native fuel of one MiB of
+memory and 3 MB did not. So [memory.lyr](memory.lyr) gives the report two MiB,
+which come with twice the fuel. C0 compiling its own source writes a run of
+2.1 MB.
 
 ### Session
 
@@ -522,7 +523,7 @@ files after the modules go behind `--`.
 | `lookup` | the reader | `lookup.lyr` |
 | `size` | the reader, `functions` | `sizes.lyr` |
 | `profile` | the reader, `functions emit codes` | `profile.lyr` |
-| `report` | the reader, `functions codes` | `report.lyr` |
+| `report` | the reader, `memory functions codes` | `report.lyr` |
 | `session` | | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr`, bound and linked |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and
