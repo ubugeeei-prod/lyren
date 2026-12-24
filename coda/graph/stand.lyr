@@ -1,0 +1,198 @@
+// What a pass finds out about one function. Another value or a literal can
+// stand for a value, a value that nobody needs is not live, and a switch can
+// always take the same edge. rewrite.lyr turns this into a new function.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.names
+
+// Two bytes for each value: the number of the one that stands for it, which
+// is its own at first, or from 32768 on the row of a literal.
+let table := places.own
+
+// Two bytes for each value: the cell of its instruction, counted from the
+// start of the function, or 0 for an input of a block.
+let definitions := places.own + 32768
+
+// Two bytes for each value that every pass can use on its own.
+let {public} spare := places.own + 65536
+
+// One byte for each value that is live.
+let marks := places.own + 98304
+
+// Two bytes for each block that rewrite.lyr uses.
+let {public} numbers := places.own + 114688
+
+let literal_count    := places.own + 122880
+
+let start            := places.own + 122884
+
+// The rest of this space is for rewrite.lyr.
+let {public} rest := places.own + 122888
+
+// Eight bytes for each literal. If there are more, the others are unknown.
+let literals     := places.own + 123904
+
+let literal_room := 7900
+
+let base         := 32768
+
+// Four bytes for each block: the edge that its switch always takes, or 0.
+let decided :=
+  | (n : u32) : u32 -> places.visits + 4 * n
+
+let {public} meaning := (
+  | other_value
+  | known
+)
+
+let direct :=
+  | (b : bytes) (v : u32) : u32 -> cells.load b (table + 2 * v)
+
+let {public} set :=
+  | (b : bytes) (v to : u32) : u32 -> cells.store b (table + 2 * v) to
+
+// The value or the literal that stands for a value in the end.
+let {public} resolve :=
+  | (b : bytes) (v : u32) : u32 -> match v < base with
+    | false -> v
+    | true  -> (
+      let to := direct b v;
+      match to = v with
+        | true  -> v
+        | false -> resolve b to
+    )
+
+// The value whose definition stays and is used in the place of this one.
+let {public} carrier :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let to := direct b v;
+    match true with
+      | _ when to = v    -> v
+      | _ when to < base -> carrier b to
+      | _                -> v
+  )
+
+let {public} meaning_of :=
+  | (v : u32) : meaning -> match v < base with
+    | true  -> other_value
+    | false -> known
+
+let {public} low :=
+  | (b : bytes) (v : u32) : u32 -> cells.load4 b (literals + 8 * (v - base))
+
+let {public} high :=
+  | (b : bytes) (v : u32) : u32 -> cells.load4 b (literals + 8 * (v - base) + 4)
+
+// Let a literal stand for a value if there is room. Return how many values
+// changed.
+let {public} set_literal :=
+  | (b : bytes) (v bottom top : u32) : u32 -> (
+    let n := cells.load4 b literal_count;
+    match n = literal_room with
+      | true  -> 0
+      | false -> (
+        let _ := cells.store4 b (literals + 8 * n) bottom;
+        let _ := cells.store4 b (literals + 8 * n + 4) top;
+        let _ := cells.store4 b literal_count (n + 1);
+        let _ := set b v (base + n);
+        1
+      )
+  )
+
+// The place of the instruction that defines a value, or 0 for an input.
+let {public} definition :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let index := cells.load b (definitions + 2 * v);
+    match index with
+      | 0 -> 0
+      | _ -> cells.load4 b start + 2 * index
+  )
+
+let {public} is_live :=
+  | (b : bytes) (v : u32) : bool -> get (b, marks + v) = 1
+
+let {public} set_live :=
+  | (b : bytes) (v live : u32) : u32 -> put (b, marks + v, live)
+
+let {public} way :=
+  | (b : bytes) (n : u32) : u32 -> cells.load4 b (decided n)
+
+let {public} set_way :=
+  | (b : bytes) (n edge : u32) : u32 -> cells.store4 b (decided n) edge
+
+// The edges that a block can take.
+let {public} edges :=
+  | (b : bytes) (n : u32) : (u32, u32) -> (
+    let edge := way b n;
+    match edge with
+      | 0 -> flow.ending b n |> code.first_edge b
+      | _ -> (edge, 1)
+  )
+
+// Start with every value standing for itself. The function was checked.
+let {public} begin :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := cells.store4 b start at;
+    let _ := cells.store4 b literal_count 0;
+    code.blocks b at |> cells.load b |> blocks b 0
+  )
+
+let blocks :=
+  | (b : bytes) (n count : u32) : u32 -> match n = count with
+    | true  -> 0
+    | false -> (
+      let _     := set_way b n 0;
+      let list  := flow.start b n;
+      let first := flow.first_value b n;
+      let next  := first + cells.load b list;
+      let _     := define b 0 first next;
+      let _     := instructions b (code.after_list b list) (flow.ending b n) next;
+      blocks b (n + 1) count
+    )
+
+let define :=
+  | (b : bytes) (index v stop : u32) : u32 -> match v = stop with
+    | true  -> 0
+    | false -> (
+      let _ := set b v v;
+      let _ := cells.store b (definitions + 2 * v) index;
+      let _ := set_live b v 1;
+      define b index (v + 1) stop
+    )
+
+let instructions :=
+  | (b : bytes) (at stop v : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let next := v + defined b at;
+      let _    := define b ((at - cells.load4 b start) / 2) v next;
+      let _    := match code.form b at with
+        | words.literal  -> match code.type b at with
+          | 0 -> set_literal b v (cells.load4 b (at + 2)) 0
+          | _ -> cells.load4 b (at + 6) |> set_literal b v (cells.load4 b (at + 2))
+        | words.pair     -> 0
+        | words.single   -> 0
+        | words.calling  -> 0
+        | words.formless -> 0;
+      instructions b (code.after b at) stop next
+    )
+
+// How many values an instruction defines.
+let {public} defined :=
+  | (b : bytes) (at : u32) : u32 -> match code.form b at with
+    | words.literal  -> 1
+    | words.pair     -> 1
+    | words.single   -> 1
+    | words.calling  -> cells.load b (at + 2) |> names.code b |> code.results b
+      |> cells.load b
+    | words.formless -> 0
+
+let env.module := env.coda.graph.stand

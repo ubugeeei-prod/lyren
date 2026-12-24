@@ -8,7 +8,9 @@
 // Then it gives the interpreter the requests of runs.txt, whose lines are
 // `NAME | MODULE | REQUEST | ANSWER`, and the compiled module to the engine
 // of the Wasm suite. A fifth part says what the way through WebAssembly
-// answers instead. At last it compares the two ways on generated modules.
+// answers instead. A result also has to be the same after the passes, whose
+// own output is in passes.txt. At last it compares the ways on generated
+// modules.
 let main :=
   | (_ : u32) -> (
     let _      := select_output 2;
@@ -25,9 +27,17 @@ let main :=
     let runs   := every_line dir "runs.txt" evaluated;
     let _      := show (digits runs);
     let _      := show " runs got their answers from its interpreter\n";
+    let passes := every_line dir "passes.txt" rewritten;
+    let _      := show (digits passes);
+    let _      := show " requests got their answers from the passes\n";
+    let _      := every_line dir "sweep.txt" swept;
+    let _      := show "the passes keep each operation for all 8-bit inputs\n";
+    let _      := in_child dir "wrong_rule"  controlled;
+    let _      := in_child dir "wrong_graph" controlled;
+    let _      := show "a wrong rule was noticed, and an invalid graph dropped\n";
     let _      := every_seed dir "tame " 1 40;
     let _      := every_seed dir "wild " 1 40;
-    show "80 generated modules ran the same way as WebAssembly\n"
+    show "80 generated modules ran the same way in four forms\n"
   )
 
 // What a line is for.
@@ -37,6 +47,9 @@ let task := (
   | verified
   | emitted
   | evaluated
+  | rewritten
+  | swept
+  | controlled
   | generated
 )
 
@@ -47,8 +60,11 @@ let build_tools :=
     let _     := build_tool dir "coda/graph/" check "check";
     let runs  := append_bytes early "number request run run_main";
     let _     := build_tool dir "coda/graph/" runs "run";
-    let wasm  := append_bytes early "request shape binary wasm compile_main";
+    let wasm  := append_bytes early "shape binary wasm compile_main";
     let _     := build_tool dir "coda/graph/" wasm "compile";
+    let more  := "number stand rewrite fold dead print passes ";
+    let list  := append_bytes early (append_bytes more "optimize_main");
+    let _     := build_tool dir "coda/graph/" list "optimize";
     let store := "coda/graph/places coda/graph/cells coda/graph/words ";
     let known := append_bytes store "coda/graph/text ";
     let rows  := append_bytes known "tests/compiler/coda-graph/rows";
@@ -57,6 +73,11 @@ let build_tools :=
     let _     := build_tool dir "" (append_bytes known rest) "numbers";
     let _     := build_tool dir "tests/compiler/coda-graph/" "limits" "limits";
     let _     := build_tool dir "tests/compiler/coda-graph/" "grow"   "grow";
+    let _     := build_tool dir "tests/compiler/coda-graph/" "sweep"  "sweep";
+    let sweep := append_bytes dir "sweep";
+    let input := append_bytes dir "sweep.json";
+    let _     := run dir sweep (fixture "sweep.txt") input false 0;
+    let _     := optimized dir "optimize" "write fold dead" input "swept.json";
     build_engine dir
   )
 
@@ -117,12 +138,15 @@ let in_child :=
     match pid with
       | 0 -> (
         let _ := match use with
-          | built     -> build_tools dir
-          | computed  -> numbers_agree dir
-          | verified  -> verify_line dir line
-          | emitted   -> compile_line dir line
-          | evaluated -> run_line dir line
-          | generated -> compare_line dir line;
+          | built      -> build_tools dir
+          | computed   -> numbers_agree dir
+          | verified   -> verify_line dir line
+          | emitted    -> compile_line dir line
+          | evaluated  -> run_line dir line
+          | rewritten  -> rewrite_line dir line
+          | swept      -> sweep_line dir line
+          | controlled -> control dir line
+          | generated  -> compare_line dir line;
         process_exit 0
       )
       | _ -> expect_exit pid 0 (slice line 0 (find line 124 0))
@@ -130,8 +154,7 @@ let in_child :=
 
 let verify_line :=
   | (dir line : bytes) : u32 -> (
-    let input  := append_bytes dir "module.json";
-    let _      := write_module dir input (part line 1) (part line 2);
+    let input  := module_file dir (part line 1) (part line 2);
     let check  := append_bytes dir "check";
     let answer := part line 3;
     match same answer "valid" with
@@ -141,8 +164,7 @@ let verify_line :=
 
 let compile_line :=
   | (dir line : bytes) : u32 -> (
-    let input  := append_bytes dir "module.json";
-    let _      := write_module dir input (part line 1) (part line 2);
+    let input  := module_file dir (part line 1) (part line 2);
     let answer := part line 3;
     match same answer "valid" with
       | true  -> compiled dir input
@@ -165,21 +187,116 @@ let run_line :=
   | (dir line : bytes) : u32 -> (
     let input   := module_path dir (part line 1);
     let request := part line 2;
-    let text   := load_within 131072 input |> append_bytes "\n" |> append_bytes request;
-    let answer := part line 3;
-    let whole  := append_bytes answer "\n";
-    let exe    := append_bytes dir    "run";
+    let text    := with_request dir request input;
+    let answer  := part line 3;
+    let whole   := append_bytes answer "\n";
+    let exe     := append_bytes dir    "run";
     match get (answer, 0) with
-      | 105 -> observe dir exe text 0 whole
+      | 105 -> observe_file dir exe text 0 whole
       | 114 -> (
-        let _ := observe dir exe text 0 whole;
+        let _ := observe_file dir exe text 0 whole;
+        let _ := after_passes dir input request whole;
         engine_line dir input request answer line
       )
       | 116 -> (
-        let _ := observe dir exe text 0 whole;
+        let _ := observe_file dir exe text 0 whole;
+        let _ := after_passes dir input request whole;
         engine_line dir input request answer line
       )
-      | _   -> observe dir exe text 1 whole
+      | _   -> observe_file dir exe text 1 whole
+  )
+
+// A module after passes has to give the answer that it gave before.
+let after_passes :=
+  | (dir input request whole : bytes) : u32 -> (
+    let _ := optimized dir "optimize" "write fold dead" input "new.json";
+    must_run dir (append_bytes dir "new.json") request whole
+  )
+
+let optimized :=
+  | (dir tool request input leaf : bytes) : u32 -> (
+    let whole := with_request dir request input;
+    run dir (append_bytes dir tool) whole (append_bytes dir leaf) false 0
+  )
+
+// Write a file with the request and then the module, whose text is too long
+// to keep in this small arena. Return its path.
+let with_request :=
+  | (dir request input : bytes) : bytes -> (
+    let path := append_bytes dir     "request";
+    let line := append_bytes request "\n";
+    let fd   := checked (open_file path 577 384) path;
+    let _    := write_part fd line 0 (size line);
+    let _    := source_part fd (alloc 4096) input;
+    let _    := checked (host_close fd) path;
+    path
+  )
+
+let must_run :=
+  | (dir input request whole : bytes) : u32 ->
+    observe_file dir (append_bytes dir "run") (with_request dir request input) 0 whole
+
+// The answer is `= MODULE` for the text of a module, `! LINE` for a line
+// with status 1, or else the lines of a report with "; " between them.
+let rewrite_line :=
+  | (dir line : bytes) : u32 -> (
+    let input  := module_file dir (part line 1) (part line 2);
+    let whole  := with_request dir (part line 3) input;
+    let answer := part line 4;
+    let rest   := slice answer 2 (size answer);
+    let exe    := append_bytes dir "optimize";
+    match get (answer, 0) with
+      | 61 -> module_path dir rest |> load |> observe_file dir exe whole 0
+      | 33 -> append_bytes rest "\n" |> observe_file dir exe whole 1
+      | _  -> lines_of answer |> observe_file dir exe whole 0
+  )
+
+let lines_of :=
+  | (text : bytes) : bytes -> (
+    let stop := find text 59 0;
+    let line := append_bytes (slice text 0 stop) "\n";
+    match stop < size text with
+      | false -> line
+      | true  -> slice text (stop + 2) (size text) |> lines_of |> append_bytes line
+  )
+
+let sweep_line :=
+  | (dir line : bytes) : u32 ->
+    append_bytes (part line 2) "\n"
+      |> must_run dir (append_bytes dir "swept.json") (part line 1)
+
+// Build the passes with a mistake. A rule with a wrong result leaves a valid
+// module, so only a run can notice it. Code that uses other values is
+// refused by the verifier, and then the old code has to stay.
+let control :=
+  | (dir name : bytes) : u32 -> match same name "wrong_rule" with
+    | true  -> (
+      let old := "words.sub   -> sum b type v y x";
+      let _   := build_edited dir name old "words.sub   -> sum b type v y y";
+      let _   := optimized dir name "write fold" (append_bytes dir "sweep.json")
+        "swept.json";
+      let request := "150000 sub 127 0 1 -1 2 31 32 64 -2147483648";
+      must_run dir (append_bytes dir "swept.json") request "return 1\n"
+    )
+    | false -> (
+      let old   := "(stand.spare + 2 * v) n";
+      let _     := build_edited dir name old "(stand.spare + 2 * v) (n + 1)";
+      let input := fixture "modules/joins.json";
+      let exe   := append_bytes dir name;
+      let whole := with_request dir "report dead" input;
+      let _     := observe_file dir exe whole 0
+        "dead main refused G1@main.0.0\ncells 52 52\n";
+      let again := with_request dir "write dead" input;
+      load input |> observe_file dir exe again 0
+    )
+
+let build_edited :=
+  | (dir name old new : bytes) : u32 -> (
+    let source := load_within 131072 (append_bytes dir "optimize.lyr");
+    let unit   := append_bytes dir (append_bytes name ".lyr");
+    let _      := edited source old new |> save unit;
+    let _      := compile dir unit name;
+    0
   )
 
 let engine_line :=
@@ -203,8 +320,8 @@ let must_answer :=
       | false -> fail (append_bytes "the engine disagrees: " request)
 
 // The line is a request to grow.lyr, which writes a request and a module.
-// The run has to end with a result. Only an edge to any segment can make a
-// loop that the compiler does not support.
+// The run has to end with a result, and so does the one of the module after
+// passes. Both modules also go through WebAssembly.
 let compare_line :=
   | (dir line : bytes) : u32 -> (
     let input  := append_bytes dir "seed";
@@ -219,8 +336,18 @@ let compare_line :=
       | _   -> 0;
     let text    := load whole;
     let stop    := find text 10 0;
+    let request := slice text 0 stop;
     let module  := append_bytes dir "module.json";
     let _       := slice text (stop + 1) (size text) |> save module;
+    let _       := same_as_wasm dir line request module wanted;
+    let _       := after_passes dir module request wanted;
+    same_as_wasm dir line request (append_bytes dir "new.json") wanted
+  )
+
+// Only an edge to any segment can make a loop that the compiler does not
+// support.
+let same_as_wasm :=
+  | (dir line request module wanted : bytes) : u32 -> (
     let wasm    := append_bytes dir "case.wasm";
     let error   := append_bytes dir "stderr";
     let command := arg (append_bytes dir "compile", no_args);
@@ -229,30 +356,33 @@ let compare_line :=
       | failed _   -> fail line
       | signaled _ -> fail line
       | exited n   -> match n with
-        | 0 -> must_answer dir (slice text 0 stop) wanted
+        | 0 -> must_answer dir request wanted
         | _ -> (
           let _ := require (get (line, 0) = 119) line;
           expect line wasm "unsupported loop with two entries\n"
         )
   )
 
-let write_module :=
-  | (dir input name edit : bytes) : u32 -> match same name "limit" with
-    | true  -> (
-      let request := append_bytes dir "request";
-      let _       := save request (append_bytes edit "\n");
-      run dir (append_bytes dir "limits") request input false 0
-    )
-    | false -> (
-      let text := load (module_path dir name);
-      match same edit "-" with
-        | true  -> save input text
-        | false -> (
-          let arrow := place_of edit " => " 0;
-          let new   := slice edit (arrow + 4) (size edit);
-          edited text (slice edit 0 arrow) new |> save input
-        )
-    )
+// The path of a module, which is DIR/module.json unless it stays as it is.
+let module_file :=
+  | (dir name edit : bytes) : bytes -> (
+    let made := append_bytes dir "module.json";
+    match true with
+      | _ when same name "limit" -> (
+        let request := append_bytes dir "request";
+        let _       := save request (append_bytes edit "\n");
+        let _       := run dir (append_bytes dir "limits") request made false 0;
+        made
+      )
+      | _ when same edit "-"     -> module_path dir name
+      | _ -> (
+        let text  := load (module_path dir name);
+        let arrow := place_of edit " => " 0;
+        let new   := slice edit (arrow + 4) (size edit);
+        let _     := edited text (slice edit 0 arrow) new |> save made;
+        made
+      )
+  )
 
 // The example, a module made of rows, or a file of this suite.
 let module_path :=

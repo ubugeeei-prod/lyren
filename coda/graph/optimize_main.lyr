@@ -1,0 +1,226 @@
+// Run passes over a module of Wire v1. The first line of the input is
+// `write` or `report` and then the passes in their order. The output is the
+// new module, or a line for each function that a pass changed.
+//
+// A pass writes every function that it changes again, and the verifier
+// checks the new code. What it refuses is dropped, and the function stays
+// as it was. So a wrong pass can give wrong numbers, which the interpreter
+// has to find, but never an invalid module.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.text
+
+let env.coda.graph.names
+
+let env.coda.graph.reader
+
+let env.coda.graph.flow
+
+let env.coda.graph.check
+
+let env.coda.graph.stand
+
+let env.coda.graph.rewrite
+
+let env.coda.graph.print
+
+let env.coda.graph.passes
+
+// The words of the request wait here until the module is read.
+let line      := stand.rest + 600
+
+let line_room := 400
+
+// A pass reads and checks each function, so the work grows with both the
+// cells and the passes. This much fits the budget of a native tool.
+let most_work := 4500000
+
+// The module is in one of two spaces of this size, and each pass moves it
+// to the other.
+let room := places.code_stop - places.code
+
+// What the output is.
+let output := (
+  | new_module
+  | changes
+)
+
+let main :=
+  | (_ : u32) -> (
+    let b     := alloc places.extent;
+    let last  := take b line;
+    let first := after b line;
+    let count := count_passes b first last 0;
+    let kind  := match true with
+      | _ when text.is_word b line "write"  -> new_module
+      | _ when text.is_word b line "report" -> changes
+      | _                                   -> no_output 0;
+    let _    := reader.module b;
+    let _    := check.module b;
+    let stop := cells.load4 b places.code_end;
+    let had  := (stop - places.code) / 2;
+    let _    := match most_work < had * (45 + 20 * count) with
+      | true  -> text.stop "unsupported size"
+      | false -> 0;
+    let (at, end) := each b kind first last places.code stop;
+    match kind with
+      | new_module -> print.module b at end
+      | changes    -> (
+        let _ := text.show    "cells ";
+        let _ := text.decimal had;
+        let _ := write 32;
+        let _ := text.decimal ((end - at) / 2);
+        write 10
+      )
+  )
+
+let no_output :=
+  | (_ : u32) : output -> (
+    let _ := text.stop "malformed request";
+    changes
+  )
+
+// Read the line and return its end. Each word has a space behind it.
+let take :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let x := read 0;
+    let _ := match at < line + line_room with
+      | true  -> 0
+      | false -> text.stop "malformed request";
+    match x with
+      | 10 -> (
+        let _ := put (b, at, 32);
+        at + 1
+      )
+      | _ when 126 < x -> text.stop "malformed request"
+      | _ -> (
+        let _ := put (b, at, x);
+        take b (at + 1)
+      )
+  )
+
+let after :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 32 -> at + 1
+    | _  -> after b (at + 1)
+
+// Every word has to name a pass, before the module is read.
+let count_passes :=
+  | (b : bytes) (word last count : u32) : u32 -> match word < last with
+    | false -> count
+    | true  -> (
+      let _ := passes.named b word;
+      count_passes b (after b word) last (count + 1)
+    )
+
+// Run the pass of each word over the functions from one place to another.
+// Return where they stand in the end.
+let each :=
+  | (b : bytes) (kind : output) (word last at stop : u32) : (u32, u32) ->
+    match word < last with
+      | false -> (at, stop)
+      | true  -> (
+        let to  := other at;
+        let _   := cells.store4 b rewrite.stop (to + room);
+        let end := functions b (passes.named b word) kind at stop to;
+        let _   := place_names b to end;
+        each b kind (after b word) last to end
+      )
+
+let other :=
+  | (at : u32) : u32 -> match at < places.other_code with
+    | true  -> places.other_code
+    | false -> places.code
+
+let place_names :=
+  | (b : bytes) (at stop : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let _    := names.set_code b (cells.load b at) at;
+      let next := flow.survey b at;
+      place_names b next stop
+    )
+
+let functions :=
+  | (b : bytes) (it : passes.pass) (kind : output) (at stop to : u32) : u32 ->
+    match at = stop with
+      | true  -> to
+      | false -> (
+        let next := check.examine b at;
+        let (how, count, end) := function b it at next to;
+        let _ := match kind with
+          | new_module -> 0
+          | changes    -> report b it (cells.load b at) how count;
+        functions b it kind next stop end
+      )
+
+let outcome := (
+  | unchanged
+  | changed
+  | refused
+  | too_large
+)
+
+// Return how a function fared, how many changes there were, and the place
+// after its new or old code.
+let function :=
+  | (b : bytes) (it : passes.pass) (at next to : u32) : (outcome, u32, u32) ->
+    match next - at < 131072 with
+      | false -> (too_large, 0, keep b at next to)
+      | true  -> (
+        let _     := stand.begin b at;
+        let count := passes.find b it at;
+        match count with
+          | 0 -> (unchanged, 0, keep b at next to)
+          | _ -> attempt b at next to count
+      )
+
+// The new code only stays if the verifier accepts it.
+let attempt :=
+  | (b : bytes) (at next to count : u32) : (outcome, u32, u32) -> (
+    let end := rewrite.function b at to;
+    match get (b, rewrite.is_full) with
+      | 0 -> (
+        let _ := check.examine b to;
+        match check.refused b with
+          | 0 -> (changed, count, end)
+          | _ -> (refused, count, keep b at next to)
+      )
+      | _ -> (too_large, count, keep b at next to)
+  )
+
+// Other functions can have taken the room for this one.
+let keep :=
+  | (b : bytes) (at next to : u32) : u32 ->
+    match cells.load4 b rewrite.stop < to + (next - at) with
+      | true  -> text.stop "unsupported size"
+      | false -> cells.copy b at next to
+
+let report :=
+  | (b : bytes) (it : passes.pass) (f : u32) (how : outcome) (count : u32) : u32 ->
+    match how with
+      | unchanged -> 0
+      | changed   -> (
+        let _ := start_line b it f;
+        let _ := text.decimal count;
+        write 10
+      )
+      | refused   -> (
+        let _ := start_line b it f;
+        let _ := text.show "refused ";
+        check.print b
+      )
+      | too_large -> (
+        let _ := start_line b it f;
+        text.show "too large\n"
+      )
+
+let start_line :=
+  | (b : bytes) (it : passes.pass) (f : u32) : u32 -> (
+    let _ := passes.name it |> text.show;
+    let _ := write 32;
+    let _ := names.print b f;
+    write 32
+  )

@@ -1,0 +1,322 @@
+// Write a function again with what stand.lyr knows about it. The blocks that
+// a path still reaches come in reverse postorder, so a value stands before
+// its uses.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.stand
+
+// Where the space for the new code ends, and whether it was too small.
+let {public} stop    := stand.rest
+
+let {public} is_full := stand.rest + 4
+
+// The new number of each value.
+let number_of :=
+  | (b : bytes) (v : u32) : u32 -> cells.load b (stand.spare + 2 * stand.carrier b v)
+
+let set_number :=
+  | (b : bytes) (v n : u32) : u32 -> cells.store b (stand.spare + 2 * v) n
+
+let cell :=
+  | (b : bytes) (x at : u32) : u32 -> match at + 2 < cells.load4 b stop with
+    | true  -> (
+      let _ := cells.store b at x;
+      at + 2
+    )
+    | false -> (
+      let _ := put (b, is_full, 1);
+      at
+    )
+
+let word :=
+  | (b : bytes) (n at : u32) : u32 -> cell b (n % 65536) at |> cell b (n / 65536)
+
+let copy :=
+  | (b : bytes) (from last to : u32) : u32 -> match from = last with
+    | true  -> to
+    | false -> cell b (cells.load b from) to |> copy b (from + 2) last
+
+// Write the function at a place and return the place after it.
+let {public} function :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let reached := flow.order b 0;
+    let _       := clear b (cells.load b (code.blocks b at)) 0;
+    let _       := put (b, is_full, 0);
+    let _       := reach b 0 0 |> spread b;
+    let count   := order b reached 0 0;
+    let list    := code.blocks b at;
+    copy b at list to |> cell b count |> blocks b reached 0 0
+  )
+
+let number_at :=
+  | (n : u32) : u32 -> stand.numbers + 2 * n
+
+let clear :=
+  | (b : bytes) (count n : u32) : u32 -> match n = count with
+    | true  -> 0
+    | false -> (
+      let _ := cells.store b (number_at n) 0;
+      clear b count (n + 1)
+    )
+
+// Mark a block that a path reaches, and keep it for a visit.
+let reach :=
+  | (b : bytes) (n waiting : u32) : u32 -> match cells.load b (number_at n) with
+    | 0 -> (
+      let _ := cells.store b (number_at n) 1;
+      let _ := cells.store b (stand.spare + 2 * waiting) n;
+      waiting + 1
+    )
+    | _ -> waiting
+
+let spread :=
+  | (b : bytes) (waiting : u32) : u32 -> match waiting with
+    | 0 -> 0
+    | _ -> (
+      let n := cells.load b (stand.spare + 2 * (waiting - 1));
+      let (way, left) := stand.edges b n;
+      targets b way left (waiting - 1) |> spread b
+    )
+
+let targets :=
+  | (b : bytes) (way left waiting : u32) : u32 -> match left with
+    | 0 -> waiting
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let more := reach b (cells.load b way) waiting;
+      targets b following rest more
+    )
+
+// Give the marked blocks their new numbers. Return how many there are.
+let order :=
+  | (b : bytes) (reached k next : u32) : u32 -> match k = reached with
+    | true  -> next
+    | false -> (
+      let n := flow.nth b reached k;
+      match cells.load b (number_at n) with
+        | 0 -> order b reached (k + 1) next
+        | _ -> (
+          let _ := cells.store b (number_at n) next;
+          order b reached (k + 1) (next + 1)
+        )
+    )
+
+let blocks :=
+  | (b : bytes) (reached k value to : u32) : u32 -> match k = reached with
+    | true  -> to
+    | false -> (
+      let n    := flow.nth b reached k;
+      let here := match n with
+        | 0 -> 1
+        | _ -> cells.load b (number_at n);
+      match here with
+        | 0 -> blocks b reached (k + 1) value to
+        | _ -> (
+          let (end, next) := block b n to value;
+          blocks b reached (k + 1) next end
+        )
+    )
+
+// Write a block. Return the place and the number of the next value.
+let block :=
+  | (b : bytes) (n to value : u32) : (u32, u32) -> (
+    let list  := flow.start b n;
+    let first := flow.first_value b n;
+    let last  := first + cells.load b list;
+    let types := kept b n first last 0 |> to_cell b to;
+    let (start, next) := inputs b n first last types value;
+    let (body_at, from) := known_inputs b n first last start next;
+    code_of b n (code.after_list b list) last body_at from
+  )
+
+let to_cell :=
+  | (b : bytes) (to x : u32) : u32 -> cell b x to
+
+// Whether an input stays one: the function's own do, and any other that is
+// needed and has nothing that stands for it.
+let stays_input :=
+  | (b : bytes) (n v : u32) : bool -> match n with
+    | 0 -> true
+    | _ -> match stand.resolve b v = v with
+      | true  -> stand.is_live b v
+      | false -> false
+
+let kept :=
+  | (b : bytes) (n v last count : u32) : u32 -> match v = last with
+    | true  -> count
+    | false -> match stays_input b n v with
+      | true  -> kept b n (v + 1) last (count + 1)
+      | false -> kept b n (v + 1) last count
+
+let inputs :=
+  | (b : bytes) (n v last to value : u32) : (u32, u32) -> match v = last with
+    | true  -> (to, value)
+    | false -> match stays_input b n v with
+      | true  -> (
+        let _    := set_number b v value;
+        let next := cell b (type_of b v) to;
+        inputs b n (v + 1) last next (value + 1)
+      )
+      | false -> inputs b n (v + 1) last to value
+
+let type_of :=
+  | (b : bytes) (v : u32) : u32 -> get (b, places.types + v)
+
+// An input with a known value becomes a literal at the start of its block.
+let known_inputs :=
+  | (b : bytes) (n v last to value : u32) : (u32, u32) -> match v = last with
+    | true  -> (to, value)
+    | false -> match n with
+      | 0 -> (to, value)
+      | _ -> (
+        let (next, more) := literal b v to value;
+        known_inputs b n (v + 1) last next more
+      )
+
+// Write a literal for a needed value that carries a known number.
+let literal :=
+  | (b : bytes) (v to value : u32) : (u32, u32) -> match is_written b v with
+    | false -> (to, value)
+    | true  -> (
+      let _     := set_number b v value;
+      let known := stand.resolve b v;
+      let type  := type_of b v;
+      let next  := cell b (256 * type) to |> word b (stand.low b known);
+      match type with
+        | 0 -> (next, value + 1)
+        | _ -> (word b (stand.high b known) next, value + 1)
+    )
+
+let is_written :=
+  | (b : bytes) (v : u32) : bool -> match stand.resolve b v |> stand.meaning_of with
+    | stand.other_value -> false
+    | stand.known -> match stand.carrier b v = v with
+      | true  -> stand.is_live b v
+      | false -> false
+
+let code_of :=
+  | (b : bytes) (n at v to value : u32) : (u32, u32) -> match at = flow.ending b n with
+    | true  -> (ending b n at to, value)
+    | false -> (
+      let (next, more) := instruction b at v to value;
+      code_of b n (code.after b at) (v + stand.defined b at) next more
+    )
+
+let instruction :=
+  | (b : bytes) (at v to value : u32) : (u32, u32) ->
+    match code.form b at with
+      | words.literal  -> simple b at v to value
+      | words.pair     -> simple b at v to value
+      | words.single   -> simple b at v to value
+      | words.calling  -> call b at v to value
+      | words.formless -> (to, value)
+
+// An instruction with one result, which can have become a literal.
+let simple :=
+  | (b : bytes) (at v to value : u32) : (u32, u32) -> match stand.resolve b v = v with
+    | false -> literal b v to value
+    | true  -> match stand.is_live b v with
+      | false -> (to, value)
+      | true  -> (
+        let _    := set_number b v value;
+        let last := code.after b at;
+        match code.form b at with
+          | words.literal  -> (copy b at last to, value + 1)
+          | words.pair     -> (
+            let start := cell b (cells.load b at) to;
+            (operands b (at + 2) last start, value + 1)
+          )
+          | words.single   -> (
+            let start := cell b (cells.load b at) to;
+            (operands b (at + 2) last start, value + 1)
+          )
+          | words.calling  -> (to, value)
+          | words.formless -> (to, value)
+      )
+
+let operands :=
+  | (b : bytes) (from last to : u32) : u32 -> match from = last with
+    | true  -> to
+    | false -> cells.load b from |> number_of b |> to_cell b to
+      |> operands b (from + 2) last
+
+let list_of :=
+  | (b : bytes) (list to : u32) : u32 ->
+    cell b (cells.load b list) to
+      |> operands b (list + 2) (code.after_list b list)
+
+let call :=
+  | (b : bytes) (at v to value : u32) : (u32, u32) -> (
+    let count := stand.defined b at;
+    let _     := number_results b v count value;
+    let next  := cell b 21 to |> cell b (cells.load b (at + 2)) |> list_of b (at + 4);
+    (next, value + count)
+  )
+
+let number_results :=
+  | (b : bytes) (v count value : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_number b v value;
+      number_results b (v + 1) (count - 1) (value + 1)
+    )
+
+let ending :=
+  | (b : bytes) (n at to : u32) : u32 -> match stand.way b n with
+    | 0 -> any_ending b at to
+    | _ -> cell b 23 to |> edge b (stand.way b n)
+
+let any_ending :=
+  | (b : bytes) (at to : u32) : u32 ->
+    match code.finish b at with
+      | words.return  -> cell b 22 to |> list_of b (at + 2)
+      | words.jump    -> cell b 23 to |> edge    b (at + 2)
+      | words.switch  -> (
+        let count := cells.load b (at + 4);
+        cell b 24 to
+          |> operands b (at + 2) (at + 4)
+          |> cell b count
+          |> cases b (at + 6) count
+      )
+      | words.tail    ->
+        cell b 25 to |> cell b (cells.load b (at + 2)) |> list_of b (at + 4)
+      | words.trap    -> cell b 26 to
+      | words.endless -> to
+
+let cases :=
+  | (b : bytes) (at left to : u32) : u32 -> match left with
+    | 0 -> edge b at to
+    | _ -> copy b at (at + 4) to
+      |> edge b (at + 4)
+      |> cases b (code.after_edge b (at + 4)) (left - 1)
+
+// An edge gives its target the inputs that are left.
+let edge :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let n     := cells.load b at;
+    let first := flow.first_value b n;
+    let last  := first + cells.load b (flow.start b n);
+    cell b (cells.load b (number_at n)) to
+      |> cell b (kept b n first last 0)
+      |> edge_values b (at + 4) n first last
+  )
+
+let edge_values :=
+  | (b : bytes) (at n v last to : u32) : u32 -> match v = last with
+    | true  -> to
+    | false -> (
+      let next := match stays_input b n v with
+        | true  -> cells.load b at |> number_of b |> to_cell b to
+        | false -> to;
+      edge_values b (at + 2) n (v + 1) last next
+    )
+
+let env.module := env.coda.graph.rewrite

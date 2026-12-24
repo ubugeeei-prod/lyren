@@ -44,6 +44,14 @@ each refusal and each answer. It also compares the last two on
 Keep `unsupported` apart from a refusal. A change of a rule starts in that page and in the
 [execution rules](../../../coda/.x/spec/semantics.md#version-1).
 
+An optimization of Wire v1 is a [pass](../../../coda/graph/README.md#optimize-a-module)
+of its own. It fills the table of stand.lyr and leaves the writing to
+rewrite.lyr. Take the next one from the
+[order of work](../../../coda/optimizations/order.md). Show its output in
+[passes.txt](../../../tests/compiler/coda-graph/README.md#passes), add it to the
+passes that the suite compares, and seed a mistake to see that a comparison
+notices it.
+
 For a wire change update every producer, verifier, consumer and version
 fixture. For optimization compare observable results, traps, effect order,
 reachability and source mapping before measuring size. Check

@@ -1,0 +1,275 @@
+// Compute what is known before the program runs: operations on literals,
+// operations that give one of their inputs or always the same number, and
+// the edge of a switch on a literal. An operation that would trap stays.
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.number
+
+let env.coda.graph.stand
+
+// Return how many values and switches changed.
+let {public} function :=
+  | (b : bytes) (count : u32) : u32 -> blocks b 0 count 0
+
+let blocks :=
+  | (b : bytes) (n count found : u32) : u32 -> match n = count with
+    | true  -> found
+    | false -> (
+      let list := flow.start b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let last := flow.ending b n;
+      let more := instructions b (code.after_list b list) last v found;
+      blocks b (n + 1) count (more + decide b n last)
+    )
+
+let instructions :=
+  | (b : bytes) (at last v found : u32) : u32 -> match at = last with
+    | true  -> found
+    | false -> (
+      let change := match code.form b at with
+        | words.literal  -> 0
+        | words.pair     -> pair b at v
+        | words.single   -> single b at v
+        | words.calling  -> 0
+        | words.formless -> 0;
+      let next := v + stand.defined b at;
+      instructions b (code.after b at) last next (found + change)
+    )
+
+let use :=
+  | (b : bytes) (v to : u32) : u32 -> (
+    let _ := stand.set b v to;
+    1
+  )
+
+let single :=
+  | (b : bytes) (at v : u32) : u32 -> (
+    let op := code.operation b at;
+    let x  := cells.load b (at + 2) |> stand.resolve b;
+    match stand.meaning_of x with
+      | stand.known -> (
+        let (low, high) := stand.low b x |> number.single op;
+        stand.set_literal b v low high
+      )
+      | stand.other_value -> match words.conversion_of op with
+        | words.wrap     -> narrowed b v x
+        | words.extend_u -> 0
+        | words.extend_s -> 0
+  )
+
+// The low half of a widened word is that word.
+let narrowed :=
+  | (b : bytes) (v x : u32) : u32 -> (
+    let at := stand.definition b x;
+    match at with
+      | 0 -> 0
+      | _ -> match code.operation b at - 19 < 2 with
+        | true  -> cells.load b (at + 2) |> use b v
+        | false -> 0
+  )
+
+let pair :=
+  | (b : bytes) (at v : u32) : u32 -> (
+    let op   := code.operation b at;
+    let type := code.type b at;
+    let x    := cells.load b (at + 2) |> stand.resolve b;
+    let y    := cells.load b (at + 4) |> stand.resolve b;
+    match stand.meaning_of x with
+      | stand.known -> match stand.meaning_of y with
+        | stand.known       -> both b op type v x y
+        | stand.other_value -> left_known b op type v x y
+      | stand.other_value -> match stand.meaning_of y with
+        | stand.known -> right_known b op type v x y
+        | stand.other_value -> match x = y with
+          | true  -> equals b op v x
+          | false -> 0
+  )
+
+let both :=
+  | (b : bytes) (op type v x y : u32) : u32 -> (
+    let (end, low, high) := number.pair op type (stand.low b x) (stand.high b x)
+      (stand.low b y) (stand.high b y);
+    match end with
+      | number.trapped -> 0
+      | number.defined -> stand.set_literal b v low high
+  )
+
+// Numbers that some operation treats in its own way.
+let special := (
+  | zero
+  | one
+  | ones
+  | ordinary
+)
+
+let special_of :=
+  | (b : bytes) (type x : u32) : special -> match stand.low b x with
+    | 0 -> match stand.high b x with
+      | 0 -> zero
+      | _ -> ordinary
+    | 1 -> match stand.high b x with
+      | 0 -> one
+      | _ -> ordinary
+    | 4294967295 -> match type with
+      | 0 -> ones
+      | _ -> match stand.high b x with
+        | 4294967295 -> ones
+        | _          -> ordinary
+    | _          -> ordinary
+
+// The left input is a literal, and the right one is not. A division stays,
+// since the divisor may be zero.
+let left_known :=
+  | (b : bytes) (op type v x y : u32) : u32 -> match words.arithmetic_of op with
+    | words.add   -> sum b type v x y
+    | words.mul   -> product b type v x y
+    | words.and   -> common b type v x y
+    | words.or    -> either b type v x y
+    | words.xor   -> sum b type v x y
+    | words.shl   -> of_zero b type v x
+    | words.shr_u -> of_zero b type v x
+    | words.shr_s -> of_zero b type v x
+    | words.sub   -> 0
+    | words.div_u -> 0
+    | words.rem_u -> 0
+    | words.div_s -> 0
+    | words.rem_s -> 0
+    | words.eq    -> 0
+    | words.ne    -> 0
+    | words.lt_u  -> 0
+    | words.lt_s  -> 0
+
+// The right input is the literal y.
+let right_known :=
+  | (b : bytes) (op type v x y : u32) : u32 -> match words.arithmetic_of op with
+    | words.add   -> sum b type v y x
+    | words.sub   -> sum b type v y x
+    | words.mul   -> product b type v y x
+    | words.and   -> common b type v y x
+    | words.or    -> either b type v y x
+    | words.xor   -> sum b type v y x
+    | words.div_u -> quotient b type v x y
+    | words.div_s -> quotient b type v x y
+    | words.rem_u -> rest b type v y
+    | words.rem_s -> rest b type v y
+    | words.shl   -> shifted b type v x y
+    | words.shr_u -> shifted b type v x y
+    | words.shr_s -> shifted b type v x y
+    | words.lt_u  -> of_zero b type v y
+    | words.eq    -> 0
+    | words.ne    -> 0
+    | words.lt_s  -> 0
+
+// Both inputs are the same value.
+let equals :=
+  | (b : bytes) (op v x : u32) : u32 -> match words.arithmetic_of op with
+    | words.sub   -> stand.set_literal b v 0 0
+    | words.xor   -> stand.set_literal b v 0 0
+    | words.and   -> use b v x
+    | words.or    -> use b v x
+    | words.eq    -> stand.set_literal b v 1 0
+    | words.ne    -> stand.set_literal b v 0 0
+    | words.lt_u  -> stand.set_literal b v 0 0
+    | words.lt_s  -> stand.set_literal b v 0 0
+    | words.add   -> 0
+    | words.mul   -> 0
+    | words.div_u -> 0
+    | words.rem_u -> 0
+    | words.div_s -> 0
+    | words.rem_s -> 0
+    | words.shl   -> 0
+    | words.shr_u -> 0
+    | words.shr_s -> 0
+
+// In the rules below k is the literal and x the other input.
+let sum :=
+  | (b : bytes) (type v k x : u32) : u32 -> match special_of b type k with
+    | zero     -> use b v x
+    | one      -> 0
+    | ones     -> 0
+    | ordinary -> 0
+
+let product :=
+  | (b : bytes) (type v k x : u32) : u32 -> match special_of b type k with
+    | zero     -> stand.set_literal b v 0 0
+    | one      -> use b v x
+    | ones     -> 0
+    | ordinary -> 0
+
+let common :=
+  | (b : bytes) (type v k x : u32) : u32 -> match special_of b type k with
+    | zero     -> stand.set_literal b v 0 0
+    | ones     -> use b v x
+    | one      -> 0
+    | ordinary -> 0
+
+let either :=
+  | (b : bytes) (type v k x : u32) : u32 -> match special_of b type k with
+    | zero     -> use b v x
+    | ones     -> use b v k
+    | one      -> 0
+    | ordinary -> 0
+
+let quotient :=
+  | (b : bytes) (type v x k : u32) : u32 -> match special_of b type k with
+    | one      -> use b v x
+    | zero     -> 0
+    | ones     -> 0
+    | ordinary -> 0
+
+let rest :=
+  | (b : bytes) (type v k : u32) : u32 -> match special_of b type k with
+    | one      -> stand.set_literal b v 0 0
+    | zero     -> 0
+    | ones     -> 0
+    | ordinary -> 0
+
+// An operation that gives 0 for a literal of 0.
+let of_zero :=
+  | (b : bytes) (type v k : u32) : u32 -> match special_of b type k with
+    | zero     -> stand.set_literal b v 0 0
+    | one      -> 0
+    | ones     -> 0
+    | ordinary -> 0
+
+// A shift by a multiple of the width changes nothing.
+let shifted :=
+  | (b : bytes) (type v x k : u32) : u32 ->
+    match stand.low b k % (32 + 32 * type) with
+      | 0 -> use b v x
+      | _ -> 0
+
+// A switch on a literal always takes one edge.
+let decide :=
+  | (b : bytes) (n at : u32) : u32 -> match code.finish b at with
+    | words.switch  -> (
+      let key := cells.load b (at + 2) |> stand.resolve b;
+      match stand.meaning_of key with
+        | stand.other_value -> 0
+        | stand.known -> (
+          let count := cells.load b (at + 4);
+          let edge  := stand.low b key |> chosen b (at + 6) count;
+          let _     := stand.set_way b n edge;
+          1
+        )
+    )
+    | words.return  -> 0
+    | words.jump    -> 0
+    | words.tail    -> 0
+    | words.trap    -> 0
+    | words.endless -> 0
+
+let chosen :=
+  | (b : bytes) (at left key : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> match cells.load4 b at = key with
+      | true  -> at + 4
+      | false -> chosen b (code.after_edge b (at + 4)) (left - 1) key
+
+let env.module := env.coda.graph.fold
