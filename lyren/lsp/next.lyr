@@ -1,17 +1,21 @@
 // Requests of a next-dialect session. The router joins this file before
 // snapshots.lyr and server.lyr, which ask it for the dialect of a source and
 // for the outline that a client wants.
+let env.package.common.(decimal, quote)
+let env.package.json.(field, following, kind, length, start_at)
+let env.package.server.(document_method, identifier, invalid_position, success)
+let env.package.snapshots.(address_of, config_uri, inside, malformed, outside, position)
 
 // Main copies the session flags to the first byte: 1 for Markdown hover,
 // 2 for inlay hints, 4 for next-dialect sources and 8 for related
 // information in diagnostics. The flags stay zero in a plain session.
-let next_session :=
+let session :=
   | (b : bytes) : bool -> get (b, 0) / 4 % 2 = 1
 
 // A next-dialect snapshot is operation 15. For a client that does not
 // accept related information it is 18, which the host runs alike and the
 // renderer publishes without that part.
-let next_operation :=
+let {package} operation :=
   | (b : bytes) : u32 -> match get (b, 0) / 8 % 2 with
     | 1 -> 15
     | _ -> 18
@@ -19,30 +23,30 @@ let next_operation :=
 // The client records the dialect for the session. A .config.lyr keeps its
 // front end, and every other source in a next-dialect session parses in
 // that dialect without consulting its contents.
-let reader := (
+let {package} reader := (
   | configuration
   | next_dialect
   | first_dialect
 )
 
-let reader_of :=
+let {package} reader_of :=
   | (b : bytes) (uri : u32) : reader -> match uri with
     | _ when config_uri b uri -> configuration
-    | _ when next_session b   -> next_dialect
+    | _ when session b        -> next_dialect
     | _                       -> first_dialect
 
 // A next-dialect session reads document symbols (request S), folding
 // ranges (request R), selection ranges (request P) and quick fixes
 // (request A) from the tree image. Other sessions have none of them.
-let outline_request :=
+let {package} outline_request :=
   | (b : bytes) (method : u32) : u32 -> match method with
-    | _ when next_session b -> match method with
+    | _ when session b -> match method with
       | _ when document_method b method "documentSymbol" -> 83
       | _ when document_method b method "foldingRange"   -> 82
       | _ when document_method b method "selectionRange" -> 80
       | _ when document_method b method "codeAction"     -> 65
       | _                                                -> 0
-    | _                     -> 0
+    | _                -> 0
 
 // Both ends of the requested range lie in the text, off a surrogate pair,
 // and the start comes no later than the end.
@@ -97,7 +101,7 @@ let position_offsets :=
 // whole from the request byte and the encoded ID. A selection request
 // adds the offsets of its positions and a quick fix request those of its
 // range and the URI. A .config.lyr has no tree.
-let outline :=
+let {package} outline :=
   | (b : bytes) (uri id asked params end : u32) : u32 -> (
     let positions := field b params (bytes "positions");
     let last      := following b positions;
@@ -128,13 +132,13 @@ let outline :=
 // under the cursor, from request H, the encoded ID and
 // the cursor's byte offset after a tab. A malformed position fails, and
 // one outside the text or inside a surrogate pair has nothing to show.
-let next_hover :=
+let {package} hover :=
   | (b : bytes) (uri method : u32) : bool -> match reader_of b uri with
     | configuration -> false
     | first_dialect -> false
     | next_dialect  -> document_method b method "hover"
 
-let next_hover_query :=
+let {package} hover_query :=
   | (b : bytes) (id params end : u32) : u32 ->
     match position (b, 520000, end, field b params (bytes "position")) with
       | malformed -> invalid_position b id

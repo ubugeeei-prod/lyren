@@ -134,7 +134,7 @@ chmod 700 "$work/check" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lyr) > "$in/parse-request"
 "$work/parse" < "$in/parse-request" > "$in/image"
 (printf C; cat "$in/image") > "$in/check-request"
-cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
+bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
   lyren/lsp/{common,json}.lyr tests/corpus/compiler.lyr > "$in/adapter.lyr"
 "$work/bind" < "$in/adapter.lyr" > "$in/adapter.lrp"
 ```

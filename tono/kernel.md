@@ -1,6 +1,6 @@
 # Tono and the Lyren kernel
 
-The [kernel adapter](../lyren/compiler/dependent/solver.lyr) reads the
+The [kernel adapter](../lyren/compiler/dependent/solver/solver.lyr) reads the
 same frames. For each replay command it states the original goal under
 its variables and facts in the dependent checker's language, rebuilds
 the certificate as a term and runs the existing checker, whose recheck

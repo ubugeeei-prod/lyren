@@ -3,24 +3,29 @@
 // the type of every occurrence in source order. A row gets a hint when
 // the snapshot spells let and blanks before its name, then blanks and
 // `:=` or `=` after it. Clauses spell their own types and get none.
+let env.package.common.(emit, equal, escaped, magnitude)
+let env.package.docs.(before_gap, scalar_start, skip_blanks, spells_let)
+let env.package.response.(find)
+let env.package.tool_reply
+let env.package.tool_reply.(place)
 
 // A reply shows at most this many hints. A label shows at most this
 // many bytes of a type, then an ellipsis.
-let hint_limit  := 4096
+let limit       := 4096
 
 let label_limit := 40
 
 // The JSON pieces of one reply, allocated once: the position key, the
 // label key, the end of a hint, an ellipsis and the keys of a point.
-let hint_text := new (bytes, bytes, bytes, bytes, point_keys)
+let hint_text := new (bytes, bytes, bytes, bytes, tool_reply.point_keys)
 
-let hint_pieces :=
+let pieces :=
   | (_ : u32) : hint_text -> hint_text (
     "{\"position\":",
     ",\"label\":\": ",
     "\",\"kind\":1,\"paddingLeft\":true}",
     "\\u2026",
-    point_pieces 0
+    tool_reply.point_pieces 0
   )
 
 // Let must start a word: the byte before it cannot continue a name.
@@ -32,11 +37,11 @@ let let_before :=
       | _ when gap = name   -> false
       | _ when gap < 270007 -> false
       | 270004              -> spells_let b start
-      | _ when name_byte (get (b, start - 1)) -> false
-      | _                                     -> spells_let b start
+      | _ when tool_reply.name_byte (get (b, start - 1)) -> false
+      | _                                                -> spells_let b start
   )
 
-let skip_layout :=
+let {package} skip_layout :=
   | (b : bytes) (i end : u32) : u32 -> match i with
     | _ when i = end -> i
     | _ -> match get (b, i) with
@@ -120,7 +125,7 @@ let hint_label :=
       )
   )
 
-let hint_item :=
+let item :=
   | (b : bytes) (at : place) (label label_end : u32) (text : hint_text) (shown : u32)
     : u32 -> (
     let hint_text (position_key, label_key, close, ellipsis, keys) := text;
@@ -128,7 +133,7 @@ let hint_item :=
       | 0 -> 0
       | _ -> write 44;
     let _ := emit position_key;
-    let _ := text_point at keys;
+    let _ := tool_reply.text_point at keys;
     let _ := emit label_key;
     let _ := hint_label b label label_end ellipsis;
     emit close
@@ -141,7 +146,7 @@ let hint_scan := new (u32, u32, u32, hint_text)
 // Show the hint of one row on a requested line. Return the place after
 // its name and the number of hints shown. A row without a hint, or one
 // before the previous hint, leaves the place where it was.
-let hint_row :=
+let row :=
   | (b : bytes) (scan : hint_scan) (end : u32) (from : place) (shown : u32)
     : (place, u32) -> (
     let hint_scan (n, first, last, text) := scan;
@@ -154,14 +159,14 @@ let hint_row :=
         let place (here, _, _) := from;
         let to := match after with
           | _ when after < here -> from
-          | _                   -> advance_place b from after;
+          | _                   -> tool_reply.advance_place b from after;
         let place (moved, line, _) := to;
         match line with
           | _ when moved = here -> (to, shown)
           | _ when line < first -> (to, shown)
           | _ when last < line  -> (to, shown)
           | _ -> (
-            let _ := hint_item b to (label + 1) label_end text shown;
+            let _ := item b to (label + 1) label_end text shown;
             (to, shown + 1)
           )
       )
@@ -169,33 +174,33 @@ let hint_row :=
 
 // Rows come in source order, so the place only moves forward and one
 // reply walks the snapshot once. It stops after the last requested line.
-let hint_rows :=
+let rows :=
   | (b : bytes) (scan : hint_scan) (left : u32) (from : place) (shown : u32) : u32 -> (
-    let end := fact_line b 410000 left;
+    let end := tool_reply.fact_line b 410000 left;
     match end with
       | 0 -> shown
-      | _ when shown = hint_limit -> shown
+      | _ when shown = limit -> shown
       | _ -> (
         let rest := left - (end - 410000 + 1);
-        let (to, count) := hint_row b scan end from shown;
+        let (to, count) := row b scan end from shown;
         let hint_scan (_, _, last, _) := scan;
         let place (_, line, _) := to;
         match line with
           | _ when last < line -> count
-          | _                  -> hint_rows b scan rest to count
+          | _                  -> rows b scan rest to count
       )
   )
 
 // The router wrote the first and last requested lines after the request
 // ID, each after a tab.
-let hint_reply :=
+let {package} reply :=
   | (b : bytes) (n left context : u32) : u32 -> (
     let tab   := find b 1 (1 + context) 9;
     let gap   := find b (tab + 1) (1 + context) 9;
     let first := magnitude b (tab + 1) gap 0;
     let last  := magnitude b (gap + 1) (1 + context) 0;
-    let scan  := hint_scan (n, first, last, hint_pieces 0);
+    let scan  := hint_scan (n, first, last, pieces 0);
     let _     := emit ",\"result\":[";
-    let _     := hint_rows b scan left (place (270004, 0, 0)) 0;
+    let _     := rows b scan left (place (270004, 0, 0)) 0;
     emit "]}"
   )

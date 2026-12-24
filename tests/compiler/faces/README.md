@@ -1,9 +1,9 @@
 # Faces and systems against their rows and truth tables
 
 Suite 56 checks the [faces and systems](../../../lyren/compiler/dependent/faces.md)
-of the cubical core. [replay.lyr](replay.lyr) joins `arena.lyr`, `faces.lyr` and
-`systems.lyr` with each of the two programs below. Nothing else of the checker
-takes part.
+of the cubical core. [replay.lyr](replay.lyr) builds the two programs below, which
+are modules of the checker's package and import `arena.lyr`, `faces.lyr` and
+`systems.lyr`. Nothing else of the checker takes part.
 
 Run the suite alone as the [native replay](../native/README.md) describes, with
 the parts of row 56 of [suites.lyr](../suites.lyr). Its directory needs `c3` and
@@ -11,7 +11,7 @@ the parts of row 56 of [suites.lyr](../suites.lyr). Its directory needs `c3` and
 
 ## Rows
 
-[rows.lyr](rows.lyr) reads [kernel.jsonl](../../../lyren/.x/tests/kernel.jsonl)
+[rows.lyr](../../../lyren/compiler/dependent/tests/faces/rows.lyr) reads [kernel.jsonl](../../../lyren/.x/tests/kernel.jsonl)
 and [transport.jsonl](../../../lyren/.x/tests/transport.jsonl) and gives one line
 for each row. The output must match [rows.txt](rows.txt), so a new row needs a
 line there. A row that asks for more than faces and systems is pending.
@@ -21,7 +21,7 @@ line there. A row that asks for more than faces and systems is pending.
   it with the row's `expect`.
 - **Systems.** Nine rows describe a tube, a path or the methods of a circle in
   words. [problems.jsonl](problems.jsonl) has a reading of each, which is a
-  problem with its answer. [problems.lyr](problems.lyr) has the grammar and
+  problem with its answer. [problems.lyr](../../../lyren/compiler/dependent/tests/faces/problems.lyr) has the grammar and
   solves it. A reading ends with the scenario and the expectation of its row
   word for word, so a changed row needs a new reading. Both must reject or
   neither.
@@ -45,7 +45,7 @@ fail after the last line, and its output must match [wrong.txt](wrong.txt).
 
 ## Truth tables
 
-[tables.lyr](tables.lyr) puts each of four dimensions at 0, at 1 or inside the
+[tables.lyr](../../../lyren/compiler/dependent/tests/faces/tables.lyr) puts each of four dimensions at 0, at 1 or inside the
 interval. A face is the set of the 81 points where it holds, a meet is an
 intersection and a join is a union. A substitution moves the point, where a
 term has a value among 0, inside and 1 as in Kleene's logic. The normal form

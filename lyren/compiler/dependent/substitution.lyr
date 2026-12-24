@@ -1,6 +1,12 @@
 // Substitution maps neutral identities to normal forms. The replacement
 // itself is returned verbatim. Rebuild neutral applications through apply
 // because substituting a function can expose a new beta redex.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, node, second, tag_of, third)
+let env.package.dependent.kernel_sums.(induct)
+let env.package.dependent.syntax.(compare_nat, same_name)
+let env.package.dependent.terms.(below, fresh, level, maximum, shift, universe)
+
 let replacement :=
   | (b : bytes) (env key : u32) : u32 -> match env with
     | 0 -> 0
@@ -18,14 +24,14 @@ let replacement :=
 // when there is no environment to allocate.
 let atomic_instance :=
   | (b : bytes) (body key arg : u32) -> (
-    let _     := enter b;
+    let _     := arena.enter b;
     let value := match body = key with
       | true  -> arg
       | false -> body;
-    leave b value
+    arena.leave b value
   )
 
-let instance :=
+let {super} instance :=
   | (b : bytes) (binder arg : u32) : u32 -> (
     let key  := first b binder;
     let body := third b binder;
@@ -37,7 +43,7 @@ let instance :=
       | _                   -> subst b (node b 25 0 key arg 0) body
   )
 
-let apply :=
+let {super} apply :=
   | (b : bytes) (head arg : u32) : u32 -> match tag_of b head with
     | 12 -> instance b head arg
     | _  -> node b 10 0 head arg 0
@@ -53,24 +59,24 @@ let apply :=
 // address. Slot 52 holds the high half, or zero outside rechecking.
 let application_key :=
   | (b : bytes) (key : u32) -> (
-    let prefix := load32 b 52;
+    let prefix := arena.load32 b 52;
     match prefix with
       | 0 -> key
       | _ -> prefix + key / 20
   )
 
-let cached_application :=
+let {super} cached_application :=
   | (b : bytes) (term key : u32) ->
     match third b term = application_key b key with
-      | true  -> load32 b (term + 4)
+      | true  -> arena.load32 b (term + 4)
       | false -> 0
 
-let save_application :=
+let {super} save_application :=
   | (b : bytes) (term key result : u32) -> match result with
     | 0 -> 0
     | _ -> (
-      let _ := store32 b (term + 4) result;
-      let _ := store32 b (term + 16) (application_key b key);
+      let _ := arena.store32 b (term + 4) result;
+      let _ := arena.store32 b (term + 16) (application_key b key);
       result
     )
 
@@ -86,7 +92,7 @@ let subst_application :=
       | _ -> cached
   )
 
-let parameter :=
+let {super} parameter :=
   | (b : bytes) (key domain : u32) -> match tag_of b domain with
     | 4 -> level b key 0
     | _ -> key
@@ -101,7 +107,7 @@ let rebind :=
     let domain := subst b env (second b term);
     let old    := first b term;
     let key    := node b 1 0 0 (subst b env (second b old)) (third b old);
-    let flags  := mark_braces b key (get (b, old + 2));
+    let flags  := arena.mark_braces b key (get (b, old + 2));
     let inner  := node b 25 0 old (parameter b key domain) env;
     node b (tag_of b term) 0 key domain (subst b inner (third b term))
   )
@@ -128,7 +134,7 @@ let subst_fields :=
       (subst b env (third b term))
 
 // Path induction computes on refl alone, where it is its method.
-let eliminate :=
+let {super} eliminate :=
   | (b : bytes) (motive method proof : u32) -> match tag_of b proof with
     | 36 when third b proof = 0 -> method
     | _                         -> node b 39 0 motive method proof
@@ -141,7 +147,7 @@ let subst_elimination :=
       (subst b env (third b term))
 
 // A projection computes on a pair alone, where it is that component.
-let project :=
+let {super} project :=
   | (b : bytes) (pair index : u32) : u32 -> match tag_of b pair with
     | 47 -> match index with
       | 0 -> first b pair
@@ -167,12 +173,12 @@ let subst_composite :=
     | 53 -> subst_fields b env term
     | _  -> rebind b env term
 
-let subst :=
+let {super} subst :=
   | (b : bytes) (env term : u32) : u32 -> (
-    let depth := enter b;
+    let depth := arena.enter b;
 
     let result := match tag_of b term with
-      | _ when failed b -> 0
+      | _ when arena.failed b -> 0
       | 1  -> (
         let value := replacement b env term;
         match value with
@@ -203,24 +209,24 @@ let subst :=
       | 51 -> subst_composite b (relevant b env term) term
       | 53 -> subst_composite b (relevant b env term) term
       | _  -> term;
-    leave b result
+    arena.leave b result
   )
 
-let opened :=
+let {super} opened :=
   | (b : bytes) (env term : u32) -> match env with
     | 0 -> term
     | _ -> subst b env term
 
 // Open matching lambdas together. Carry both renamings down the
 // telescope so substitution visits the final body just once per side.
-let compare_open :=
+let {super} compare_open :=
   | (b : bytes) (left x right y : u32) : bool -> match tag_of b x with
     | 12 when tag_of b y = 12 -> (
-      let _    := enter b;
-      let same := match failed b with
+      let _    := arena.enter b;
+      let same := match arena.failed b with
         | true  -> false
         | false -> same_binder b left x right y;
-      let _ := leave b 0;
+      let _ := arena.leave b 0;
       same
     )
     | _                       -> convertible b (opened b left x) (opened b right y)
@@ -235,7 +241,7 @@ let shared_binder :=
 // Binders also agree on braces and usage. Compare a usage parameter
 // under the same renaming as the domains. Zero marks an unrestricted
 // binder, so any written usage differs from it.
-let same_input :=
+let {super} same_input :=
   | (b : bytes) (left x right y domain other : u32) : bool -> (
     let p          := first b x;
     let q          := first b y;
@@ -246,7 +252,7 @@ let same_input :=
       | _ when usage = 0      -> false
       | _ when theirs = 0     -> false
       | _                     -> convertible b usage theirs;
-    match braces b p = braces b q with
+    match arena.braces b p = arena.braces b q with
       | false -> false
       | true  -> match same_usage with
         | false -> false
@@ -311,13 +317,13 @@ let same_level :=
 let same_label :=
   | (b : bytes) (x y : u32) -> same_name b (third b (first b x)) (third b (first b y))
 
-let convertible :=
+let {super} convertible :=
   | (b : bytes) (x y : u32) : bool -> (
-    let depth := enter b;
+    let depth := arena.enter b;
 
     let answer := match true with
-      | _ when failed b -> false
-      | _ when x = y    -> true
+      | _ when arena.failed b -> false
+      | _ when x = y          -> true
       | _ when tag_of b x = tag_of b y -> match tag_of b x with
         | 1  -> false
         | 2  -> compare_nat b (first b x) (first b y) 0 = 0
@@ -340,6 +346,6 @@ let convertible :=
         | _                               -> tag_of b x < 9
       | _                              -> false;
 
-    let done := leave b 0;
+    let done := arena.leave b 0;
     answer
   )

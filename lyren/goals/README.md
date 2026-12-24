@@ -45,8 +45,8 @@ label when a long type does not fit.
 ## How it works
 
 The extension holds the goal reporter as `goals.wasm`: the grammar scan,
-the checker, `display.lyr`, `goals.lyr` and `goals_main.lyr`, compiled by C0
-and lowered by the [wasm1 backend](../compiler/backends/wasm/). These
+the checker, `display.lyr`, `goals.lyr` and `goals_main.lyr`, compiled by the
+[wide C0](../bootstrap/c0/core/README.md#units-with-more-tokens) and lowered by the [wasm1 backend](../compiler/backends/wasm/). These
 are the bytes whose native build suite 37 replays. The view runs no `lyren`
 process and needs no CLI setup.
 
@@ -122,20 +122,22 @@ dependent=lyren/compiler/dependent
 goals=lyren/goals
 wasm=lyren/compiler/backends/wasm
 native=lyren/compiler/backends/native
-"$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
+core=lyren/bootstrap/c0/core
+"$seed" < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-"$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
-"$seed" < "$work/trim.b0" > "$work/trim"
 cat "$wasm"/{templates,lower,wasm1}.lyr > "$work/wasm1.lyr"
 "$work/c0" < "$work/wasm1.lyr" > "$work/wasm1.b0"
 "$seed" < "$work/wasm1.b0" > "$work/wasm1"
 cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
-chmod 700 "$work/trim" "$work/wasm1" "$work/lower"
-for f in dialect arena syntax terms substitution kernel kernel_sums paths \
-  pairs sums groups check declarations facts display goals goals_main
-do cat "$dependent/$f.lyr"; echo; done > "$work/reporter.lyr"
-"$work/trim" < "$work/reporter.lyr" > "$work/goals.lyr"
-"$work/c0" < "$work/goals.lyr" > "$work/goals.b0"
+chmod 700 "$work/wasm1" "$work/lower"
+cat "$core"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
+  "$core"/{variants,emit,clauses,b0_entry}.lyr |
+  "$work/c0" | "$work/lower" > "$work/c0_wide"
+chmod 700 "$work/c0_wide"
+bash .x/join.sh "$dependent"/{dialect,arena,syntax,terms,substitution,kernel}.lyr \
+  "$dependent"/{kernel_sums,paths,pairs,sums,groups,check,declarations}.lyr \
+  "$dependent"/{facts,display,goals,goals_main}.lyr > "$work/goals.lyr"
+"$work/c0_wide" < "$work/goals.lyr" > "$work/goals.b0"
 "$work/wasm1" < "$work/goals.b0" > "$ext/goals.wasm"
 for f in lyren/lsp/common.lyr "$goals"/{identity,manifest,worker,files_main}.lyr
 do cat "$f"; echo; done > "$work/files.lyr"

@@ -190,7 +190,7 @@ can check dependent fragments with templates without specializing.
 Use `--function` when the caller supplies runtime inputs. Build a sibling
 named `specialize-function` using the same dependent core and pass as
 `specialize`. Replace only the entry with the existing
-[function entry](../../../tests/dependent/specialize/function_entry.lyr).
+[function entry](../../compiler/dependent/tests/function_entry.lyr).
 Both routes check all declarations after expansion. The
 [kernel](../../compiler/dependent/kernel.lyr) rechecks the resulting normal
 values before the specializer selects the root.

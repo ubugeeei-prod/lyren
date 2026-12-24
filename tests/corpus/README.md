@@ -48,7 +48,7 @@ chmod 700 "$work/lower"
 bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | "$work/c0" | "$work/lower" > "$work/link"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 chmod 700 "$work/bind" "$work/link" "$work/trim"
-cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
+bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
   lyren/lsp/{common,json}.lyr .x/audit.lyr tests/corpus/{compare,request,verify}.lyr \
   lyren/.x/runner/legacy/{cases,ids,rows}.lyr tests/corpus/run.lyr |
   "$work/trim" | "$work/bind" | "$work/link" > "$work/runner"
@@ -106,7 +106,7 @@ feature and a limit are unsupported. Expressions are unsupported.
 
 ```
 n=lyren/compiler/backends/native
-cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
+bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
   lyren/lsp/{common,json}.lyr tests/corpus/compiler.lyr |
   "$work/bind" | "$work/link" > "$work/compiler"
 chmod 700 "$work/compiler"

@@ -4,20 +4,21 @@ A face says where a cube is defined, as in `i = 0 ∨ (j = 1 ∧ k = 0)`. A syst
 gives values on some faces. [faces.lyr](faces.lyr) and [systems.lyr](systems.lyr)
 compute with those of the [cubical core](../../.x/spec/12-kernel.md#cubical-core).
 The checker has no dimensions yet, so only the tests link these libraries. They
-need the records of [arena.lyr](arena.lyr) and nothing else.
+need the records of [arena.lyr](arena.lyr) and nothing else. A user imports both
+modules, as in `faces.meet` and `systems.side`.
 
 ## The face lattice
 
 | Function | Result |
 | --- | --- |
-| `atom_face b i e` | The face `i = e` for the endpoint 0 or 1 |
+| `atom b i e` | The face `i = e` for the endpoint 0 or 1 |
 | `true_face b` | The face that holds everywhere. The false face is 0 |
-| `both_faces b f g` | The meet of f and g |
-| `either_face b f g` | The join of f and g |
+| `both b f g` | The meet of f and g |
+| `either b f g` | The join of f and g |
 | `uncovered b f g` | The first cell of f outside g, or 0 if g covers f |
-| `same_face b f g` | Whether f and g are the same face |
+| `same b f g` | Whether f and g are the same face |
 | `dimension_face b r e` | The face `r = e` of a dimension term r |
-| `replaced_face b i r f` | f with the term r in place of the dimension i |
+| `replaced b i r f` | f with the term r in place of the dimension i |
 
 - **Normal form.** A face is a list of assignments of endpoints to dimensions,
   in ascending order. None of them extends another. So each face has exactly

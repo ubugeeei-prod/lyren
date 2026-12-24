@@ -1,12 +1,17 @@
 // The lexer, natural numbers and the parser. They work on the registers,
 // the source and the records of arena.lyr.
+let env.package.dependent.arena
+let env.package.dependent.arena.(at_pos, here, node, reject, source, store32, token)
+let env.package.dependent.paths.(equality)
+let env.package.dependent.sums
+
 let comment :=
   | (b : bytes) (i : u32) : u32 -> match source b i with
     | 0  -> i
     | 10 -> i + 1
     | _  -> comment b (i + 1)
 
-let skip :=
+let {super} skip :=
   | (b : bytes) (i : u32) : u32 -> match source b i with
     | 9  -> skip b (i + 1)
     | 10 -> skip b (i + 1)
@@ -17,7 +22,7 @@ let skip :=
       | _  -> reject b 30 i
     | _  -> i
 
-let letter :=
+let {super} letter :=
   | (c : u32) -> match true with
     | _ when c - 97 < 26 -> c - 96
     | _ when c - 48 < 10 -> c - 21
@@ -44,7 +49,7 @@ let keyword :=
       | 37       -> 24
       | _        -> 1
 
-let identifier :=
+let {super} identifier :=
   | (b : bytes) (i h : u32) : u32 -> (
     let v := letter (source b i);
     match v with
@@ -59,17 +64,17 @@ let identifier :=
 // Natural offsets use base 10^9. Small offsets are immediate. Larger
 // offsets point to a low limb and a nonzero high part in the syntax arena.
 // No individual sum can exceed 1,999,999,999, including a carry.
-let limb :=
+let {super} limb :=
   | (b : bytes) (low high : u32) -> match high with
     | 0 -> low
     | _ -> 1000000000 + node b 26 0 low high 0
 
-let split_nat :=
+let {super} split_nat :=
   | (b : bytes) (n : u32) : (u32, u32) -> match n < 1000000000 with
     | true  -> (n, 0)
     | false -> (
       let address := n - 1000000000;
-      (first b address, second b address)
+      (arena.first b address, arena.second b address)
     )
 
 // Consume groups from the most significant end. The first group can be
@@ -85,7 +90,7 @@ let read_nat :=
   )
 
 // The most significant differing limb decides the order.
-let compare_nat :=
+let {super} compare_nat :=
   | (b : bytes) (x y order : u32) : u32 -> match x = y with
     | true  -> order
     | false -> (
@@ -103,12 +108,12 @@ let finish_nat :=
   | (b : bytes) (pending high : u32) : u32 -> match pending with
     | 0 -> high
     | _ -> (
-      let next := second b pending;
+      let next := arena.second b pending;
       let link := store32 b (pending + 12) high;
       finish_nat b next (1000000000 + pending)
     )
 
-let add_nat :=
+let {super} add_nat :=
   | (b : bytes) (x y carry pending : u32) : u32 -> (
     let (a, xs) := split_nat b x;
     let (c, ys) := split_nat b y;
@@ -122,7 +127,7 @@ let add_nat :=
       )
   )
 
-let fits_word :=
+let {super} fits_word :=
   | (b : bytes) (n : u32) : bool -> (
     let (low, high) := split_nat b n;
     match high with
@@ -161,17 +166,17 @@ let scan :=
       | 62 -> (let end := store32 b 12 (i + 2); 25)
       | _  -> c
     | 125 -> c
-    | 226 -> (let end := store32 b 12 (i + 3); symbol_at b i)
+    | 226 -> (let end := store32 b 12 (i + 3); arena.symbol_at b i)
     | _ when c - 48 < 10   -> read_decimal b i i
     | _ when letter c < 37 -> identifier b i 1
     | _                    -> reject b 30 i
 
-let advance :=
+let {super} advance :=
   | (b : bytes) -> (
-    let start := store32 b 8 (skip b (load32 b 12));
+    let start := store32 b 8 (skip b (arena.load32 b 12));
     let end   := store32 b 12 (start + 1);
     let kind  := scan b start (source b start);
-    match failed b with
+    match arena.failed b with
       | true  -> 0
       | false -> (
         let _ := put (b, 4, kind);
@@ -179,34 +184,34 @@ let advance :=
       )
   )
 
-let expect :=
+let {super} expect :=
   | (b : bytes) (kind : u32) -> match token b = kind with
     | true  -> advance b
     | false -> reject b 31 (here b)
 
-let name :=
+let {super} name :=
   | (b : bytes) -> (
     let start  := here b;
-    let length := load32 b 12 - start;
-    let hash   := load32 b 16;
+    let length := arena.load32 b 12 - start;
+    let hash   := arena.load32 b 16;
     let next   := expect b 1;
     node b 1 start length 0 hash
   )
 
-let same_bytes :=
+let {super} same_bytes :=
   | (b : bytes) (i j n : u32) : bool -> match n with
     | 0 -> true
     | _ when source b i = source b j -> same_bytes b (i + 1) (j + 1) (n - 1)
     | _                              -> false
 
-let same_name :=
+let {super} same_name :=
   | (b : bytes) (x y : u32) : bool -> (
-    let n := first b x;
+    let n := arena.first b x;
     match true with
-      | _ when third b x = third b y -> match n = first b y with
+      | _ when arena.third b x = arena.third b y -> match n = arena.first b y with
         | true  -> same_bytes b (at_pos b x) (at_pos b y) n
         | false -> false
-      | _                            -> false
+      | _                                        -> false
   )
 
 // Token and leaf tags 1..8 are name, numeral, type, level, u32, bool,
@@ -214,16 +219,16 @@ let same_name :=
 // into a maximum (16). A successor (9) comes only from +. Application
 // (10) associates left. Parentheses delimit a full expression even
 // inside a result annotation. A projection .0 or .1 binds most tightly.
-let atom :=
+let {super} atom :=
   | (b : bytes) : u32 -> (
     let start  := here b;
     let kind   := token b;
-    let depth  := enter b;
+    let depth  := arena.enter b;
     let result := match kind with
-      | _ when failed b -> 0
-      | 1               -> name b
+      | _ when arena.failed b -> 0
+      | 1  -> name b
       | 2  -> (
-        let n    := load32 b 16;
+        let n    := arena.load32 b 16;
         let next := advance b;
         node b 2 start n 0 0
       )
@@ -246,7 +251,7 @@ let atom :=
         node b kind start 0 0 0
       )
       | _                   -> reject b 31 start;
-    projections b (leave b result)
+    projections b (arena.leave b result)
   )
 
 // What follows the first expression of a group: nothing, the second
@@ -258,20 +263,20 @@ let grouped :=
       let comma := advance b;
       node b 45 start head (expression b true) 0
     )
-    | 58 when tag_of b head = 1 -> (
+    | 58 when arena.tag_of b head = 1 -> (
       let colon  := advance b;
       let domain := expression b true;
       let comma  := expect b 44;
       node b 46 start head domain (expression b true)
     )
-    | _                         -> head
+    | _                               -> head
 
 // The components of a pair p are p.0 and p.1 (48). There is no third.
 let projections :=
   | (b : bytes) (pair : u32) : u32 -> match token b with
     | 46 -> (
       let dot   := advance b;
-      let index := load32 b 16;
+      let index := arena.load32 b 16;
       let term  := match index < 2 with
         | true  -> node b 48 (at_pos b pair) pair index 0
         | false -> reject b 31 (here b);
@@ -280,7 +285,7 @@ let projections :=
     )
     | _  -> pair
 
-let starts_atom :=
+let {super} starts_atom :=
   | 40   -> true
   | 123  -> true
   | kind -> kind - 1 < 9
@@ -298,7 +303,7 @@ let argument_atom :=
     )
     | _   -> atom b
 
-let application :=
+let {super} application :=
   | (b : bytes) (head : u32) : u32 -> match starts_atom (token b) with
     | false -> head
     | true  -> (
@@ -313,7 +318,7 @@ let arrow_allowed :=
     | false -> false
 
 // x |> f a is the application f a x. Each stage is a whole application.
-let pipeline :=
+let {super} pipeline :=
   | (b : bytes) (input : u32) : u32 -> match token b with
     | 25 -> (
       let pipe  := advance b;
@@ -322,12 +327,12 @@ let pipeline :=
     )
     | _  -> input
 
-let expression :=
+let {super} expression :=
   | (b : bytes) (arrows : bool) : u32 -> (
-    let depth  := enter b;
+    let depth  := arena.enter b;
     let result := match token b with
-      | _ when failed b -> 0
-      | 124 when arrows -> clauses b
+      | _ when arena.failed b -> 0
+      | 124 when arrows       -> clauses b
       | 21 -> (
         let start := here b;
         let next  := advance b;
@@ -338,7 +343,7 @@ let expression :=
         match token b with
           | 43 -> (
             let next   := advance b;
-            let amount := load32 b 16;
+            let amount := arena.load32 b 16;
             let end    := expect b 2;
             node b 9 (at_pos b head) head amount 0
           )
@@ -348,7 +353,7 @@ let expression :=
           )
           | _                             -> head
       );
-    leave b result
+    arena.leave b result
   )
 
 // A usage follows its own binder name: 0, 1, a usage name or the same
@@ -357,19 +362,19 @@ let expression :=
 let quantity :=
   | (b : bytes) : u32 -> match token b with
     | 1 -> name b
-    | 2 when load32 b 16 < 2 -> atom b
+    | 2 when arena.load32 b 16 < 2 -> atom b
     | 40 -> (
-      let depth := enter b;
+      let depth := arena.enter b;
       let open  := advance b;
       let inner := quantity b;
       let close := expect b 41;
-      leave b inner
+      arena.leave b inner
     )
     | _  -> reject b 31 (here b)
 
 // Parentheses delimit explicit binders and braces implicit ones. Return
 // the token that closes the group.
-let opening :=
+let {super} opening :=
   | (b : bytes) : u32 -> match token b with
     | 123 -> (
       let open := advance b;
@@ -384,7 +389,7 @@ let opening :=
 // binder shares the same domain syntax node so the checker can elaborate
 // it once in the outer scope. The third field of each link holds the usage
 // written after its name.
-let binders :=
+let {super} binders :=
   | (b : bytes) (close names : u32) : (u32, u32) -> (
     let id    := name b;
     let usage := match token b with
@@ -412,20 +417,20 @@ let group :=
   )
 
 // A usage wraps the shared domain of its own name only (33).
-let bind_group :=
+let {super} bind_group :=
   | (b : bytes) (kind close names domain tail : u32) : u32 -> match names with
     | 0 -> tail
     | _ -> (
-      let usage := third b names;
+      let usage := arena.third b names;
       let input := match usage with
         | 0 -> domain
         | _ -> node b 33 (at_pos b usage) usage domain 0;
       let at       := at_pos b names;
-      let binder   := node b kind at (first b names) input tail;
+      let binder   := node b kind at (arena.first b names) input tail;
       let implicit := match close with
-        | 125 -> mark_braces b binder 1
+        | 125 -> arena.mark_braces b binder 1
         | _   -> 0;
-      bind_group b kind close (second b names) domain binder
+      bind_group b kind close (arena.second b names) domain binder
     )
 
 // The first binder of a clause or quantifier starts at its bar or keyword.
@@ -440,11 +445,11 @@ let restart :=
 // 11 = Pi, 12 = clause, 13 = result ascription.
 let more_groups :=
   | (b : bytes) (kind : u32) (arrows : bool) : u32 -> (
-    let depth := enter b;
+    let depth := arena.enter b;
     let tail  := match token b with
-      | _ when failed b -> 0
-      | 40              -> group b kind (opening b) arrows
-      | 123             -> group b kind (opening b) arrows
+      | _ when arena.failed b -> 0
+      | 40  -> group b kind (opening b) arrows
+      | 123 -> group b kind (opening b) arrows
       | _ when kind = 11 -> (
         let arrow := expect b 23;
         expression b arrows
@@ -459,7 +464,7 @@ let more_groups :=
         let arrow := expect b 23;
         expression b true
       );
-    leave b tail
+    arena.leave b tail
   )
 
 let clause :=
@@ -473,7 +478,7 @@ let clauses :=
     let start := here b;
     let bar   := expect b 124;
     match token b with
-      | 1 -> declared_sum b
+      | 1 -> sums.declared b
       | _ -> further_clause b start (clause b start)
   )
 
@@ -491,5 +496,5 @@ let further_clause :=
       | _   -> node b 27 start left right 0
   )
 
-let initializer :=
+let {super} initializer :=
   | (b : bytes) -> expression b true

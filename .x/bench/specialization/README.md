@@ -50,9 +50,9 @@ sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 b=.x/bench/specialization
 d=lyren/compiler/dependent
 cat "$b"/{case,generate}.lyr > "$w/generate.lyr"
-cat "$d"/{arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
-  "$d"/{paths,pairs,sums,check,declarations,facts,specialize}.lyr \
-    tests/dependent/specialize/function_entry.lyr > "$w/pass.lyr"
+bash .x/join.sh "$d"/{arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
+  "$d"/{paths,pairs,sums,groups,check,declarations,facts,specialize}.lyr \
+  "$d/tests/function_entry.lyr" > "$w/pass.lyr"
 ```
 
 Compile each named unit with these commands, starting with `generate` and

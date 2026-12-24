@@ -290,23 +290,21 @@ An edit costs its distance from the one before it and not the whole text,
 so a batch from the top down or from the bottom up also fits the
 instruction budget of the process.
 
-Both S0 filters start with `common.lyr`. Join files with newlines.
-They share UTF-16 coordinates, hover ranges and snapshot framing.
+The two S0 filters are modules, and [join.sh](../../.x/join.sh) makes a unit of
+the files of each. They share the UTF-16 coordinates, hover ranges and snapshot
+framing of `common.lyr` and `response.lyr`.
 
-* For the router append `../compiler/dependent/dialect.lyr`, `response.lyr`,
-  `json.lyr`, `docs.lyr`, `tool_reply.lyr`, `hints.lyr`, `next.lyr`,
-  `snapshots.lyr` and `server.lyr`.
+* The router is [server.lyr](server.lyr) with `json.lyr`, `docs.lyr`,
+  `tool_reply.lyr`, `hints.lyr`, `next.lyr` and `snapshots.lyr`. It also imports
+  [dialect.lyr](../compiler/dependent/dialect.lyr) of the checker.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and every hover from tool rows.
   `docs.lyr` reads the `///` block above a declaration as text,
   `hints.lyr` keeps the rows of lets without a type, `next.lyr`
   routes the requests of a next-dialect session and `snapshots.lyr`
-  applies the edits of a document. The joined router
-  exceeds the 81,919 bytes that C0 once read, so drop indentation and
-  comment lines first with [bind_input.lyr](../build/native/bind_input.lyr),
-  as the workspace builder does.
-* Append `response.lyr`, the [checker sources][checker] and `render.lyr` for diagnostics
-  and the rows of dependent hover. The [CLI filter][checker] links the same
+  applies the edits of a document.
+* The renderer is [render.lyr](render.lyr) over the [checker sources][checker],
+  for diagnostics and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
 
 Next-dialect sources need four more filters. `lsp_parse` is the
