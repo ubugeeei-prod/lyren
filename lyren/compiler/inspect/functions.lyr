@@ -51,12 +51,28 @@ let {public} check_records :=
       check_records image (i + 1) n
     )
 
-let add :=
-  | (entries : bytes) (count start stop subject : u32) : u32 -> (
-    let _ := store entries count 0 start;
-    let _ := store entries count 1 stop;
-    let _ := store entries count 2 subject;
-    count + 1
+// Read the functions of a checked image of n records into entries and
+// return their count. Subject k's functions start at word k of firsts.
+let {public} gather :=
+  | (table image entries firsts : bytes) (n : u32) : u32 -> (
+    let count := collect table entries firsts 0 0;
+    let _     := check_layout image entries 0 count (meta.load table meta.runtime) n;
+    count
+  )
+
+// Subject k's functions start at word k of firsts, the last word holds
+// the count.
+let collect :=
+  | (table entries firsts : bytes) (k count : u32) : u32 -> (
+    let _ := words.store firsts (k * 4) count;
+    match meta.load table meta.subjects - k with
+      | 0 -> count
+      | _ -> (
+        let first := sidecar.subject table k 3;
+        let next  :=
+          collect_rows table entries k first (sidecar.rows_stop table k) count;
+        collect table entries firsts (k + 1) next
+      )
   )
 
 // One function per body row of subject k. A removed row has no records
@@ -75,29 +91,13 @@ let collect_rows :=
         collect_rows table entries k (r + 1) stop next
       )
 
-// Subject k's functions start at word k of firsts, the last word holds
-// the count.
-let collect :=
-  | (table entries firsts : bytes) (k count : u32) : u32 -> (
-    let _ := words.store firsts (k * 4) count;
-    match meta.load table meta.subjects - k with
-      | 0 -> count
-      | _ -> (
-        let first := sidecar.subject table k 3;
-        let next  :=
-          collect_rows table entries k first (sidecar.rows_stop table k) count;
-        collect table entries firsts (k + 1) next
-      )
+let add :=
+  | (entries : bytes) (count start stop subject : u32) : u32 -> (
+    let _ := store entries count 0 start;
+    let _ := store entries count 1 stop;
+    let _ := store entries count 2 subject;
+    count + 1
   )
-
-// A function from i up to stop ends in its sole Return.
-let check_return :=
-  | (image : bytes) (i stop : u32) : u32 -> match opcode image i with
-    | 15 -> match stop - i with
-      | 1 -> 0
-      | _ -> say.refuse "unexpected function layout"
-    | _ when i + 1 < stop -> check_return image (i + 1) stop
-    | _                   -> say.refuse "unexpected function layout"
 
 // The functions tile the records after the runtime, each ending in its
 // sole Return, as C0 lays them out.
@@ -115,14 +115,14 @@ let check_layout :=
       check_layout image entries (k + 1) count stop n
     )
 
-// Read the functions of a checked image of n records into entries and
-// return their count. Subject k's functions start at word k of firsts.
-let {public} gather :=
-  | (table image entries firsts : bytes) (n : u32) : u32 -> (
-    let count := collect table entries firsts 0 0;
-    let _     := check_layout image entries 0 count (meta.load table meta.runtime) n;
-    count
-  )
+// A function from i up to stop ends in its sole Return.
+let check_return :=
+  | (image : bytes) (i stop : u32) : u32 -> match opcode image i with
+    | 15 -> match stop - i with
+      | 1 -> 0
+      | _ -> say.refuse "unexpected function layout"
+    | _ when i + 1 < stop -> check_return image (i + 1) stop
+    | _                   -> say.refuse "unexpected function layout"
 
 // The function holding record t after the runtime, by bisection: start
 // of low is at most t, start of high is past it or high is the count.

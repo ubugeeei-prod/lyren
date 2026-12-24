@@ -10,19 +10,81 @@
 // to OUTPUT and the profile to standard output, then the run's exit
 // status. A failed step stops the session with exit 1 before either.
 
-let say_error :=
-  | (text : bytes) : u32 -> transfer false 2 text 0
+let main :=
+  | (_ : u32) -> match argc 0 with
+    | 4 -> profile_session (session_arg 1) (session_arg 2) (session_arg 3)
+    | _ -> (
+      let _ := say_error "usage: session TOOLS FILE OUTPUT < input > profile\n";
+      process_exit 1
+    )
+
+// Request p checks the whole run, so request o cannot fail after it.
+let profile_session :=
+  | (tools source output : bytes) : u32 -> (
+    let (traced, summary) := instrumented_build tools source;
+    let written := step_path tools "session.run";
+    let status  := traced_run tools (lowered_program tools traced) written;
+    let counts  := step_path tools "session.profile";
+    let _       := report_step tools "p" summary traced written counts;
+    let _       := report_step tools "o" summary traced written output;
+    let _       := append_path 1 counts;
+    let _       := transfer false 1 "exit " 0;
+    let _       := say_status status;
+    transfer false 1 "\n" 0
+  )
+
+// The instrumented image of source and its sidecar.
+let instrumented_build :=
+  | (tools source : bytes) : (bytes, bytes) -> (
+    let image   := step_path tools "session.b0";
+    let sidecar := step_path tools "session.sidecar";
+    let traced  := step_path tools "session.traced.b0";
+    let summary := step_path tools "session.traced.sidecar";
+    let _       := tool_step tools "c0" source image;
+    let _       := tool_step tools "origins" source sidecar;
+    let _       := pass_step tools "i" sidecar image traced;
+    let _       := pass_step tools "s" sidecar image summary;
+    (traced, summary)
+  )
 
 let step_path :=
   | (tools leaf : bytes) : bytes -> append_bytes tools (append_bytes "/" leaf)
 
-let copy_prefix :=
-  | (copy text : bytes) (i : u32) : bytes -> match size copy - i with
-    | 0 -> copy
-    | _ -> (
-      let _ := put (copy, i, get (text, i));
-      copy_prefix copy text (i + 1)
-    )
+let tool_step :=
+  | (tools name input output : bytes) : u32 -> (
+    let program := arg (step_path tools name, no_args);
+    session_step tools name program input output false
+  )
+
+// Run a step from input into output, its standard error beside the
+// steps. A status other than 0 stops the session.
+let session_step :=
+  | (tools name : bytes) (args : argv) (input output : bytes) (mode : bool) : u32 -> (
+    let error := step_path tools "session.err";
+    let pid   := spawn args input output error mode;
+    match status_of (wait_process pid) with
+      | 0 -> 0
+      | _ -> step_failed name output
+  )
+
+// The status of a finished process, 128 and up for a signal.
+let status_of :=
+  | (result : process_result) : u32 -> match result with
+    | exited code   -> code
+    | signaled code -> 128 + code
+    | failed code   -> 255
+
+// Name the failed step, show the start of what it wrote, and stop.
+let step_failed :=
+  | (name output : bytes) : u32 -> (
+    let heading := append_bytes "session: " (append_bytes name " failed\n");
+    let _       := say_error heading;
+    let _       := say_error (file_head output 4096);
+    process_exit 1
+  )
+
+let say_error :=
+  | (text : bytes) : u32 -> transfer false 2 text 0
 
 // The first n bytes of a file, fewer when it is shorter or unreadable.
 let file_head :=
@@ -37,61 +99,20 @@ let file_head :=
       | _                     -> copy_prefix (alloc got) chunk 0
   )
 
-// Name the failed step, show the start of what it wrote, and stop.
-let step_failed :=
-  | (name output : bytes) : u32 -> (
-    let heading := append_bytes "session: " (append_bytes name " failed\n");
-    let _       := say_error heading;
-    let _       := say_error (file_head output 4096);
-    process_exit 1
-  )
+let copy_prefix :=
+  | (copy text : bytes) (i : u32) : bytes -> match size copy - i with
+    | 0 -> copy
+    | _ -> (
+      let _ := put (copy, i, get (text, i));
+      copy_prefix copy text (i + 1)
+    )
 
-// The status of a finished process, 128 and up for a signal.
-let status_of :=
-  | (result : process_result) : u32 -> match result with
-    | exited code   -> code
-    | signaled code -> 128 + code
-    | failed code   -> 255
-
-// Run a step from input into output, its standard error beside the
-// steps. A status other than 0 stops the session.
-let session_step :=
-  | (tools name : bytes) (args : argv) (input output : bytes) (mode : bool) : u32 -> (
-    let error := step_path tools "session.err";
-    let pid   := spawn args input output error mode;
-    match status_of (wait_process pid) with
-      | 0 -> 0
-      | _ -> step_failed name output
-  )
-
-let tool_step :=
-  | (tools name input output : bytes) : u32 -> (
-    let program := arg (step_path tools name, no_args);
-    session_step tools name program input output false
-  )
-
-// Copy the rest of source to fd. A short read is the end of the file.
-let copy_rest :=
-  | (fd source : u32) (chunk : bytes) : u32 -> (
-    let n := transfer true source chunk 0;
-    match true with
-      | _ when host_error n   -> n
-      | _ when n < size chunk -> (
-        let last := copy_prefix (alloc n) chunk 0;
-        transfer false fd last 0
-      )
-      | _ -> (
-        let _ := transfer false fd chunk 0;
-        copy_rest fd source chunk
-      )
-  )
-
-let append_path :=
-  | (fd : u32) (path : bytes) : u32 -> (
-    let source := open_file path 0 0;
-    match true with
-      | _ when host_error source -> source
-      | _                        -> close_file source (copy_rest fd source (alloc 8192))
+// The pass's answer to request i or s about an image, into output.
+let pass_step :=
+  | (tools request sidecar image output : bytes) : u32 -> (
+    let path  := step_path tools "session.pass";
+    let input := request_file path request sidecar image (alloc 0);
+    tool_step tools "profile" input output
   )
 
 // A request byte and then whole files, as the pass and the report read
@@ -112,33 +133,37 @@ let request_file :=
     path
   )
 
-// xcrun prints the SDK's path and LF.
-let sdk_path :=
-  | (tools : bytes) : bytes -> (
-    let reply := step_path tools "session.sdk";
-    let query := arg ("--sdk", arg ("macosx", arg ("--show-sdk-path", no_args)));
-    let xcrun := arg ("/usr/bin/xcrun", query);
-    let _     := session_step tools "xcrun" xcrun "/dev/null" reply false;
-    let text  := file_head reply 4096;
-    let _     := match size text with
-      | 0 -> step_failed "xcrun" reply
-      | _ -> 0;
-    copy_prefix (alloc (size text - 1)) text 0
+let append_path :=
+  | (fd : u32) (path : bytes) : u32 -> (
+    let source := open_file path 0 0;
+    match true with
+      | _ when host_error source -> source
+      | _                        -> close_file source (copy_rest fd source (alloc 8192))
   )
 
-// ld links a Mach-O object against the SDK.
-let link_object :=
-  | (tools object : bytes) : bytes -> (
-    let program := step_path tools "session.program";
-    let files   := arg (program,    arg (object, no_args));
-    let output  := arg ("-lSystem", arg ("-o",   files));
-    let sdk     := arg ("-syslibroot", arg (sdk_path tools, output));
-    let release := arg ("13.0", arg ("13.0", sdk));
-    let version := arg ("-platform_version", arg ("macos", release));
-    let ld      := arg ("/usr/bin/ld", arg ("-arch", arg ("arm64", version)));
-    let linked  := step_path tools "session.ld";
-    let _       := session_step tools "ld" ld "/dev/null" linked false;
-    program
+// Copy the rest of source to fd. A short read is the end of the file.
+let copy_rest :=
+  | (fd source : u32) (chunk : bytes) : u32 -> (
+    let n := transfer true source chunk 0;
+    match true with
+      | _ when host_error n   -> n
+      | _ when n < size chunk -> (
+        let last := copy_prefix (alloc n) chunk 0;
+        transfer false fd last 0
+      )
+      | _ -> (
+        let _ := transfer false fd chunk 0;
+        copy_rest fd source chunk
+      )
+  )
+
+// The instrumented program on this standard input. Returns its status:
+// a trap is a result to report, not a failed step.
+let traced_run :=
+  | (tools program written : bytes) : u32 -> (
+    let error := step_path tools "session.program.err";
+    let pid   := spawn (arg (program, no_args)) "/dev/stdin" written error false;
+    status_of (wait_process pid)
   )
 
 // lower writes an ELF executable on Linux and a Mach-O object, which
@@ -157,13 +182,41 @@ let lowered_program :=
       | _   -> lowered
   )
 
-// The instrumented program on this standard input. Returns its status:
-// a trap is a result to report, not a failed step.
-let traced_run :=
-  | (tools program written : bytes) : u32 -> (
-    let error := step_path tools "session.program.err";
-    let pid   := spawn (arg (program, no_args)) "/dev/stdin" written error false;
-    status_of (wait_process pid)
+// ld links a Mach-O object against the SDK.
+let link_object :=
+  | (tools object : bytes) : bytes -> (
+    let program := step_path tools "session.program";
+    let files   := arg (program,    arg (object, no_args));
+    let output  := arg ("-lSystem", arg ("-o",   files));
+    let sdk     := arg ("-syslibroot", arg (sdk_path tools, output));
+    let release := arg ("13.0", arg ("13.0", sdk));
+    let version := arg ("-platform_version", arg ("macos", release));
+    let ld      := arg ("/usr/bin/ld", arg ("-arch", arg ("arm64", version)));
+    let linked  := step_path tools "session.ld";
+    let _       := session_step tools "ld" ld "/dev/null" linked false;
+    program
+  )
+
+// xcrun prints the SDK's path and LF.
+let sdk_path :=
+  | (tools : bytes) : bytes -> (
+    let reply := step_path tools "session.sdk";
+    let query := arg ("--sdk", arg ("macosx", arg ("--show-sdk-path", no_args)));
+    let xcrun := arg ("/usr/bin/xcrun", query);
+    let _     := session_step tools "xcrun" xcrun "/dev/null" reply false;
+    let text  := file_head reply 4096;
+    let _     := match size text with
+      | 0 -> step_failed "xcrun" reply
+      | _ -> 0;
+    copy_prefix (alloc (size text - 1)) text 0
+  )
+
+// The report's answer to request p or o about a run, into output.
+let report_step :=
+  | (tools request summary traced written output : bytes) : u32 -> (
+    let path  := step_path tools "session.report";
+    let input := request_file path request summary traced written;
+    tool_step tools "report" input output
   )
 
 let say_status :=
@@ -176,51 +229,6 @@ let say_status :=
     transfer false 1 digit 0
   )
 
-// The pass's answer to request i or s about an image, into output.
-let pass_step :=
-  | (tools request sidecar image output : bytes) : u32 -> (
-    let path  := step_path tools "session.pass";
-    let input := request_file path request sidecar image (alloc 0);
-    tool_step tools "profile" input output
-  )
-
-// The report's answer to request p or o about a run, into output.
-let report_step :=
-  | (tools request summary traced written output : bytes) : u32 -> (
-    let path  := step_path tools "session.report";
-    let input := request_file path request summary traced written;
-    tool_step tools "report" input output
-  )
-
-// The instrumented image of source and its sidecar.
-let instrumented_build :=
-  | (tools source : bytes) : (bytes, bytes) -> (
-    let image   := step_path tools "session.b0";
-    let sidecar := step_path tools "session.sidecar";
-    let traced  := step_path tools "session.traced.b0";
-    let summary := step_path tools "session.traced.sidecar";
-    let _       := tool_step tools "c0" source image;
-    let _       := tool_step tools "origins" source sidecar;
-    let _       := pass_step tools "i" sidecar image traced;
-    let _       := pass_step tools "s" sidecar image summary;
-    (traced, summary)
-  )
-
-// Request p checks the whole run, so request o cannot fail after it.
-let profile_session :=
-  | (tools source output : bytes) : u32 -> (
-    let (traced, summary) := instrumented_build tools source;
-    let written := step_path tools "session.run";
-    let status  := traced_run tools (lowered_program tools traced) written;
-    let counts  := step_path tools "session.profile";
-    let _       := report_step tools "p" summary traced written counts;
-    let _       := report_step tools "o" summary traced written output;
-    let _       := append_path 1 counts;
-    let _       := transfer false 1 "exit " 0;
-    let _       := say_status status;
-    transfer false 1 "\n" 0
-  )
-
 let session_arg :=
   | (i : u32) : bytes -> (
     let (n, value) := argument i;
@@ -229,11 +237,3 @@ let session_arg :=
       | _ -> process_exit 1;
     value
   )
-
-let main :=
-  | (_ : u32) -> match argc 0 with
-    | 4 -> profile_session (session_arg 1) (session_arg 2) (session_arg 3)
-    | _ -> (
-      let _ := say_error "usage: session TOOLS FILE OUTPUT < input > profile\n";
-      process_exit 1
-    )
