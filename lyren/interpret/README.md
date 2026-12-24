@@ -22,8 +22,8 @@ between files. For the run filter, then join these files in this order.
 
 1. [values.lr](values.lr) makes values, resources, captures and texts
    with the values of their holes, and wraps integers.
-2. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
-   sequences in frames of bindings.
+2. [evaluate.lr](evaluate.lr) evaluates names, calls and groups in frames
+   of bindings.
 3. [guards.lr](guards.lr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names.
@@ -34,8 +34,8 @@ between files. For the run filter, then join these files in this order.
 6. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
 7. [operators.lr](operators.lr) runs the operators on integers and truth
    values.
-8. [locals.lr](locals.lr) binds the locals of a sequence and drops them
-   when it ends.
+8. [locals.lr](locals.lr) runs sequences, binds their locals and drops
+   them when they end.
 9. [run.lr](run.lr) calls `main` and checks that nothing leaked.
 10. [main.lr](main.lr) is the run filter.
 
