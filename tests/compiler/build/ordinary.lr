@@ -19,28 +19,17 @@ let evaluated :=
 let evaluated_rows :=
   | (dir module : bytes) : bytes -> evaluated dir module 0
 
-// The dedicated reader supplies an independent expectation for the rows.
-let literal_rows :=
-  | (dir : bytes) : bytes -> (
-    let head  := "let env.workspace.schema.(package, edition, library, binary)\n\n";
-    let named := "let demo : package = (\n  edition = edition.s0_7,\n)\n\n";
-    let core  := "let core : library = (\n  source = \"core.lr\",\n)\n\n";
-    let app   := "let app : binary = (\n  source = \"main.lr\",\n  deps = [core],\n)\n";
-    let manifest := concat head named (append_bytes core app);
-    tool_result dir (append_bytes dir "config") manifest
-  )
+// The rows of a library and of the binary that depends on it.
+let literal_rows : bytes := concat
+  "package\tdemo\ts0_7\n"
+  "library\tcore\tcore.lr\n"
+  "binary\tapp\tmain.lr\ndepends\tapp\t//demo:core\n"
 
-// The planner reads evaluated rows exactly as it reads the reader's rows.
+// The planner reads a package's rows after those of the root that lists it.
 let planned :=
   | (dir rows : bytes) : bytes -> (
-    let head    := "let env.workspace.schema.(workspace, member)\n\n";
-    let space   := "let local : workspace = (\n  extension = \"lr\",\n";
-    let root    := concat head space "  repository = \"me/demo\",\n)\n\n";
-    let listed  := "let demo : member = (\n  path = \"app\",\n)\n";
-    let config  := append_bytes dir "config";
-    let graph   := tool_result dir config (append_bytes root listed);
-    let request := concat "//demo:app\n" graph rows;
-
+    let root    := "//demo:app\nworkspace\nmember\tdemo\tapp\n";
+    let request := append_bytes root rows;
     tool_result dir (append_bytes dir "plan") request
   )
 
@@ -53,11 +42,10 @@ let same_rows :=
 let rejection :=
   | (code : bytes) (offset : u32) : bytes -> concat code (digits offset) "\n"
 
-// ordinary and root_name produce the literal graph, which plans like the
-// dedicated reader's rows.
+// ordinary and root_name produce the literal graph.
 let ordinary_modules :=
   | (dir : bytes) : u32 -> (
-    let expected := literal_rows dir;
+    let expected := literal_rows;
     let literal  := evaluated_rows dir (module_data "literal.lr");
     let _        := same_rows literal expected "literal package";
     let mapped   := module_data "mapped.lr";
@@ -75,7 +63,7 @@ let root_cases :=
   | (dir : bytes) : u32 -> (
     let mapped := module_data "mapped.lr";
     let _      := root_errors dir mapped;
-    export_rules dir mapped (literal_rows dir)
+    export_rules dir mapped literal_rows
   )
 
 let value_cases :=
@@ -168,14 +156,10 @@ let dependency_errors :=
     same_rows (evaluated dir program 1) "C8@0\n" "binary dependency"
   )
 
-// The dedicated reader's rows for a package with one start binary.
+// The rows of a package with one start binary.
 let start_rows :=
-  | (dir source : bytes) : bytes -> (
-    let head  := "let env.workspace.schema.(package, edition, binary)\n\n";
-    let named := "let demo : package = (\n  edition = edition.s0_7,\n)\n\n";
-    let app   := concat "let app : binary = (\n  source = \"" source "\",\n)\n";
-    tool_result dir (append_bytes dir "config") (concat head named app)
-  )
+  | (source : bytes) : bytes ->
+    concat "package\tdemo\ts0_7\nbinary\tapp\t" source "\n"
 
 // host_target: evaluated on x86_64 for arm64, the module selects only the
 // arm64 source. The same program selects the other arm when the pair is
@@ -183,10 +167,10 @@ let start_rows :=
 let host_targets :=
   | (dir : bytes) : u32 -> (
     let program := evaluation_program dir (module_data "target.lr");
-    let arm     := start_rows dir "start_arm64.lr";
+    let arm     := start_rows "start_arm64.lr";
     let on_x86  := pinned_run dir program "demo\tx86_64\tarm64\n" 0;
     let _       := same_rows on_x86 arm "host_target";
-    let x86     := start_rows dir "start_x86_64.lr";
+    let x86     := start_rows "start_x86_64.lr";
     let on_arm  := pinned_run dir program "demo\tarm64\tx86_64\n" 0;
     let _       := same_rows on_arm x86 "reversed target";
     let unknown := pinned_run dir program "demo\tx86_64\triscv64\n" 1;

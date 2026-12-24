@@ -49,9 +49,8 @@ and direct dependencies of both forms of configuration.
 
 ## First-boot manifests
 
-The [package fixture](tests/packages/) and the other first-boot
-manifests use the dedicated reader. The following rules apply to that
-format.
+A first-boot manifest uses the dedicated reader. The following rules apply
+to that format.
 
 Use one binding per declaration, one field per line, a trailing comma,
 and one blank line between bindings. The binding supplies the name.

@@ -51,7 +51,7 @@ let main :=
 For a root that is a function of `arch` the last line is
 `publish pinned_root_request (project (requested_arch pinned_root_request))`.
 
-The program writes the same records as the dedicated reader. For the
+The program writes one record per line. For the
 [package example](../../../tests/compiler/build/modules/literal.lr)
 and the request `demo`, `arm64`, `arm64` they are
 
@@ -63,38 +63,38 @@ depends	app	//demo:core
 ```
 
 The planner reads these rows unchanged. The
-[configuration suite](../../../tests/compiler/build/ordinary.lr) compares
-them with the dedicated reader's rows for the equivalent manifest and
-plans `//demo:app` from them. It is member 32 of the
-[native replay](../../../tests/compiler/suites.lr).
+[configuration suite](../../../tests/compiler/build/ordinary.lr) pins them
+and plans `//demo:app` from them. It is member 32 of the
+[native replay](../../../tests/compiler/suites.lr). One of its
+[programs](../../../tests/compiler/build/modules/rules.lr) publishes a
+workspace for each rule of `workspace.lr`, and
+[rules.txt](../../../tests/compiler/build/modules/rules.txt) lists what the
+host answers.
 
 A `depends` row names a library only by label. Before writing anything,
 the host therefore requires each local dependency to be a library that
 the package lists, with the same name, source, dependencies and exports.
 A different value under a listed name, an unlisted target or a binary
-dependency stops publication with C8, like the dedicated reader.
+dependency stops publication with C8.
 Otherwise the planner would resolve the label to another graph than the
 one the module built. An `external` dependency publishes the label of
 its own package, such as `//shared:facade`, and the planner resolves it
 across packages. A package that lists an external target stops with C5.
 
-The [app module](../../../tests/compiler/build/modules/app.lr) describes
-the app member of the CLI's
-[package fixture](../../build/tests/packages/). Its rows equal the dedicated
-reader's rows for the checked-in manifest, and the planner builds the same
-plan for `//app:run` from either source.
+The CLI's [package fixture](../../build/tests/packages/) has a root and two
+members. Its `lyren.lock` starts with the rows that the three modules
+publish, and the suite compares them.
 
 ## Exports
 
-A library publishes its aliases and then its exports as the reader
-publishes a library's `exports` list: one row per name, after the library
-row and before its depends rows, with the public name and the function that
-it stands for. The [shared module](../../../tests/compiler/build/modules/shared.lr)
-describes the other member of that fixture. constant publishes answer as
-value, and facade forwards value as result.
+A library publishes its aliases and then its exports: one row per name,
+after the library row and before its depends rows, with the public name and
+the function that it stands for. In the
+[shared member](../../build/tests/packages/shared/.config.lr) of that fixture
+constant publishes answer as value, and facade forwards value as result.
 
 ```text
-package	shared	s0_5
+package	shared	s0_7
 library	constant	constant.lr
 export	constant	value	answer
 library	facade	facade.lr
@@ -103,12 +103,9 @@ export	facade	identity	identity
 depends	facade	//shared:constant
 ```
 
-These are the reader's rows for the checked-in manifest, so the lock,
-the plan of `//app:run` and the names that app may call stay the same.
-As in the reader, a reserved or invalid public name, an invalid function
-name or more than 8,192 exports stop publication with C5, and a public
-name listed twice in one library with C6. The build checks that each
-function exists and that the library can see it.
+A reserved or invalid public name or an invalid function name stops
+publication with C5, and a public name listed twice in one library with C6.
+The build checks that each function exists and that the library can see it.
 
 ## Pinned tools
 
@@ -261,12 +258,9 @@ subtracts the prelude's length from the offset, and a location inside
 the prelude, such as a host function that writes, becomes offset 0. The
 driver runs the program on the request `MEMBER`, `HOST`, `HOST` and adds
 the rows to the workspace graph. From there the planner and the action
-cache treat them like the reader's rows. The
-[request checks](../../build/tests/requests.lr) replace the app manifest
-of the CLI's package fixture with the
-[app module](../../../tests/compiler/build/modules/app.lr), and the
-build reuses the manifest's product. After a rejection nothing runs and
-nothing is published. `lr check .config.lr` runs only the check.
+cache treat them like the reader's rows. A member's module that returns a
+workspace is an error. After a rejection nothing runs and nothing is
+published. `lr check .config.lr` runs only the check.
 
 The rows are cached in `.work/.config/MEMBER` under a key over the module
 source, the front end, C0, the prelude and the host. A warm build reads
