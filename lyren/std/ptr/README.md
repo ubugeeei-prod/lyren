@@ -151,7 +151,7 @@ same number.
 | `volatile_load_u8`, `volatile_load_u32` | the mapping, its generation, a declared register, its width, reads | `loaded`, `load_refused` |
 | `volatile_store_u32` | the same, writes | `stored`, `store_refused` |
 | `unmap device` | none | every register pointer dies |
-| `remap device` | unmapped, not retired | the device is mapped again |
+| `remap device` | mapped, or unmapped before its last generation ended | `device_mapped`, `device_retired` |
 
 Volatile access grants no permission by itself. A refused access returns
 before the device sees it, and `device_accesses` counts the accesses it
