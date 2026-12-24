@@ -596,7 +596,9 @@ scope keeps, local `let`, effects other than `log` and `fail`, handlers
 other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
-`u32` inputs, for a numeral that no written type reached. So are integer
+`u32` inputs, for a numeral that no written type reached. So are a unit
+that uses the name `float`, `f32` or `f64` without declaring it at top
+level, since nothing here rounds, integer
 arithmetic at types other than `u8`, `u32` and `u64`, negative numbers,
 numbers beyond 64 bits, hex numerals with a point or an exponent, a
 choice between heads by any other integer type, and the loan that a

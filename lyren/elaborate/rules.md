@@ -53,6 +53,14 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
+- **Floating types.** A numeral checked against a floating type, as in
+  `f32 1.5` or the body of `| () : float 64 -> 1e2`, is accepted whatever
+  its spelling, since rounding never rejects a numeral. The four formats
+  differ from one another and from every integer type. A decimal width
+  other than 16, 32, 64 and 128 is a type error at the width, and any
+  other width expression is unsupported, as are the constructor
+  `float w e` and arithmetic. No filter rounds yet, so the evaluator
+  reports a unit that names a floating type as unsupported.
 - **Local bindings.** In a sequence, `let x := e;` checks `e` and binds
   `x` from the next element to the end of the sequence, as chapter 02
   evaluates `e` once and shares it, and `let _ := e;` consumes the value.
