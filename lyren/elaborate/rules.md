@@ -170,9 +170,9 @@ inputs, type parameters, sums, records and overload sets.
   bar ends a clause body, so an or there stands in a group, as in
   [chapter 5](../.x/spec/05-bars.md). `|` after a name that nothing binds,
   as in `(leaf u8 | empty)`, may be a sum and is unsupported, never out of
-  scope. Truth values are unsupported operands, since no chapter gives
-  them a strict operator, and so is `~3`, whose type its surroundings
-  give.
+  scope. Truth values and floating numbers are unsupported operands, since
+  no chapter gives them a strict operator, and so is `~3`, whose type its
+  surroundings give.
 - **Shifts.** `a << n` and `a >> n` have the type of `a`.
   [Chapter 30](../.x/spec/30-execution.md#operation-preconditions) asks
   for a nonnegative count below the width, so a numeral that is none, as
@@ -185,13 +185,15 @@ inputs, type parameters, sums, records and overload sets.
   it is spelled in decimal digits.
 - **Other operators.** Division, `%` and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
-  `saturating.add x y` take their operands by the rule of `+`.
+  `saturating.add x y` take two integers by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a
   result, the second for an overflow flag and the third to clamp. For
   operands of type `t` they have the types `option t`, `bool` and `t`.
   `sub` and `mul` in the place of `add` give the same three forms of a
-  difference and a product. A call needs both operands, so `checked.add x`
-  is unsupported. The [reference evaluator](../interpret/operators.md#results-that-may-overflow)
+  difference and a product. Floating operands are unsupported, since
+  [chapter 15](../.x/spec/15-numeric.md#floating-semantics) asks an explicit
+  checked operation on them for other reports. A call needs both operands,
+  so `checked.add x` is unsupported too. The [reference evaluator](../interpret/operators.md#results-that-may-overflow)
   runs them at up to 64 bits. A member counts by its own spelling, so an
   import that renames `sub` does not change `checked.sub`. `sub` and `mul`
   are no prelude words and stay free as names.
