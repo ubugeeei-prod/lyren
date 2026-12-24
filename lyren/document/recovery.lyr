@@ -41,12 +41,12 @@ let latin_accent :=
     | _                    -> 0
 
 let composition :=
-  | (text : bytes) (i end : u32) -> match i + 2 < end with
-    | false -> 0
-    | true  -> (
+  | (text : bytes) (i end : u32) -> match i with
+    | _ when end < i + 3 -> 0
+    | _ -> (
       let base := get (text, i);
       let mark := get (text, i + 1);
-      match true with
+      match base with
         | _ when 127 < base     -> 0
         | _ when mark - 204 < 2 -> (
           let accent := codepoint text (i + 1);
@@ -60,22 +60,21 @@ let composition :=
     )
 
 let store_name :=
-  | (text names : bytes) (i end at : u32) : u32 ->
-    match i = end with
-      | true  -> at
-      | false -> (
-        let trail := composition text i end;
-        match trail with
-          | 0 -> (
-            let _ := put (names, at, get (text, i));
-            store_name text names (i + 1) end (at + 1)
-          )
-          | _ -> (
-            let _ := put (names, at, 195);
-            let _ := put (names, at + 1, trail);
-            store_name text names (i + 3) end (at + 2)
-          )
-      )
+  | (text names : bytes) (i end at : u32) : u32 -> match i with
+    | _ when i = end -> at
+    | _ -> (
+      let trail := composition text i end;
+      match trail with
+        | 0 -> (
+          let _ := put (names, at, get (text, i));
+          store_name text names (i + 1) end (at + 1)
+        )
+        | _ -> (
+          let _ := put (names, at, 195);
+          let _ := put (names, at + 1, trail);
+          store_name text names (i + 3) end (at + 2)
+        )
+    )
 
 // The per-token loops below take the token marks and other buffers they
 // use. Passing a revision would copy all six of its buffers on every call.
@@ -90,38 +89,52 @@ let next_part :=
 
 // Whether the token at i, if any, has the kind. format.lyr asks this too.
 let mark_is :=
-  | (tokens : bytes) (i end kind : u32) -> match i = end with
-    | true  -> false
-    | false -> get (tokens, i) = kind
+  | (tokens : bytes) (i end kind : u32) -> match i with
+    | _ when i = end -> false
+    | _              -> get (tokens, i) = kind
+
+// What a line declares, with the length of the name that it stores. A
+// broken binding lacks its name, its = or its value.
+let declared := (
+  | no_binding
+  | whole_binding u32
+  | broken_binding u32
+)
 
 let binding_facts :=
-  | (text tokens names : bytes) (start end name : u32) -> match name = end with
-    | true  -> (0, true)
-    | false -> (
+  | (text tokens names : bytes) (start end name : u32) : declared -> match name with
+    | _ when name = end -> broken_binding 0
+    | _ -> (
       let after_name := next_mark tokens (name + 1) end;
-      let length     := match mark_is tokens name end identifier with
-        | false -> 0
-        | true  -> store_name text names name after_name start - start;
-      let op      := next_part tokens after_name end;
-      let missing := match mark_is tokens op end 61 with
-        | false -> true
-        | true  -> next_part tokens (op + 1) end = end;
-      (length, missing)
+      let length     := match name with
+        | _ when mark_is tokens name end identifier ->
+          store_name text names name after_name start - start
+        | _                                         -> 0;
+      let op := next_part tokens after_name end;
+      match op with
+        | _ when has_value tokens op end -> whole_binding length
+        | _                              -> broken_binding length
     )
 
+// Whether op is an = with a value after it.
+let has_value :=
+  | (tokens : bytes) (op end : u32) : bool -> match op with
+    | _ when mark_is tokens op end 61 -> next_part tokens (op + 1) end < end
+    | _                               -> false
+
 let declaration :=
-  | (text tokens names : bytes) (start end : u32) -> (
+  | (text tokens names : bytes) (start end : u32) : declared -> (
     let initial := next_part tokens start end;
-    match initial = end with
-      | true  -> (0, false)
-      | false -> (
+    match initial with
+      | _ when initial = end -> no_binding
+      | _ -> (
         let stop := next_mark tokens (initial + 1) end;
-        match keyword_let text initial stop with
-          | false -> (0, false)
-          | true  -> (
+        match stop with
+          | _ when keyword_let text initial stop -> (
             let name := next_part tokens stop end;
             binding_facts text tokens names start end name
           )
+          | _                                    -> no_binding
       )
   )
 
@@ -143,17 +156,22 @@ let {public} hole_label :=
   | 125 -> "}"
   | _   -> ""
 
-let closer :=
-  | 40  -> 41
-  | 91  -> 93
-  | 123 -> 125
-  | _   -> 0
+// What a token does to the open groups. An opening bracket names its closer.
+let grouping := (
+  | opens u32
+  | closes
+  | stays
+)
 
-let closing :=
-  | 41  -> true
-  | 93  -> true
-  | 125 -> true
-  | _   -> false
+let grouping_of :=
+  | (kind : u32) : grouping -> match kind with
+    | 40  -> opens 41
+    | 91  -> opens 93
+    | 123 -> opens 125
+    | 41  -> closes
+    | 93  -> closes
+    | 125 -> closes
+    | _   -> stays
 
 let wants_rhs :=
   | 61 -> true
@@ -172,25 +190,25 @@ let record_hole :=
 // pending delimiter accounts for one source byte. A mismatched close
 // consumes the top entry just as a matching close would.
 let recover_token :=
-  | (missing : bytes) (at top end kind : u32) ->
-    match true with
-      | _ when 0 < closer kind -> (
-        let _ := put (missing, top - 1, closer kind);
-        (at, top - 1)
-      )
-      | _ when closing kind    -> match true with
-        | _ when top = end                 -> (record_hole missing at need_open, top)
-        | _ when get (missing, top) = kind -> (at, top + 1)
-        | _ -> (record_hole missing at need_open, top + 1)
+  | (missing : bytes) (at top end kind : u32) -> match grouping_of kind with
+    | opens closer -> (
+      let _ := put (missing, top - 1, closer);
+      (at, top - 1)
+    )
+    | closes -> match top with
+      | _ when top = end                 -> (record_hole missing at need_open, top)
+      | _ when get (missing, top) = kind -> (at, top + 1)
+      | _                                -> (record_hole missing at need_open, top + 1)
+    | stays  -> match kind with
       | _ when kind = open_quote -> (record_hole missing at need_quote, top)
       | _                        -> (at, top)
 
 let recover :=
   | (tokens missing : bytes) (i end at top last : u32) : (u32, u32, u32) -> (
     let p := next_part tokens i end;
-    match p = end with
-      | true  -> (at, top, last)
-      | false -> (
+    match p with
+      | _ when p = end -> (at, top, last)
+      | _ -> (
         let kind := get (tokens, p);
         let (next, stack) := recover_token missing at top end kind;
         let rest := next_mark tokens (p + 1) end;
@@ -204,16 +222,17 @@ let parse_line :=
     revision (text, _, _, tokens, missing, names) : revision,
     start : u32, end : u32
   ) -> (
-    let _ := tokenize text tokens start end;
-    let (length, incomplete) := declaration text tokens names start end;
+    let _     := tokenize text tokens start end;
+    let found := declaration text tokens names start end;
     let (at, top, last) := recover tokens missing start end start end 0;
 
-    let after_binding := match incomplete with
-      | true  -> record_hole missing at need_binding
-      | false -> at;
-    let after_rhs := match wants_rhs last with
-      | true  -> record_hole missing after_binding need_rhs
-      | false -> after_binding;
+    let (length, after_binding) := match found with
+      | no_binding       -> (0, at)
+      | whole_binding n  -> (n, at)
+      | broken_binding n -> (n, record_hole missing at need_binding);
+    let after_rhs := match last with
+      | _ when wants_rhs last -> record_hole missing after_binding need_rhs
+      | _                     -> after_binding;
     let stop := copy_span missing missing top end after_rhs;
     (length, stop - start)
   )
