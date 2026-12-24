@@ -11,7 +11,7 @@ for the images C0 emits, one declared function at a time.
 | [origins.lyr](origins.lyr) | an S0 unit | the sidecar of the image C0 emits for it |
 | [inline.lyr](inline.lyr) | a request, a sidecar and its image | the inlined image or its sidecar |
 | [lookup.lyr](lookup.lyr) | a query, a sidecar and an image | one subject's records, or one refusal |
-| [size.lyr](size.lyr) | roots, a sidecar and an image | the ranges each root retains, counted once |
+| [sizes.lyr](sizes.lyr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 | [profile.lyr](profile.lyr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
 | [report.lyr](report.lyr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
 | [session.lyr](session.lyr) | the program's input; arguments name the tools, a source and an output file | the profile of one run and its exit status |
@@ -521,7 +521,7 @@ last.
 | a traced program | `trace` | the program |
 | `inline` | the reader, `functions emit inline` | `inline_main.lyr` |
 | `lookup` | the reader | `lookup.lyr` |
-| `size` | the reader, `functions` | `size.lyr` |
+| `size` | the reader, `functions` | `sizes.lyr` |
 | `profile` | the reader, `functions emit codes` | `profile.lyr` |
 | `report` | the reader, `functions codes` | `report.lyr` |
 | `session` | | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr`, bound and linked |
