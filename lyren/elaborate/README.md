@@ -414,9 +414,10 @@ declaration nests its check inside the user's. Each level takes 11 of the
 use, and a chain of 26 such uses trapped before the `nesting` limit existed.
 The `depth` counts frames for that reason. A check of a call, a sequence, a
 product or a name takes 6, one of an operator 5, of a group 4, of a match, a
-guard, a condition or a prefix 3, and any other walk 5. While it counted 48
-levels alike, a chain of five functions that each nest five operators around
-the next call trapped without a verdict. Random programs of up to eight functions
+guard, a condition, a prefix or a written type 3, and any other walk 5. While
+it counted 48 levels alike, a chain of five functions that each nest five
+operators around the next call trapped without a verdict. Random programs of
+up to eight functions
 with nine nested forms in each now take at most 246 frames.
 
 A call walks its arguments in a tail call and ends their loans after the last
