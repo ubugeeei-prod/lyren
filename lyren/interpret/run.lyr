@@ -140,19 +140,46 @@ let load_resolutions :=
     )
     | _  -> false
 
-// The first name of a floating type, or zero. A floating value is rounded,
-// which the evaluator does not do, and its records do not say which number
-// is one, so a unit that names such a type does not run at all.
-let floating_name :=
-  | (b v : bytes) (node : u32) : u32 -> (
-    let floating := match node_kind b node = tree_name with
-      | true  -> word_code b node - word_float < 3
-      | false -> false;
+// Whether the unit names a floating type, from node on. Only then may one of
+// its numerals have one, see floats.lyr.
+let names_floating :=
+  | (b v : bytes) (node : u32) : bool -> (
+    let floating := match node_kind b node with
+      | 1 -> word_code b node - word_float < 3
+      | _ -> false;
     match true with
-      | _ when node = load_word b 20           -> 0
-      | _ when opposite floating               -> floating_name b v (node + 20)
-      | _ when 0 < lookup_declaration b v node -> floating_name b v (node + 20)
-      | _                                      -> node
+      | _ when node = load_word b 20           -> false
+      | _ when opposite floating               -> names_floating b v (node + 20)
+      | _ when 0 < lookup_declaration b v node -> names_floating b v (node + 20)
+      | _                                      -> true
+  )
+
+// The type that main's clause gives its result, or that main's signature
+// gives it, or zero.
+let main_result :=
+  | (b v : bytes) (entry clause : u32) : u32 -> (
+    let signature := next_sibling b (run_declaration_name v (entry - 1));
+    let written   := clause_result b clause;
+    match written with
+      | 0 when node_kind b signature = tree_signature ->
+        arrow_result b (first_child b signature) (first_input b clause)
+      | _                                             -> written
+  )
+
+// In a unit that names a floating type, main's value takes the scalars that
+// its type writes, and a number left without one ends the run: it could be
+// a floating one that nothing rounded.
+let settle_result :=
+  | (b v : bytes) (entry clause result : u32) : u32 -> (
+    let given := written_as b v (main_result b v entry clause) result;
+    let ended := raised v;
+    match true with
+      | _ when run_failed v -> result
+      | _ when holds_unsettled v ended ->
+        run_fail v outcome_unsupported lacking_expression (raised_offset v)
+      | _ when holds_unsettled v given ->
+        lacking v lacking_expression (node_start b (clause_body b clause))
+      | _                              -> given
   )
 
 let run_unit :=
@@ -161,15 +188,20 @@ let run_unit :=
     let clause := match entry with
       | 0 -> 0
       | _ -> entry_clause b v entry;
-    let floating := floating_name b v syntax_node_base;
+    let floating := names_floating b v syntax_node_base;
+    let _        := match floating with
+      | true  -> put (v, 3, 1)
+      | false -> 0;
     match clause with
       | 0 -> lacking v lacking_entry 0
-      | _ when 0 < floating -> lacking v lacking_expression (node_start b floating)
       | _ -> (
         let body   := clause_body b clause;
         let result := enter_frame b v (entry - 1) 0 0 body;
         let _      := match value_kind v result = value_loan with
           | true  -> lacking v lacking_loan (node_start b body)
+          | false -> 0;
+        let _ := match floating with
+          | true  -> settle_result b v entry clause result
           | false -> 0;
         let _ := store_word v 48 result;
         let _ := drop_value v result (node_start b body);
