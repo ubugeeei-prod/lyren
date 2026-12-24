@@ -77,8 +77,8 @@ are part of a product's type and take no space: `components` reads types and
 values alike and interns each labeled field as its label and type. Products are interned by their ordered
 fields (2,048 distinct shapes) and flattened into at most 62 words.
 Primitive names are reserved. Program input is limited to 122,879 source bytes,
-27,097 nonterminal tokens, 4,096 interned names, bounded expression depth
-and 65,536 output instructions. Resource exhaustion can still trap.
+33,097 nonterminal tokens, 4,096 interned names, bounded expression depth
+and 51,136 output instructions. Resource exhaustion can still trap.
 A byte literal takes two instructions for each four bytes, five or fewer
 for each byte left over and six around them. The runtime's word writer
 passes the bytes through frame zero, slot 3.

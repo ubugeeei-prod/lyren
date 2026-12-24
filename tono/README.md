@@ -433,5 +433,5 @@ to 10.
 
 The library with the wire checks is about 130 KB of source. Like the
 adapter it passes through the workspace's input filter, which leaves
-about 82 KB and 22,400 of the 27,097 C0 tokens that a unit may have. A
+about 82 KB and 22,400 of the 33,097 C0 tokens that a unit may have. A
 further theory will need a unit of its own behind the same wire format.

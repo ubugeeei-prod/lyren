@@ -73,11 +73,11 @@ the image unchanged. `lr build` filters any larger unit the same way, so
 targets. The standalone checker and the specializer still fit as plain
 sources.
 
-C0 also stops at 27,097 tokens per unit, and trimming removes none. The
+C0 also stops at 33,097 tokens per unit, and trimming removes none. The
 tightest units are the solver's kernel adapter, which joins `syntax.lr`
 through `check.lr` with the `solver*.lr` files, and the goal reporter.
 The [resource report](../../../.x/resources.lr) also fails a packaged
-tool above 26,585 tokens, which bounds the editor's `lsp_render` and the
+tool above 32,585 tokens, which bounds the editor's `lsp_render` and the
 CLI's `specialize` filter. Count all of them before growing the core. A
 curried call such as `level b 0 0` costs fewer tokens than the product
 call `level (b, 0, 0)` and compiles to the same image, so the term,
