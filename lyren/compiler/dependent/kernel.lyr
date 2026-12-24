@@ -43,13 +43,18 @@ let sort_rank :=
       | _ -> invalid_evidence b
 
 // Normal applications have neutral heads. Only a Pi can consume a
-// value, and its result may depend on the actual argument.
+// value, and its result may depend on the actual argument. A declared sum
+// and its constructors can also take levels.
 let derive_call :=
   | (b : bytes) (scope term : u32) -> (
     let head := first b term;
     let arg  := second b term;
     let ty   := derive b scope head;
     match tag_of b ty with
+      | 17 -> (
+        let rank := verify_rank b scope arg;
+        instance b ty rank
+      )
       | 11 -> (
         let actual := derive b scope arg;
         match convertible b actual (second b ty) with
@@ -62,7 +67,7 @@ let derive_call :=
 // Two paths through a shared tree may reach the same node. A new scope
 // gets a fresh cache key even when the parameter names coincide. The empty
 // scope has key zero, which no index shares. A variable has no assumption
-// there, so only a constructor can head a closed application.
+// there, so only a sum or a constructor can head a closed application.
 let derive_shared :=
   | (b : bytes) (scope term : u32) ->
     match tag_of b (first b term) with
@@ -70,6 +75,7 @@ let derive_shared :=
       | 10 -> derive_neutral b scope term
       | 39 -> derive_neutral b scope term
       | 48 -> derive_neutral b scope term
+      | 49 -> derive_neutral b scope term
       | 50 -> derive_neutral b scope term
       | 51 -> derive_neutral b scope term
       | _  -> invalid_evidence b
@@ -245,7 +251,7 @@ let derive_step :=
       | 48 -> derive_projection  b scope term
       // The sum itself is an entry of its own, which verify_sum checks.
       | 49 -> first b term
-      | 50 -> derive_constructor b (second b (first b term)) term
+      | 50 -> derive_constructor b term
       | 51 -> derive_induction b scope term
       | _  -> invalid_evidence b
 
@@ -268,7 +274,8 @@ let verify_signature :=
   )
 
 // Leading level binders form a schema outside ordinary Pi formation.
-// Substitution can freshen the value and signature independently.
+// Substitution can freshen the value and signature independently. Only a
+// declared sum and its constructors have such a type without a lambda.
 let verify_schema :=
   | (b : bytes) (scope value claim : u32) -> (
     let key    := first b value;
@@ -286,8 +293,8 @@ let verify_value :=
   | (b : bytes) (scope value claim : u32) : u32 -> (
     let _      := enter b;
     let result := match tag_of b claim with
-      | _ when failed b -> 0
-      | 17              -> verify_schema b scope value claim
+      | _ when failed b             -> 0
+      | 17 when tag_of b value = 12 -> verify_schema b scope value claim
       | _ -> (
         let actual := derive b scope value;
         match convertible b actual claim with
@@ -318,11 +325,6 @@ let distinct_heads :=
     | 5 -> tag_of b y = 6
     | 6 -> tag_of b y = 5
     | _ -> false
-
-let input_binder :=
-  | 11 -> true
-  | 17 -> true
-  | _  -> false
 
 // Each signature has already checked in isolation. Rename the right
 // prefix to the left identities so dependent domains compare in one

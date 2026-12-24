@@ -152,7 +152,8 @@ p.1          : b p.0
 
 ## Declared sums
 
-The checker reads a [sum with named alternatives](02-language.md#products-sums-and-nominal-identity)
+The [checker](../../compiler/dependent/sums.md) reads a
+[sum with named alternatives](02-language.md#products-sums-and-nominal-identity)
 as the whole value of a top-level declaration with a written universe. Its
 stage contract gives the sum its constructors and an induction, which has
 the prelude name `elim` like that over paths:
@@ -186,8 +187,37 @@ p      : t -> type v
 - The kernel derives the universe, each constructor's type and each
   method's type from the declaration alone. It checks the declaration
   itself once, before any use, with its own test of strict positivity.
-- Parameters, indices, mutual groups, a sum without alternatives, `match`
-  and recursive functions over a declared sum are not part of this stage.
+
+A clause before the alternatives gives the sum parameters. A function type
+before its universe gives it indices, which each alternative can state:
+
+```text
+let t :=
+  | (a : b) : (i -> type u) -> (
+    | d {y : c} (z : t a j, e) : t a k
+  )
+
+d      : ∀ {a : b} -> ∀ {y : c} -> (z : t a j, e) -> t a k
+elim p : ∀ (d : m) -> ... -> ∀ {n : i} -> ∀ (x : t a n) -> p n x
+p      : ∀ (n : i) -> t a n -> type v
+m      : ∀ {y : c} -> ∀ (w : (z : t a j, e)) -> p j w.0 -> p k (d {y := y} w)
+```
+
+- A constructor takes the parameters as implicit inputs, then those that
+  the alternative binds in braces. A parameter can be a level.
+- Every occurrence of t in the declaration has the parameters a, so one
+  induction is about a single a. Only the index differs. Neither j nor k
+  can mention t.
+- An alternative without a result builds t at its parameters. With an index
+  it must state one. No index is guessed.
+- An index lives in the universe of the sum or a smaller one, like a
+  payload. A family can define paths between two indices, and a path in a
+  larger carrier belongs to a larger universe.
+- The declared payload decides which components are of type t. With
+  `some : a -> option a` an element of `option (option nat)` gives the
+  method no hypothesis.
+- Mutual groups, a sum without alternatives, `match` and recursive functions
+  over a declared sum are not part of this stage.
 
 ## Soundness obligations
 

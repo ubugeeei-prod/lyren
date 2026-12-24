@@ -4,10 +4,11 @@
 // 36 = path (carrier, endpoints), which is refl at the left endpoint
 // when the right one is zero, 39 = path induction (motive, method, proof),
 // 46 = pair type, shaped like a Pi, 47 = pair (first, second, its type),
-// 48 = projection (pair, 0 or 1), 49 = declared sum (its universe, first
-// constructor, name), 50 = constructor (sum, payload type or zero, next)
-// whose position is its name, 51 = induction over a sum (motive, methods,
-// target), 53 = method (term, next).
+// 48 = projection (pair, 0 or 1), 49 = declared sum (the closed type of its
+// family, first constructor, name), whose byte two counts its parameters,
+// 50 = constructor (sum, its closed type, next) whose position is its name,
+// 51 = induction over a sum (motive, methods, target), 53 = method (term,
+// next).
 // A neutral variable is identified by its allocation, never its spelling.
 let fresh :=
   | (b : bytes) -> node b 1 0 0 0 0
@@ -264,6 +265,12 @@ let maximum :=
       | _                              -> maximum b low (maximum b x (second b y))
   )
 
+// The type of a function: of a level (17) or of any other input (11).
+let input_binder :=
+  | 11 -> true
+  | 17 -> true
+  | _  -> false
+
 // A binder in braces: an implicit level (17) or input (11).
 let implicit_input :=
   | (b : bytes) (ty : u32) : bool -> match tag_of b ty with
@@ -277,15 +284,16 @@ let unbound_implicit :=
     | true  -> braces b arm = 0
     | false -> false
 
+// The variable u of a level u, else zero.
+let level_name :=
+  | (b : bytes) (rank : u32) -> match tag_of b rank with
+    | 15 when second b rank = 0 -> first b rank
+    | _                         -> 0
+
 // The level variable u of a domain type u, else zero.
 let level_of :=
   | (b : bytes) (domain : u32) -> match tag_of b domain with
-    | 3 -> (
-      let rank := first b domain;
-      match tag_of b rank with
-        | 15 when second b rank = 0 -> first b rank
-        | _                         -> 0
-    )
+    | 3 -> level_name b (first b domain)
     | _ -> 0
 
 // The level of a universe, else zero.
@@ -329,9 +337,9 @@ let neutral_type :=
     | 1  -> domain_of b env term
     | 10 -> (
       let ty := neutral_type b env (first b term);
-      match tag_of b ty with
-        | 11 -> instance b ty (second b term)
-        | _  -> 0
+      match input_binder (tag_of b ty) with
+        | true  -> instance b ty (second b term)
+        | false -> 0
     )
     | 39 -> (
       let proof := third b term;
@@ -341,7 +349,13 @@ let neutral_type :=
         | _  -> 0
     )
     | 49 -> first b term
-    | 51 -> apply b (first b term) (third b term)
+    | 51 -> (
+      let target := third b term;
+      let ty     := neutral_type b env target;
+      match tag_of b (head_of b ty) with
+        | 49 -> goal_at b (first b term) ty target
+        | _  -> 0
+    )
     | 48 -> (
       let pair := first b term;
       let ty   := neutral_type b env pair;
@@ -400,6 +414,7 @@ let fixed_codomain :=
 // zero. A domain a takes actual itself and a domain type u takes its
 // level. Read a function or pair type through its domain, then through a
 // fixed codomain, and a path type through its endpoints, then its carrier.
+// Two calls of one head convert only if their arguments do, so read those.
 let matched :=
   | (b : bytes) (key domain actual : u32) : u32 -> (
     let depth := enter b;
@@ -408,12 +423,25 @@ let matched :=
       | _ when failed b                -> 0
       | _ when domain = key            -> actual
       | 3 when level_of b domain = key -> rank_in b actual
-      | 11 when tag_of b actual = 11   -> matched_function b key domain actual
-      | 46 when tag_of b actual = 46   -> matched_function b key domain actual
-      | 36 when tag_of b actual = 36   -> matched_path     b key domain actual
-      | _                              -> 0;
+      | 15 when level_name b domain = key -> actual
+      | 10 when head_of b domain = head_of b actual ->
+        matched_call b key domain actual
+      | 11 when tag_of b actual = 11 -> matched_function b key domain actual
+      | 46 when tag_of b actual = 46 -> matched_function b key domain actual
+      | 36 when tag_of b actual = 36 -> matched_path     b key domain actual
+      | _                            -> 0;
     leave b result
   )
+
+let matched_call :=
+  | (b : bytes) (key domain actual : u32) : u32 -> match tag_of b domain with
+    | 10 when tag_of b actual = 10 -> (
+      let found := matched_call b key (first b domain) (first b actual);
+      match found with
+        | 0 -> matched b key (second b domain) (second b actual)
+        | _ -> found
+    )
+    | _                            -> 0
 
 let matched_function :=
   | (b : bytes) (key domain actual : u32) : u32 -> (

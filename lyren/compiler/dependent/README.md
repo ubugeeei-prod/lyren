@@ -164,11 +164,12 @@ Path types, `refl` and `elim` are the only proof [primitives](paths.md).
 ```text
 unit        = declaration*
 declaration = "let" name [":" (expr | "level")] ":=" initializer
-initializer = expr | "(" alternative+ ")"
-alternative = "|" name [atom]
+initializer = expr | sum | "|" group+ ":" result "->" sum
+sum         = "(" alternative+ ")"
+alternative = "|" name implicit* [atom] [":" equality]
 clause      = "|" group+ [":" result] "->" expr
-group       = "(" binder+ ":" (expr | "level") ")"
-            | "{" binder+ ":" (expr | "level") "}"
+group       = "(" binder+ ":" (expr | "level") ")" | implicit
+implicit    = "{" binder+ ":" (expr | "level") "}"
 binder      = name ["@" quantity]
 quantity    = "0" | "1" | name | "(" quantity ")"
 expr        = clause [clause] | "forall" group+ "->" expr | equality ["->" expr]
@@ -307,6 +308,8 @@ implicit `a`, then `a` is that type. If the domain is `type u`, then `u`
 is the level of that type. A function type is read through its domain,
 then through a codomain that is the same at every input, so `(f : a -> b)`
 fixes both. A domain `path x y` fixes its carrier and both endpoints. A
+domain `vec a n` is read against another call of `vec` argument by argument,
+so it fixes `a` and `n`, and so is `succ n` against `succ zero`. A
 level `u` in the domain of an implicit `{a : type u}` is the sort of `a`'s
 value: one above the level of a universe, zero for a primitive type, the
 level that a type variable or an applied family has, as `v` for
@@ -495,7 +498,7 @@ for the limits of this check.
 | 44 | Different numbers of declared inputs |
 | 48 | Usage annotation names no earlier usage parameter, or annotates a level |
 | 49 | Body does not use an input as its written usage requires |
-| 58 | A payload mentions its sum outside a strictly positive place |
+| 58 | An alternative mentions its sum outside a strictly positive place or at another parameter |
 
 The [native CLI tests](../../build/tests/diagnostics.lyr) check the four
 [examples](../../../tests/dependent/) and reject 17 invalid terms in

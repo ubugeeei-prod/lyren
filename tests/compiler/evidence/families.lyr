@@ -1,0 +1,226 @@
+// Changes to the evidence of declared families, cases 142 to 164 of the
+// kernel's mutations. kernel.lyr reads these before its own, after sums.lyr.
+
+// The declarations that a case starts from.
+let family_unit := (
+  | vectors
+  | codes
+  | later_sum
+  | mixed_index
+  | vector_induction
+  | level_call
+  | level_family
+  | lone_constructor
+  | lone_family
+)
+
+let unit_of :=
+  | (id : u32) -> match id with
+    | _ when id < 151 -> vectors
+    | _ when id < 153 -> codes
+    | 153             -> later_sum
+    | _ when id < 156 -> mixed_index
+    | _ when id < 158 -> vector_induction
+    | _ when id < 160 -> level_call
+    | 160             -> level_family
+    | _ when id < 163 -> lone_constructor
+    | _               -> lone_family
+
+let vector_text :=
+  | 0 -> "let num : type 0 := ( | zero | succ num ) let main := | (a : type 0) "
+  | 1 -> ": (num -> type 0) -> ( | nil : main a zero "
+  | 2 -> "| cons {n : num} (a, main a n) : main a (succ n) )"
+  | _ -> ""
+
+let induction_text :=
+  | 0 -> "let num : type 0 := ( | zero | succ num ) let vec := | (a : type 0) "
+  | 1 -> ": (num -> type 0) -> ( | nil : vec a zero "
+  | 2 -> "| cons {n : num} (a, vec a n) : vec a (succ n) ) "
+  | 3 -> "let main := | (n : num) (x : vec nat n) : num -> "
+  | 4 -> "elim (| (i : num) (y : vec nat i) -> num) zero "
+  | 5 -> "(| {i : num} (y : (nat, vec nat i)) (r : num) -> r) x"
+  | _ -> ""
+
+let mixed_text :=
+  | 0 -> "let two : type 0 := ( | zero | one ) let main : two -> type 0 := "
+  | 1 -> "( | base : main zero | odd {b : two} {y : main zero} : main zero )"
+  | _ -> ""
+
+let level_text :=
+  | 0 -> "let t := | {u : level} (a : type 0) : type 0 -> ( | c ) let main := t"
+  | _ -> ""
+
+let family_text :=
+  | (unit : family_unit) (part : u32) -> match unit with
+    | vectors          -> vector_text part
+    | vector_induction -> induction_text part
+    | mixed_index      -> mixed_text part
+    | level_family     -> level_text part
+    | level_call -> match part with
+      | 1 -> " {u := 0} nat"
+      | _ -> level_text part
+    | codes     -> match part with
+      | 0 -> "let main : type 0 -> type 1 := ( | c : main nat )"
+      | _ -> ""
+    | later_sum -> match part with
+      | 0 -> "let main := | (a : type 0) : type 0 -> ( | c ) "
+      | 1 -> "let t : type 0 := ( | d )"
+      | _ -> ""
+    | lone_constructor -> match part with
+      | 0 -> "let t : type 0 := ( | leaf ) let main : t := leaf"
+      | _ -> ""
+    | lone_family -> match part with
+      | 0 -> "let main := | (a : type 0) : type 0 -> ( | c )"
+      | _ -> ""
+
+let copy_family :=
+  | (b : bytes) (unit : family_unit) (part at : u32) : u32 -> (
+    let text := family_text unit part;
+    match size text with
+      | 0 -> at
+      | _ -> copy_family b unit (part + 1) (copy_specimen b text at 0)
+  )
+
+// main itself, the family of vectors.
+let change_vectors :=
+  | (b : bytes) (id former : u32) -> (
+    let family := first b former;
+    let nil    := second b former;
+    let empty  := second b nil;
+    let start  := second b (third b empty);
+    let num    := second b (third b family);
+
+    // The payload (a, main a n) of cons, below the binders a and n.
+    let full  := second b (third b nil);
+    let inner := third b full;
+    let last  := third b inner;
+    let pair  := second b last;
+    let rest  := third b pair;
+    let other := apply b (apply b former num) (first b inner);
+    match id with
+      | 142 -> 0
+      // nil {a : type 1} : main a zero, main num zero, main a n -> ... or num.
+      | 143 -> store32 b (empty + 12) (universe b (level b 0 1))
+      | 144 -> store32 b (empty + 16) (apply b (apply b former num) start)
+      | 145 -> store32 b (empty + 16) num
+      // The element type becomes an index of the family.
+      | 146 -> put (b, former + 2, 0)
+      | 147 -> store32 b (pair + 16) other
+      | 148 -> store32 b (last + 12) (node b 11 0 (fresh b) rest num)
+      | 149 -> store32 b (last + 12) (node b 11 0 (fresh b) num  rest)
+      | _   -> store32 b (last + 12) (universe b (level b 0 0))
+  )
+
+// main : type 0 -> type 1 with the constructor c : main nat. An index of
+// type 1 needs a family in type 1.
+let change_codes :=
+  | (b : bytes) (id former : u32) -> match id with
+    | 151 -> 0
+    | _   -> store32 b (first b former + 16) (universe b (level b 0 0))
+
+// The parameter of main and c becomes an element of the sum t declared
+// after it.
+let change_family_domain :=
+  | (b : bytes) (former : u32) -> (
+    let later := first b (second b (load32 b (globals 57)));
+    let _     := store32 b (first b former + 12) later;
+    store32 b (second b (second b former) + 12) later
+  )
+
+// odd {b : two} {y : main zero} : main zero gets the index
+// elim (| (x : two) -> main zero -> two) step step b y, where step maps
+// every element of main zero to zero.
+let change_index :=
+  | (b : bytes) (id former : u32) -> (
+    let two    := second b (first b former);
+    let outer  := second b (third b (second b former));
+    let inner  := third b outer;
+    let place  := second b inner;
+    let step   := node b 12 0 (fresh b) place (second b place);
+    let motive := node b 12 0 (fresh b) two (node b 11 0 (fresh b) place two);
+    let steps  := node b 53 0 step (node b 53 0 step 0 0) 0;
+    let stuck  := node b 51 0 motive steps (first b outer);
+    let index  := apply b stuck (first b inner);
+    match id with
+      | 154 -> 0
+      | _   -> store32 b (inner + 16) (apply b former index)
+  )
+
+// The motive | (i : num) (y : vec nat i) -> num takes vectors of length
+// zero only. The types of the methods and of the result stay the same.
+let change_vector_motive :=
+  | (b : bytes) (id value : u32) -> (
+    let last   := last_binder b value;
+    let term   := third b last;
+    let motive := first b term;
+    let num    := second b motive;
+    let vec    := first b (second b last);
+    let zero   := first b (second b term);
+    let inner  := node b 12 0 (fresh b) (apply b vec zero) num;
+    let narrow := node b 12 0 (fresh b) num inner;
+    match id with
+      | 156 -> 0
+      | _   ->
+        store32 b (last + 16) (node b 51 0 narrow (second b term) (third b term))
+  )
+
+// t {u := v} nat at a level v that nothing binds. Its type hides v.
+let change_level :=
+  | (b : bytes) (id entry value : u32) -> (
+    let former := first b (first b value);
+    let head   := apply b former (level b (fresh b) 0);
+    match id with
+      | 158 -> 0
+      | _   -> store32 b (entry + 8) (apply b head (second b value))
+  )
+
+// A constructor of type t whose sum is a record that is none but holds it.
+let change_sum_field :=
+  | (b : bytes) (id entry : u32) -> (
+    let false_sum := node b 46 0 0 0 0;
+    let wrong     := node b 50 0 false_sum (second b entry) 0;
+    let _         := store32 b (false_sum + 12) wrong;
+    match id with
+      | 161 -> 0
+      | _   -> store32 b (entry + 8) wrong
+  )
+
+// Declare nat : type 0 in place of a sum or a constructor. Only the check of
+// the sum itself then sees what its type holds.
+let declare_nat :=
+  | (b : bytes) (entry : u32) -> (
+    let _ := store32 b (entry + 8) (node b 34 0 0 0 0);
+    store32 b (entry + 12) (universe b (level b 0 0))
+  )
+
+// The parameter of main and c becomes an element of zero, or that of c
+// becomes a level.
+let change_binder :=
+  | (b : bytes) (id entry former : u32) -> (
+    let family := first b former;
+    let ty     := second b (second b former);
+    let _      := declare_nat b (second b (load32 b (globals 40)));
+    match id with
+      | 163 -> (
+        let zero := node b 2 0 0 (node b 34 0 0 0 0) 0;
+        let _    := declare_nat b entry;
+        let _    := store32 b (family + 12) zero;
+        store32 b (ty + 12) zero
+      )
+      | _   -> put (b, ty, 17)
+  )
+
+let change_family :=
+  | (b : bytes) (id entry : u32) -> (
+    let value := first b entry;
+    match unit_of id with
+      | vectors          -> change_vectors b id value
+      | codes            -> change_codes   b id value
+      | later_sum        -> change_family_domain b value
+      | mixed_index      -> change_index b id value
+      | vector_induction -> change_vector_motive b id value
+      | level_call       -> change_level b id entry value
+      | level_family     -> 0
+      | lone_constructor -> change_sum_field b id entry
+      | lone_family      -> change_binder b id entry value
+  )
