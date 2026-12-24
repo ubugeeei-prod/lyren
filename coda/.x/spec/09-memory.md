@@ -341,6 +341,9 @@ reference interpreter. It is not a field of the `ptr<AS>` type.
   of a wild pointer requires a checked origin established by a declared
   external contract; otherwise the verifier rejects it with V613 and a
   runtime check traps with T8.
+- An adapter that lowers [`map_address`](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/23-provenance.md)
+  of Lyren calls the function once and preserves its effects and its failure.
+  A round trip through `ptrtoint` and `inttoptr` does not make them disappear.
 - `bitcast` between pointer types of the same address space is the
   identity and preserves provenance. `bitcast` between a function
   reference and a pointer preserves the code origin only when the target

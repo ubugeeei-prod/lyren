@@ -38,6 +38,11 @@ obligations are in `lyren-and-b0-integration.md` section 3.13 and ADR-063.
 The Coda verifier and validator do not prove source ownership, borrowing,
 linearity, or source effect rows.
 
+Two rules of Lyren end at this boundary. The [kernel](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/12-kernel.md#path-induction)
+emits code only for a term without paths, and [reflection](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/40-reflection.md)
+rejects a comptime handle that remains. So the adapter refuses a path or such a
+handle instead of lowering it.
+
 ## 1. Simulation relation
 
 ### 1.1 Modules, configurations, and observations

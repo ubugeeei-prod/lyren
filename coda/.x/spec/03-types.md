@@ -449,6 +449,11 @@ required when any instruction carries it. A fast-math attribute on an integer
 instruction or on an instruction that is not a floating-point arithmetic,
 comparison, or conversion is rejected with V504.
 
+The [`fast` profile](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/15-numeric.md#floating-semantics)
+of Lyren permits only the contraction of a single-use multiply into the add that
+consumes it. A lowering from Lyren may therefore emit `contract` and no other
+flag, unless the source opts in explicitly.
+
 ## 3. Address spaces and pointer types
 
 ### 3.1 Intuition

@@ -308,7 +308,8 @@ The cost model is a deterministic static model. It reports a quantity with a
 status: `exact`, `proved_upper_bound`, `estimate`, `measurement`, or
 `unknown`. A guarantee is never replaced with an estimate. A measurement
 requires a workload, an artifact identity, and hardware; a measurement is not
-a pass input and is not part of a pass's budget decision.
+a pass input and is not part of a pass's budget decision. These are also the
+status words of a [cost query](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/31-cost.md) in Lyren.
 
 The quantities are:
 

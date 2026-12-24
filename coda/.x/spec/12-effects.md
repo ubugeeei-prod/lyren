@@ -400,6 +400,11 @@ behavior cannot assume it. No ABA protection is implied. A `cmpxchg`
 success is one read-modify-write; a failure is a read only. The
 instruction effect still includes `atomic`, `read`, and `write`.
 
+`compare_exchange_weak` of [Lyren](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/22-memory.md) may
+fail although the values are equal, and a replay records such failures.
+`cmpxchg` never produces one. A replay that contains one needs a model that
+supplies it. Without that, a run shows only part of the permitted executions.
+
 A fence orders memory operations according to its ordering. An acquire
 fence pairs with a release operation. A release fence pairs with an
 acquire operation. An `acq_rel` fence has both roles. A `seq_cst` fence

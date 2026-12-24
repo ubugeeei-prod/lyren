@@ -78,6 +78,12 @@ rounded to even. NaN and infinities are returned unchanged; `-0.0` is
 preserved. No trap. Valid: `%r = froundeven f32 %a`. Invalid:
 `%r = froundeven f32 %a, %b` (V501).
 
+**Lowering from Lyren.** Arithmetic here rounds to nearest, ties to even, and
+does not canonicalize a NaN. The [numeric profile](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/15-numeric.md#floating-semantics)
+of Lyren returns the positive quiet NaN in strict mode. It also offers
+explicit rounding modes such as nearest with ties away, and `decimal p s`. A
+lowering states each of these with instructions or a library call.
+
 ## 8. Floating-point comparison
 
 **`fcmp`** — `%r = fcmp pred T %a, %b`.

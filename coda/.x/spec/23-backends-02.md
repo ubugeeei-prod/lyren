@@ -353,7 +353,8 @@ The board backend emits `thumbv7m-unknown-none-eabi` with `coda.v1.board`.
 The target descriptor carries the board block of
 [`18-targets.md`](18-targets.md) section 2.3. The backend emits
 an ELF32 object, an ELF32 executable, a raw flash image, or both, as selected
-by `board.output`.
+by `board.output`. Lyren names this target `thumbv7m-none-eabi`. That is a
+Lyren key and not a Coda triple. [Chapter 26](26-lyren-04.md) maps it.
 
 ### 7.1 Memory map and startup
 
@@ -373,7 +374,8 @@ physical ABI signature is `() -> ()` because calling-convention lowering
 erases the state token. The backend emits a generated reset prologue at the
 function entry that sets `SP` to `stack_top`, copies the initialized data
 image from flash to RAM at `ram_base`, and zeroes the BSS region, then
-executes the Coda handler body. The generated epilogue calls `coda_entry`,
+executes the Coda handler body. It leaves ranges that the source declares
+[`noinit`](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/36-freestanding.md) untouched. The generated epilogue calls `coda_entry`,
 stores the returned status in the board status word, and enters the board
 halt sequence. The prologue and epilogue are not Coda symbols;
 `board.startup` is. An interrupt
@@ -424,6 +426,9 @@ entry address, the initialized data load address and size, the BSS start and
 size, the board identity, and the ABI extension table. The raw flash image has no ELF header, no
 program headers, and no relocations. The ELF32 output carries the same code,
 data, vector table, and ABI record in an ELF32 container.
+
+`coda_flash_header` belongs to this proposal. The freestanding chapter of Lyren
+does not mention such a header.
 
 The board backend is freestanding. A board module has no imports, no address
 space 6, no heap or arena allocation, no trace instruction, and no dynamic

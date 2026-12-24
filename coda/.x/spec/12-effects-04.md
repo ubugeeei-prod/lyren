@@ -325,6 +325,13 @@ failure thrown during cleanup replaces the cancellation outcome and
 propagates; the future is destroyed. A cancelled future's handle is
 consumed and its result is discarded.
 
+An adapter for [structured concurrency](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/29-concurrency.md)
+of Lyren also keeps these rules. Within a batch, parent cancellation precedes a
+deadline, and the deadline precedes ready children in argument order. Mandatory
+cleanup runs under the cancellation mask. The optional history of secondary
+events holds `(ordinal, parent ordinal, branch, kind)` in storage of the caller,
+16 entries by default, and counts omitted events with a saturating `u64`.
+
 `max_suspensions` counts `suspend` executions in the function and the
 threads and tasks it joins or awaits. The resource checker requires a
 finite static bound on every path and rejects an unbounded suspension loop

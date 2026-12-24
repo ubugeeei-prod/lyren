@@ -110,6 +110,17 @@ pinned inputs. None of this passes through Coda today. After the
 holds, Coda lowering is added as an optional backend for each stage; it does
 not replace the stage's ability to build itself through the predecessor.
 
+The table describes the base revision `de6a74e2`. Upstream has changed since.
+
+- The fourth byte of a [B0 image](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/bootstrap/b0/README.md#memory) counts
+  its memory in MiB, from 1 to 15 (`c8727584`, `1d84e121`). The native lowerers
+  and the LLVM lowerer support the whole range. The seeds, the WebAssembly
+  lowerer, the playground and the archive packer support 1 MiB only.
+- C0 binds with `:=` and compares with `=` (`95805e04`). It rejects `==` with E8
+  and a binding with a plain `=` with E9.
+- `coda/graph` has a single `optimize` tool for all of its passes (`746204f0`).
+- Wire v0 and its sessions are gone (`21b7b071`).
+
 ### 2.1 C0, C1, C2, C3 and Coda v1 coverage
 
 The C0 through C3 stages together cover the complete v1 feature set in Coda. The

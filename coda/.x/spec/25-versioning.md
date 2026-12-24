@@ -262,6 +262,11 @@ fields, and board identity fields, with each field terminated by LF including
 the last field. Target names are canonical ASCII without whitespace or
 embedded commas. A target mismatch is a miss.
 
+The [artifact chapter](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/34-artifacts.md) of Lyren has the same
+header but defines only kinds 1 to 7. Kinds 8 to 14 are an extension of this
+proposal. A reader that knows only 1 to 7 checks the bounds of an unknown
+optional kind and skips it. It rejects an unknown kind that is marked required.
+
 Exactly the section count follows, with each entry exactly 64 bytes:
 u32 kind, u32 flags, u64 offset, u64 stored length, u64 expanded length,
 and a 32-byte SHA-256 digest of the stored bytes. The kinds are:

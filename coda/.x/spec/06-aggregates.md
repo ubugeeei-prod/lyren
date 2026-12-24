@@ -150,6 +150,14 @@ and places it first. A niche enum of [`03-types.md`](03-types.md) section
 least invalid representation of the payload type. A representation that is
 neither a valid payload value nor the niche value is an invalid enum value.
 
+The [layout rules](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/24-layout.md) of Lyren make `fin 0` empty
+and give `fin 1` zero payload bytes. An adapter has to respect both when it
+chooses a type here.
+
+Construction in place: no instruction builds an aggregate directly in memory.
+A lowering of [destination passing](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/25-placement.md#destination-passing)
+passes a pointer to the storage of the caller and stores each field.
+
 Array layout: the array alignment is the element alignment. The stride is the
 element size rounded up to the element alignment. The array size is
 `N * stride`, checked for overflow (V309). A zero-length array has size 0 and

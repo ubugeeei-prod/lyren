@@ -378,6 +378,12 @@ the dividend; the magnitude is less than the magnitude of the divisor. Traps T1
 if `b` is zero. Traps T2 if `a = INT_MIN` and `b = -1`. Valid:
 `%q = srem i64 %a, %b`. Invalid: `%q = srem i32 %a, %b` with missing `trap` effect (V624).
 
+**Lowering from Lyren.** `sdiv` and `srem` correspond to `quot` and `rem`, which
+truncate. The [division rules](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/16-division.md#arithmetic)
+of Lyren also have `div` and `mod`, which take the floor, and give the minimum
+and remainder zero for `INT_MIN / -1`. A lowering corrects the floor itself and
+branches around the T2 case, since both instructions trap there.
+
 ### 4.3 Shifts and rotates
 
 **`shl`** — `%r = shl T %a, %b`. Semantics: shift `a` left by the unsigned value
