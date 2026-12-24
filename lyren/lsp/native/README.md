@@ -58,9 +58,11 @@ lyren/compiler/backends/native/report_process.lyr
 lyren/build/native/records.lyr
 ```
 
-Append the following files for `lsp`.
+Append the following files for `lsp`. The header in `memory.lyr` has to open
+the unit, in front of the prefix. [join.sh](../../../.x/join.sh) moves it there.
 
 ```text
+lyren/lsp/native/memory.lyr
 lyren/lsp/native/framing.lyr
 lyren/lsp/native/documents.lyr
 lyren/lsp/native/filters.lyr
@@ -81,8 +83,9 @@ tests/compiler/lsp/main.lyr
 
 For `lsp_transport_tests`, append `client.lyr` and
 [transport.lyr](../../../tests/compiler/lsp/transport.lyr) to another copy of
-the prefix. It sends malformed JSON, malformed frames and messages at the size
-limits, and prints `LSP transport tests passed.`
+the prefix. It sends malformed JSON, malformed frames, messages at the size
+limits and a session that takes more than five billion instructions of the
+host. It prints `LSP transport tests passed.`
 
 For `lsp_next_tests`, append `client.lyr`, `documents.lyr`, the session
 helpers in [next_client.lyr](../../../tests/compiler/lsp/next_client.lyr),
@@ -246,5 +249,10 @@ wait status before publishing a reply. It discards output over 16 MiB after
 the child exits, so that limit does not bound transient child storage.
 Native traps share status 1. Ordinary checker rejections retain their
 located diagnostic, while a trap without diagnostic bytes has no specific
-reason. The native backend's fixed instruction budget still limits the
-lifetime of the parent process.
+reason.
+
+One instruction budget lasts the parent process for a whole session. It grows
+with the memory of a program, so [memory.lyr](memory.lyr) asks for 15 MiB, the
+most that C0 allows. That brings 75 billion instructions. An edit takes about
+610,000 of them in the next dialect and 430,000 in S0, so a session ends after
+some 120,000 or 170,000 edits. A header line costs about 1,800 for each byte.
