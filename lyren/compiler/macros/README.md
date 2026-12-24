@@ -41,12 +41,12 @@ let wait :=
   | (_ : u32) -> delay!(true, 010)
 ~~~
 
-For a `u32` or `bool` result use a parenthesized match with exactly
-one true arm and one false arm, in either order. The test and each
-result must be a literal or a parameter. Both arms must have the
-declared type, even if one is never selected. The parentheses around
-the generated value prevent it from joining a following identifier.
-Use the call where the residual language admits a parenthesized atom.
+For a `u32` or `bool` result use a match with exactly one true arm and
+one false arm, in either order. The test and each result must be a
+literal or a parameter. Both arms must have the declared type, even if
+one is never selected. The parentheses around the generated value
+prevent it from joining a following identifier. Use the call where the
+residual language admits a parenthesized atom.
 
 ## Choose a label at runtime
 
@@ -73,6 +73,17 @@ parenthesized match in the caller's scope. The unrelated integer
 site. Only the selected byte literal is evaluated. This form belongs
 to the ordinary C0 path. The dependent checker does not accept bytes.
 
+## Leave out the parentheses
+
+As in S0, a match and a body of one piece need no parentheses. So a
+template can stand in a [block](../../.x/spec/s0/blocks.md), as the
+[block example](../../../tests/compiler/macros/steps.lyr) shows. Both
+spellings expand to the same text. Only a list of pieces keeps its
+parentheses. A call can be a step and can take several lines, as an
+expansion keeps the column of every other line. The lexer of C0 reads
+the columns, so a misplaced line is E65 at its first token in a template
+too.
+
 ## What the filter checks
 
 * Put private templates first, followed by at least one ordinary declaration.
@@ -94,7 +105,8 @@ to the ordinary C0 path. The dependent checker does not accept bytes.
   escaping. No generated binding, dispatch or concatenation survives.
   A byte literal has the usual C0 allocation and stores.
 * The filter discards the declaration prefix including comments before
-  templates and whitespace after the final template. So a header for the
+  templates. It also discards the whitespace after the final template and
+  each comment there that does not start at the margin. So a header for the
   [memory](../../.x/spec/s0/#memory) stands right after the templates, where
   the output starts. The filter preserves the rest of the source outside
   calls. C0 tokens distinguish comments and strings from calls. With no template declarations or bang tokens the filter
