@@ -144,6 +144,18 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   contents agree both ways when cell types unify. Every thread shares a
   top-level value, so one that holds a cell would need `sync`, which is
   unsupported.
+- **Slices.** `slice A` borrows a contiguous initialized range of `A`,
+  as [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory)
+  describes. The fragment has no length index, so `slice A` is the only
+  form. `slice.get : u32 -> ref (slice A) -> option (ref A)` looks up one
+  element as [chapter 43](../.x/spec/43-operations.md#storage-text-and-services)
+  gives it. The lookup is total and adds no failure effect, so a pure
+  guard may use it, and a shared input reborrows an exclusive slice for
+  reading. The fragment has no target index type, so the index is `u32`,
+  the default integer type. `slice.at` and `slice.split_at` need a checked
+  length and are missing. No slice can be constructed yet, because the
+  array view of [chapter 10](../.x/spec/10-elaboration.md#application)
+  needs an array. A local or declaration named `slice` hides the word.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
