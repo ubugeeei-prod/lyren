@@ -9,33 +9,36 @@ Each expected layout was written from the
 [record rule](../../../lyren/fmt/README.md#records) before the
 formatter ran.
 
+The input of a fixture ends in `.in`, its layout in `.out`. The input is not
+laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
+
 | Check | Input | Expected |
 | --- | --- | --- |
-| Sample | [sample.lyr](sample.lyr), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
-| Width | [wide.lyr](wide.lyr), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
-| Records | [records.lyr](records.lyr), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
-| Locals | [locals.lyr](locals.lyr), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
-| Columns | [columns.lyr](columns.lyr), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
-| Constructors | [constructors.lyr](constructors.lyr), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
-| Inputs | [inputs.lyr](inputs.lyr), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
-| Strings | [strings.lyr](strings.lyr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
-| Expressions | [expressions.lyr](expressions.lyr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
-| Symbols | [symbols.lyr](symbols.lyr), its layout and a CRLF copy | [symbols.out](symbols.out), the same again, and CRLF |
-| Imports | [imports.lyr](imports.lyr), its layout and a CRLF copy | [imports.out](imports.out), the same again, and CRLF |
+| Sample | [sample.in](sample.in), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
+| Width | [wide.in](wide.in), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
+| Records | [records.in](records.in), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
+| Locals | [locals.in](locals.in), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
+| Columns | [columns.in](columns.in), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
+| Constructors | [constructors.in](constructors.in), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
+| Inputs | [inputs.in](inputs.in), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
+| Strings | [strings.in](strings.in), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
+| Expressions | [expressions.in](expressions.in), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
+| Symbols | [symbols.in](symbols.in), its layout and a CRLF copy | [symbols.out](symbols.out), the same again, and CRLF |
+| Imports | [imports.in](imports.in), its layout and a CRLF copy | [imports.out](imports.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
-| Attachment | [attached.lyr](attached.lyr) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
-| Recovery | [recovered.lyr](recovered.lyr), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
+| Attachment | [attached.in](attached.in) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
+| Recovery | [recovered.in](recovered.in), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
 | Kept | A unit of one broken declaration, three broken expressions and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lyren: Next-dialect source limit at byte 65535`, then the spaces |
 | Depth limit | 20 nested groups | `lyren: Next-dialect depth limit at byte 16` |
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
 | Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
 | Crowded line | `let x := f` and 5,000 groups `(a)` on one line | A layout within the width pass's step budget that formats to itself |
-| Dialect | [sample.lyr](sample.lyr) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
+| Dialect | [sample.in](sample.in) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lyren: Expected lyren fmt [--next] FILE.` |
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lyren: Missing source file PATH`, then nothing |
 | S0 | The six [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
-| S0 bodies | [bodies.lyr](bodies.lyr), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
+| S0 bodies | [bodies.in](bodies.in), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
 | S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
 
 A limit or a refused argument exits with status 1, prints nothing on
@@ -185,8 +188,8 @@ the let line read like sibling clauses and a body closed at the margin.
 
 The runner also formats every tracked `.lyr` file below `lyren/.x/tests`,
 `lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent`, this
-directory, whose fixtures thus take the respaced variants below too, the
-`cases` directory of each suite in `tests/compiler`, such as the guard,
+directory with its `.in` files, which thus take the respaced variants below
+too, the `cases` directory of each suite in `tests/compiler`, such as the guard,
 default and recursion cases, the accepted and rejected typed clauses of
 [tests/compiler/clauses](../clauses/), as
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks, and
