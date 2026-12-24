@@ -131,21 +131,23 @@ let elf_exit_code : u32 -> u32 :=
     elf_pad (arg + syscall_number + exit) 16
   )
 
-// ebx, ebp: stack cursors. r10: trap. r8: fuel.
-let elf_registers : u32 -> u32 :=
-  | _ -> (
+// ebx, ebp: stack cursors. r10: trap. r8: fuel, five billion instructions
+// for each MiB. 5000000000 is 2^32 + 10757 * 2^16 + 61952.
+let elf_registers :=
+  | (mib : u32) : u32 -> (
     let data    := elf_immediate 187 17825792;
     let calls   := elf_immediate 189 17842176;
     let trap    := elf_one 65 + elf_immediate 186 4194560;
-    let counter := elf_two 73 184 + (elf_word 705032704 + elf_word 1);
+    let high    := mib + (10757 * mib + 61952 * mib / 65536) / 65536;
+    let counter := elf_two 73 184 + (elf_word (705032704 * mib) + elf_word high);
     elf_pad (data + calls + trap + counter) 32
   )
 
-let elf_prologue : u32 -> u32 :=
-  | _ -> (
+let elf_prologue :=
+  | (mib : u32) : u32 -> (
     let _ := elf_exit_code 1;
     let _ := elf_exit_code 0;
-    elf_registers 0
+    elf_registers mib
   )
 
 let elf_jump : u32 -> u32 :=
@@ -499,19 +501,20 @@ let elf_report :=
 
 // The trap at its fixed address continues in the report. rax is free.
 let elf_start :=
-  | (report : u32) : u32 -> (
+  | (mib report : u32) : u32 -> (
     let _ := elf_pad (elf_jump report) 16;
     let _ := elf_exit_code 0;
-    elf_registers 0
+    elf_registers mib
   )
 
 // The program for count records of b, with a report behind its last trap.
 // Bootstrap tools go without one, since the seed fixes their bytes.
 let elf_program :=
   | (b : bytes) (origin count : u32) : u32 -> (
+    let mib    := get (b, origin + 3);
     let report := elf_block count + 3;
-    let _      := elf_header (get (b, origin + 3)) (count + 2);
-    let _      := elf_start report;
+    let _      := elf_header mib (count + 2);
+    let _      := elf_start mib report;
     let trap   := elf_lower b origin 0 count;
     let _      := elf_pad (trap + elf_report 8 report) 128;
     elf_fail 0

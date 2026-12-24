@@ -61,10 +61,11 @@ dispatch loop. The backend needs no external code generator.
   words and 4,096 return pointers. Bounds checks keep B0 memory accesses inside
   that memory. Its size fits one MOVZ or CMP immediate up to 15 MiB. Arithmetic wraps at 32 bits. Division, remainder and
   less-than use unsigned operands.
-* Every B0 instruction spends one of 5,000,000,000 fuel units, including Halt.
-  SUBS leaves carry set when the charge succeeds. CCMP checks the stack
-  or sets flags that force a trap on insufficient fuel. Halt and Jump
-  only test carry. Blocking I/O has no timeout.
+* Every B0 instruction spends one fuel unit, including Halt. The program has
+  5,000,000,000 of them for each MiB of its memory. SUBS leaves carry set
+  when the charge succeeds. CCMP checks the stack or sets flags that force a
+  trap on insufficient fuel. Halt and Jump only test carry. Blocking I/O has
+  no timeout.
 * Read and Write use single-byte file descriptor operations. EOF pushes
   0xffffffff. SIGPIPE is ignored so a broken pipe takes the I/O trap.
 * Halt returns 0. Traps return 1. Only exhausted fuel has a diagnostic, one
@@ -245,7 +246,7 @@ stdout and exit status separately.
 | N | X | 0 | Frame multiplier 65792 differs from 256 in the high half |
 | F | X | 1 | Return from a final Const and Call |
 | P | empty | 1 | Last-byte calculation at 0xffffffff |
-| U, X | X | 0 | Exactly five billion records including Halt |
+| U, X | X | 0 | Exactly the five billion records of 1 MiB, including Halt |
 | V, Y | X | 1 | Fuel runs out before Halt |
 | W, Z | empty | 1 | Fuel runs out before Write |
 

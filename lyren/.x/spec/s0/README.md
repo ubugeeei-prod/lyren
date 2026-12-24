@@ -134,8 +134,9 @@ let main :=
 
 The program writes A. The number counts MiB and is a decimal from 1 to 15. It
 goes into the [image](../../../bootstrap/b0/README.md#memory), so each backend
-reserves that much and checks every access against it. The header is not a
-declaration, and a program cannot read the number.
+reserves that much and checks every access against it. It also stops the program
+after five billion instructions for each MiB. The header is not a declaration,
+and a program cannot read the number.
 
 Another number is E4. A value that is not one decimal is E10, and so is a
 second header or one that is not at the top. Only comments may precede it.

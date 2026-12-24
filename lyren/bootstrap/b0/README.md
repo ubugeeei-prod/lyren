@@ -35,6 +35,9 @@ from 1 to 15. All bytes start as zero, and an address is valid below that
 number times 1,048,576. A tool refuses an image with a number that it does
 not support, as it refuses any other malformed image.
 
+A program with more memory usually has more to do, so its budget grows too.
+The backends below stop it after five billion instructions for each MiB.
+
 | Tools | Supported |
 | --- | --- |
 | [Native lowerers and process linkers](../../compiler/backends/native/), [LLVM](../../compiler/backends/llvm/), [constant folding](../../compiler/README.md#optional-constant-folding) and [inlining](../../compiler/inspect/README.md#inlining) | 1 to 15 |

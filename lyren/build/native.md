@@ -30,7 +30,7 @@ to stdout only after successful compilation. Linux reads up to 128 bytes
 per file syscall and writes one byte at a time. SIGPIPE can terminate the
 Linux process. Darwin buffers 16 KiB in
 each direction and treats a broken pipe as a write error.
-The existing five-billion-instruction budget applies.
+Both may run five billion instructions.
 
 ## Build from the seed on Linux
 

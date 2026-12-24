@@ -13,7 +13,7 @@ A shared switch routes returns to the instruction following each call.
 Runtime guards cover both 4096-word stacks, the zero-initialized
 [memory of the image](../../../bootstrap/b0/README.md#memory), unsigned
 division and remainder, byte conversions and an execution budget of five
-billion instructions. EOF produces the unsigned maximum
+billion instructions for each MiB. EOF produces the unsigned maximum
 word. Halt exits with status zero. Traps exit with status one. The process
 interface exposes stdout and status, without the final B0 stack or trap kind.
 
