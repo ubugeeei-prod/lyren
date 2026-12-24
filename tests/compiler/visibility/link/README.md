@@ -1,10 +1,8 @@
 # Workspace visibility fixtures
 
-These cases hold for a unit without imports. The files `input.lyr`,
-`scan.lyr`, `modules.lyr`, `single.lyr` and `places.lyr` in
-`lyren/build/interfaces/` and then `lyren/build/interfaces.lyr` form the
-interface filter, as in the package of `lyren/build`. Build `fixtures.lyr` on
-its own.
+These cases hold for a unit without imports. The interface filter is
+`lyren/build/interfaces.lyr` with the modules below `lyren/build/interfaces/`
+that it imports. Build `fixtures.lyr` on its own.
 
 Keep the mode byte and pass the plan rows in dependency order. After
 removing the workspace filename, each row starts with the unit ID and
@@ -26,9 +24,7 @@ From the repository root, set `T` to the native tool directory and `D` to
 a private temporary directory. Prepare the two inputs.
 
 ```sh
-bash .x/join.sh lyren/build/interfaces/{input,scan,modules,single,places}.lyr \
-  lyren/build/interfaces.lyr \
-  > "$D/interfaces.lyr"
+bash .x/join.sh lyren/build/interfaces.lyr > "$D/interfaces.lyr"
 cat tests/compiler/visibility/link/fixtures.lyr > "$D/fixtures.lyr"
 ```
 

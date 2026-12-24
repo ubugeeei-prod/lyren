@@ -41,13 +41,13 @@ For a larger example, [this package](.config.lyr) builds its task reader
 and its help text from one [list of commands](command_names.lyr). Its
 interfaces binary depends on the [two forms of a unit](interfaces/modules.lyr),
 on what a command for [one file](interfaces/single.lyr) and [its
-places](interfaces/places.lyr) need and, through [what all of them read
-alike](interfaces/scan.lyr), on [its input
-reader](interfaces/input.lyr). The reader uses `{super}` for functions used
-by the parent module. Its unmarked helpers stay private to the child module.
-A dependency orders the sources, and [binding
-scopes](packages.md#scopes) control which names the
-consumer can use.
+places](interfaces/places.lyr) need, on [what all of them read
+alike](interfaces/scan.lyr) and on [its input
+reader](interfaces/input.lyr). Each file imports the names that it uses. The
+reader marks with `{super}` what the parent module and its other children
+import. Its unmarked helpers stay private to the reader. A file can import from
+the libraries that its target depends on, and [binding
+scopes](packages.md#scopes) control which of their names.
 
 Run `./x build //driver:interfaces` from the repository root to check the
 boundary. Run `"$(cat .work/boot-path)" pkg list` to inspect the targets
