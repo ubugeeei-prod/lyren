@@ -52,7 +52,7 @@ files follow in this order, one LF between files.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
-| | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words. |
+| | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -276,7 +276,7 @@ which runs `b` before `a`,
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
-`u32`s, `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
+`u32`s and the same forms of `sub` and `mul`, `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
 `a >> 3` by a numeral below 32,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for

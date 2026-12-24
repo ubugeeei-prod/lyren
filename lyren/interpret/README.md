@@ -38,7 +38,7 @@ between files. For the run filter, then join these files in this order.
 7. [operators.lyr](operators.lyr) runs the operators on integers and truth
    values.
 8. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
-   `saturating.add`.
+   `saturating.add`, and the same forms of `sub` and `mul`.
 9. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
 10. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
@@ -305,8 +305,8 @@ the caller's scope, then runs the clause in a frame of its own. As
 
 `+`, `-`, `*`, `&`, `|`, `^` and the comparisons take two integers of one
 type, `~` and the shifts one, and `∧`, `∨` and `¬` take truth values.
-`checked.add`, `overflowing.add` and `saturating.add` take two integers as
-`+` does. How they run, and how an addition finds the
+`checked.add`, `overflowing.add` and `saturating.add`, and the same forms of
+`sub` and `mul`, take two integers as `+` does. How they run, and how an addition finds the
 width at which it wraps, are on [a page of their own](operators.md).
 
 ## Text

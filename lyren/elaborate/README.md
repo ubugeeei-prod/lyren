@@ -226,7 +226,7 @@ supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the constructors
 `f32 : f32 -> f32` and `f64 : f64 -> f64`, `checked.add`, `overflowing.add` and `saturating.add` on two integers of
-one type, the storage words
+one type and the same forms of `sub` and `mul`, the storage words
 `box` and `box.init : a -> box a / alloc, fail`,
 `arena : u32 -> provider` and `alloc`, which makes a handler of a
 provider, the members of `ptr`, see the [rules](rules.md), the failure
