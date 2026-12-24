@@ -164,9 +164,12 @@ status is 1 each time, and what the program wrote before is the same.
 
 These lowerers take the [longest image](../../../bootstrap/b0/README.md#length),
 262,144 records. The generator is a B0 program with a budget of its own. A
-program of C0 takes about 40,000 instructions for each record, and dense images
-take more: one that only calls the helper for indexes needs 31 billion. So
-`linux_code.lyr` asks for 7 MiB of memory, which pay for 35 billion.
+program of C0 takes about 40,000 instructions for each record, and some images
+take more. The most expensive one that a search found calls the helper for
+indexes in four of five records, and other calls enter between them. At full
+length it needs 36 billion, or 39 billion in the process linker if it has the
+imports for workers. So `linux_code.lyr` asks for 9 MiB of memory, which pay for
+45 billion.
 
 The process linker checks every branch of the image before it replaces
 imports and byte I/O. Only those may enter the host routines behind the

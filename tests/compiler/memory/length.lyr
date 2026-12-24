@@ -10,7 +10,8 @@ let check_lengths :=
       | _          -> 262144;
     let lower := append_bytes dir "lower3";
     let _     := run_longest dir lower "" count;
-    refuse_longer dir lower "" count
+    let _     := refuse_longer dir lower "" count;
+    check_densest dir
   )
 
 // Run an image of this many records and give the first word of its program.
@@ -67,4 +68,59 @@ let write_halts :=
     | false -> (
       let _ := write_part fd blank 0 (size blank);
       write_halts fd blank (count - 13107)
+    )
+
+// The longest image may not need more than the budget of the linker, whatever its
+// records are. Linking the most expensive one takes long. So a linker with a 32nd
+// of its budget links a 32nd of it here, and a tenth more, which leaves the
+// generator some room to grow.
+let check_densest :=
+  | (dir : bytes) : u32 -> (
+    let file  := alloc 2097152;
+    let n     := checked (read_file "./link" file) "./link";
+    let _     := change_budget file (thirty_second (loaded_budget file));
+    let tool  := append_bytes dir "short-link";
+    let fd    := checked (open_file tool 577 448) tool;
+    let _     := write_part fd file 0 n;
+    let _     := checked (host_close fd) tool;
+    let image := append_bytes dir "densest.lrp";
+    let _     := save image (append_bytes (import_table 25) (dense_image 26 9011));
+    let exe   := append_bytes dir "densest";
+    let _     := build dir tool image exe;
+    observe dir exe "" 0 ""
+  )
+
+let thirty_second :=
+  | ((low, high) : (u32, u32)) : (u32, u32) ->
+    (low / 32 + high % 32 * 134217728, high / 32)
+
+// The program passes the branch to the expensive records and halts. Four of five
+// call the helper for indexes. The fifth calls the second record behind it, so
+// that a segment starts there.
+let dense_image :=
+  | (first count : u32) : bytes -> (
+    let b     := sized_image 1 count;
+    let _     := zeros b 1 first;
+    let store := spell b load_text  first 0;
+    let trap  := spell b store_text store 0;
+    let _     := record (b, trap, 1, 1048576);
+    let _     := record (b, trap + 1, 16, 0);
+    let start := spell_index b (trap + 2) store first trap;
+    let _     := record (b, 0,     12, start);
+    let _     := record (b, start, 1,  1);
+    let _     := record (b, start + 1, 13, start + 3);
+    let _     := dense_calls b (start + 3) (count - 2) (trap + 2);
+    b
+  )
+
+let dense_calls :=
+  | (b : bytes) (i stop helper : u32) : u32 -> match i with
+    | _ when i = stop  -> i
+    | _ when i % 5 = 0 -> (
+      let _ := record (b, i, 14, i + 2);
+      dense_calls b (i + 1) stop helper
+    )
+    | _ -> (
+      let _ := record (b, i, 14, helper);
+      dense_calls b (i + 1) stop helper
     )
