@@ -202,7 +202,7 @@ gap passes as one of these rejections.
 | mul_wraps | add_wraps | Multiplication wraps: `65536 * 65536` labels a leaf `r+0`. |
 | mul_binds | add_field | `*` binds tighter than `+` and `-`, which group from the left: `1 + 2 * 3 - 4` is `r+3`. |
 | mul_tree | add_tree | Multiplication takes words: rejected type at the tree. |
-| divide | add_tree | Division, whose zero divisor chapter 16 traps or excludes by a nonzero witness, is not read yet. |
+| divide | add_tree | `6 / 3`: chapter 16 keeps `/` from integers, which divide by `div` and `quot`. |
 | count_down | recursion | A function that calls itself with `n - 1` builds each leaf before its parent: `r+2 r+1 r+0 r+N r+N`. |
 | match_value | match_leaf | A match owns a call's result and drops it after the arm built its value: `heap+9`, then `heap-N heap-2 heap-1`. |
 | match_option | match_value | A function returns `some 6`, whose word the arm reads: `r+6 r+7 r-6`. |

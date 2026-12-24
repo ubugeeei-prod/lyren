@@ -214,7 +214,15 @@ inputs, type parameters, sums, records and overload sets.
   again, and what a guard proves of a local around it has to hold for every
   run. So once `| k -> u8 n` relies on a guard that compares `n`, an
   exclusive loan of `n` is unsupported.
-- **Other operators.** `/` on integers, `%` and `**` are unsupported.
+- **Integer division.** `div`, `mod`, `quot` and `rem` take two integers by
+  the rule of `+` and give their type, by
+  [chapter 16](../.x/spec/16-division.md#failure-and-evidence). A zero
+  numeral as the divisor, also under a constructor as in `u8 0`, is a type
+  error, and any other one needs no check. Every other divisor is
+  unsupported: it needs evidence or a check that requests
+  `fail zero_divisor`. So are the names without two operands. `/` and `%`
+  between integers are operator errors at the operator.
+- **Other operators.** `%` of other numbers and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a

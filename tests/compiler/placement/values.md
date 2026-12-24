@@ -89,6 +89,13 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bit_width | `u32 1 << 32`. | rejected type at `32` |
 | bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
 | bit_right | `u32 1 & true`. | rejected type at `true` |
+| divide_model | `div`, `mod`, `quot` and `rem` by five numerals, on 0, 1, 2^31, 2^32 - 1 and four random words. | the lines that Python's integers give |
+| divide_dynamic | A divisor that may be zero, which needs a check that may fail. | unsupported expression at `y` |
+| divide_zero | `rem (u32 7) (u32 0)`. | rejected type at `u32` |
+| divide_value | `div` alone, which no call completes. | unsupported name at `div` |
+| divide_truth | `div (u32 7) true`. | rejected type at `true` |
+| divide_piped | `u32 7 \|> rem (3 \|> div (u32 100))`. | `value 5` |
+| divide_width | `div (u8 200) 7`. | unsupported expression at `div` |
 | sum_model | `checked.add`, `overflowing.add` and `saturating.add` on eight pairs of edge words and eight random ones, of which half overflow. | the lines that Python's integers give |
 | sum_order | Both operands of `checked.add` log once, the left one first. | `log left`, `log right`, then `value none` |
 | sum_piped | The input of a pipeline logs before the stage that adds to it. | six logs in the order of the text, then `value 608` |
@@ -351,6 +358,11 @@ It accepts cycle_lists and cycle_wide, whose runs give the same values. The othe
 programs recurse on words, which nothing certifies, so without a signature
 that writes `/ diverge` the checker leaves them unsupported, and their values
 come from the rules, worked out by hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
+
+It accepts divide_model, divide_piped and divide_width, whose runs give the
+same values and 28, and rejects divide_zero and divide_truth at the same
+offsets, or at the parenthesis before one. divide_dynamic and divide_value are
+unsupported there too.
 
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
 pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,
