@@ -194,8 +194,8 @@ result `: b / e`. The variable takes no argument.
 
 An expression is a name, a number, a string, an application, a sum,
 difference or product `a + b`, `a - b` or `a * b`, a comparison with
-`<`, `>`, `<=` or `>=`, a conjunction `a && b`, a disjunction `a || b`,
-a negation `!a`, `()`, a parenthesized expression, a sequence
+`<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`,
+a negation `¬a`, `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a
@@ -205,7 +205,9 @@ as in `some (some n)` or `some none`, a numeral such as `0xff` or `(-5)`
 for a subject of an integer type, a constructor of a declared sum with
 a pattern for its field or `(p, q)` for its pair, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
-arm may have a guard. A subject that is a `ref` or `mut` loan matches a
+arm may have a guard, whose condition may also state an equality
+`x = y` or join such statements with `∧`, `∨` and `¬`. The ASCII
+spellings `<=`, `>=`, `&&`, `||` and `!` mean the same. A subject that is a `ref` or `mut` loan matches a
 name, which binds the loan. No chapter says yet how a constructor
 matches through a loan, as chapter 26 says how a projection reads
 through one, so `some n` against a `ref (option u8)` is unsupported,
@@ -223,7 +225,7 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity` or `region` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision` or `operator` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates` or `checks` |
 

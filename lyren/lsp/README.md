@@ -132,7 +132,8 @@ and `g` keeps no error.
 
 The [next-dialect checker](../elaborate/) then checks a complete tree
 without running it, and its first verdict adds one item. The item covers
-the outermost node that starts at the verdict's offset. So for
+the outermost node that starts at the verdict's offset, or the operator
+there that the dialect does not have, `==` or `!=`. So for
 `let f := | (x : u32) : u32 -> x` and `let n : bool := f 1` two lines
 below, N30 covers `: bool` at line 2, characters 6 to 12. An accepted
 unit adds nothing. A recovered tree keeps its syntax errors alone, since
@@ -140,7 +141,7 @@ the checker never rejects one.
 
 | Code | Severity | Verdict |
 | --- | --- | --- |
-| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, or no candidate is chosen, as in `Rejected as ambiguous` |
+| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, with a hint for `==` as in `Rejected by the operator check: write x = y, or !(x = y) for !=`, or no candidate is chosen, as in `Rejected as ambiguous` |
 | N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported binder` for `\| x -> x` |
 | N32 | Warning | A [checker limit](../elaborate/README.md#limits-and-cost) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap |

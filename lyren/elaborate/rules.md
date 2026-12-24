@@ -130,9 +130,11 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   one, and so is a chain such as `a < b < c`, which shares its middle
   operand and stops at the first false comparison, by
   [chapter 2](../.x/spec/02-language.md#operators-and-extension-scopes).
-  `==` and `!=` are unsupported, since
-  [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
-  gives this dialect no default equality operator.
+- **Equality.** `x = y` is the type of the paths from `x` to `y`, by
+  [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality).
+  This fragment reads it only as the condition of a guard, see Guards.
+  `==` and `!=` belong to the first dialect: they are operator errors at
+  the operator, in a guard and anywhere else.
 - **Truth values.** `a && b`, `a || b` and `!a` take and give a `bool`.
   `&&` and `||` delay `b`, which `a` may
   [skip](../.x/spec/21-resources.md#effects-and-handlers), so what `b`
@@ -574,6 +576,20 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   the clause inputs and every other capture. The guard may lend an
   external place shared or copy it. Moving it or lending it exclusively
   is rejected. Locals made inside the guard follow the ordinary rules.
+  The condition is a truth value or a proposition with a decision
+  procedure, by
+  [chapter 10](../.x/spec/10-elaboration.md#decidable-guards-and-relation-laws).
+  This fragment has a procedure for `x = y` where both are integers of one
+  type or both truth values. Its operands follow the rule of `+`, so in
+  `n = 0` the numeral takes the type of `n`. Nothing decides an equality
+  of two functions or of two values of a type parameter, a decision error
+  at the equality. One of any other type is unsupported. `∧`, `∨` and `¬`
+  join propositions with propositions and truth values with truth values,
+  as [chapter 12](../.x/spec/12-kernel.md#logical-elaboration) reads them:
+  `(n = 0) ∧ ready` is a type error at `ready`, which `ready = true`
+  would state. `=` binds loosest, so `n = 0 ∧ ready` equates `n` with
+  `0 ∧ ready`. The body does not see the path that its guard decided yet.
+  [PRF.REL](../.x/tests/evidence/relations/guards.lr) shows each case.
 - **Numeral patterns.** A numeral matches the one value it names of an
   integer type, also under `some`. It must fit the type as a numeral
   checked against it does, so `256` at `u8`, `(-1)` at `u32` and `1.5` are

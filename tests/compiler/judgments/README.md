@@ -113,7 +113,7 @@ changes once the evaluator can run it.
 | [plus_word](cases/plus_word.lr) | judgments_wrap | A `u32` input adds a numeral as a `u32`: the run of 4294967295 + 1 wraps to 0. |
 | [less](cases/less.lr) | judgments_bad_add | `u8 2 < u8 1` is a truth value and runs to `false`. |
 | [less_truth](cases/less_truth.lr) | less | An octet is not compared with a truth value: a type error at `true`. |
-| [less_equal](cases/less_equal.lr) | less | The next dialect has no default `==`, so `u8 2 == u8 2` is unsupported. |
+| [less_equal](cases/less_equal.lr) | less | `==` belongs to the first dialect, so `u8 2 == u8 2` is an operator error at it. |
 | [minus_truth](cases/minus_truth.lr) | judgments_bad_add | No arithmetic takes a truth value: a type error at `true`. |
 | [minus_truth_right](cases/minus_truth_right.lr) | minus_truth | So on the right of a numeral. |
 | [both](cases/both.lr) | judgments_select | `false && (log "right"; true)` gives `false` and logs nothing. |
@@ -122,7 +122,7 @@ changes once the evaluator can run it.
 | [minus_numerals](cases/minus_numerals.lr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
 | [divided](cases/divided.lr) | difference | Division is unsupported. |
 | [less_chain](cases/less_chain.lr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
-| [unequal](cases/unequal.lr) | less_equal | `!=` is unsupported like `==`. |
+| [unequal](cases/unequal.lr) | less_equal | `!=` is an operator error like `==`. |
 | [less_truths](cases/less_truths.lr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lr) | both | `fail "stop"` on the left leaves the reading of `&&` open: unsupported. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
