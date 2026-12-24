@@ -49,7 +49,13 @@ A comment right before the next declaration stays at the margin. So
 `let body := | (index : u32) -> (` keeps its locals one level inside the
 clause, as [bodies.in](../../tests/compiler/fmt/bodies.in) shows. A
 leading comment block stays with its declaration. Each inline match arm
-starts on a fresh line.
+starts on a fresh line. The steps of a [block](../.x/spec/s0/blocks.md) keep
+their columns, so a `let` among them is no declaration, as
+[9.out](../../tests/compiler/tooling/layout/9.out) shows. The pass writes no
+blocks itself. Before it writes, [steps.lyr](steps.lyr) reads the steps of every
+block at the old and at the new columns, as C0 does. If the layout would change
+one, the file stays as it is, like
+[10.out](../../tests/compiler/tooling/layout/10.out).
 Operators of related lines [line up](#alignment). Local bindings keep
 their layout otherwise. The pass preserves LF and CRLF inputs and skips
 unterminated quotes, unbalanced parentheses, input that is not UTF-8 and
