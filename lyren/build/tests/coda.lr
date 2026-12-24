@@ -5,32 +5,32 @@
 // instruction budget. Its arguments are the tools and the work directory
 // that holds the native binder and linker.
 let cli_args :=
-  | (driver : u32, args : bytes) : u32 -> cat (driver, literal "\t", literal args)
+  | (driver : u32) (args : bytes) : u32 -> cat driver (literal "\t") (literal args)
 
 let matches_bytes :=
-  | (b : bytes, i : u32, s : bytes, j : u32) : bool -> match true with
+  | (b : bytes) (i : u32) (s : bytes) (j : u32) : bool -> match true with
     | _ when j == size s -> true
     | _ when size b == i -> false
-    | _ when get (b, i) == get (s, j) -> matches_bytes (b, i + 1, s, j + 1)
+    | _ when get (b, i) == get (s, j) -> matches_bytes b (i + 1) s (j + 1)
     | _ -> false
 
 let has_bytes :=
-  | (b : bytes, s : bytes, i : u32) : bool -> match true with
+  | (b s : bytes) (i : u32) : bool -> match true with
     | _ when i == size b -> false
-    | _ when matches_bytes (b, i, s, 0) -> true
-    | _ -> has_bytes (b, s, i + 1)
+    | _ when matches_bytes b i s 0 -> true
+    | _ -> has_bytes b s (i + 1)
 
 let expect_text :=
-  | (h : u32, s : bytes) : u32 -> match has_bytes (buffer h, s, 0) with
+  | (h : u32) (s : bytes) : u32 -> match has_bytes (buffer h) s 0 with
     | true  -> 0
     | false -> (
       let _ := log h;
-      let _ := log (append (literal "Expected: ", literal s));
+      let _ := log (append (literal "Expected: ") (literal s));
       fail "\nUnexpected workspace result.\n"
     )
 
 let require_prefix :=
-  | (h : u32, s : bytes) : u32 -> match matches_bytes (buffer h, 0, s, 0) with
+  | (h : u32) (s : bytes) : u32 -> match matches_bytes (buffer h) 0 s 0 with
     | true  -> 0
     | false -> (
       let _ := log h;
@@ -38,18 +38,18 @@ let require_prefix :=
     )
 
 let coda_build :=
-  | (driver : u32, target : bytes) -> (
-    let build := cli_args (driver, "build\t//coda:");
+  | (driver : u32) (target : bytes) -> (
+    let build := cli_args driver "build\t//coda:";
 
-    let cmd := cat (build, literal target, literal "\t--profile\trelease");
-    let _ := match capture_in (cmd, 0, 0) with
-      | 0 -> expect_text (stream 2, "Built  ")
+    let cmd := cat build (literal target) (literal "\t--profile\trelease");
+    let _ := match capture_in cmd 0 0 with
+      | 0 -> expect_text (stream 2) "Built  "
       | _ -> (
         let _ := log (stream 2);
         fail "Coda build failed.\n"
       );
-    let _ := ensure (length (stream 1) == 0, "Unexpected build stdout.\n");
-    under (literal ".work/release/coda", target)
+    let _ := ensure (length (stream 1) == 0) "Unexpected build stdout.\n";
+    under (literal ".work/release/coda") target
   )
 
 // A copy of coda/ builds as a standalone package. Give the copy's RPN
@@ -58,9 +58,9 @@ let wire_probe :=
   | (driver package : u32) (callee : bytes) : u32 -> (
     let original := file (literal "coda/native/rpn.lr");
     let head := literal "\nlet scope_probe :=\n  | (b : bytes) -> ";
-    let call := cat (head, literal callee, literal " (b, 0)\n");
-    let _ := save (under (package, "native/rpn.lr"), append (original, call));
-    capture_in (cli_args (driver, "build\t//package:rpn"), 0, package)
+    let call := cat head (literal callee) (literal " (b, 0)\n");
+    let _ := save (under package "native/rpn.lr") (append original call);
+    capture_in (cli_args driver "build\t//package:rpn") 0 package
   )
 
 // native/ reads only the wire.lr functions marked {package}. A call to
@@ -68,59 +68,59 @@ let wire_probe :=
 // number builds.
 let wire_scope :=
   | (driver work : u32) : u32 -> (
-    let package := under (work, "coda-scope");
-    let _ := system_call ("cp\t-R\tcoda\t", package);
+    let package := under work "coda-scope";
+    let _ := system_call "cp\t-R\tcoda\t" package;
     let private := wire_probe driver package "exponent";
-    let _ := ensure (private == 1, "A private Wire helper was in scope.\n");
-    let _ := expect_text (stream 2, "E26");
+    let _ := ensure (private == 1) "A private Wire helper was in scope.\n";
+    let _ := expect_text (stream 2) "E26";
     let shared := wire_probe driver package "number";
-    ensure (shared == 0, "A package Wire function was out of scope.\n")
+    ensure (shared == 0) "A package Wire function was out of scope.\n"
   )
 
 let test_source :=
-  | (name : bytes) -> append (literal "tests/compiler/", literal name)
+  | (name : bytes) -> append (literal "tests/compiler/") (literal name)
 
 let coda_sources :=
   | (_ : u32) -> (
     let api := literal "lyren/compiler/backends/native/process.lr\t";
     let host := literal "lyren/compiler/backends/native/host_process.lr\t";
-    let imports := cat (api, host, literal "lyren/build/native/host.lr\t");
+    let imports := cat api host (literal "lyren/build/native/host.lr\t");
     let fixtures := test_source "coda/fixtures.lr\t";
     let limits := test_source "coda/limits.lr\t";
-    let wire := cat (fixtures, limits, test_source "coda/cases.lr\t");
+    let wire := cat fixtures limits (test_source "coda/cases.lr\t");
     let cases := test_source "coda-native/cases.lr\t";
     let run := test_source "native/run.lr\t";
-    let harness := append (run, test_source "native/elf.lr\t");
+    let harness := append run (test_source "native/elf.lr\t");
     let replay := test_source "coda-native/replay.lr";
-    cat (imports, wire, cat (cases, harness, replay))
+    cat imports wire (cat cases harness replay)
   )
 
 // The standalone replay uses the same LRP2 imports as the Wire verifier.
 let coda_replay :=
   | (work : u32) -> (
-    let source := system_call ("cat\t", coda_sources 0);
-    let table := run_filter (under (work, "bind"), source);
-    let _ := require_prefix (table, "LRP2");
-    let elf := run_filter (under (work, "link"), table);
-    let exe := under (work, "coda-replay");
-    let _ := save_mode (exe, elf, 448);
+    let source := system_call "cat\t" (coda_sources 0);
+    let table := run_filter (under work "bind") source;
+    let _ := require_prefix table "LRP2";
+    let elf := run_filter (under work "link") table;
+    let exe := under work "coda-replay";
+    let _ := save_mode exe elf 448;
     exe
   )
 
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
-    let driver := under (arg 1, "lr");
+    let driver := under (arg 1) "lr";
     let work := arg 2;
-    let compiler := coda_build (driver, "compile");
-    let rpn := coda_build (driver, "rpn");
+    let compiler := coda_build driver "compile";
+    let rpn := coda_build driver "rpn";
     let _ := wire_scope driver work;
     let test := coda_replay work;
-    let dir := under (work, "coda-fixtures");
-    let _ := system_call ("mkdir\t", dir);
-    let first := cat (test, literal "\t", compiler);
-    let last := cat (rpn, literal "\t", dir);
-    let reply := must_run (cat (first, literal "\t", last), 0, 0);
-    let _ := ensure (length reply == 0, "Unexpected Coda test output.\n");
+    let dir := under work "coda-fixtures";
+    let _ := system_call "mkdir\t" dir;
+    let first := cat test (literal "\t") compiler;
+    let last := cat rpn (literal "\t") dir;
+    let reply := must_run (cat first (literal "\t") last) 0 0;
+    let _ := ensure (length reply == 0) "Unexpected Coda test output.\n";
     out (literal "Native Coda tests passed.\n")
   )

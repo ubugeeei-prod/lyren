@@ -4,7 +4,7 @@
 let request :=
   | (b : bytes, i : u32) : u32 -> (
     let x := read 0;
-    let room := check (i < 119999, 1, 1);
+    let room := check (i < 119999) 1 1;
     match x with
       | 10 -> 3
       | 63 when i == 110000 -> (
@@ -14,61 +14,61 @@ let request :=
       | 35 -> (let _ := put (b, i, x); request (b, i + 1))
       | _ when initial x -> (let _ := put (b, i, x); request (b, i + 1))
       | _ when x - 48 < 10 -> (let _ := put (b, i, x); request (b, i + 1))
-      | _ -> error (9, 1)
+      | _ -> error 9 1
   )
 
 // Manifest rows are 18 bytes and start with their table kind. 9 is a task.
 let list_tasks :=
-  | (b : bytes, row : u32, end : u32) : u32 -> match row == end with
+  | (b : bytes) (row end : u32) : u32 -> match row == end with
     | true  -> 0
     | false -> (
       let _ := match get (b, row) with
-        | 9 -> (let _ := name_out (b, load (b, row + 2)); write 10)
+        | 9 -> (let _ := name_out b (load b (row + 2)); write 10)
         | _ -> 0;
-      list_tasks (b, row + 18, end)
+      list_tasks b (row + 18) end
     )
 
 // One record: name, action and the target, rule, profile and arguments
 // that the task sets, each after a tab.
 let emit_task :=
-  | (b : bytes, row : u32) : u32 -> (
-    let _ := name_out (b, load (b, row + 2));
+  | (b : bytes) (row : u32) : u32 -> (
+    let _ := name_out b (load b (row + 2));
     let _ := write 9;
-    let _ := name_out (b, load (b, row + 4));
-    let target := load (b, row + 6);
-    let profile := load (b, row + 8);
-    let args := load (b, row + 10);
-    let rule := load (b, row + 12);
+    let _ := name_out b (load b (row + 4));
+    let target := load b (row + 6);
+    let profile := load b (row + 8);
+    let args := load b (row + 10);
+    let rule := load b (row + 12);
     let _ := match target with
       | 0 -> 0
-      | _ -> (let _ := write 9; text_out (b, target));
+      | _ -> (let _ := write 9; text_out b target);
 
     // A lint task without a rule runs the built-in linter.
     let _ := match rule with
       | 0 -> 0
-      | _ -> (let _ := write 9; text_out (b, rule));
+      | _ -> (let _ := write 9; text_out b rule);
     let _ := match profile with
       | 0 -> 0
-      | _ -> (let _ := write 9; name_out (b, profile));
+      | _ -> (let _ := write 9; name_out b profile);
     let _ := match args with
       | 0 -> 0
-      | _ -> arguments (b, skip (b, args + 1), true);
+      | _ -> arguments b (skip b (args + 1)) true;
     write 10
   )
 
 let say :=
-  | (s : bytes) -> copy (s, 0, size s)
+  | (s : bytes) -> copy s 0 (size s)
 
 let explain_edges :=
   | (b : bytes) (p : u32) : u32 -> match get (b, p) with
     | 93 -> 0
     | _ -> (
-      let _ := name_out (b, p);
-      let next := next_name (b, p);
+      let _ := name_out b p;
+      let next := next_name b p;
       match get (b, next) with
         | 93 -> 0
         | _ -> (
-          let item := expect (b, next, 44);
+          let item := expect b next 44;
           let _ := match get (b, item) with
             | 93 -> 0
             | _ -> say ", ";
@@ -79,14 +79,14 @@ let explain_edges :=
 // Preserve argument boundaries. An exec task never passes through a shell.
 let explain_args :=
   | (b : bytes) (p : u32) : u32 -> (
-    let end := arg_end (b, p + 1) + 1;
+    let end := arg_end b (p + 1) + 1;
     let _ := write 32;
-    let _ := copy (b, p, end);
-    let next := skip (b, end);
+    let _ := copy b p end;
+    let next := skip b end;
     match get (b, next) with
       | 93 -> 0
       | _ -> (
-        let item := expect (b, next, 44);
+        let item := expect b next 44;
         match get (b, item) with
           | 93 -> 0
           | _ -> explain_args b item
@@ -96,38 +96,38 @@ let explain_args :=
 let explain_task :=
   | (b : bytes) (row : u32) : u32 -> (
     let _ := say "  ";
-    let _ := name_out (b, load (b, row + 2));
+    let _ := name_out b (load b (row + 2));
     let _ := say "  ->  ";
-    let target := load (b, row + 6);
-    let rule := load (b, row + 12);
-    let _ := match task_action (b, load (b, row + 4)) with
+    let target := load b (row + 6);
+    let rule := load b (row + 12);
+    let _ := match task_action b (load b (row + 4)) with
       | 1 -> say "finish group"
       | 2 -> match rule with
         | 0 -> say "lint workspace"
         | _ -> (
           let _ := say "lint workspace with ";
-          text_out (b, rule)
+          text_out b rule
         )
       | 3 -> (
         let _ := say "build ";
-        let _ := text_out (b, target);
+        let _ := text_out b target;
         let _ := say " using profile ";
-        name_out (b, load (b, row + 8))
+        name_out b (load b (row + 8))
       )
       | 4 -> (
         let _ := say "test ";
-        text_out (b, target)
+        text_out b target
       )
       | _ -> (
         let _ := say "exec";
-        let args := load (b, row + 10);
-        explain_args b (skip (b, args + 1))
+        let args := load b (row + 10);
+        explain_args b (skip b (args + 1))
       );
-    let p := load (b, row + 16);
+    let p := load b (row + 16);
     let _ := match p with
       | 0 -> 0
       | _ -> (
-        let first := skip (b, p + 1);
+        let first := skip b (p + 1);
         match get (b, first) with
           | 93 -> 0
           | _ -> (
@@ -141,36 +141,36 @@ let explain_task :=
 
 // Schedule each name of a [a, b] list in order.
 let prerequisites :=
-  | (b : bytes, p : u32, pass : u32) : u32 -> match get (b, p) with
+  | (b : bytes) (p pass : u32) : u32 -> match get (b, p) with
     | 93 -> 0
     | _  -> (
-      let _ := schedule (b, locate (b, p), pass);
-      let next := next_name (b, p);
+      let _ := schedule b (locate b p) pass;
+      let next := next_name b p;
       match get (b, next) with
         | 93 -> 0
-        | _  -> prerequisites (b, expect (b, next, 44), pass)
+        | _  -> prerequisites b (expect b next 44) pass
     )
 
 // The spare byte after the kind tracks visitation. Finish the cycle
 // check (2) before emitting records (3) or explanations (4).
 let schedule :=
-  | (b : bytes, row : u32, pass : u32) : u32 -> (
+  | (b : bytes) (row pass : u32) : u32 -> (
     let slot := row + 1;
     let state := get (b, slot);
     match state with
-      | 1 -> error (10, load (b, row + 2))
+      | 1 -> error 10 (load b (row + 2))
       | _ when state == pass -> 0
       | _ -> (
         let visiting := put (b, slot, 1);
-        let deps := load (b, row + 16);
+        let deps := load b (row + 16);
         let _ := match deps with
           | 0 -> 0
-          | _ -> prerequisites (b, skip (b, deps + 1), pass);
+          | _ -> prerequisites b (skip b (deps + 1)) pass;
         let _ := put (b, slot, pass);
         match pass with
           | 2 -> 0
           | 4 -> explain_task b row
-          | _ -> emit_task (b, row)
+          | _ -> emit_task b row
       )
   )
 
@@ -180,13 +180,13 @@ let task_byte :=
   | (x : u32)  : bool -> name_byte x
 
 let task_name_end :=
-  | (b : bytes, i : u32) : u32 -> match task_byte (get (b, i)) with
-    | true  -> task_name_end (b, i + 1)
+  | (b : bytes) (i : u32) : u32 -> match task_byte (get (b, i)) with
+    | true  -> task_name_end b (i + 1)
     | false -> i
 
 // The request holds NAME, or #NAME for every member's NAME.
 let plan_header :=
-  | (b : bytes, start : u32) : u32 -> (
+  | (b : bytes) (start : u32) : u32 -> (
     let _ := say "Plan for ";
     let _ := match get (b, start) with
       | 35 -> say "-r "
@@ -194,31 +194,31 @@ let plan_header :=
     let first := match get (b, start) with
       | 35 -> start + 1
       | _  -> start;
-    let _ := copy (b, first, task_name_end (b, first));
+    let _ := copy b first (task_name_end b first);
     say " (run each task once in order and stop on failure)\n"
   )
 
 // The first byte of the manifest is already read.
 let manifest_tasks :=
-  | (b : bytes, pass : u32, start : u32, first : u32) : u32 -> (
+  | (b : bytes) (pass start first : u32) : u32 -> (
     let _ := match first with
       | 4294967295 -> 0
       | _ -> (
-        let _ := accept (b, 1, first);
-        ingest (b, 2)
+        let _ := accept b 1 first;
+        ingest b 2
       );
     let end := parse_config b;
     match get (b, start) with
-      | 0 when pass == 4 -> error (9, 1)
-      | 0 -> list_tasks (b, 33018, end)
+      | 0 when pass == 4 -> error 9 1
+      | 0 -> list_tasks b 33018 end
       | _ -> (
-        let row := locate (b, start);
-        let task := check (get (b, row) == 9, 8, 1);
-        let valid := schedule (b, row, 2);
+        let row := locate b start;
+        let task := check (get (b, row) == 9) 8 1;
+        let valid := schedule b row 2;
         let _ := match pass with
-          | 4 -> plan_header (b, start)
+          | 4 -> plan_header b start
           | _ -> 0;
-        schedule (b, row, pass)
+        schedule b row pass
       )
   )
 
@@ -229,36 +229,36 @@ let manifest_tasks :=
 // order. Byte 200000 + offset holds the visit state of the task row at
 // that offset, as the spare byte of a declaration does above.
 let row_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> i
     | 10 -> i + 1
-    | _  -> row_end (b, i + 1)
+    | _  -> row_end b (i + 1)
 
 // A field ends at a tab or at the end of its row.
 let field_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> i
     | 9  -> i
     | 10 -> i
-    | _  -> field_end (b, i + 1)
+    | _  -> field_end b (i + 1)
 
 let next_field :=
-  | (b : bytes, i : u32) : u32 -> (
-    let end := field_end (b, i);
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := field_end b i;
     match get (b, end) with
       | 9 -> end + 1
       | _ -> end
   )
 
 let field_out :=
-  | (b : bytes, i : u32) : u32 -> copy (b, i, field_end (b, i))
+  | (b : bytes) (i : u32) : u32 -> copy b i (field_end b i)
 
 let same_task_name :=
-  | (b : bytes, i : u32, j : u32) : bool -> (
+  | (b : bytes) (i j : u32) : bool -> (
     let x := get (b, i);
     match task_byte x with
       | true  -> match x == get (b, j) with
-        | true  -> same_task_name (b, i + 1, j + 1)
+        | true  -> same_task_name b (i + 1) (j + 1)
         | false -> false
       | false -> match task_byte (get (b, j)) with
         | true  -> false
@@ -266,44 +266,44 @@ let same_task_name :=
   )
 
 let named_row :=
-  | (b : bytes, i : u32, name : u32) : bool -> match is (b, i, "task") with
-    | true  -> same_task_name (b, i + 5, name)
+  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
+    | true  -> same_task_name b (i + 5) name
     | false -> false
 
 // Return the task row with the name at offset name, or 0.
 let task_row :=
-  | (b : bytes, i : u32, name : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i name : u32) : u32 -> match get (b, i) with
     | 0 -> 0
-    | _ when named_row (b, i, name) -> i
-    | _ -> task_row (b, row_end (b, i), name)
+    | _ when named_row b i name -> i
+    | _ -> task_row b (row_end b i) name
 
 let row_names :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> 0
     | _ -> (
-      let _ := match is (b, i, "task") with
+      let _ := match is b i "task" with
         | true  -> (
-          let _ := field_out (b, i + 5);
+          let _ := field_out b (i + 5);
           write 10
         )
         | false -> 0;
-      row_names (b, row_end (b, i))
+      row_names b (row_end b i)
     )
 
 // Quote each argument as a manifest does. Arguments may be empty.
 let quoted_arguments :=
-  | (b : bytes, i : u32) : u32 -> (
-    let end := field_end (b, i);
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := field_end b i;
     let _ := say " \"";
-    let _ := copy (b, i, end);
+    let _ := copy b i end;
     let _ := write 34;
     match get (b, end) with
-      | 9 -> quoted_arguments (b, end + 1)
+      | 9 -> quoted_arguments b (end + 1)
       | _ -> 0
   )
 
 let after_names :=
-  | (b : bytes, i : u32, first : bool) : u32 -> match is (b, i, "after") with
+  | (b : bytes) (i : u32) (first : bool) : u32 -> match is b i "after" with
     | false -> match first with
       | true  -> 0
       | false -> write 41
@@ -311,144 +311,144 @@ let after_names :=
       let _ := match first with
         | true  -> say "  (after "
         | false -> say ", ";
-      let _ := field_out (b, next_field (b, i + 6));
-      after_names (b, row_end (b, i), false)
+      let _ := field_out b (next_field b (i + 6));
+      after_names b (row_end b i) false
     )
 
 // Explain an action exactly as explain_task explains the manifest's task.
 let action_text :=
-  | (b : bytes, verb : u32) : u32 -> (
-    let first := next_field (b, verb);
+  | (b : bytes) (verb : u32) : u32 -> (
+    let first := next_field b verb;
     match true with
-      | _ when is (b, verb, "group") -> say "finish group"
-      | _ when is (b, verb, "lint")  -> match get (b, first) with
+      | _ when is b verb "group" -> say "finish group"
+      | _ when is b verb "lint"  -> match get (b, first) with
         | 10 -> say "lint workspace"
         | _  -> (
           let _ := say "lint workspace with ";
-          field_out (b, first)
+          field_out b first
         )
-      | _ when is (b, verb, "build") -> (
+      | _ when is b verb "build" -> (
         let _ := say "build ";
-        let _ := field_out (b, first);
+        let _ := field_out b first;
         let _ := say " using profile ";
-        field_out (b, next_field (b, first))
+        field_out b (next_field b first)
       )
-      | _ when is (b, verb, "test")  -> (
+      | _ when is b verb "test"  -> (
         let _ := say "test ";
-        field_out (b, first)
+        field_out b first
       )
       | _ -> (
         let _ := say "exec";
-        quoted_arguments (b, first)
+        quoted_arguments b first
       )
   )
 
 let explained_row :=
-  | (b : bytes, row : u32) : u32 -> (
+  | (b : bytes) (row : u32) : u32 -> (
     let _ := say "  ";
-    let _ := field_out (b, row + 5);
+    let _ := field_out b (row + 5);
     let _ := say "  ->  ";
-    let _ := action_text (b, next_field (b, row + 5));
-    let _ := after_names (b, row_end (b, row), true);
+    let _ := action_text b (next_field b (row + 5));
+    let _ := after_names b (row_end b row) true;
     write 10
   )
 
 // Visit the tasks that must finish first, then the task itself, as
 // schedule does for a manifest.
 let row_schedule :=
-  | (b : bytes, row : u32, pass : u32) : u32 -> (
+  | (b : bytes) (row pass : u32) : u32 -> (
     let slot := 200000 + row;
     let state := get (b, slot);
     match state with
-      | 1 -> error (10, 1)
+      | 1 -> error 10 1
       | _ when state == pass -> 0
       | _ -> (
         let _ := put (b, slot, 1);
-        let _ := row_prerequisites (b, row_end (b, row), row, pass);
+        let _ := row_prerequisites b (row_end b row) row pass;
         let _ := put (b, slot, pass);
         match pass with
           | 2 -> 0
-          | 4 -> explained_row (b, row)
-          | _ -> copy (b, row + 5, row_end (b, row))
+          | 4 -> explained_row b row
+          | _ -> copy b (row + 5) (row_end b row)
       )
   )
 
 let row_prerequisites :=
-  | (b : bytes, i : u32, row : u32, pass : u32) : u32 ->
-    match is (b, i, "after") with
+  | (b : bytes) (i row pass : u32) : u32 ->
+    match is b i "after" with
       | false -> 0
       | true  -> (
-        let owner := check (same_task_name (b, i + 6, row + 5), 2, 1);
-        let needed := task_row (b, 1, next_field (b, i + 6));
-        let known := check (0 < needed, 8, 1);
-        let _ := row_schedule (b, needed, pass);
-        row_prerequisites (b, row_end (b, i), row, pass)
+        let owner := check (same_task_name b (i + 6) (row + 5)) 2 1;
+        let needed := task_row b 1 (next_field b (i + 6));
+        let known := check (0 < needed) 8 1;
+        let _ := row_schedule b needed pass;
+        row_prerequisites b (row_end b i) row pass
       )
 
 // Return the offset after the # in the task name at i, or 0 for a root
 // task's name.
 let scope_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 35 -> i + 1
-    | _ when task_byte (get (b, i)) -> scope_end (b, i + 1)
+    | _ when task_byte (get (b, i)) -> scope_end b (i + 1)
     | _ -> 0
 
 let member_row :=
-  | (b : bytes, i : u32, name : u32) : bool -> match is (b, i, "task") with
+  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
     | false -> false
     | true  -> (
-      let own := scope_end (b, i + 5);
+      let own := scope_end b (i + 5);
       match own with
         | 0 -> false
-        | _ -> same_task_name (b, own, name)
+        | _ -> same_task_name b own name
     )
 
 // Visit each member's task called name, in member order, which is the
 // order of the rows. Return how many there were.
 let member_visits :=
-  | (b : bytes, i : u32, name : u32, pass : u32, found : u32) : u32 ->
+  | (b : bytes) (i name pass found : u32) : u32 ->
     match get (b, i) with
       | 0 -> found
       | _ -> (
-        let count := match member_row (b, i, name) with
+        let count := match member_row b i name with
           | true  -> (
-            let _ := row_schedule (b, i, pass);
+            let _ := row_schedule b i pass;
             found + 1
           )
           | false -> found;
-        member_visits (b, row_end (b, i), name, pass, count)
+        member_visits b (row_end b i) name pass count
       )
 
 // lr run -r NAME plans NAME of every member that lists it as one plan.
 // Every selected task is checked for cycles before any is emitted, and a
 // task that several of them wait for runs once.
 let every_member :=
-  | (b : bytes, pass : u32, start : u32) : u32 -> (
+  | (b : bytes) (pass start : u32) : u32 -> (
     let name := start + 1;
-    let named := check (0 < get (b, name), 9, 1);
-    let found := member_visits (b, 1, name, 2, 0);
-    let known := check (0 < found, 8, 1);
+    let named := check (0 < get (b, name)) 9 1;
+    let found := member_visits b 1 name 2 0;
+    let known := check (0 < found) 8 1;
     let _ := match pass with
-      | 4 -> plan_header (b, start)
+      | 4 -> plan_header b start
       | _ -> 0;
-    member_visits (b, 1, name, pass, 0)
+    member_visits b 1 name pass 0
   )
 
 let section_tasks :=
-  | (b : bytes, pass : u32, start : u32) : u32 -> (
-    let _ := ingest (b, 1);
+  | (b : bytes) (pass start : u32) : u32 -> (
+    let _ := ingest b 1;
     match get (b, start) with
-      | 0 when pass == 4 -> error (9, 1)
-      | 0 -> row_names (b, 1)
-      | 35 -> every_member (b, pass, start)
+      | 0 when pass == 4 -> error 9 1
+      | 0 -> row_names b 1
+      | 35 -> every_member b pass start
       | _ -> (
-        let row := task_row (b, 1, start);
-        let known := check (0 < row, 8, 1);
-        let valid := row_schedule (b, row, 2);
+        let row := task_row b 1 start;
+        let known := check (0 < row) 8 1;
+        let valid := row_schedule b row 2;
         let _ := match pass with
-          | 4 -> plan_header (b, start)
+          | 4 -> plan_header b start
           | _ -> 0;
-        row_schedule (b, row, pass)
+        row_schedule b row pass
       )
   )
 
@@ -464,6 +464,6 @@ let main :=
       | _ -> 110000;
     let first := read 0;
     match first with
-      | 10 -> section_tasks (b, pass, start)
-      | _  -> manifest_tasks (b, pass, start, first)
+      | 10 -> section_tasks b pass start
+      | _  -> manifest_tasks b pass start first
   )

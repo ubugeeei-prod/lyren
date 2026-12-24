@@ -21,7 +21,7 @@ let fmt_checker_input := 81920
 
 let fmt_scratch_at :=
   | (work : u32) (leaf : bytes) : fmt_scratch -> (
-    let path := under (work, leaf);
+    let path := under work leaf;
     fmt_scratch (path, buffer path)
   )
 
@@ -44,7 +44,7 @@ let fmt_lane :=
 let fmt_free_lane :=
   | (pids counts : bytes) (n : u32) : u32 -> match n < 4 with
     | true  -> 0
-    | false -> corpus_count (load_word (pids, n % 4 * 4)) counts
+    | false -> corpus_count (load_word pids (n % 4 * 4)) counts
 
 // Count the children still running after child n - 1 was forked.
 let fmt_drain :=
@@ -70,16 +70,16 @@ let fmt_fork :=
   | (pids : bytes) (n : u32) : u32 -> (
     let records := data_fd 0;
     let fd := io_result (host_memfd "records\x00");
-    let _ := transfer (records, 0, fd, 0, extent records);
+    let _ := transfer records 0 fd 0 (extent records);
     let pid := io_result (host_fork 0);
     match pid with
       | 0 -> (
-        let _ := store_word (scratch 0, 0, fd);
+        let _ := store_word (scratch 0) 0 fd;
         0
       )
       | _ -> (
         let _ := io_result (host_close fd);
-        let _ := store_word (pids, n % 4 * 4, pid);
+        let _ := store_word pids (n % 4 * 4) pid;
         pid
       )
   )
@@ -88,7 +88,7 @@ let fmt_store :=
   | (place : fmt_scratch) (text : u32) : u32 -> (
     let fmt_scratch (_, at) := place;
     let fd := io_result (host_open (577, 384, at));
-    let _ := emit_data (fd, text);
+    let _ := emit_data fd text;
     io_result (host_close fd)
   )
 
@@ -105,9 +105,9 @@ let variant_mode :=
 // between two tokens never changes a layout, so these variants must
 // format exactly like their source.
 let variant_alike :=
-  | (mode : bytes) : bool -> match is (literal mode, "t") with
+  | (mode : bytes) : bool -> match is (literal mode) "t" with
     | true  -> true
-    | false -> is (literal mode, "b")
+    | false -> is (literal mode) "b"
 
 // A variant has the tokens of a source that formats, so it can outgrow
 // only the source or the layout limit. Either refusal exits with 1 and
@@ -117,13 +117,13 @@ let variant_refused :=
     let quiet := length (stream 1) == 0;
     let errors := stream 2;
     let limited := match true with
-      | _ when is (errors, "lr: Next-dialect source limit at byte 65535\n") -> quiet
-      | _ when is (errors, "lr: Next-dialect layout exceeds 65535 bytes\n") -> quiet
+      | _ when is errors "lr: Next-dialect source limit at byte 65535\n" -> quiet
+      | _ when is errors "lr: Next-dialect layout exceeds 65535 bytes\n" -> quiet
       | _ -> false;
     match code with
       | 1 when limited -> literal "refused\n"
       | _ -> (
-        let _ := log (append (path, lf 0));
+        let _ := log (append path (lf 0));
         let _ := log errors;
         fail "lr fmt --next failed on a variant.\n"
       )
@@ -134,10 +134,10 @@ let variant_refused :=
 let variant_check :=
   | (checker path source laid : u32) : u32 -> (
     let zero := literal "\x00";
-    let fields := cat (path, zero, source);
-    let input := cat (fields, zero, append (laid, zero));
+    let fields := cat path zero source;
+    let input := cat fields zero (append laid zero);
     match fmt_checker_input < length input with
-      | false -> run_filter (checker, input)
+      | false -> run_filter checker input
       | true  -> literal "large\n"
   )
 
@@ -146,18 +146,18 @@ let variant_check :=
 // declarations, so only its verdict is compared.
 let variant_matches :=
   | (lr checker path source verdict once : u32) (mode : bytes) : u32 -> (
-    let laid := fmt_next (lr, path);
+    let laid := fmt_next lr path;
     let original := variant_check checker path source laid;
-    let same_layout := match is (verdict, "laid out\n") with
-      | true  -> same (once, laid)
+    let same_layout := match is verdict "laid out\n" with
+      | true  -> same once laid
       | false -> true;
-    let agrees := match same (verdict, original) with
+    let agrees := match same verdict original with
       | true  -> same_layout
       | false -> false;
     match agrees with
       | true  -> verdict
       | false -> (
-        let _ := log (cat (path, literal " ", append (literal mode, lf 0)));
+        let _ := log (cat path (literal " ") (append (literal mode) (lf 0)));
         fail "A variant formatted differently from its source.\n"
       )
   )
@@ -178,10 +178,10 @@ let variant_laid :=
 let variant_file :=
   | (lr checker respace path source k : u32) (copy input : fmt_scratch) : u32 -> (
     let mode := variant_mode k;
-    let variant := run_filter (respace, append (literal mode, source));
+    let variant := run_filter respace (append (literal mode) source);
     let fmt_scratch (written, _) := input;
     let _ := fmt_store input variant;
-    let code := fmt_run (lr, "\tfmt\t--next\t", written);
+    let code := fmt_run lr "\tfmt\t--next\t" written;
     match code with
       | 0 -> (
         let once := stream 1;
@@ -211,7 +211,7 @@ let corpus_scan :=
       let _ := fmt_free_lane pids counts n;
       let _ := match fmt_fork pids n with
         | 0 -> (
-          let path := slice (names, i, stop);
+          let path := slice names i stop;
           corpus_exit (corpus_file lr checker path (fmt_lane copies n))
         )
         | _ -> 0;
@@ -228,7 +228,7 @@ let variant_scan :=
         let _ := fmt_free_lane pids counts k;
         let _ := match fmt_fork pids k with
           | 0 -> (
-            let path := slice (names, i, stop);
+            let path := slice names i stop;
             let copy := fmt_lane copies k;
             variant_child lr checker respace path k copy (fmt_lane inputs k)
           )
@@ -253,7 +253,7 @@ let variants :=
     let kept := corpus_tally counts 8 " kept, ";
     let large := corpus_tally counts 12 " too large to check, ";
     let refused := corpus_tally counts 16 " refused at a limit\n";
-    let _ := ensure (0 < load_word (counts, 0), "No variant was laid out.\n");
-    let tally := cat (laid, append (recovered, kept), append (large, refused));
-    out (append (literal "fmt: variants at a fixed point, ", tally))
+    let _ := ensure (0 < load_word counts 0) "No variant was laid out.\n";
+    let tally := cat laid (append recovered kept) (append large refused);
+    out (append (literal "fmt: variants at a fixed point, ") tally)
   )

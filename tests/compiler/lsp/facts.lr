@@ -3,50 +3,48 @@
 let send_packet :=
   | (client (_, fd, _, _) : client, record : u32) -> (
     let b := alloc 4;
-    let _ := store_word (b, 0, length record);
-    let _ := write_all (fd, b, 0, 4);
-    emit_data (fd, record)
+    let _ := store_word b 0 (length record);
+    let _ := write_all fd b 0 4;
+    emit_data fd record
   )
 
 let expect_raw :=
-  | (c : client, expected : u32) -> (
+  | (c : client) (expected : u32) -> (
     let client (_, writer, fd, _) := c;
     let _ := io_result (host_close writer);
     let b := alloc (length expected);
-    let _ := read_all (fd, b, 0, size b);
-    let _ := exact (literal b, expected);
-    exact (await_exit (c, 0), 0)
+    let _ := read_all fd b 0 (size b);
+    let _ := exact (literal b) expected;
+    exact (await_exit (c, 0)) 0
   )
 
 let unicode_route :=
-  | (server : bytes, snapshot : u32, col : u32, expected : u32) -> (
+  | (server : bytes) (snapshot col expected : u32) -> (
     let c := launch server;
     let _ := raw (c, "\x01\x01");
     let _ := send_packet (c, hover_json (point (1, col)));
     let _ := send_packet (c, snapshot);
-    expect_raw (c, expected)
+    expect_raw c expected
   )
 
 // Operation 12 with a cursor word, request ID, snapshot and rows.
 let row_reply :=
-  | (
-    server : bytes, cursor_word : bytes, snapshot : u32, rows : u32, expected : u32
-  ) -> (
+  | (server cursor_word : bytes) (snapshot rows expected : u32) -> (
     let c := launch server;
     let _ := raw (c, "\x0c");
     let _ := raw (c, cursor_word);
     let _ := send_packet (c, literal "\"h\\\"\"");
     let _ := send_packet (c, snapshot);
     let _ := send_packet (c, rows);
-    expect_raw (c, expected)
+    expect_raw c expected
   )
 
 let fact_row :=
-  | (server : bytes, snapshot : u32, facts : bytes, expected : u32) ->
-    row_reply (server, "\x0c\x00\x00\x00", snapshot, literal facts, expected)
+  | (server : bytes) (snapshot : u32) (facts : bytes) (expected : u32) ->
+    row_reply server "\x0c\x00\x00\x00" snapshot (literal facts) expected
 
 let formatter_failure :=
-  | (server : bytes, snapshot : u32) -> (
+  | (server : bytes) (snapshot : u32) -> (
     let c := launch server;
     let _ := raw (c, "\x0b");
     let _ := send_packet (c, literal "7");
@@ -54,54 +52,54 @@ let formatter_failure :=
     let _ := send_packet (c, literal "bad \"token\"\n");
     let head := literal "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{";
     let error := literal "\"code\":-32603,\"message\":\"bad \\\"token\\\"\\n\"}}";
-    expect_raw (c, append (head, error))
+    expect_raw c (append head error)
   )
 
 let fact_boundaries :=
   | (dir : u32) -> (
     let server := tool (dir, "lsp_server");
     let snapshot := literal "\x01\x00\x00\x00a\r\n\xf0\x9f\x98\x83\xe5\xad\x97 item";
-    let _ := formatter_failure (server, snapshot);
-    let split := append (literal "\x01", no_hover 0);
+    let _ := formatter_failure server snapshot;
+    let split := append (literal "\x01") (no_hover 0);
     let cursor := literal "\x0c\x0c\x00\x00\x00\"h\\\"\"";
-    let _ := unicode_route (server, snapshot, 1, split);
-    let _ := unicode_route (server, snapshot, 5, cursor);
+    let _ := unicode_route server snapshot 1 split;
+    let _ := unicode_route server snapshot 5 cursor;
     let proof := literal "\x01\x00\x00\x00// a\r\nlet zero : level := 0";
     let checked := literal "\x0d\x0a\x00\x00\x00\"h\\\"\"";
-    let _ := unicode_route (server, proof, 4, checked);
-    let hit := hover_value ("item : bool", 1, 4, 8);
-    let _ := fact_row (server, snapshot, "11\titem\tbool\n", hit);
+    let _ := unicode_route server proof 4 checked;
+    let hit := hover_value "item : bool" 1 4 8;
+    let _ := fact_row server snapshot "11\titem\tbool\n" hit;
     let miss := no_hover 0;
-    let _ := fact_row (server, snapshot, "broken\n", miss);
-    let _ := fact_row (server, snapshot, "11x\titem\tbool\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\t\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\tbool\textra\n", miss);
-    let _ := fact_row (server, snapshot, "11\tname\tbool\n", miss);
-    let _ := fact_row (server, snapshot, "11\tother\tbool\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\tbool", miss);
-    fact_row (server, snapshot, "4294967307\titem\tbool\n", miss)
+    let _ := fact_row server snapshot "broken\n" miss;
+    let _ := fact_row server snapshot "11x\titem\tbool\n" miss;
+    let _ := fact_row server snapshot "11\titem\t\n" miss;
+    let _ := fact_row server snapshot "11\titem\tbool\textra\n" miss;
+    let _ := fact_row server snapshot "11\tname\tbool\n" miss;
+    let _ := fact_row server snapshot "11\tother\tbool\n" miss;
+    let _ := fact_row server snapshot "11\titem\tbool" miss;
+    fact_row server snapshot "4294967307\titem\tbool\n" miss
   )
 
 // A long block stops after 4,096 bytes of text with an ellipsis. The cut
 // never splits a UTF-8 scalar: here the 4,096th byte starts U+00E9.
 let long_documentation :=
   | (server : bytes) -> (
-    let text := literal (fill (alloc 4100, 4100, 120));
+    let text := literal (fill (alloc 4100) 4100 120);
     let source := literal "\nlet item := 1";
-    let snapshot := cat (literal "\x01\x00\x00\x00/// ", text, source);
-    let shown := literal (fill (alloc 4096, 4096, 120));
-    let value := cat (literal "item : u32\\n\\n", shown, literal "\\u2026");
-    let expected := hover_reply ("plaintext", value, 1, 4, 8);
+    let snapshot := cat (literal "\x01\x00\x00\x00/// ") text source;
+    let shown := literal (fill (alloc 4096) 4096 120);
+    let value := cat (literal "item : u32\\n\\n") shown (literal "\\u2026");
+    let expected := hover_reply "plaintext" value 1 4 8;
     let row := literal "4109\titem\tu32\t4109\t0\n";
-    let _ := row_reply (server, "\x0e\x10\x00\x00", snapshot, row, expected);
+    let _ := row_reply server "\x0e\x10\x00\x00" snapshot row expected;
 
-    let whole := literal (fill (alloc 4095, 4095, 120));
-    let accented := cat (whole, literal "\xc3\xa9", source);
-    let split := append (literal "\x01\x00\x00\x00/// ", accented);
-    let cut := cat (literal "item : u32\\n\\n", whole, literal "\\u2026");
-    let shortened := hover_reply ("plaintext", cut, 1, 4, 8);
+    let whole := literal (fill (alloc 4095) 4095 120);
+    let accented := cat whole (literal "\xc3\xa9") source;
+    let split := append (literal "\x01\x00\x00\x00/// ") accented;
+    let cut := cat (literal "item : u32\\n\\n") whole (literal "\\u2026");
+    let shortened := hover_reply "plaintext" cut 1 4 8;
     let after := literal "4106\titem\tu32\t4106\t0\n";
-    row_reply (server, "\x0b\x10\x00\x00", split, after, shortened)
+    row_reply server "\x0b\x10\x00\x00" split after shortened
   )
 
 // The renderer adds the offset of the declaration a name declares or
@@ -111,26 +109,26 @@ let binding_columns :=
   | (dir : u32) -> (
     let server := tool (dir, "lsp_server");
     let snapshot := literal "\x01\x00\x00\x00/// D.\nlet item := 1";
-    let documented := hover_value ("item : u32\\n\\nD.", 1, 4, 8);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t0\n", documented);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t0\tA\tB\n", documented);
-    let local := hover_value ("item : u32", 1, 4, 8);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t\t0\n", local);
+    let documented := hover_value "item : u32\\n\\nD." 1 4 8;
+    let _ := fact_row server snapshot "11\titem\tu32\t11\t0\n" documented;
+    let _ := fact_row server snapshot "11\titem\tu32\t11\t0\tA\tB\n" documented;
+    let local := hover_value "item : u32" 1 4 8;
+    let _ := fact_row server snapshot "11\titem\tu32\t\t0\n" local;
     let miss := no_hover 0;
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t3\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t0\t0\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t99\t0\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t1\tA\n", miss);
-    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t0\tA\t\n", miss);
+    let _ := fact_row server snapshot "11\titem\tu32\t11\t3\n" miss;
+    let _ := fact_row server snapshot "11\titem\tu32\t0\t0\n" miss;
+    let _ := fact_row server snapshot "11\titem\tu32\t99\t0\n" miss;
+    let _ := fact_row server snapshot "11\titem\tu32\t11\n" miss;
+    let _ := fact_row server snapshot "11\titem\tu32\t11\t1\tA\n" miss;
+    let _ := fact_row server snapshot "11\titem\tu32\t11\t0\tA\t\n" miss;
 
     // The third byte of the cursor word sets bit 17, which asks for Markdown.
     let rich := "\x0c\x00\x02\x00";
     let layers := "~~~lyren\\nitem :\\n  | A\\n  | B\\n~~~\\n\\nD\\\\.";
     let both := literal "11\titem\tu32\t11\t0\tA\tB\n";
-    let _ := row_reply (server, rich, snapshot, both, markdown_value (layers, 1, 4, 8));
+    let _ := row_reply server rich snapshot both (markdown_value layers 1 4 8);
     let note := "~~~lyren\\nitem : u32\\n~~~\\n*clause 2 of 2*\\n\\nD\\\\.";
     let second := literal "11\titem\tu32\t11\t2\n";
-    let _ := row_reply (server, rich, snapshot, second, markdown_value (note, 1, 4, 8));
+    let _ := row_reply server rich snapshot second (markdown_value note 1 4 8);
     long_documentation server
   )

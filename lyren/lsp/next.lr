@@ -22,9 +22,9 @@ let next_operation :=
 // own reader, and every other source in a next-dialect session parses in
 // that dialect without consulting its contents.
 let next_source :=
-  | (b : bytes, uri : u32) : bool -> match next_session b with
+  | (b : bytes) (uri : u32) : bool -> match next_session b with
     | false -> false
-    | true  -> match config_uri (b, uri) with
+    | true  -> match config_uri b uri with
       | true  -> false
       | false -> true
 
@@ -32,13 +32,13 @@ let next_source :=
 // ranges (request R), selection ranges (request P) and quick fixes
 // (request A) from the tree image. Other sessions have none of them.
 let outline_request :=
-  | (b : bytes, method : u32) : u32 -> match next_session b with
+  | (b : bytes) (method : u32) : u32 -> match next_session b with
     | false -> 0
     | true  -> match true with
-      | _ when document_method (b, method, "documentSymbol") -> 83
-      | _ when document_method (b, method, "foldingRange")   -> 82
-      | _ when document_method (b, method, "selectionRange") -> 80
-      | _ when document_method (b, method, "codeAction")     -> 65
+      | _ when document_method b method "documentSymbol" -> 83
+      | _ when document_method b method "foldingRange"   -> 82
+      | _ when document_method b method "selectionRange" -> 80
+      | _ when document_method b method "codeAction"     -> 65
       | _                                                    -> 0
 
 let usable :=
@@ -50,9 +50,9 @@ let usable :=
 // Both ends of the requested range lie in the text, off a surrogate pair,
 // and the start comes no later than the end.
 let range_valid :=
-  | (b : bytes, range : u32, end : u32) : bool -> (
-    let start := position (b, 520000, end, field (b, range, bytes "start"));
-    let stop := position (b, 520000, end, field (b, range, bytes "end"));
+  | (b : bytes) (range end : u32) : bool -> (
+    let start := position (b, 520000, end, field b range (bytes "start"));
+    let stop := position (b, 520000, end, field b range (bytes "end"));
     match usable start with
       | false -> false
       | true  -> match usable stop with
@@ -63,37 +63,37 @@ let range_valid :=
 // The byte offsets of both ends of the range, then the URI as JSON that
 // the quick fixes edit, each after a tab.
 let range_offsets :=
-  | (b : bytes, range : u32, end : u32, uri : u32) : u32 -> (
-    let start := position (b, 520000, end, field (b, range, bytes "start"));
-    let stop := position (b, 520000, end, field (b, range, bytes "end"));
+  | (b : bytes) (range end uri : u32) : u32 -> (
+    let start := position (b, 520000, end, field b range (bytes "start"));
+    let stop := position (b, 520000, end, field b range (bytes "end"));
     let _ := write 9;
     let _ := decimal (start - 520000);
     let _ := write 9;
     let _ := decimal (stop - 520000);
     let _ := write 9;
-    quote (b, start_at (b, uri) + 1, length (b, uri))
+    quote b (start_at b uri + 1) (length b uri)
   )
 
 // Every position must lie in the text, off a surrogate pair, before any
 // of them reaches the host. A request names at most 64.
 let positions_valid :=
-  | (b : bytes, item : u32, last : u32, end : u32, count : u32) : bool ->
+  | (b : bytes) (item last end count : u32) : bool ->
     match true with
       | _ when item == last -> true
       | _ when count == 64  -> false
       | _ -> match position (b, 520000, end, item) with
         | 0          -> false
         | 4294967295 -> false
-        | _          -> positions_valid (b, following (b, item), last, end, count + 1)
+        | _          -> positions_valid b (following b item) last end (count + 1)
 
 // The byte offset of each position, after a tab.
 let position_offsets :=
-  | (b : bytes, item : u32, last : u32, end : u32) : u32 -> match item == last with
+  | (b : bytes) (item last end : u32) : u32 -> match item == last with
     | true  -> 0
     | false -> (
       let _ := write 9;
       let _ := decimal (position (b, 520000, end, item) - 520000);
-      position_offsets (b, following (b, item), last, end)
+      position_offsets b (following b item) last end
     )
 
 // Operation 16 asks the host for an outline reply, which lsp_syntax writes
@@ -101,27 +101,27 @@ let position_offsets :=
 // adds the offsets of its positions and a quick fix request those of its
 // range and the URI. A manifest has no tree.
 let outline :=
-  | (b : bytes, uri : u32, id : u32, asked : u32, params : u32, end : u32) : u32 -> (
-    let positions := field (b, params, bytes "positions");
-    let last := following (b, positions);
-    let range := field (b, params, bytes "range");
+  | (b : bytes) (uri id asked params end : u32) : u32 -> (
+    let positions := field b params (bytes "positions");
+    let last := following b positions;
+    let range := field b params (bytes "range");
     let valid := match asked with
       | 80 -> match kind (b, positions) with
-        | 91 -> positions_valid (b, positions + 12, last, end, 0)
+        | 91 -> positions_valid b (positions + 12) last end 0
         | _  -> false
-      | 65 -> range_valid (b, range, end)
+      | 65 -> range_valid b range end
       | _  -> true;
     match valid with
-      | false -> invalid_position (b, id)
-      | true  -> match next_source (b, uri) with
-        | false -> success (b, 1, id, bytes "null")
+      | false -> invalid_position b id
+      | true  -> match next_source b uri with
+        | false -> success b 1 id (bytes "null")
         | true  -> (
           let _ := write 16;
           let _ := write asked;
-          let _ := identifier (b, id);
+          let _ := identifier b id;
           match asked with
-            | 80 -> position_offsets (b, positions + 12, last, end)
-            | 65 -> range_offsets (b, range, end, uri)
+            | 80 -> position_offsets b (positions + 12) last end
+            | 65 -> range_offsets b range end uri
             | _  -> 0
         )
   )
@@ -131,21 +131,21 @@ let outline :=
 // the cursor's byte offset after a tab. A malformed position fails, and
 // one outside the text or inside a surrogate pair has nothing to show.
 let next_hover :=
-  | (b : bytes, uri : u32, method : u32) : bool -> match next_source (b, uri) with
+  | (b : bytes) (uri method : u32) : bool -> match next_source b uri with
     | false -> false
-    | true  -> document_method (b, method, "hover")
+    | true  -> document_method b method "hover"
 
 let next_hover_query :=
-  | (b : bytes, id : u32, params : u32, end : u32) : u32 -> (
-    let cursor := position (b, 520000, end, field (b, params, bytes "position"));
+  | (b : bytes) (id params end : u32) : u32 -> (
+    let cursor := position (b, 520000, end, field b params (bytes "position"));
     match cursor with
-      | 4294967295 -> invalid_position (b, id)
-      | 0 -> success (b, 1, id, bytes "null")
-      | _ when cursor == end -> success (b, 1, id, bytes "null")
+      | 4294967295 -> invalid_position b id
+      | 0 -> success b 1 id (bytes "null")
+      | _ when cursor == end -> success b 1 id (bytes "null")
       | _ -> (
         let _ := write 16;
         let _ := write 72;
-        let _ := identifier (b, id);
+        let _ := identifier b id;
         let _ := write 9;
         decimal (cursor - 520000)
       )

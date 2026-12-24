@@ -1,49 +1,49 @@
 // B0 to standalone text IR. Validate the complete image before emitting.
 // Instruction numbers are block names. Every block consumes one fuel unit.
-let word : (bytes, u32) -> u32 =
-  | (b, i) -> (
+let word :=
+  | (b : bytes) (i : u32) : u32 -> (
     let low = get (b, i) + 256 * get (b, i + 1);
     let high = get (b, i + 2) + 256 * get (b, i + 3);
     low + 65536 * high
   )
 
-let ingest : (bytes, u32) -> u32 =
-  | (b, i) -> (
+let ingest :=
+  | (b : bytes) (i : u32) : u32 -> (
     let x = read 0;
     match x with
       | 4294967295 -> i
       | _ when i < size b -> (
         let stored = put (b, i, x);
-        ingest (b, i + 1)
+        ingest b (i + 1)
       )
       | _ -> write 256
   )
 
-let validate : (bytes, u32, u32) -> u32 =
-  | (b, i, n) -> match i == n with
+let validate :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
     | true -> n
     | false -> (
       let p = 4 + i * 5;
       let op = get (b, p);
-      let arg = word (b, p + 1);
+      let arg = word b (p + 1);
       let ok = match op with
         | 1 -> true
         | _ when op - 12 < 3 -> arg < n
         | _ when op < 20 -> arg == 0
         | _ -> false;
       match ok with
-        | true -> validate (b, i + 1, n)
+        | true -> validate b (i + 1) n
         | false -> write 256
     )
 
 let load_image : bytes -> u32 =
   | b -> (
-    let n = ingest (b, 0);
-    match word (b, 0) with
+    let n = ingest b 0;
+    match word b 0 with
       | 19939916 -> match (n - 4) % 5 with
         | 0 -> match n < 9 with
           | true -> write 256
-          | false -> validate (b, 0, (n - 4) / 5)
+          | false -> validate b 0 ((n - 4) / 5)
         | _ -> write 256
       | _ -> write 256
   )
@@ -58,8 +58,8 @@ let decimal : u32 -> u32 =
 
 // Placeholders #, $ and ~ stand for the current PC, operand and next PC.
 // A vertical bar terminates a template. Cache offsets once per invocation.
-let render : (bytes, u32, u32, u32) -> u32 =
-  | (s, p, i, arg) -> match p == size s with
+let render :=
+  | (s : bytes) (p i arg : u32) : u32 -> match p == size s with
     | true -> 0
     | false -> (
       let x = get (s, p);
@@ -71,12 +71,12 @@ let render : (bytes, u32, u32, u32) -> u32 =
             | 36 -> decimal arg
             | 126 -> decimal (i + 1)
             | _ -> write x;
-          render (s, p + 1, i, arg)
+          render s (p + 1) i arg
         )
     )
 
 let text : bytes -> u32 =
-  | s -> render (s, 0, 0, 0)
+  | s -> render s 0 0 0
 
 let ir_globals : u32 -> u32 =
   | _ -> (
@@ -247,8 +247,9 @@ let runtime : u32 -> u32 =
     0
   )
 
-let append : (bytes, u32, bytes, u32) -> u32 =
-  | (dest, start, src, i) -> match i == size src with
+let append :=
+  | (dest : bytes) (start : u32) (src : bytes) (i : u32) : u32 ->
+    match i == size src with
     | true -> (
       let end = start + i;
       let separator = put (dest, end, 124);
@@ -256,96 +257,96 @@ let append : (bytes, u32, bytes, u32) -> u32 =
     )
     | false -> (
       let x = put (dest, start + i, get (src, i));
-      append (dest, start, src, i + 1)
+      append dest start src (i + 1)
     )
 
 let templates : bytes -> u32 =
   | s -> (
-    let prefix = append (s, 0, bytes "b#:\n  call void @tick()\n", 0);
-    let op0 = append (s, prefix, bytes "  ret i32 0\n", 0);
-    let op1 = append (s, op0, bytes "  call void @put(i32 $)\n", 0);
-    let op2 = append (s, op1, bytes "  %a# = call i32 @take()\n", 0);
-    let op3 = append (s, op2, bytes
+    let prefix = append s 0 (bytes "b#:\n  call void @tick()\n") 0;
+    let op0 = append s prefix (bytes "  ret i32 0\n") 0;
+    let op1 = append s op0 (bytes "  call void @put(i32 $)\n") 0;
+    let op2 = append s op1 (bytes "  %a# = call i32 @take()\n") 0;
+    let op3 = append s op2 (bytes
       "  %a# = call i32 @take()\n  call void @put(i32 %a#)\n  call void @put(i32 %a#)\n"
-    , 0);
-    let op4 = append (s, op3, bytes
+    ) 0;
+    let op4 = append s op3 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  call void @put(i32 %b_#)\n  call void @put(i32 %a#)\n"
-    , 0);
-    let op5 = append (s, op4, bytes
+    ) 0;
+    let op5 = append s op4 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %v# = add i32 %a#, %b_#\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op6 = append (s, op5, bytes
+    ) 0;
+    let op6 = append s op5 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %v# = sub i32 %a#, %b_#\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op7 = append (s, op6, bytes
+    ) 0;
+    let op7 = append s op6 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %v# = mul i32 %a#, %b_#\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op8 = append (s, op7, bytes
+    ) 0;
+    let op8 = append s op7 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %ok# = icmp ne i32 %b_#, 0\n  call void @check(i1 %ok#)\n  %v# = udiv i32 %a#, %b_#\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op9 = append (s, op8, bytes
+    ) 0;
+    let op9 = append s op8 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %ok# = icmp ne i32 %b_#, 0\n  call void @check(i1 %ok#)\n  %v# = urem i32 %a#, %b_#\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op10 = append (s, op9, bytes
+    ) 0;
+    let op10 = append s op9 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %c# = icmp eq i32 %a#, %b_#\n  %v# = zext i1 %c# to i32\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op11 = append (s, op10, bytes
+    ) 0;
+    let op11 = append s op10 (bytes
       "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %c# = icmp ult i32 %a#, %b_#\n  %v# = zext i1 %c# to i32\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op12 = append (s, op11, bytes "  br label %b$\n", 0);
-    let op13 = append (s, op12, bytes
+    ) 0;
+    let op12 = append s op11 (bytes "  br label %b$\n") 0;
+    let op13 = append s op12 (bytes
       "  %a# = call i32 @take()\n  %z# = icmp eq i32 %a#, 0\n  br i1 %z#, label %b$, label %b~\n"
-    , 0);
-    let op14 = append (s, op13, bytes
-      "  call void @push(ptr @calls, ptr @rp, i32 ~)\n  br label %b$\n", 0);
-    let op15 = append (s, op14, bytes "  br label %resume\n", 0);
-    let op16 = append (s, op15, bytes
+    ) 0;
+    let op14 = append s op13 (bytes
+      "  call void @push(ptr @calls, ptr @rp, i32 ~)\n  br label %b$\n") 0;
+    let op15 = append s op14 (bytes "  br label %resume\n") 0;
+    let op16 = append s op15 (bytes
       "  %p# = call ptr @address()\n  %x# = load i8, ptr %p#\n  %v# = zext i8 %x# to i32\n  call void @put(i32 %v#)\n"
-    , 0);
-    let op17 = append (s, op16, bytes
-      "  %x# = call i8 @byte()\n  %p# = call ptr @address()\n  store i8 %x#, ptr %p#\n"
-    , 0);
-    let op18 = append (s, op17, bytes "  call void @input()\n", 0);
-    let op19 = append (s, op18, bytes "  call void @output()\n", 0);
-    let end = append (s, op19, bytes "  br label %b~\n", 0);
+    ) 0;
+    let op17 = append s op16 (bytes
+      "  %x# = call i8 @byte()\n  %p# = call ptr @address()\n  store i8 %x#, ptr %p#\n")
+        0;
+    let op18 = append s op17 (bytes "  call void @input()\n") 0;
+    let op19 = append s op18 (bytes "  call void @output()\n") 0;
+    let end = append s op19 (bytes "  br label %b~\n") 0;
     end
   )
 
-let index_ops : (bytes, bytes, u32, u32) -> u32 =
-  | (s, offsets, p, op) -> match p == size s with
+let index_ops :=
+  | (s offsets : bytes) (p op : u32) : u32 -> match p == size s with
     | true -> op
     | false -> match get (s, p) with
       | 124 -> (
         let lo = put (offsets, op * 2, (p + 1) % 256);
         let hi = put (offsets, op * 2 + 1, (p + 1) / 256);
-        index_ops (s, offsets, p + 1, op + 1)
+        index_ops s offsets (p + 1) (op + 1)
       )
-      | _ -> index_ops (s, offsets, p + 1, op)
+      | _ -> index_ops s offsets (p + 1) op
 
-let blocks : (bytes, bytes, bytes, u32, u32) -> u32 =
-  | (b, s, offsets, i, n) -> match i == n with
+let blocks :=
+  | (b s offsets : bytes) (i n : u32) : u32 -> match i == n with
     | true -> 0
     | false -> (
       let p = 4 + i * 5;
       let op = get (b, p);
-      let start = word (offsets, op * 2) % 65536;
-      let header = render (s, 0, i, 0);
-      let body = render (s, start, i, word (b, p + 1));
+      let start = word offsets (op * 2) % 65536;
+      let header = render s 0 i 0;
+      let body = render s start i (word b (p + 1));
       let branch = match op with
         | 0 -> 0
         | _ when op - 12 < 4 -> 0
-        | _ -> render (s, word (offsets, 40) % 65536, i, 0);
-      blocks (b, s, offsets, i + 1, n)
+        | _ -> render s (word offsets 40 % 65536) i 0;
+      blocks b s offsets (i + 1) n
     )
 
-let returns : (bytes, bytes, u32, u32) -> u32 =
-  | (b, row, i, n) -> match i == n with
+let returns :=
+  | (b row : bytes) (i n : u32) : u32 -> match i == n with
     | true -> text (bytes "  ]\n}\n")
     | false -> (
       let entry = match get (b, 4 + i * 5) with
-        | 14 -> render (row, 0, i, 0)
+        | 14 -> render row 0 i 0
         | _ -> 0;
-      returns (b, row, i + 1, n)
+      returns b row (i + 1) n
     )
 
 let main : u32 -> u32 =
@@ -356,10 +357,10 @@ let main : u32 -> u32 =
     let s = alloc 4096;
     let length = templates s;
     let offsets = alloc 46;
-    let indexed = index_ops (s, offsets, 0, 0);
-    let code = blocks (b, s, offsets, 0, n);
+    let indexed = index_ops s offsets 0 0;
+    let code = blocks b s offsets 0 n;
     let end = render (bytes
       "b#:\n  ret i32 1\nresume:\n  %r = call i32 @pop(ptr @calls, ptr @rp)\n  switch i32 %r, label %b# [\n"
-    , 0, n, 0);
-    returns (b, bytes "    i32 ~, label %b~\n", 0, n)
+    ) 0 n 0;
+    returns b (bytes "    i32 ~, label %b~\n") 0 n
   )

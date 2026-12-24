@@ -8,13 +8,13 @@ let path_state := (
 // one window across thousands of calls without retaining absolute paths
 // in the arena. Use a fresh buffer for one-off or unusually long names.
 let path_bytes :=
-  | (path : u32, window : bytes) -> (
+  | (path : u32) (window : bytes) -> (
     // Reading the length leaves the cursor at the start of the payload.
     let n := length path;
     match n < size window with
       | false -> buffer path
       | true  -> (
-        let _ := read_all (data_fd 0, window, 0, n);
+        let _ := read_all (data_fd 0) window 0 n;
         let _ := put (window, n, 0);
         window
       )
@@ -37,10 +37,10 @@ let path_status :=
   )
 
 let component_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> i
     | 47 -> i
-    | _  -> component_end (b, i + 1)
+    | _  -> component_end b (i + 1)
 
 // Reuse the validated prefix in memory. Only the completed path becomes
 // a record. Terminate each prefix with a zero byte for the host ABI.
@@ -63,7 +63,7 @@ let extend_path :=
 // The planner rejects both in declared paths. Rejecting them here also
 // keeps member walks, source reads, caches and outputs out of them.
 let outside_product :=
-  | (b : bytes, i : u32) -> match get (b, i) with
+  | (b : bytes) (i : u32) -> match get (b, i) with
     | 46 -> match get (b, i + 1) with
       | 46  -> true
       | 88  -> true
@@ -76,20 +76,20 @@ let outside_product :=
 // working directory has no parent segments, which outside_product would
 // also match. A scope directly below the root leaves an empty prefix.
 let product_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | _ -> (
-      let end := component_end (b, i + 1);
+      let end := component_end b (i + 1);
       match end - i with
-        | 3 when outside_product (b, i + 1) -> i
-        | _                                 -> product_end (b, end)
+        | 3 when outside_product b (i + 1) -> i
+        | _                                 -> product_end b end
     )
 
 let add_component :=
   | (path : bytes) (n : u32) (b : bytes) (i end : u32) -> match end - i with
     | 0                                          -> n
     | 1 when get (b, i) == 46                  -> n
-    | 2 when outside_product (b, i)              -> 0
+    | 2 when outside_product b i              -> 0
     | _ when size path < n + 2 + (end - i) -> 0
     | _                                          -> (
       let _ := put (path, n, 47);
@@ -98,13 +98,13 @@ let add_component :=
 
 let resolve_parts :=
   | (path : bytes) (n : u32) (b : bytes) (i : u32) : u32 -> (
-    let end := component_end (b, i);
+    let end := component_end b i;
     let next := add_component path n b i end;
     match true with
       | _ when next == 0             -> 0
       | _ when end + 1 == size b -> (
         let result := reserve next;
-        let _ := write_all (data_fd 0, path, 0, next);
+        let _ := write_all (data_fd 0) path 0 next;
         result
       )
       | _ when get (b, end) == 0   -> 0
@@ -113,7 +113,7 @@ let resolve_parts :=
 
 // Zero means a rejected path. Optional caches treat rejection as a miss.
 let resolve_path :=
-  | (dir : u32, rel : u32, window : bytes) : u32 -> (
+  | (dir rel : u32) (window : bytes) : u32 -> (
     let b := buffer rel;
     match get (b, 0) with
       | 0  -> 0
@@ -129,22 +129,22 @@ let resolve_path :=
         match n < capacity with
           | false -> 0
           | true  -> (
-            let _ := read_all (data_fd 0, path, 0, n);
+            let _ := read_all (data_fd 0) path 0 n;
             resolve_parts path n b 0
           )
       )
   )
 
 let relative_path :=
-  | (dir : u32, rel : u32) -> resolve_path (dir, rel, alloc 0)
+  | (dir rel : u32) -> resolve_path dir rel (alloc 0)
 
 let workspace_path :=
-  | (dir : u32, rel : u32, window : bytes) : u32 -> (
-    let path := resolve_path (dir, rel, window);
+  | (dir rel : u32) (window : bytes) : u32 -> (
+    let path := resolve_path dir rel window;
     match path with
       | 0 -> fail "Expected a relative workspace path outside .x, without symlinks.\n"
       | _ -> path
   )
 
 let join :=
-  | (dir : u32, rel : u32) -> workspace_path (dir, rel, alloc 0)
+  | (dir rel : u32) -> workspace_path dir rel (alloc 0)

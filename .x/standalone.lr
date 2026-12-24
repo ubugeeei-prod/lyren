@@ -7,40 +7,40 @@ let compiler_image :=
   | (_ : u32) : u32 -> literal "lyren/bootstrap/c0/core/compiler.b0"
 
 let compiler_source :=
-  | (_ : u32) : u32 -> command (append (literal "cat\t", core_inputs 0))
+  | (_ : u32) : u32 -> command (append (literal "cat\t") (core_inputs 0))
 
 let stage_file :=
-  | (dir : u32, leaf : bytes, contents : u32) : u32 -> (
-    let path := join (dir, literal leaf);
-    let _ := save (path, contents);
+  | (dir : u32) (leaf : bytes) (contents : u32) : u32 -> (
+    let path := join dir (literal leaf);
+    let _ := save path contents;
     path
   )
 
 let stage_exe :=
-  | (dir : u32, leaf : bytes, image : u32) : u32 -> (
-    let path := join (dir, literal leaf);
-    let _ := save_mode (path, image, 448);
-    cat (literal "env\t-i\tPATH=\t", path, 0)
+  | (dir : u32) (leaf : bytes) (image : u32) : u32 -> (
+    let path := join dir (literal leaf);
+    let _ := save_mode path image 448;
+    cat (literal "env\t-i\tPATH=\t") path 0
   )
 
 let native_source :=
   | (path : bytes) : u32 -> (
     let dir := literal "lyren/compiler/backends/native";
-    file (join (dir, literal path))
+    file (join dir (literal path))
   )
 
 let stage_replay :=
-  | (dir : u32, imports : u32, bind : u32, link : u32) -> (
+  | (dir imports bind link : u32) -> (
     let extra := native_source "host_process.lr";
     let api := file (literal "lyren/build/native/host.lr");
     let test := file (literal "lyren/build/native/replay.lr");
-    let source := append (cat (imports, extra, api), test);
-    let src := stage_file (dir, "replay.lr", source);
-    let ir := stage_file (dir, "host.lrp", run (bind, src));
-    let exe := stage_exe (dir, "replay", run (link, ir));
-    let args := cat (exe, literal "\tself-test\t", dir);
+    let source := append (cat imports extra api) test;
+    let src := stage_file dir "replay.lr" source;
+    let ir := stage_file dir "host.lrp" (run bind src);
+    let exe := stage_exe dir "replay" (run link ir);
+    let args := cat exe (literal "\tself-test\t") dir;
     let passed := command args;
-    ensure (is (passed, "native replay passed\n"), "Replay failed.\n")
+    ensure (is passed "native replay passed\n") "Replay failed.\n"
   )
 
 // The replay binds this exact file a second time, and the corpus runner
@@ -49,168 +49,168 @@ let stage_replay :=
 let standalone_input :=
   | (dir c0 lower source : u32) : u32 -> (
     let filter := literal "lyren/build/native/bind_input.lr";
-    let image := stage_file (dir, "trim.b0", run (c0, filter));
-    let trim := stage_exe (dir, "trim", run (lower, image));
-    let raw := stage_file (dir, "driver.lr", source);
-    stage_file (dir, "single file.lr", run (trim, raw))
+    let image := stage_file dir "trim.b0" (run c0 filter);
+    let trim := stage_exe dir "trim" (run lower image);
+    let raw := stage_file dir "driver.lr" source;
+    stage_file dir "single file.lr" (run trim raw)
   )
 
 let stage_driver :=
-  | (dir : u32, c0 : u32, lower : u32, core : u32, backend : u32) -> (
-    let bind_src := append (core, native_source "process_entry.lr");
-    let link_src := append (backend, native_source "linux_process.lr");
-    let bind_file := stage_file (dir, "bind.lr", bind_src);
-    let link_file := stage_file (dir, "link.lr", link_src);
-    let bind_ir := stage_file (dir, "bind.b0", run (c0, bind_file));
-    let link_ir := stage_file (dir, "link.b0", run (c0, link_file));
-    let bind_elf := run (lower, bind_ir);
-    let link_elf := run (lower, link_ir);
-    let bind := stage_exe (dir, "bind", bind_elf);
-    let link := stage_exe (dir, "link", link_elf);
+  | (dir c0 lower core backend : u32) -> (
+    let bind_src := append core (native_source "process_entry.lr");
+    let link_src := append backend (native_source "linux_process.lr");
+    let bind_file := stage_file dir "bind.lr" bind_src;
+    let link_file := stage_file dir "link.lr" link_src;
+    let bind_ir := stage_file dir "bind.b0" (run c0 bind_file);
+    let link_ir := stage_file dir "link.b0" (run c0 link_file);
+    let bind_elf := run lower bind_ir;
+    let link_elf := run lower link_ir;
+    let bind := stage_exe dir "bind" bind_elf;
+    let link := stage_exe dir "link" link_elf;
     let imports := native_source "process.lr";
     let cli := file (literal "lyren/build/native.lr");
-    let src := append (cat (core, backend, imports), cli);
+    let src := append (cat core backend imports) cli;
     let unit := standalone_input dir c0 lower src;
-    let table := stage_file (dir, "lr.link", run (bind, unit));
-    let exe := run (link, table);
-    let lr := stage_exe (dir, "lr", exe);
-    let build := append (lr, literal "\tbuild\t");
-    let new_bind := command (append (build, bind_file));
-    let new_link := command (append (build, link_file));
-    let _ := ensure (same (bind_elf, new_bind), "Native binder changed.\n");
-    let _ := ensure (same (link_elf, new_link), "Native linker changed.\n");
-    let _ := stage_replay (dir, imports, bind, link);
-    let _ := out (cat (literal "Native lr bytes: ", digits (length exe), lf 0));
+    let table := stage_file dir "lr.link" (run bind unit);
+    let exe := run link table;
+    let lr := stage_exe dir "lr" exe;
+    let build := append lr (literal "\tbuild\t");
+    let new_bind := command (append build bind_file);
+    let new_link := command (append build link_file);
+    let _ := ensure (same bind_elf new_bind) "Native binder changed.\n";
+    let _ := ensure (same link_elf new_link) "Native linker changed.\n";
+    let _ := stage_replay dir imports bind link;
+    let _ := out (cat (literal "Native lr bytes: ") (digits (length exe)) (lf 0));
     lr
   )
 
 let stage_failure :=
-  | (args : u32, status : u32, expected : bytes) -> (
-    let actual := capture (args, 0);
+  | (args status : u32) (expected : bytes) -> (
+    let actual := capture args 0;
     let data := stream 1;
     let error := stream 2;
-    let _ := ensure (status == actual, "Unexpected native lr exit status.\n");
-    let _ := ensure (length data == 0, "Invalid input produced output.\n");
-    ensure (is (error, expected), "Unexpected native lr diagnostic.\n")
+    let _ := ensure (status == actual) "Unexpected native lr exit status.\n";
+    let _ := ensure (length data == 0) "Invalid input produced output.\n";
+    ensure (is error expected) "Unexpected native lr diagnostic.\n"
   )
 
 let stage_smoke :=
-  | (dir : u32, lr : u32) -> (
-    let check := append (lr, literal "\tcheck\t");
-    let build := append (lr, literal "\tbuild\t");
+  | (dir lr : u32) -> (
+    let check := append lr (literal "\tcheck\t");
+    let build := append lr (literal "\tbuild\t");
     let src := file (literal "lyren/compiler/examples/example.lr");
-    let sample := stage_file (dir, "example test.lr", src);
-    let result := run (append (check, sample), sample);
-    let _ := ensure (length result == 0, "Check executed the example.\n");
-    let exe := stage_exe (dir, "example", command (append (build, sample)));
+    let sample := stage_file dir "example test.lr" src;
+    let result := run (append check sample) sample;
+    let _ := ensure (length result == 0) "Check executed the example.\n";
+    let exe := stage_exe dir "example" (command (append build sample));
     let output := command exe;
-    let _ := ensure (is (output, "A\n"), "Invalid native lr example.\n");
+    let _ := ensure (is output "A\n") "Invalid native lr example.\n";
     let bad := literal "let main : u32 -> u32 = | _ -> false";
-    let invalid := stage_file (dir, "bad.lr", bad);
-    let _ := stage_failure (append (check, invalid), 1, "E11@36\n");
-    let _ := stage_failure (append (build, invalid), 1, "E11@36\n");
-    let missing := join (dir, literal "missing.lr");
+    let invalid := stage_file dir "bad.lr" bad;
+    let _ := stage_failure (append check invalid) 1 "E11@36\n";
+    let _ := stage_failure (append build invalid) 1 "E11@36\n";
+    let missing := join dir (literal "missing.lr");
     let error := "lr: cannot open input, errno 2\n";
-    let _ := stage_failure (append (check, missing), 3, error);
+    let _ := stage_failure (append check missing) 3 error;
     let usage := "usage: lr check FILE | lr build FILE > ELF\n";
-    stage_failure (append (lr, literal "\tbuild"), 2, usage)
+    stage_failure (append lr (literal "\tbuild")) 2 usage
   )
 
 let rebuild_tool :=
-  | (lower : u32, image : u32, original : u32) -> (
-    let rebuilt := run (lower, image);
-    ensure (same (original, rebuilt), "Native rebuild differs.\n")
+  | (lower image original : u32) -> (
+    let rebuilt := run lower image;
+    ensure (same original rebuilt) "Native rebuild differs.\n"
   )
 
 let standalone :=
   | (tmp : u32) : u32 -> (
-    let dir := join (tmp, literal "native-lr");
-    let _ := command (append (literal "mkdir\t", dir));
+    let dir := join tmp (literal "native-lr");
+    let _ := command (append (literal "mkdir\t") dir);
     let seed := native_seed 0;
     let image := compiler_image 0;
     let core := compiler_source 0;
     let entry := file (literal "lyren/bootstrap/c0/core/b0_entry.lr");
     let backend := native_source "linux_x64.lr";
-    let src := append (backend, native_source "lower_entry.lr");
-    let unit := stage_file (dir, "lower.lr", src);
-    let compiler := run (seed, image);
-    let c0 := stage_exe (dir, "c0", compiler);
-    let ir := stage_file (dir, "lower.b0", run (c0, unit));
-    let emitter := run (seed, ir);
-    let lower := stage_exe (dir, "lower", emitter);
-    let _ := rebuild_tool (lower, image, compiler);
-    let _ := rebuild_tool (lower, ir, emitter);
-    let self := stage_file (dir, "c0.lr", append (core, entry));
-    let rebuilt := run (c0, self);
-    let _ := ensure (same (file image, rebuilt), "C0 image changed.\n");
+    let src := append backend (native_source "lower_entry.lr");
+    let unit := stage_file dir "lower.lr" src;
+    let compiler := run seed image;
+    let c0 := stage_exe dir "c0" compiler;
+    let ir := stage_file dir "lower.b0" (run c0 unit);
+    let emitter := run seed ir;
+    let lower := stage_exe dir "lower" emitter;
+    let _ := rebuild_tool lower image compiler;
+    let _ := rebuild_tool lower ir emitter;
+    let self := stage_file dir "c0.lr" (append core entry);
+    let rebuilt := run c0 self;
+    let _ := ensure (same (file image) rebuilt) "C0 image changed.\n";
     let expected := file (literal "tests/bootstrap/lower.b0");
-    let _ := ensure (same (expected, file ir), "Backend image changed.\n");
-    let lr := stage_driver (dir, c0, lower, core, backend);
-    let _ := stage_smoke (dir, lr);
-    let _ := replay_specialization (lr, dir);
+    let _ := ensure (same expected (file ir)) "Backend image changed.\n";
+    let lr := stage_driver dir c0 lower core backend;
+    let _ := stage_smoke dir lr;
+    let _ := replay_specialization lr dir;
     lr
   )
 
 let probe_exe :=
-  | (dir : u32, leaf : bytes, cmd : u32) -> (
-    let path := join (dir, literal leaf);
+  | (dir : u32) (leaf : bytes) (cmd : u32) -> (
+    let path := join dir (literal leaf);
     let exe := command cmd;
-    let _ := save_mode (path, exe, 448);
+    let _ := save_mode path exe 448;
     path
   )
 
 // Exercise the specializer and all of its outputs as native processes.
 let specialize_input :=
-  | (leaf : bytes) -> join (literal "tests/dependent/specialize", literal leaf)
+  | (leaf : bytes) -> join (literal "tests/dependent/specialize") (literal leaf)
 
 let specialize_file :=
   | (leaf : bytes) -> file (specialize_input leaf)
 
 let build_from :=
-  | (build : u32, dir : u32, leaf : bytes, src : u32) -> (
-    let path := stage_file (dir, "specialize-input.lr", src);
-    probe_exe (dir, leaf, append (build, path))
+  | (build dir : u32) (leaf : bytes) (src : u32) -> (
+    let path := stage_file dir "specialize-input.lr" src;
+    probe_exe dir leaf (append build path)
   )
 
 let replay_specialization :=
-  | (lr : u32, dir : u32) : u32 -> (
-    let build := append (lr, literal "\tbuild\t");
+  | (lr dir : u32) : u32 -> (
+    let build := append lr (literal "\tbuild\t");
 
     // Keep the private checker within C0's input limit as its rules grow.
     // Preserve the specialization inputs and generated programs byte for byte.
-    let raw := command (append (literal "cat\t", dependent_inputs 0));
-    let source := stage_file (dir, "checker-source.lr", raw);
-    let trim := append (literal "env\t-i\tPATH=\t", join (dir, literal "trim"));
-    let checker := run (trim, source);
+    let raw := command (append (literal "cat\t") (dependent_inputs 0));
+    let source := stage_file dir "checker-source.lr" raw;
+    let trim := append (literal "env\t-i\tPATH=\t") (join dir (literal "trim"));
+    let checker := run trim source;
 
-    let core := append (checker, file (dependent_path "specialize.lr"));
+    let core := append checker (file (dependent_path "specialize.lr"));
 
     let entry := file (dependent_path "specialize_main.lr");
 
-    let stage := build_from (build, dir, "specialize", append (core, entry));
-    let test := append (core, specialize_file "rejections.lr");
-    let rejects := build_from (build, dir, "rejections", test);
+    let stage := build_from build dir "specialize" (append core entry);
+    let test := append core (specialize_file "rejections.lr");
+    let rejects := build_from build dir "rejections" test;
     let errors := command rejects;
-    let _ := ensure (length errors == 0, "Rejection suite produced output.\n");
-    let generic := run (stage, specialize_input "overloaded.lr");
-    let concrete := stage_file (dir, "concrete.lr", generic);
-    let generated := command (append (build, concrete));
-    let identity := command (append (build, specialize_input "identity_s0.lr"));
+    let _ := ensure (length errors == 0) "Rejection suite produced output.\n";
+    let generic := run stage (specialize_input "overloaded.lr");
+    let concrete := stage_file dir "concrete.lr" generic;
+    let generated := command (append build concrete);
+    let identity := command (append build (specialize_input "identity_s0.lr"));
     let mismatch := "Overloaded identity changed machine code.\n";
-    let _ := ensure (same (generated, identity), mismatch);
-    let body := append (core, specialize_file "function_entry.lr");
-    let fn := build_from (build, dir, "function", body);
-    let lowered := run (fn, specialize_input "pipeline.lr");
+    let _ := ensure (same generated identity) mismatch;
+    let body := append core (specialize_file "function_entry.lr");
+    let fn := build_from build dir "function" body;
+    let lowered := run fn (specialize_input "pipeline.lr");
     let ops := specialize_file "operations.lr";
     let checks := specialize_file "exhaustive.lr";
-    let combined := cat (ops, lowered, checks);
-    let exe := build_from (build, dir, "exhaustive", combined);
-    let manual := cat (ops, specialize_file "pipeline_s0.lr", checks);
-    let other := build_from (build, dir, "manual", manual);
+    let combined := cat ops lowered checks;
+    let exe := build_from build dir "exhaustive" combined;
+    let manual := cat ops (specialize_file "pipeline_s0.lr") checks;
+    let other := build_from build dir "manual" manual;
     let mismatch_pipeline := "Specialized pipeline changed machine code.\n";
-    let _ := ensure (same (file exe, file other), mismatch_pipeline);
+    let _ := ensure (same (file exe) (file other)) mismatch_pipeline;
     let result := command exe;
-    let _ := ensure (length result == 0, "Unexpected pipeline output.\n");
+    let _ := ensure (length result == 0) "Unexpected pipeline output.\n";
     let matched := literal "Native specialization matched both hand-written ";
-    out (append (matched, literal "executables and all 65536 byte pairs.\n"))
+    out (append matched (literal "executables and all 65536 byte pairs.\n"))
   )

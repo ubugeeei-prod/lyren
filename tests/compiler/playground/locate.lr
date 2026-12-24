@@ -12,17 +12,17 @@ let quad :=
   )
 
 let concat :=
-  | (a b c : bytes) -> append_bytes (a, append_bytes (b, c))
+  | (a b c : bytes) -> append_bytes a (append_bytes b c)
 
 let renderer_packet :=
-  | (data : bytes) -> append_bytes (quad (size data), data)
+  | (data : bytes) -> append_bytes (quad (size data)) data
 
 // JSON mode, then the path, source and diagnostic packets.
 let renderer_request :=
   | (program reply : bytes) -> (
     let path := renderer_packet "case.lr";
     let source := renderer_packet program;
-    concat "J" path (append_bytes (source, renderer_packet reply))
+    concat "J" path (append_bytes source (renderer_packet reply))
   )
 
 // The native tools that read the same programs.
@@ -32,9 +32,9 @@ let expected_reply :=
   | (dir compiler program : bytes) (status : u32) (reply : bytes) -> (
     let source := scratch_file dir "playground-case.lr";
     let output := scratch_file dir "playground-reply";
-    let _ := save (source, program);
-    let _ := run (dir, compiler, source, output, false, status);
-    expect (compiler, output, reply)
+    let _ := save source program;
+    let _ := run dir compiler source output false status;
+    expect compiler output reply
   )
 
 let place_case :=
@@ -44,12 +44,12 @@ let place_case :=
     let _ := expected_reply dir compiler program 1 reply;
     let opening := concat "{\"code\":\"E" code "\",";
     let located := concat opening place (concat ",\"start\":" range "}\n");
-    let _ := observe (dir, locator, append_bytes (reply, program), 0, located);
+    let _ := observe dir locator (append_bytes reply program) 0 located;
     let severity := concat "{\"severity\":\"error\",\"code\":\"E" code "\",";
-    let header := append_bytes (severity, "\"path\":\"case.lr\",");
+    let header := append_bytes severity "\"path\":\"case.lr\",";
     let text := concat ",\"message\":\"" message "\"}\n";
     let rendered := concat header place text;
-    observe (dir, renderer, renderer_request program reply, 0, rendered)
+    observe dir renderer (renderer_request program reply) 0 rendered
   )
 
 let place_cases :=
@@ -101,10 +101,10 @@ let warning_case :=
     let reply := "L4@2:1\n";
     let _ := expected_reply dir linter program 0 reply;
     let located := concat "{\"code\":\"L4\"," place (concat ",\"start\":" range "}\n");
-    let _ := observe (dir, locator, append_bytes (reply, program), 0, located);
+    let _ := observe dir locator (append_bytes reply program) 0 located;
     let severity := "{\"severity\":\"warning\",\"code\":\"L4\",\"path\":\"case.lr\",";
     let rendered := concat severity place ",\"message\":\"Missing blank line\"}\n";
-    observe (dir, renderer, renderer_request program reply, 0, rendered)
+    observe dir renderer (renderer_request program reply) 0 rendered
   )
 
 // A line or column of zero and a line past the end are not places.
@@ -117,9 +117,9 @@ let warning_cases :=
     let crlf := "let a := 1\r\nlet b := 2\r\n";
     let after_crlf := "\"line\":2,\"column\":1,\"offset\":12";
     let _ := warning_case dir tools linter crlf after_crlf "12,\"end\":15";
-    let _ := observe (dir, locator, append_bytes ("L4@0:1\n", program), 1, "");
-    let _ := observe (dir, locator, append_bytes ("L4@2:0\n", program), 1, "");
-    observe (dir, locator, append_bytes ("L4@9:1\n", program), 1, "")
+    let _ := observe dir locator (append_bytes "L4@0:1\n" program) 1 "";
+    let _ := observe dir locator (append_bytes "L4@2:0\n" program) 1 "";
+    observe dir locator (append_bytes "L4@9:1\n" program) 1 ""
   )
 
 // The rejected example. C0 names the token after total, at offset 221.
@@ -129,21 +129,21 @@ let reject_example :=
     let program := whole_file (example_file rejected_example);
     let _ := expected_reply dir (scratch_file dir "c3") program 1 "E19@221\n";
     let place := "{\"code\":\"E19\",\"line\":7,\"column\":25,\"offset\":215,";
-    let located := append_bytes (place, "\"start\":215,\"end\":220}\n");
-    observe (dir, locator, append_bytes ("E19@221\n", program), 0, located)
+    let located := append_bytes place "\"start\":215,\"end\":220}\n";
+    observe dir locator (append_bytes "E19@221\n" program) 0 located
   )
 
 // A reply that is not one C0 diagnostic, or a place that is not the start
 // of a scalar in the program, writes nothing and exits 1.
 let malformed_replies :=
   | (dir locator : bytes) -> (
-    let _ := observe (dir, locator, "", 1, "");
-    let _ := observe (dir, locator, "X", 1, "");
-    let _ := observe (dir, locator, "E@1\n", 1, "");
-    let _ := observe (dir, locator, "E1@\n", 1, "");
-    let _ := observe (dir, locator, "E1@1234567\n", 1, "");
-    let _ := observe (dir, locator, "E1@3\nab", 1, "");
-    let _ := observe (dir, locator, "E1@1 \nab", 1, "");
-    let _ := observe (dir, locator, "E2@1\n\xf0\x9f\x98\x80x", 1, "");
-    observe (dir, locator, "E2@1\n\xffx", 1, "")
+    let _ := observe dir locator "" 1 "";
+    let _ := observe dir locator "X" 1 "";
+    let _ := observe dir locator "E@1\n" 1 "";
+    let _ := observe dir locator "E1@\n" 1 "";
+    let _ := observe dir locator "E1@1234567\n" 1 "";
+    let _ := observe dir locator "E1@3\nab" 1 "";
+    let _ := observe dir locator "E1@1 \nab" 1 "";
+    let _ := observe dir locator "E2@1\n\xf0\x9f\x98\x80x" 1 "";
+    observe dir locator "E2@1\n\xffx" 1 ""
   )

@@ -1,37 +1,37 @@
 // Each active child owns a distinct prefix. Compile both inputs twice,
 // then compare the generated image or the complete rejection record.
 let compare_pair :=
-  | (dir : bytes, first : bytes, next : bytes, source : bytes, code : u32) : bytes -> (
-    let path := append_bytes (dir, "source.lr");
-    let a := append_bytes (dir, "first");
-    let b := append_bytes (dir, "next");
-    let saved := save (path, source);
-    let original := run (dir, first, path, a, false, code);
-    let rebuilt := run (dir, next, path, b, false, code);
-    let same := identical (a, b);
+  | (dir first next source : bytes) (code : u32) : bytes -> (
+    let path := append_bytes dir "source.lr";
+    let a := append_bytes dir "first";
+    let b := append_bytes dir "next";
+    let saved := save path source;
+    let original := run dir first path a false code;
+    let rebuilt := run dir next path b false code;
+    let same := identical a b;
     a
   )
 
 let check_offset :=
-  | (s : bytes, i : u32, end : u32, offset : u32, limit : u32) : u32 ->
+  | (s : bytes) (i end offset limit : u32) : u32 ->
     match i == end with
-      | true  -> require (get (s, i) == 10, "missing diagnostic LF")
+      | true  -> require (get (s, i) == 10) "missing diagnostic LF"
       | false -> (
         let d := get (s, i) - 48;
-        let valid := require (d < 10, "invalid offset digit");
+        let valid := require (d < 10) "invalid offset digit";
         let next := offset * 10 + d;
-        let fits := require (next < limit + 1, "offset beyond source");
-        check_offset (s, i + 1, end, next, limit)
+        let fits := require (next < limit + 1) "offset beyond source";
+        check_offset s (i + 1) end next limit
       )
 
 let diagnostic :=
-  | (path : bytes, reason : bytes, limit : u32) : u32 -> (
+  | (path reason : bytes) (limit : u32) : u32 -> (
     let s := alloc 32;
-    let n := checked (read_file (path, s), path);
+    let n := checked (read_file path s) path;
     let start := size reason;
-    let valid := require (start + 1 < n, "short rejection");
-    let code := require (equal_prefix (s, reason, start), "wrong reason");
-    check_offset (s, start, n - 1, 0, limit)
+    let valid := require (start + 1 < n) "short rejection";
+    let code := require (equal_prefix s reason start) "wrong reason";
+    check_offset s start (n - 1) 0 limit
   )
 
 let result_bytes :=
@@ -45,43 +45,41 @@ let result_bytes :=
   )
 
 let check_seed :=
-  | (
-    dir : bytes, first : bytes, next : bytes, lower : bytes, hi : u32, lo : u32
-  ) : u32 -> (
-    let (term, answer, h, l) := expression (hi, lo, 1 + lo % 4);
+  | (dir first next lower : bytes) (hi lo : u32) : u32 -> (
+    let (term, answer, h, l) := expression hi lo (1 + lo % 4);
     let start := prefix (hi, lo);
     let src := accepted (start, term);
-    let image := compare_pair (dir, first, next, src, 0);
-    let exe := append_bytes (dir, "program");
-    let built := run (dir, lower, image, exe, true, 0);
-    let observed := observe (dir, exe, alloc 0, 0, result_bytes answer);
+    let image := compare_pair dir first next src 0;
+    let exe := append_bytes dir "program";
+    let built := run dir lower image exe true 0;
+    let observed := observe dir exe (alloc 0) 0 (result_bytes answer);
     let (suffix, reason) := mutation lo;
-    let bad := three (start, term, suffix);
-    let rejection := compare_pair (dir, first, next, bad, 1);
-    diagnostic (rejection, reason, size bad)
+    let bad := three start term suffix;
+    let rejection := compare_pair dir first next bad 1;
+    diagnostic rejection reason (size bad)
   )
 
 let rebuild :=
-  | (dir : bytes, first : bytes, lower : bytes) : bytes -> (
-    let source := append_bytes (dir, "compiler.lr");
-    let image := append_bytes (dir, "compiler.b0");
-    let next := append_bytes (dir, "compiler");
-    let compiled := run (dir, first, source, image, false, 0);
-    let same := identical ("lyren/bootstrap/c0/core/compiler.b0", image);
-    let linked := run (dir, lower, image, next, true, 0);
-    let fixed := identical (first, next);
+  | (dir first lower : bytes) : bytes -> (
+    let source := append_bytes dir "compiler.lr";
+    let image := append_bytes dir "compiler.b0";
+    let next := append_bytes dir "compiler";
+    let compiled := run dir first source image false 0;
+    let same := identical "lyren/bootstrap/c0/core/compiler.b0" image;
+    let linked := run dir lower image next true 0;
+    let fixed := identical first next;
     next
   )
 
 let plus :=
-  | (hi : u32, lo : u32, n : u32) : (u32, u32) -> match lo + n < lo with
+  | (hi lo n : u32) : (u32, u32) -> match lo + n < lo with
     | true  -> (hi + 1, lo + n)
     | false -> (hi, lo + n)
 
 let report_failure :=
-  | (hi : u32, lo : u32, result : process_result) : u32 -> (
+  | (hi lo : u32) (result : process_result) : u32 -> (
     let start := show "seed ";
-    let seed := show (unsigned_text (hi, lo));
+    let seed := show (unsigned_text hi lo);
     let kind := match result with
       | exited n -> (let tag := show " exit "; show (digits n))
       | failed n -> (let tag := show " errno "; show (digits n))
@@ -91,14 +89,14 @@ let report_failure :=
   )
 
 let collect :=
-  | (pid : u32, hi : u32, lo : u32) : u32 -> (
+  | (pid hi lo : u32) : u32 -> (
     let result := wait_process pid;
     match result with
       | exited n -> match n with
         | 0 -> 0
-        | _ -> report_failure (hi, lo, result)
-      | signaled n -> report_failure (hi, lo, result)
-      | failed n -> report_failure (hi, lo, result)
+        | _ -> report_failure hi lo result
+      | signaled n -> report_failure hi lo result
+      | failed n -> report_failure hi lo result
   )
 
 // Fork before constructing source. The parent retains no per-case arena.
@@ -110,26 +108,23 @@ let batch :=
   ) : u32 -> match width with
     | 0 -> 0
     | _ -> (
-      let (h, l) := plus (hi, lo, width - 1);
+      let (h, l) := plus hi lo (width - 1);
       let pid := host_fork 0;
       match pid with
         | 0 -> (
-          let base := three (dir, digits width, "-");
-          let observed := check_seed (base, first, next, lower, h, l);
+          let base := three dir (digits width) "-";
+          let observed := check_seed base first next lower h l;
           process_exit 0
         )
-        | _ when host_error pid -> report_failure (h, l, failed (0 - pid))
+        | _ when host_error pid -> report_failure h l (failed (0 - pid))
         | _ -> (
           let rest := batch (dir, first, next, lower, hi, lo, width - 1);
-          rest + collect (pid, h, l)
+          rest + collect pid h l
         )
     )
 
 let interval :=
-  | (
-    dir : bytes, first : bytes, next : bytes, lower : bytes, hi : u32, lo : u32,
-    end_hi : u32, end_lo : u32, jobs : u32
-  ) : u32 -> (
+  | (dir first next lower : bytes) (hi lo end_hi end_lo jobs : u32) : u32 -> (
     let delta := end_lo - lo;
     let final := match true with
       | _ when hi == end_hi -> delta < jobs
@@ -141,22 +136,22 @@ let interval :=
       | true  -> delta + 1
       | false -> jobs;
     let errors := batch (dir, first, next, lower, hi, lo, width);
-    let (h, l) := plus (hi, lo, width);
+    let (h, l) := plus hi lo width;
     match true with
       | _ when 0 < errors -> process_exit 1
       | _ when final -> 0
-      | _ -> interval (dir, first, next, lower, h, l, end_hi, end_lo, jobs)
+      | _ -> interval dir first next lower h l end_hi end_lo jobs
   )
 
 let last_seed :=
-  | (hi : u32, lo : u32, count_hi : u32, count_lo : u32) : (u32, u32) -> (
+  | (hi lo count_hi count_lo : u32) : (u32, u32) -> (
     let upper := match count_lo with
       | 0 -> (
-        let nonempty := require (0 < count_hi, "empty seed range");
+        let nonempty := require (0 < count_hi) "empty seed range";
         count_hi - 1
       )
       | _ -> count_hi;
-    let (h, l) := plus (hi, lo, count_lo - 1);
+    let (h, l) := plus hi lo (count_lo - 1);
     let end := h + upper;
     let valid := match true with
       | _ when h < hi  -> fail "seed range overflow"
@@ -169,20 +164,20 @@ let main :=
   | (_ : u32) : u32 -> (
     let stderr := select_output 2;
     let usage := "usage: differential DIR C0 LOWER START CASES JOBS";
-    let argc_ok := require (argc 0 == 7, usage);
-    let dir := append_bytes (path_arg 1, "/");
+    let argc_ok := require (argc 0 == 7) usage;
+    let dir := append_bytes (path_arg 1) "/";
     let first := path_arg 2;
     let lower := path_arg 3;
-    let (hi, lo) := seed_number (path_arg 4, 0, 0, 0);
-    let (a, b) := seed_number (path_arg 5, 0, 0, 0);
-    let (upper, jobs) := seed_number (path_arg 6, 0, 0, 0);
-    let small := require (upper == 0, "too many workers");
-    let valid := require (jobs - 1 < 64, "expected 1 to 64 workers");
-    let (h, l) := last_seed (hi, lo, a, b);
-    let next := rebuild (dir, first, lower);
-    let done := interval (dir, first, next, lower, hi, lo, h, l, jobs);
-    let total := show (unsigned_text (a, b));
+    let (hi, lo) := seed_number (path_arg 4) 0 0 0;
+    let (a, b) := seed_number (path_arg 5) 0 0 0;
+    let (upper, jobs) := seed_number (path_arg 6) 0 0 0;
+    let small := require (upper == 0) "too many workers";
+    let valid := require (jobs - 1 < 64) "expected 1 to 64 workers";
+    let (h, l) := last_seed hi lo a b;
+    let next := rebuild dir first lower;
+    let done := interval dir first next lower hi lo h l jobs;
+    let total := show (unsigned_text a b);
     let title := show " pairs passed, last seed ";
-    let last := show (unsigned_text (h, l));
+    let last := show (unsigned_text h l);
     write 10
   )

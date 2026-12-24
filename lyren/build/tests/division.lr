@@ -19,11 +19,11 @@ let app_build :=
   | (root driver : u32) (profile product : bytes) : u32 -> (
     let args := literal "\t--ai\tbuild\t//app:main\t--profile\t";
 
-    let status := capture_in (cat (driver, args, literal profile), 0, root);
-    let _ := ensure (length (stream 1) == 0, "Division build wrote stdout.\n");
+    let status := capture_in (cat driver args (literal profile)) 0 root;
+    let _ := ensure (length (stream 1) == 0) "Division build wrote stdout.\n";
     let err := stream 2;
     match status with
-      | 0 -> under (root, product)
+      | 0 -> under root product
       | _ -> (
         let _ := log err;
         fail "Division build failed.\n"
@@ -35,40 +35,40 @@ let app_build :=
 let fold_tool :=
   | (root driver : u32) : u32 -> (
     let source := file (literal "lyren/compiler/opt/fold.lr");
-    let _ := save (under (root, "app/main.lr"), source);
+    let _ := save (under root "app/main.lr") source;
     let product := app_build root driver "release" ".work/release/app/main";
-    let path := under (root, "fold");
-    let _ := save_mode (path, file product, 448);
+    let path := under root "fold";
+    let _ := save_mode path (file product) 448;
     path
   )
 
 let host_lowering :=
   | (root driver tools : u32) : lowering -> (
     let fold := fold_tool root driver;
-    let host := must_run (literal "uname\t-s", 0, 0);
-    match is (host, "Darwin\n") with
+    let host := must_run (literal "uname\t-s") 0 0;
+    match is host "Darwin\n" with
       | true  -> (
         let query := literal "/usr/bin/xcrun\t--sdk\tmacosx\t--show-sdk-path";
-        let sdk := must_run (query, 0, 0);
-        let path := slice (sdk, 0, length sdk - 1);
-        lowering (fold, under (tools, "darwin_arm64"), path)
+        let sdk := must_run query 0 0;
+        let path := slice sdk 0 (length sdk - 1);
+        lowering (fold, under tools "darwin_arm64", path)
       )
-      | false -> lowering (fold, under (tools, "lower"), 0)
+      | false -> lowering (fold, under tools "lower", 0)
   )
 
 let host_program :=
   | (root emitter sdk image : u32) (name : bytes) : u32 -> (
-    let path := under (root, name);
-    let code := run_filter (emitter, image);
+    let path := under root name;
+    let code := run_filter emitter image;
     let _ := match length sdk with
-      | 0 -> save_mode (path, code, 448)
+      | 0 -> save_mode path code 448
       | _ -> (
-        let object := append (path, literal ".o");
-        let _ := save (object, code);
+        let object := append path (literal ".o");
+        let _ := save object code;
         let ld := literal "/usr/bin/ld\t-arch\tarm64\t-platform_version\tmacos\t";
-        let flags := cat (ld, literal "13.0\t13.0\t-syslibroot\t", sdk);
-        let output := cat (flags, literal "\t-lSystem\t-o\t", path);
-        must_run (cat (output, literal "\t", object), 0, 0)
+        let flags := cat ld (literal "13.0\t13.0\t-syslibroot\t") sdk;
+        let output := cat flags (literal "\t-lSystem\t-o\t") path;
+        must_run (cat output (literal "\t") object) 0 0
       );
     path
   )
@@ -80,13 +80,13 @@ let host_program :=
 let build_variants :=
   | (root driver : u32) (lowering (fold, emitter, sdk) : lowering) (source : u32)
     : (variants, u32) -> (
-    let _ := save (under (root, "app/main.lr"), source);
+    let _ := save (under root "app/main.lr") source;
     let product := app_build root driver "release" ".work/release/app/main";
     let image := file (app_build root driver "b0" ".work/b0/app/main.b0");
     let plain := host_program root emitter sdk image "plain";
-    let folded := run_filter (fold, image);
-    let _ := ensure (length folded == length image, "Fold resized.\n");
-    let rewritten := match same (folded, image) with
+    let folded := run_filter fold image;
+    let _ := ensure (length folded == length image) "Fold resized.\n";
+    let rewritten := match same folded image with
       | true  -> 0
       | false -> 1;
     let folded_program := host_program root emitter sdk folded "folded";
@@ -98,29 +98,29 @@ let division_source :=
   | (fixture : bytes) : u32 -> (
     let library := file (literal "lyren/std/division.lr");
     let tests := literal "lyren/.x/tests/division/";
-    let helpers := cat (library, lf 0, file (append (tests, literal "io.lr")));
-    cat (helpers, lf 0, file (append (tests, literal fixture)))
+    let helpers := cat library (lf 0) (file (append tests (literal "io.lr")));
+    cat helpers (lf 0) (file (append tests (literal fixture)))
   )
 
 // Run a program once and require its exit status, exact stdout and an
 // empty stderr. A trap exits with 1 and no diagnostic.
 let division_run :=
   | (root program input status expected : u32) -> (
-    let path := under (root, "stdin");
-    let _ := save (path, input);
-    let code := capture_in (program, path, root);
-    let _ := ensure (length (stream 2) == 0, "Division program wrote stderr.\n");
+    let path := under root "stdin";
+    let _ := save path input;
+    let code := capture_in program path root;
+    let _ := ensure (length (stream 2) == 0) "Division program wrote stderr.\n";
     let output := stream 1;
-    match same (output, expected) with
+    match same output expected with
       | true  -> match code == status with
         | true  -> 0
         | false -> (
-          let _ := log (cat (basename program, literal " exited with ", digits code));
+          let _ := log (cat (basename program) (literal " exited with ") (digits code));
           fail "\nUnexpected division status.\n"
         )
       | false -> (
-        let shown := cat (basename program, literal " read ", input);
-        let _ := log (cat (shown, literal " and printed ", output));
+        let shown := cat (basename program) (literal " read ") input;
+        let _ := log (cat shown (literal " and printed ") output);
         fail "\nUnexpected division output.\n"
       )
   )
@@ -139,12 +139,12 @@ let division_runs :=
 let exhaustive_format :=
   | (root : u32) (programs : variants) (letter name : bytes) (width : u32) -> (
     let count := pairs_count width 1;
-    let input := append (literal letter, digits width);
-    let format := cat (literal name, digits width, literal ": ");
-    let pairs := append (digits (count * count - count), literal " pairs, ");
-    let zeros := append (digits count, literal " zero divisors and ");
-    let words := append (digits count, literal " words\n");
-    division_runs root programs input 0 (cat (format, pairs, append (zeros, words)))
+    let input := append (literal letter) (digits width);
+    let format := cat (literal name) (digits width) (literal ": ");
+    let pairs := append (digits (count * count - count)) (literal " pairs, ");
+    let zeros := append (digits count) (literal " zero divisors and ");
+    let words := append (digits count) (literal " words\n");
+    division_runs root programs input 0 (cat format pairs (append zeros words))
   )
 
 let pairs_count :=
@@ -175,7 +175,7 @@ let wide_formats :=
     let (boundaries, _) := build_variants root driver toolchain source;
     let signed := literal "int 9 to 32: 336 boundary pairs and 96 literals\n";
     let unsigned := literal "uint 9 to 32: 168 boundary pairs and 71 literals\n";
-    let _ := division_runs root boundaries 0 0 (append (signed, unsigned));
+    let _ := division_runs root boundaries 0 0 (append signed unsigned);
     let ranges := division_source "widths.lr";
     let (widths, _) := build_variants root driver toolchain ranges;
     let _ := expect_output root widths "i1" "1";
@@ -188,16 +188,16 @@ let wide_formats :=
 let contains :=
   | (b text : bytes) (i : u32) : bool -> match true with
     | _ when size b < i + size text           -> false
-    | _ when equal_chunk (b, i, text, 0, size text) -> true
+    | _ when equal_chunk b i text 0 (size text) -> true
     | _                                             -> contains b text (i + 1)
 
 // Save a program after the library and io.lr as scenario.lr and run one
 // lr command on it. Returns the status, stdout and stderr.
 let scenario_command :=
   | (root driver : u32) (command fixture : bytes) : (u32, u32, u32) -> (
-    let _ := save (under (root, "scenario.lr"), division_source fixture);
-    let argv := cat (driver, literal command, literal "\tscenario.lr");
-    let status := capture_in (argv, 0, root);
+    let _ := save (under root "scenario.lr") (division_source fixture);
+    let argv := cat driver (literal command) (literal "\tscenario.lr");
+    let status := capture_in argv 0 root;
     let output := stream 1;
     (status, output, stream 2)
   )
@@ -207,9 +207,9 @@ let scenario_command :=
 let rejected :=
   | (root driver : u32) (fixture : bytes) -> (
     let (status, output, err) := scenario_command root driver "\t--ai\tcheck" fixture;
-    let _ := ensure (length output == 0, "Division check wrote stdout.\n");
+    let _ := ensure (length output == 0) "Division check wrote stdout.\n";
     match contains (buffer err) "\"code\":\"E11\"" 0 with
-      | true  -> ensure (status == 1, "Expected a failed division check.\n")
+      | true  -> ensure (status == 1) "Expected a failed division check.\n"
       | false -> (
         let _ := log err;
         fail "Expected E11 from the division check.\n"
@@ -219,8 +219,8 @@ let rejected :=
 let typed :=
   | (root driver : u32) (fixture row : bytes) -> (
     let (status, rows, err) := scenario_command root driver "\ttypes" fixture;
-    let _ := ensure (status == 0, "Division types failed.\n");
-    let _ := ensure (length err == 0, "Division types wrote stderr.\n");
+    let _ := ensure (status == 0) "Division types failed.\n";
+    let _ := ensure (length err == 0) "Division types wrote stderr.\n";
     match contains (buffer rows) row 0 with
       | true  -> 0
       | false -> (
@@ -243,14 +243,14 @@ let effect_free :=
 // cannot make.
 let library_cost :=
   | (root driver : u32) -> (
-    let compiler := system_call ("cat\t", core_inputs 0);
+    let compiler := system_call "cat\t" (core_inputs 0);
     let tool := file (literal "lyren/compiler/cost.lr");
-    let unit := c0_source (arg 1, cat (compiler, lf 0, tool));
-    let _ := save (under (root, "app/main.lr"), unit);
+    let unit := c0_source (arg 1) (cat compiler (lf 0) tool);
+    let _ := save (under root "app/main.lr") unit;
     let query := app_build root driver "release" ".work/release/app/main";
-    let input := under (root, "stdin");
-    let _ := save (input, division_source "guard.lr");
-    let rows := buffer (must_run (query, input, root));
+    let input := under root "stdin";
+    let _ := save input (division_source "guard.lr");
+    let rows := buffer (must_run query input root);
     let _ := effect_free rows "\tcheck_divisor\t{}\t0\t0\n";
     let _ := effect_free rows "\tdiv\t{}\t0\t0\n";
     let _ := effect_free rows "\tmod\t{}\t0\t0\n";
@@ -295,7 +295,7 @@ let evidence_rows :=
 let value_start :=
   | (b key : bytes) (i end : u32) : u32 -> match true with
     | _ when end < i + size key                -> end
-    | _ when equal_chunk (b, i, key, 0, size key) -> i + size key
+    | _ when equal_chunk b i key 0 (size key) -> i + size key
     | _                                            -> value_start b key (i + 1) end
 
 // A value ends at the first of the given bytes. No value in these rows
@@ -316,11 +316,11 @@ let value_end :=
 let row_value :=
   | (jsonl_row (rows, b, start, end) : jsonl_row) (key : bytes) : u32 -> (
     let i := value_start b key start end;
-    let _ := ensure (i < end, "Division row lacks a field.\n");
+    let _ := ensure (i < end) "Division row lacks a field.\n";
     match get (b, i) with
-      | 34 -> slice (rows, i + 1, value_end b (i + 1) 34 34)
-      | 91 -> slice (rows, i, value_end b i 93 93 + 1)
-      | _  -> slice (rows, i, value_end b i 44 125)
+      | 34 -> slice rows (i + 1) (value_end b (i + 1) 34 34)
+      | 91 -> slice rows i (value_end b i 93 93 + 1)
+      | _  -> slice rows i (value_end b i 44 125)
   )
 
 let has_field :=
@@ -335,7 +335,7 @@ let pair_row :=
     let kind := row_value line "\"type\": ";
     let x := row_value line "\"x\": ";
     let y := row_value line "\"y\": ";
-    let input := cat (kind, literal " ", cat (x, literal " ", y));
+    let input := cat kind (literal " ") (cat x (literal " ") y);
     division_runs root programs input 0 (row_value line "\"expect\": ")
   )
 
@@ -355,7 +355,7 @@ let pair_rows :=
     : u32 -> match start < length rows with
       | false -> count
       | true  -> (
-        let end := line_end (b, start);
+        let end := line_end b start;
         let line := jsonl_row (rows, b, start, end);
         let next := match has_field line "\"x\": " with
           | true  -> (
@@ -373,14 +373,14 @@ let pair_rows :=
 let seed_row :=
   | (root driver : u32) (toolchain : lowering) (line : jsonl_row) : u32 -> (
     let entry := literal "let main := | (_ : u32) -> write (";
-    let source := cat (entry, row_value line "\"expr\": ", literal ")\n");
+    let source := cat entry (row_value line "\"expr\": ") (literal ")\n");
     let (programs, rewritten) := build_variants root driver toolchain source;
     let expect := row_value line "\"expect\": ";
-    let _ := match is (expect, "trap") with
+    let _ := match is expect "trap" with
       | true  -> division_runs root programs 0 1 0
       | false -> (
         let value := decimal_value (buffer expect) 0 0;
-        let _ := ensure (value < 256, "Expected one byte.\n");
+        let _ := ensure (value < 256) "Expected one byte.\n";
         let byte := alloc 1;
         let _ := put (byte, 0, value);
         division_runs root programs 0 0 (literal byte)
@@ -396,7 +396,7 @@ let seed_rows :=
     (start count rewritten : u32) : (u32, u32) -> match start < length rows with
       | false -> (count, rewritten)
       | true  -> (
-        let end := line_end (b, start);
+        let end := line_end b start;
         let line := jsonl_row (rows, b, start, end);
         let (next, folds) := match has_field line "\"expr\": " with
           | true  -> (
@@ -411,10 +411,10 @@ let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
     let tools := arg 1;
-    let driver := under (tools, "lr");
-    let create := append (driver, literal "\t--ai\tnew\tdivision");
-    let _ := must_run (create, 0, arg 2);
-    let root := under (arg 2, "division");
+    let driver := under tools "lr";
+    let create := append driver (literal "\t--ai\tnew\tdivision");
+    let _ := must_run create 0 (arg 2);
+    let root := under (arg 2) "division";
     let toolchain := host_lowering root driver tools;
     let oracle := division_source "exhaustive.lr";
     let (checked, _) := build_variants root driver toolchain oracle;
@@ -428,15 +428,16 @@ let main :=
     let scenarios := evidence_rows root driver toolchain programs;
     let _ := library_cost root driver;
     let (seeds, folds) := seed_rows root driver toolchain rows b 0 0 0;
-    let _ := ensure (0 < pairs, "No division pair rows.\n");
-    let _ := ensure (0 < seeds, "No division S0 rows.\n");
-    let _ := ensure (0 < folds, "The fold pass rewrote no S0 row.\n");
-    let tested := cat (literal "Division: ", digits narrow, literal " exhaustive and ");
-    let summary := cat (tested, digits wide, literal " boundary formats, ");
-    let counts := cat (digits pairs, literal " pair rows, ", digits seeds);
+    let _ := ensure (0 < pairs) "No division pair rows.\n";
+    let _ := ensure (0 < seeds) "No division S0 rows.\n";
+    let _ := ensure (0 < folds) "The fold pass rewrote no S0 row.\n";
+    let tested :=
+      cat (literal "Division: ") (digits narrow) (literal " exhaustive and ");
+    let summary := cat tested (digits wide) (literal " boundary formats, ");
+    let counts := cat (digits pairs) (literal " pair rows, ") (digits seeds);
     let rows_and := literal " S0 rows and ";
-    let evidence := cat (rows_and, digits scenarios, literal " evidence rows");
+    let evidence := cat rows_and (digits scenarios) (literal " evidence rows");
     let agreed := literal " agree as built and folded. ";
-    let folded := cat (agreed, digits folds, literal " S0 images changed.\n");
-    out (cat (summary, counts, append (evidence, folded)))
+    let folded := cat agreed (digits folds) (literal " S0 images changed.\n");
+    out (cat summary counts (append evidence folded))
   )

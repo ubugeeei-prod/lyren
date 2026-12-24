@@ -115,11 +115,11 @@ let fuzz_text :=
     | _                           -> fuzz_trivia slot
 
 let fuzz_write :=
-  | (text : bytes, i : u32) : u32 -> match i < size text with
+  | (text : bytes) (i : u32) : u32 -> match i < size text with
     | false -> 0
     | true  -> (
       let _ := write (get (text, i));
-      fuzz_write (text, i + 1)
+      fuzz_write text (i + 1)
     )
 
 // A 32-bit linear congruential step. Products wrap modulo 2^32, and the
@@ -136,7 +136,7 @@ let fuzz_closer :=
 // Pick the next slot. An operand comes when one is wanted, otherwise an
 // operator, a postfix, an application, a closer or a separator.
 let fuzz_pick :=
-  | (wanted : bool, choice : u32, depth : u32, pick : u32) : u32 ->
+  | (wanted : bool) (choice depth pick : u32) : u32 ->
     match wanted with
       | true  -> match true with
         | _ when choice < 10 -> pick % fuzz_operands
@@ -158,7 +158,7 @@ let fuzz_pick :=
 // Whether an operand is wanted after slot. Noise keeps the state, apart
 // from a second declaration, whose body comes next.
 let fuzz_wants :=
-  | (wanted : bool, slot : u32) : bool -> match true with
+  | (wanted : bool) (slot : u32) : bool -> match true with
     | _ when slot < fuzz_operands         -> false
     | _ when slot < 21                    -> true
     | _ when slot < fuzz_prefixes         -> false
@@ -169,16 +169,16 @@ let fuzz_wants :=
 
 // Close every open delimiter, innermost first.
 let fuzz_close :=
-  | (closers : bytes, depth : u32) : u32 -> match depth with
+  | (closers : bytes) (depth : u32) : u32 -> match depth with
     | 0 -> 0
     | _ -> (
       let _ := write (get (closers, depth - 1));
-      fuzz_close (closers, depth - 1)
+      fuzz_close closers (depth - 1)
     )
 
 // An opener pushes its closer while the nesting stays within fuzz_depth.
 let fuzz_deeper :=
-  | (closers : bytes, slot : u32, depth : u32) : u32 -> match true with
+  | (closers : bytes) (slot depth : u32) : u32 -> match true with
     | _ when slot == fuzz_closing          -> depth - 1
     | _ when slot < fuzz_openers           -> depth
     | _ when fuzz_separator < slot + 1   -> depth
@@ -189,33 +189,32 @@ let fuzz_deeper :=
     | _ -> depth
 
 let fuzz_piece :=
-  | (closers : bytes, slot : u32, depth : u32) : u32 ->
+  | (closers : bytes) (slot depth : u32) : u32 ->
     match slot == fuzz_closing with
       | true  -> write (get (closers, depth - 1))
-      | false -> fuzz_write (fuzz_text slot, 0)
+      | false -> fuzz_write (fuzz_text slot) 0
 
 // Write left more pieces, then an operand if one is wanted and every
 // closer.
 let fuzz_source :=
-  | (closers : bytes, left : u32, state : u32, depth : u32, wanted : bool)
-    : u32 -> match left with
+  | (closers : bytes) (left state depth : u32) (wanted : bool) : u32 -> match left with
     | 0 -> (
       let _ := match wanted with
         | true  -> write 120
         | false -> 0;
-      fuzz_close (closers, depth)
+      fuzz_close closers depth
     )
     | _ -> (
       let next := fuzz_next state;
       let draw := next / 65536;
-      let slot := fuzz_pick (wanted, draw / 4096 % 16, depth, draw % 64);
-      let _ := fuzz_piece (closers, slot, depth);
+      let slot := fuzz_pick wanted (draw / 4096 % 16) depth (draw % 64);
+      let _ := fuzz_piece closers slot depth;
       let _ := match draw / 1024 % 2 == 0 with
         | true  -> 0
         | false -> write 32;
-      let deeper := fuzz_deeper (closers, slot, depth);
-      let after := fuzz_wants (wanted, slot);
-      fuzz_source (closers, left - 1, next, deeper, after)
+      let deeper := fuzz_deeper closers slot depth;
+      let after := fuzz_wants wanted slot;
+      fuzz_source closers (left - 1) next deeper after
     )
 
 let fuzz_seed :=
@@ -236,5 +235,5 @@ let main :=
     let pieces := match draw / 8192 % 8 with
       | 0 -> 4 + draw % 509
       | _ -> 4 + draw % 64;
-    fuzz_source (alloc fuzz_depth, pieces, state, 0, true)
+    fuzz_source (alloc fuzz_depth) pieces state 0 true
   )

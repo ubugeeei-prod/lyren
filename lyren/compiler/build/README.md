@@ -32,7 +32,7 @@ product target, separated by tabs.
 let main :=
   | (_ : u32) -> (
     let pinned_root_request := pinned_request 0;
-    publish (pinned_root_request, project pinned_root_request)
+    publish pinned_root_request (project pinned_root_request)
   )
 ```
 

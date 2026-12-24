@@ -1,13 +1,13 @@
 // Stream the emitter's ASCII dialect. Even a module of only Halts can
 // exceed the arena, so retain one line, never the entire text.
 let ir_line :=
-  | (line : bytes, n : u32) : u32 -> (
+  | (line : bytes) (n : u32) : u32 -> (
     let x := read 0;
     match x with
       | 10 -> n
       | _ when x - 32 < 95 -> (
         let _ := put (line, n, x);
-        ir_line (line, n + 1)
+        ir_line line (n + 1)
       )
       | _ -> write 256
   )
@@ -15,50 +15,50 @@ let ir_line :=
 let same_line :=
   | (line : bytes, n : u32, expected : bytes) : bool ->
     match n == size expected with
-      | true  -> equal_prefix (line, expected, n)
+      | true  -> equal_prefix line expected n
       | false -> false
 
 let ir_expect :=
-  | (text : bytes, i : u32) : bool -> match i == size text with
+  | (text : bytes) (i : u32) : bool -> match i == size text with
     | true  -> true
     | false -> match read 0 == get (text, i) with
-      | true  -> ir_expect (text, i + 1)
+      | true  -> ir_expect text (i + 1)
       | false -> false
 
 // Outside the one required call per block, reject the substring even
 // if indentation or surrounding text changes.
 let extra_tick :=
-  | (line : bytes, n : u32, tick : bytes, at : u32, i : u32) : bool -> match true with
+  | (line : bytes) (n : u32) (tick : bytes) (at i : u32) : bool -> match true with
     | _ when i == size tick -> true
     | _ when n < at + size tick -> false
     | _ when get (line, at + i) == get (tick, i) ->
-      extra_tick (line, n, tick, at, i + 1)
-    | _ -> extra_tick (line, n, tick, at + 1, 0)
+      extra_tick line n tick at (i + 1)
+    | _ -> extra_tick line n tick (at + 1) 0
 
 let ir_find :=
-  | (line : bytes, expected : bytes, tick : bytes) : u32 -> (
-    let n := ir_line (line, 0);
+  | (line expected tick : bytes) : u32 -> (
+    let n := ir_line line 0;
     match true with
       | _ when same_line (line, n, expected) -> 0
-      | _ when extra_tick (line, n, tick, 0, 0) -> write 256
-      | _ -> ir_find (line, expected, tick)
+      | _ when extra_tick line n tick 0 0 -> write 256
+      | _ -> ir_find line expected tick
   )
 
 // Recognize b0: through b65536: without allocating decimal strings.
 let ir_digits :=
-  | (line : bytes, i : u32, pc : u32) : bool -> match i == 1 with
+  | (line : bytes) (i pc : u32) : bool -> match i == 1 with
     | true  -> false
     | false -> match get (line, i - 1) == 48 + pc % 10 with
       | false -> false
       | true  -> match pc < 10 with
         | true  -> i == 2
-        | false -> ir_digits (line, i - 1, pc / 10)
+        | false -> ir_digits line (i - 1) (pc / 10)
 
 let ir_label :=
-  | (line : bytes, n : u32, pc : u32) : bool -> match n < 3 with
+  | (line : bytes) (n pc : u32) : bool -> match n < 3 with
     | true  -> false
     | false -> match get (line, n - 1) == 58 with
-      | true  -> ir_digits (line, n - 1, pc)
+      | true  -> ir_digits line (n - 1) pc
       | false -> false
 
 // Fixed answers for representative instruction bodies and return tables.
@@ -105,75 +105,68 @@ let ir_answers :=
     | _ -> done
 
 let advance :=
-  | (line : bytes, n : u32, pending : answers) : answers -> match pending with
+  | (line : bytes) (n : u32) (pending : answers) : answers -> match pending with
     | done -> done
     | want (text, rest) -> match same_line (line, n, text) with
       | true  -> rest
       | false -> pending
 
 let ir_rows :=
-  | (line : bytes, tick : bytes, end : bytes, pending : answers) : bool -> (
-    let n := ir_line (line, 0);
+  | (line tick end : bytes) (pending : answers) : bool -> (
+    let n := ir_line line 0;
     match true with
-      | _ when extra_tick (line, n, tick, 0, 0) -> false
+      | _ when extra_tick line n tick 0 0 -> false
       | _ when same_line (line, n, end) -> match pending with
         | want _ -> false
-        | done -> match ir_expect ("}\n", 0) with
+        | done -> match ir_expect "}\n" 0 with
           | false -> false
           | true  -> read 0 == 4294967295
-      | _ -> ir_rows (line, tick, end, advance (line, n, pending))
+      | _ -> ir_rows line tick end (advance line n pending)
   )
 
 let ir_end :=
-  | (line : bytes, tick : bytes, pending : answers) : bool -> (
+  | (line tick : bytes) (pending : answers) : bool -> (
     let resume := "  ret i32 1\nresume:\n  %r = call i32 @pop(ptr @calls, ptr @rp)\n";
-    match ir_expect (resume, 0) with
+    match ir_expect resume 0 with
       | false -> false
-      | true  -> ir_rows (line, tick, "  ]", pending)
+      | true  -> ir_rows line tick "  ]" pending
   )
 
 // Each numbered instruction block must start with exactly one tick.
 // The extra fallthrough block traps without executing another instruction.
 let ir_blocks :=
-  | (
-    line : bytes,
-    tick : bytes,
-    call : bytes,
-    pc : u32,
-    count : u32,
-    pending : answers
-  ) : bool -> (
-    let n := ir_line (line, 0);
+  | (line tick call : bytes) (pc count : u32) (pending : answers) : bool -> (
+    let n := ir_line line 0;
     match true with
-      | _ when n == 0 -> ir_blocks (line, tick, call, pc, count, pending)
+      | _ when n == 0 -> ir_blocks line tick call pc count pending
       | _ when get (line, 0) == 98 -> match true with
-        | _ when ir_label (line, n, pc) -> match true with
-          | _ when pc == count -> ir_end (line, tick, pending)
-          | _ when ir_expect (call, 0) ->
-            ir_blocks (line, tick, call, pc + 1, count, pending)
+        | _ when ir_label line n pc -> match true with
+          | _ when pc == count -> ir_end line tick pending
+          | _ when ir_expect call 0 ->
+            ir_blocks line tick call (pc + 1) count pending
           | _ -> false
         | _ -> false
-      | _ when extra_tick (line, n, tick, 0, 0) -> false
+      | _ when extra_tick line n tick 0 0 -> false
       | _ -> (
-        let rest := advance (line, n, pending);
-        ir_blocks (line, tick, call, pc, count, rest)
+        let rest := advance line n pending;
+        ir_blocks line tick call pc count rest
       )
   )
 
 let inspect_ir :=
-  | (id : u32, count : u32) : bool -> (
+  | (id count : u32) : bool -> (
     let line := alloc 256;
     let tick := "call void @tick()";
     let call := "  call void @tick()\n";
-    let _ := ir_find (line, "@fuel = internal global i64 5000000000", tick);
-    let _ := ir_find (line, "  call void @exit(i32 1)", tick);
-    let _ := ir_find (line, "  %n = sub i64 %v, 1", tick);
-    let _ := ir_find (line, "  %ok = icmp ult i32 %n, 4096", tick);
-    let _ := ir_find (line, "  %ok = icmp ult i32 %v, 1048576", tick);
-    let _ := ir_find (line, "  %ok = icmp ult i32 %v, 256", tick);
-    let _ := ir_find (line, "  %result = select i1 %eof, i32 -1, i32 %x", tick);
-    let _ := ir_find (line, "define i32 @main() {", tick);
-    match ir_expect ("entry:\n  br label %b0\n", 0) with
+    let _ := ir_find line "@fuel = internal global i64 5000000000" tick;
+    let _ := ir_find line "  call void @exit(i32 1)" tick;
+    let _ := ir_find line "  %n = sub i64 %v, 1" tick;
+    let _ := ir_find line "  %ok = icmp ult i32 %n, 4096" tick;
+    let _ := ir_find line "  %ok = icmp ult i32 %v, 1048576" tick;
+    let _ := ir_find line "  %ok = icmp ult i32 %v, 256" tick;
+    let _ := ir_find line "  %result = select i1 %eof, i32 -1, i32 %x" tick;
+    let _ := ir_find line "define i32 @main() {" tick;
+    match ir_expect "entry:\n  br label %b0\n" 0 with
       | false -> false
-      | true  -> ir_blocks (line, tick, call, 0, count, ir_answers id)
+      | true  -> ir_blocks line tick call 0 count (ir_answers id)
   )

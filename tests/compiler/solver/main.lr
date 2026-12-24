@@ -3,14 +3,14 @@
 // through the solver, then require the exact report with empty stderr.
 let fail :=
   | (message : bytes) -> (
-    let _ := transfer (false, 2, message, 0);
+    let _ := transfer false 2 message 0;
     let _ := write 10;
     process_exit 1
   )
 
 let checked :=
   | (path : bytes) (n : u32) -> match host_error n with
-    | true  -> fail (append_bytes (path, " errno"))
+    | true  -> fail (append_bytes path " errno")
     | false -> n
 
 let path_arg :=
@@ -25,29 +25,29 @@ let path_arg :=
 
 let save :=
   | (path data : bytes) -> (
-    let written := checked path (write_file (path, data));
+    let written := checked path (write_file path data);
     match written == size data with
       | true  -> 0
-      | false -> fail (append_bytes ("short write ", path))
+      | false -> fail (append_bytes "short write " path)
   )
 
 let finished :=
   | (name : bytes) (code : u32) (result : process_result) -> match result with
-    | failed n   -> fail (append_bytes (name, " could not start"))
-    | signaled n -> fail (append_bytes (name, " was signaled"))
+    | failed n   -> fail (append_bytes name " could not start")
+    | signaled n -> fail (append_bytes name " was signaled")
     | exited n   -> match n == code with
       | true  -> 0
-      | false -> fail (append_bytes (name, " exited unexpectedly"))
+      | false -> fail (append_bytes name " exited unexpectedly")
 
 // read_file reports 27 when a zero-capacity read finds any byte.
 let run :=
   | (dir exe input output : bytes) (executable : bool) (code : u32) -> (
-    let error := append_bytes (dir, "stderr");
-    let pid := spawn (arg (exe, no_args), input, output, error, executable);
+    let error := append_bytes dir "stderr";
+    let pid := spawn (arg (exe, no_args)) input output error executable;
     let _ := finished exe code (wait_process pid);
-    let n := read_file (error, alloc 0);
+    let n := read_file error (alloc 0);
     match n == 0 - 27 with
-      | true  -> fail (append_bytes (exe, " wrote to stderr"))
+      | true  -> fail (append_bytes exe " wrote to stderr")
       | false -> checked error n
   )
 
@@ -62,7 +62,7 @@ let copy_part :=
 let source_file :=
   | (path : bytes) -> (
     let buffer := alloc 65535;
-    let n := checked path (read_file (path, buffer));
+    let n := checked path (read_file path buffer);
     copy_part (alloc n) buffer n
   )
 
@@ -115,7 +115,7 @@ let unit_leaf :=
     | _ when unit == 1 -> client_leaf i
     | _ when unit == 3 -> match size (adapter_leaf i) with
       | 0 -> ""
-      | _ -> append_bytes ("lyren/compiler/dependent/", adapter_leaf i)
+      | _ -> append_bytes "lyren/compiler/dependent/" (adapter_leaf i)
     | _ when unit == 4 -> match i with
       | 0 -> "lyren/build/native/bind_input.lr"
       | _ -> ""
@@ -143,7 +143,7 @@ let stream_unit :=
     match size leaf with
       | 0 -> checked "unit source" (host_close fd)
       | _ -> (
-        let n := checked leaf (read_file (leaf, buffer));
+        let n := checked leaf (read_file leaf buffer);
         let _ := write_all fd buffer 0 n;
         let _ := write_all fd "\n" 0 1;
         stream_unit fd buffer unit (i + 1)
@@ -152,8 +152,8 @@ let stream_unit :=
 
 let unit_source :=
   | (dir : bytes) (unit : u32) (name : bytes) -> (
-    let source := append_bytes (dir, append_bytes (name, ".lr"));
-    let fd := checked source (open_file (source, 577, 384));
+    let source := append_bytes dir (append_bytes name ".lr");
+    let fd := checked source (open_file source 577 384);
     let _ := stream_unit fd (alloc 65535) unit 0;
     source
   )
@@ -161,8 +161,8 @@ let unit_source :=
 // Compile a unit source with C0, then lower its image to an executable.
 let lower_unit :=
   | (dir seed compiler source name : bytes) -> (
-    let image := append_bytes (dir, append_bytes (name, ".b0"));
-    let exe := append_bytes (dir, name);
+    let image := append_bytes dir (append_bytes name ".b0");
+    let exe := append_bytes dir name;
     let _ := run dir compiler source image false 0;
     let _ := run dir seed image exe true 0;
     exe
@@ -178,50 +178,49 @@ let build :=
 // comments; every token and line break stays.
 let build_trimmed :=
   | (dir seed compiler : bytes) (unit : u32) (name : bytes) -> (
-    let joined := unit_source dir unit (append_bytes (name, "-joined"));
-    let source := append_bytes (dir, append_bytes (name, ".lr"));
-    let _ := run dir (append_bytes (dir, "trim")) joined source false 0;
+    let joined := unit_source dir unit (append_bytes name "-joined");
+    let source := append_bytes dir (append_bytes name ".lr");
+    let _ := run dir (append_bytes dir "trim") joined source false 0;
     lower_unit dir seed compiler source name
   )
 
 // The acceptance rows, then the adjacent rows that only this suite owns.
 let scenario_rows :=
-  | (_ : u32) -> append_bytes (
-    source_file "tests/elaboration/solver.jsonl",
-    source_file "tests/solver/adjacent.jsonl"
-  )
+  | (_ : u32) -> append_bytes
+    (source_file "tests/elaboration/solver.jsonl")
+    (source_file "tests/solver/adjacent.jsonl")
 
 // Each phase input is the phase byte, the scenarios, a NUL byte and the
 // solver outputs of the earlier phases.
 let phase_input :=
   | (dir : bytes) (phase scenarios outputs : bytes) -> (
-    let path := append_bytes (dir, "phase");
-    let body := append_bytes (scenarios, append_bytes ("\x00", outputs));
-    let _ := save path (append_bytes (phase, body));
+    let path := append_bytes dir "phase";
+    let body := append_bytes scenarios (append_bytes "\x00" outputs);
+    let _ := save path (append_bytes phase body);
     path
   )
 
 // Run the client for a phase, then the solver on the frames it wrote.
 let run_phase :=
   | (dir : bytes) (name outputs result : bytes) -> (
-    let frames := append_bytes (dir, "frames");
+    let frames := append_bytes dir "frames";
     let scenarios := scenario_rows 0;
-    let client := append_bytes (dir, "client");
-    let solver := append_bytes (dir, "solver");
+    let client := append_bytes dir "client";
+    let solver := append_bytes dir "solver";
     let _ := run dir client (phase_input dir name scenarios outputs) frames false 0;
-    run dir solver frames (append_bytes (dir, result)) false 0
+    run dir solver frames (append_bytes dir result) false 0
   )
 
 let check_report :=
   | (dir : bytes) -> (
-    let searched := source_file (append_bytes (dir, "outputs"));
-    let replayed := source_file (append_bytes (dir, "second"));
-    let both := append_bytes (searched, replayed);
+    let searched := source_file (append_bytes dir "outputs");
+    let replayed := source_file (append_bytes dir "second");
+    let both := append_bytes searched replayed;
     let scenarios := scenario_rows 0;
-    let report := append_bytes (dir, "report");
-    let client := append_bytes (dir, "client");
+    let report := append_bytes dir "report";
+    let client := append_bytes dir "client";
     let _ := run dir client (phase_input dir "R" scenarios both) report false 0;
-    match checked report (compare_files ("tests/solver/report.txt", report)) with
+    match checked report (compare_files "tests/solver/report.txt" report) with
       | 0 -> 0
       | _ -> fail "solver report differs from tests/solver/report.txt"
   )
@@ -242,12 +241,12 @@ let kernel_lines :=
     match i == count with
       | true  -> lines
       | false -> (
-        let input := append_bytes (dir, "kernel-input");
-        let output := append_bytes (dir, "kernel-output");
-        let _ := save input (append_bytes (selector i, frames));
+        let input := append_bytes dir "kernel-input";
+        let output := append_bytes dir "kernel-output";
+        let _ := save input (append_bytes (selector i) frames);
         let _ := run dir adapter input output false 0;
-        let n := checked output (read_file (output, reply));
-        let more := append_bytes (lines, copy_part (alloc n) reply n);
+        let n := checked output (read_file output reply);
+        let more := append_bytes lines (copy_part (alloc n) reply n);
         kernel_lines dir adapter frames reply (i + 1) count more
       )
 
@@ -262,20 +261,20 @@ let line_count :=
 // original goal and lets the kernel check the reconstructed proof.
 let check_kernel :=
   | (dir : bytes) -> (
-    let frames := source_file (append_bytes (dir, "frames"));
+    let frames := source_file (append_bytes dir "frames");
     let rows := line_count (scenario_rows 0) 0 0;
-    let adapter := append_bytes (dir, "adapter");
-    let path := append_bytes (dir, "kernel");
+    let adapter := append_bytes dir "adapter";
+    let path := append_bytes dir "kernel";
     let lines := kernel_lines dir adapter frames (alloc 1024) 0 rows "";
     let _ := save path lines;
-    match checked path (compare_files ("tests/solver/kernel.txt", path)) with
+    match checked path (compare_files "tests/solver/kernel.txt" path) with
       | 0 -> 0
       | _ -> fail "kernel report differs from tests/solver/kernel.txt"
   )
 
 let stage :=
   | (seed dir : bytes) (step : u32) : u32 -> (
-    let compiler := append_bytes (dir, "c0");
+    let compiler := append_bytes dir "c0";
     match step with
       | 0 -> run dir seed "lyren/bootstrap/c0/core/compiler.b0" compiler true 0
       | 1 -> (
@@ -285,10 +284,10 @@ let stage :=
       | 2 -> size (build dir seed compiler 1 "client")
       | 3 -> (
         let wire := build_trimmed dir seed compiler 2 "wire";
-        run dir wire "/dev/null" (append_bytes (dir, "wire-cases")) false 0
+        run dir wire "/dev/null" (append_bytes dir "wire-cases") false 0
       )
       | 4 -> run_phase dir "A" "" "outputs"
-      | 5 -> run_phase dir "B" (source_file (append_bytes (dir, "outputs"))) "second"
+      | 5 -> run_phase dir "B" (source_file (append_bytes dir "outputs")) "second"
       | 6 -> check_report dir
       | 7 -> size (build_trimmed dir seed compiler 3 "adapter")
       | _ -> check_kernel dir
@@ -327,9 +326,9 @@ let main :=
     let _ := select_output 2;
     match argc 0 with
       | 3 -> (
-        let _ := stages (path_arg 1) (append_bytes (path_arg 2, "/")) 0;
+        let _ := stages (path_arg 1) (append_bytes (path_arg 2) "/") 0;
         let message := "solver replay passed\n";
-        match transfer (false, 1, message, 0) == size message with
+        match transfer false 1 message 0 == size message with
           | true  -> 0
           | false -> fail "cannot write stdout"
       )

@@ -1,5 +1,5 @@
-let local : (bytes, u32, bool) -> u32 =
-  | (b, depth, tail) -> (
+let local :=
+  | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
     let start = take b;
     let names = position b;
     let end = binding_end b;
@@ -8,54 +8,54 @@ let local : (bytes, u32, bool) -> u32 =
       | _ -> 0;
     let eq = match peek b with
       | 139 -> take b
-      | _ -> expect (b, 61);
-    let t = body_expr (b, depth, false);
+      | _ -> expect b 61;
+    let t = body_expr b depth false;
     let checked = match annotation with
       | 0 -> t
-      | _ -> equal_type (b, annotation, t);
-    let semi = expect (b, 59);
-    let before = word (b, at_binding);
-    let slot = word (b, at_slot);
-    let bound = bind_pattern (b, names, end, checked, false);
-    let store = store_range (b, slot, word (b, at_slot));
-    let result = block (b, depth + 1, tail);
-    let reset = restore (b, before, slot);
+      | _ -> equal_type b annotation t;
+    let semi = expect b 59;
+    let before = word b at_binding;
+    let slot = word b at_slot;
+    let bound = bind_pattern b names end checked false;
+    let store = store_range b slot (word b at_slot);
+    let result = block b (depth + 1) tail;
+    let reset = restore b before slot;
     result
   )
 
-let boolean_arms : (bytes, u32, bool) -> u32 =
-  | (b, depth, tail) -> (
-    let bar = expect (b, 124);
+let boolean_arms :=
+  | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
+    let bar = expect b 124;
     let first = take b;
     let other = match first == 134 with
       | true -> 135
       | false -> match first == 135 with
       | true -> (
-        let zero = lit (b, 0);
-        let invert = ins (b, 10);
+        let zero = lit b 0;
+        let invert = ins b 10;
         134
       )
-      | false -> fail (b, 18)
+      | false -> fail b 18
     ;
-    let arrow = expect (b, 137);
-    let test = ins (b, 13);
-    let left = body_expr (b, depth, tail);
-    let jump = ins (b, 12);
-    let right_start = patch (b, test, pc b);
-    let second = expect (b, 124);
-    let complement = expect (b, other);
-    let separator = expect (b, 137);
-    let right = body_expr (b, depth, tail);
-    let end = patch (b, jump, pc b);
-    equal_type (b, left, right)
+    let arrow = expect b 137;
+    let test = ins b 13;
+    let left = body_expr b depth tail;
+    let jump = ins b 12;
+    let right_start = patch b test (pc b);
+    let second = expect b 124;
+    let complement = expect b other;
+    let separator = expect b 137;
+    let right = body_expr b depth tail;
+    let end = patch b jump (pc b);
+    equal_type b left right
   )
 
-let block : (bytes, u32, bool) -> u32 =
-  | (b, depth, tail) -> (
+let block :=
+  | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
     match peek b with
-      | 128 -> local (b, depth, tail)
-      | 129 -> branch (b, depth, tail)
-      | _ -> expr (b, depth, tail)
+      | 128 -> local b depth tail
+      | 129 -> branch b depth tail
+      | _ -> expr b depth tail
   )
 
 // Pending calls link through their operands until the target is known.
@@ -63,20 +63,20 @@ let link : (bytes, u32, u32) -> u32 =
   | (b, i, target) -> match i == 0 with
     | true -> target
     | false -> (
-      let next = word (b, operand_rows + i * 5);
-      let done = patch (b, i, target);
+      let next = word b (operand_rows + i * 5);
+      let done = patch b i target;
       link (b, next, target)
     )
 
-let direct : (bytes, u32) -> u32 =
-  | (b, id) -> (
-    let dest = word (b, id + 16);
+let direct :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let dest = word b (id + 16);
     match dest == 0 with
       | true -> (
-        let call = emit (b, 14, word (b, id + 20));
-        save (b, id + 20, call)
+        let call = emit b 14 (word b (id + 20));
+        save b (id + 20) call
       )
-      | false -> emit (b, 14, dest)
+      | false -> emit b 14 dest
   )
 
 let operation : u32 -> u32 =
@@ -90,218 +90,218 @@ let operation : u32 -> u32 =
     | 60 -> 11
     | _ -> 0
 
-let ending : (bytes, u32) -> bool =
-  | (b, pos) -> (
-    match word (b, pos) with
-      | 41 -> ending (b, pos + 12)
+let ending :=
+  | (b : bytes) (pos : u32) : bool -> (
+    match word b pos with
+      | 41 -> ending b (pos + 12)
       | 0 -> true
       | 124 -> true
       | 128 -> true
       | _ -> false
   )
 
-let arguments : (bytes, u32, u32) -> u32 =
-  | (b, t, depth) -> (
+let arguments :=
+  | (b : bytes) (t depth : u32) : u32 -> (
     let (arg, rest) = match curried t with
       | true -> (
         let node = t - 1000000;
-        (word (b, node), word (b, node + 4))
+        (word b node, word b (node + 4))
       )
       | false -> (t, 0);
-    let check = equal_type (b, atom (b, depth, false), arg);
+    let check = equal_type b (atom b depth false) arg;
     match rest with
       | 0 -> 0
-      | _ when pipe_waits b depth -> arguments (b, rest, depth)
+      | _ when pipe_waits b depth -> arguments b rest depth
       | _ when peek b == 59 -> rest
-      | _ -> arguments (b, rest, depth)
+      | _ -> arguments b rest depth
   )
 
 let invoke : (bytes, u32, u32, u32, bool) -> u32 =
   | (b, id, arg, depth, tail) -> (
     let defined = match arg with
-      | 0 -> fail (b, 19)
-      | _ when word (b, id + 12) == 0 -> fail (b, 28)
+      | 0 -> fail b 19
+      | _ when word b (id + 12) == 0 -> fail b 28
       | _ -> arg;
     let p = position b - 48;
-    let rest = arguments (b, defined, depth);
+    let rest = arguments b defined depth;
     match rest with
-      | 0 -> dispatch (b, id, tail)
+      | 0 -> dispatch b id tail
       // Only let name := f ... ; can retain a prefix. Save the static
       // target and remaining inputs in the let and assignment tokens.
-      | _ when word (b, p) == 128 -> (
-        let target = save (b, p + 4, id);
-        let pending = save (b, p + 28, rest);
+      | _ when word b p == 128 -> (
+        let target = save b (p + 4) id;
+        let pending = save b (p + 28) rest;
         p
       )
-      | _ -> fail (b, 11)
+      | _ -> fail b 11
   )
 
-let dispatch : (bytes, u32, bool) -> u32 =
-  | (b, id, tail) -> (
+let dispatch :=
+  | (b : bytes) (id : u32) (tail : bool) : u32 -> (
     let recur = match tail with
       | false -> false
-      | true -> match id == word (b, at_function) with
-        | true -> ending (b, position b)
+      | true -> match id == word b at_function with
+        | true -> ending b (position b)
         | false -> false
     ;
     let called = match recur with
-      | true -> emit (b, 12, word (b, at_reentry))
-      | false -> direct (b, id)
+      | true -> emit b 12 (word b at_reentry)
+      | false -> direct b id
     ;
-    word (b, id + 12)
+    word b (id + 12)
   )
 
-let variable : (bytes, u32, u32, bool) -> u32 =
-  | (b, id, depth, tail) -> (
-    let found = lookup (b, id, word (b, at_binding));
+let variable :=
+  | (b : bytes) (id depth : u32) (tail : bool) : u32 -> (
+    let found = lookup b id (word b at_binding);
     match found == 0 with
-      | true -> match word (b, id + 8) with
-        | 4294967295 -> construct (b, id, depth)
-        | 4294967292 -> call_clause (b, id, depth, tail)
+      | true -> match word b (id + 8) with
+        | 4294967295 -> construct b id depth
+        | 4294967292 -> call_clause b id depth tail
         | 4294967293 -> (
-          let t = word (b, id + 12);
+          let t = word b (id + 12);
           let repr = match wrapped t with
-            | true -> word (b, t - 1073741824 + 16)
-            | false -> fail (b, 21);
-          let checked = equal_type (b, atom (b, depth, false), repr);
+            | true -> word b (t - 1073741824 + 16)
+            | false -> fail b 21;
+          let checked = equal_type b (atom b depth false) repr;
           t
         )
-        | _ -> invoke (b, id, word (b, id + 8), depth, tail)
+        | _ -> invoke (b, id, word b (id + 8), depth, tail)
       | false -> (
-        let slot = word (b, found + 4);
-        let kind = word (b, found + 8);
-        let fact = save (b, position b - 8, kind);
-        let load = load_range (b, slot, slot + width (b, kind));
+        let slot = word b (found + 4);
+        let kind = word b (found + 8);
+        let fact = save b (position b - 8) kind;
+        let load = load_range b slot (slot + width (b, kind));
         match partial kind with
-          | true -> invoke (b, word (b, kind + 4), word (b, kind + 28), depth, tail)
+          | true -> invoke (b, word b (kind + 4), word b (kind + 28), depth, tail)
           | false -> kind
       )
   )
 
 let store_byte : bytes -> u32 =
   | b -> (
-    let scratch = lit (b, 2);
-    let swap = ins (b, 4);
-    let hold = ins (b, 17);
-    let ptr = emit (b, 14, word (b, at_address));
-    let src = lit (b, 2);
-    let byte = ins (b, 16);
-    let store = ins (b, 17);
-    let result = lit (b, 2);
-    ins (b, 16)
+    let scratch = lit b 2;
+    let swap = ins b 4;
+    let hold = ins b 17;
+    let ptr = emit b 14 (word b at_address);
+    let src = lit b 2;
+    let byte = ins b 16;
+    let store = ins b 17;
+    let result = lit b 2;
+    ins b 16
   )
 
-let builtin : (bytes, u32, u32) -> u32 =
-  | (b, id, depth) -> (
+let builtin :=
+  | (b : bytes) (id depth : u32) : u32 -> (
     let expected = match id with
       | 141 -> 2
       | 142 -> pair (b, 2, 1)
       | 143 -> pair (b, 2, pair (b, 1, 1))
       | _ -> 1;
-    let arg = equal_type (b, atom (b, depth, false), expected);
+    let arg = equal_type b (atom b depth false) expected;
     let code = match id with
-      | 140 -> emit (b, 14, word (b, at_allocate))
-      | 141 -> (let swap = ins (b, 4); ins (b, 2))
-      | 142 -> (let addr = emit (b, 14, word (b, at_address)); ins (b, 16))
+      | 140 -> emit b 14 (word b at_allocate)
+      | 141 -> (let swap = ins b 4; ins b 2)
+      | 142 -> (let addr = emit b 14 (word b at_address); ins b 16)
       | 143 -> store_byte b
-      | 144 -> (let discard = ins (b, 2); ins (b, 18))
-      | _ -> (let dup = ins (b, 3); ins (b, 19));
+      | 144 -> (let discard = ins b 2; ins b 18)
+      | _ -> (let dup = ins b 3; ins b 19);
     match id == 140 with
       | true -> 2
       | false -> 1
   )
 
-let value_items : (bytes, u32, u32) -> u32 =
-  | (b, depth, n) -> (
+let value_items :=
+  | (b : bytes) (depth n : u32) : u32 -> (
     let bound = match n < 62 with
       | true -> 0
-      | false -> fail (b, 16);
-    let item = expr (b, depth, false);
+      | false -> fail b 16;
+    let item = expr b depth false;
     match peek b == 44 with
       | false -> item
       | true -> (
         let comma = take b;
-        let rest = value_items (b, depth, n + 1);
+        let rest = value_items b depth (n + 1);
         pair (b, item, rest)
       )
   )
 
-let group : (bytes, u32, bool) -> u32 =
-  | (b, depth, tail) -> (
-    let left = block (b, depth, tail);
+let group :=
+  | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
+    let left = block b depth tail;
     let result = match peek b == 44 with
       | true -> (
         let comma = take b;
-        let rest = value_items (b, depth, 1); pair (b, left, rest)
+        let rest = value_items b depth 1; pair (b, left, rest)
       )
       | false -> left
     ;
-    let close = expect (b, 41);
+    let close = expect b 41;
     result
   )
 
 // Keep length and base on the stack. Each store consumes only a copy
 // of the base, so no scratch slot is needed between literal bytes.
-let fill_literal : (bytes, u32, u32, u32) -> u32 =
-  | (b, start, i, n) -> match i == n with
+let fill_literal :=
+  | (b : bytes) (start i n : u32) : u32 -> match i == n with
     | true -> 0
     | false -> (
-      let base = ins (b, 3);
-      let index = lit (b, i);
-      let at_byte = ins (b, 5);
-      let value = lit (b, get (b, start + i));
-      let stored = ins (b, 17);
-      fill_literal (b, start, i + 1, n)
+      let base = ins b 3;
+      let index = lit b i;
+      let at_byte = ins b 5;
+      let value = lit b (get (b, start + i));
+      let stored = ins b 17;
+      fill_literal b start (i + 1) n
     )
 
 let byte_literal : bytes -> u32 =
   | b -> (
     let p = position b - 12;
-    let n = word (b, p + 4);
-    let length = lit (b, n);
-    let region = emit (b, 14, word (b, at_allocate));
-    let swap = ins (b, 4);
-    let filled = fill_literal (b, word (b, p + 8), 0, n);
-    let order = ins (b, 4);
+    let n = word b (p + 4);
+    let length = lit b n;
+    let region = emit b 14 (word b at_allocate);
+    let swap = ins b 4;
+    let filled = fill_literal b (word b (p + 8)) 0 n;
+    let order = ins b 4;
     2
   )
 
-let atom : (bytes, u32, bool) -> u32 =
-  | (b, depth, tail) -> (
+let atom :=
+  | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
     let limit = match depth < 48 with
       | true -> 0
-      | false -> fail (b, 20);
+      | false -> fail b 20;
     let k = match peek b with
       | 0 when pipe_waits b depth -> 0
       | _ -> take b;
     match k with
-      | 40 -> group (b, depth + 1, tail)
+      | 40 -> group b (depth + 1) tail
       | 131 -> (
         let start = position b;
-        match atom (b, depth + 1, false) with
+        match atom b (depth + 1) false with
           | 1 -> 1
-          | _ -> at_token (b, start, 11)
+          | _ -> at_token b start 11
       )
       | 132 -> (
-        let _ = expect (b, 146);
+        let _ = expect b 146;
         byte_literal b
       )
       | 146 -> byte_literal b
-      | 1 -> (let number = lit (b, word (b, position b - 8)); 1)
-      | _ when k - 134 < 2 -> (let boolean = lit (b, 135 - k); 3)
-      | _ when k - 140 < 6 -> builtin (b, k, depth + 1)
+      | 1 -> (let number = lit b (word b (position b - 8)); 1)
+      | _ when k - 134 < 2 -> (let boolean = lit b (135 - k); 3)
+      | _ when k - 140 < 6 -> builtin b k (depth + 1)
       | _ when k < symbol_rows -> match pipe_waits b depth with
         | true -> piped_value b k
-        | false -> fail (b, 21)
-      | _ -> variable (b, k, depth + 1, tail)
+        | false -> fail b 21
+      | _ -> variable b k (depth + 1) tail
   )
 
 // Whether the stage that reads its inputs at this depth still has its
 // piped value to take. An application nested in the stage reads deeper.
 let pipe_waits :=
-  | (b : bytes) (depth : u32) : bool -> match word (b, at_piped) with
+  | (b : bytes) (depth : u32) : bool -> match word b at_piped with
     | 0 -> false
-    | _ -> word (b, at_piped_place) / 64 == depth
+    | _ -> word b at_piped_place / 64 == depth
 
 // Load the piped value where token k follows the written inputs. It opens
 // no input, so the caller reads it again. The end of the source, zero, was
@@ -310,11 +310,11 @@ let piped_value :=
   | (b : bytes) (k : u32) : u32 -> (
     let back = match k with
       | 0 -> 0
-      | _ -> save (b, at_cursor, position b - 12);
-    let kind = word (b, at_piped);
-    let slot = word (b, at_piped_place) % 64;
-    let load = load_range (b, slot, slot + width (b, kind));
-    let taken = save (b, at_piped, 0);
+      | _ -> save b at_cursor (position b - 12);
+    let kind = word b at_piped;
+    let slot = word b at_piped_place % 64;
+    let load = load_range b slot (slot + width (b, kind));
+    let taken = save b at_piped 0;
     kind
   )
 
@@ -325,24 +325,24 @@ let pipeline :=
   | (b : bytes) (left depth : u32) (tail : bool) : u32 -> match peek b with
     | 148 -> (
       let pipe = take b;
-      let slot = word (b, at_slot);
+      let slot = word b at_slot;
       let next = slot + width (b, left);
       let room = match next < 63 with
         | true -> 0
-        | false -> fail (b, 16);
-      let store = store_range (b, slot, next);
-      let used = save (b, at_slot, next);
-      let outer = word (b, at_piped);
-      let place = word (b, at_piped_place);
-      let held = save (b, at_piped, left);
-      let level = save (b, at_piped_place, slot + 64 * (depth + 1));
-      let result = atom (b, depth, tail);
-      let taken = match word (b, at_piped) with
+        | false -> fail b 16;
+      let store = store_range b slot next;
+      let used = save b at_slot next;
+      let outer = word b at_piped;
+      let place = word b at_piped_place;
+      let held = save b at_piped left;
+      let level = save b at_piped_place (slot + 64 * (depth + 1));
+      let result = atom b depth tail;
+      let taken = match word b at_piped with
         | 0 -> 0
-        | _ -> fail (b, 11);
-      let kind = save (b, at_piped, outer);
-      let restored = save (b, at_piped_place, place);
-      let free = save (b, at_slot, slot);
+        | _ -> fail b 11;
+      let kind = save b at_piped outer;
+      let restored = save b at_piped_place place;
+      let free = save b at_slot slot;
       pipeline b result depth tail
     )
     | _ -> left
@@ -367,11 +367,11 @@ let infix :=
     match level < least with
       | true -> left
       | false -> (
-        let first = equal_type (b, left, 1);
+        let first = equal_type b left 1;
         let token = take b;
-        let operand = atom (b, depth, false);
-        let right = equal_type (b, infix b operand depth (level + 1), 1);
-        let compiled = ins (b, op);
+        let operand = atom b depth false;
+        let right = equal_type b (infix b operand depth (level + 1)) 1;
+        let compiled = ins b op;
         let result = match level with
           | 1 -> 3
           | _ -> 1;
@@ -379,9 +379,9 @@ let infix :=
       )
   )
 
-let expr : (bytes, u32, bool) -> u32 =
-  | (b, depth, tail) -> (
-    let left = atom (b, depth, tail);
+let expr :=
+  | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
+    let left = atom b depth tail;
     let value = infix b left depth 1;
     pipeline b value depth tail
   )
@@ -391,32 +391,32 @@ let definitions : bytes -> u32 =
     | true -> 0
     | false -> (
       let p = position b;
-      let decl = expect (b, 128);
+      let decl = expect b 128;
       let id = take b;
-      match clause_cursor (b, p, id) with
-        | 0 -> (let skipped = skip_body (b, 0); definitions b)
+      match clause_cursor b p id with
+        | 0 -> (let skipped = skip_body b 0; definitions b)
         | _ -> (
-          let cursor = save (b, at_cursor, word (b, p + 4));
-          let active = save (b, at_function, id);
-          let start = save (b, id + 16, pc b);
-          let fixed = link (b, word (b, id + 20), start);
-          let reset = restore (b, binding_rows, 0);
-          let args = match word (b, p + 24) with
+          let cursor = save b at_cursor (word b (p + 4));
+          let active = save b at_function id;
+          let start = save b (id + 16) (pc b);
+          let fixed = link (b, word b (id + 20), start);
+          let reset = restore b binding_rows 0;
+          let args = match word b (p + 24) with
             | 139 -> (
               let (input, _) = clause_types b;
               input
             )
-            | _ -> pattern (b, word (b, id + 8));
-          let arrow = expect (b, 137);
-          let enter = frame (b, 5);
-          let reentry = save (b, at_reentry, pc b);
-          let slots = store_range (b, 0, word (b, at_slot));
-          let result = body_expr (b, 0, true);
-          let checked = match word (b, id + 12) with
-            | 0 -> save (b, id + 12, result)
-            | _ -> equal_type (b, result, word (b, id + 12));
-          let leave = frame (b, 6);
-          let ret = ins (b, 15);
+            | _ -> pattern (b, word b (id + 8));
+          let arrow = expect b 137;
+          let enter = frame b 5;
+          let reentry = save b at_reentry (pc b);
+          let slots = store_range b 0 (word b at_slot);
+          let result = body_expr b 0 true;
+          let checked = match word b (id + 12) with
+            | 0 -> save b (id + 12) result
+            | _ -> equal_type b result (word b (id + 12));
+          let leave = frame b 6;
+          let ret = ins b 15;
           definitions b
         )
     )
@@ -429,24 +429,24 @@ let {public} flush : (bytes, u32, u32) -> u32 =
       flush (b, pos + 1, end)
     )
 
-let {public} analyze : (bytes, bool) -> u32 =
-  | (b, executable) -> (
-    let length = ingest (b, 0);
-    let tokens = lex (b, 0, token_rows, 0);
-    let initial = save (b, at_cursor, token_rows);
+let {public} analyze :=
+  | (b : bytes) (executable : bool) : u32 -> (
+    let length = ingest b 0;
+    let tokens = lex b 0 token_rows 0;
+    let initial = save b at_cursor token_rows;
     let nonempty = match tokens == token_rows with
-      | true -> fail (b, 10)
+      | true -> fail b 10
       | false -> tokens;
     let names = predeclare b;
-    let rewind = save (b, at_cursor, token_rows);
+    let rewind = save b at_cursor token_rows;
     let declarations = signatures b;
     let call = runtime b;
-    let boundary = save (b, at_runtime_end, pc b);
-    let reset = save (b, at_cursor, token_rows);
+    let boundary = save b at_runtime_end (pc b);
+    let reset = save b at_cursor token_rows;
     let functions = definitions b;
     let target = match executable with
-      | true -> patch (b, call, word (b, entry_point b + 16))
+      | true -> patch b call (word b (entry_point b + 16))
       | false -> 0;
-    let magic = save (b, image_magic, 19939916);
+    let magic = save b image_magic 19939916;
     pc b
   )

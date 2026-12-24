@@ -120,30 +120,30 @@ let c_value_members :=
     | c_struct fields -> fields
 
 let c_narrower :=
-  | (x : u32, y : u32) : u32 -> match x < y with
+  | (x y : u32) : u32 -> match x < y with
     | true  -> x
     | false -> y
 
 // C parameters, counting a C string as one, a span or a callback as two
 // and an owned span as four, up to the first count above the limit.
 let c_param_count :=
-  | (params : c_params, n : u32) : u32 -> match params with
+  | (params : c_params) (n : u32) : u32 -> match params with
     | c_params_end                      -> n
     | c_param (_, later)                -> match n == c_param_limit with
       | true  -> n + 1
-      | false -> c_param_count (later, n + 1)
+      | false -> c_param_count later (n + 1)
     | c_string_param (_, _, _, later)   -> match n == c_param_limit with
       | true  -> n + 1
-      | false -> c_param_count (later, n + 1)
+      | false -> c_param_count later (n + 1)
     | c_bytes_param later               -> match c_param_limit < n + 2 with
       | true  -> n + 2
-      | false -> c_param_count (later, n + 2)
+      | false -> c_param_count later (n + 2)
     | c_owned_param later               -> match c_param_limit < n + 4 with
       | true  -> n + 4
-      | false -> c_param_count (later, n + 4)
+      | false -> c_param_count later (n + 4)
     | c_callback_param (_, _, _, later) -> match c_param_limit < n + 2 with
       | true  -> n + 2
-      | false -> c_param_count (later, n + 2)
+      | false -> c_param_count later (n + 2)
 
 let c_floating :=
   | (ty : c_type) : bool -> match ty with
@@ -154,18 +154,18 @@ let c_floating :=
     | c_boolean    -> false
 
 let c_prepend :=
-  | (pieces : c_pieces, later : c_passing) : c_passing -> match later with
+  | (pieces : c_pieces) (later : c_passing) : c_passing -> match later with
     | c_passing_ok passed     -> c_passing_ok (c_passed_as (pieces, passed))
     | c_passing_refused fault -> c_passing_refused fault
 
 let c_finish :=
-  | (returned : c_returned, passing : c_passing) : c_call -> match passing with
+  | (returned : c_returned) (passing : c_passing) : c_call -> match passing with
     | c_passing_ok passed     -> c_lowered (returned, passed)
     | c_passing_refused fault -> c_unlowered fault
 
 // A span's address and length as the two parameters before later.
 let c_span_pair :=
-  | (t : c_target, later : c_params) : c_params -> (
+  | (t : c_target) (later : c_params) : c_params -> (
     let length := match t with
       | linux_sysv64  -> c_unsigned 64
       | board_aapcs32 -> c_unsigned 32;
@@ -189,54 +189,54 @@ let c_string_result :=
 
 // The pieces of first, then those of second moved shift bytes up.
 let c_pieces_then :=
-  | (first : c_pieces, second : c_pieces, shift : u32) : c_pieces -> match first with
+  | (first second : c_pieces) (shift : u32) : c_pieces -> match first with
     | c_piece (from, count, home, later) ->
-      c_piece (from, count, home, c_pieces_then (later, second, shift))
+      c_piece (from, count, home, c_pieces_then later second shift)
     | c_pieces_end                       -> match second with
       | c_pieces_end                       -> c_pieces_end
       | c_piece (from, count, home, later) ->
-        c_piece (from + shift, count, home, c_pieces_then (c_pieces_end, later, shift))
+        c_piece (from + shift, count, home, c_pieces_then c_pieces_end later shift)
 
 // The first two arguments, lowered as consecutive parameters, joined into
 // the pieces of one, those of the second shift bytes up.
 let c_joined :=
-  | (passing : c_passing, shift : u32) : c_passing -> match passing with
+  | (passing : c_passing) (shift : u32) : c_passing -> match passing with
     | c_passing_refused fault -> c_passing_refused fault
     | c_passing_ok passed     -> match passed with
       | c_passed_end               -> passing
       | c_passed_as (first, later) -> match later with
         | c_passed_end                -> passing
         | c_passed_as (second, after) ->
-          c_passing_ok (c_passed_as (c_pieces_then (first, second, shift), after))
+          c_passing_ok (c_passed_as (c_pieces_then first second shift, after))
 
 // A span's address and length, or a callback's code pointer and context,
 // joined into one argument whose second part starts at the address's width.
 let c_paired :=
-  | (passing : c_passing, t : c_target) : c_passing ->
-    c_joined (passing, c_type_size (t, c_address))
+  | (passing : c_passing) (t : c_target) : c_passing ->
+    c_joined passing (c_type_size t c_address)
 
 // An owned span's address, length, context and release function joined
 // into one argument, each part an address's width after the one before.
 let c_owned_joined :=
-  | (passing : c_passing, t : c_target) : c_passing -> (
-    let width := c_type_size (t, c_address);
-    c_joined (c_joined (c_paired (passing, t), 2 * width), 3 * width)
+  | (passing : c_passing) (t : c_target) : c_passing -> (
+    let width := c_type_size t c_address;
+    c_joined (c_joined (c_paired passing t) (2 * width)) (3 * width)
   )
 
 // The class of eightbyte e, merged over its members: INTEGER 1 and SSE 2,
 // ordered so that merging keeps the smaller, and 3 before any member.
 // Natural alignment keeps every member inside one eightbyte.
 let sysv_class :=
-  | (fields : c_members, laid : c_layout, e : u32, i : u32, merged : u32) : u32 ->
+  | (fields : c_members) (laid : c_layout) (e i merged : u32) : u32 ->
     match fields with
       | c_members_end           -> merged
       | c_member (_, ty, later) -> (
-        let own := match c_member_offset (laid, i) / 8 == e with
+        let own := match c_member_offset laid i / 8 == e with
           | false -> 3
           | true  -> match c_floating ty with
             | true  -> 2
             | false -> 1;
-        sysv_class (later, laid, e, i + 1, c_narrower (merged, own))
+        sysv_class later laid e (i + 1) (c_narrower merged own)
       )
 
 // Integer and floating registers taken so far, and the next free byte of
@@ -245,20 +245,19 @@ let sysv_used := new (u32, u32, u32)
 
 // The registers a value of at most 16 bytes needs, counted from e.
 let sysv_needs :=
-  | (fields : c_members, laid : c_layout, e : u32, ints : u32, floats : u32)
-    : (u32, u32) -> (
+  | (fields : c_members) (laid : c_layout) (e ints floats : u32) : (u32, u32) -> (
     let c_layout (extent, _, _) := laid;
     match 8 * e < extent with
       | false -> (ints, floats)
-      | true  -> match sysv_class (fields, laid, e, 0, 3) with
-        | 2 -> sysv_needs (fields, laid, e + 1, ints, floats + 1)
-        | _ -> sysv_needs (fields, laid, e + 1, ints + 1, floats)
+      | true  -> match sysv_class fields laid e 0 3 with
+        | 2 -> sysv_needs fields laid (e + 1) ints (floats + 1)
+        | _ -> sysv_needs fields laid (e + 1) (ints + 1) floats
   )
 
 // Integer argument registers in order: rdi, rsi, rdx, rcx, r8, r9. Integer
 // result registers: rax, rdx.
 let sysv_core :=
-  | (returning : bool, k : u32) : u32 -> match returning with
+  | (returning : bool) (k : u32) : u32 -> match returning with
     | true  -> match k with
       | 0 -> 0
       | _ -> 2
@@ -272,25 +271,25 @@ let sysv_core :=
 
 // One piece per eightbyte from e, each in the next register of its class.
 let sysv_pieces :=
-  | (fields : c_members, laid : c_layout, e : u32, used : sysv_used,
-     returning : bool) : c_pieces -> (
+  | (fields : c_members) (laid : c_layout) (e : u32) (used : sysv_used)
+    (returning : bool) : c_pieces -> (
     let c_layout (extent, _, _) := laid;
     let sysv_used (ints, floats, stack) := used;
     let from := 8 * e;
     match from < extent with
       | false -> c_pieces_end
       | true  -> (
-        let count := c_narrower (8, extent - from);
-        match sysv_class (fields, laid, e, 0, 3) with
+        let count := c_narrower 8 (extent - from);
+        match sysv_class fields laid e 0 3 with
           | 2 -> (
             let next := sysv_used (ints, floats + 1, stack);
-            let later := sysv_pieces (fields, laid, e + 1, next, returning);
+            let later := sysv_pieces fields laid (e + 1) next returning;
             c_piece (from, count, c_float_register floats, later)
           )
           | _ -> (
             let next := sysv_used (ints + 1, floats, stack);
-            let later := sysv_pieces (fields, laid, e + 1, next, returning);
-            c_piece (from, count, c_core (sysv_core (returning, ints)), later)
+            let later := sysv_pieces fields laid (e + 1) next returning;
+            c_piece (from, count, c_core (sysv_core returning ints), later)
           )
       )
   )
@@ -299,47 +298,47 @@ let sysv_pieces :=
 // in the remaining registers, is copied whole to the next eightbyte of the
 // stack. Later arguments can still take the remaining registers.
 let sysv_params :=
-  | (params : c_params, position : u32, used : sysv_used) : c_passing ->
+  | (params : c_params) (position : u32) (used : sysv_used) : c_passing ->
     match params with
       | c_params_end                      -> c_passing_ok c_passed_end
       | c_bytes_param later               -> (
-        let pair := c_span_pair (linux_sysv64, later);
-        c_paired (sysv_params (pair, position, used), linux_sysv64)
+        let pair := c_span_pair linux_sysv64 later;
+        c_paired (sysv_params pair position used) linux_sysv64
       )
       | c_owned_param later               -> (
-        let four := c_span_pair (linux_sysv64, c_address_pair later);
-        c_owned_joined (sysv_params (four, position, used), linux_sysv64)
+        let four := c_span_pair linux_sysv64 (c_address_pair later);
+        c_owned_joined (sysv_params four position used) linux_sysv64
       )
       | c_callback_param (_, _, _, later) -> (
         let pair := c_address_pair later;
-        c_paired (sysv_params (pair, position, used), linux_sysv64)
+        c_paired (sysv_params pair position used) linux_sysv64
       )
       | c_string_param (_, _, _, later)   ->
-        sysv_params (c_string_address later, position, used)
+        sysv_params (c_string_address later) position used
       | c_param (value, later)            -> (
         let fields := c_value_members value;
-        match c_lay_out (linux_sysv64, fields) with
+        match c_lay_out linux_sysv64 fields with
           | c_refused (reason, member) -> c_passing_refused (position, reason, member)
           | c_laid_out laid            -> (
             let c_layout (extent, _, _) := laid;
             let sysv_used (ints_taken, floats_taken, stack) := used;
-            let (ints, floats) := sysv_needs (fields, laid, 0, 0, 0);
+            let (ints, floats) := sysv_needs fields laid 0 0 0;
             let fits := match true with
               | _ when 16 < extent             -> false
               | _ when 6 < ints_taken + ints -> false
               | _                              -> floats_taken + floats < 9;
             match fits with
               | true  -> (
-                let pieces := sysv_pieces (fields, laid, 0, used, false);
+                let pieces := sysv_pieces fields laid 0 used false;
                 let next := sysv_used (ints_taken + ints, floats_taken + floats, stack);
-                c_prepend (pieces, sysv_params (later, position + 1, next))
+                c_prepend pieces (sysv_params later (position + 1) next)
               )
               | false -> (
-                let at := c_round_up (stack, 8);
+                let at := c_round_up stack 8;
                 let pieces := c_piece (0, extent, c_stack_at at, c_pieces_end);
-                let stack_end := at + c_round_up (extent, 8);
+                let stack_end := at + c_round_up extent 8;
                 let next := sysv_used (ints_taken, floats_taken, stack_end);
-                c_prepend (pieces, sysv_params (later, position + 1, next))
+                c_prepend pieces (sysv_params later (position + 1) next)
               )
           )
       )
@@ -348,44 +347,44 @@ let sysv_params :=
 // passes in rdi, which then serves no argument. The callee returns the
 // address in rax.
 let sysv_lower :=
-  | (result : c_result, params : c_params) : c_call -> (
+  | (result : c_result) (params : c_params) : c_call -> (
     let unused := sysv_used (0, 0, 0);
     match result with
       | c_void            -> (
-        let passing := sysv_params (params, 1, unused);
-        c_finish (c_returns_nothing, passing)
+        let passing := sysv_params params 1 unused;
+        c_finish c_returns_nothing passing
       )
       | c_returning value -> (
         let fields := c_value_members value;
-        match c_lay_out (linux_sysv64, fields) with
+        match c_lay_out linux_sysv64 fields with
           | c_refused (reason, member) -> c_unlowered (0, reason, member)
           | c_laid_out laid            -> (
             let c_layout (extent, _, _) := laid;
             match 16 < extent with
               | true  -> (
                 let again := c_piece (0, 8, c_core 0, c_pieces_end);
-                let passing := sysv_params (params, 1, sysv_used (1, 0, 0));
-                c_finish (c_returns_through (c_core 7, again), passing)
+                let passing := sysv_params params 1 (sysv_used (1, 0, 0));
+                c_finish (c_returns_through (c_core 7, again)) passing
               )
               | false -> (
-                let pieces := sysv_pieces (fields, laid, 0, unused, true);
-                c_finish (c_returns_in pieces, sysv_params (params, 1, unused))
+                let pieces := sysv_pieces fields laid 0 unused true;
+                c_finish (c_returns_in pieces) (sysv_params params 1 unused)
               )
           )
       )
-      | c_returning_string _ -> sysv_lower (c_string_result 0, params)
+      | c_returning_string _ -> sysv_lower (c_string_result 0) params
   )
 
 // Words of a value from word k in consecutive core registers from core,
 // n of them, then tail.
 let arm_words :=
-  | (extent : u32, k : u32, core : u32, n : u32, tail : c_pieces) : c_pieces ->
+  | (extent k core n : u32) (tail : c_pieces) : c_pieces ->
     match n with
       | 0 -> tail
       | _ -> (
         let from := 4 * k;
-        let later := arm_words (extent, k + 1, core + 1, n - 1, tail);
-        c_piece (from, c_narrower (4, extent - from), c_core core, later)
+        let later := arm_words extent (k + 1) (core + 1) (n - 1) tail;
+        c_piece (from, c_narrower 4 (extent - from), c_core core, later)
       )
 
 // Stage C without floating point or doubleword alignment, with the next
@@ -396,47 +395,47 @@ let arm_words :=
 // each leaves no register. Any other argument goes whole to the stack
 // (C.6 to C.8). A value smaller than a word still takes a word.
 let arm_params :=
-  | (params : c_params, position : u32, ncrn : u32, nsaa : u32) : c_passing ->
+  | (params : c_params) (position ncrn nsaa : u32) : c_passing ->
     match params with
       | c_params_end                      -> c_passing_ok c_passed_end
       | c_bytes_param later               -> (
-        let pair := c_span_pair (board_aapcs32, later);
-        c_paired (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
+        let pair := c_span_pair board_aapcs32 later;
+        c_paired (arm_params pair position ncrn nsaa) board_aapcs32
       )
       | c_owned_param later               -> (
-        let four := c_span_pair (board_aapcs32, c_address_pair later);
-        c_owned_joined (arm_params (four, position, ncrn, nsaa), board_aapcs32)
+        let four := c_span_pair board_aapcs32 (c_address_pair later);
+        c_owned_joined (arm_params four position ncrn nsaa) board_aapcs32
       )
       | c_callback_param (_, _, _, later) -> (
         let pair := c_address_pair later;
-        c_paired (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
+        c_paired (arm_params pair position ncrn nsaa) board_aapcs32
       )
       | c_string_param (_, _, _, later)   ->
-        arm_params (c_string_address later, position, ncrn, nsaa)
+        arm_params (c_string_address later) position ncrn nsaa
       | c_param (value, later)            -> (
         let fields := c_value_members value;
         let next := position + 1;
-        match c_lay_out (board_aapcs32, fields) with
+        match c_lay_out board_aapcs32 fields with
           | c_refused (reason, member) -> c_passing_refused (position, reason, member)
           | c_laid_out laid            -> (
             let c_layout (extent, _, _) := laid;
             let words := (extent + 3) / 4;
             match true with
               | _ when ncrn + words < 5 -> (
-                let pieces := arm_words (extent, 0, ncrn, words, c_pieces_end);
-                c_prepend (pieces, arm_params (later, next, ncrn + words, nsaa))
+                let pieces := arm_words extent 0 ncrn words c_pieces_end;
+                c_prepend pieces (arm_params later next (ncrn + words) nsaa)
               )
               | _ when ncrn < 4           -> (
                 let split := 4 - ncrn;
                 let spilled := extent - 4 * split;
                 let stacked := c_piece (4 * split, spilled, c_stack_at 0, c_pieces_end);
-                let pieces := arm_words (extent, 0, ncrn, split, stacked);
+                let pieces := arm_words extent 0 ncrn split stacked;
                 let stack_end := 4 * ((spilled + 3) / 4);
-                c_prepend (pieces, arm_params (later, next, 4, stack_end))
+                c_prepend pieces (arm_params later next 4 stack_end)
               )
               | _                         -> (
                 let pieces := c_piece (0, extent, c_stack_at nsaa, c_pieces_end);
-                c_prepend (pieces, arm_params (later, next, 4, nsaa + 4 * words))
+                c_prepend pieces (arm_params later next 4 (nsaa + 4 * words))
               )
           )
       )
@@ -444,35 +443,35 @@ let arm_params :=
 // A result of at most four bytes lives in r0. A larger one lives in memory
 // at the address the caller passes in r0, and arguments start at r1 (A.4).
 let arm_lower :=
-  | (result : c_result, params : c_params) : c_call -> match result with
-    | c_void            -> c_finish (c_returns_nothing, arm_params (params, 1, 0, 0))
+  | (result : c_result) (params : c_params) : c_call -> match result with
+    | c_void            -> c_finish c_returns_nothing (arm_params params 1 0 0)
     | c_returning value -> (
       let fields := c_value_members value;
-      match c_lay_out (board_aapcs32, fields) with
+      match c_lay_out board_aapcs32 fields with
         | c_refused (reason, member) -> c_unlowered (0, reason, member)
         | c_laid_out laid            -> (
           let c_layout (extent, _, _) := laid;
           match extent < 5 with
             | true  -> (
               let pieces := c_piece (0, extent, c_core 0, c_pieces_end);
-              c_finish (c_returns_in pieces, arm_params (params, 1, 0, 0))
+              c_finish (c_returns_in pieces) (arm_params params 1 0 0)
             )
             | false -> (
               let through := c_returns_through (c_core 0, c_pieces_end);
-              c_finish (through, arm_params (params, 1, 1, 0))
+              c_finish through (arm_params params 1 1 0)
             )
         )
     )
-    | c_returning_string _ -> arm_lower (c_string_result 0, params)
+    | c_returning_string _ -> arm_lower (c_string_result 0) params
 
 // Lower a C signature of at most c_param_limit parameters on a target.
 let c_lower :=
-  | (t : c_target, result : c_result, params : c_params) : c_call ->
-    match c_param_limit < c_param_count (params, 0) with
+  | (t : c_target) (result : c_result) (params : c_params) : c_call ->
+    match c_param_limit < c_param_count params 0 with
       | true  -> c_too_many_params
       | false -> match t with
-        | linux_sysv64  -> sysv_lower (result, params)
-        | board_aapcs32 -> arm_lower (result, params)
+        | linux_sysv64  -> sysv_lower result params
+        | board_aapcs32 -> arm_lower result params
 
 // The C parameters of an invocation of a callback whose own parameters are
 // params: its context first, then those. Lowering a signature that takes a
@@ -484,7 +483,7 @@ let c_invocation_params :=
 // An owned span's release function is a callback that returns void. Its
 // own parameters, after the context, are the original address and length.
 let c_release_params :=
-  | (t : c_target) : c_params -> c_span_pair (t, c_params_end)
+  | (t : c_target) : c_params -> c_span_pair t c_params_end
 
 // The parameters with an output pointer after the last one.
 let c_with_slot :=
@@ -504,13 +503,13 @@ let c_with_slot :=
 // the status protocol reads no string, so the result position refuses it
 // as outside the profile.
 let c_lower_status :=
-  | (t : c_target, payload : c_result, params : c_params) : c_call -> (
+  | (t : c_target) (payload : c_result) (params : c_params) : c_call -> (
     let status := c_returning (c_scalar (c_signed 32));
-    let slotted := c_param_count (params, 0) + 1;
+    let slotted := c_param_count params 0 + 1;
     match payload with
-      | c_void               -> c_lower (t, status, params)
+      | c_void               -> c_lower t status params
       | c_returning _        -> match c_param_limit < slotted with
         | true  -> c_too_many_params
-        | false -> c_lower (t, status, c_with_slot params)
+        | false -> c_lower t status (c_with_slot params)
       | c_returning_string _ -> c_unlowered (0, c_outside_profile, 0)
   )

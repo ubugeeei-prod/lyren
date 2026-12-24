@@ -1,13 +1,13 @@
 let hover_json :=
   | (position : u32) -> (
     let head := document ("hover", "x", "\"id\":\"h\\\"\",");
-    let params := append (head, literal "},\"position\":");
-    cat (params, position, literal "}}")
+    let params := append head (literal "},\"position\":");
+    cat params position (literal "}}")
   )
 
 let ask_hover :=
-  | (c : client, line : u32, col : u32) -> (
-    let _ := submit (c, hover_json (point (line, col)));
+  | (c : client) (line col : u32) -> (
+    let _ := submit c (hover_json (point (line, col)));
     receive c
   )
 
@@ -16,35 +16,35 @@ let no_hover :=
 
 // The reply to hover request h" with a value and a range on one line.
 let hover_reply :=
-  | (markup : bytes, value : u32, line : u32, start : u32, end : u32) -> (
+  | (markup : bytes) (value line start end : u32) -> (
     let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"h\\\"\",\"result\":{";
     let open := literal "\"contents\":{\"kind\":\"";
-    let content := cat (open, literal markup, literal "\",\"value\":\"");
-    let result := cat (head, content, value);
+    let content := cat open (literal markup) (literal "\",\"value\":\"");
+    let result := cat head content value;
     let range := span (point (line, start), point (line, end));
-    let tail := cat (literal "\"},\"range\":", range, literal "}}");
-    append (result, tail)
+    let tail := cat (literal "\"},\"range\":") range (literal "}}");
+    append result tail
   )
 
 let hover_value :=
-  | (value : bytes, line : u32, start : u32, end : u32) ->
-    hover_reply ("plaintext", literal value, line, start, end)
+  | (value : bytes) (line start end : u32) ->
+    hover_reply "plaintext" (literal value) line start end
 
 let markdown_value :=
-  | (value : bytes, line : u32, start : u32, end : u32) ->
-    hover_reply ("markdown", literal value, line, start, end)
+  | (value : bytes) (line start end : u32) ->
+    hover_reply "markdown" (literal value) line start end
 
 let expect_hover :=
-  | (c : client, line : u32, col : u32, value : bytes, start : u32, end : u32) -> (
-    let reply := ask_hover (c, line, col);
-    exact (reply, hover_value (value, line, start, end))
+  | (c : client) (line col : u32) (value : bytes) (start end : u32) -> (
+    let reply := ask_hover c line col;
+    exact reply (hover_value value line start end)
   )
 
 let open_clean :=
-  | (path : bytes, text : u32) -> (
+  | (path : bytes) (text : u32) -> (
     let c := initialized path;
-    let _ := open_document (c, "x", "1", text);
-    let _ := contains (receive c, "\"diagnostics\":[]");
+    let _ := open_document c "x" "1" text;
+    let _ := contains (receive c) "\"diagnostics\":[]";
     c
   )
 
@@ -53,110 +53,110 @@ let latest_snapshot :=
     let head := literal "let pick : u32 -> u32 =\\r\\n  | seed -> (\\r\\n";
     let pair := literal "    let pair : (u32, bool) = (seed, true);\\r\\n";
     let copy := literal "    let copy = (pair, true);\\r\\n    seed\\r\\n  )";
-    let c := open_clean (path, cat (head, pair, copy));
-    let _ := expect_hover (c, 0, 4, "pick : u32 -> u32", 4, 8);
-    let _ := expect_hover (c, 2, 10, "pair : (u32, bool)", 8, 12);
-    let _ := expect_hover (c, 3, 19, "pair : (u32, bool)", 16, 20);
-    let _ := exact (ask_hover (c, 3, 20), no_hover 0);
-    let _ := expect_hover (c, 3, 9, "copy : ((u32, bool), bool)", 8, 12);
-    let update := patch (point (3, 22), point (3, 26), "42");
-    let _ := change (c, "x", 2, update);
-    let _ := contains (receive c, "\"version\":2");
-    let _ := change (c, "x", 1, replacement "stale");
-    let _ := expect_hover (c, 3, 9, "copy : ((u32, bool), u32)", 8, 12);
-    let _ := expect_hover (c, 4, 7, "seed : u32", 4, 8);
-    let _ := close_document (c, "x");
-    let _ := contains (ask_hover (c, 3, 9), "-32602");
-    finish (c, 0)
+    let c := open_clean path (cat head pair copy);
+    let _ := expect_hover c 0 4 "pick : u32 -> u32" 4 8;
+    let _ := expect_hover c 2 10 "pair : (u32, bool)" 8 12;
+    let _ := expect_hover c 3 19 "pair : (u32, bool)" 16 20;
+    let _ := exact (ask_hover c 3 20) (no_hover 0);
+    let _ := expect_hover c 3 9 "copy : ((u32, bool), bool)" 8 12;
+    let update := patch (point (3, 22)) (point (3, 26)) "42";
+    let _ := change c "x" 2 update;
+    let _ := contains (receive c) "\"version\":2";
+    let _ := change c "x" 1 (replacement "stale");
+    let _ := expect_hover c 3 9 "copy : ((u32, bool), u32)" 8 12;
+    let _ := expect_hover c 4 7 "seed : u32" 4 8;
+    let _ := close_document c "x";
+    let _ := contains (ask_hover c 3 9) "-32602";
+    finish c 0
   )
 
 let rejected_fragment :=
-  | (c : client, version : u32, text : bytes) -> (
-    let _ := change (c, "x", version, replacement text);
-    let _ := contains (receive c, "\"severity\":1");
-    exact (ask_hover (c, 0, 5), no_hover 0)
+  | (c : client) (version : u32) (text : bytes) -> (
+    let _ := change c "x" version (replacement text);
+    let _ := contains (receive c) "\"severity\":1";
+    exact (ask_hover c 0 5) (no_hover 0)
   )
 
 let recovered_facts :=
   | (path : bytes) -> (
-    let c := open_clean (path, literal "let wrap : u32 -> u32 = | x -> x");
-    let _ := expect_hover (c, 0, 5, "wrap : u32 -> u32", 4, 8);
-    let _ := rejected_fragment (c, 2, "let wrap : u32 -> u32 = | x -> (");
-    let _ := rejected_fragment (c, 3, "let wrap : u32 -> u32 = | x -> true");
+    let c := open_clean path (literal "let wrap : u32 -> u32 = | x -> x");
+    let _ := expect_hover c 0 5 "wrap : u32 -> u32" 4 8;
+    let _ := rejected_fragment c 2 "let wrap : u32 -> u32 = | x -> (";
+    let _ := rejected_fragment c 3 "let wrap : u32 -> u32 = | x -> true";
     let sum := literal "{\"text\":\"let maybe := (\\n  | none\\n  | some u32\\n)\\n\\n";
     let wrap := literal "let wrap : u32 -> maybe =\\n  | x -> some x\\n\\n";
     let call := literal "let call : u32 -> maybe =\\n  | x -> wrap x\"}";
-    let _ := change (c, "x", 4, cat (sum, wrap, call));
-    let _ := contains (receive c, "\"version\":4");
-    let _ := expect_hover (c, 1, 4, "none : maybe", 4, 8);
-    let _ := expect_hover (c, 6, 11, "some : u32 -> maybe", 9, 13);
-    let _ := expect_hover (c, 9, 10, "wrap : u32 -> maybe", 9, 13);
-    finish (c, 0)
+    let _ := change c "x" 4 (cat sum wrap call);
+    let _ := contains (receive c) "\"version\":4";
+    let _ := expect_hover c 1 4 "none : maybe" 4 8;
+    let _ := expect_hover c 6 11 "some : u32 -> maybe" 9 13;
+    let _ := expect_hover c 9 10 "wrap : u32 -> maybe" 9 13;
+    finish c 0
   )
 
 let repeated_names :=
   | (path : bytes) -> (
     let first := literal "let first : u32 -> u32 =\\n  | item -> item\\n\\n";
     let second := literal "let second : bool -> bool =\\n  | item -> item // item";
-    let c := open_clean (path, append (first, second));
-    let _ := expect_hover (c, 1, 13, "item : u32", 12, 16);
-    let _ := expect_hover (c, 4, 13, "item : bool", 12, 16);
-    let _ := exact (ask_hover (c, 4, 20), no_hover 0);
-    finish (c, 0)
+    let c := open_clean path (append first second);
+    let _ := expect_hover c 1 13 "item : u32" 12 16;
+    let _ := expect_hover c 4 13 "item : bool" 12 16;
+    let _ := exact (ask_hover c 4 20) (no_hover 0);
+    finish c 0
   )
 
 let invalid_position :=
-  | (c : client, position : bytes) -> (
-    let _ := submit (c, hover_json (literal position));
-    contains (receive c, "-32602")
+  | (c : client) (position : bytes) -> (
+    let _ := submit c (hover_json (literal position));
+    contains (receive c) "-32602"
   )
 
 let hover_positions :=
   | (path : bytes) -> (
-    let c := open_clean (path, literal "let id : u32 -> u32 = | x -> x");
+    let c := open_clean path (literal "let id : u32 -> u32 = | x -> x");
     let head := document ("hover", "x", "\"id\":2,");
-    let _ := submit (c, append (head, literal "}}}"));
-    let _ := contains (receive c, "-32602");
-    let _ := invalid_position (c, "{\"line\":-1,\"character\":4}");
-    let _ := invalid_position (c, "{\"line\":0,\"character\":4.2}");
-    let _ := invalid_position (c, "{\"line\":0,\"character\":\"4\"}");
-    let _ := contains (ask_hover (c, 0, 4294967295), "-32602");
-    let _ := exact (ask_hover (c, 1, 0), no_hover 0);
-    let _ := exact (ask_hover (c, 0, 80), no_hover 0);
-    let _ := exact (ask_hover (c, 0, 0), no_hover 0);
-    let _ := expect_hover (c, 0, 4, "id : u32 -> u32", 4, 6);
-    finish (c, 0)
+    let _ := submit c (append head (literal "}}}"));
+    let _ := contains (receive c) "-32602";
+    let _ := invalid_position c "{\"line\":-1,\"character\":4}";
+    let _ := invalid_position c "{\"line\":0,\"character\":4.2}";
+    let _ := invalid_position c "{\"line\":0,\"character\":\"4\"}";
+    let _ := contains (ask_hover c 0 4294967295) "-32602";
+    let _ := exact (ask_hover c 1 0) (no_hover 0);
+    let _ := exact (ask_hover c 0 80) (no_hover 0);
+    let _ := exact (ask_hover c 0 0) (no_hover 0);
+    let _ := expect_hover c 0 4 "id : u32 -> u32" 4 6;
+    finish c 0
   )
 
 let clause_hover :=
   | (path : bytes) -> (
     let pick := literal "let pick :=\\n  | (0 : u32) -> 1\\n  | (x : u32) -> x";
-    let c := open_clean (path, pick);
-    let _ := expect_hover (c, 2, 17, "x : u32", 17, 18);
+    let c := open_clean path pick;
+    let _ := expect_hover c 2 17 "x : u32" 17 18;
 
     let overlap := "let pick :=\\n  | (n : u32) -> 1\\n  | (x : u32) -> x";
-    let _ := change (c, "x", 2, replacement overlap);
-    let _ := contains (receive c, "\"code\":\"E40\"");
-    let _ := exact (ask_hover (c, 2, 17), no_hover 0);
-    finish (c, 0)
+    let _ := change c "x" 2 (replacement overlap);
+    let _ := contains (receive c) "\"code\":\"E40\"";
+    let _ := exact (ask_hover c 2 17) (no_hover 0);
+    finish c 0
   )
 
 // A suite has no enclosing program. Keep lint active and check explicit
 // dependent declarations even when a suite marker follows them.
 let suite_diagnostics :=
   | (path : bytes) -> (
-    let c := open_clean (path, literal "env.test (\\n)");
+    let c := open_clean path (literal "env.test (\\n)");
     let deep := "env.test (\\n  ((((true))))\\n)";
-    let _ := change (c, "x", 2, replacement deep);
-    let _ := contains (receive c, "\"code\":\"L1\"");
+    let _ := change c "x" 2 (replacement deep);
+    let _ := contains (receive c) "\"code\":\"L1\"";
 
     let invalid := "let t : type 0 := true\\n\\nenv.test (\\n)";
-    let _ := change (c, "x", 3, replacement invalid);
-    let _ := contains (receive c, "\"code\":\"E30\"");
+    let _ := change c "x" 3 (replacement invalid);
+    let _ := contains (receive c) "\"code\":\"E30\"";
 
-    let _ := change (c, "x", 4, replacement "env.test (\\n)");
-    let _ := contains (receive c, "\"version\":4,\"diagnostics\":[]");
-    finish (c, 0)
+    let _ := change c "x" 4 (replacement "env.test (\\n)");
+    let _ := contains (receive c) "\"version\":4,\"diagnostics\":[]";
+    finish c 0
   )
 
 let forward_hover :=
@@ -164,45 +164,45 @@ let forward_hover :=
     let head := literal "let f :=\\n  | (n : u32) -> next n\\n";
     let tail := literal "  | (b : bool) -> 1\\n\\n";
     let later := literal "let next := | (n : u32) : u32 -> n";
-    let c := open_clean (path, cat (head, tail, later));
-    let _ := expect_hover (c, 1, 17, "next : u32 -> u32", 17, 21);
+    let c := open_clean path (cat head tail later);
+    let _ := expect_hover c 1 17 "next : u32 -> u32" 17 21;
 
-    let remove := patch (point (4, 0), point (4, 34), "");
-    let _ := change (c, "x", 2, remove);
-    let _ := contains (receive c, "\"code\":\"E32\"");
-    let _ := exact (ask_hover (c, 1, 17), no_hover 0);
+    let remove := patch (point (4, 0)) (point (4, 34)) "";
+    let _ := change c "x" 2 remove;
+    let _ := contains (receive c) "\"code\":\"E32\"";
+    let _ := exact (ask_hover c 1 17) (no_hover 0);
 
-    let size_of := patch (point (1, 17), point (1, 23), "size (alloc n)");
-    let _ := change (c, "x", 3, size_of);
-    let _ := contains (receive c, "\"version\":3,\"diagnostics\":[]");
-    let _ := expect_hover (c, 1, 29, "n : u32", 29, 30);
-    finish (c, 0)
+    let size_of := patch (point (1, 17)) (point (1, 23)) "size (alloc n)";
+    let _ := change c "x" 3 size_of;
+    let _ := contains (receive c) "\"version\":3,\"diagnostics\":[]";
+    let _ := expect_hover c 1 29 "n : u32" 29 30;
+    finish c 0
   )
 
 let inferred_types :=
   | (path : bytes) -> (
     let text := literal "let double :=\\n  | (x : u32) -> x + x\\n";
-    let c := open_clean (path, text);
-    let _ := expect_hover (c, 0, 5, "double : u32 -> u32", 4, 10);
-    let _ := expect_hover (c, 1, 5, "x : u32", 5, 6);
-    let _ := expect_hover (c, 1, 17, "x : u32", 17, 18);
-    finish (c, 0)
+    let c := open_clean path text;
+    let _ := expect_hover c 0 5 "double : u32 -> u32" 4 10;
+    let _ := expect_hover c 1 5 "x : u32" 5 6;
+    let _ := expect_hover c 1 17 "x : u32" 17 18;
+    finish c 0
   )
 
 // Reselect the grammar after edits. A failed declaration invalidates even
 // the occurrences preceding it in the same dependent snapshot.
 let switch_grammar :=
   | (path : bytes) -> (
-    let c := open_clean (path, literal "let zero : level := 0");
-    let _ := expect_hover (c, 0, 4, "zero : level", 4, 8);
+    let c := open_clean path (literal "let zero : level := 0");
+    let _ := expect_hover c 0 4 "zero : level" 4 8;
 
     let invalid := "let zero : level := 0\\n\\nlet bad : bool := 0";
-    let _ := rejected_fragment (c, 2, invalid);
+    let _ := rejected_fragment c 2 invalid;
 
-    let _ := change (c, "x", 3, replacement "let zero := 0");
-    let _ := contains (receive c, "\"diagnostics\":[]");
-    let _ := expect_hover (c, 0, 4, "zero : u32", 4, 8);
-    finish (c, 0)
+    let _ := change c "x" 3 (replacement "let zero := 0");
+    let _ := contains (receive c) "\"diagnostics\":[]";
+    let _ := expect_hover c 0 4 "zero : u32" 4 8;
+    finish c 0
   )
 
 // A client that lists Markdown first among its hover formats.
@@ -212,31 +212,31 @@ let markdown_client :=
     let init := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",";
     let caps := literal "\"params\":{\"capabilities\":{\"textDocument\":{";
     let pref := literal "\"hover\":{\"contentFormat\":[\"markdown\"]}}}}}";
-    let _ := submit (c, cat (init, caps, pref));
-    let _ := contains (receive c, "\"completionProvider\"");
+    let _ := submit c (cat init caps pref);
+    let _ := contains (receive c) "\"completionProvider\"";
     c
   )
 
 let math_and_markup :=
   | (path : bytes) -> (
     let c := markdown_client path;
-    let _ := open_document (c, "x", "1", literal "// \\ud83d\\ude00 \\\\neg");
+    let _ := open_document c "x" "1" (literal "// \\ud83d\\ude00 \\\\neg");
     let _ := receive c;
     let head := document ("completion", "x", "\"id\":2,");
-    let pos := append (head, literal "},\"position\":");
-    let _ := submit (c, cat (pos, point (0, 10), literal "}}"));
+    let pos := append head (literal "},\"position\":");
+    let _ := submit c (cat pos (point (0, 10)) (literal "}}"));
     let items := receive c;
-    let _ := contains (items, "\"newText\":\"\\u00ac\"");
-    let _ := contains (items, "\"start\":{\"line\":0,\"character\":6}");
-    let _ := change (c, "x", 2, replacement "let a := 0");
+    let _ := contains items "\"newText\":\"\\u00ac\"";
+    let _ := contains items "\"start\":{\"line\":0,\"character\":6}";
+    let _ := change c "x" 2 (replacement "let a := 0");
     let _ := receive c;
-    let block := markdown_value ("~~~lyren\\na : u32\\n~~~", 0, 4, 5);
-    let _ := exact (ask_hover (c, 0, 4), block);
-    let _ := change (c, "x", 3, replacement "let a : level := 0");
+    let block := markdown_value "~~~lyren\\na : u32\\n~~~" 0 4 5;
+    let _ := exact (ask_hover c 0 4) block;
+    let _ := change c "x" 3 (replacement "let a : level := 0");
     let _ := receive c;
-    let level := markdown_value ("~~~lyren\\na : level\\n~~~", 0, 4, 5);
-    let _ := exact (ask_hover (c, 0, 4), level);
-    finish (c, 0)
+    let level := markdown_value "~~~lyren\\na : level\\n~~~" 0 4 5;
+    let _ := exact (ask_hover c 0 4) level;
+    finish c 0
   )
 
 // One documented declaration with two clauses. The use in main selects
@@ -246,10 +246,10 @@ let documented_pick :=
   | (_ : u32) -> (
     let alias := literal "let word : type 0 := u32\\n\\n/// Pick a word.\\n";
     let head := literal "let pick :=\\n  | (x : word) (y : word) -> x\\n";
-    let clauses := append (head, literal "  | (x : word) (b : bool) -> 0\\n\\n");
+    let clauses := append head (literal "  | (x : word) (b : bool) -> 0\\n\\n");
     let call := literal "let main : u32 -> u32 := pick 4294967295\\n\\n";
     let flag := literal "let flag :=\\n  | (word : word) -> pick word false";
-    cat (append (alias, clauses), call, flag)
+    cat (append alias clauses) call flag
   )
 
 let first_clause :=
@@ -260,8 +260,8 @@ let second_clause :=
 
 let open_pick :=
   | (c : client) -> (
-    let _ := open_document (c, "x", "1", documented_pick 0);
-    contains (receive c, "\"diagnostics\":[]")
+    let _ := open_document c "x" "1" (documented_pick 0);
+    contains (receive c) "\"diagnostics\":[]"
   )
 
 // Markdown keeps each clause on its own line at the declaration and
@@ -272,25 +272,25 @@ let markdown_documentation :=
     let _ := open_pick c;
     let doc := literal "\\n\\nPick a word\\\\.";
     let head := literal "~~~lyren\\npick :\\n  | ";
-    let both := cat (head, first_clause 0, literal "\\n  | ");
-    let layered := cat (both, second_clause 0, append (literal "\\n~~~", doc));
-    let _ := exact (ask_hover (c, 3, 4), hover_reply ("markdown", layered, 3, 4, 8));
+    let both := cat head (first_clause 0) (literal "\\n  | ");
+    let layered := cat both (second_clause 0) (append (literal "\\n~~~") doc);
+    let _ := exact (ask_hover c 3 4) (hover_reply "markdown" layered 3 4 8);
 
     let use := literal "~~~lyren\\npick : ";
-    let first := cat (use, first_clause 0, literal "\\n~~~\\n*clause 1 of 2*");
-    let main_use := hover_reply ("markdown", append (first, doc), 7, 25, 29);
-    let _ := exact (ask_hover (c, 7, 26), main_use);
-    let second := cat (use, second_clause 0, literal "\\n~~~\\n*clause 2 of 2*");
-    let flag_use := hover_reply ("markdown", append (second, doc), 10, 21, 25);
-    let _ := exact (ask_hover (c, 10, 22), flag_use);
+    let first := cat use (first_clause 0) (literal "\\n~~~\\n*clause 1 of 2*");
+    let main_use := hover_reply "markdown" (append first doc) 7 25 29;
+    let _ := exact (ask_hover c 7 26) main_use;
+    let second := cat use (second_clause 0) (literal "\\n~~~\\n*clause 2 of 2*");
+    let flag_use := hover_reply "markdown" (append second doc) 10 21 25;
+    let _ := exact (ask_hover c 10 22) flag_use;
 
-    let local := markdown_value ("~~~lyren\\nword : u32\\n~~~", 10, 26, 30);
-    let _ := exact (ask_hover (c, 10, 27), local);
-    let binder := markdown_value ("~~~lyren\\nword : u32\\n~~~", 10, 5, 9);
-    let _ := exact (ask_hover (c, 10, 6), binder);
-    let alias := markdown_value ("~~~lyren\\nword : type 0\\n~~~", 10, 12, 16);
-    let _ := exact (ask_hover (c, 10, 13), alias);
-    finish (c, 0)
+    let local := markdown_value "~~~lyren\\nword : u32\\n~~~" 10 26 30;
+    let _ := exact (ask_hover c 10 27) local;
+    let binder := markdown_value "~~~lyren\\nword : u32\\n~~~" 10 5 9;
+    let _ := exact (ask_hover c 10 6) binder;
+    let alias := markdown_value "~~~lyren\\nword : type 0\\n~~~" 10 12 16;
+    let _ := exact (ask_hover c 10 13) alias;
+    finish c 0
   )
 
 // Plain text keeps the single line of lr types and the comment as written.
@@ -299,14 +299,14 @@ let plain_documentation :=
     let c := initialized path;
     let _ := open_pick c;
     let doc := literal "\\n\\nPick a word.";
-    let both := cat (first_clause 0, literal " | ", second_clause 0);
-    let declared := cat (literal "pick : ", both, doc);
-    let at_declaration := hover_reply ("plaintext", declared, 3, 4, 8);
-    let _ := exact (ask_hover (c, 3, 4), at_declaration);
-    let selected := cat (literal "pick : ", first_clause 0, doc);
-    let at_call := hover_reply ("plaintext", selected, 7, 25, 29);
-    let _ := exact (ask_hover (c, 7, 26), at_call);
-    finish (c, 0)
+    let both := cat (first_clause 0) (literal " | ") (second_clause 0);
+    let declared := cat (literal "pick : ") both doc;
+    let at_declaration := hover_reply "plaintext" declared 3 4 8;
+    let _ := exact (ask_hover c 3 4) at_declaration;
+    let selected := cat (literal "pick : ") (first_clause 0) doc;
+    let at_call := hover_reply "plaintext" selected 7 25 29;
+    let _ := exact (ask_hover c 7 26) at_call;
+    finish c 0
   )
 
 let identity_text :=
@@ -314,53 +314,53 @@ let identity_text :=
 
 // Hover on id at (line, col), with documentation text when doc is nonempty.
 let expect_identity :=
-  | (c : client, line : u32, col : u32, doc : bytes) -> (
+  | (c : client) (line col : u32) (doc : bytes) -> (
     let signature := literal "id : forall (a : type 0) -> forall (x : a) -> a";
     let value := match size doc with
       | 0 -> signature
-      | _ -> cat (signature, literal "\\n\\n", literal doc);
-    let expected := hover_reply ("plaintext", value, line, col, col + 2);
-    exact (ask_hover (c, line, col), expected)
+      | _ -> cat signature (literal "\\n\\n") (literal doc);
+    let expected := hover_reply "plaintext" value line col (col + 2);
+    exact (ask_hover c line col) expected
   )
 
 let clean_edit :=
-  | (c : client, version : u32, update : u32) -> (
-    let _ := change (c, "x", version, update);
-    contains (receive c, "\"diagnostics\":[]")
+  | (c : client) (version update : u32) -> (
+    let _ := change c "x" version update;
+    contains (receive c) "\"diagnostics\":[]"
   )
 
 // Replace the whole document with JSON-escaped text.
 let replaced :=
-  | (text : u32) -> cat (literal "{\"text\":\"", text, literal "\"}")
+  | (text : u32) -> cat (literal "{\"text\":\"") text (literal "\"}")
 
 // Each hover reads the block above id in the snapshot it checks. A stale
 // version changes nothing. A blank line, an ordinary comment or a fourth
 // slash detaches the block, and so does a let outside column one.
 let documentation_edits :=
   | (path : bytes) -> (
-    let c := open_clean (path, append (literal "/// One.\\n", identity_text 0));
-    let _ := expect_identity (c, 1, 4, "One.");
-    let _ := clean_edit (c, 2, patch (point (0, 4), point (0, 8), "Two."));
-    let _ := change (c, "x", 1, replacement "stale");
-    let _ := expect_identity (c, 1, 4, "Two.");
-    let _ := clean_edit (c, 3, patch (point (1, 0), point (1, 0), "\\n"));
-    let _ := expect_identity (c, 2, 4, "");
-    let _ := clean_edit (c, 4, patch (point (1, 0), point (2, 0), "// note\\n"));
-    let _ := expect_identity (c, 2, 4, "");
-    let _ := clean_edit (c, 5, patch (point (1, 0), point (2, 0), ""));
-    let _ := expect_identity (c, 1, 4, "Two.");
-    let _ := clean_edit (c, 6, patch (point (0, 0), point (0, 0), "/"));
-    let _ := expect_identity (c, 1, 4, "");
+    let c := open_clean path (append (literal "/// One.\\n") (identity_text 0));
+    let _ := expect_identity c 1 4 "One.";
+    let _ := clean_edit c 2 (patch (point (0, 4)) (point (0, 8)) "Two.");
+    let _ := change c "x" 1 (replacement "stale");
+    let _ := expect_identity c 1 4 "Two.";
+    let _ := clean_edit c 3 (patch (point (1, 0)) (point (1, 0)) "\\n");
+    let _ := expect_identity c 2 4 "";
+    let _ := clean_edit c 4 (patch (point (1, 0)) (point (2, 0)) "// note\\n");
+    let _ := expect_identity c 2 4 "";
+    let _ := clean_edit c 5 (patch (point (1, 0)) (point (2, 0)) "");
+    let _ := expect_identity c 1 4 "Two.";
+    let _ := clean_edit c 6 (patch (point (0, 0)) (point (0, 0)) "/");
+    let _ := expect_identity c 1 4 "";
 
     // Lines of one paragraph stay apart in plain text. Blank lines part
     // paragraphs. Leading blanks and the CR of each CRLF are dropped.
     let paragraphs := literal "///  A\\r\\n/// B\\r\\n///\\r\\n///\\r\\n/// C\\r\\n";
-    let _ := clean_edit (c, 7, replaced (append (paragraphs, identity_text 0)));
-    let _ := expect_identity (c, 5, 4, "A\\nB\\n\\nC");
+    let _ := clean_edit c 7 (replaced (append paragraphs (identity_text 0)));
+    let _ := expect_identity c 5 4 "A\\nB\\n\\nC";
     let indented := literal "/// One.\\n let id :=\\n  | (a : type 0) (x : a) : a -> x";
-    let _ := clean_edit (c, 8, replaced indented);
-    let _ := expect_identity (c, 1, 5, "");
-    finish (c, 0)
+    let _ := clean_edit c 8 (replaced indented);
+    let _ := expect_identity c 1 5 "";
+    finish c 0
   )
 
 // Documentation is untrusted text. Markdown shows each punctuation byte
@@ -370,26 +370,26 @@ let documentation_escapes :=
   | (path : bytes) -> (
     let c := markdown_client path;
     let doc := literal "/// <b>x</b> [a](b) ![i](c) `d` *e* _u_ ~s~ #h &x |y\\n";
-    let _ := open_document (c, "x", "1", append (doc, identity_text 0));
-    let _ := contains (receive c, "\"diagnostics\":[]");
+    let _ := open_document c "x" "1" (append doc (identity_text 0));
+    let _ := contains (receive c) "\"diagnostics\":[]";
     // \<b\>x\<\/b\> \[a\]\(b\) \!\[i\]\(c\) \`d\` \*e\* \_u\_ \~s\~ \#h \&x \|y
     let tags := literal "\\\\<b\\\\>x\\\\<\\\\/b\\\\> \\\\[a\\\\]\\\\(b\\\\) ";
     let image := literal "\\\\!\\\\[i\\\\]\\\\(c\\\\) \\\\`d\\\\` \\\\*e\\\\* ";
     let marks := literal "\\\\_u\\\\_ \\\\~s\\\\~ \\\\#h \\\\&x \\\\|y";
     let head := literal "~~~lyren\\nid : forall (a : type 0) -> forall (x : a) -> a";
-    let block := append (head, literal "\\n~~~\\n\\n");
-    let value := cat (block, tags, append (image, marks));
-    let _ := exact (ask_hover (c, 1, 4), hover_reply ("markdown", value, 1, 4, 6));
-    finish (c, 0)
+    let block := append head (literal "\\n~~~\\n\\n");
+    let value := cat block tags (append image marks);
+    let _ := exact (ask_hover c 1 4) (hover_reply "markdown" value 1 4 6);
+    finish c 0
   )
 
 let plain_escapes :=
   | (path : bytes) -> (
     let quoted := literal "/// say \\\"hi\\\" \\\\ a\\u001bb\\u007fc\\td\\n";
-    let c := open_clean (path, append (quoted, identity_text 0));
+    let c := open_clean path (append quoted (identity_text 0));
     let shown := "say \\\"hi\\\" \\\\ a\xef\xbf\xbdb\xef\xbf\xbdc d";
-    let _ := expect_identity (c, 1, 4, shown);
-    finish (c, 0)
+    let _ := expect_identity c 1 4 shown;
+    finish c 0
   )
 
 // S0 rows name no declaration. A name spelled like a top-level let uses
@@ -403,42 +403,42 @@ let s0_documented :=
     let called := literal "/// Ignore a word.\\nlet call : u32 -> u32 =\\n";
     // Line 11 is a local let in column one, inside the parentheses.
     let inner := literal "/// Not a top-level comment.\\nlet local = pick x;\\n";
-    let body := cat (literal "  | x -> (\\n", inner, literal "    local\\n  )");
-    cat (cat (picked, seed, quoted), called, body)
+    let body := cat (literal "  | x -> (\\n") inner (literal "    local\\n  )");
+    cat (cat picked seed quoted) called body
   )
 
 let s0_documentation :=
   | (path : bytes) -> (
-    let c := open_clean (path, s0_documented 0);
+    let c := open_clean path (s0_documented 0);
     let picked := "pick : u32 -> u32\\n\\nPick the seed.";
-    let _ := expect_hover (c, 1, 4, picked, 4, 8);
-    let _ := expect_hover (c, 11, 13, picked, 12, 16);
-    let _ := expect_hover (c, 8, 4, "call : u32 -> u32\\n\\nIgnore a word.", 4, 8);
-    let _ := expect_hover (c, 12, 5, "local : u32", 4, 9);
-    let _ := expect_hover (c, 2, 4, "seed : u32", 4, 8);
-    finish (c, 0)
+    let _ := expect_hover c 1 4 picked 4 8;
+    let _ := expect_hover c 11 13 picked 12 16;
+    let _ := expect_hover c 8 4 "call : u32 -> u32\\n\\nIgnore a word." 4 8;
+    let _ := expect_hover c 12 5 "local : u32" 4 9;
+    let _ := expect_hover c 2 4 "seed : u32" 4 8;
+    finish c 0
   )
 
 let s0_markdown :=
   | (path : bytes) -> (
     let c := markdown_client path;
-    let _ := open_document (c, "x", "1", s0_documented 0);
-    let _ := contains (receive c, "\"diagnostics\":[]");
+    let _ := open_document c "x" "1" (s0_documented 0);
+    let _ := contains (receive c) "\"diagnostics\":[]";
     let value := "~~~lyren\\npick : u32 -> u32\\n~~~\\n\\nPick the seed\\\\.";
-    let _ := exact (ask_hover (c, 11, 13), markdown_value (value, 11, 12, 16));
-    finish (c, 0)
+    let _ := exact (ask_hover c 11 13) (markdown_value value 11 12 16);
+    finish c 0
   )
 
 let definition_json :=
   | (position : u32) -> (
     let head := document ("definition", "x", "\"id\":\"d\",");
-    let params := append (head, literal "},\"position\":");
-    cat (params, position, literal "}}")
+    let params := append head (literal "},\"position\":");
+    cat params position (literal "}}")
   )
 
 let ask_definition :=
-  | (c : client, line : u32, col : u32) -> (
-    let _ := submit (c, definition_json (point (line, col)));
+  | (c : client) (line col : u32) -> (
+    let _ := submit c (definition_json (point (line, col)));
     receive c
   )
 
@@ -447,14 +447,14 @@ let no_definition :=
 
 // The declaration's own name, in document x, is the definition.
 let expect_definition :=
-  | (c : client, line : u32, col : u32, target : u32) -> (
+  | (c : client) (line col target : u32) -> (
     let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"d\",\"result\":";
-    let location := cat (literal "{\"uri\":\"x\",\"range\":", target, literal "}}");
-    exact (ask_definition (c, line, col), append (head, location))
+    let location := cat (literal "{\"uri\":\"x\",\"range\":") target (literal "}}");
+    exact (ask_definition c line col) (append head location)
   )
 
 let name_span :=
-  | (line : u32, start : u32, end : u32) ->
+  | (line start end : u32) ->
     span (point (line, start), point (line, end))
 
 // Every use of pick goes to its declaration, whichever clause it selects.
@@ -463,68 +463,68 @@ let dependent_definitions :=
   | (path : bytes) -> (
     let c := markdown_client path;
     let _ := open_pick c;
-    let pick := name_span (3, 4, 8);
-    let _ := expect_definition (c, 7, 26, pick);
-    let _ := expect_definition (c, 10, 22, pick);
-    let _ := expect_definition (c, 3, 5, pick);
-    let _ := expect_definition (c, 10, 13, name_span (0, 4, 8));
-    let _ := expect_definition (c, 10, 27, name_span (10, 5, 9));
-    let _ := exact (ask_definition (c, 6, 0), no_definition 0);
-    finish (c, 0)
+    let pick := name_span 3 4 8;
+    let _ := expect_definition c 7 26 pick;
+    let _ := expect_definition c 10 22 pick;
+    let _ := expect_definition c 3 5 pick;
+    let _ := expect_definition c 10 13 (name_span 0 4 8);
+    let _ := expect_definition c 10 27 (name_span 10 5 9);
+    let _ := exact (ask_definition c 6 0) (no_definition 0);
+    finish c 0
   )
 
 // S0 resolves the same way, including a call before its declaration.
 let s0_definitions :=
   | (path : bytes) -> (
-    let c := open_clean (path, s0_documented 0);
-    let _ := expect_definition (c, 11, 13, name_span (1, 4, 8));
-    let _ := expect_definition (c, 8, 4, name_span (8, 4, 8));
-    let _ := exact (ask_definition (c, 12, 5), no_definition 0);
+    let c := open_clean path (s0_documented 0);
+    let _ := expect_definition c 11 13 (name_span 1 4 8);
+    let _ := expect_definition c 8 4 (name_span 8 4 8);
+    let _ := exact (ask_definition c 12 5) (no_definition 0);
     let head := literal "let f :=\\n  | (n : u32) -> next n\\n";
     let later := literal "  | (b : bool) -> 1\\n\\nlet next := | (n : u32) : u32 -> n";
-    let _ := change (c, "x", 2, replaced (append (head, later)));
-    let _ := contains (receive c, "\"version\":2");
-    let _ := expect_definition (c, 1, 18, name_span (4, 4, 8));
-    let _ := contains (ask_definition (c, 1, 4294967295), "-32602");
-    let _ := close_document (c, "x");
-    let _ := contains (ask_definition (c, 1, 18), "-32602");
-    finish (c, 0)
+    let _ := change c "x" 2 (replaced (append head later));
+    let _ := contains (receive c) "\"version\":2";
+    let _ := expect_definition c 1 18 (name_span 4 4 8);
+    let _ := contains (ask_definition c 1 4294967295) "-32602";
+    let _ := close_document c "x";
+    let _ := contains (ask_definition c 1 18) "-32602";
+    finish c 0
   )
 
 // Ask for references or highlights. Highlights ignore the context.
 let reference_json :=
-  | (method : bytes, position : u32, include : bytes) -> (
+  | (method : bytes) (position : u32) (include : bytes) -> (
     let head := document (method, "x", "\"id\":\"r\",");
-    let params := append (head, literal "},\"position\":");
+    let params := append head (literal "},\"position\":");
     let option := literal ",\"context\":{\"includeDeclaration\":";
-    cat (params, position, cat (option, literal include, literal "}}}"))
+    cat params position (cat option (literal include) (literal "}}}"))
   )
 
 let ask_references :=
-  | (c : client, method : bytes, line : u32, col : u32, include : bytes) -> (
-    let _ := submit (c, reference_json (method, point (line, col), include));
+  | (c : client) (method : bytes) (line col : u32) (include : bytes) -> (
+    let _ := submit c (reference_json method (point (line, col)) include);
     receive c
   )
 
 let reference_reply :=
   | (items : u32) -> (
     let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"r\",\"result\":";
-    cat (head, items, literal "}")
+    cat head items (literal "}")
   )
 
 let found_at :=
-  | (line : u32, start : u32, end : u32) ->
-    cat (literal "{\"uri\":\"x\",\"range\":", name_span (line, start, end), literal "}")
+  | (line start end : u32) ->
+    cat (literal "{\"uri\":\"x\",\"range\":") (name_span line start end) (literal "}")
 
 let lit :=
-  | (line : u32, start : u32, end : u32) ->
-    cat (literal "{\"range\":", name_span (line, start, end), literal ",\"kind\":1}")
+  | (line start end : u32) ->
+    cat (literal "{\"range\":") (name_span line start end) (literal ",\"kind\":1}")
 
 let listed :=
-  | (a : u32, b : u32) -> cat (a, literal ",", b)
+  | (a : u32, b : u32) -> cat a (literal ",") b
 
 let bracketed :=
-  | (items : u32) -> cat (literal "[", items, literal "]")
+  | (items : u32) -> cat (literal "[") items (literal "]")
 
 // Every name introduced by the same declaration or binder, in source
 // order. The parameter word and the alias word stay apart.
@@ -532,42 +532,42 @@ let dependent_references :=
   | (path : bytes) -> (
     let c := initialized path;
     let _ := open_pick c;
-    let calls := listed (found_at (7, 25, 29), found_at (10, 21, 25));
-    let all := bracketed (listed (found_at (3, 4, 8), calls));
+    let calls := listed (found_at 7 25 29, found_at 10 21 25);
+    let all := bracketed (listed (found_at 3 4 8, calls));
     let refs := "references";
-    let _ := exact (ask_references (c, refs, 7, 26, "true"), reference_reply all);
+    let _ := exact (ask_references c refs 7 26 "true") (reference_reply all);
     let uses := reference_reply (bracketed calls);
-    let _ := exact (ask_references (c, refs, 3, 5, "false"), uses);
-    let local := bracketed (listed (found_at (10, 5, 9), found_at (10, 26, 30)));
-    let _ := exact (ask_references (c, refs, 10, 27, "true"), reference_reply local);
-    let alias := listed (found_at (0, 4, 8), found_at (4, 9, 13));
-    let fields := listed (found_at (4, 20, 24), found_at (5, 9, 13));
-    let annotations := listed (fields, found_at (10, 12, 16));
-    let words := bracketed (cat (alias, literal ",", annotations));
-    let _ := exact (ask_references (c, refs, 10, 13, "true"), reference_reply words);
-    let marks := bracketed (listed (lit (10, 5, 9), lit (10, 26, 30)));
+    let _ := exact (ask_references c refs 3 5 "false") uses;
+    let local := bracketed (listed (found_at 10 5 9, found_at 10 26 30));
+    let _ := exact (ask_references c refs 10 27 "true") (reference_reply local);
+    let alias := listed (found_at 0 4 8, found_at 4 9 13);
+    let fields := listed (found_at 4 20 24, found_at 5 9 13);
+    let annotations := listed (fields, found_at 10 12 16);
+    let words := bracketed (cat alias (literal ",") annotations);
+    let _ := exact (ask_references c refs 10 13 "true") (reference_reply words);
+    let marks := bracketed (listed (lit 10 5 9, lit 10 26 30));
     let lights := "documentHighlight";
-    let _ := exact (ask_references (c, lights, 10, 6, "false"), reference_reply marks);
+    let _ := exact (ask_references c lights 10 6 "false") (reference_reply marks);
     let none := reference_reply (literal "null");
-    let _ := exact (ask_references (c, refs, 6, 0, "true"), none);
-    finish (c, 0)
+    let _ := exact (ask_references c refs 6 0 "true") none;
+    finish c 0
   )
 
 // S0 references come from lr types rows. A name spelled like a top-level
 // declaration uses it. A local has no S0 references yet.
 let s0_references :=
   | (path : bytes) -> (
-    let c := open_clean (path, s0_documented 0);
+    let c := open_clean path (s0_documented 0);
     let refs := "references";
-    let both := bracketed (listed (found_at (1, 4, 8), found_at (11, 12, 16)));
-    let _ := exact (ask_references (c, refs, 11, 13, "true"), reference_reply both);
-    let call := reference_reply (bracketed (found_at (11, 12, 16)));
-    let _ := exact (ask_references (c, refs, 1, 5, "false"), call);
-    let marks := bracketed (listed (lit (1, 4, 8), lit (11, 12, 16)));
+    let both := bracketed (listed (found_at 1 4 8, found_at 11 12 16));
+    let _ := exact (ask_references c refs 11 13 "true") (reference_reply both);
+    let call := reference_reply (bracketed (found_at 11 12 16));
+    let _ := exact (ask_references c refs 1 5 "false") call;
+    let marks := bracketed (listed (lit 1 4 8, lit 11 12 16));
     let lights := "documentHighlight";
-    let _ := exact (ask_references (c, lights, 1, 5, "false"), reference_reply marks);
+    let _ := exact (ask_references c lights 1 5 "false") (reference_reply marks);
     let none := reference_reply (literal "null");
-    let _ := exact (ask_references (c, refs, 12, 5, "true"), none);
-    let _ := exact (ask_references (c, refs, 3, 0, "true"), none);
-    finish (c, 0)
+    let _ := exact (ask_references c refs 12 5 "true") none;
+    let _ := exact (ask_references c refs 3 0 "true") none;
+    finish c 0
   )

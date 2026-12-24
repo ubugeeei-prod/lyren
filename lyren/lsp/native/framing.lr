@@ -17,7 +17,7 @@ let lead_byte :=
     | _              -> 255)
 
 let continuation_byte :=
-  | (pending : u32, x : u32) -> match true with
+  | (pending x : u32) -> match true with
     | _ when 63 < x - 128 -> 255
     | _ -> match pending with
       | 224 when x < 160 -> 255
@@ -31,15 +31,15 @@ let continuation_byte :=
       | _                -> pending - 1
 
 let utf8 :=
-  | (b : bytes, i : u32, end : u32, pending : u32) : u32 -> match true with
+  | (b : bytes) (i end pending : u32) : u32 -> match true with
     | _ when i == end       -> pending
     | _ when pending == 255 -> 255
     | _ -> (
       let x := get (b, i);
       match pending with
-        | 0 when x < 128 -> utf8 (b, i + 1, end, 0)
-        | 0              -> utf8 (b, i + 1, end, lead_byte x)
-        | _ -> utf8 (b, i + 1, end, continuation_byte (pending, x))
+        | 0 when x < 128 -> utf8 b (i + 1) end 0
+        | 0              -> utf8 b (i + 1) end (lead_byte x)
+        | _ -> utf8 b (i + 1) end (continuation_byte pending x)
     )
 
 let lowercase :=
@@ -48,22 +48,22 @@ let lowercase :=
     | false -> x
 
 let length_field :=
-  | (b : bytes, key : bytes, i : u32) : bool -> match true with
+  | (b key : bytes) (i : u32) : bool -> match true with
     | _ when i == 14 -> true
     | _ when lowercase (get (b, i)) == get (key, i) ->
-      length_field (b, key, i + 1)
+      length_field b key (i + 1)
     | _ -> false
 
 let colon :=
-  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+  | (b : bytes) (i end : u32) : u32 -> match true with
     | _ when i == end           -> io_fail "invalid LSP header\n"
     | _ when get (b, i) == 58 -> i
-    | _                         -> colon (b, i + 1, end)
+    | _                         -> colon b (i + 1) end
 
 // Header lines are already valid UTF-8. Match the whitespace accepted by
 // trim around a decimal length, including nonbreaking and ideographic space.
 let space_width :=
-  | (b : bytes, i : u32) -> match get (b, i) with
+  | (b : bytes) (i : u32) -> match get (b, i) with
     | 9   -> 1
     | 11  -> 1
     | 12  -> 1
@@ -91,30 +91,30 @@ let space_width :=
     | _ -> 0
 
 let skip_space :=
-  | (b : bytes, i : u32, end : u32) : u32 -> match i == end with
+  | (b : bytes) (i end : u32) : u32 -> match i == end with
     | true  -> i
     | false -> (
-      let width := space_width (b, i);
+      let width := space_width b i;
       match width with
         | 0 -> i
-        | _ -> skip_space (b, i + width, end)
+        | _ -> skip_space b (i + width) end
     )
 
 // Bound each step before another multiplication can wrap a u32.
 let read_length :=
-  | (b : bytes, i : u32, end : u32, n : u32) : u32 -> match true with
+  | (b : bytes) (i end n : u32) : u32 -> match true with
     | _ when 8388608 < n -> io_fail "message too large\n"
     | _ when i == end    -> n
     | _ -> (
       let digit := get (b, i) - 48;
       match true with
-        | _ when digit < 10 -> read_length (b, i + 1, end, n * 10 + digit)
-        | _ when skip_space (b, i, end) == end -> n
+        | _ when digit < 10 -> read_length b (i + 1) end (n * 10 + digit)
+        | _ when skip_space b i end == end -> n
         | _ -> io_fail "invalid Content-Length\n"
     )
 
 let content_length :=
-  | (b : bytes, i : u32, end : u32) -> (
+  | (b : bytes) (i end : u32) -> (
     let start := match true with
       | _ when i == end          -> io_fail "invalid Content-Length\n"
       | _ when get (b, i) == 43 -> i + 1
@@ -122,23 +122,23 @@ let content_length :=
     match true with
       | _ when start == end -> io_fail "invalid Content-Length\n"
       | _ when 9 < get (b, start) - 48 -> io_fail "invalid Content-Length\n"
-      | _ -> read_length (b, start, end, 0)
+      | _ -> read_length b start end 0
   )
 
 let header_field :=
-  | (b : bytes, key : bytes, end : u32, prior : u32) -> (
-    let split := colon (b, 0, end);
+  | (b key : bytes) (end prior : u32) -> (
+    let split := colon b 0 end;
     match split with
-      | _ when 0 < utf8 (b, 0, end, 0) -> io_fail "invalid LSP header\n"
-      | 14 when length_field (b, key, 0) -> match prior with
-        | 4294967295 -> content_length (b, skip_space (b, 15, end), end)
+      | _ when 0 < utf8 b 0 end 0 -> io_fail "invalid LSP header\n"
+      | 14 when length_field b key 0 -> match prior with
+        | 4294967295 -> content_length b (skip_space b 15 end) end
         | _          -> io_fail "duplicate Content-Length\n"
       | _ -> prior
   )
 
 // Read exactly through CRLF. A peer can wait for a reply with stdin open.
 let header_line :=
-  | (b : bytes, i : u32, left : u32) : u32 -> match i == left with
+  | (b : bytes) (i left : u32) : u32 -> match i == left with
     | true -> io_fail "invalid LSP header\n"
     | false -> (
       let x := read 0;
@@ -150,39 +150,39 @@ let header_line :=
         | 10 -> io_fail "invalid LSP header\n"
         | _  -> (
           let _ := put (b, i, x);
-          header_line (b, i + 1, left)
+          header_line b (i + 1) left
         )
     )
 
 let frame_size :=
-  | (b : bytes, key : bytes, left : u32, prior : u32) : u32 -> (
-    let n := header_line (b, 0, left);
+  | (b key : bytes) (left prior : u32) : u32 -> (
+    let n := header_line b 0 left;
     match n with
       | 0 when left == header_limit -> 4294967295
       | 0                           -> io_fail "invalid LSP header\n"
       | 2 when prior == 4294967295 -> io_fail "missing Content-Length\n"
       | 2 -> prior
-      | _ -> frame_size (b, key, left - n, header_field (b, key, n - 2, prior))
+      | _ -> frame_size b key (left - n) (header_field b key (n - 2) prior)
   )
 
 // The router only reads the length for an oversized body. Drain and check
 // the entire frame anyway so invalid UTF-8 still takes precedence.
 let payload :=
-  | (b : bytes, left : u32, pending : u32) : bool -> match left with
+  | (b : bytes) (left pending : u32) : bool -> match left with
     | 0 -> pending == 0
     | _ -> (
       let n := match left < json_limit with
         | true  -> left
         | false -> json_limit;
-      let _ := read_body (b, 6, n);
-      let next := validate_chunk (b, n, pending);
-      payload (b, left - n, next)
+      let _ := read_body b 6 n;
+      let next := validate_chunk b n pending;
+      payload b (left - n) next
     )
 
 let decimal_start :=
-  | (b : bytes, end : u32, n : u32) : u32 -> (
+  | (b : bytes) (end n : u32) : u32 -> (
     let _ := put (b, end - 1, 48 + n % 10);
     match n < 10 with
       | true  -> end - 1
-      | false -> decimal_start (b, end - 1, n / 10)
+      | false -> decimal_start b (end - 1) (n / 10)
   )
