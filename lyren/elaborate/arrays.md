@@ -31,3 +31,39 @@ elements of an array where a loan of a slice of them belongs. That view is
 missing, so such an argument is unsupported, while shared access to an array
 where a `mut (slice t)` belongs, or a slice of another element type, is a type
 error. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
+
+## Slices
+
+`xs[a..b]` borrows the elements of an array or a slice from `a` up to `b`,
+without `b`, by [chapter
+21](../.x/spec/21-resources.md#places-bits-and-raw-memory). It copies none. With
+two numeral bounds its type is `slice t n` for their difference `n`, so
+`xs[1..4]` of an `array u8 5` is a `slice u8 3`, and `xs[5..5]` is empty.
+Otherwise the length is hidden, a `slice t`, which a `slice t n` also passes
+for. `mut xs[a..b]` borrows the elements exclusively and gives a `mut (slice t
+n)`. Of a shared loan or a shared slice that is a type error. An input `mut
+(slice t)` takes `xs[a..b]` exclusively without the word, as any `mut` input
+does.
+
+A range past the length or one that runs backwards is a type error. Besides
+numerals, the forms `0..n` and `i..c` with a numeral `c` are checked when a
+mask, a `fin` or a guard proves the bound, as for `xs[i]`. Any other bound is
+unsupported. Chapter 30 lets `xs[i]` request `fail bounds` and names no failure
+for a range, so an unproven range waits for a rule. The bounds may have any
+integer type, as an index may.
+
+A slice keeps its elements borrowed as long as a name that holds it is used, by
+[chapter 21](../.x/spec/21-resources.md#usage-and-lifetime) and the conflict
+table of [chapter 26](../.x/spec/26-destruction.md#borrow-checking). Ranges that
+share no element do not conflict. An access that conflicts makes the name stale,
+and a later use of that name is an ownership error at the access. Copies of a
+shared slice, a slice of a slice and the result of a call with one argument
+borrow the same elements. No slice of an array leaves the scope of the array. A
+call with several arguments does not say which loan its result keeps, so a
+conflict with one is unsupported, and so are a clause value or a future that
+uses a name that holds a slice, a match whose arms give slices, a range of a
+field, of a text or of an array without a name, and `length`, `slice.at` and
+`slice.split_at`. An array where a slice is expected is unsupported too, since
+[chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
+until user views exist. [TYP.SLICE](../.x/tests/types/slice/ranges.lyr) and
+[MEM.BORROW](../.x/tests/ownership/borrows/slices.lyr) show each case.

@@ -60,30 +60,33 @@ files. The second starts with the first six of them.
 14. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
     arguments of a call, whose places it lends to the call, and orders those
     of a pipeline.
+12. [borrows.lyr](borrows.lyr) keeps the loans of the elements that a
+    [slice](arrays.md#slices) borrows, also past the call or name that took them.
 15. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
-16. [expressions.lyr](expressions.lyr) checks names, applications, groups,
+17. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
-17. [operators.lyr](operators.lyr) checks the infix operators on integers
+18. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
 18. [exact.lyr](exact.lyr) checks what `nat` and `int` do beyond the rule of
     a fixed width, and arithmetic on numerals alone.
 19. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-20. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+21. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
     element `xs[i]`.
+18. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
 21. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
 22. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-23. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-24. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-25. [declarations.lyr](declarations.lyr) checks clauses and declarations
+25. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+26. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+27. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-26. [records.lyr](records.lyr) checks record declarations with field
+28. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-27. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+29. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
 28. [variants.lyr](variants.lyr) checks the patterns on a sum.
 29. [regions.lyr](regions.lyr) rejects a box that outlives its arena.
@@ -250,7 +253,7 @@ used that way.
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
 [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
-`array t n`, `slice t`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared
+`array t n`, `slice t`, `slice t n`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared
 sum with its argument, `provider`, `fin n`, `layout packed t`, `layout c t` or
 `layout (align n) t` for a record `t` or a function `a -> b`. `ref {r} t` and
 `mut {r} t` name the region of a loan, which the effect `state r` may name
@@ -338,7 +341,7 @@ or an exhausted limit is never a rejection.
 | Limit | Bound |
 | --- | --- |
 | `declarations` | 1,024 in 1,024 name buckets |
-| `bindings` | 512 in scope, and 512 distinct numerals in a match |
+| `bindings` | 512 in scope, 512 distinct numerals in a match, and 128 loans of elements |
 | `types` | 4,096 records of 16 bytes |
 | `steps` | 400,000 in each filter. A step of a [layout query](layouts.md#layout-queries) takes eight of them |
 | `depth` | 240 native frames that nested walks take, 48 levels of a type or a parameter summary, and 37 to 74 of an expression in the checker, which starts at 16 |
@@ -404,7 +407,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 119,888 bytes beside the syntax arena, and that of the
+The arena takes 124,004 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
@@ -567,9 +570,10 @@ pure function one that logs is rejected where full Lyren would give the match th
 type that may log. The loans that values keep are followed inside one
 clause and by place, not by field, and a call's result keeps them by its
 type alone, see [kept loans](loans.md), which lists the uses that are
-unsupported. A clause value that owns a future and never runs still ends
+unsupported. Loans of [elements](arrays.md#slices) are followed by range. A clause
+value that owns a future and never runs still ends
 that future's loan unchecked. The checker never
-runs a program. No unit can construct a slice or a vector yet, and the
+runs a program. No unit can construct a vector yet, and the
 evaluator cannot run a pointer operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the

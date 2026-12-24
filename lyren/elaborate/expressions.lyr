@@ -2,7 +2,8 @@
 // it to the current computation. A place uses the given mode. Any other
 // expression yields a fresh temporary, which the caller may consume. A value
 // of a type that holds no loan ends those that its parts took, unless it is
-// a field that is lent and not read.
+// a field that is lent and not read. An element that is only lent has its
+// own type, not one of a loan, so its loan stays too.
 let synth :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let at     := node_start b node;
@@ -13,12 +14,19 @@ let synth :=
         | false -> 0
         | true  -> (
           let base := loan_count e;
+          let mark := borrow_count e;
           let ty   := ascend_by e frames (synth_node b e node how);
           let _    := match true with
             | _ when loan_count e = base    -> 0
             | _ when lends_field b node how -> 0
             | _ when loan_free e ty         -> end_value e base held_by_value false
             | _                             -> 0;
+          let lends := match how = use_shared with
+            | true  -> node_kind b (unwrapped b node) = tree_index
+            | false -> false;
+          let _ := match lends with
+            | true  -> 0
+            | false -> settle_borrows e mark ty;
           ty
         )
   )
@@ -50,6 +58,7 @@ let synth_node :=
     | 27 when node_detail b node = 126 -> synth_complement b e node
     | 28 -> synth_scope b e node how 0
     | 29 -> synth_array b e node 0
+    | 30 when selects_range b node -> synth_range b e node how
     | 30 -> synth_index b e node how
     | 31 -> propagate b e node
     | _  -> unsupported e missing_expression (node_start b node)
@@ -147,6 +156,7 @@ let local_scope :=
     let ty    := synth_sequence b e (first_child b node) (node_detail b node) expected;
     let bound := mark < binding_count e;
     let _     := drop_stale e mark (binding_count e);
+    let _     := end_elements e mark ty (result_start b node) scope_ends;
     let _     := pop_bindings e mark;
     let _     := end_value e base held_by_value (opposite bound);
     match true with
@@ -180,12 +190,17 @@ let bind_local :=
     let value     := declaration_body b patterns;
     let signature := declaration_signature b patterns;
     let base      := loan_count e;
+    let mark      := borrow_count e;
     let plain     := match true with
       | _ when node_detail b binding = 7               -> false
       | _ when 0 < next_sibling b name                 -> false
       | _ when opposite (node_kind b name = tree_name) -> false
-      | _ when node_kind b value = tree_apply ->
-        opposite (word_code b (first_child b value) = 10)
+      | _ when node_kind b value = tree_apply -> (
+        let head := first_child b value;
+        match word_code b head = word_mut with
+          | true  -> explicit_slice b e head (next_sibling b head)
+          | false -> true
+      )
       | _ when 0 < signature -> true
       | _                    -> opposite (numeral_among b e value);
     let deferred := runs_later b e value;
@@ -210,11 +225,13 @@ let bind_local :=
     match wildcard b name with
       | true  -> (
         let _ := end_value e base held_by_value false;
+        let _ := drop_pending e mark;
         ty
       )
       | false -> (
         let index := push_binding b e name ty;
         let _     := hold_value b e index value base;
+        let _     := hold_borrows e mark index (index + 1) 0;
         let _     := store_half e (binding_row index + 14) later;
         index
       )
@@ -230,11 +247,13 @@ let synth_sequence :=
   | (b e : bytes) (element trailing expected : u32) : u32 -> (
     let next := next_sibling b element;
     let base := loan_count e;
+    let mark := borrow_count e;
     let ty   := match true with
       | _ when node_kind b element = tree_binding -> bind_local b e element
       | _ when 0 < next + trailing -> (
         let dropped := synth b e element use_discard;
         let _       := end_value e base held_by_value false;
+        let _       := drop_pending e mark;
         dropped
       )
       | _ when expected = 0 -> synth b e element use_consume
@@ -313,7 +332,8 @@ let check_against :=
     let bounded := match numeral_type e target with
       | true  -> numeral_node b inner
       | false -> false;
-    match node_kind b inner with
+    let mark := borrow_count e;
+    let fits := match node_kind b inner with
       | _ when bounded -> match true with
         | _ when kind = type_fin     -> fin_fits b e inner (type_first e target)
         | _ when float_type e target -> true
@@ -335,9 +355,13 @@ let check_against :=
       | 6 when exact_type e target          -> infix_against b e inner target
       | 29 when kind = type_array           -> check_array  b e inner target
       | _ when kind = type_record           -> check_record b e node  target
+      | _ when kind = type_slice            -> check_slice b e node target how
       | 7 when descend_by e 6 (node_start b inner) ->
         unify e expected (ascend_by e 6 (synth_apply b e inner expected))
-      | _ -> unify e expected (synth b e node how)
+      | _ when kind = type_ref -> check_slice b e node target how
+      | _                      -> unify e expected (synth b e node how);
+    let _ := settle_borrows e mark expected;
+    fits
   )
 
 // A declaration gives the type of its value, which the use treats in the
@@ -554,6 +578,8 @@ let synth_apply :=
         (0, default_call b e node argument)
       )
       | _ when converts b e head argument -> (0, convert b e head argument)
+      | _ when explicit_slice b e head argument ->
+        (0, synth_exclusive b e argument)
       | _ when nominal = 0 -> (
         let callee := synth b e head use_shared;
         let _      := use_value e rows callee (node_start b head);

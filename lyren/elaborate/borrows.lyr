@@ -1,0 +1,439 @@
+// Which values borrow which elements of an array. ownership.lyr lends whole
+// places to calls. Here a value that a name keeps, as a slice of xs or what a
+// call made from one, borrows a range of its owner for as long as the name is
+// used. This is the conflict table of chapter 26, borrow checking: many shared
+// loans or one exclusive one, and disjoint ranges do not conflict.
+//
+// No use ends a loan by itself. An access that conflicts with the loan of a
+// name makes the name stale, and only a later use of a stale name is an error,
+// at the access. A loan of a value that no name holds yet, as an argument of a
+// call that has not started, is still needed, so there the access is one.
+//
+// A row holds the owner, a binding counted from one, the first element and
+// the one past the last, the mode, the first binding that holds the loan,
+// counted from one, or zero while none does, the one past the last of them,
+// the offset of the access that made them stale, and two flags. The first says
+// that the loan may be none of the value's, since only a type tells, and the
+// second that the subject of a match had it.
+let borrow_shared := 1
+
+// An exclusive loan that a call takes of its argument starts with the call.
+let borrow_reserved  := 2
+
+let borrow_exclusive := 3
+
+// A clause value or a future uses the owner, now or later. Nothing says for
+// how long, so no slice that this use could conflict with may be taken.
+let borrow_captured := 4
+
+let borrow_count :=
+  | (e : bytes) : u32 -> load_word e elaborate_borrows
+
+let borrow_row :=
+  | (i : u32) : u32 -> elaborate_borrow_base + i * 32
+
+let borrow_word :=
+  | (e : bytes) (i word : u32) : u32 -> load_word e (borrow_row i + word * 4)
+
+let set_borrow :=
+  | (e : bytes) (i word value : u32) : u32 ->
+    store_word e (borrow_row i + word * 4) value
+
+let add_borrow :=
+  | (e : bytes) (owner low high mode doubt at : u32) : u32 -> (
+    let i := borrow_count e;
+    match i < elaborate_borrow_limit with
+      | false -> exhausted e limit_bindings at
+      | true  -> (
+        let _ := clear_words e (borrow_row i) (borrow_row i + 32);
+        let _ := set_borrow e i 0 owner;
+        let _ := set_borrow e i 1 low;
+        let _ := set_borrow e i 2 high;
+        let _ := set_borrow e i 3 mode;
+        let _ := set_borrow e i 7 doubt;
+        store_word e elaborate_borrows (i + 1)
+      )
+  )
+
+// Whether a row is the loan of a value that no name holds yet.
+let borrow_pending :=
+  | (e : bytes) (i : u32) : bool -> match borrow_word e i 3 = borrow_captured with
+    | true  -> false
+    | false -> borrow_word e i 4 = 0
+
+let borrow_held_by :=
+  | (e : bytes) (i index : u32) : bool -> match index + 1 < borrow_word e i 4 with
+    | true  -> false
+    | false -> match borrow_word e i 4 with
+      | 0 -> false
+      | _ -> index + 1 < borrow_word e i 5
+
+// The next use of a local reads or lends only the elements from low up to
+// high. The use takes the range, and without one it means every element.
+let limit_use :=
+  | (e : bytes) (low high : u32) : u32 -> (
+    let _ := store_word e elaborate_part 1;
+    let _ := store_word e (elaborate_part + 4) low;
+    store_word e (elaborate_part + 8) high
+  )
+
+let taken_part :=
+  | (e : bytes) : (u32, u32) -> match load_word e elaborate_part with
+    | 0 -> (0, most_word)
+    | _ -> (
+      let _ := store_word e elaborate_part 0;
+      (load_word e (elaborate_part + 4), load_word e (elaborate_part + 8))
+    )
+
+// The local, counted from one, that the operand of an index names, or zero.
+let local_operand :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let place := unwrapped b operand;
+    match node_kind b place = tree_name with
+      | true  -> find_local b e place
+      | false -> 0
+  )
+
+let synth_part :=
+  | (b e : bytes) (operand how low high : u32) : u32 -> (
+    let _ := match local_operand b e operand with
+      | 0 -> 0
+      | _ -> limit_use e low high;
+    synth b e operand how
+  )
+
+// Two ranges overlap when they share an element, so an empty one overlaps
+// none. A move takes the storage from an empty one too.
+let borrow_conflicts :=
+  | (e : bytes) (i owner low high how : u32) : bool -> (
+    let first := borrow_word e i 1;
+    let last  := borrow_word e i 2;
+    let mode  := borrow_word e i 3;
+    match true with
+      | _ when opposite (borrow_word e i 0 = owner) -> false
+      | _ when mode = borrow_captured               -> false
+      | _ when how = use_consume       -> true
+      | _ when opposite (first < last) -> false
+      | _ when opposite (low < high)   -> false
+      | _ when opposite (low < last)   -> false
+      | _ when opposite (first < high) -> false
+      | _ when how = use_exclusive     -> true
+      | _                              -> borrow_shared < mode
+  )
+
+// Two more facts of a name, see flow.lyr: it lost elements that it borrows,
+// beyond doubt, or if the loan is the value's.
+let state_cut         := 32
+
+let state_perhaps_cut := 64
+
+let mark_stale :=
+  | (e : bytes) (i holder stop at : u32) : u32 -> match holder < stop with
+    | false -> 0
+    | true  -> (
+      let state := name_state e (holder - 1);
+      let made  := match borrow_word e i 7 % 2 with
+        | 0 -> with_flag state state_cut
+        | _ -> with_flag state state_perhaps_cut;
+      let _ := match made = state with
+        | true  -> 0
+        | false -> (
+          let _ := set_borrow e i 6 (at + 1);
+          put (e, binding_row (holder - 1) + 8, made)
+        );
+      mark_stale e i (holder + 1) stop at
+    )
+
+// An access to elements of a local: a read or a shared loan, an exclusive
+// loan, or a move, which use_consume stands for here. A call that takes an
+// exclusive loan of a range allows a read until it starts. Whether the reader
+// has ended by then is not followed, so that is unsupported.
+let touch_borrows :=
+  | (e : bytes) (i index low high how at : u32) : u32 -> match i = borrow_count e with
+    | true  -> 0
+    | false -> (
+      let hit := borrow_conflicts e i (index + 1) low high how;
+      let _   := match true with
+        | _ when opposite hit -> 0
+        | _ when 0 < borrow_word e i 4     ->
+          mark_stale e i (borrow_word e i 4) (borrow_word e i 5) at
+        | _ when borrow_word e i 7 % 2 = 1 -> loan_conflict e true at
+        | _ when how = use_shared ->
+          loan_conflict e (borrow_word e i 3 = borrow_reserved) at
+        | _                       -> loan_conflict e false at;
+      touch_borrows e (i + 1) index low high how at
+    )
+
+// A use of a stale name is an error at the access that ended its loan.
+let stale_use :=
+  | (e : bytes) (i index at : u32) : u32 -> match true with
+    | _ when i = borrow_count e -> loan_conflict e true at
+    | _ when opposite (borrow_held_by e i index) -> stale_use e (i + 1) index at
+    | _ -> match borrow_word e i 6 with
+      | 0 -> stale_use e (i + 1) index at
+      | _ -> loan_conflict e (opposite (mask_has (name_state e index) state_cut))
+        (borrow_word e i 6 - 1)
+
+// The value that a name gives borrows what the value of the name does. No
+// chapter's rule for how long a clause value keeps what it captures is
+// followed here, so one that captures such a name is unsupported.
+let copy_borrows :=
+  | (e : bytes) (i stop index at : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := match true with
+        | _ when elaborate_failed e -> 0
+        | _ when opposite (borrow_held_by e i index) -> 0
+        | _ when index < capture_floor e             -> unsupported e missing_region at
+        | _ -> add_borrow e (borrow_word e i 0) (borrow_word e i 1) (borrow_word e i 2)
+          (borrow_word e i 3) (borrow_word e i 7 % 2) at;
+      copy_borrows e (i + 1) stop index at
+    )
+
+let binding_kind :=
+  | (e : bytes) (index : u32) : u32 -> type_kind e (resolve e (binding_type e index))
+
+let holds_elements :=
+  | (e : bytes) (index : u32) : bool -> match binding_kind e index with
+    | 9  -> true
+    | 46 -> true
+    | _  -> false
+
+// The row, counted from one, that says a clause value or a future uses the
+// owner, or zero.
+let captured_row :=
+  | (e : bytes) (i owner : u32) : u32 -> match true with
+    | _ when i = 0 -> 0
+    | _ when opposite (borrow_word e (i - 1) 3 = borrow_captured) ->
+      captured_row e (i - 1) owner
+    | _ when borrow_word e (i - 1) 0 = owner -> i
+    | _                                      -> captured_row e (i - 1) owner
+
+let note_capture :=
+  | (e : bytes) (index how at : u32) : u32 -> (
+    let writes := match how with
+      | 1 -> 0
+      | _ -> 1;
+    let row := captured_row e (borrow_count e) (index + 1);
+    match row with
+      | _ when capture_floor e < index + 1       -> 0
+      | _ when opposite (holds_elements e index) -> 0
+      | 0 -> add_borrow e (index + 1) 0 most_word borrow_captured writes at
+      | _ when writes = 1 -> set_borrow e (row - 1) 7 1
+      | _                 -> 0
+  )
+
+// What a use of a local does to the loans of its elements and those it keeps.
+// A read copies, so how is use_shared for it, and use_consume for a move.
+let use_elements :=
+  | (e : bytes) (index how at : u32) : u32 -> (
+    let (low, high) := taken_part e;
+    let _ := touch_borrows e 0 index low high how at;
+    let _ := note_capture e index how at;
+    copy_borrows e 0 (borrow_count e) index at
+  )
+
+// Borrow a range of an owner, counted from one. A slice of a shared loan or of
+// another slice borrows what that one does and nothing of the name.
+let borrow_part :=
+  | (e : bytes) (owner low high how at : u32) : u32 -> (
+    let captured := captured_row e (borrow_count e) owner;
+    let clashes  := match captured with
+      | 0 -> false
+      | _ when how = use_exclusive -> true
+      | _                          -> borrow_word e (captured - 1) 7 = 1;
+    let mode := match how = use_exclusive with
+      | true  -> borrow_reserved
+      | false -> borrow_shared;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when owner = 0          -> 0
+      | _ when opposite (holds_elements e (owner - 1)) -> 0
+      | _ when clashes -> unsupported e missing_region at
+      | _              -> add_borrow e owner low high mode 0 at
+  )
+
+// The newest of the local arrays that pending loans from row i on borrow
+// beyond doubt, as newest_owner tells of whole places.
+let newest_part :=
+  | (e : bytes) (i newest : u32) : u32 -> match i < borrow_count e with
+    | false -> newest
+    | true  -> (
+      let owner := match true with
+        | _ when opposite (borrow_pending e i) -> 0
+        | _ when borrow_word e i 7 % 2 = 1     -> 0
+        | _ when binding_kind e (borrow_word e i 0 - 1) = type_array ->
+          borrow_word e i 0
+        | _                                                          -> 0;
+      newest_part e (i + 1) (newer newest owner)
+    )
+
+// Set a word of every pending loan from i on: activate starts exclusive ones,
+// and hold_borrows gives them to the bindings from first up to stop.
+let activate :=
+  | (e : bytes) (i : u32) : u32 -> match i < borrow_count e with
+    | false -> 0
+    | true  -> (
+      let starts := match borrow_word e i 3 with
+        | 2 -> borrow_pending e i
+        | _ -> false;
+      let _ := match starts with
+        | true  -> set_borrow e i 3 borrow_exclusive
+        | false -> 0;
+      activate e (i + 1)
+    )
+
+let hold_borrows :=
+  | (e : bytes) (i first stop flags : u32) : u32 -> match i < borrow_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match borrow_pending e i with
+        | false -> 0
+        | true  -> (
+          let _ := set_borrow e i 4 (first + 1);
+          let _ := set_borrow e i 5 (stop  + 1);
+          set_borrow e i 7 (borrow_word e i 7 % 2 + flags)
+        );
+      hold_borrows e (i + 1) first stop flags
+    )
+
+// Whether a type shows what a call's result borrows. A function or a future
+// may keep an input or not, and an unknown says nothing.
+let tells_loan :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 7 when elaborate_step e 0 -> tells_loan e (type_first e t)
+      | 8  -> true
+      | 9  -> true
+      | 28 -> true
+      | _  -> false
+  )
+
+// A call's result may keep every loan that its arguments took. With one
+// argument it can keep no other, and with several no one says which.
+let doubt_borrows :=
+  | (e : bytes) (i : u32) : u32 -> match i < borrow_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match borrow_pending e i with
+        | true  -> set_borrow e i 7 1
+        | false -> 0;
+      doubt_borrows e (i + 1)
+    )
+
+let result_borrows :=
+  | (e : bytes) (mark result : u32) (single : bool) : u32 -> (
+    let certain := match single with
+      | true  -> tells_loan e result
+      | false -> false;
+    let _ := activate e mark;
+    match certain with
+      | true  -> 0
+      | false -> doubt_borrows e mark
+  )
+
+// Move the rows that stay to the front of the table from i on. next is where
+// the following one goes. A row stays unless what says so, see leaves_table.
+let pack_borrows :=
+  | (e : bytes) (i next stop floor : u32) (what : leaving) : u32 -> match i < stop with
+    | false -> store_word e elaborate_borrows next
+    | true  -> match leaves_table e i floor what with
+      | true  -> pack_borrows e (i + 1) next stop floor what
+      | false -> (
+        let _ := copy_row e (borrow_row i) (borrow_row next) 32;
+        pack_borrows e (i + 1) (next + 1) stop floor what
+      )
+
+let copy_row :=
+  | (e : bytes) (from to left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word e (to + left - 4) (load_word e (from + left - 4));
+      copy_row e from to (left - 4)
+    )
+
+// A value that ends takes its pending loans with it. A scope takes those that
+// its bindings hold and those of its bindings, and an arm leaves the loans of
+// the subject to the next arm.
+let leaving := (
+  | value_ends
+  | scope_ends
+  | arm_ends
+)
+
+let leaves_table :=
+  | (e : bytes) (i floor : u32) (what : leaving) : bool -> (
+    let bound := match floor < borrow_word e i 0 with
+      | true  -> true
+      | false -> floor < borrow_word e i 4;
+    match what with
+      | value_ends -> borrow_pending e i
+      | scope_ends -> bound
+      | arm_ends   -> match borrow_word e i 7 / 2 with
+        | 1 when borrow_word e i 4 = floor + 1 -> false
+        | _                                    -> bound
+  )
+
+let drop_pending :=
+  | (e : bytes) (mark : u32) : u32 ->
+    pack_borrows e mark mark (borrow_count e) 0 value_ends
+
+// Forget the loans that a value took to compute if its type holds none.
+let settle_borrows :=
+  | (e : bytes) (mark ty : u32) : u32 -> match mark < borrow_count e with
+    | false -> 0
+    | true  -> match loan_free e ty with
+      | true  -> drop_pending e mark
+      | false -> 0
+
+// Whether a pending loan from i on borrows an array of a binding from floor on.
+let escapes_scope :=
+  | (e : bytes) (i floor : u32) : bool -> match true with
+    | _ when i = borrow_count e            -> false
+    | _ when opposite (borrow_pending e i) -> escapes_scope e (i + 1) floor
+    | _ when borrow_word e i 0 < floor + 1 -> escapes_scope e (i + 1) floor
+    | _ when binding_kind e (borrow_word e i 0 - 1) = type_array -> true
+    | _ -> escapes_scope e (i + 1) floor
+
+// The bindings from floor on end with their scope, which gives a value of the
+// type ty. That value may borrow none of their arrays, since chapter 21 lets
+// no reference to a dead local out.
+let end_elements :=
+  | (e : bytes) (floor ty at : u32) (what : leaving) : u32 -> (
+    let known := opposite (type_kind e (resolve e ty) = type_meta);
+    let _     := match escapes_scope e 0 floor with
+      | false -> 0
+      | true  -> match known with
+        | true  -> reject_rule e rule_ownership at
+        | false -> unsupported e missing_region at;
+    pack_borrows e 0 0 (borrow_count e) floor what
+  )
+
+// The subject of a match keeps its loans while an arm runs that binds a part
+// of it, the bindings from first up to stop.
+let hold_matched :=
+  | (e : bytes) (i first stop : u32) : u32 -> match i = borrow_count e with
+    | true  -> 0
+    | false -> (
+      let _ := match borrow_word e i 7 / 2 with
+        | 1 when borrow_word e i 4 = first + 1 -> set_borrow e i 5 (stop + 1)
+        | _                                    -> 0;
+      hold_matched e (i + 1) first stop
+    )
+
+// Whether a loan from i on is pending. Arms are alternatives, so what the
+// value of one borrows cannot conflict with the next, which is not followed.
+let pending_from :=
+  | (e : bytes) (i : u32) : bool -> match true with
+    | _ when i = borrow_count e -> false
+    | _ when borrow_pending e i -> true
+    | _                         -> pending_from e (i + 1)
+
+let leave_arm :=
+  | (e : bytes) (floor ty at : u32) : u32 -> (
+    let _ := end_elements e floor ty at arm_ends;
+    match pending_from e (load_word e elaborate_arm_borrows) with
+      | true  -> unsupported e missing_region at
+      | false -> 0
+  )

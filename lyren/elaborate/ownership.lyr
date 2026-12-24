@@ -36,6 +36,16 @@ let use_binding :=
     let _     := match moved with
       | true  -> 0
       | false -> use_held e index;
+    let part := match how with
+      | _ when copies -> use_shared
+      | 2             -> use_exclusive
+      | _             -> use_consume;
+    let _ := match true with
+      | _ when moved -> 0
+      | _ when 0 < name_state e index / state_cut -> stale_use e 0 index at
+      | _ when copies             -> use_elements e index part at
+      | _ when opposite read_only -> use_elements e index part at
+      | _                         -> 0;
     match true with
       | _ when moved     -> moved_again e index at
       | _ when copies    -> use_place e index reading at
@@ -69,6 +79,8 @@ let use_binding :=
 // the call that took the first. A name that a projection reads through
 // passes on its loans, which the type of a field does not show. After a
 // finding the callee may be no function, and nothing is lent.
+// An element or a range of a local array lends no more than itself, see
+// borrows.lyr.
 let lend_argument :=
   | (b e : bytes) (callee argument lent number : u32) : u32 -> (
     let input := match elaborate_failed e with
@@ -80,6 +92,9 @@ let lend_argument :=
     let found  := match node_kind b place with
       | 1 -> find_local b e place
       | _ -> 0;
+    let part := match node_kind b (unwrapped b argument) = tree_index with
+      | true  -> 0 < local_operand b e (first_child b (unwrapped b argument))
+      | false -> false;
     let row       := binding_row (found - 1) + 9;
     let exclusive := 2 + load_word e 40;
     let loan      := match domain with
@@ -103,6 +118,7 @@ let lend_argument :=
       | _ when found = 0                -> lent
       | _ when loan = 0                 -> lent
       | _ when get (e, row) = exclusive -> reject_rule e rule_ownership at
+      | _ when part -> lent
       | _ when 0 < get (e, row) -> (
         let _ := match field with
           | true  -> 0
@@ -153,6 +169,11 @@ let end_loans :=
         | 0 -> 0
         | _ -> use_place e index taking (taken / 1024);
       let _ := put (e, row, 0);
+      let _ := match type_kind e (resolve e (binding_type e index)) with
+        | _ when loan_free e result -> 0
+        | 46 when flags = 0         -> add_borrow e lent 0 most_word borrow_shared 0 0
+        | 46 -> add_borrow e lent 0 most_word borrow_exclusive 0 0
+        | _  -> 0;
       let _ := match true with
         | _ when taken % 2 = 1      -> 0
         | _ when loan_free e result -> 0
@@ -160,11 +181,13 @@ let end_loans :=
       end_loans e (load_half e (row + 3)) result
     )
 
-// Whether a type holds a loan: a ref or a mut, kind 8 or 9.
+// Whether a type holds a loan: a ref or a mut, kind 8 or 9, or a slice, 28.
 let holds_loan :=
   | (e : bytes) (ty : u32) : bool -> match holds_kind e ty type_ref with
     | true  -> true
-    | false -> holds_kind e ty type_mut
+    | false -> match holds_kind e ty type_mut with
+      | true  -> true
+      | false -> holds_kind e ty type_slice
 
 let newer :=
   | (left right : u32) : u32 -> match left < right with
@@ -252,11 +275,14 @@ let word_fail := 15
 let apply_call :=
   | (b e : bytes) (head callee payload input : u32) : u32 -> (
     let base := loan_count e;
+    let mark := borrow_count e;
     let (made, lent) := match input with
       | 0 -> apply_arguments b e head callee payload 0 0 1
       | _ -> apply_input b e head callee payload input;
     let result := end_loans e lent made;
-    let newest := newest_owner e base 0;
+    let single := next_sibling b payload + input = 0;
+    let newest := newest_part e mark (newest_owner e base 0);
+    let _      := result_borrows e mark result single;
     match true with
       | _ when opposite (effect_bits (type_effects e callee) = effect_fail) -> result
       | _ when opposite (prelude_head b e head word_fail) -> result
