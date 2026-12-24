@@ -240,8 +240,9 @@ An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,
 `bool`, `str`, `string`, `option u32`, `provider` or a declared sum,
 applied or not, or the input is `()`, which matches unit. The prelude's
 types other than `option` take no argument, so `str u32` is unsupported, as
-the checker reads it. A function takes at most 14 words of inputs, where an option, a
-`u64` and an `i64` count twice and unit not at all.
+the checker reads it. An option, a `u64` and an `i64` take two words, unit
+none and any other input one, and each input starts within the first 14
+words of a function.
 
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
