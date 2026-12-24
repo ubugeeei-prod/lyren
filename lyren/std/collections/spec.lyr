@@ -1,25 +1,20 @@
 // A refusal, which no result of these cases equals.
 let none := 4294967295
 
-// Offer the words 10, 20 and so on to a vector.
-let offer :=
-  | (count item : u32) (vector : word_vector) : word_vector -> match count with
-    | 0 -> vector
-    | _ -> (
-      let _ := try_push item vector;
-      offer (count - 1) (item + 10) vector
-    )
+// One step of a deque: add a word at the back, lead with one at the front,
+// or take one from either end. A word that was taken becomes the next
+// decimal digit, or 0 when there was none.
+let step := (
+  | add u32
+  | lead u32
+  | head
+  | tail
+)
 
 let capacity_in :=
   | (space : u32) : u32 -> match vector_in (alloc space) with
     | region_too_small    -> none
     | vector_ready vector -> vector_capacity vector
-
-// The length after a vector of two words was offered count words.
-let length_after :=
-  | (count : u32) : u32 -> match vector_in (alloc 12) with
-    | region_too_small    -> none
-    | vector_ready vector -> vector_length (offer count 10 vector)
 
 // What a vector of two words says to 7 after count other words: 0 when it
 // takes the word, and otherwise the word that it returns.
@@ -29,6 +24,21 @@ let pushed_after :=
     | vector_ready vector -> match try_push 7 (offer count 10 vector) with
       | pushed           -> 0
       | vector_full item -> item
+
+// Offer the words 10, 20 and so on to a vector.
+let offer :=
+  | (count item : u32) (vector : word_vector) : word_vector -> match count with
+    | 0 -> vector
+    | _ -> (
+      let _ := try_push item vector;
+      offer (count - 1) (item + 10) vector
+    )
+
+// The length after a vector of two words was offered count words.
+let length_after :=
+  | (count : u32) : u32 -> match vector_in (alloc 12) with
+    | region_too_small    -> none
+    | vector_ready vector -> vector_length (offer count 10 vector)
 
 let popped_after :=
   | (count : u32) : u32 -> match vector_in (alloc 12) with
@@ -61,20 +71,11 @@ let after_split :=
     | split_refused          -> none
     | split_into (_, suffix) -> item_at 0 suffix
 
-// One step of a deque: add a word at the back, lead with one at the front,
-// or take one from either end. A word that was taken becomes the next
-// decimal digit, or 0 when there was none.
-let step := (
-  | add u32
-  | lead u32
-  | head
-  | tail
-)
-
-let taken :=
-  | (result : deque_pop) : u32 -> match result with
-    | deque_item item -> item
-    | deque_empty     -> 0
+// The words that a deque with room for slots words gives back.
+let walked :=
+  | (slots : u32) (steps : [step]) : u32 -> match deque_in (alloc (slots * 4 + 8)) with
+    | deque_too_small   -> none
+    | deque_ready deque -> walk steps 0 deque
 
 let walk :=
   | (steps : [step]) (digits : u32) (deque : word_deque) : u32 -> match steps with
@@ -91,34 +92,29 @@ let walk :=
         walk rest digits deque
       )
 
-// The words that a deque with room for slots words gives back.
-let walked :=
-  | (slots : u32) (steps : [step]) : u32 -> match deque_in (alloc (slots * 4 + 8)) with
-    | deque_too_small   -> none
-    | deque_ready deque -> walk steps 0 deque
-
-let returned :=
-  | (result : deque_push) : u32 -> match result with
-    | deque_pushed    -> 0
-    | deque_full item -> item
+let taken :=
+  | (result : deque_pop) : u32 -> match result with
+    | deque_item item -> item
+    | deque_empty     -> 0
 
 let refused_deque :=
   | (space : u32) : u32 -> match deque_in (alloc space) with
     | deque_too_small   -> none
     | deque_ready deque -> returned (push_back 7 deque) * 10 + deque_capacity deque
 
-// What an insertion says: 0 for a new key, the replaced value, or the key
-// that found no room.
-let inserted :=
-  | (result : map_insertion) : u32 -> match result with
-    | map_inserted       -> 0
-    | map_replaced value -> value
-    | map_full (key, _)  -> key
+let returned :=
+  | (result : deque_push) : u32 -> match result with
+    | deque_pushed    -> 0
+    | deque_full item -> item
 
-let looked_up :=
-  | (result : map_lookup) : u32 -> match result with
-    | map_found value -> value
-    | map_missing     -> none
+let found_in :=
+  | (keys : [u32]) (key : u32) : u32 -> ordered_with keys |> map_get key |> looked_up
+
+// An ordered map of three entries that was offered these keys.
+let ordered_with :=
+  | (keys : [u32]) : ordered_map -> match map_in (alloc 28) with
+    | map_too_small   -> ordered_map (alloc 4)
+    | map_ready words -> fill_ordered keys words
 
 // Insert each key with ten times its value.
 let fill_ordered :=
@@ -129,14 +125,25 @@ let fill_ordered :=
       fill_ordered rest words
     )
 
-// An ordered map of three entries that was offered these keys.
-let ordered_with :=
-  | (keys : [u32]) : ordered_map -> match map_in (alloc 28) with
-    | map_too_small   -> ordered_map (alloc 4)
-    | map_ready words -> fill_ordered keys words
+let looked_up :=
+  | (result : map_lookup) : u32 -> match result with
+    | map_found value -> value
+    | map_missing     -> none
 
-let found_in :=
-  | (keys : [u32]) (key : u32) : u32 -> ordered_with keys |> map_get key |> looked_up
+// What an insertion says: 0 for a new key, the replaced value, or the key
+// that found no room.
+let inserted :=
+  | (result : map_insertion) : u32 -> match result with
+    | map_inserted       -> 0
+    | map_replaced value -> value
+    | map_full (key, _)  -> key
+
+// What a hashed map of three slots says about key after the insertions.
+let hashed_found :=
+  | (multiplier : u32) (keys : [u32]) (key : u32) : u32 ->
+    match hashed_in (multiplicative multiplier) (alloc 40) with
+      | hashed_too_small   -> none
+      | hashed_ready words -> fill_hashed keys words |> hashed_get key |> looked_up
 
 let fill_hashed :=
   | (keys : [u32]) (words : hashed_map) : hashed_map -> match keys with
@@ -146,26 +153,11 @@ let fill_hashed :=
       fill_hashed rest words
     )
 
-// What a hashed map of three slots says about key after the insertions.
-let hashed_found :=
-  | (multiplier : u32) (keys : [u32]) (key : u32) : u32 ->
-    match hashed_in (multiplicative multiplier) (alloc 40) with
-      | hashed_too_small   -> none
-      | hashed_ready words -> fill_hashed keys words |> hashed_get key |> looked_up
-
 let hashed_refusal :=
   | (multiplier : u32) (keys : [u32]) (key : u32) : u32 ->
     match hashed_in (multiplicative multiplier) (alloc 40) with
       | hashed_too_small   -> none
       | hashed_ready words -> fill_hashed keys words |> hashed_insert key 5 |> inserted
-
-let fill_set :=
-  | (keys : [u32]) (words : ordered_set) : ordered_set -> match keys with
-    | [] -> words
-    | [key, ..rest] -> (
-      let _ := set_insert key words;
-      fill_set rest words
-    )
 
 // Whether a set of three keys holds key after the insertions, as 0 or 1,
 // after its length as a digit.
@@ -177,6 +169,14 @@ let set_with :=
       match set_contains key words with
         | true  -> set_length words * 10 + 1
         | false -> set_length words * 10
+    )
+
+let fill_set :=
+  | (keys : [u32]) (words : ordered_set) : ordered_set -> match keys with
+    | [] -> words
+    | [key, ..rest] -> (
+      let _ := set_insert key words;
+      fill_set rest words
     )
 
 let set_reply :=

@@ -42,13 +42,19 @@ let {public} set_insertion := (
   | set_full u32
 )
 
-let ordered_word :=
-  | (region : bytes) (index : u32) : u32 -> (
-    let first := index * 4;
-    let low   := get (region, first) + get (region, first + 1) * 256;
-    let high  := get (region, first + 2) + get (region, first + 3) * 256;
-    low + high * 65536
-  )
+// Where a key stands, or the entry before which it can go in.
+let key_place := (
+  | resident_at u32
+  | room_at u32
+)
+
+let {public} map_in :=
+  | (region : bytes) : map_made -> match size region with
+    | _ when size region < 4 -> map_too_small
+    | _ -> (
+      let _ := store_ordered_word region 0 0;
+      map_ready (ordered_map region)
+    )
 
 let store_ordered_word :=
   | (region : bytes) (index word : u32) : u32 -> (
@@ -59,10 +65,47 @@ let store_ordered_word :=
     put (region, first + 3, word / 16777216)
   )
 
-// The key of entry index, for entries of stride words after the count.
-let key_at :=
-  | (region : bytes) (stride index : u32) : u32 -> (
-    ordered_word region (1 + index * stride)
+let {public} set_in :=
+  | (region : bytes) : set_made -> match size region with
+    | _ when size region < 4 -> set_too_small
+    | _ -> (
+      let _ := store_ordered_word region 0 0;
+      set_ready (ordered_set region)
+    )
+
+let {public} map_length :=
+  | (ordered_map region : ordered_map) : u32 -> ordered_word region 0
+
+let ordered_word :=
+  | (region : bytes) (index : u32) : u32 -> (
+    let first := index * 4;
+    let low   := get (region, first) + get (region, first + 1) * 256;
+    let high  := get (region, first + 2) + get (region, first + 3) * 256;
+    low + high * 65536
+  )
+
+let {public} map_capacity :=
+  | (ordered_map region : ordered_map) : u32 -> entry_room region 2
+
+// The entries that fit after the count word.
+let entry_room :=
+  | (region : bytes) (stride : u32) : u32 -> (size region / 4 - 1) / stride
+
+// map.get
+let {public} map_get :=
+  | (key : u32) (ordered_map region : ordered_map) : map_lookup ->
+    match place_of region 2 key with
+      | resident_at index -> map_found (ordered_word region (2 + index * 2))
+      | room_at _         -> map_missing
+
+let place_of :=
+  | (region : bytes) (stride key : u32) : key_place -> (
+    let count := ordered_word region 0;
+    let index := lower_bound region stride key 0 count;
+    match index with
+      | _ when index = count -> room_at index
+      | _ when key_at region stride index = key -> resident_at index
+      | _                                       -> room_at index
   )
 
 // The first entry in [low, high) whose key is not below key: a binary
@@ -78,73 +121,11 @@ let lower_bound :=
     )
     | _                 -> low
 
-// Where a key stands, or the entry before which it can go in.
-let key_place := (
-  | resident_at u32
-  | room_at u32
-)
-
-let place_of :=
-  | (region : bytes) (stride key : u32) : key_place -> (
-    let count := ordered_word region 0;
-    let index := lower_bound region stride key 0 count;
-    match index with
-      | _ when index = count -> room_at index
-      | _ when key_at region stride index = key -> resident_at index
-      | _                                       -> room_at index
+// The key of entry index, for entries of stride words after the count.
+let key_at :=
+  | (region : bytes) (stride index : u32) : u32 -> (
+    ordered_word region (1 + index * stride)
   )
-
-// Move the words of entries [from, count) one entry up, last word first,
-// so the entry at from can be written without losing any.
-let shift_up :=
-  | (region : bytes) (stride from moving : u32) : u32 -> match moving with
-    | 0 -> 0
-    | _ -> (
-      let source := 1 + (from * stride + (moving - 1));
-      let _ := store_ordered_word region (source + stride) (ordered_word region source);
-      shift_up region stride from (moving - 1)
-    )
-
-// Open entry index for a new key: shift the later entries up and count
-// one more entry.
-let open_entry :=
-  | (region : bytes) (stride index count : u32) : u32 -> (
-    let _ := shift_up region stride index ((count - index) * stride);
-    store_ordered_word region 0 (count + 1)
-  )
-
-// The entries that fit after the count word.
-let entry_room :=
-  | (region : bytes) (stride : u32) : u32 -> (size region / 4 - 1) / stride
-
-let {public} map_in :=
-  | (region : bytes) : map_made -> match size region with
-    | _ when size region < 4 -> map_too_small
-    | _ -> (
-      let _ := store_ordered_word region 0 0;
-      map_ready (ordered_map region)
-    )
-
-let {public} set_in :=
-  | (region : bytes) : set_made -> match size region with
-    | _ when size region < 4 -> set_too_small
-    | _ -> (
-      let _ := store_ordered_word region 0 0;
-      set_ready (ordered_set region)
-    )
-
-let {public} map_length :=
-  | (ordered_map region : ordered_map) : u32 -> ordered_word region 0
-
-let {public} map_capacity :=
-  | (ordered_map region : ordered_map) : u32 -> entry_room region 2
-
-// map.get
-let {public} map_get :=
-  | (key : u32) (ordered_map region : ordered_map) : map_lookup ->
-    match place_of region 2 key with
-      | resident_at index -> map_found (ordered_word region (2 + index * 2))
-      | room_at _         -> map_missing
 
 // map.insert: replace the value of a resident key, keeping that key and
 // returning the previous value, even in a full map; otherwise add the
@@ -170,6 +151,25 @@ let {public} map_insert :=
             map_inserted
           )
       )
+
+// Open entry index for a new key: shift the later entries up and count
+// one more entry.
+let open_entry :=
+  | (region : bytes) (stride index count : u32) : u32 -> (
+    let _ := shift_up region stride index ((count - index) * stride);
+    store_ordered_word region 0 (count + 1)
+  )
+
+// Move the words of entries [from, count) one entry up, last word first,
+// so the entry at from can be written without losing any.
+let shift_up :=
+  | (region : bytes) (stride from moving : u32) : u32 -> match moving with
+    | 0 -> 0
+    | _ -> (
+      let source := 1 + (from * stride + (moving - 1));
+      let _ := store_ordered_word region (source + stride) (ordered_word region source);
+      shift_up region stride from (moving - 1)
+    )
 
 // set.contains
 let {public} set_contains :=
