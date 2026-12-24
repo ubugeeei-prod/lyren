@@ -18,7 +18,8 @@ files. A driver requests the module's designated build value at comptime.
 Use one exported root of the expected build type per module. Its local
 name is immaterial. Missing or competing roots fail before execution.
 Helpers remain ordinary bindings. Library constructors in env.std.build
-produce typed data. No function name has special syntax.
+produce typed data. A module imports each name that it uses, at its top.
+Nothing is imported implicitly. No function name has special syntax.
 
 The repository root composes independent projects. For example, after
 the planned component renames the workspace can look like this.

@@ -291,6 +291,41 @@ names, so `(x := x,)` reads the local `x` and a field can have the name of its
 own type. Constructors take labeled products too. The labels leave no trace
 in the image, which is the one that the positional product gives.
 
+### Modules and imports
+
+~~~lr
+let {public} double := | (x : u32) -> x + x
+
+let hidden := 1
+
+let env.lib.arith
+
+let env.lib.arith.(double)
+
+let hidden := 5
+
+let main :=
+  | (_ : u32) -> write (double 30 + hidden)
+~~~
+
+The program writes A. C0 reads one unit, so files are joined before it
+runs. A header `let env.path` without names closes the module of the
+declarations before it and gives it that path. A later module names what
+it uses from there with `let env.path.(name, ...)`, and only a
+`{public}` declaration can be named. A comma may follow the last name.
+
+Imports stand at the top of their module, before every declaration. Only
+comments may precede them. Nothing of a closed module is in scope without
+an import, so a module can reuse any name that it does not import. A
+variant is imported like any other name, and importing a type does not
+bring its variants. Labels belong to their type and need no import.
+
+An import after a declaration is E10. An unknown path, an unknown name
+and one that is not public are E19 at the name. A name imported twice, or
+both imported and declared, is E15. An empty list or a reserved word in
+it is E14. A unit without headers is one module, as before. Modules leave
+no trace in the image, which is the one that distinct names give.
+
 ### Pipelines and operator precedence
 
 ~~~lr

@@ -39,6 +39,11 @@ let sibling := env.parent.module.lexer
 
 `let std.iter.map` is sugar for `let map := std.iter.map`. Evaluate a selected root once. Expand grouped leaves to ordinary bindings. The left side names the local binding and the right side selects the source field. Reject duplicate local names such as `let std.(iter.map, option.map)`. Selecting a module and some of its members together is valid. In value position `player.(position.(x, y), stats.(hp, mp))` produces a nested pair of pairs. Only binding position introduces names. Check moves and borrows for the whole selection.
 
+Imports are the first declarations of a file. Only comments may precede
+them, and an import after another declaration is an error. No name is
+imported implicitly, so a reader finds the origin of every name at the
+top of the file that uses it.
+
 ## Encapsulation
 
 A module can be a product computed by ordinary bindings. A local helper stays private unless a value granting access escapes. Return selected fields to a parent. Give another package only its declared public projection. For example, `let {public} check := | input -> run input` publishes `check` while keeping the helper `run` private. A dependency selects `env.deps.compiler.check`. See [binding visibility](18-interfaces.md#binding-visibility). Pass a smaller explicit product to a collaborator. Do not infer structural subtyping.

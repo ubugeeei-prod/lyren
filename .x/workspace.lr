@@ -99,7 +99,7 @@ let driver_unit :=
   | (dir : u32) (id path : bytes) : u32 -> assemble dir id (src_path path)
 
 let compiler_unit :=
-  | (entry : bytes) -> cat (core_inputs 0) (literal "\t") (literal entry)
+  | (entry : bytes) -> cat (core_inputs 0) (literal "\tlyren/compiler/") (literal entry)
 
 // The configuration service: its front end and its comptime host.
 let build_path :=
@@ -164,9 +164,9 @@ let filter_spec :=
     let entry   := append backend (src_path "build_entry.lr");
     ("build", append (core_inputs 0) entry)
   )
-  | 1  -> ("check",   compiler_unit "lyren/compiler/check_entry.lr")
-  | 2  -> ("library", compiler_unit "lyren/compiler/library_entry.lr")
-  | 3  -> ("types",   compiler_unit "lyren/compiler/types.lr")
+  | 1  -> ("check",   compiler_unit "check_entry.lr")
+  | 2  -> ("library", compiler_unit "library_entry.lr")
+  | 3  -> ("types",   compiler_unit "types.lr")
   | 4  -> ("lint", literal "lyren/lint/lint.lr")
   | 5  -> ("fmt", literal "lyren/fmt/table.lr\tlyren/fmt/align.lr\tlyren/fmt/fmt.lr")
   | 6  -> ("suite", literal "lyren/test/suite.lr")
@@ -198,7 +198,7 @@ let filter_spec :=
   | 20 -> ("specialize", executable_unit 0)
   | 21 -> ("manifests", manifest_unit "manifests_entry.lr")
   | 22 -> ("docs", literal "lyren/docs/docs.lr")
-  | 23 -> ("configure", cat (core_inputs 0) (literal "\t") (build_path "root.lr"))
+  | 23 -> ("configure", compiler_unit "build/root.lr")
   | _  -> ("", fail "Unknown workspace filter.\n")
 
 let install_filters :=
@@ -212,15 +212,13 @@ let install_filters :=
 
 let process_sources :=
   | (_ : u32) -> (
-    let base     := literal "lyren/compiler/backends/native/";
-    let api      := cat base (literal "process.lr\t") base;
-    let host_src := cat api (literal "host_process.lr\t") base;
-    let imports  := append host_src (literal "report_process.lr\t");
-    append imports (literal "lyren/build/native/records.lr\t")
+    let api := append (backend_path "process.lr\t") (backend_path "host_process.lr\t");
+    let imports := append api (backend_path "report_process.lr\t");
+    append imports (src_path "native/records.lr\t")
   )
 
 let tool_module :=
-  | (name : bytes) -> append (literal "lyren/build/native/tools/") (literal name)
+  | (name : bytes) -> append (src_path "native/tools/") (literal name)
 
 let tool_bridge :=
   | (_ : u32) -> (
@@ -505,15 +503,23 @@ let bootstrap_filters :=
 // Install the source texts that lr joins with user code: the runtime of
 // test suites and the prelude of ordinary .config.lr modules. The prelude
 // is env.std.build and then its comptime host, which publishes packages
-// and then workspaces. Each file ends with LF.
+// and then workspaces. A header ends each of the three modules, so what
+// follows in the unit sees only what it imports.
 let install_texts :=
   | (dir : u32) : u32 -> (
     let runtime := file (literal "lyren/test/test_runtime.lr");
     let _       := save (under dir "test_runtime") runtime;
-    let library := literal "lyren/std/build/build.lr\t";
-    let hosts   := append (build_path "host.lr\t") (build_path "workspace.lr");
-    let prelude := system_call "cat\t" (append library hosts);
-    save (under dir "configure.lr") prelude
+    let library := file (literal "lyren/std/build/build.lr");
+    let std     := append library (literal "\nlet env.std.build\n\n");
+    let hosts   := append (closed_host "host") (closed_host "workspace");
+    save (under dir "configure.lr") (append std hosts)
+  )
+
+let closed_host :=
+  | (name : bytes) : u32 -> (
+    let source := file (append (build_path name) (literal ".lr"));
+    let header := append (literal "\nlet env.compiler.build.") (literal name);
+    cat source header (literal "\n\n")
   )
 
 let build_tools :=

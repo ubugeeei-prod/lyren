@@ -2,6 +2,8 @@
 
 [build.lr](build.lr) defines the values that an ordinary configuration
 module computes. Each name is an ordinary type, constructor or function.
+A module names each one that it uses in `let env.std.build.(...)` at its
+top. Nothing is in scope without an import.
 [Evaluate a module](../../compiler/build/) to publish its package.
 
 | Name | Type |
@@ -46,6 +48,8 @@ planner rows. The module exports one root of type `request -> package`
 with `let {public}`.
 
 ```lr
+let env.std.build.(add_binary, add_target, library, no_targets, only, package, request, s0_7)
+
 let {public} project :=
   | (_ : request) -> (
     let core := library ("core", "core.lr", no_targets);
@@ -67,6 +71,11 @@ refuses a name that the library cannot see. This is the
 configuration suite.
 
 ```lr
+let env.std.build.(
+  add_target, export, export_as, exported, no_exports, no_targets, only, package,
+  request, s0_5,
+)
+
 let {public} project :=
   | (_ : request) -> (
     let answer := export_as ("value", "answer", no_exports);
@@ -109,6 +118,12 @@ value, so a name in a row always stands for the value that the module
 built. Describing a task or a program runs nothing.
 
 ```lr
+let env.std.build.(
+  add_group, add_package, add_profile, add_step, add_tool, build_target,
+  lint_workspace, native, no_members, no_profiles, no_tasks, no_tools, profile, request,
+  tool, workspace,
+)
+
 let {public} demo :=
   | (_ : request) -> (
     let dev := profile ("dev", native);
@@ -168,6 +183,11 @@ workspace, the root's or a member's, must hold the value, so the root's
 refused (C8).
 
 ```lr
+let env.std.build.(
+  build_target, member, more_members, more_profiles, more_tasks, native, no_members,
+  no_profiles, no_tasks, no_tools, profile, request, task, test_target, workspace,
+)
+
 let {public} demo :=
   | (_ : request) -> (
     let dev := profile ("dev", native);

@@ -15,9 +15,13 @@ The [driver package](.config.lr) owns `//driver:pack`.
 Use an ordinary Lyren module for a new package. The driver supplies
 [env.std.build](../std/build/) and calls the one public function of type
 `request -> package`. The workspace member supplies the package name.
+The module imports every name that it uses from the library, and its
+imports come first. A name that it does not import is E19.
 For example, the [formatter](../fmt/.config.lr) has one executable.
 
 ```lr
+let env.std.build.(binary, more, no_targets, package, request, s0_7)
+
 let {public} project :=
   | (_ : request) -> (
     let app := binary ("fmt", "fmt.lr", no_targets);

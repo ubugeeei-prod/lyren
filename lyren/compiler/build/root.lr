@@ -30,11 +30,31 @@ let spelled_as :=
       | true  -> spelled_from b (word b id) text 0
       | false -> false
 
-// A representation wrapper adds bit 30 to the symbol that declares it.
+// A representation wrapper adds bit 30 to the symbol that declares it. The
+// closed modules of the unit are the prelude's, and what one of them
+// declares stands before the last of them ends. So a type of the module's
+// own never passes for one of env.std.build, whatever its name.
 let wrapper_named :=
   | (b : bytes) (t : u32) (text : bytes) : bool -> match wrapped t with
-    | true  -> spelled_as b (t - 1073741824) text
     | false -> false
+    | true  -> (
+      let id := t - 1073741824;
+      match spelled_as b id text with
+        | true  -> declared_at b token_rows 0 id < word b at_module
+        | false -> false
+    )
+
+// The offset of the name in the top-level declaration of a symbol. The
+// symbol itself keeps only its first spelling, which can be anywhere.
+let declared_at :=
+  | (b : bytes) (p depth id : u32) : u32 -> match word b p with
+    | 0  -> word b (p + 8)
+    | 40 -> declared_at b (p + 12) (depth + 1) id
+    | 41 -> declared_at b (p + 12) (depth - 1) id
+    | 128 when depth == 0 -> match word b (p + 12) == id with
+      | true  -> word b (p + 20)
+      | false -> declared_at b (p + 12) 0 id
+    | _                   -> declared_at b (p + 12) depth id
 
 // A root maps env.std.build's request to its package (1) or to its
 // workspace (2). Any other type is 0.
@@ -50,24 +70,13 @@ let root_kind :=
           | _                                         -> 0
       )
 
-// The lexer validated the header. Only the public scope exports a root.
-let exported :=
-  | (b : bytes, at : u32) : bool -> (
-    let start := skip b (at + 3);
-    match get (b, start) with
-      | 123 -> match word b (skip b (start + 1)) with
-        | 1818391920 -> true
-        | _          -> false
-      | _   -> false
-  )
-
 // Only an exported function of a root type qualifies. Its name and every
 // other declaration are immaterial, and a package root competes with a
 // workspace root like with another package root.
 let build_root :=
   | (b : bytes) (p : u32) : bool -> match root_kind b (word b p) with
     | 0 -> false
-    | _ -> exported (b, word b (p - 4))
+    | _ -> public_header b (word b (p - 4))
 
 // Count roots and keep the first one and the offset of the second.
 let candidate :=
@@ -155,19 +164,30 @@ let stream_free :=
       | false -> refuse 14 (word b (owning_function b symbol_rows i 0))
   )
 
-// The entry reads the request, evaluates the root and publishes the
-// package or the workspace. It reserves main and the local name
-// pinned_root_request.
+// The entry closes the module as env.configuration and imports the root
+// like any other module would. It reads the request, evaluates the root and
+// publishes the package or the workspace. It reserves only main and the
+// names that it imports or binds, and only as names of the root.
 let evaluation_entry :=
   | (b : bytes) (root : u32) : u32 -> (
     let start := word b root;
-    let _     := print_text "let main :=\n  | (_ : u32) -> (\n";
-    let _     := print_text "    let pinned_root_request := pinned_request 0;\n";
+    let end   := start + word b (root + 4);
+    let _     := print_text "let env.configuration\n\nlet env.configuration.(";
+    let _     := flush (b, start, end);
+    let _     := print_text ")\n\nlet env.compiler.build.";
     let _     := match root_kind b root with
+      | 1 -> print_text "host.(pinned_request, publish)\n"
+      | _ -> (
+        let _ := print_text "host.(pinned_request)\n\n";
+        print_text "let env.compiler.build.workspace.(publish_workspace)\n"
+      );
+    let _ := print_text "\nlet main :=\n  | (_ : u32) -> (\n";
+    let _ := print_text "    let pinned_root_request := pinned_request 0;\n";
+    let _ := match root_kind b root with
       | 1 -> print_text "    publish "
       | _ -> print_text "    publish_workspace ";
     let _ := print_text "pinned_root_request (";
-    let _ := flush (b, start, start + word b (root + 4));
+    let _ := flush (b, start, end);
     print_text " pinned_root_request)\n  )\n"
   )
 

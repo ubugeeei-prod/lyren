@@ -48,7 +48,7 @@ chmod 700 "$work/c0"
 "$work/c0" < "$work/backend.lr" > "$work/backend.b0"
 "$seed" < "$work/backend.b0" > "$work/wasm1"
 chmod 700 "$work/wasm1"
-cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
   lyren/compiler/check_entry.lr > "$work/checker.lr"
 "$work/c0" < "$work/checker.lr" > "$work/checker.b0"
 { cat lyren/std/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/locate.lr"; } \

@@ -15,20 +15,30 @@ The workspace driver evaluates member modules this way, as described in
 ## Evaluate a module
 
 Join `lyren/std/build/build.lr`, `host.lr`, `workspace.lr` and the
-module with one LF between files. Build the front end from the seven
-[C0 core sources](../../bootstrap/c0/core/) followed by `root.lr`.
+module, each of the first three closed by a [header](../../.x/spec/s0/#modules-and-imports)
+with its path: `let env.std.build`, `let env.compiler.build.host` and
+`let env.compiler.build.workspace`, with one LF between all of them.
+The module sees only what it imports from these paths. Build the front
+end from the nine [C0 core sources](../../bootstrap/c0/core/) followed by
+`root.lr`.
 The front end checks the whole unit with C0 and runs nothing in it.
 
 ```
 configure < unit.lr > entry.lr
 ```
 
-On success it prints one declaration. Append it to the unit with LF,
+On success it prints the headers that close the module and import from
+it, and one declaration. Append them to the unit with LF,
 compile the result with C0 and run it with the pinned request on stdin.
 The request line holds the package name, the evaluating host and the
 product target, separated by tabs.
 
 ```lr
+let env.configuration
+
+let env.configuration.(project)
+let env.compiler.build.host.(pinned_request, publish)
+
 let main :=
   | (_ : u32) -> (
     let pinned_root_request := pinned_request 0;
@@ -138,6 +148,8 @@ C0's symbol table after a full check, then reads the scope on each
 candidate binding.
 
 ```lr
+let env.std.build.(no_targets, package, request, s0_7)
+
 let {public} project :=
   | (_ : request) -> package (s0_7, no_targets)
 ```
@@ -261,15 +273,13 @@ them back without evaluating. Any edit evaluates and plans again.
 ## Limits
 
 - Modules use the C0 dialect. It has [labeled products](../../.x/spec/s0/#labeled-products),
-  as in `workspace (members := ..., ...)`, but list literals and the
-  `let env.std.build.(...)` projection of the target syntax are not
-  available. The unit is joined in a fixed order instead.
+  as in `workspace (members := ..., ...)`, and imports by name, as in
+  `let env.std.build.(package, request)`, but no list literals. The unit
+  is joined in a fixed order.
 - A function cannot be passed as an argument in C0. A map over targets is
   written for the one function it applies.
-- The front end reserves `main` and the entry's local name. Module names
-  share C0's global namespace with the library and the host, including
-  the host's locals, so a top-level name that equals one fails with E17
-  at offset 0. The host avoids common words such as `other` for them.
+- The front end reserves `main` and the entry's local name. A module may
+  reuse any other name of the library or the host that it does not import.
 - C0 keeps each value in the frame of the function that binds it, at most
   62 words. A root that binds many tasks stops with E16, so build long
   task lists in helper functions, as in the

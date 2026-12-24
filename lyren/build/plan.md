@@ -13,6 +13,7 @@ A request line holds a label. For example, the source plan for
 ```
 lyren/bootstrap/c0/core/layout.lr
 lyren/bootstrap/c0/core/lexer.lr
+lyren/bootstrap/c0/core/modules.lr
 lyren/bootstrap/c0/core/image.lr
 lyren/bootstrap/c0/core/signatures.lr
 lyren/bootstrap/c0/core/expressions.lr

@@ -1,6 +1,6 @@
 # C0 core
 
-The eight files below form one compilation unit. Their order in
+The nine files below form one compilation unit. Their order in
 [the bootstrap package](../../.config.lr) fixes the order of emitted
 functions, including forward calls between expressions and clauses.
 
@@ -8,6 +8,7 @@ functions, including forward calls between expressions and clauses.
 | --- | --- |
 | [layout.lr](layout.lr) | Where C0 keeps its state, and with it the limits of a unit |
 | [lexer.lr](lexer.lr) | Arena access, source offsets, diagnostics and tokenization |
+| [modules.lr](modules.lr) | Modules of a joined unit and their imports |
 | [image.lr](image.lr) | B0 instructions, frame slots and runtime support |
 | [signatures.lr](signatures.lr) | Types, function headers, patterns and local bindings |
 | [expressions.lr](expressions.lr) | Calls, expressions and whole-unit analysis |
@@ -26,7 +27,7 @@ Compare two successive generations and execute the example.
 set -e
 work=$(mktemp -d)
 seed=../../b0/mlir/linux0.static
-cat {layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr b0_entry.lr > "$work/c0.lr"
+cat {layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr b0_entry.lr > "$work/c0.lr"
 "$seed" < compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < "$work/c0.lr" > "$work/c0.b0"
@@ -46,6 +47,9 @@ Expect A followed by a newline. Discard partial output on failure.
 ## Scope
 
 Typed clauses infer results in declaration order. Explicit signatures allow forward and recursive calls. See [revision 7](../../../.x/spec/s0/#uniform-definitions-in-revision-7) for nominal wrappers, aliases and examples.
+`link_modules` resolves [modules and imports](../../../.x/spec/s0/#modules-and-imports)
+between the lexer and the parser and removes their headers, so later
+passes see one unit. A unit without headers skips the pass.
 Operators follow [their precedence](../../../.x/spec/s0/#pipelines-and-operator-precedence)
 and a pipe passes its left value as the last input. `pipeline` compiles the
 left side first and leaves its type in `at_piped` for the call that takes it.
@@ -81,7 +85,7 @@ tokens with most of their instructions left. Build that compiler from the
 same core and entry:
 
 ```bash
-cat {layout_wide,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
   b0_entry.lr > "$work/c0_wide.lr"
 "$work/c0" < "$work/c0_wide.lr" | "$seed" > "$work/c0_wide"
 ```
@@ -140,7 +144,7 @@ cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
 "$BUILD/link" < "$BUILD/differential.lrp" > "$BUILD/differential"
 chmod 700 "$BUILD/differential"
 work=$(mktemp -d)
-cat "$C"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$C/b0_entry.lr" > "$work/compiler.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$C/b0_entry.lr" > "$work/compiler.lr"
 "$BUILD/differential" "$work" "$BUILD/c0" "$LOWER0" 0 64 1
 ```
 
@@ -165,7 +169,7 @@ See the [C0 calling convention](calling-convention.md) for argument order, layou
 
 ## Checking a fragment
 
-For `//compiler:check`, join [the eight core sources](#c0-core) and
+For `//compiler:check`, join [the nine core sources](#c0-core) and
 [check_entry.lr](../../../compiler/check_entry.lr) with LF and compile
 the result with `compiler.b0`. It accepts one or
 more complete declarations, including forward references, without requiring
@@ -195,7 +199,7 @@ and branch targets. It always retains the shared runtime. This works at
 function granularity. A call in an untaken arm still retains its callee.
 The instruction limit applies before compaction.
 
-For `//compiler:lib`, compile [the eight core sources](#c0-core) followed by LF and
+For `//compiler:lib`, compile [the nine core sources](#c0-core) followed by LF and
 [library_entry.lr](../../../compiler/library_entry.lr). Supply one implementation identifier per line, a blank
 line, then the source. All lines use LF. Empty exports are allowed.
 At most 8192 entries and 32768 prefix bytes including the blank line fit.

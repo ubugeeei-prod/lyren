@@ -87,7 +87,7 @@ driver with tracing disabled. The size guard covers the driver executable.
 packaged filter, the `lr` and `lsp` processes and the harness units the
 checks workflow binds, once trimmed. A row gives the source bytes, the
 instructions C0 emits before removing unreachable code and the tokens it
-reads, as counted by [c0_count.lr](c0_count.lr) built from the eight core
+reads, as counted by [c0_count.lr](c0_count.lr) built from the nine core
 sources. The report fails a unit above 79,871 bytes, 2 KiB below C0's
 limit, and a packaged tool above 64,511 instructions or 21,486 tokens,
 1,024 and 512 below C0's limits. The next dialect's filters go through the
