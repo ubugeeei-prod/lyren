@@ -446,7 +446,7 @@ error, and `(.., a)` misses the spread operand. Every complete case also
 lays out at a fixed point. The runner checks the summary line,
 `brackets: 29 cases at a fixed point`.
 
-[operators.lr](operators.lr) pins 12 more in a process of its own. Three
+[operators.lr](operators.lr) pins 13 more in a process of its own. Three
 read rule 15: `(request ()?; finish x)` from
 [INF.USE.011](../../../lyren/.x/tests/inference/usage/contracts.lr) tries `request ()`,
 `-f x?? + g y? * 2` puts each `?` inside the prefix and the operators,
@@ -459,7 +459,7 @@ comparison of a group, and `a < b <` keeps a missing operand in its last
 link. Three read `**`: `a ** b ** c` from [R232](../../../lyren/.x/tests/syntax/operators/precedence.lr#L56)
 nests to the right, `2 * x ** 2 + y * z` binds it tightest, and a spaced
 `a * * b` stays two multiplications with a missing operand. The runner
-checks `operators: 12 cases at a fixed point`.
+checks `operators: 13 cases at a fixed point`.
 
 [aligned.lr](aligned.lr) pins seven layouts of these forms in its own
 process: `visit [7,8] f` keeps the space before its

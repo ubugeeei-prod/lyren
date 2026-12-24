@@ -147,8 +147,26 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   [chapter 12](../.x/spec/12-kernel.md#logical-elaboration) reads the
   same operators on propositions, and a type error on the right, once the
   left one is a `bool`.
-- **Other operators.** Division, `%`, `**`, the shifts and the bit
-  operations are unsupported.
+- **Bit operations.** `a & b`, `a | b` and `a ^ b` take two integers of
+  one type by the rule of `+` and give that type, and `~a` gives the type
+  of `a`, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks. A bare
+  bar ends a clause body, so an or there stands in a group, as in
+  [chapter 5](../.x/spec/05-bars.md). `|` after a name that nothing binds,
+  as in `(leaf u8 | empty)`, may be a sum and is unsupported, never out of
+  scope. Truth values are unsupported operands, since no chapter gives
+  them a strict operator, and so is `~3`, whose type its surroundings
+  give.
+- **Shifts.** `a << n` and `a >> n` have the type of `a`.
+  [Chapter 30](../.x/spec/30-execution.md#operation-preconditions) asks
+  for a nonnegative count below the width, so a numeral that is none, as
+  in `u8 1 << 8`, is a type error at the count, as law R131 asks. Any
+  other count is unsupported: without a proof it needs a check that
+  requests `fail invalid_shift`, and this fragment has neither proofs nor
+  that name. `>>` on a signed type is unsupported, since no chapter says
+  whether it copies the sign bit. A numeral on the left is unsupported. At
+  a width that is no power of two a count close to it is read only when
+  it is spelled in decimal digits.
+- **Other operators.** Division, `%` and `**` are unsupported.
 - **Checked sums.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take their operands by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a

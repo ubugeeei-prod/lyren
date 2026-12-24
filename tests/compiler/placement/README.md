@@ -317,6 +317,11 @@ generator refuses is listed with its verdict, as a case is.
 | typed_match | A match of literals as a local of type `str`. | unsupported expression at `match` |
 | typed_provider | `let p : provider := arena 3;`. | unsupported expression at `arena` |
 | typed_instance | A local of a sum of `bool`. | unsupported instance at `box_of` |
+| bit_model | `&`, `\|`, `^`, `~`, a shift each way and a mask of low bits, on 0, 2^31 and 2^32 - 1 and on eleven random pairs. | the lines that Python's integers give |
+| bit_dynamic | A count that is no numeral, which needs a check that may fail. | unsupported expression at `n` |
+| bit_width | `u32 1 << 32`. | rejected type at `32` |
+| bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
+| bit_right | `u32 1 & true`. | rejected type at `true` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same

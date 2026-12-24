@@ -1,0 +1,109 @@
+// Check the operators on bits: &, |, ^ and ~ and the shifts << and >>.
+//
+// &, | and ^ take their operands as + does. Truth values are unsupported,
+// not a type error: chapter 14 keeps the demand of && and || apart from bit
+// selection, and no chapter says whether a strict operator takes them.
+// Chapter 05 gives a sum of constructors and a bitwise or one tree, so
+// (leaf u8 | empty) after a name that nothing binds may be a sum, which
+// this fragment does not read there, and is never out of scope.
+let synth_joined :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let left := first_child b node;
+    let sum  := match node_detail b node with
+      | 124 -> unbound_head b e (unwrapped b left)
+      | _   -> false;
+    match sum with
+      | true  -> unsupported e missing_expression (node_start b node)
+      | false -> synth_operands b e left ordered
+  )
+
+// Whether an expression is a name that nothing binds, or applies one.
+let unbound_head :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let head := match node_kind b node == tree_apply with
+      | true  -> first_child b node
+      | false -> node;
+    match true with
+      | _ when opposite (node_kind b head == tree_name) -> false
+      | _ when 0 < word_code b head    -> false
+      | _ when integer_scalar b head   -> false
+      | _ when 0 < find_local b e head -> false
+      | _                              -> find_declaration b e head == 0
+  )
+
+// A shift has the type of its left operand. Chapter 30 asks for a count
+// below the width: a known one that is not is a type error whatever the
+// operand holds, and an unknown one needs a check that requests
+// fail invalid_shift, an effect that this fragment has no name for, so any
+// count but a numeral is unsupported. So is >> on a signed type, since no
+// chapter says whether it copies the sign bit or shifts in zeros.
+let synth_shift :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let left   := first_child b node;
+    let at     := node_start b left;
+    let ty     := bit_operand b e left;
+    let form   := integer_form e ty;
+    let count  := next_sibling b left;
+    let signed := match form < integer_signed with
+      | true  -> false
+      | false -> node_detail b node == 21;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (count_fits b e count (form % integer_signed)) -> 0
+      | _ when signed -> unsupported e missing_expression at
+      | _             -> ty
+  )
+
+// ~ flips every bit of a number within its width.
+let synth_complement :=
+  | (b e : bytes) (node : u32) : u32 -> bit_operand b e (first_child b node)
+
+// The integer type of an operand that alone gives the type of the result,
+// or zero after a verdict. The type of a numeral there would come from what
+// surrounds the operation, which this fragment does not solve.
+let bit_operand :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let at   := node_start b operand;
+    let open := numeral_node b (unwrapped b operand);
+    let ty   := match open with
+      | true  -> 0
+      | false -> resolve e (synth b e operand use_consume);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when open               -> unsupported e missing_expression at
+      | _ when integer_type e ty  -> ty
+      | _                         -> unsupported e missing_expression at
+  )
+
+// Whether a count is a numeral below the width, or a verdict. The image
+// keeps the bits of a numeral and not its value. They decide every count
+// for a width that is a power of two. For another width a count of as many
+// bits as the width less one is read from its decimal digits.
+let count_fits :=
+  | (b e : bytes) (written width : u32) : bool -> (
+    let count    := unwrapped b written;
+    let at       := node_start b written;
+    let number   := unsigned_number b count;
+    let bits     := number_size b number;
+    let room     := bits_of (width - 1) 0;
+    let negative := match node_kind b count == tree_number with
+      | true  -> false
+      | false -> 0 < bits;
+    match true with
+      | _ when opposite (numeral_node b count) ->
+        0 < unsupported e missing_expression at
+      | _ when negative    -> 0 < reject_rule e rule_type at
+      | _ when bits < room -> true
+      | _ when room < bits -> 0 < reject_rule e rule_type at
+      | _ when bits == bits_of width 0 - 1    -> true
+      | _ when opposite (plain_word b number) ->
+        0 < unsupported e missing_expression at
+      | _ when digits_of b number < width     -> true
+      | _                                     -> 0 < reject_rule e rule_type at
+  )
+
+// The bits of n up to its highest one, added to count.
+let bits_of :=
+  | (n count : u32) : u32 -> match n with
+    | 0 -> count
+    | _ -> bits_of (n / 2) (count + 1)

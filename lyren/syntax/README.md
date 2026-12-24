@@ -256,7 +256,7 @@ any other scalar outside these sets is one error token.
     A separate [projection](../.x/spec/02-language.md#projections-and-pipelines)
     starts an input. Thus `map .name` has tree `(app map (. name))`.
     It uses a unary dot prefix, distinct from binary selection.
-    A prefix `-` or `!` applies to the operand after it, as in `(-0.0)`.
+    A prefix `-`, `!` or `~` applies to the operand after it, as in `(-0.0)`.
 12. Outside a slot, `with` after an operand passes the clause list that
     follows as one more argument, like the
     [postfix callback](../.x/spec/02-language.md#control-as-application)
