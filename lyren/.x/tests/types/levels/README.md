@@ -19,6 +19,7 @@ Each shard groups the cases that share a rule.
 | [runtime.lr](runtime.lr) | No level is a runtime value. |
 | [prefix.lr](prefix.lr) | Level binders form a prefix. |
 | [boundary.lr](boundary.lr) | A check that a limit stops is blocked, never rejected. |
+| [reflexivity.lr](reflexivity.lr) | `refl` inhabits a path exactly when its endpoints convert. |
 
 ## Reading a case
 
@@ -62,7 +63,7 @@ comment above it names what the dependent fragment still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.LEVEL.089 at this revision. Put the
+Take the next unused serial, TYP.LEVEL.114 at this revision. Put the
 case after the scenario that it stands next to, in the shard of its rule.
 Raise `level_count` in the [replay](../../../../../tests/compiler/levels/replay.lr),
 and list a new shard in `level_shard`.

@@ -152,7 +152,8 @@ a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lr). A separate
 [negative example](../../../tests/dependent/reject/result.lr) checks the
 outer signature even when the body satisfies its local annotation.
-These are ordinary terms. There is no tactic engine or path primitive.
+These are ordinary terms. Path types and `refl` are the only proof
+primitives, see [paths](paths.md). There is no tactic engine.
 
 ## Grammar
 
@@ -607,9 +608,9 @@ for the limits of this check.
 | 33 | Duplicate declaration or parameter |
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |
-| 36 | Argument supplied to a non-function, or an implicit input that the argument's type leaves open |
+| 36 | Argument supplied to a non-function, an implicit input or path level that the argument leaves open, or `path` without an endpoint |
 | 37 | Argument type mismatch |
-| 38 | Declared type or result mismatch |
+| 38 | Declared type or result mismatch, or `refl` where no path type is expected |
 | 39 | Source, arena or recursion depth limit |
 | 40 | Overlapping variable clauses |
 | 41 | First unequal domains lack disjoint primitive heads |

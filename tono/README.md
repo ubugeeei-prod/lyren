@@ -268,7 +268,7 @@ adapter cannot rebuild weights above one, pairs that do not chain,
 large numerals, eight-bit cases or paths between proofs of proofs, so
 `double` and `bounds_sum` are replayed but not kernel checked. Church
 numerals have no induction, so a sum of bounds would need another
-encoding. The trimmed adapter unit is about 73 KB and 21,640 C0 tokens
+encoding. The trimmed adapter unit is about 72 KB and 21,946 C0 tokens
 of the 21,999 allowed; further reconstructions need a unit of their own.
 
 The library with the wire checks is about 83 KB of source. Like the

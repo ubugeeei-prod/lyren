@@ -83,6 +83,10 @@ Each of these changes made the replay fail as shown.
 | Checking a binder's reserved name before its own domain | TYP.LEVEL.078 rejected E38 at the clause instead of E32 at u |
 | No level parameter for a clause's own inputs | TYP.LEVEL.082 rejected E32 at u instead of accepted |
 | Inserting levels while a clause's body checks | TYP.LEVEL.084 accepted with a level v instead of E32 at v |
+| Deriving a path type one level above its carrier in the kernel | TYP.LEVEL.008 rejected E38 at paths |
+| Giving `refl` the expected path type in the checker | TYP.LEVEL.100 rejected by the kernel, E38 at distinct instead of refl |
+| Comparing the endpoints of paths without their carriers | TYP.LEVEL.103 accepted |
+| Counting the left endpoint of a path as a runtime use | TYP.LEVEL.098 rejected E49 at x |
 
 The paths of the reader's refusals start with lyren/.x/tests/types/levels/.
 
