@@ -60,6 +60,12 @@ arguments, level schemas and substitution without a fixed universe ceiling.
 | Quotation and splicing | Preserve type, hygiene, staging level and source provenance. Check inserted syntax and resulting terms. |
 | Runtime | Preserve strict order, effects, lifetimes and arithmetic semantics across optimization levels. |
 
+`comptime` takes the whole application after it. `comptime f x` is
+`comptime (f x)`, and `comptime f x + 1` adds 1 to that value. As an
+argument it stands in parentheses, `g (comptime f x)`, because
+[application associates left](02-language.md#declarations-and-scope) and each
+argument is one term.
+
 No ambient entropy, live socket reads or untracked host effects during build evaluation. A supplied deterministic seed is data. Its algorithm and input identity must be explicit for repeatable results. See the [services profile](19-services.md). Treat host and compilation target as separate inputs. Code selected for a target-specific feature must execute only where supported. Never select based on accidental host features. See [target selection](35-abi.md) for specialization checks.
 
 A quoted description can carry names and locations. An arbitrary mathematical type cannot be converted back to its defining syntax. Reflect only permitted information, including public fields. Specialize by explicit descriptions. Comparing byte sizes requires a concrete target representation. A path in a universe does not identify two ABI layouts.

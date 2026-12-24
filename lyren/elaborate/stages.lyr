@@ -6,9 +6,10 @@
 // comptime takes the whole application after it, so comptime f x is
 // comptime (f x), and comptime f x + 1 adds 1 to that value.
 //
-// A unit that uses the name in any other way, as one that declares it, keeps
-// every use as it is. There a comptime that nothing binds has the code of a
-// word that this fragment lacks, 32, so it is unsupported and in scope.
+// A unit that uses the name in any other way, as one that declares it or
+// binds it in (comptime x : u32), keeps every use as it is. There a comptime
+// that nothing binds has the code of a word that this fragment lacks, 32, so
+// it is unsupported and in scope.
 let mark_stages :=
   | (b : bytes) (parsed : u32) : u32 -> (
     let (names, uses) := count_stages b syntax_node_base parsed 0 0;
@@ -32,7 +33,10 @@ let comptime_use :=
 
 // What a use of comptime applies to: its one argument, or the application of
 // the first argument to the others. That one takes the record of the name
-// comptime, which no reader needs any more.
+// comptime, which no reader needs any more. It is one lower than the
+// parentheses that the use becomes, as a node is that something holds: a
+// walk that looks for the callee goes down only to a lower node, see
+// inner_call in termination.lyr.
 let staged_term :=
   | (b : bytes) (node : u32) : u32 -> (
     let name := first_child b node;
@@ -41,6 +45,7 @@ let staged_term :=
       | 0 -> head
       | _ -> (
         let _ := store_word b name (load_word b node);
+        let _ := put (b, name + 2, node_height b node - 1);
         let _ := store_word b (name + 4) (node_start b head);
         let _ := store_word b (name + 8) (node_end   b node);
         let _ := store_word b (name + 12) head;
@@ -59,7 +64,32 @@ let count_stages :=
       )
       | _ when comptime_use b node  ->
         count_stages b (node + 20) last names (uses + 1)
-      | _                           -> count_stages b (node + 20) last names uses
+      | _ when node_kind b node = tree_patterns -> (
+        let bound := comptime_inputs b (first_child b node) 0;
+        count_stages b (node + 20) last (names + bound) uses
+      )
+      | _ -> count_stages b (node + 20) last names uses
+
+// The first of several names that share a type, as x in (x y : u32), or zero.
+let typed_names :=
+  | (b : bytes) (place : u32) : u32 -> (
+    let names := first_child b place;
+    match node_kind b place with
+      | 11 when node_kind b names = tree_apply ->
+        match names_alone b (first_child b names) with
+          | true  -> first_child b names
+          | false -> 0
+      | _                                      -> 0
+  )
+
+// How many inputs from pattern on bind comptime as the first of several
+// names, as (comptime x : u32) does.
+let comptime_inputs :=
+  | (b : bytes) (pattern count : u32) : u32 -> match pattern with
+    | 0 -> count
+    | _ -> match comptime_name b (typed_names b (input_place b pattern)) with
+      | true  -> comptime_inputs b (next_sibling b pattern) (count + 1)
+      | false -> comptime_inputs b (next_sibling b pattern) count
 
 let stage_expressions :=
   | (b : bytes) (node last : u32) : u32 -> match node < last with
