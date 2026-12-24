@@ -38,13 +38,6 @@ let optional_text :=
       value
     )
 
-let one_of :=
-  | (r : case_reader) (value first second : bytes) : bytes -> (
-    let known := either (check_same value first 0) (check_same value second 0);
-    let _     := reader_require r known "unknown value";
-    value
-  )
-
 // A phase that a case claims is pass or pending. A missing product means
 // the phase does not apply.
 let phase_status := (
@@ -66,9 +59,6 @@ let passing :=
     | pending -> false
     | passes  -> true
 
-let status_text :=
-  | (r : case_reader) : bytes -> one_of r (name_field r "status") "pass" "pending"
-
 // The source line, counted from 1, and the exact text at which a phase
 // reports its finding. Line 0 is no location.
 let location := new (u32, bytes)
@@ -83,9 +73,6 @@ let read_location :=
   )
 
 let finding := new (bytes, location)
-
-let no_finding :=
-  | (_ : u32) : finding -> finding ("", location (0, ""))
 
 // A rule names the obligation that fails, and at where it fails. A message
 // follows, which is illustrative: the reader requires one but keeps none,
@@ -102,48 +89,72 @@ let read_finding :=
 // syntax := (status, tree), with the finding of a recovered source before
 // its tree. The tree comes last, so a long one can end the product without
 // a comma past the code width.
-let syntax_claim := new (bytes, bytes, finding)
+let syntax_claim := (
+  | no_tree
+  | complete_tree (phase_status, bytes)
+  | recovered_tree (phase_status, bytes, finding)
+)
 
-let claims_tree :=
-  | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> present status
+let read_tree :=
+  | (r : case_reader) : bytes -> (
+    let tree := text_field r "tree";
+    let _    := product_close r;
+    tree
+  )
 
 let read_syntax :=
   | (r : case_reader) : syntax_claim -> match ahead r "syntax" with
-    | omitted -> syntax_claim ("", "", no_finding 0)
+    | omitted -> no_tree
     | follows -> (
-      let _         := product_open r "syntax";
-      let status    := status_text r;
-      let recovered := match ahead r "rule" with
-        | follows -> read_finding r
-        | omitted -> no_finding 0;
-      let tree := text_field r "tree";
-      let _    := product_close r;
-      syntax_claim (status, tree, recovered)
+      let _      := product_open r "syntax";
+      let status := status_field r;
+      match ahead r "rule" with
+        | omitted -> complete_tree (status, read_tree r)
+        | follows -> (
+          let missing := read_finding r;
+          recovered_tree (status, read_tree r, missing)
+        )
     )
 
 // What a check covers: target, declared with the type that the case gives
 // as its context, empty when it has none, or, when the case gives no
 // context, the entire unit, which then needs no target.
-let check_scope := new (bool, bytes)
+let check_scope := (
+  | entire_unit
+  | target_in bytes
+)
+
+// The checker that a check names: next, the next-dialect checker of
+// lyren/elaborate, or dependent.
+let check_by := (
+  | no_checker
+  | next_checker
+  | dependent_checker
+)
+
+// An accept gives the inferred type of target, its zero list and the
+// identity of a declaration, each empty when the case leaves it out.
+let check_verdict := (
+  | accepts (bytes, bytes, bytes)
+  | rejects finding
+)
 
 // check := (status, context, verdict) and the inferred type of target for
 // accept, or the finding for reject. An accept leaves the type out where
 // the rules leave it open, and may name the inputs of target that are
 // erased, written or inferred, as zero := ("n", "h") or zero := (), and
 // the identity of a declaration. A check that passes names, after its
-// status, the checker that observes it: next, the next-dialect checker of
-// lyren/elaborate, or dependent.
-let check_claim :=
-  new (bytes, bytes, check_scope, bytes, bytes, bytes, bytes, finding)
-
-let check_context :=
-  | (check_claim (_, _, context, _, _, _, _, _) : check_claim) : check_scope -> context
+// status, the checker that observes it.
+let check_claim := (
+  | no_check
+  | check_of (phase_status, check_by, check_scope, check_verdict)
+)
 
 // A case without a context claims a check of its entire unit.
 let read_scope :=
-  | (r : case_reader) : check_scope -> match peek_is r "context" with
-    | true  -> check_scope (true, text_field r "context")
-    | false -> check_scope (false, "")
+  | (r : case_reader) : check_scope -> match ahead r "context" with
+    | follows -> target_in (text_field r "context")
+    | omitted -> entire_unit
 
 // Add a name to a list whose opening parenthesis alone stands before the
 // first one.
@@ -180,11 +191,18 @@ let read_zero :=
       names
     )
 
-// The checker that a check names, as in checker := next, or empty text.
+// The checker that a check names, as in checker := next.
+let checker_named :=
+  | (r : case_reader) (word : bytes) : check_by -> match size word with
+    | _ when check_same word "next" 0      -> next_checker
+    | _ when check_same word "dependent" 0 -> dependent_checker
+    | _ -> (let _ := reader_fail r "unknown value"; no_checker)
+
+// A check that is pending leaves its checker out.
 let read_checker :=
-  | (r : case_reader) : bytes -> match peek_is r "checker" with
-    | true  -> one_of r (name_field r "checker") "next" "dependent"
-    | false -> ""
+  | (r : case_reader) : check_by -> match ahead r "checker" with
+    | omitted -> no_checker
+    | follows -> checker_named r (name_field r "checker")
 
 // identity := (name := "user_id", origin := fresh) claims that the unit's
 // declaration of that name has a new nominal origin, and origin := "u64"
@@ -218,38 +236,32 @@ let read_observation :=
       reader_require r (present said) "empty observation"
     )
 
+let read_acceptance :=
+  | (r : case_reader) : check_verdict -> (
+    let inferred := optional_text r "inferred";
+    let erased   := read_zero        r;
+    let identity := read_identity    r;
+    let _        := read_observation r;
+    accepts (inferred, erased, identity)
+  )
+
+let read_verdict :=
+  | (r : case_reader) (word : bytes) : check_verdict -> match size word with
+    | _ when check_same word "accept" 0 -> read_acceptance r
+    | _ when check_same word "reject" 0 -> rejects (read_finding r)
+    | _ -> (let _ := reader_fail r "unknown value"; accepts ("", "", ""))
+
 let read_check :=
-  | (r : case_reader) : check_claim -> match peek_is r "check" with
-    | false -> (
-      let everything := check_scope (true, "");
-      check_claim ("", "", everything, "", "", "", "", no_finding 0)
-    )
-    | true  -> (
-      let _        := product_open r "check";
-      let status   := status_text r;
-      let checker  := read_checker r;
-      let context  := read_scope   r;
-      let verdict  := one_of r (name_field r "verdict") "accept" "reject";
-      let accepted := check_same verdict "accept" 0;
-      let inferred := match accepted with
-        | true  -> optional_text r "inferred"
-        | false -> "";
-      let erased := match accepted with
-        | true  -> read_zero r
-        | false -> "";
-      let identity := match accepted with
-        | true  -> read_identity r
-        | false -> "";
-      let _ := match accepted with
-        | true  -> read_observation r
-        | false -> 0;
-      let refused := match accepted with
-        | true  -> no_finding 0
-        | false -> read_finding r;
-      let _ := product_close r;
-      check_claim (
-        status, checker, context, verdict, inferred, erased, identity, refused
-      )
+  | (r : case_reader) : check_claim -> match ahead r "check" with
+    | omitted -> no_check
+    | follows -> (
+      let _       := product_open r "check";
+      let status  := status_field r;
+      let checker := read_checker r;
+      let scope   := read_scope   r;
+      let verdict := read_verdict r (name_field r "verdict");
+      let _       := product_close r;
+      check_of (status, checker, scope, verdict)
     )
 
 // execute := (status, value): the value that a run gives, or execute :=
