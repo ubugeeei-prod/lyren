@@ -1,0 +1,26 @@
+# Named operators in the next-dialect checker
+
+What the [checker](README.md) asks of an operator that `(_ - _)` names, beside
+the [other rules](rules.md). [parse.lyr](parse.lyr) reads the name and
+[operators.lyr](operators.lyr) checks it.
+[INF.OP](../.x/tests/inference/operators/names.lyr) shows the rules.
+
+`(_ - _)` names the subtraction with both inputs open, as
+[chapter 02](../.x/spec/02-language.md#operators-as-functions) says. The
+parse filter makes it the clause `| x y -> x - y`, whose inputs have names
+that no unit can spell, so a signature types it like any other clause.
+
+With both inputs `(_ - _) x y` is `x - y`, for every operator. With one,
+`(_ - _) (u8 7)` is the function `u8 -> u8` that subtracts its input from 7:
+the operand gives the type of both, and a numeral leaves it open.
+`y |> (_ - _) x` is `x - y` too, but `y` runs first. A product as the first
+input is a type error at the operator.
+
+One operand is enough for the operators that compute a number from two of one
+type or order them. For `∧`, `∨`, `<<` and `>>` it is unsupported, since the
+first two delay their second input and a shift needs its count. So are more
+than two inputs, and `(_ - _)` where no signature types it, as an argument or
+a value.
+
+`(_ = _)`, `(_ → _)` and `(_ |> _)` name nothing, since these keep their own
+judgments, and neither does `(_ - 1)`: a lone `_` is an unknown name there.
