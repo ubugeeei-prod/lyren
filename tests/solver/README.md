@@ -44,8 +44,9 @@ From the repository root, with the client and solver built in `.work`:
 
 Build the client from `json`, `formula`, `numbers`, `logic`, `paths`, `problem`,
 `phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`,
-`wire_search`, `wire_integers`, `wire` and `main` in that order, as described for the
-solver. Each of them is a module that imports what it takes from the others.
+`wire_search`, `wire_integers`, `wire_either`, `wire` and `main` in that order, as
+described for the solver. Each of them is a module that imports what it takes from the
+others.
 
 ## Observations
 
@@ -268,6 +269,14 @@ over, while a square may. A proof about integers cites no fact about naturals, a
 rule 2 concludes nothing about them. The other sessions fix the words of a proof that
 search finds, of a natural and of an integer value of two words, and the refusal of
 sort 7 under version 8.
+
+[wire_either.lyr](wire_either.lyr) states that one of two comparisons holds. Its
+certificate for `a <= a * a` proves the goal from `a <= 0` and from `1 <= a`, for a
+natural and for an integer. With `2 <= a` both proofs are still valid, but one number is
+missing between the cases. The other forgeries state that one of two numbers is
+smaller, that two comparisons hold together, that they do for bytes, and that
+`a <= z or z <= a + z` holds for integers. Three more add a premise or a parameter or
+compare two sorts.
 
 [parts.lyr](../../tono/tests/parts.lyr) takes three files of the library in a
 unit of its own. It checks what no session can show. An arena below the minimum
