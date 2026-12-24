@@ -1,0 +1,124 @@
+// Signatures, definitions and the loop over the declarations of a unit,
+// which hands all of them to the kernel at the end.
+
+// Wrap a term in the level parameters inserted for a signature's eligible
+// names, so the first occurrence is outermost: a type in schema binders
+// (17), a clause's value in level parameters (12).
+let level_schema :=
+  | (b : bytes) (chain form term : u32) : u32 -> match chain with
+    | 1 -> term
+    | _ -> (
+      let entry   := second b chain;
+      let key     := first b (first b entry);
+      let wrapped := node b form 0 key (second b entry) term;
+      level_schema b (third b chain) form wrapped
+    )
+
+// A signature's leading level binders form a schema around the type of
+// the rest, as a clause's leading level parameters do (spec 11). The
+// level parameters inserted for its eligible names follow them.
+let signature_type :=
+  | (b : bytes) (env signature : u32) : u32 -> (
+    let id     := first b signature;
+    let domain := second b signature;
+    match tag_of b domain with
+      | 4 when tag_of b signature = 11 -> (
+        let key   := node b 1 0 0 0 id;
+        let flags := mark_braces b key (braces b signature);
+
+        let fact  := remember b id domain;
+        let inner := node b 18 0 id (typed b (level b key 0) domain) env;
+        node b 17 0 key domain (signature_type b inner (third b signature))
+      )
+      | _ -> (
+        let rest := first b (annotation b env signature);
+        level_schema b (load32 b 65600) 17 rest
+      )
+  )
+
+// A declaration's only clause takes the levels inserted for its typed
+// inputs, as a signature does. A pair of clauses inserts none.
+let clause_definition :=
+  | (b : bytes) (env term : u32) -> (
+    let open := match second b term with
+      | 0 -> store32 b 65600 1
+      | _ -> 0;
+    let entry  := check_clauses b env term 0;
+    let chain  := load32 b 65600;
+    let closed := store32 b 65600 0;
+    match chain < 2 with
+      | true  -> entry
+      | false -> (
+        let value := level_schema b chain 12 (first b entry);
+        typed b value (level_schema b chain 17 (second b entry))
+      )
+  )
+
+let definition :=
+  | (b : bytes) (env signature term : u32) -> match signature with
+    | 0 when tag_of b term = 27 -> clause_definition b env term
+    | 0 -> infer b env term
+    | _ -> match tag_of b signature with
+      | 4 -> typed b (rank_of b env term) signature
+      | _ -> (
+        let open   := store32 b 65600 1;
+        let ty     := signature_type b env signature;
+        let closed := store32 b 65600 0;
+        typed b (checked b env term ty 38) ty
+      )
+
+let unused :=
+  | (b : bytes) (id : u32) : u32 -> match lookup b (load32 b (bucket b id)) 0 id with
+    | 0 -> 0
+    | _ -> reject_at b 33 id
+
+// Globals share the lexical lookup fields of locals (18). Tag 31 also makes
+// each declaration visible to the kernel in arena order.
+let declare :=
+  | (b : bytes) (id entry : u32) : u32 -> (
+    let fact := remember b id (second b entry);
+    let slot := bucket b id;
+    store32 b slot (node b 31 0 id entry (load32 b slot))
+  )
+
+let declarations :=
+  | (b : bytes) : u32 -> match token b with
+    | 0 -> 0
+    | _ -> (
+      let start     := expect b 20;
+      let id        := name b;
+      let _         := unused b id;
+      let signature := match token b with
+        | 58 -> (
+          let colon := advance b;
+          expression b true
+        )
+        | _  -> 0;
+      let assign := expect b 22;
+      let term   := initializer b;
+      let _      := match tag_of b term with
+        | 52 -> define_sum b id signature term
+        | _  -> declare b id (definition b 0 signature term);
+      declarations b
+    )
+
+let check_declarations :=
+  | (b : bytes) (n : u32) -> (
+    let valid := validate_source b 0 n;
+
+    let cursor := store32 b 20 65620;
+
+    // Declaration bodies are runtime positions. The editor reuses arenas,
+    // so no signature's inserted levels survive either.
+    let runtime    := store32 b 56    1;
+    let signatures := store32 b 65600 0;
+    match failed b with
+      | true  -> 0
+      | false -> (
+        let next := advance b;
+        let _    := declarations b;
+        match failed b with
+          | true  -> 0
+          | false -> recheck b
+      )
+  )

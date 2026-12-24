@@ -99,7 +99,7 @@ source after its request byte.
 ```text
 cat lyren/compiler/dependent/{dialect,arena,syntax,terms,substitution}.lyr \
   lyren/compiler/dependent/{kernel,kernel_sums,paths,pairs}.lyr \
-  lyren/compiler/dependent/{sums,check,facts,display}.lyr \
+  lyren/compiler/dependent/{sums,check,declarations,facts,display}.lyr \
   lyren/compiler/dependent/{specialize,executable}.lyr | trim > cli.lyr
 # c0, lower and ld the unit, then:
 printf 'Tlet observed : type 1 := type 0' | ./cli

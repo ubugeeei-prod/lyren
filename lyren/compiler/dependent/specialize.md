@@ -120,7 +120,8 @@ d=lyren/compiler/dependent
 t=tests/dependent/specialize
 cat "$d/arena.lyr" "$d/syntax.lyr" "$d/terms.lyr" "$d/substitution.lyr" \
     "$d/kernel.lyr" "$d/kernel_sums.lyr" "$d/paths.lyr" "$d/pairs.lyr" \
-    "$d/sums.lyr" "$d/check.lyr" "$d/facts.lyr" "$d/specialize.lyr" > "$work/core.lyr"
+    "$d/sums.lyr" "$d/check.lyr" "$d/declarations.lyr" "$d/facts.lyr" \
+    "$d/specialize.lyr" > "$work/core.lyr"
 cat "$work/core.lyr" "$d/specialize_main.lyr" > "$work/stage.lyr"
 cat "$work/core.lyr" "$t/function_entry.lyr" > "$work/function.lyr"
 cat "$work/core.lyr" "$t/rejections.lyr" > "$work/rejections.lyr"

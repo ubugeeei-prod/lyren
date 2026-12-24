@@ -32,7 +32,7 @@ with the third-generation compiler and lowerer. The editor tests share the
 Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
 consists of `arena.lyr`, `syntax.lyr`, `terms.lyr`, `substitution.lyr`,
 `kernel.lyr`, `kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `check.lyr`,
-`facts.lyr` and `display.lyr` in that order. The CLI filter exceeds C0's
+`declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The CLI filter exceeds C0's
 former 81,919 source bytes, so the joined core drops indentation and
 whole-line comments through
 [bind_input.lyr](../../../lyren/build/native/bind_input.lyr). The compiled image is the
@@ -120,7 +120,7 @@ the other type.
 
 ## Goals at a cursor
 
-Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/README.md#goals-at-a-cursor)
+Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/goals.md)
 from the same core as the acceptance rows and trims the whole unit,
 including the grammar scan and the reporter, to fit C0's former 81,919 bytes.
 Then [goals.lyr](goals.lyr) sends every row of

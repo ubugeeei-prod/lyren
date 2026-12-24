@@ -3,7 +3,7 @@
 A companion extension for VS Code and the editors built on it, such as
 VSCodium and Cursor. Put the cursor in a dependent Lyren unit and the
 **Lyren Goals** view in the Explorer shows, Lean style, the hypotheses
-in scope and the goal that the [dependent checker](../compiler/dependent/README.md#goals-at-a-cursor)
+in scope and the goal that the [dependent checker](../compiler/dependent/goals.md)
 expects there. For `witness` in `identity (p n) witness` of
 [proof.lyr](../../tests/dependent/proof.lyr) it reads:
 
@@ -270,6 +270,6 @@ above in an editor.
   types, no span ends, and partial state after a rejection. A skipped
   declaration is out of scope below it, so a later use of its name is
   rejected too. See the
-  [reporter's limits](../compiler/dependent/README.md#goals-at-a-cursor).
+  [reporter's limits](../compiler/dependent/goals.md).
 - Hypotheses have no source location to reveal, and Copy Goal copies the
   goal only, not the error or the name at the cursor.
