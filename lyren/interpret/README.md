@@ -321,6 +321,10 @@ the run as unsupported, although the checker accepts none. A report spells
 an array as its literal, `value [7, 5, 12]`. An element that is an owner or
 holds a loan or a future is unsupported.
 
+The array of `stack.array u8 16` has a length and no records, since no
+chapter says what its elements hold. It can be lent and sliced. Reading an
+element or moving the array ends the run as unsupported.
+
 A slice `xs[a..b]` is a loan of an array value that shares the records of
 `xs` from `a` up to `b`, so making one copies no element, and `mut` changes
 nothing about it. `xs` is selected first, then `a` and `b` run. Bounds that
@@ -601,10 +605,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 115,433 of the
-655,359 bytes and about 30,700 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 116,966 of the
+655,359 bytes and about 31,100 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 38,966 bytes and about 11,100 tokens. A written byte
+the lexer's text decoder, 39,440 bytes and about 11,100 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.

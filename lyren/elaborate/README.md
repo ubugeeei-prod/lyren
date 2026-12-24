@@ -60,8 +60,8 @@ files. The second starts with the first six of them.
     and truth values and `¬`.
 16. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-17. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
-    element `xs[i]`.
+17. [arrays.lyr](arrays.lyr) checks the type of an array, its literal,
+    `stack.array` and the element `xs[i]`.
 18. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
 19. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
 20. [conversions.lyr](conversions.lyr) converts between integer types and
@@ -107,9 +107,9 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-173,500 bytes and 45,000 tokens, the settling filter 57,000 bytes
-and 15,500 tokens, and the parse filter 82,400 bytes and 23,000 tokens.
-The checker emits 54,897 of the 65,536 instructions that a unit may have.
+175,000 bytes and 45,400 tokens, the settling filter 57,500 bytes
+and 15,700 tokens, and the parse filter 82,400 bytes and 23,000 tokens.
+The checker emits 55,388 of the 65,536 instructions that a unit may have.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -302,6 +302,16 @@ checks a bound at run time yet. Indexing a text is a type error, by
 [chapter 14](../.x/spec/14-data.md#text-representations). No chapter says
 whether an array copies, so a second use by value is unsupported, as it is for
 a sum. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
+
+`let buf := stack.array t n;` binds an array of `n` values of `t` in the
+frame of its function, which [chapter 21](../.x/spec/21-resources.md#placement-and-costs)
+bounds and which no loan of it leaves. It is an `array t n`, so slices, loans
+and moves follow the rules above. No chapter says what the elements hold at
+first, so `t` is an integer type, for which every content is a value. Any
+other place for the call is unsupported, as in `f (stack.array u8 4)` and
+`let buf := mut (stack.array u8 4)`, and so is a length that is no numeral. A
+local or declaration named `stack` hides the word.
+[TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.
 
 ### Slices
 
