@@ -62,9 +62,9 @@ neither a result nor a trap. The budget belongs to the program, while the
 [fuel](#fuel) of an interpreter is a limit from outside.
 
 The count of frames starts at 0. `enter` traps if it is 255 and otherwise adds
-one. `leave` takes one away, modulo 2^32. No call and no return changes the
-count. A producer whose language limits nested calls puts `enter` and `leave`
-where it needs them.
+one. `leave` takes one away, modulo 2^32, and `frames` gives the count. No call
+and no return changes it. A producer whose language limits nested calls puts
+`enter` and `leave` where it needs them.
 
 ### Fuel
 

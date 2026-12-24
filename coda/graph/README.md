@@ -89,6 +89,7 @@ of actions are `i32`, and an address is read without a sign.
 | `["spend",n]` | | No result. Takes n units from the budget of the run, from 0 to 2147483647 |
 | `["enter"]` | | No result. Counts one more frame and traps if 255 are counted |
 | `["leave"]` | | No result. Counts one frame less |
+| `["frames"]` | | How many frames are counted |
 
 A module that loads or stores says how much memory it needs, in pages of 65,536
 bytes. The field stands behind the version. This module has two pages. It adds
