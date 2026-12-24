@@ -13,16 +13,18 @@
 # the module NAME, and a unit holds one file for each module. See
 # lyren/build/packages.md#modules for the rules.
 #
-# A list names the files of one tool. The modules of lyren/std that a file
-# imports, and those that these import, come right before it without being
-# listed. That is the order of lyren build, so both make the same image.
+# A list names the files of one tool, or only its last one. The modules that
+# a file imports from its package, another member or std, and those that these
+# import, come right before it without being listed. That is the order of
+# lyren build, so both make the same image.
 set -euo pipefail
+[ -f .config.lyr ] || { echo ".x/join.sh: no .config.lyr here" >&2; exit 1; }
 
 awk '
-# The text between the quotes behind the label in this row.
-function field(label) {
-    if (!match($0, label " := \"[^\"]*\"")) return ""
-    return substr($0, RSTART + length(label) + 5, RLENGTH - length(label) - 6)
+# The text between the quotes behind the label in a row.
+function field(row, label) {
+    if (!match(row, label " := \"[^\"]*\"")) return ""
+    return substr(row, RSTART + length(label) + 5, RLENGTH - length(label) - 6)
 }
 
 # Return the path of the module. Leave that of its package in package.
@@ -40,39 +42,61 @@ function locate(path, dir, best, last) {
     return path
 }
 
-# Return the file of the module of std that this row imports, or nothing.
-function library(row, path, probe) {
-    if (row !~ /^let ([{][^}]*[}] )?env[.]std[.]/) return ""
-    sub(/^let ([{][^}]*[}] )?env[.]std[.]/, "", row)
-    sub(/[.]?[^a-z0-9_.].*$/, "", row)
-    path = row
-    gsub(/[.]/, "/", path)
-    sub(/.*[.]/, "", row)
-    if ((getline probe < ("lyren/std/" path ".lyr")) < 0) path = path "/" row
-    else close("lyren/std/" path ".lyr")
-    return "lyren/std/" path ".lyr"
+function exists(path, row) {
+    if ((getline row < path) < 0) return 0
+    close(path)
+    return 1
 }
 
-# Collect the modules of std that a file imports, each behind its own imports.
-function follow(path, row, file) {
+# Return the file of the module that this row of a file imports, or nothing.
+# Its path starts with the name of a member. Outside of the members, the
+# package is a directory of the root.
+function imported(row, dir, path, last) {
+    if (row !~ /^let ([{][^}]*[}] )?env[.]/) return ""
+    sub(/^let ([{][^}]*[}] )?env[.]/, "", row)
+    sub(/[.]?[^a-z0-9_.].*$/, "", row)
+    for (dir in member)
+        if (index(row, member[dir] ".") == 1) {
+            path = dir "/" substr(row, length(member[dir]) + 2)
+            break
+        }
+    if (path == "") path = row
+    last = path
+    sub(/.*[.\/]/, "", last)
+    gsub(/[.]/, "/", path)
+    if (exists(path ".lyr")) return path ".lyr"
+    path = path "/" last ".lyr"
+    return exists(path) ? path : ""
+}
+
+# Collect the modules that a file imports, each behind its own imports. A
+# listed variant stands for its module.
+function follow(path, row, file, own) {
+    locate(path)
+    own = package
     while ((getline row < path) > 0) {
         if (row !~ /^let /) continue
         if (row !~ /^let ([{][^}]*[}] )?env[.]/) break
-        if (path ~ /^lyren\/std\//) sub(/env[.]package/, "env.std", row)
-        file = library(row)
-        if (file == "" || file in known) continue
-        known[file] = 1
+        sub(/env[.]package/, "env." own, row)
+        file = imported(row)
+        if (file == "" || locate(file) in known) continue
+        known[locate(file)] = 1
         follow(file)
         unit[++units] = file
     }
     close(path)
 }
 
-# The first file that stays open is the one behind --. No module can come
-# between the open files.
+# The configuration of the workspace names the members. The first file that
+# stays open is the one behind --. No module can come between the open files.
 BEGIN {
-    for (i = 2; i < ARGC; i++) known[ARGV[i]] = 1
-    for (i = 2; i < ARGC; i++) {
+    while ((getline row < ".config.lyr") > 0) {
+        dir = field(row, "path")
+        owner = field(row, "name")
+        if (row ~ /^ *member / && dir != "") member[dir] = owner == "std" ? owner : "deps." owner
+    }
+    for (i = 1; i < ARGC; i++) known[locate(ARGV[i])] = 1
+    for (i = 1; i < ARGC; i++) {
         if (ARGV[i] == "--") {
             for (j = i + 1; j < ARGC; j++) follow(ARGV[j])
             open = units + 1
@@ -82,16 +106,8 @@ BEGIN {
             unit[++units] = ARGV[i]
         }
     }
-    for (i = 1; i <= units; i++) ARGV[i + 1] = unit[i]
-    ARGC = units + 2
-}
-
-# The first file is the configuration of the workspace.
-NR == FNR {
-    dir = field("path")
-    owner = field("name")
-    if ($1 == "member" && dir != "") member[dir] = owner == "std" ? owner : "deps." owner
-    next
+    for (i = 1; i <= units; i++) ARGV[i] = unit[i]
+    ARGC = units + 1
 }
 
 FNR == 1 {
@@ -139,4 +155,4 @@ END {
         if (modular && i < open) printf "\nlet env.module := env.%s\n\n", module[i]
     }
 }
-' .config.lyr "$@"
+' "$@"
