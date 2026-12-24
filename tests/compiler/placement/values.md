@@ -192,7 +192,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cycle_forward | A member whose whole body is a call, in a ring that 100,000 rounds run. | `value 5` |
 | cycle_wide | An `i64` and nested patterns in two functions that take a list apart in turn. | the events, a log of three numbers, then `value 9223372021854775803` |
 | cycle_piped | 100,000 calls round a ring as the last stages of pipelines. | `value 249999999999999` |
-| drop_list | 192 cells, each the last field of the next, and the [drop](README.md#depth-of-a-drop) of them all. | 192 times `heap-N`, `heap 192`, then `value 5` |
+| drop_list | 256 cells, each the last field of the next, and the [drop](README.md#depth-of-a-drop) of them all. | 256 times `heap-N`, `heap 256`, then `value 5` |
 | drop_chain | 256 cells, each the first field of the next: more than the native frames. | 256 times `heap-N`, `heap 256`, then `value 5` |
 | drop_tree | 128 nodes, each the last field of the next, over leaves with a number. | 128 times `heap-N`, `heap-0` to `heap-128`, `heap 257`, then `value 5` |
 | pattern_cover | `cons (x, nil)` and `nil` leave longer lists over. | rejected coverage at `match` |
