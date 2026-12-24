@@ -15,8 +15,8 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lyr](recursion.lyr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 79,000 bytes and
-21,300 tokens of the 163,838 that the wide compiler reads.
+so this unit does not carry them. Trimmed, it takes 80,100 bytes and
+21,600 tokens of the 163,838 that the wide compiler reads.
 
 1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -28,7 +28,10 @@ so this unit does not carry them. Trimmed, it takes 79,000 bytes and
    over a declaration, and a constructor stands for its sum. A label
    names a field: `left` in `node (left : tree, right : tree)` refers to
    no declaration, and in the pattern `node (left := l, right := r)` only
-   `l` and `r` are bound, so a function may share a label's name. The
+   `l` and `r` are bound, so a function may share a label's name. The name
+   of an effect after a result, as `log` in `u32 -> u32 / log`, is no
+   reference either, so a function may be called `log`, while `failure` in
+   `/ fail failure` is one, and in `x / log y` the slash divides. The
    same walk reads the interface of each public binding, whose
    [binding scopes](README.md#binding-scopes) recursion.lyr checks before
    any group.

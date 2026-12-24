@@ -142,6 +142,12 @@ Each of these changes made the replay fail.
 - Reading a family split on its indices as a function: case split_family
   becomes `accepted inductive nat diverge ilist; unsupported
   expression`, which names another rule.
+- Reading an effect's name as a use, as the filter did: case effect_name
+  is `rejected termination at log`, and public_effect_name `rejected
+  scope at log`. Skipping what an effect carries too: case effect_payload
+  is no group, and effect_payload_scope is accepted. Reading every slash
+  as one before effects: cases divisor_loop and lazy_divisor_loop are no
+  group.
 - Looking for a sum in the first clause only: case split_later becomes
   `accepted inductive nat total bad; unsupported expression`, which
   names another rule.
@@ -162,8 +168,8 @@ printf C | cat - checked image | "$t/lsp_settle"
 printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
-The trimmed group filter takes 78,600 of the wide compiler's 655,359 input
-bytes and 21,100 of its 163,838 tokens. A change to any of its files, the
+The trimmed group filter takes 80,100 of the wide compiler's 655,359 input
+bytes and 21,600 of its 163,838 tokens. A change to any of its files, the
 shared ones included, must stay within them, or the suite stops at
 `recursion tools exit 1`.
 

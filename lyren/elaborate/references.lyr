@@ -209,7 +209,8 @@ let walk_node :=
   | (b e g : bytes) (node : u32) : u32 -> (
     let returned := place_of g node;
     match node_kind b node with
-      | 1  -> refer b e g node
+      | 1 -> refer b e g node
+      | 6 when node_detail b node = 10 -> walk_arrow b e g (first_child b node)
       | 7  -> walk_apply b e g node returned
       | 8  -> (
         let _ := carry_place g (first_child b node) returned;
@@ -218,12 +219,57 @@ let walk_node :=
       | 10 -> walk_sequence b e g (first_child b node) (binding_count e) returned
       | 11 -> walk_ascription b e g node
       | 12 -> walk_clauses b e g node (first_child b node)
+      | 15 -> walk_result b e g (first_child b node)
       | 17 -> walk_match b e g node returned
       | 24 -> walk_alternatives b e g (first_child b node)
       | 25 -> walk_assignment b e g node
       | 26 -> walk b e g (first_child b node)
       | _  -> walk_children b e g (first_child b node)
   )
+
+// A slash after the codomain of an arrow, after the result of a clause
+// or in the delayed type lazy (a / e) names effects. Anywhere else it
+// divides, and both of its operands are uses. left is an arrow's domain,
+// or the word lazy.
+let walk_arrow :=
+  | (b e g : bytes) (left : u32) : u32 -> (
+    let _ := walk b e g left;
+    walk_result b e g (next_sibling b left)
+  )
+
+let walk_result :=
+  | (b e g : bytes) (written : u32) : u32 -> (
+    let slot   := alone b written;
+    let result := first_child b slot;
+    match node_with b slot tree_infix 47 with
+      | false -> walk b e g written
+      | true  -> (
+        let _ := walk b e g result;
+        walk_effects b e g (next_sibling b result)
+      )
+  )
+
+// The name of an effect, as log, state in state r or fs.read, names an
+// operation and never a declaration of the unit, even one spelled the
+// same. state r names a region. The arguments of any other effect are
+// types, as failure in fail failure, and those are uses. A row holds its
+// effects as children, so any other node is read through them.
+let walk_effects :=
+  | (b e g : bytes) (effect : u32) : u32 -> match true with
+    | _ when effect = 0 -> 0
+    | _ when opposite (elaborate_step e (node_start b effect)) -> 0
+    | _ when opposite (descend e (node_start b effect))        -> 0
+    | _ -> (
+      let head := first_child b effect;
+      let _    := ascend e (match node_kind b effect with
+        | 1 -> 0
+        | 7 when word_code b head = word_state -> 0
+        | 7  -> walk_children b e g (next_sibling b head)
+        | 26 -> 0
+        | _  -> walk_effects b e g head
+      );
+      walk_effects b e g (next_sibling b effect)
+    )
 
 // An interface reads no binder inside a type, as (n : u32) -> array u8 n,
 // whose name scopes over the rest and may shadow a declaration.
@@ -251,9 +297,15 @@ let walk_apply :=
     let constructor := match returned with
       | 0 -> 0
       | _ -> delaying_constructor b e g head;
+    let delayed := match true with
+      | _ when opposite (group_word b head = word_lazy) -> false
+      | _ when 0 < next_sibling b (next_sibling b head) -> false
+      | _ when 0 < find_local b e head -> false
+      | _                              -> referent b e head = 0;
     match constructor with
-      | 0 -> walk_call b e g node name returned
-      | _ -> walk_constructed b e g (constructor - 1) head returned
+      | 0 when delayed -> walk_arrow b e g head
+      | 0              -> walk_call b e g node name returned
+      | _              -> walk_constructed b e g (constructor - 1) head returned
   )
 
 // A call of a member of the group whose calls are read records its graph,
