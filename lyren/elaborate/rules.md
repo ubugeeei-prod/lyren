@@ -266,7 +266,11 @@ inputs, type parameters, sums, records and overload sets.
   is rejected for `ownership`.
 - **Elements of vectors.** `xs[i]` adds `fail`, since no type tells the
   length. It gives an element that copies by value and lends any other.
-  `xs[i] := e;` in a sequence replaces the element. A loan of an element
+  `xs[i] := e;` in a sequence replaces the element, and through a loan of
+  the vector it adds `state`, as [chapter
+  21](../.x/spec/21-resources.md#effects-and-handlers) asks of an update.
+  A `vector.push` through a loan adds only `alloc`, since the table of
+  chapter 43 names no other effect for it. A loan of an element
   is a loan of the vector, so a push while one is live is an ownership
   error, as is any use after a move. An index that a guard, an arm or a
   known length may decide is unsupported, since that access must not
