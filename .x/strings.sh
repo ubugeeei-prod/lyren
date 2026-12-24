@@ -162,10 +162,7 @@ chord() {
 # lyre stays if the first word says so.
 settle() {
     swing=0 below= resting=1
-    if [[ -n $1 && -n $lyre ]]; then
-        lyre_end
-        return
-    fi
+    if [[ -n $1 && -n $lyre ]] && lyre_end; then return; fi
     lyre_stop
     draw
     printf '\033[%dB\033[J' "${#names[@]}" >&2
