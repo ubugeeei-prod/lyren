@@ -48,37 +48,40 @@ files. The second starts with the first six of them.
    by the head of its input.
 9. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
 10. [scope.lyr](scope.lyr) finds declarations and locals.
-11. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
+11. [loans.lyr](loans.lyr) keeps the loans that values hold past the call
+    that took them and marks a name whose loan a later use of the owner
+    ended.
+12. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
     places to calls and keeps the moved states that match arms start from.
-12. [effects.lyr](effects.lyr) solves effect variables per call, unifies
+13. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
-13. [expressions.lyr](expressions.lyr) checks names, applications, groups,
+14. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
-14. [operators.lyr](operators.lyr) checks the infix operators on integers
+15. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
-15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
+16. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+17. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
     element `xs[i]`.
-17. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
-18. [conversions.lyr](conversions.lyr) converts between integer types and
+18. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
+19. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-19. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-20. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-21. [declarations.lyr](declarations.lyr) checks clauses and declarations
+20. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+21. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+22. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-22. [records.lyr](records.lyr) checks record declarations with field
+23. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-23. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+24. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-24. [variants.lyr](variants.lyr) checks the patterns on a sum.
-25. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+25. [variants.lyr](variants.lyr) checks the patterns on a sum.
+26. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-26. [products.lyr](products.lyr) checks products, their types and the
+27. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-27. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+28. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -382,7 +385,7 @@ or an exhausted limit is never a rejection.
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision` or `operator` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates` or `checks` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates`, `checks` or `loans` |
 
 ## Limits and cost
 
@@ -401,6 +404,7 @@ or an exhausted limit is never a rejection.
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
 | `candidates` | 32 clauses of a function, an overload set or a nominal type's constructors |
 | `checks` | 16,384 checks left to the settling filter, which only a crafted image exceeds |
+| `loans` | 1,024 loans held at once by the values and names in use |
 
 A clause compares its input's head with every earlier candidate, and
 each selection scans the candidates, uncounted by `steps`. Without this
@@ -454,7 +458,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 103,444 bytes beside the syntax arena, and that of the
+The arena takes 115,736 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
@@ -613,12 +617,12 @@ missing, although the parser reads several of them. A numeral without an expecte
 defaults the literal, so a number of another type that meets it makes it
 unsupported. Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
-type that may log. A loan ends when its call returns even if the result
-keeps it, as a `ref` result, an option of a loan or a partial
-application can, and a clause value or a future that uses a place keeps
-no loan of it: both need regions. Only a raise reads the loan that a
-call's result keeps, see failure payloads, so a clause that returns
-`same h` for an owned input `h` is still accepted. The checker never
+type that may log. The loans that values keep are followed inside one
+clause and by place, not by field, and a call's result keeps them by its
+type alone, see [kept loans](loans.md). A use of a function that a call
+gave after its possible owner changed, and one of a loan whose temporary
+owner a call dropped, are unsupported. A clause value that owns a future
+and never runs still ends that future's loan unchecked. The checker never
 runs a program. No unit can construct a slice or a vec yet, and the
 evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
 operation. The
