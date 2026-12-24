@@ -236,6 +236,11 @@ changes once the evaluator can run it.
 | [array_slice](cases/array_slice.lyr) | argument | An array at a `ref (slice u8)` input is unsupported at the argument: chapter 10 lends its elements by a view that this fragment lacks. |
 | [array_slice_loan](cases/array_slice_loan.lyr) | array_slice | So is an exclusive loan of an array at a `mut (slice u8)` input. |
 | [array_slice_set](cases/array_slice_set.lyr) | array_slice | A loan selects the candidate that takes a loan first, and the view is missing after that. |
+| [array_word](cases/array_word.lyr) | array_slice | Nothing proves that a `u32` index lies below the length, and no check at run time exists, so `xs[i]` is unsupported. |
+| [array_fin](cases/array_fin.lyr) | array_word | A `fin 5` may be 4, which is no index of four elements: unsupported. |
+| [array_write](cases/array_write.lyr) | array_slice_loan | An exclusive loan of an element is unsupported. |
+| [array_owner](cases/array_owner.lyr) | sum_copy | An array of handles is unsupported: how it gives one up and in which order it drops them is open. |
+| [array_twice](cases/array_twice.lyr) | sum_copy | A second use of an array by value is unsupported: whether it copies is open. |
 
 ## Types of `target`
 
