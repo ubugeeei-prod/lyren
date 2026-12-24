@@ -413,6 +413,7 @@ occurrences and every run must restore the original arena cursor.
 | 162 | Replace it by one whose sum is a pair type that holds it | 1, E38@33 and LF |
 | 163 | Declare no family, but keep one whose parameter inhabits 0 | 1, E38@4 and LF |
 | 164 | Declare no constructor, but keep one whose parameter is a level | 1, E38@4 and LF |
+| 165 | Replace the value of case 161 by one that its sum does not list, but mark it like those | 1, E38@33 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -429,18 +430,20 @@ Without labels in conversion case 116 does.
 
 [sums.lyr](sums.lyr) holds the changes 122 to 141. Case 130 gives K without
 the check of the motive's type, case 123 without that of a method and case
-125 without that of their number. Case 141 does without the search in the
-sum's own list. Without the check of the payload's universe, of strict
+125 without that of their number. Case 141 does if the mark of a listed
+constructor is not required. Without the check of the payload's universe, of
+strict
 positivity, of a constructor's sum or of an empty list, cases 134, 132 and
 133, 139 and 136 fail only at a later declaration.
 
-[families.lyr](families.lyr) holds the changes 142 to 164. Each case that fails
+[families.lyr](families.lyr) holds the changes 142 to 165. Each case that fails
 gives K without one check: 144, 145 and 147 to 149 without that of the
 places of the sum, 150 and 152 without those of the universe of an input and
 of an index, 153 without the search for the sum in its own family, 155
 without that in an index, 157 without that of the motive, 159 without that
-of a level argument, 162 without that of a constructor's sum, 163 without
-that of the family's type and 164 without that of the kind of a parameter.
+of a level argument, 162 without the mark of a listed constructor, 163
+without that of the family's type, 164 without that of the kind of a
+parameter and 165 if a mark from before the check counts.
 Without the comparison of the parameters case 143 fails only at the
 declaration of `nil`. Several checks refuse case 146.
 

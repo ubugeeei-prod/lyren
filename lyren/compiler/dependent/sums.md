@@ -109,7 +109,7 @@ Both hold a closed type, whose first inputs are the parameters. `elim p`
 elaborates to a function over the methods, the indices and the element, so
 partial application works as for any other function. [The
 mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
-122 to 164 break each premise of the kernel's rules. The cases of
+122 to 165 break each premise of the kernel's rules. The cases of
 [sums](../../.x/tests/evidence/sums/declared.lyr) and
 [families](../../.x/tests/evidence/sums/families.lyr) pin what the checker
 accepts.

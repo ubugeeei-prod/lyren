@@ -11,7 +11,7 @@ let build_filter :=
 
 let replay_kernel :=
   | (dir exe : bytes) (id : u32) : u32 -> match id with
-    | 165 -> 0
+    | 166 -> 0
     | _   -> (
       let input := alloc 1;
       let _     := put (input, 0, id);
@@ -74,6 +74,7 @@ let replay_kernel :=
         | 160             -> (0, "K")
         | 161             -> (0, "K")
         | 162             -> (1, "E38@33\n")
+        | 165             -> (1, "E38@33\n")
         | _ when id < 3   -> (0, "K")
         | _ when id < 104 -> (1, "E38@4\n")
         | _ when id < 107 -> (1, "E38@32\n")
@@ -307,16 +308,36 @@ let verify_arguments :=
     observe dir stage (append_bytes family bad) 1 "E38@119\n"
   )
 
+// A sum with 3,000 constructors, c1000 to c3999. Calls cannot nest that deep,
+// and a search for each one through all of them would exceed the budget of
+// instructions.
+let wide_source :=
+  | (text : bytes) (i at : u32) : u32 -> match i with
+    | 4000 -> copy_into text at " )" 0
+    | _    -> (
+      let next := copy_into text at " | c" 0;
+      wide_source text (i + 1) (copy_into text next (digits i) 0)
+    )
+
+let verify_wide :=
+  | (dir : bytes) -> (
+    let head := "let t : type 0 := (";
+    let text := alloc (size head + 24002);
+    let _    := wide_source text 1000 (copy_into text 0 head 0);
+    observe dir (append_bytes dir "evidence-check") text 0 ""
+  )
+
 let verify_part :=
   | (dir : bytes) (part : u32) -> match part with
     | 0 -> prepare_filters dir
     | 1 -> replay_kernel dir (append_bytes dir "evidence-kernel") 0
     | 2 -> verify_arguments dir
-    | 3 -> verify_indices   dir
-    | 4 -> verify_trees     dir
-    | 5 -> verify_erased dir 0
-    | 6 -> verify_placement dir
-    | 7 -> verify_nesting   dir
+    | 3 -> verify_wide      dir
+    | 4 -> verify_indices   dir
+    | 5 -> verify_trees     dir
+    | 6 -> verify_erased dir 0
+    | 7 -> verify_placement dir
+    | 8 -> verify_nesting   dir
     | _ -> verify_hoisted   dir
 
 // Each part runs in a child, like each fixture after it. The arena never
@@ -324,8 +345,8 @@ let verify_part :=
 // ones, and fixture 19 needs nearly half of it.
 let replay_parts :=
   | (dir : bytes) (part : u32) : u32 -> match part with
-    | 9 -> 0
-    | _ -> (
+    | 10 -> 0
+    | _  -> (
       let pid := checked (host_fork 0) "evidence fork";
       match pid with
         | 0 -> (
