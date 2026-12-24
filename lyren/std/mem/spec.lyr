@@ -1,0 +1,159 @@
+// The number of a refusal, which no other result of these cases equals.
+let none := 999
+
+// A table of so many bytes, 20 for one record, or one that refuses all.
+let table_of :=
+  | (space limit : u32) : rc_table -> match rc_table_in (alloc space) limit with
+    | rc_table_ready table -> table
+    | rc_table_refused     -> rc_table (alloc 4)
+
+// Without a free record, a handle that no table counts.
+let owner_of :=
+  | (payload : u32) (table : rc_table) : rc -> match rc_new table payload with
+    | rc_ready owner -> owner
+    | no_free_record -> rc (alloc 20, 0, 0)
+
+let weak_of :=
+  | (owner : rc) : weak -> match rc_downgrade owner with
+    | new_weak handle   -> handle
+    | weak_handles_full -> weak (alloc 20, 0, 0)
+    | weak_of_expired   -> weak (alloc 20, 0, 0)
+
+let payload_seen :=
+  | (owner : rc) : u32 -> match rc_payload owner with
+    | payload_of payload -> payload
+    | payload_gone       -> none
+
+// How many owners a release leaves, or the payload times ten and the weak
+// handles that still count it.
+let released :=
+  | (owner : rc) : u32 -> match rc_release owner with
+    | owners_left count -> count
+    | payload_released (payload, handles) -> payload * 10 + handles
+    | not_an_owner -> none
+
+let weakly_released :=
+  | (handle : weak) : u32 -> match weak_release handle with
+    | weak_handles_left count -> count
+    | record_freed            -> 0
+    | not_a_weak_handle       -> none
+
+// The payload of a new owner, none at the limit and none plus 1 once the
+// payload has gone.
+let shared :=
+  | (result : owner_result) : u32 -> match result with
+    | new_owner owner -> payload_seen owner
+    | owners_full     -> none
+    | owner_expired   -> none + 1
+
+// Share the payload 7 between two owners and release so many. An owner and
+// its clone are equal handles, so one name serves for both.
+let release_of_two :=
+  | (count : u32) : u32 -> (
+    let owner := table_of 20 4 |> owner_of 7;
+    let _     := rc_clone owner;
+    release_times owner count
+  )
+
+let release_times :=
+  | (owner : rc) (count : u32) : u32 -> match count with
+    | 1 -> released owner
+    | _ -> (
+      let _ := released owner;
+      release_times owner (count - 1)
+    )
+
+// What each step shows after the only owner went and one weak handle stays.
+let after_owner :=
+  | (step : u32) : u32 -> (
+    let table   := table_of 20 4;
+    let owner   := owner_of 7 table;
+    let handle  := weak_of owner;
+    let last    := released owner;
+    let kept    := rc_free_records table;
+    let upgrade := weak_upgrade handle |> shared;
+    let freed   := weakly_released handle;
+    match step with
+      | 0 -> last
+      | 1 -> kept
+      | 2 -> upgrade
+      | 3 -> freed
+      | _ -> rc_free_records table
+  )
+
+// The payload 8 takes the record of 7. The handles of 7 are still at hand.
+let after_reuse :=
+  | (step : u32) : u32 -> (
+    let table  := table_of 20 4;
+    let owner  := owner_of 7 table;
+    let handle := weak_of owner;
+    let _      := released owner;
+    let _      := weakly_released handle;
+    let next   := owner_of 8 table;
+    match step with
+      | 0 -> payload_seen next
+      | 1 -> payload_seen owner
+      | 2 -> released owner
+      | 3 -> weak_upgrade handle |> shared
+      | _ -> weakly_released handle
+  )
+
+// With a limit of two: a third owner, a third weak handle, and the counts
+// of both kinds after that.
+let at_limit :=
+  | (step : u32) : u32 -> (
+    let owner   := table_of 20 2 |> owner_of 5;
+    let handle  := weak_of owner;
+    let _       := weak_of owner;
+    let _       := rc_clone owner;
+    let clone   := rc_clone owner |> shared;
+    let upgrade := weak_upgrade handle |> shared;
+    let third   := weak_of owner |> weakly_released;
+    let (strong, weaks) := rc_counts owner;
+    match step with
+      | 0 -> clone
+      | 1 -> upgrade
+      | 2 -> third
+      | _ -> strong * 10 + weaks
+  )
+
+let laid_out :=
+  | (space limit : u32) : u32 -> match rc_table_in (alloc space) limit with
+    | rc_table_ready table -> rc_free_records table
+    | rc_table_refused     -> none
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "gives the payload back with the last owner, and only once"
+    | expect (release_of_two 1) to_be 1
+    | expect (release_of_two 2) to_be 70
+    | expect (release_of_two 3) to_be 999
+
+  | it "keeps the record while a weak handle counts it"
+    | expect (after_owner 0) to_be 71
+    | expect (after_owner 1) to_be 0
+    | expect (after_owner 2) to_be 1000
+    | expect (after_owner 3) to_be 0
+    | expect (after_owner 4) to_be 1
+
+  | it "refuses the handles of an earlier payload in the same record"
+    | expect (after_reuse 0) to_be 8
+    | expect (after_reuse 1) to_be 999
+    | expect (after_reuse 2) to_be 999
+    | expect (after_reuse 3) to_be 1000
+    | expect (after_reuse 4) to_be 999
+
+  | it "stops at the limit of owners without changing a count"
+    | expect (at_limit 0) to_be 999
+    | expect (at_limit 1) to_be 999
+    | expect (at_limit 2) to_be 999
+    | expect (at_limit 3) to_be 22
+
+  | it "lays out a record for every 16 bytes after the limit"
+    | expect (laid_out 3 1) to_be 999
+    | expect (laid_out 20 0) to_be 999
+    | expect (laid_out 19 1) to_be 0
+    | expect (laid_out 20 1) to_be 1
+    | expect (laid_out 68 1) to_be 4
+)
