@@ -165,46 +165,58 @@ let step :=
               step b (fuel - 1) new (cells.load4 b row) (cells.load b (at + 4))
             )
         )
-        | words.formless -> match words.ending_of op with
-          | words.return  -> (
-            let caller := cells.load4 b frame;
-            match caller with
-              | 0 -> (
-                let _ := operands b frame (at + 2) spare;
-                returned
-              )
-              | _ -> (
-                let first := cells.load b (frame + 8);
-                let _     := value caller first |> operands b frame (at + 2);
-                let last  := first + cells.load b (at + 2);
-                step b (fuel - 1) caller (cells.load4 b (frame + 4)) last
-              )
-          )
-          | words.jump    -> (
-            let (start, last) := follow b frame (at + 2);
-            step b (fuel - 1) frame start last
-          )
-          | words.switch  -> (
-            let key  := cells.load b (at + 2) |> value frame |> cells.load4 b;
-            let edge := cells.load b (at + 4) |> choose b key (at + 6);
-            let (start, last) := follow b frame edge;
-            step b (fuel - 1) frame start last
-          )
-          | words.tail    -> (
-            let n := cells.load b (at + 2);
-            let _ := operands b frame (at + 4) spare;
-            match enter b n frame with
-              | false -> out_of_room
-              | true  -> (
-                let count := cells.load b (at + 4);
-                let _     := cells.copy b spare (spare + 8 * count) (value frame 0);
-                let row   := rows + 6 * names.first_block b n;
-                step b (fuel - 1) frame (cells.load4 b row) count
-              )
-          )
-          | words.trap    -> trapped
-          | words.endless -> trapped
+        | words.formless -> (
+          let (end, to, start, first) := ending b frame op at;
+          match to with
+            | 0 -> end
+            | _ -> step b (fuel - 1) to start first
+        )
     )
+
+// Take the ending of a block. Return the frame in which the run goes on,
+// with its next instruction and the value that this one defines. A frame of
+// 0 means that the run is over, and only then the outcome counts.
+let ending :=
+  | (b : bytes) (frame op at : u32) : (outcome, u32, u32, u32) ->
+    match words.ending_of op with
+      | words.return  -> (
+        let caller := cells.load4 b frame;
+        match caller with
+          | 0 -> (
+            let _ := operands b frame (at + 2) spare;
+            (returned, 0, 0, 0)
+          )
+          | _ -> (
+            let first := cells.load b (frame + 8);
+            let _     := value caller first |> operands b frame (at + 2);
+            let last  := first + cells.load b (at + 2);
+            (returned, caller, cells.load4 b (frame + 4), last)
+          )
+      )
+      | words.jump    -> (
+        let (start, last) := follow b frame (at + 2);
+        (returned, frame, start, last)
+      )
+      | words.switch  -> (
+        let key  := cells.load b (at + 2) |> value frame |> cells.load4 b;
+        let edge := cells.load b (at + 4) |> choose b key (at + 6);
+        let (start, last) := follow b frame edge;
+        (returned, frame, start, last)
+      )
+      | words.tail    -> (
+        let n := cells.load b (at + 2);
+        let _ := operands b frame (at + 4) spare;
+        match enter b n frame with
+          | false -> (out_of_room, 0, 0, 0)
+          | true  -> (
+            let count := cells.load b (at + 4);
+            let _     := cells.copy b spare (spare + 8 * count) (value frame 0);
+            let row   := rows + 6 * names.first_block b n;
+            (returned, frame, cells.load4 b row, count)
+          )
+      )
+      | words.trap    -> (trapped, 0, 0, 0)
+      | words.endless -> (trapped, 0, 0, 0)
 
 // Copy the values that a list names to a place outside of the frame.
 let operands :=
