@@ -91,6 +91,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lyr) |
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr), [families](evidence/sums/families.lyr), [groups](evidence/sums/groups.lyr), [functions](evidence/sums/functions.lyr) |
+| PRF.UNIT | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | [Order](evidence/units/order.lyr) |
 | LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr), [order](library/modules/order.lyr), [patterns](library/modules/patterns.lyr), [renames](library/modules/renames.lyr) |
 
 Start with the first pending observation you can independently check.
@@ -429,8 +430,9 @@ the exit status, the reply and an empty line, as in
   `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
   `unused_linear` E49. A name that no scope resolves is E32 at that name,
   so `unbound_name` and `forward_reference`, a later binder's name, are
-  E32 too, as INF.NAME.007 and 012 observe. An argument that leaves an
-  implicit input open is E36 at it, so `undetermined_input` is E36, as
+  E32 too, as INF.NAME.007 and 012 observe. The second declaration of a
+  name is E33 at it, so `duplicate_name` is E33, as PRF.UNIT.008 observes. An
+  argument that leaves an implicit input open is E36 at it, so `undetermined_input` is E36, as
   PRF.SUM.034 observes. An argument outside its
   domain is E37 at it, so `input_mismatch` is E37, as PRF.REL.012
   observes. A value whose type or universe is not the declared one is

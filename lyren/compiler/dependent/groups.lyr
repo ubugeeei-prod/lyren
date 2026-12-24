@@ -1,158 +1,174 @@
-// Sums that need each other. A sum can use the names of sums that follow it
-// directly. If one of those needs it back, directly or through others, both
-// belong to one group, whose types exist before its constructors. Any other
-// later name stays unknown, so a declaration still precedes its uses.
+// The order in which declarations are checked: each one after those that it
+// uses, and sums that need each other as one group. Any other declaration that
+// needs itself back, directly or through others, is no accepted recursion. Its
+// check meets a name without an entry, at the use that closes the cycle (E32).
 //
-// A run links the declarations that are read and not checked yet (18), each
-// by its name to a record (60): its written type, its value and the links
-// (14) to the names in a sum that nothing before the run binds. The position
-// of the record tells which walk through the run reached it last.
+// The path holds the declarations that wait for others, the last one on top. A
+// step (62) has the members of its group so far, the needs that are left (14)
+// and the path below, whose top needs this one. Its position is 1 once it
+// belongs to the group of the step below. A later step has a higher address.
+// Members are a declaration (60) or the sums of a group (18), each with its
+// name and the next one. A declaration without needs is on the path itself.
 let env.package.dependent.arena
-let env.package.dependent.arena.(first, node, second, store32, third)
-let env.package.dependent.declarations.(read_declaration)
+let env.package.dependent.arena.(first, node, second, store32, tag_of, third)
 let env.package.dependent.sums
-let env.package.dependent.terms.(bucket, lookup, prelude)
+let env.package.dependent.terms.(bucket, lookup)
 
-let {super} pending_cell :=
-  | (b : bytes) (item id signature term : u32) : u32 -> (
-    let names := match sums.of b term with
-      | 0 -> 0
-      | _ -> unbound b 0 term (unbound b 0 signature 0);
-    let _ := store32 b (item + 8)  signature;
-    let _ := store32 b (item + 12) term;
-    let _ := store32 b (item + 16) names;
-    node b 18 0 id item 0
+// Follow the needs from the top of the path until a group is complete. Give
+// its members and the path below them.
+let {super} next :=
+  | (b : bytes) (path : u32) : (u32, u32) -> (
+    let need := second b path;
+    let rest := third b path;
+    match tag_of b path with
+      | 0  -> (0, 0)
+      | 60 -> (path, rest)
+      | _ when 0 < need -> (
+        let _ := store32 b (path + 12) (second b need);
+        next b (followed b path (first b need))
+      )
+      | _ when arena.at_pos b path = 0 -> (first b path, rest)
+      | _ -> (
+        let members := merged b (first b rest) (first b path);
+        let _       := store32 b (rest + 8) members;
+        next b rest
+      )
   )
 
-let is_bound :=
-  | (b : bytes) (env id : u32) : u32 -> match lookup b env 0 id with
-    | 0 -> match lookup b (arena.load32 b (bucket b id)) 0 id with
-      | 0 -> prelude b id
-      | _ -> 1
-    | _ -> 1
+// Open a declaration that nothing needed before. If it is open already, all
+// from there on belong to its group, unless one of them is no sum.
+let followed :=
+  | (b : bytes) (path item : u32) : u32 -> (
+    let step := third b item;
+    match tag_of b step with
+      | 0 -> waiting b path item
+      | 62 when only_sums b path step -> joined b path path step
+      | _                             -> path
+  )
 
-// Add the names of a parsed term that nothing binds to the links found. The
-// level of a universe is left out, since no sum is one. The rest of a long
-// chain costs no depth, only what lies inside of it.
-let unbound :=
+// Put a declaration on the path. In its own scope it needs no declaration of
+// its name. Without needs give back the place of the scopes that this opened.
+let {super} waiting :=
+  | (b : bytes) (path item : u32) : u32 -> (
+    let id    := item + 20;
+    let _     := store32 b 8 (arena.at_pos b id);
+    let start := arena.load32 b 20;
+    let env   := node b 18 0 id item 0;
+    let term  := second b item;
+    let found := needs b env term (needs_inside b env (first b item) 0);
+    let _     := match found with
+      | 0 -> store32 b 20 start
+      | _ -> 0;
+    match sums.of b term with
+      | _ when arena.failed b -> alone b path item
+      | 0 when found = 0      -> alone b path item
+      | 0 -> stepped b path item item found
+      | _ -> stepped b path item (node b 18 0 id item 0) found
+  )
+
+let alone :=
+  | (b : bytes) (path item : u32) : u32 -> (
+    let _ := store32 b (item + 16) path;
+    item
+  )
+
+let stepped :=
+  | (b : bytes) (path item members found : u32) : u32 -> (
+    let step := node b 62 0 members found path;
+    let _    := store32 b (item + 16) step;
+    step
+  )
+
+// Links (14) to the declarations of the names in a parsed term that have not
+// checked yet, in front of the links found. The rest of a long chain costs no
+// depth, only what lies inside of it.
+let needs :=
   | (b : bytes) (env term found : u32) : u32 -> (
     let x := first b term;
     let y := second b term;
-    match arena.tag_of b term with
+    match tag_of b term with
       | _ when arena.failed b -> 0
-      | 1  -> match is_bound b env term with
-        | 0 -> node b 14 0 term found 0
-        | _ -> found
-      | 9  -> unbound b env x found
-      | 48 -> unbound b env x found
-      | 20 -> unbound b env y found
-      | 33 -> unbound b env y found
-      | 10 -> unbound b env x (unbound_inside b env y found)
-      | 13 -> unbound b env y (unbound_inside b env x found)
-      | 27 -> unbound b env y (unbound_inside b env x found)
-      | 44 -> unbound b env y (unbound_inside b env x found)
-      | 45 -> unbound b env y (unbound_inside b env x found)
-      | 11 -> unbound b (below_binder b env term) (third b term)
-        (unbound_inside b env y found)
-      | 12 -> unbound b (below_binder b env term) (third b term)
-        (unbound_inside b env y found)
-      | 46 -> unbound b (below_binder b env term) (third b term)
-        (unbound_inside b env y found)
-      | 52 -> unbound b env (third b term) (unbound_inside b env y found)
+      | 1  -> need_of b env term found
+      | 3  -> needs b env x found
+      | 9  -> needs b env x found
+      | 48 -> needs b env x found
+      | 20 -> needs b env y found
+      | 10 -> needs b env x (needs_inside b env y found)
+      | 13 -> needs b env y (needs_inside b env x found)
+      | 16 -> needs b env y (needs_inside b env x found)
+      | 27 -> needs b env y (needs_inside b env x found)
+      | 33 -> needs b env y (needs_inside b env x found)
+      | 44 -> needs b env y (needs_inside b env x found)
+      | 45 -> needs b env y (needs_inside b env x found)
+      | 11 -> needs b (below_binder b env term) (third b term)
+        (needs_inside b env y found)
+      | 12 -> needs b (below_binder b env term) (third b term)
+        (needs_inside b env y found)
+      | 46 -> needs b (below_binder b env term) (third b term)
+        (needs_inside b env y found)
+      | 52 -> needs b env (third b term) (needs_inside b env y found)
       | _  -> found
   )
 
-let unbound_inside :=
+let needs_inside :=
   | (b : bytes) (env term found : u32) : u32 -> (
     let _ := arena.enter b;
-    arena.leave b (unbound b env term found)
+    arena.leave b (needs b env term found)
   )
+
+let need_of :=
+  | (b : bytes) (env id found : u32) : u32 -> match lookup b env 0 id with
+    | 0 -> (
+      let item := lookup b (arena.load32 b (bucket b id)) 0 id;
+      match tag_of b item with
+        | 60 -> node b 14 0 item found 0
+        | _  -> found
+    )
+    | _ -> found
 
 let below_binder :=
   | (b : bytes) (env term : u32) : u32 -> match first b term with
     | 0 -> env
     | _ -> node b 18 0 (first b term) term env
 
-// A name that a sum of the run uses and that the run does not introduce.
-let open_name :=
-  | (b : bytes) (run cell : u32) : u32 -> (
-    let id := open_link b run (third b (second b cell));
-    match cell with
-      | 0             -> 0
-      | _ when id = 0 -> open_name b run (third b cell)
-      | _             -> id
-  )
+// Whether all declarations from the top of the path down to a step are sums.
+// That step can have joined one below it and left the path.
+let only_sums :=
+  | (b : bytes) (path step : u32) : bool -> match tag_of b (first b path) with
+    | 60 -> false
+    | _ when path < step + 1 -> true
+    | _                      -> only_sums b (third b path) step
 
-let open_link :=
-  | (b : bytes) (run link : u32) : u32 -> match link with
-    | 0 -> 0
-    | _ when lookup b run 0 (first b link) = 0 -> first b link
-    | _                                        -> open_link b run (second b link)
+let joined :=
+  | (b : bytes) (path at step : u32) : u32 -> match at < step + 1 with
+    | true  -> path
+    | false -> (
+      let _ := store32 b (at + 4) 1;
+      joined b path (third b at) step
+    )
 
-// Read on after the nth cell of a run while a name in it is open and the last
-// declaration is a sum. A run of 64 is a limit of the checker (E39).
-let {super} read_on :=
-  | (b : bytes) (run cell n : u32) : u32 -> (
-    let next := third b cell;
-    let id   := open_name b run run;
-    match next with
-      | _ when 0 < next          -> read_on b run next (n + 1)
-      | _ when id = 0            -> 0
-      | _ when arena.token b = 0 -> 0
-      | _ when sums.of b (second b (second b cell)) = 0 -> 0
-      | _ when n = 64 -> arena.reject_at b 39 id
+// The members of two groups as one, in the order of the text.
+let merged :=
+  | (b : bytes) (x y : u32) : u32 -> match second b x < second b y with
+    | true  -> (
+      let _ := merge b x y;
+      x
+    )
+    | false -> (
+      let _ := merge b y x;
+      y
+    )
+
+// The last member stands before those that follow it and before the others.
+let merge :=
+  | (b : bytes) (last others : u32) : u32 -> (
+    let later := third b last;
+    match others with
+      | 0                -> 0
+      | _ when later = 0 -> store32 b (last + 16) others
+      | _ when second b later < second b others -> merge b later others
       | _ -> (
-        let _ := store32 b (cell + 16) (read_ahead b);
-        read_on b run (third b cell) (n + 1)
+        let _ := store32 b (last + 16) others;
+        merge b others later
       )
   )
-
-// The record precedes the name, so that the editor can tell this name from
-// one inside of the declaration before it.
-let read_ahead :=
-  | (b : bytes) : u32 -> (
-    let item := node b 60 0 0 0 0;
-    let (id, signature, term) := read_declaration b;
-    pending_cell b item id signature term
-  )
-
-// Mark what the linked names need, directly or through other sums.
-let reach :=
-  | (b : bytes) (run from link : u32) : u32 -> match link with
-    | 0 -> 0
-    | _ -> (
-      let item := lookup b run 0 (first b link);
-      let _    := match item with
-        | 0 -> 0
-        | _ when arena.at_pos b item = from -> 0
-        | _ -> (
-          let _ := store32 b (item + 4) from;
-          reach b run from (third b item)
-        );
-      reach b run from (second b link)
-    )
-
-let needs :=
-  | (b : bytes) (run item other : u32) : bool -> (
-    let _ := reach b run item (third b item);
-    arena.at_pos b other = item
-  )
-
-let mutual :=
-  | (b : bytes) (run item other : u32) : bool -> match other with
-    | _ when item = other           -> true
-    | _ when needs b run item other -> needs b run other item
-    | _                             -> false
-
-// Divide a run into the group of one sum and the rest, each in order.
-let {super} split_run :=
-  | (b : bytes) (run item cell : u32) : (u32, u32) -> match cell with
-    | 0 -> (0, 0)
-    | _ -> (
-      let (members, rest) := split_run b run item (third b cell);
-      let id    := first b cell;
-      let other := second b cell;
-      match other with
-        | _ when mutual b run item other -> (node b 18 0 id other members, rest)
-        | _                              -> (members, node b 18 0 id other rest)
-    )

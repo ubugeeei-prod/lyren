@@ -126,7 +126,7 @@ Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 32 rows must pass. With the acceptance
+must exit 0 with empty stderr. All 39 rows must pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lyr](reports.lyr) runs them in a unit of their own, with the row
 helpers of [binders.lyr](binders.lyr).
@@ -135,13 +135,15 @@ helpers of [binders.lyr](binders.lyr).
 | --- | --- |
 | `argument`, `head` | An argument expects its instantiated domain. A call head defers to the body's goal. |
 | `binder`, `group_binder`, `group_domain` | A binder sees earlier binders only. A shared domain sees none of its group. |
-| `declaration`, `keyword`, `between`, `commented_keyword` | A declaration's header, from its `let`, has an empty scope. Spacing before `let`, or a comment between `let` and the name, leaves the previous declaration in place. |
+| `declaration`, `keyword`, `between`, `commented_keyword` | A declaration's header, from its `let`, has an empty scope, also with a comment between `let` and the name. Spacing before `let` leaves the previous declaration in place. |
 | `declared`, `signed_binder`, `introduced` | A written signature is the declaration's goal. Each binder of its clause expects the rest of it. |
 | `group_body`, `usage`, `shadowed`, `second_arm` | Grouped lines, written usage, a hidden outer binder and a fresh clause scope |
+| `used_before`, `used_above`, `read_ahead` | A name that stands further down has its type at a use above it. |
 | `mismatch`, `within_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30 in the cursor's own declaration |
-| `skipped`, `cascade`, `unparsed_before`, `skipped_byte`, `skipped_depth` | A declaration rejected before the cursor's one is skipped after E38, E32 for a skipped name, E31, E30 and nesting E39. |
-| `skipped_reference` | The error of the last check closes the recovery. |
-| `eight_skips`, `ninth_skip` | Eight skips still reach the cursor. A ninth rejection keeps that check's error and partial state. |
+| `skipped`, `cascade`, `unparsed_before`, `skipped_byte`, `skipped_depth` | A declaration rejected before the cursor's one, with E38, E32 for a rejected name, E31, E30 and nesting E39, leaves the goal complete. |
+| `later_error`, `duplicate`, `unread_name` | A rejected declaration after the cursor, a second one of the same name (E33) and an unknown name next to a part that was not read |
+| `skipped_reference`, `mutual`, `own_first` | The error of the cursor's own declaration follows the others, also when two functions use each other or when it is the first one in the text. |
+| `eight_skips`, `ninth_skip` | Eight rejected declarations are listed. A ninth one is not and the goal stays complete. |
 | `s0` | Source that selects S0 reports no goals. |
 
 A unit of 65,535 bytes checks and one byte more reports E39 at offset
@@ -149,17 +151,11 @@ A unit of 65,535 bytes checks and one byte more reports E39 at offset
 source each exit 1 with empty stdout. Built with the checker before the
 probe, the first row already reports a scope of garbage and fails.
 
-Three more parts bound recovery. At the source limit a rejected first
-declaration is skipped for `let b := u32` at its end. In 65,600 bytes,
-with `b` past the limit, nothing is checked again. With the rejected
-declaration's line after offset 32,750 the reads come to exactly 98,304
-bytes and it is skipped. One byte later it is not, and the reply keeps
-the first check's error and types. 606 identity declarations fill the
-arena, now at the last one, and the reply must keep that capacity error
-(E39) without a recovery, wherever the arena fills. Built
-without the byte bound, the reporter fails the limit and budget parts,
-and without the arena rule the arena part. Without any recovery,
-`skipped` already fails.
+Two more parts bound what follows an error. At the source limit `let b := u32`
+at the end still has its header after a rejected first declaration. In 65,600
+bytes, with `b` past the limit, nothing is checked. 606 identity declarations
+need more records than the arena has, and the reply must keep that capacity
+error (E39) without a recovery, wherever the arena fills.
 
 ## The VS Code companion
 
@@ -182,11 +178,11 @@ carry the source, output and time limits from `limits.lyr`, the worker
 heap cap, the byte-stream import check, the checker's E38 title and the
 ticket test that keeps an old reply out of the view. Its reveal command
 must check that the offset is a natural number and that the editor
-still shows the answer's version. After recovery only the last check's
-error may label the goal as where checking stopped, the skipped
-declarations get a branch of their own and that error follows it.
-Appending one `innerHTML` assignment makes the check fail, and so does
-the tree from before recovery or before that error was shown.
+still shows the answer's version. With other rejected declarations only the
+error of the cursor's own one may label the goal as where checking stopped.
+The others get a branch, and that error follows it unless the view shows it
+already as the first one of the unit. Appending one `innerHTML` assignment
+makes the check fail, and so does the tree from before recovery.
 
 Finally [vsix.lyr](vsix.lyr) packs those files as a VSIX twice with
 identical bytes. A CRC tool built from the packager's `crc.lyr` and
@@ -304,7 +300,7 @@ occurrences and every run must restore the original arena cursor.
 | 22 | Wrong input after specializing the domain to u32 | 1, E38@4 and LF |
 | 23 | Level argument refers to an enclosing binder | 0, K |
 | 24 | Invalid input in a later unused declaration | 1, E38@18 and LF |
-| 25 | Recheck 6,000 calls with a constant u32 result type | 0, K |
+| 25 | Recheck 5,800 calls with a constant u32 result type | 0, K |
 | 26 | Change the argument of identity from zero to one | 1, E38@4 and LF |
 | 27 | Change an intermediate result discarded by its caller | 1, E38@4 and LF |
 | 28 | Partially apply two level binders | 0, K |
