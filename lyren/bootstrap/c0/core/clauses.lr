@@ -26,16 +26,27 @@ let matrix :=
     | _ when word b (p + 24) == 139 -> clause_list b (p + 36)
     | _                             -> false
 
+// Several rows, or one whose head leaves values out.
 let clause_list :=
   | (b : bytes) (bar : u32) : bool -> match word b bar with
-    | 124 when word b (bar + 12) == 40 ->
-      match literal_head (word b (bar + 24)) with
-        | 0 -> word b (clause_end b (bar + 12) 0) == 124
-        | _ -> true
-    | 124 -> match literal_head (word b (bar + 12)) with
-      | 0 -> word b (clause_end b (bar + 12) 0) == 124
-      | _ -> true
+    | 124 when word b (clause_end b (bar + 12) 0) == 124 -> true
+    | 124 when word b (bar + 12) == 40 -> narrows b (word b (bar + 24))
+    | 124 -> narrows b (word b (bar + 12))
     | _   -> false
+
+// Whether a pattern that starts with the token k can fail to match.
+let narrows :=
+  | (b : bytes) (k : u32) : bool -> match true with
+    | _ when k == 91            -> true
+    | _ when 0 < literal_head k -> true
+    | _                         -> is_variant b k
+
+// A name for a scalar literal shares the kind of a variant.
+let is_variant :=
+  | (b : bytes) (k : u32) : bool -> match true with
+    | _ when k < symbol_rows              -> false
+    | _ when word b (k + 8) == 4294967295 -> nominal (word b (k + 12))
+    | _                                   -> false
 
 // Extra arena from clause_rows on. A group is an ordinary function
 // symbol with links to the next group, first row and last row at 0,4,24.
@@ -68,14 +79,30 @@ let domain : (bytes, u32, u32, bool) -> u32 =
         | false -> domain (b, g, t, extend)
     )
 
+// The types whose rows can name a variant or a form of the list.
+let has_forms :=
+  | (t : u32) : bool -> match is_list t with
+    | true  -> true
+    | false -> nominal t
+
+// Check the head from pat to end against the type of its input.
 let head_type :=
-  | (b : bytes) (pat t : u32) : u32 -> (
-    let k = word b pat;
+  | (b : bytes) (pat end t : u32) : u32 -> (
+    let k := word b pat;
     match true with
+      | _ when k == 91     -> match is_list t with
+        | true  -> t
+        | false -> at_token b pat 11
+      | _ when has_forms t -> match literal_head k with
+        | 0 -> t
+        | _ -> at_token b pat 11
       | _ when 3 < t               -> at_token b pat 50
+      | _ when is_variant b k      -> at_token b pat 11
+      | _ when pat + 12 < end      -> at_token b (pat + 12) 10
       | _ when last_mark < k       -> t
       | _ when k == 136            -> t
       | _ when literal_head k == t -> t
+      | _ when literal_head k == 0 -> at_token b pat 50
       | _                          -> at_token b pat 11
   )
 
@@ -88,62 +115,61 @@ let default_type :=
 let clause_head :=
   | (b : bytes) (first : u32) : (u32, u32, bool) -> match peek b with
     | 40 -> (
-      let _   = take b;
-      let pat = position b;
-      let _   = take b;
-      let _   = expect b 58;
-      let t   = ty b;
-      let _   = expect b 41;
-      (pat, head_type b pat t, true)
+      let _   := take b;
+      let pat := position b;
+      let end := pass_head b 0;
+      let _   := expect b 58;
+      let t   := ty b;
+      let _   := expect b 41;
+      (pat, head_type b pat end t, true)
     )
     | _  -> (
-      let pat = position b;
-      let k   = take b;
-      match k with
-        | 1   -> (pat, 1, false)
-        | 134 -> (pat, 3, true)
-        | 135 -> (pat, 3, true)
-        | 136 -> (pat, default_type b pat first, false)
-        | _ when last_mark < k -> (pat, default_type b pat first, false)
-        | _                    -> (at_token b pat 50, 0, false)
+      let pat := position b;
+      let own := own_type b (peek b);
+      let end := pass_head b 0;
+      let t   := match own with
+        | 0 when word b pat == 1 -> 1
+        | 0 -> default_type b pat first
+        | _ -> own;
+      (pat, head_type b pat end t, 0 < own)
     )
 
-let row_kind :=
-  | (b : bytes) (row : u32) : u32 -> word b (word b row)
+// A Boolean and a variant can choose their group. Zero for other heads.
+let own_type :=
+  | (b : bytes) (k : u32) : u32 -> match true with
+    | _ when k - 134 < 2    -> 3
+    | _ when is_variant b k -> word b (k + 12)
+    | _                     -> 0
 
-let exhaustive :=
-  | (b : bytes) (g : u32) : bool -> (
-    let last     = word b (g + 24);
-    let multiple = word b (g + 4) < last;
-    match row_kind b last with
-      | 1   -> false
-      | 134 -> multiple
-      | 135 -> multiple
-      | _   -> true
-  )
+// A head ends at its type or its arrow. A payload takes any pattern.
+let pass_head :=
+  | (b : bytes) (depth : u32) : u32 -> match peek b with
+    | 0 -> position b
+    | 41 when depth == 0  -> position b
+    | 58 when depth == 0  -> position b
+    | 124 when depth == 0 -> position b
+    | 137 when depth == 0 -> position b
+    | _ -> (
+      let inner := match take b with
+        | 40 -> depth + 1
+        | 41 -> depth - 1
+        | _  -> depth;
+      pass_head b inner
+    )
 
 let append_row :=
   | (b : bytes) (g pat end : u32) : u32 -> (
-    let row     = reserve b 16;
-    let last    = word b (g + 24);
-    let link_at = match last with
+    let row     := reserve b 16;
+    let last    := word b (g + 24);
+    let link_at := match last with
       | 0 -> g + 4
-      | _ when exhaustive b g                -> at_token b pat 54
-      | _ when word b pat == 1               -> last + 12
-      | _ when row_kind b last == word b pat -> at_token b pat 25
-      | _                                    -> last + 12;
-    let _ = save b row pat;
-    let _ = save b (row + 4) (position b);
-    let _ = save b (row + 8) end;
-    let _ = save b link_at row;
+      | _ -> last + 12;
+    let _ := save b row pat;
+    let _ := save b (row + 4) (position b);
+    let _ := save b (row + 8) end;
+    let _ := save b link_at row;
     save b (g + 24) row
   )
-
-let contracts :=
-  | (b : bytes) (g : u32) : u32 -> match g with
-    | 0 -> 0
-    | _ when exhaustive b g -> contracts b (word b g)
-    | _                     -> at_token b (word b (word b (g + 24))) 53
 
 let group_result :=
   | (b : bytes) (g start t : u32) : u32 -> (
@@ -183,7 +209,7 @@ let collect :=
     match peek b with
       | 124 -> collect b id split
       | 129 -> fail b 52
-      | _   -> contracts b (word b (id + 12))
+      | _   -> 0
   )
 
 let header : bytes -> u32 =
@@ -230,7 +256,9 @@ let call_clause :=
   | (b : bytes) (id depth : u32) (tail : bool) : u32 -> (
     let p = argument_start b depth;
     let t = atom b depth false;
-    let g = domain (b, id + 12, t, false);
+    let g = match domain (b, id + 12, t, false) with
+      | 0 -> list_domain b (word b (id + 12)) t p 0
+      | _ -> domain (b, id + 12, t, false);
     match g with
       | 0 -> at_token b p 55
       | _ when word b (g + 12) == 0 -> at_token b (p - 12) 28
@@ -241,78 +269,209 @@ let call_clause :=
       )
   )
 
-// C0 bind writes a type fact into the token. Preserve literal payloads
-// for numeric_test's duplicate chain and reserve their slots directly.
-let row_scope :=
-  | (b : bytes) (pat t : u32) : u32 -> match word b pat < symbol_rows with
-    | true  -> restore b binding_rows (width (b, t))
-    | false -> (
-      let _ = restore b binding_rows 0;
-      let _ = save b at_cursor (pat + 12);
-      bind b (word b pat) t
+// An empty list without a type of its items selects the group that it fits.
+let list_domain :=
+  | (b : bytes) (g t p found : u32) : u32 -> match g with
+    | 0 -> found
+    | _ -> (
+      let known := word b (g + 8);
+      let next  := match joined b known t == known with
+        | false -> found
+        | true  -> match found with
+          | 0 -> g
+          | _ -> at_token b p 51;
+      list_domain b (word b g) t p next
     )
-
-// Each arm starts a new scope. The first body can infer its group's result.
-let check_row :=
-  | (b : bytes) (g row depth : u32) : u32 -> (
-    let _     = row_scope b (word b row) (word b (g + 8));
-    let start = save b at_cursor (word b (row + 4));
-    let t     = body_expr b depth true;
-    match position b == word b (row + 8) with
-      | true  -> group_result b g start t
-      | false -> fail b 10
-  )
-
-// Same stack discipline as C0's scalar_arms. A word test retains its
-// subject until an arm wins. A Boolean Zero consumes the subject itself.
-let test_row :=
-  | (b : bytes) (row prev : u32) : u32 -> match row_kind b row with
-    | 1   -> (
-      let pat = word b row;
-      let _   = save b at_cursor pat;
-      numeric_test b prev (pat - 12)
-    )
-    | 135 -> (
-      let _ = lit b 0;
-      let _ = ins b 10;
-      ins b 13
-    )
-    | _   -> ins b 13
-
-let emit_rows :=
-  | (b : bytes) (g row prev exits : u32) : u32 -> (
-    let next = word b (row + 12);
-    let miss = match next with
-      | 0 -> 0
-      | _ -> test_row b row prev;
-    let _ = match word b (g + 8) with
-      | 1 -> ins b 2
-      | _ -> 0;
-    let _ = check_row b g row 1;
-    match next with
-      | 0 -> link (b, exits, pc b)
-      | _ -> (
-        let jump = emit b 12 exits;
-        let _    = patch b miss (pc b);
-        emit_rows b g next (word b row - 12) jump
-      )
-  )
 
 let emit_group :=
   | (b : bytes) (g : u32) : u32 -> (
-    let first = word b (g + 4);
-    let _     = open_function b g (position b);
-    let _     = frame b 5;
-    let _     = save b at_reentry (pc b);
-    let _     = store_range b 0 (width (b, word b (g + 8)));
-    let _     = match word b (first + 12) with
-      | 0 -> check_row b g first 0
-      | _ -> (
-        let _ = load_slot b 0;
-        emit_rows b g first 0 0
-      );
-    let _ = frame b 6;
+    let first := word b (g + 4);
+    let t     := word b (g + 8);
+    let _     := open_function b g (position b);
+    let _     := frame b 5;
+    let _     := save b at_reentry (pc b);
+    let _     := store_range b 0 (width (b, t));
+    let _     := match word b (first + 12) with
+      | 0            -> 0
+      | _ when t < 4 -> load_slot b 0
+      | _            -> 0;
+    let _ := emit_rows b g first 1 0;
+    let _ := frame b 6;
     ins b 15
+  )
+
+// What a row matches: a number, the token of a bool, the symbol of a
+// variant, a form of the list or any value. A sum can stand below the rows
+// that name its variants, so this waits for all declarations.
+let row_form := (
+  | number_form u32
+  | flag_form u32
+  | variant_form u32
+  | items_form list_form
+  | any_form
+)
+
+let form_of :=
+  | (b : bytes) (pat t : u32) : row_form -> (
+    let k := word b pat;
+    match true with
+      | _ when k == 1      -> number_form (word b (pat + 4))
+      | _ when k - 134 < 2 -> flag_form k
+      | _ when k == 91 -> (
+        let _ := save b at_cursor (pat - 12);
+        items_form (form_ahead b)
+      )
+      | _ when is_variant b k -> (
+        let _ := match word b (k + 12) == t with
+          | true  -> 0
+          | false -> at_token b pat 11;
+        variant_form k
+      )
+      | _ -> (
+        let _ := match word b (pat + 12) with
+          | 58  -> 0
+          | 137 -> 0
+          | _   -> at_token b pat 24;
+        any_form
+      )
+  )
+
+// Whether the n-th row completes the ones above it, which all differ.
+let completes :=
+  | (b : bytes) (t n : u32) (form : row_form) : bool -> match form with
+    | number_form _  -> false
+    | flag_form _    -> n == 2
+    | items_form _   -> n == 2
+    | variant_form _ -> n == word b (t - 2147483648 + 12)
+    | any_form       -> true
+
+// What tells two heads apart that start with the same token.
+let head_mark :=
+  | (b : bytes) (pat : u32) : u32 -> match word b pat with
+    | 1  -> word b (pat + 4)
+    | 91 -> (
+      match word b (pat + 12) with
+        | 93 -> 0
+        | _  -> 1
+    )
+    | _  -> 0
+
+let same_head :=
+  | (b : bytes) (x y : u32) : bool -> match word b x == word b y with
+    | true  -> head_mark b x == head_mark b y
+    | false -> false
+
+let unique_row :=
+  | (b : bytes) (above row : u32) : u32 -> match above == row with
+    | true  -> 0
+    | false -> match same_head b (word b above) (word b row) with
+      | true  -> at_token b (word b row) 25
+      | false -> unique_row b (word b (above + 12)) row
+
+// The argument stays in its slots: the tag of a sum or a list in the first
+// one, the payload or the address of the first record in the second one.
+// Several rows over a scalar keep it on the stack too, as a match does. A
+// test of a word retains it until a row wins, one of a bool consumes it.
+let emit_rows :=
+  | (b : bytes) (g row n exits : u32) : u32 -> (
+    let t    := word b (g + 8);
+    let pat  := word b row;
+    let next := word b (row + 12);
+    let form := form_of b pat t;
+    let _    := unique_row b (word b (g + 4)) row;
+    let miss := match completes b t n form with
+      | true  -> match next with
+        | 0 -> 0
+        | _ -> at_token b (word b next) 54
+      | false -> match next with
+        | 0 -> at_token b pat 53
+        | _ -> form_test b form;
+    let _ := match t with
+      | 1 when 1 < n + next -> ins b 2
+      | _                   -> 0;
+    let _ := form_scope b pat t form;
+    let _ := row_body b g row;
+    match next with
+      | 0 -> link (b, exits, pc b)
+      | _ -> (
+        let jump := emit b 12 exits;
+        let _    := patch b miss (pc b);
+        emit_rows b g next (n + 1) jump
+      )
+  )
+
+// Leave the row for a value of another form.
+let form_test :=
+  | (b : bytes) (form : row_form) : u32 -> (
+    let _ := match form with
+      | number_form n   -> (let _ := ins b 3; is_word b n)
+      | variant_form id -> (let _ := load_slot b 0; is_word b (word b (id + 16)))
+      | items_form some -> (
+        let _ := load_slot b 0;
+        match some with
+          | no_items   -> is_word b 0
+          | some_items -> 0
+      )
+      | flag_form k     -> match k with
+        | 135 -> is_word b 0
+        | _   -> 0
+      | any_form -> 0;
+    ins b 13
+  )
+
+let is_word :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := lit b n;
+    ins b 10
+  )
+
+// Bind the names of the head. Those of a payload follow the argument.
+let form_scope :=
+  | (b : bytes) (pat t : u32) (form : row_form) : u32 -> (
+    let _ := row_scope b pat t;
+    match form with
+      | number_form _ -> 0
+      | flag_form _   -> 0
+      | any_form      -> 0
+      | variant_form id -> match word b (id + 20) with
+        | 0 -> head_end b
+        | _ -> (
+          let _ := load_slot b 1;
+          let _ := pattern (b, word b (id + 20));
+          let _ := unbox_field b (width (b, word b (id + 20)));
+          let _ := store_range b 2 (word b at_slot);
+          head_end b
+        )
+      | items_form some -> (
+        let _ := load_slot b 1;
+        let _ := list_pattern b t (peek b) some;
+        let _ := expect b 93;
+        head_end b
+      )
+  )
+
+let head_end :=
+  | (b : bytes) : u32 -> match peek b with
+    | 58 -> 0
+    | _  -> expect b 137
+
+// C0 bind writes a type fact into the token of a name.
+let row_scope :=
+  | (b : bytes) (pat t : u32) : u32 -> (
+    let _ := save b at_cursor (pat + 12);
+    match narrows b (word b pat) with
+      | true  -> restore b binding_rows (width (b, t))
+      | false -> (let _ := restore b binding_rows 0; bind b (word b pat) t)
+  )
+
+// The first body can infer its group's result.
+let row_body :=
+  | (b : bytes) (g row : u32) : u32 -> (
+    let start := save b at_cursor (word b (row + 4));
+    let t     := body_expr b 1 true;
+    match position b == word b (row + 8) with
+      | true  -> group_result b g start t
+      | false -> fail b 10
   )
 
 let emit_groups :=

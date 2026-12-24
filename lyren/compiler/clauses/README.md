@@ -14,6 +14,22 @@ let describe :=
 let main :=
   | (_ : u32) -> write (get (describe (read 0), 0))
 ~~~
+A row can also name a variant of a sum, with or without a pattern of its
+payload, or one of the two forms of a list.
+
+~~~lr
+let shape := (
+  | small
+  | circle u32
+)
+
+let area :=
+  | (small : shape) : u32   -> 1
+  | circle r                -> 3 * r * r
+  | ([] : [shape])          -> 0
+  | ([x, ..rest] : [shape]) -> area x + area rest
+~~~
+
 [report.lr](report.lr) is a separate executable consumer. It translates
 a C0 or clause diagnostic and the original input into a one-based byte
 location, explanation, source line and caret. Its reason table uses
@@ -23,8 +39,8 @@ and byte display rules are separate from ordered reads and writes.
 
 ## Checking and lowering
 
-Each name owns a list of ordinary function symbols, one per primitive
-input type, ordered by first appearance. Each symbol links rows in source
+Each name owns a list of ordinary function symbols, one per input type,
+ordered by first appearance. Each symbol links rows in source
 order, even across interleaved domains. Row cursors point into the original
 C0 tokens. A fresh binding scope maps only the selected arm's binder to
 the argument slot. C0 prohibits shadowing globals. Its numeric duplicate
@@ -38,23 +54,36 @@ operations and grouped matches. No type tag, dictionary or dispatch code
 enters the program. A multi-row group uses S0 scalar match lowering,
 including the retained word comparison or Boolean branch. A single binder
 needs no comparison. All bodies are checked before reachability pruning.
+A row over a sum or a list tests the tag in the first slot of the argument.
+The payload, or the record of the first item, unpacks into the slots after
+the argument. The rows are checked for coverage where their code is made, so
+a sum can stand below them.
 
 * Use one unary input per row. Typed binders, typed literals and typed
-  wildcards accept u32, bool, bytes and their transparent aliases. Boolean
-  literals can stand alone. A bare decimal is u32 in a single group.
-  A bare name or underscore can close one already determined group.
+  wildcards accept u32, bool, bytes, sums, lists and their transparent
+  aliases. Boolean literals can stand alone, and so can a variant of a sum
+  that is declared above. A bare decimal is u32 in a single group.
+  A bare name, underscore or list can follow one already determined group.
   None of these inferred heads can participate in a split.
 * A numeric group needs a final binder or wildcard. A Boolean group needs
   both values or a covering binder. Bytes supports a binder or wildcard.
+  A sum needs every variant and a list both forms, or a binder or wildcard
+  for the rest. The payload, the first item and the rest take a pattern that
+  always matches. A name that is no variant binds the whole argument.
+  An argument `[]` selects the only list group and needs its type if there
+  are several.
   Each result annotation constrains every body in that group. Otherwise
   its first checked body supplies the result. Annotate forward references
   and recursive calls that precede inference. The entry contract selects
   main's u32 group and requires a u32 result.
 * Parenthesize a match used as a matrix body. Ordinary single S0 functions
   retain ungrouped matches, products, currying and their existing syntax.
+  The rows of a function with a written type, as in
+  `let f : shape -> u32 = | small -> 1 | circle r -> r`, are the arms of a
+  match on its input and follow the rules of that match.
   A quoted atom abbreviates the S0 bytes literal. The u32 prefix checks
   its operand without conversion.
-* No split on multiple inputs, nominal heads, guards, byte contents,
+* No split on multiple inputs, products, wrappers, guards, byte contents,
   dependent patterns, unsaturated references, higher-order selection or
   exported overload sets. The matrix pass does not add top-level computed
   initializers. It lowers directly inside C0 without printing S0 text.
@@ -64,7 +93,8 @@ needs no comparison. All bodies are checked before reachability pruning.
 As in C0, a rejection writes one Ecode@offset line and traps with status
 1 before publishing an image. Offsets count bytes from zero in the original
 source. Ordinary errors retain C0's lookahead convention. E11 covers
-incompatible patterns, results and annotations. E25 covers duplicates.
+incompatible patterns, results and annotations. E24 covers a payload after a
+name that is no variant. E25 covers duplicates.
 E28 requests an unavailable result type.
 
 | Code | Meaning |

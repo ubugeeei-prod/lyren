@@ -20,7 +20,11 @@ decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name [":" type] ":=" body
         | "let" name ":=" "new" type
         | "let" name ":=" "|" group+ [":" type] "->" body
-        | "let" name ":" type "->" type "=" "|" pat "->" body
+        | "let" name ":=" ("|" head [":" type] "->" body)+
+        | "let" name ":" type "->" type "=" ("|" pat "->" body | arm+)
+head    = "(" shape ":" type ")" | shape
+shape   = decimal | "true" | "false" | name [pat] | "_"
+        | "[" "]" | "[" pat "," ".." pat "]"
 group   = "(" pat ":" type ("," pat ":" type)* ")" | "(" name name+ ":" type ")"
 type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
         | "(" field ("," field)* [","] ")"
@@ -248,6 +252,38 @@ Every branch must agree. This check performs no conversion. The compiler
 collects annotated results before checking bodies, so the same spelling
 supports forward calls and mutual recursion. Omit the annotation when the
 body determines the result before its first use.
+
+### Clauses that name a shape
+
+~~~lr
+let shape := (
+  | small
+  | circle u32
+)
+
+let area : shape -> u32 =
+  | small    -> 5
+  | circle r -> r
+
+let total :=
+  | ([] : [shape]) : u32 -> 0
+  | [x, ..rest]          -> area x + total rest
+
+let main :=
+  | (_ : u32) -> write (total [circle 60, small])
+~~~
+
+The program writes A. The rows of a function with a written type are the arms
+of a match on its input when the first one starts with a number, a Boolean, a
+variant or a list. They follow the rules of that match.
+
+A definition with `:=` writes the type of its input in the rows, and its rows
+can name variants and lists as well as numbers and Booleans. A variant of a
+type above needs no type, and a list, a name or `_` takes the type of the rows
+above. There a name or `_` can stand for all remaining variants. A type without
+a row for each variant is E53, a second row for one is E25 and a row after the
+others cover the type is E54. See [static clauses](../../../compiler/clauses/)
+for rows of several types.
 
 ### Currying and products
 

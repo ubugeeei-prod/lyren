@@ -474,11 +474,10 @@ let definitions : bytes -> u32 =
         | 0 -> (let skipped = skip_body b 0; definitions b)
         | _ -> (
           let opened  = open_function b id (word b (p + 4));
-          let args    = definition_inputs b p id;
+          let rows    = definition_rows b p id;
           let enter   = frame b 5;
           let reentry = save b at_reentry (pc b);
-          let slots   = store_range b 0 (word b at_slot);
-          let result  = body_expr b 0 true;
+          let result  = definition_body b (word b (id + 8)) rows;
           let checked = match word b (id + 12) with
             | 0 -> save b (id + 12) result
             | _ -> equal_type b result (word b (id + 12));
@@ -500,16 +499,44 @@ let open_function :=
     restore b binding_rows 0
   )
 
+// What follows a definition's inputs. The rows of a written type are the
+// arms of a match on its input.
+let after_inputs := (
+  | one_body
+  | input_arms
+)
+
 // Bind a definition's inputs and take its arrow. A value has neither.
-let definition_inputs :=
-  | (b : bytes) (p id : u32) : u32 -> match word b (id + 8) == 4294967291 with
-    | true  -> 0
-    | false -> (
-      let args := match word b (p + 24) with
-        | 139 -> (let (input, _) := clause_types b; input)
-        | _   -> pattern (b, word b (id + 8));
-      expect b 137
+let definition_rows :=
+  | (b : bytes) (p id : u32) : after_inputs -> match true with
+    | _ when word b (id + 8) == 4294967291 -> one_body
+    | _ when word b (p + 24) == 139 -> (
+      let _ := clause_types b;
+      let _ := expect b 137;
+      one_body
     )
+    | _ when narrows b (peek b)     -> (
+      let _ := save b at_slot (width (b, word b (id + 8)));
+      let _ := save b at_cursor (position b - 12);
+      input_arms
+    )
+    | _ -> (
+      let _ := pattern (b, word b (id + 8));
+      let _ := expect b 137;
+      one_body
+    )
+
+let definition_body :=
+  | (b : bytes) (input : u32) (rows : after_inputs) : u32 -> (
+    let slots := word b at_slot;
+    let _     := store_range b 0 slots;
+    match rows with
+      | one_body   -> body_expr b 0 true
+      | input_arms -> (
+        let _ := load_range b 0 slots;
+        match_arms b 0 true input
+      )
+  )
 
 let {public} flush : (bytes, u32, u32) -> u32 =
   | (b, pos, end) -> match pos == end with
