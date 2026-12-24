@@ -269,6 +269,9 @@ then the passes in their order. With `report` it prints what they did.
 | --- | --- | --- |
 | `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump | S1, S2 |
 | `dead` | Leaves out instructions and inputs of blocks that nothing needs | S5 |
+| `share` | Uses an earlier value again if it has the same operation and operands and its block dominates this one. The order of the operands of `add` and the like does not matter | S4 |
+| `inputs` | Drops an input of a block if every edge gives it the same value or literal. An edge around a loop can also give it back to itself | C3 |
+| `line` | Makes a switch with equal edges a jump. Joins a block to the only jump that leads to it. Leaves out an empty block that only jumps on | C1 |
 
 Every pass also leaves out the blocks that no path reaches any more (C2).
 
@@ -283,9 +286,18 @@ finds that.
 
 - A division stays unless its divisor is a literal other than zero, since it
   may trap. `x / x` is not 1.
+- A repeated division can share the earlier result. It only comes after the
+  earlier one if that did not trap.
 - A call stays also when nobody reads its results. It may trap or never come
   back, and no pass knows yet which functions do neither.
 - A switch or a loop that decides nothing stays. It may run forever.
+
+No pass runs another one. `line` and `inputs` show more to `fold` and
+`share`, which leave more to `dead`, so this order does most of the work:
+
+```text
+write line inputs fold share line inputs fold share dead line
+```
 
 A line of the report has the pass, the function and how many values and
 switches it changed. The last line has the cells before and after.
@@ -310,7 +322,7 @@ for more of them.
 | `check` | `places` to `check`, then `check_main` |
 | `run` | `places` to `run`, then `run_main` |
 | `compile` | `places` to `check`, `shape`, `binary`, `wasm`, `compile_main` |
-| `optimize` | `places` to `number`, `stand`, `rewrite`, `fold`, `dead`, `print`, `passes`, `optimize_main` |
+| `optimize` | `places` to `number`, `stand`, `rewrite`, `fold`, `dead`, `share`, `inputs`, `line`, `print`, `passes`, `optimize_main` |
 
 | File | Contents |
 | --- | --- |
@@ -334,7 +346,7 @@ for more of them.
 | [compile_main.lyr](compile_main.lyr) | The program that compiles |
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
-| [fold.lyr](fold.lyr), [dead.lyr](dead.lyr) | The passes |
+| [fold.lyr](fold.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |
 | [optimize_main.lyr](optimize_main.lyr) | The program that runs passes and checks each new function |

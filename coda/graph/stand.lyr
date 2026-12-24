@@ -44,9 +44,10 @@ let literal_room := 7900
 
 let base         := 32768
 
-// Four bytes for each block: the edge that its switch always takes, or 0.
-let decided :=
-  | (n : u32) : u32 -> places.visits + 4 * n
+// Eight bytes for each block: the edge that its switch always takes or 0,
+// and what becomes of the block.
+let block_row :=
+  | (n : u32) : u32 -> places.visits + 8 * n
 
 let {public} meaning := (
   | other_value
@@ -123,10 +124,30 @@ let {public} set_live :=
   | (b : bytes) (v live : u32) : u32 -> put (b, marks + v, live)
 
 let {public} way :=
-  | (b : bytes) (n : u32) : u32 -> cells.load4 b (decided n)
+  | (b : bytes) (n : u32) : u32 -> cells.load4 b (block_row n)
 
 let {public} set_way :=
-  | (b : bytes) (n edge : u32) : u32 -> cells.store4 b (decided n) edge
+  | (b : bytes) (n edge : u32) : u32 -> cells.store4 b (block_row n) edge
+
+// A block stays, or its code follows the only jump to it, or every edge to
+// it goes on to where its jump leads.
+let {public} fate := (
+  | stays
+  | follows
+  | passes
+)
+
+let {public} fate_of :=
+  | (b : bytes) (n : u32) : fate -> match get (b, block_row n + 4) with
+    | 0 -> stays
+    | 1 -> follows
+    | _ -> passes
+
+let {public} set_fate :=
+  | (b : bytes) (n : u32) (to : fate) : u32 -> match to with
+    | stays   -> put (b, block_row n + 4, 0)
+    | follows -> put (b, block_row n + 4, 1)
+    | passes  -> put (b, block_row n + 4, 2)
 
 // The edges that a block can take.
 let {public} edges :=
@@ -135,6 +156,13 @@ let {public} edges :=
     match edge with
       | 0 -> flow.ending b n |> code.first_edge b
       | _ -> (edge, 1)
+  )
+
+// The edge of a block that has only one, which can be a decided switch.
+let {public} only_edge :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let (edge, _) := edges b n;
+    edge
   )
 
 // Start with every value standing for itself. The function was checked.
@@ -149,7 +177,8 @@ let blocks :=
   | (b : bytes) (n count : u32) : u32 -> match n = count with
     | true  -> 0
     | false -> (
-      let _     := set_way b n 0;
+      let _     := set_way  b n 0;
+      let _     := set_fate b n stays;
       let list  := flow.start b n;
       let first := flow.first_value b n;
       let next  := first + cells.load b list;

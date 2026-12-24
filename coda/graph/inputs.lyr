@@ -1,0 +1,139 @@
+// Drop an input of a block that is always the same value. If every edge
+// gives it one value, or itself on the way around a loop, that value stands
+// for it, and so does a literal that every edge gives.
+let env.coda.graph.cells
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.stand
+
+// Look again as long as something changed. Return how many inputs go.
+let {public} function :=
+  | (b : bytes) (reached found : u32) : u32 -> (
+    let _    := forget b reached 0;
+    let _    := gather b reached 0;
+    let more := settle b reached 0 0;
+    match more with
+      | 0 -> found
+      | _ -> function b reached (found + more)
+  )
+
+// What the edges give an input so far: nothing, one value or literal plus
+// two, or several.
+let nothing := 0
+
+let several := 1
+
+let given :=
+  | (b : bytes) (v : u32) : u32 -> cells.load b (stand.spare + 2 * v)
+
+let set_given :=
+  | (b : bytes) (v x : u32) : u32 -> cells.store b (stand.spare + 2 * v) x
+
+let after_inputs :=
+  | (b : bytes) (n : u32) : u32 ->
+    flow.first_value b n + cells.load b (flow.start b n)
+
+let forget :=
+  | (b : bytes) (reached k : u32) : u32 -> match k = reached with
+    | true  -> 0
+    | false -> (
+      let n := flow.nth b reached k;
+      let _ := forget_from b (flow.first_value b n) (after_inputs b n);
+      forget b reached (k + 1)
+    )
+
+let forget_from :=
+  | (b : bytes) (v stop : u32) : u32 -> match v = stop with
+    | true  -> 0
+    | false -> (
+      let _ := set_given b v nothing;
+      forget_from b (v + 1) stop
+    )
+
+let gather :=
+  | (b : bytes) (reached k : u32) : u32 -> match k = reached with
+    | true  -> 0
+    | false -> (
+      let (way, left) := flow.nth b reached k |> stand.edges b;
+      let _ := edges b way left;
+      gather b reached (k + 1)
+    )
+
+let edges :=
+  | (b : bytes) (way left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let v := cells.load b way |> flow.first_value b;
+      let _ := give b (way + 4) (code.after_edge b way) v;
+      edges b following rest
+    )
+
+let give :=
+  | (b : bytes) (at stop v : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let x := cells.load b at |> stand.resolve b;
+      let _ := match x = v with
+        | true  -> 0
+        | false -> join b (given b v) x |> set_given b v;
+      give b (at + 2) stop (v + 1)
+    )
+
+let join :=
+  | (b : bytes) (old x : u32) : u32 -> match old with
+    | 0 -> x + 2
+    | 1 -> several
+    | _ -> match is_same b (old - 2) x with
+      | true  -> old
+      | false -> several
+
+let is_same :=
+  | (b : bytes) (x y : u32) : bool -> match x = y with
+    | true  -> true
+    | false -> match stand.meaning_of x with
+      | stand.other_value -> false
+      | stand.known       -> stand.high b x |> is_literal b y (stand.low b x)
+
+let is_literal :=
+  | (b : bytes) (x low high : u32) : bool -> match stand.meaning_of x with
+    | stand.other_value -> false
+    | stand.known -> match stand.low b x = low with
+      | true  -> stand.high b x = high
+      | false -> false
+
+let settle :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k = reached with
+    | true  -> found
+    | false -> (
+      let n    := flow.nth b reached k;
+      let more := settle_from b (flow.first_value b n) (after_inputs b n) 0;
+      settle b reached (k + 1) (found + more)
+    )
+
+let settle_from :=
+  | (b : bytes) (v stop found : u32) : u32 -> match v = stop with
+    | true  -> found
+    | false -> (
+      let more := match stand.resolve b v = v with
+        | false -> 0
+        | true  -> match given b v with
+          | 0 -> 0
+          | 1 -> 0
+          | _ -> given b v - 2 |> stand.resolve b |> replace b v;
+      settle_from b (v + 1) stop (found + more)
+    )
+
+// The value can stand for this input by now.
+let replace :=
+  | (b : bytes) (v x : u32) : u32 -> match x = v with
+    | true  -> 0
+    | false -> (
+      let _ := stand.set b v x;
+      1
+    )
+
+let env.module := env.coda.graph.inputs
