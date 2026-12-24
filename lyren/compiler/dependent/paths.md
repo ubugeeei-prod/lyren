@@ -20,34 +20,35 @@ let id_path :=
   kernel adapter does with a Leibniz `path`.
 - **Notation.** `=` binds more tightly than an arrow and forms no chain
   (E31), so a nested path type needs parentheses. A numeral on its left
-  takes the type of the right endpoint, as in `3 = n`.
+  takes the type of the right endpoint, as in `3 = n`. Messages and hover
+  print a path type as `(x = y)`.
 - **Formation.** The left endpoint gives the carrier `a`, and `path x` is
   a function on `a`, so it can stand where `a -> type u` is expected. The
   right endpoint must inhabit `a` (E37). A path in `a : type u` lives in
   `type u` too, as [spec 11](../../.x/spec/11-levels.md#inference) states,
   so `path nat u32` lives in `type 1`. A bare `path` has no carrier (E36).
 - **Introduction.** `refl` takes the left endpoint of the expected path
-  type, and its own type `path x x` must convert to that type (E38, or E37
+  type, and its own type `x = x` must convert to that type (E38, or E37
   as an argument). Any other expected type, or none, gives it no type (E38).
 - **Conversion.** Paths compare carrier and endpoints. A path between `x`
   and `y` makes neither convertible to the other, and two proofs of one
   path stay apart.
-- **Implicit inputs.** An argument of type `path x y` fixes the implicit
+- **Implicit inputs.** An argument of type `x = y` fixes the implicit
   inputs that its domain names as carrier or endpoints, as in
-  `| {u : level} {a : type u} {x y : a} (h : path x y) : path x y -> h`.
+  `| {u : level} {a : type u} {x y : a} (h : x = y) : x = y -> h`.
 - **Usage.** Endpoints index a type, so neither former demands a runtime
   value, even of an `@ 0` input. A proof is an ordinary value: an `@ 0`
   proof cannot be returned.
 
 The [kernel](kernel.lr) derives `type u` for a path type from its carrier's
-universe and `path x x` for `refl`, and checks every endpoint against the
+universe and `x = x` for `refl`, and checks every endpoint against the
 carrier. A checker that gave `refl` its expected type would still be caught.
 
 ## Path induction
 
 [Chapter 12](../../.x/spec/12-kernel.md#path-induction) gives the contract.
-`elim p` takes a motive `p : forall (z : a) -> path x z -> type v` and is
-the function `| (d : p x refl) {z : a} (h : path x z) : p z h`.
+`elim p` takes a motive `p : ∀ (z : a) -> x = z -> type v` and is
+the function `| (d : p x refl) {z : a} (h : x = z) : p z h`.
 
 ```lr
 let carry :=
@@ -87,8 +88,8 @@ These programs are rejected, although their paths are well formed:
 - `path` reads its left endpoint first, and a numeral there is a `u32`. So
   `path 3 n` rejects a nat `n`, while `3 = n` and `path n 3` check.
 - A clause that binds the level of its signature,
-  `forall (u : level) -> ...`, loses the expected type below that binder,
+  `∀ (u : level) -> ...`, loses the expected type below that binder,
   so `refl` there needs a written result.
-- Any transparent call, which includes `path x y`, fails the kernel (E38 at
+- Any transparent call, which includes a path type, fails the kernel (E38 at
   the declaration) under a level inserted for an unbound name, as in
-  `| {a : type u} (x : a) : path x x -> refl`. Write `{u : level}` first.
+  `| {a : type u} (x : a) : x = x -> refl`. Write `{u : level}` first.

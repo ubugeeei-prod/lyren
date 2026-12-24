@@ -92,9 +92,9 @@ their own: the client against the previous target, the frozen one and
 the regressed one, which reports E49.
 
 [erasure.lr](erasure.lr) keeps the adjacent checks. The expanded preview
-must print `f : forall (k @ 0 : nat) -> u32` when
+must print `f : ∀ (k @ 0 : nat) -> u32` when
 `f` only forwards `k` to an unannotated `i` that ignores its input, while
-T prints `i : forall (n : nat) -> u32`. Six adjacent sources check the
+T prints `i : ∀ (n : nat) -> u32`. Six adjacent sources check the
 inference under D: the chain itself and an erased argument for such an
 input are accepted, while the same argument through a function parameter
 or a declared signature reports E49. A common input of two clauses
@@ -102,7 +102,7 @@ accepts an erased argument when neither clause uses it and reports E49
 when the clause selected later returns it.
 
 Two automatic requests check grammar selection. The same chain has no
-`@` or braces, yet T must print `f : forall (k : nat) -> u32`. A unit
+`@` or braces, yet T must print `f : ∀ (k : nat) -> u32`. A unit
 that binds `nat := u32` itself must answer A with S.
 
 Six more sources check numerals under D. An expected `nat` accepts

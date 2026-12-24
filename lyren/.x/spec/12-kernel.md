@@ -98,8 +98,8 @@ The [dependent checker](../../compiler/dependent/paths.md) has no interval
 yet. Its stage contract is one eliminator with the prelude name `elim`:
 
 ```text
-elim p : p x refl -> forall {z : a} -> forall (h : path x z) -> p z h
-p      : forall (z : a) -> path x z -> type v
+elim p : p x refl -> ∀ {z : a} -> ∀ (h : x = z) -> p z h
+p      : ∀ (z : a) -> x = z -> type v
 ```
 
 - The motive p fixes the carrier a, the start x and the level v. It maps
