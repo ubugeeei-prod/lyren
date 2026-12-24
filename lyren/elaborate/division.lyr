@@ -11,8 +11,8 @@ let division_head :=
 // rule of synth_operands, and so do the other three. A call with one operand
 // or three is unsupported. A divisor known to be zero is a type error
 // whatever the dividend holds, and one known to be another number needs no
-// check. Any other one needs evidence or a check that requests fail
-// zero_divisor, which this fragment does not infer yet.
+// check. One that is any value of its type, as far as the scope says, needs
+// a check that requests fail zero_divisor. Any other one is unsupported.
 let synth_division :=
   | (b e : bytes) (left : u32) : u32 -> (
     let right := next_sibling b left;
@@ -26,30 +26,139 @@ let synth_division :=
     let number := match elaborate_failed e with
       | true  -> 0
       | false -> written_number b e right;
+    let open := open_name b e right;
     match true with
       | _ when elaborate_failed e -> 0
-      | _ when number = 0         -> unsupported e missing_expression at
+      | _ when 0 < open   -> (
+        let _ := add_effect_word e effect_fail;
+        ty
+      )
+      | _ when number = 0 -> unsupported e missing_expression at
       | _ when number_size b (unsigned_number b number) = 0 ->
         reject_rule e rule_type at
       | _                                                   -> ty
   )
 
 // The numeral that an operand is, perhaps in parentheses or under the
-// constructor of an integer type, as in u8 3, or zero for any other operand.
+// constructor of an integer type, as in u8 3, or that a declaration of the
+// unit gives the name that it is. Zero is any other operand. The operand has
+// checked, so no declaration on the way names itself.
 let written_number :=
   | (b e : bytes) (operand : u32) : u32 -> (
-    let node    := unwrapped b operand;
-    let head    := first_child b node;
+    let node  := unwrapped b operand;
+    let named := node_kind b node = tree_name;
+    let head  := match named with
+      | true  -> node
+      | false -> first_child b node;
     let applied := match node_kind b node = tree_apply with
       | true  -> integer_scalar b head
       | false -> false;
     match true with
-      | _ when numeral_node b node           -> node
-      | _ when opposite applied              -> 0
-      | _ when 0 < find_local b e head       -> 0
+      | _ when numeral_node b node     -> node
+      | _ when 0 < find_local b e head -> 0
+      | _ when named            -> constant_number b e (find_declaration b e head)
+      | _ when opposite applied -> 0
       | _ when 0 < find_declaration b e head -> 0
       | _                                    -> written_number b e (next_sibling b head)
   )
+
+let constant_number :=
+  | (b e : bytes) (declared : u32) : u32 -> match declared with
+    | 0 -> 0
+    | _ when declaration_kind e (declared - 1) = kind_value ->
+      written_number b e (declaration_value e (declared - 1))
+    | _                                                     -> 0
+
+// Chapter 30 lets a branch or a guard prove or refute that a divisor is
+// nonzero, so a check may be inferred only where nothing in scope can. An
+// open name is an input or a name of an arm that may be any value of its
+// type: no arm and no guard around the use says anything about it. The
+// value of let x := e; is known, so x is never open. The evidence floor
+// closes every binding below it at once.
+let open_binding :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let _ := store_word e (binding_row index + 8) 1;
+    index
+  )
+
+// The binding of an open name counted from one, or zero for any other
+// operand.
+let open_name :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let node  := unwrapped b operand;
+    let found := match node_kind b node = tree_name with
+      | true  -> find_local b e node
+      | false -> 0;
+    match true with
+      | _ when found = 0 -> 0
+      | _ when found - 1 < load_word e elaborate_evidence    -> 0
+      | _ when load_word e (binding_row (found - 1) + 8) = 0 -> 0
+      | _                                                    -> found
+  )
+
+// A guard, and the left operand of && and ||, may speak about any name in
+// scope. Return the floor to restore.
+let raise_evidence :=
+  | (e : bytes) : u32 -> (
+    let floor := load_word e elaborate_evidence;
+    let _     := store_word e elaborate_evidence (binding_count e);
+    floor
+  )
+
+let lower_evidence :=
+  | (e : bytes) (count : u32) : u32 -> match count < load_word e elaborate_evidence with
+    | true  -> store_word e elaborate_evidence count
+    | false -> 0
+
+// The arms of a match on an open name speak about it alone, so it closes
+// and the others stay. A name for an integer subject is that subject, so it
+// is not open either. Any other subject may speak about every name before
+// it, and the names of its arms may have known values. Return what
+// leave_arms restores.
+let enter_arms :=
+  | (b e : bytes) (node subject : u32) : (u32, u32, u32) -> (
+    let found := open_name b e node;
+    let floor := load_word e elaborate_evidence;
+    let known := load_word e elaborate_arms_known;
+    let whole := match found with
+      | 0 -> (
+        let _ := raise_evidence e;
+        true
+      )
+      | _ -> (
+        let _ := store_word e (binding_row (found - 1) + 8) 0;
+        integer_type e (resolve e subject)
+      );
+    let _ := match whole with
+      | true  -> store_word e elaborate_arms_known 1
+      | false -> store_word e elaborate_arms_known 0;
+    (floor, known, found)
+  )
+
+let leave_arms :=
+  | (e : bytes) (state : (u32, u32, u32)) : u32 -> (
+    let (floor, known, found) := state;
+    let _ := store_word e elaborate_evidence   floor;
+    let _ := store_word e elaborate_arms_known known;
+    match found with
+      | 0 -> 0
+      | _ -> open_binding e (found - 1)
+  )
+
+// An arm that a guard or a numeral of an earlier one or of its own speaks
+// about closes its names from mark on.
+let close_known :=
+  | (e : bytes) (mark : u32) : u32 -> match load_word e elaborate_arms_known with
+    | 0 -> 0
+    | _ -> close_from e mark (binding_count e)
+
+let close_from :=
+  | (e : bytes) (index stop : u32) : u32 -> match index < stop with
+    | false -> 0
+    | true  -> (
+      let _ := store_word e (binding_row index + 8) 0;
+      close_from e (index + 1) stop
+    )
 
 // Chapter 16 rejects / and % once an integer type is known for an operand,
 // as the first dialect's == is rejected. On any other operands they are

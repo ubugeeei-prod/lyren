@@ -124,7 +124,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-122,500 bytes and 31,600 tokens, the settling filter 78,500 bytes
+125,600 bytes and 32,300 tokens, the settling filter 78,600 bytes
 and 21,500 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -263,7 +263,7 @@ An expression is a name, a number, a string, an application, a sum,
 difference or product `a + b`, `a - b` or `a * b`, a bit operation
 `a & b`, `(a | b)`, `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a
 numeral, a division `div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one
-that is not zero, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
+that is not zero or by [an input](rules.md), a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
 a disjunction `a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`,
 `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a

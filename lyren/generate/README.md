@@ -266,7 +266,8 @@ as `f () 3` for a nullary `f` would apply a word,
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
 4294967295, `a & b`, `(a | b)`, `a ^ b` and `~a` of words, `a << 3` and
 `a >> 3` by a numeral below 32, `div a 3`,
-`mod a 3`, `quot a 3` and `rem a 3` by a numeral but 0, `a < b`, `a > b`, `a <= b` and `a >= b` of two words, `true`,
+`mod a 3`, `quot a 3` and `rem a 3` by a numeral but 0 or by any other
+word, `a < b`, `a > b`, `a <= b` and `a >= b` of two words, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
@@ -350,7 +351,8 @@ live is a fault. At the end the result must own every live slot exactly
 once after a success, and no slot may be live after a failure. A fault
 prints its reason and traps. The final teardown runs no drops, so it
 prints no events. Then the machine prints `heap` with the number of heap
-grants, and `success` or `fail oom`.
+grants, and `success`, `fail oom` or, after a division by zero,
+`fail zero_divisor`.
 
 A local provider takes the next free number when it opens. When it
 closes, none of the slots it granted may still be live, and a later
@@ -470,8 +472,7 @@ inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
 arms of a sum, `decide`, an equality of anything but words and bools or as
 a value, an arm that moves an owned value from outside the match, reading a
-handle field through a loan without consuming the value, a division
-by anything but a numeral,
+handle field through a loan without consuming the value,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but words and the other operators,
