@@ -40,33 +40,33 @@ between files. For the run filter, then join these files in this order.
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
 9. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
-7. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
-   `with (alloc p) (e)`.
 10. [operators.lyr](operators.lyr) runs the operators on integers and truth
-   values.
-8. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
-   `saturating.add`, and the same forms of `sub` and `mul`.
-9. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-10. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
-11. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-12. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-13. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+    values.
+11. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
+    `saturating.add`, and the same forms of `sub` and `mul`.
+12. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+13. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
+14. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+15. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+16. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-14. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
+17. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-15. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+18. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
+    `with (alloc p) (e)`.
+19. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree.
-16. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+20. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-17. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-18. [main.lyr](main.lyr) is the run filter.
+21. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+22. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
 literal as the lexer reads it, then [observe.lyr](observe.lyr), which
-reports a run in one line, and [report.lyr](report.lyr), the observer
-filter.
+reports a run in one line, [float_text.lyr](float_text.lyr), which spells
+its floating numbers, and [report.lyr](report.lyr), the observer filter.
 
 Request `R` runs the unit in the image that follows it, and request `L`
 runs it the same way and also lists the text of each log entry, in
@@ -643,10 +643,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 146,732 of the
-655,359 bytes and about 39,600 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 156,815 of the
+655,359 bytes and about 42,600 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 42,249 bytes and about 12,100 tokens. A written byte
+the lexer's text decoder, 43,071 bytes and about 12,300 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
