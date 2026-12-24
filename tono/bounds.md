@@ -59,6 +59,29 @@ No entry has more than two variables. A product of three is refused, even if it
 would cancel later. A row has room for 32 entries: the constant, the variables
 and their products. A certificate beyond a limit fails with verdict 5.
 
+## Rule 13
+
+From signature version 9 on rule 13 concludes that one of two comparisons holds, such
+as `i < n or n <= i`. It takes no premise and no parameter. Let E and F be the rows of
+the two comparisons. Replay accepts the node if E + F + 1 is never negative, which it
+sees from the entries as [above](#rule-11). If both comparisons failed, each row would
+be at most -1, and so would be this sum.
+
+A proof by [cases](README.md#certificates) can start from such a node. No sum of
+bounds proves `a <= a * a`, because it does not hold for 1/2. These six nodes prove it
+for naturals and for integers:
+
+| Node | Rule | Premises | Conclusion |
+| --- | --- | --- | --- |
+| 0 | 13 | | `a <= 0 or 1 <= a` |
+| 1 | 9 | | `a <= 0` |
+| 2 | 11 | 1 | `a <= a * a`, by the negation and premise 1 |
+| 3 | 9 | | `1 <= a` |
+| 4 | 11 | 3 | `a <= a * a`, by the negation, premise 3 and premise 3 times itself |
+| 5 | 12 | 0, 2, 4 | `a <= a * a` |
+
+Search does not write such a node yet.
+
 ## Numbers
 
 An entry is an integer with a sign and a magnitude below 2^240. A result that

@@ -233,6 +233,15 @@ the left side as a hypothesis, the second the right side. These hypotheses
 stay open like those of [induction](#laws-and-induction). The case node closes
 each one in its own proof and nowhere else.
 
+A disjunction of two comparisons can also be a node without premises, such as
+`i < n or n <= i`. It is valid if the second comparison holds wherever the first one
+fails. Let E and F be their [rows](#rows-and-their-combination). The checker accepts
+the node only if E + F + 1 is never negative, which it sees from the coefficients as
+it does for R. If both comparisons failed, both rows would be at most minus one, and
+so would this sum. That needs no classical step either. With such a node a proof can
+treat two ranges of a number by themselves: `a <= a * a` follows from `a <= 0` and
+also from `1 <= a`, but from no sum of rows, because 1/2 refutes it.
+
 Search splits only a disjunction that is a fact, never an arbitrary
 comparison. When the searches above fail, it takes the first such fact in
 scope order. The side of a case then stands in the place of that fact, so a side

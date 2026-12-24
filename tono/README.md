@@ -17,7 +17,7 @@ reported as a failure code. The library itself never allocates.
 | [forms.lyr](forms.lyr) | Prefix forms, laws and constructors |
 | [linear.lyr](linear.lyr) | Natural rows, evaluation and the variables of a term |
 | [numbers.lyr](numbers.lyr) | Exact integers below 2^240 and their divisions |
-| [bounds.lyr](bounds.lyr) | Comparisons as rows of such numbers, replay of rule 2 and of [rule 11](bounds.md) |
+| [bounds.lyr](bounds.lyr) | Comparisons as rows of such numbers, replay of rule 2 and of the [rules 11 and 13](bounds.md) |
 | [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
 | [replay.lyr](replay.lyr) | Independent certificate replay |
 | [certificates.lyr](certificates.lyr) | Key of a goal with its facts, and the writer of certificates |
@@ -133,8 +133,9 @@ can exhaust the frames of the runtime.
    Slots 16 to 31 are the variables of induction cases. Rule 8 becomes a
    law applied to elements, rule 9 a bound hypothesis and rule 10 the
    eliminator of the carrier. Rule 11 needs lemmas about sums and products of
-   naturals or integers and that a comparison holds or fails. Rule 12 eliminates a
-   disjunction, whose two sides are the hypotheses of its proofs.
+   naturals or integers and that a comparison holds or fails. Rule 13 needs the
+   same. Rule 12 eliminates a disjunction, whose two sides are the hypotheses of its
+   proofs.
    The kernel must then check the term against the original goal.
 4. **Undo.** Between obligations of one scope the checker can keep a
    session's words and append to them. Commands 9 and 10 bracket the facts
@@ -254,8 +255,9 @@ earlier versions search makes no use of such a fact.
 
 Version 9 adds sort 7, exact [integers](bounds.md#naturals-and-integers). With it
 search finds [bounds](#bounds) of rule 11, if the mask permits rules 1 and 11, mask
-2,050, reads every constant and gives the values of a countermodel two words. A new
-host should send this version. It can still change until one does.
+2,050, reads every constant and gives the values of a countermodel two words. The
+version also adds [rule 13](bounds.md#rule-13) with bit 8,192, so mask 16,382 permits
+every rule. A new host should send this version. It can still change until one does.
 
 ## Sorts and functions
 
@@ -490,8 +492,10 @@ earlier nodes. The last node must conclude the goal.
 | 10 induction | slot of the variable, then a slot for each input of each constructor | Each premise proves the case of one constructor, in the order of their declaration |
 | 11 [bounds](bounds.md#rule-11) | terms of four words | -1 minus the sum of the terms is never negative |
 | 12 cases | none | The first premise is a disjunction, and the second and the third have the same conclusion as the node |
+| 13 [one of two](bounds.md#rule-13) | none | The conclusion is a disjunction of two comparisons, and the second one holds wherever the first one fails |
 
-Rules 8 to 10 need version 5, rule 11 needs version 7 and rule 12 version 8.
+Rules 8 to 10 need version 5, rule 11 needs version 7, rule 12 version 8 and rule 13
+version 9.
 Rule 12 closes the hypothesis with the form of the left side in the second
 premise only and the one of the right side in the third only. Every other
 hypothesis stays open and every variable of the certificate stays free, also
@@ -538,6 +542,7 @@ A rule adds its own:
 | 10 | One for each constructor that the session has for the carrier, and at least one | The slot of the variable, one slot for each input of each constructor and no more | The inputs of a case are variables of the certificate that the claim does not use, each a different one. An open hypothesis states the claim about an input, or it mentions no input and stays open. The variable of the induction stays free if it belongs to the certificate, because its carrier may be empty |
 | 11 | Compare naturals, or integers from version 9 on | Four words for each term | Version 7. The conclusion compares terms of the same sort. A factor is a slot or one of the listed premises, and for integers no slot. A slot that no form uses stands for any natural |
 | 12 | Three: a disjunction and two that state the goal of the node | None | Version 8. The hypothesis of a side closes only in the proof of its own case |
+| 13 | None | None | Version 9. The conclusion is a disjunction whose two sides compare naturals or both integers |
 
 At the end the last node states the goal, word by word, and leaves nothing open.
 Leave out one of these checks, and a [session](../tests/solver/README.md#wire-checks)
