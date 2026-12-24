@@ -147,6 +147,29 @@ throws `1,2,3,4,5,6` from seed 0, and drawing again from the same state
 after a rejection makes every die sample `draws exhausted`; each changes
 7 of the 14 lines.
 
+## Services of a target
+
+The rows services_target and services_runtime are about programs that a target
+must accept or refuse before they run. The
+[configuration suite](../../../../tests/compiler/build/services.lyr) checks
+them with a [package](../../../../tests/compiler/build/services/.config.lyr) of
+three programs. A program does its work in a child process on Linux and in
+place for WASI, which has no processes. S0 has no comptime branch inside a
+program. So the configuration makes the choice, in a function from a system to
+the library that isolates the work.
+
+| Program | Row | Observed |
+| --- | --- | --- |
+| wasi | services_target | Its plan names no process service, C0 compiles it alone and the emitter for WASI writes the module |
+| linux | the other arm of the same function | It runs with the process linker of the host, and the emitter for WASI refuses it |
+| optional | services_runtime | It starts a process only for the input `c`, but it holds both arms and is refused like linux |
+
+A refusal has exit status 1 and no output, so there is no module to run. The
+binder writes the table of the services that a unit declares, and the emitter
+takes only an image without one. `lyren build` does not use the binder. Plain
+C0 leaves a process service as a trap, so the driver does not refuse a missing
+one yet.
+
 ## Replay
 
 From the repository root on Apple silicon, set `LOWER` to the seed
@@ -182,9 +205,8 @@ about 0.42 s of user time on an M-series Mac, within the native fuel.
 
 ## Not covered
 
-The rows services_alloc, services_target, services_runtime,
-services_clock and services_io have no program, nor does crypto_comptime;
-crypto_entropy's static part is the E11 that the
+The rows services_alloc, services_clock and services_io have no program,
+nor does crypto_comptime; crypto_entropy's static part is the E11 that the
 [std README](../../../std/random/README.md#secure-entropy) describes, not a
 program, and S0 has no live host entropy service, so entropy.lyr scripts
 one.
