@@ -107,10 +107,12 @@ An import must meet these conditions.
 - A name that is passed on reaches no further than its own scope.
 
 The linker checks this before C0 and reports `E26` at the name in its file.
-Then it closes each file but the last one with a header that names its
-module, as [S0](../.x/spec/s0/README.md#modules-and-imports) says, and C0
-resolves the names. A suite imports in the same way. The code that is
-generated for it imports from the module `env.deps.test.test_runtime`.
+Then it closes each file with a header that names its module, as
+[S0](../.x/spec/s0/README.md#modules-and-imports) says, and C0 resolves the
+names. The root file of a program is closed too, so other files can import
+from it. Only the own file of a suite stays open, because the code that runs
+its cases is added to it. That code imports from the module
+`env.deps.test.test_runtime`.
 
 ## Library exports and aliases
 
