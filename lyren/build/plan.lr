@@ -203,7 +203,22 @@ let bare_workspace :=
     | true  -> get (b, i + 9) == 10
     | false -> false
 
-// Byte 196608 + row holds the row's tag and 65536 + 2 * row its member.
+// A nested package is named by the way to it, as std/num is in std. Return
+// the row of the outermost package, whose member row comes first.
+let outermost :=
+  | (b : bytes) (row name i : u32) : u32 -> match get (b, i) with
+    | 47 -> (
+      let _     := put (b, i, 0);
+      let outer := locate b 0 name;
+      let _     := put (b, i, 47);
+      outer
+    )
+    | _ when get (b, i) < 32 -> row
+    | _                      -> outermost b row name (i + 1)
+
+// Byte 196608 + row holds the row's tag and 65536 + 2 * row its member. A
+// member row has its outermost package there. The members nested in a package follow the packages of the round before,
+// so a member row ends the package that it comes after.
 let index_rows :=
   | (b : bytes) (i scope : u32) : u32 -> match get (b, i) with
     | 0 -> i
@@ -226,9 +241,10 @@ let index_rows :=
           | _ -> after
         | _ -> after;
       let count  := check (get (b, delimiter) == 10) 1;
-      let active := match t == 4 with
-        | true  -> locate b 0 name
-        | false -> scope;
+      let active := match t with
+        | 4 -> locate b 0 name
+        | 2 -> 0
+        | _ -> scope;
       let known := match t < 4 with
         | true  -> check (active == 0) 1
         | false -> check (0 < active) 2;
@@ -242,8 +258,11 @@ let index_rows :=
           bind_name b active name i
         )
         | false -> 0;
-      let _ := put (b, 196608 + i, t);
-      let _ := store b (65536 + i * 2) active;
+      let _     := put (b, 196608 + i, t);
+      let whole := match t with
+        | 2 -> outermost b i name name
+        | _ -> active;
+      let _ := store b (65536 + i * 2) whole;
       index_rows b (delimiter + 1) active
     )
 
@@ -572,17 +591,28 @@ let api_item :=
     )
     | _ -> (let _ := write 64; decimal dest)
 
-// End each unit with its package-relative path. The linker checks scopes
-// even on a single source without manifest exports or dependency edges.
+// The directory of a nested package below its outermost one.
+let nested_path :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 47 -> (let _ := output b (i + 1); write 47)
+    | _ when get (b, i) < 32 -> 0
+    | _                      -> nested_path b (i + 1)
+
+// End each unit with its path below the outermost package. Nested packages
+// share that package's scopes, so {super} reaches the one around them. The
+// linker checks scopes even on a single source without manifest exports or
+// dependency edges.
 let metadata :=
   | (b : bytes) (node : u32) : u32 -> (
-    let _ := write 9;
-    let _ := decimal node;
-    let _ := write 9;
-    let _ := decimal (owner (b, node));
-    let _ := api_fields b (fields (b, node));
-    let _ := write 9;
-    let _ := write 37;
+    let member := owner (b, node);
+    let _      := write 9;
+    let _      := decimal node;
+    let _      := write 9;
+    let _      := decimal (owner (b, member));
+    let _      := api_fields b (fields (b, node));
+    let _      := write 9;
+    let _      := write 37;
+    let _      := nested_path b (field b member);
     output b (value b node)
   )
 

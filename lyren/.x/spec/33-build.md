@@ -39,13 +39,13 @@ let {public} root := workspace (
 A project owns its targets. Here is a minimal package with a local edge.
 
 ```lr
-let env.std.build.(package, library, binary)
+let env.std.build.(package, lib, binary)
 
-let core := library (source := "core.lr",)
+let core := lib (source := "core.lr",)
 
-let app := binary (
+let app  := binary (
   source := "main.lr",
-  deps := (core := core,),
+  deps   := (core := core,),
 )
 
 let {public} project := package (targets := [core, app],)

@@ -107,11 +107,13 @@ let cached_rows :=
 
 // Stage one pair of handles per miss after a four-byte count. Each
 // workspace or member row is longer than eight bytes, so the root rows
-// plus twelve bytes also hold the pins pair. Publish only after the
-// command succeeds.
+// plus twelve bytes also hold the pins pair. The caller adds room for
+// nested packages. A pair without room is read again by the next command.
+// Publish only after the command succeeds.
 let stage :=
-  | (pending : bytes) (slot entry : u32) : u32 -> match entry with
-    | 0 -> 0
+  | (pending : bytes) (slot entry : u32) : u32 -> match true with
+    | _ when entry == 0 -> 0
+    | _ when size pending < load_word pending 0 + 12 -> 0
     | _ -> (
       let i := load_word pending 0;
       let _ := store_word pending (i + 4) slot;
@@ -212,8 +214,9 @@ let root_source :=
 
 // The reader, directory and cache folder records stay constant for the
 // walk. The slot prefix length is zero when the cache folder is rejected,
-// so every member lookup misses and nothing is published.
-let member_inputs := new (manifest_reader, u32, u32, u32)
+// so every member lookup misses and nothing is published. The last field
+// is the stream that collects the members nested in those of this round.
+let member_inputs := new (manifest_reader, u32, u32, u32, u32)
 
 // One walk reuses these buffers: the manifest leaf, the manifest path,
 // its source, the slot path after the cache folder, the entry, a key and
@@ -249,7 +252,20 @@ let read_open :=
     n
   )
 
-// A binding name is an identifier, so its slot is a single component.
+// A name is identifiers with a slash between them. The slot spells + for
+// each slash, which no name holds, so it is a single component.
+let flat_name :=
+  | (b : bytes) (i : u32) : bytes -> match get (b, i) with
+    | 0  -> b
+    | 47 -> (
+      let _ := put (b, i, 43);
+      flat_name b (i + 1)
+    )
+    | _  -> flat_name b (i + 1)
+
+let flat :=
+  | (h : u32) : u32 -> column (flat_name (buffer h) 0) 0
+
 // The slot open also uses O_NOFOLLOW. Any failure is a miss.
 let slot_entry :=
   | (b : bytes) (first cached : u32) (slot entry : bytes) : u32 -> (
@@ -260,7 +276,7 @@ let slot_entry :=
       | _ when size slot < k + 1 -> 4294967295
       | _ -> (
         let _ := put_bytes slot cached b first end;
-        host_open (133120, 0, slot)
+        host_open (133120, 0, flat_name slot cached)
       );
     match fd < 2147483648 with
       | true  -> read_open fd entry
@@ -354,7 +370,7 @@ let take_reply :=
             let data   := load_word queue (at + 8);
             let staged := stamped prefix (load_word queue (at + 4)) data rows;
             let _      := package_row text start b first;
-            let _      := stage pending (append folder (column b first)) staged;
+            let _      := stage pending (append folder (flat (column b first))) staged;
             let _      := emit_data graph rows;
             take_reply prefix queue b text folder output (end + 1) (i + 1) graph pending
           )
@@ -372,7 +388,7 @@ let flush_misses :=
     match s == count with
       | true  -> store_word queue 0 0
       | false -> (
-        let member_inputs (reader, dir, folder, cached) := inputs;
+        let member_inputs (reader, _, folder, _, _) := inputs;
         let manifest_reader (image, prefix) := reader;
         let fd     := io_result (host_memfd "manifests\x00");
         let _      := queue_frames queue fd s;
@@ -405,6 +421,33 @@ let rejected_member :=
     )
     | _ -> fail "Expected a relative workspace path outside .x, without symlinks.\n"
 
+// The manifest of a member is open, with its path length, or the host gave
+// a code instead.
+let manifest_file := (
+  | opened (u32, u32)
+  | refused u32
+)
+
+let opened_file :=
+  | (fd n : u32) : manifest_file -> match fd / 2147483648 with
+    | 0 -> opened (fd, n)
+    | _ -> refused fd
+
+// The path stays in the file name buffer. An unusable or overlong one
+// opens nothing.
+let open_manifest :=
+  | (member : u32) (leaf file_name : bytes) : manifest_file -> (
+    let n := length member + size leaf;
+    match member with
+      | 0 -> refused 4294967295
+      | _ when n < size file_name -> (
+        let _ := path_bytes member file_name;
+        let _ := put_bytes file_name (n - size leaf) leaf 0 (size leaf);
+        opened_file (host_open (133120, 0, file_name)) n
+      )
+      | _                         -> refused 4294967295
+  )
+
 // The member path is checked component by component. Opening the manifest
 // with O_NOFOLLOW checks the final component, so it is not probed first.
 // The file name buffer holds any path the host accepts. A longer one is
@@ -414,50 +457,48 @@ let rejected_member :=
 let package :=
   | (inputs : member_inputs) (buffers : member_buffers) (b : bytes)
     (first graph : u32) (pending : bytes) : u32 -> (
-    let member_inputs (reader, dir, folder, cached) := inputs;
-    let member_buffers (leaf, file_name, source, slot, entry, key, queue) := buffers;
-    let manifest_reader (image, prefix) := reader;
+    let member_inputs (_, dir, _, _, _) := inputs;
+    let member_buffers (leaf, file_name, _, _, _, _, queue) := buffers;
     let path   := column b (stop b first + 1);
     let member := resolve_path dir path file_name;
-    let n      := length member + size leaf;
-    let fd     := match true with
-      | _ when member == 0 -> 4294967295
-      | _ when n < size file_name -> (
-        let _ := path_bytes member file_name;
-        let _ := put_bytes file_name (n - size leaf) leaf 0 (size leaf);
-        host_open (133120, 0, file_name)
-      )
-      | _                         -> 4294967295;
-    match fd < 2147483648 with
-      | false -> (
+    match open_manifest member leaf file_name with
+      | refused code   -> (
         let _ := flush_misses inputs queue b graph 0 pending;
-        rejected_member member fd leaf
+        rejected_member member code leaf
       )
+      | opened (fd, n) -> read_member inputs buffers b first graph pending member fd n
+  )
+
+// Only a manifest in first-boot form goes to the queue of the batch reader.
+let read_member :=
+  | (inputs : member_inputs) (buffers : member_buffers) (b : bytes)
+    (first graph : u32) (pending : bytes) (member fd n : u32) : u32 -> (
+    let member_inputs (reader, _, _, cached, nested) := inputs;
+    let member_buffers (leaf, file_name, source, slot, entry, _, queue) := buffers;
+    let manifest_reader (_, prefix) := reader;
+    let sn         := read_open fd source;
+    let en         := slot_entry b first cached slot entry;
+    let first_boot := first_boot_manifest source sn;
+    let key_prefix := match first_boot with
+      | true  -> prefix
+      | false -> module_prefix prefix;
+    // A miss reads the manifest again as a record, even one too large
+    // for its buffer, so the reader and its diagnostics see the whole file.
+    match entry_matches buffers key_prefix n sn en with
       | true  -> (
-        let sn         := read_open fd source;
-        let en         := slot_entry b first cached slot entry;
-        let first_boot := first_boot_manifest source sn;
-        let key_prefix := match first_boot with
-          | true  -> prefix
-          | false -> module_prefix prefix;
-        // A miss reads the manifest again as a record, even one too large
-        // for its buffer, so the reader and its diagnostics see the whole file.
-        match entry_matches buffers key_prefix n sn en with
-          | true  -> (
-            let _ := flush_misses inputs queue b graph 0 pending;
-            let _ := put (entry, en, 0);
-            let _ := package_row entry 16 b first;
-            write_all graph entry 16 (en - 16)
-          )
+        let _ := flush_misses inputs queue b graph 0 pending;
+        let _ := put (entry, en, 0);
+        let _ := package_row entry 16 b first;
+        add_rows graph nested entry 16 b first
+      )
+      | false -> (
+        let input := append member (literal leaf);
+        let data  := read_fd (io_result (host_open (133120, 0, file_name)));
+        match first_boot with
+          | true  -> queue_miss queue first input data
           | false -> (
-            let input := append member (literal leaf);
-            let data  := read_fd (io_result (host_open (133120, 0, file_name)));
-            match first_boot with
-              | true  -> queue_miss queue first input data
-              | false -> (
-                let _ := flush_misses inputs queue b graph 0 pending;
-                evaluated_member inputs b first graph pending input data key_prefix
-              )
+            let _ := flush_misses inputs queue b graph 0 pending;
+            evaluated_member inputs b first graph pending input data key_prefix
           )
       )
   )
@@ -466,14 +507,49 @@ let package :=
 // rows keep member order. The request names the member. Its stamped rows
 // wait for publication like a reader's.
 let evaluated_member :=
-  | (member_inputs (_, _, folder, _) : member_inputs) (b : bytes) (first graph : u32)
-    (pending : bytes) (path data : u32) (key_prefix : (u32, u32)) : u32 -> (
-    let member_name := column b first;
-    let rows        := evaluated path data (module_request member_name);
-    let staged      := stamped key_prefix path data rows;
-    let _           := stage pending (append folder member_name) staged;
-    emit_data graph rows
+  | (member_inputs (_, _, folder, _, nested) : member_inputs) (b : bytes)
+    (first graph : u32) (pending : bytes) (path data : u32) (key_prefix : (u32, u32))
+    : u32 -> (
+    let rows   := evaluated path data (module_request (column b first));
+    let staged := stamped key_prefix path data rows;
+    let _      := stage pending (append folder (flat (column b first))) staged;
+    add_rows graph nested (buffer rows) 0 b first
   )
+
+// A package names the packages nested in it after its other rows, one
+// child row for each. The graph lists them as members, so //std/num is the
+// package in the directory num of the package std.
+let add_rows :=
+  | (graph nested : u32) (rows : bytes) (start : u32) (b : bytes) (first : u32)
+    : u32 -> (
+    let end := first_child rows start;
+    let _   := write_all graph rows start (end - start);
+    nested_members nested rows end b first
+  )
+
+let first_child :=
+  | (rows : bytes) (i : u32) : u32 -> match get (rows, i) with
+    | 0 -> i
+    | _ when column_is rows i "child" -> i
+    | _                               -> first_child rows (line_end rows i + 1)
+
+// A standalone package lies at ".", which no longer path may hold.
+let nested_members :=
+  | (nested : u32) (rows : bytes) (i : u32) (b : bytes) (first : u32) : u32 ->
+    match get (rows, i) with
+      | 0 -> 0
+      | _ -> (
+        let owner := column b first;
+        let dir   := column b    (stop b    first + 1);
+        let child := column rows (stop rows i     + 1);
+        let below := append (literal "/") child;
+        let path  := match matches dir "." with
+          | true  -> child
+          | false -> append dir below;
+        let named := cat (literal "member\t") owner below;
+        let _     := emit_data nested (cat named (literal "\t") (append path (lf 0)));
+        nested_members nested rows (line_end rows i + 1) b first
+      )
 
 // Append each package once, in declaration order.
 let members :=
@@ -487,28 +563,56 @@ let members :=
       members inputs buffers b (line_end b i + 1) graph pending
     )
 
-// Every member row and the workspace row are longer than eight bytes, so
-// twice the root rows hold the queue header and three words per member.
-// Read the trailing misses, then read_fd closes the stream and
-// materializes one immutable graph for all plans in this run.
+// Each round of packages has its own queue and its own stream of members.
+let with_queue :=
+  | (queue : bytes) (buffers : member_buffers) : member_buffers -> (
+    let member_buffers (leaf, file_name, source, slot, entry, key, _) := buffers;
+    member_buffers (leaf, file_name, source, slot, entry, key, queue)
+  )
+
+let with_nested :=
+  | (nested : u32) (inputs : member_inputs) : member_inputs -> (
+    let member_inputs (reader, dir, folder, cached, _) := inputs;
+    member_inputs (reader, dir, folder, cached, nested)
+  )
+
+// Read the packages of the member rows in data, then the ones nested in
+// them, round by round, so the graph lists packages in the order of its
+// member rows. Every member row and the workspace row are longer than
+// eight bytes, so twice the rows hold the queue header and three words per
+// member. Each round reads its trailing misses before the next one starts.
+let package_rounds :=
+  | (inputs : member_inputs) (buffers : member_buffers) (graph data : u32)
+    (pending : bytes) : u32 -> match length data with
+    | 0 -> 0
+    | _ -> (
+      let rows   := buffer data;
+      let queue  := alloc (size rows * 2);
+      let nested := io_result (host_memfd "nested\x00");
+      let round  := inputs |> with_nested nested;
+      let _      := emit_data graph data;
+      let _      := members round (buffers |> with_queue queue) rows 0 graph pending;
+      let _      := flush_misses round queue rows graph 0 pending;
+      package_rounds inputs buffers graph (read_fd nested) pending
+    )
+
+// read_fd closes the stream and materializes one immutable graph for all
+// plans in this run.
 let workspace_graph :=
   | (dir data : u32) (pending : bytes) -> (
     let graph     := io_result (host_memfd "graph\x00");
-    let rows      := buffer data;
-    let _         := emit_data graph (slice data 0 (reply_end rows 0));
     let slot      := alloc 4096;
     let folder    := literal ".work/.config/";
     let cached    := slot_prefix dir slot;
-    let inputs    := member_inputs (tool_reader "manifests", dir, folder, cached);
+    let inputs    := member_inputs (tool_reader "manifests", dir, folder, cached, 0);
     let file_name := alloc 32768;
     let source    := alloc 32769;
     let entry     := alloc 65552;
     let key       := alloc 16;
-    let queue     := alloc (size rows * 2);
     let leaf      := "/.config.lr";
-    let buffers   := member_buffers (leaf, file_name, source, slot, entry, key, queue);
-    let _         := members inputs buffers rows 0 graph pending;
-    let _         := flush_misses inputs queue rows graph 0 pending;
+    let buffers   := member_buffers (leaf, file_name, source, slot, entry, key, leaf);
+    let root      := slice data 0 (reply_end (buffer data) 0);
+    let _         := package_rounds inputs buffers graph root pending;
     read_fd graph
   )
 

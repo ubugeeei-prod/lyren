@@ -1,12 +1,12 @@
 // The comptime host of a configuration unit. It reads the pinned request,
-// lets the module compute its package and only then publishes planner rows.
-// The root cannot reach a function here that reads or writes: the front end
-// rejects stream I/O reachable from the root before the unit is compiled.
+// checks the package that the module describes and only then publishes
+// planner rows. The module cannot reach a function here that reads or
+// writes: the front end rejects stream I/O reachable from the root before
+// the unit is compiled.
 
 let env.std.build.(
-  arch, argument, arguments, arm64, binary, edition, export, export_as, exported,
-  exports, generated, imported, library, more, no_arguments, no_exports, no_targets,
-  package, request, s0_3, s0_4, s0_5, s0_6, s0_7, suite, target, targets, tool, x86_64,
+  alias, arch, arm64, binary, edition, external, generated, lib, package, s0_3,
+  s0_4, s0_5, s0_6, s0_7, suite, target, tool, x86_64,
 )
 
 // Diagnostics follow the configuration reader: C, a code, @ and an offset.
@@ -23,70 +23,190 @@ let {public} host_refuse :=
 
 let host_digits :=
   | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> host_digits (n / 10);
+    let leading := n / 10;
+    let _       := match leading with
+      | 0 -> 0
+      | _ -> host_digits leading;
     write (48 + n % 10)
   )
 
 let {public} host_text :=
-  | (text : bytes) (i : u32) : u32 -> match i == size text with
-    | true  -> 0
-    | false -> (
+  | (text : bytes) : u32 -> text_from text 0
+
+let text_from :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
       let _ := write (get (text, i));
-      host_text text (i + 1)
+      text_from text (i + 1)
     )
 
-let {public} same_text :=
-  | (a c : bytes) (i : u32) : bool -> match true with
-    | _ when size a == i              -> size c == i
-    | _ when size c == i              -> false
-    | _ when get (a, i) == get (c, i) -> same_text a c (i + 1)
-    | _                               -> false
+// Two texts are the same, and so are two values that publish the same rows.
+let {public} comparison := (
+  | same
+  | different
+)
+
+let {public} compare_text :=
+  | (a c : bytes) : comparison -> match size a - size c with
+    | 0 -> compare_bytes a c (size a)
+    | _ -> different
+
+let compare_bytes :=
+  | (a c : bytes) (n : u32) : comparison -> match n with
+    | 0 -> same
+    | _ when get (a, n - 1) == get (c, n - 1) -> compare_bytes a c (n - 1)
+    | _                                       -> different
+
+let {public} both :=
+  | (first second : comparison) : comparison -> match first with
+    | same      -> second
+    | different -> different
+
+let character := (
+  | letter
+  | digit
+  | slash
+  | separator
+  | printable
+  | forbidden
+)
+
+// Quotes, backslashes, tabs and line breaks would change a row or the task
+// argv format. A space stands only inside an argument.
+let character_of :=
+  | (x : u32) : character -> match x with
+    | 34                 -> forbidden
+    | 92                 -> forbidden
+    | 95                 -> letter
+    | 47                 -> slash
+    | 45                 -> separator
+    | 46                 -> separator
+    | _ when x - 97 < 26 -> letter
+    | _ when x - 48 < 10 -> digit
+    | _ when x - 32 < 95 -> printable
+    | _                  -> forbidden
+
+// Where a check stands in a text: before the first byte of a part or in it.
+let position := (
+  | starting
+  | inside
+)
+
+let checked_end :=
+  | (at : position) : u32 -> match at with
+    | starting -> host_refuse 5
+    | inside   -> 0
 
 // Names become labels and row fields, so they use identifier bytes only.
-let name_byte :=
-  | (x : u32) (first : bool) : bool -> match true with
-    | _ when x - 97 < 26 -> true
-    | _ when x == 95     -> true
-    | _ when first       -> false
-    | _                  -> x - 48 < 10
+let {public} checked_name :=
+  | (text : bytes) : u32 -> name_from text 0 starting
 
-let {public} valid_name :=
-  | (text : bytes) (i : u32) : bool -> match i == size text with
-    | true  -> 0 < i
-    | false -> match name_byte (get (text, i)) (i == 0) with
-      | true  -> valid_name text (i + 1)
-      | false -> false
+let name_from :=
+  | (text : bytes) (i : u32) (at : position) : u32 -> match size text - i with
+    | 0 -> checked_end at
+    | _ -> match character_of (get (text, i)) with
+      | letter    -> name_from text (i + 1) inside
+      | digit     -> (
+        let _ := checked_end at;
+        name_from text (i + 1) inside
+      )
+      | slash     -> host_refuse 5
+      | separator -> host_refuse 5
+      | printable -> host_refuse 5
+      | forbidden -> host_refuse 5
 
-// A source path is a nonempty run of printable bytes other than space,
-// quote and backslash. The planner checks the path structure itself.
-let {public} valid_path :=
-  | (text : bytes) (i : u32) : bool -> match i == size text with
-    | true  -> 0 < i
-    | false -> (
-      let x := get (text, i);
-      match true with
-        | _ when 93 < x - 33 -> false
-        | _ when x == 34     -> false
-        | _ when x == 92     -> false
-        | _                  -> valid_path text (i + 1)
+// A nested package is named by the way to it, as std/num is for the
+// package num of std. Each part is a name.
+let {public} checked_package :=
+  | (text : bytes) : u32 -> package_from text 0 starting
+
+let package_from :=
+  | (text : bytes) (i : u32) (at : position) : u32 -> match size text - i with
+    | 0 -> checked_end at
+    | _ -> match character_of (get (text, i)) with
+      | letter    -> package_from text (i + 1) inside
+      | digit     -> (
+        let _ := checked_end at;
+        package_from text (i + 1) inside
+      )
+      | slash     -> (
+        let _ := checked_end at;
+        package_from text (i + 1) starting
+      )
+      | separator -> host_refuse 5
+      | printable -> host_refuse 5
+      | forbidden -> host_refuse 5
+
+// A source path is a nonempty run of printable bytes other than space. The
+// planner checks the path structure itself.
+let {public} checked_path :=
+  | (text : bytes) : u32 -> path_from text 0 starting
+
+let path_from :=
+  | (text : bytes) (i : u32) (at : position) : u32 -> match size text - i with
+    | 0 -> checked_end at
+    | _ when get (text, i) == 32 -> host_refuse 5
+    | _ -> match character_of (get (text, i)) with
+      | forbidden -> host_refuse 5
+      | letter    -> path_from text (i + 1) inside
+      | digit     -> path_from text (i + 1) inside
+      | slash     -> path_from text (i + 1) inside
+      | separator -> path_from text (i + 1) inside
+      | printable -> path_from text (i + 1) inside
+
+// A version is lowercase letters and digits, with single dots, hyphens or
+// underscores between nonempty parts, as in a workspace tool pin.
+let {public} checked_version :=
+  | (text : bytes) : u32 -> version_from text 0 starting
+
+let version_from :=
+  | (text : bytes) (i : u32) (at : position) : u32 -> match size text - i with
+    | 0 -> checked_end at
+    | _ when get (text, i) == 95 -> version_part text i at
+    | _ -> match character_of (get (text, i)) with
+      | letter    -> version_from text (i + 1) inside
+      | digit     -> version_from text (i + 1) inside
+      | separator -> version_part text i at
+      | slash     -> host_refuse 5
+      | printable -> host_refuse 5
+      | forbidden -> host_refuse 5
+
+let version_part :=
+  | (text : bytes) (i : u32) (at : position) : u32 -> (
+    let _ := checked_end at;
+    version_from text (i + 1) starting
+  )
+
+// An argument may be empty or contain spaces.
+let argument_from :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> match character_of (get (text, i)) with
+      | forbidden -> host_refuse 5
+      | letter    -> argument_from text (i + 1)
+      | digit     -> argument_from text (i + 1)
+      | slash     -> argument_from text (i + 1)
+      | separator -> argument_from text (i + 1)
+      | printable -> argument_from text (i + 1)
+
+let {public} checked_arguments :=
+  | (items : [bytes]) : u32 -> match items with
+    | [] -> 0
+    | [text, ..rest] -> (
+      let _ := argument_from text 0;
+      checked_arguments rest
     )
-
-let {public} require_value :=
-  | (ok : bool) : u32 -> match ok with
-    | true  -> 0
-    | false -> host_refuse 5
 
 // A request line holds the package name, the evaluating host and the
 // product target, separated by tabs and ended by LF.
 let request_field :=
   | (b : bytes) (n : u32) : u32 -> (
     let x := read 0;
-    match true with
-      | _ when x == 9      -> n
-      | _ when x == 10     -> n
-      | _ when 126 < x     -> host_refuse 1
+    match x with
+      | 9              -> n
+      | 10             -> n
+      | _ when 126 < x -> host_refuse 1
       | _ when n == size b -> host_refuse 1
       | _ -> (
         let _ := put (b, n, x);
@@ -96,327 +216,287 @@ let request_field :=
 
 let request_text :=
   | (_ : u32) : bytes -> (
-    let b := alloc 64;
+    let b := alloc 256;
     let n := request_field b 0;
     copy_text b (alloc n) 0
   )
 
 let copy_text :=
-  | (from into : bytes) (i : u32) : bytes -> match i == size into with
-    | true  -> into
-    | false -> (
+  | (from into : bytes) (i : u32) : bytes -> match size into - i with
+    | 0 -> into
+    | _ -> (
       let _ := put (into, i, get (from, i));
       copy_text from into (i + 1)
     )
 
 let arch_named :=
-  | (text : bytes) : arch -> match true with
-    | _ when same_text text "x86_64" 0 -> x86_64
-    | _ when same_text text "arm64" 0  -> arm64
-    | _ -> (
-      let _ := host_refuse 1;
-      x86_64
-    )
+  | (text : bytes) : arch -> match compare_text text "x86_64" with
+    | same -> x86_64
+    | different -> match compare_text text "arm64" with
+      | same -> arm64
+      | different -> (
+        let _ := host_refuse 1;
+        x86_64
+      )
 
+// The name of the configured package and the machine that runs the product.
+let {public} request := new (package : bytes, target : arch)
+
+// The evaluating host stands in the line, but no module can depend on it.
 let {public} pinned_request :=
   | (_ : u32) : request -> (
-    let name      := request_text 0;
-    let _         := require_value (valid_name name 0);
-    let evaluator := arch_named (request_text 0);
-    let product   := arch_named (request_text 0);
-    request (name, evaluator, product)
+    let label   := request_text 0;
+    let _       := checked_package label;
+    let _       := arch_named (request_text 0);
+    let product := arch_named (request_text 0);
+    request (package := label, target := product)
   )
 
-// Every target has a tag, a name and a third field: the source of a
-// compiled target, the output of a generated one or the package of an
-// imported one. Only compiled targets have direct dependencies. An
-// exported library publishes the row of a library.
+let {public} requested_arch :=
+  | (request (package := _, target := product) : request) : arch -> product
+
+// What every kind of target publishes: its row name, its own name, the
+// source of a compiled target, the output of a generated one or the owner
+// of an external one, and its direct dependencies.
+let kind := (
+  | library_row
+  | binary_row
+  | suite_row
+  | generated_row
+  | external_row
+)
+
+let parts := new (kind, bytes, bytes, [target])
+
 let target_parts :=
-  | (item : target) : (bytes, bytes, bytes, targets) -> match item with
-    | library (name, path, deps)     -> ("library",  name, path,   deps)
-    | exported (name, path, deps, _) -> ("library",  name, path,   deps)
-    | binary (name, path, deps)      -> ("binary",   name, path,   deps)
-    | suite (name, path, deps)       -> ("suite",    name, path,   deps)
-    | generated (name, output, _, _) -> ("generate", name, output, no_targets)
-    | imported (owner, name)         -> ("import",   name, owner,  no_targets)
+  | (item : target) : parts -> match item with
+    | lib (name := name, source := path, deps := deps, ..) ->
+      parts (library_row, name, path, deps)
+    | binary (name := name, source := path, deps := deps)  ->
+      parts (binary_row, name, path, deps)
+    | suite (name := name, source := path, deps := deps)   ->
+      parts (suite_row, name, path, deps)
+    | generated (name := name, output := path, ..) ->
+      parts (generated_row, name, path, [])
+    | external (package := owner, name := name)    ->
+      parts (external_row, name, owner, [])
+
+let kind_text :=
+  | (row_kind : kind) : bytes -> match row_kind with
+    | library_row   -> "library"
+    | binary_row    -> "binary"
+    | suite_row     -> "suite"
+    | generated_row -> "generate"
+    | external_row  -> "external"
 
 let target_name :=
   | (item : target) : bytes -> (
-    let (_, name, _, _) := target_parts item;
+    let parts (_, name, _, _) := target_parts item;
     name
   )
 
-let imported_kind :=
-  | (kind : bytes) : bool -> same_text kind "import" 0
-
-let checked_target :=
-  | (item : target) : u32 -> (
-    let (_, name, path, _) := target_parts item;
-    let _ := require_value (valid_name name 0);
-    let _ := require_value (valid_path path 0);
-    checked_kind item
-  )
-
-// A version is lowercase letters and digits, with single dots, hyphens or
-// underscores between nonempty parts, as in a workspace tool pin.
-let version_byte :=
-  | (x : u32) : bool -> match true with
-    | _ when x - 97 < 26 -> true
-    | _                  -> x - 48 < 10
-
-let version_separator :=
-  | (x : u32) : bool -> match true with
-    | _ when x == 46 -> true
-    | _ when x == 45 -> true
-    | _              -> x == 95
-
-let {public} valid_version :=
-  | (text : bytes) (i : u32) (part_start : bool) : bool -> match i == size text with
-    | true  -> match part_start with
-      | true  -> false
-      | false -> true
-    | false -> (
-      let x := get (text, i);
-      match true with
-        | _ when version_byte x      -> valid_version text (i + 1) false
-        | _ when part_start          -> false
-        | _ when version_separator x -> valid_version text (i + 1) true
-        | _                          -> false
-    )
-
-// An argument may be empty or contain spaces. Tabs, line breaks, quotes and
-// backslashes would change the row or the task argv format.
-let valid_argument :=
-  | (text : bytes) (i : u32) : bool -> match i == size text with
-    | true  -> true
-    | false -> (
-      let x := get (text, i);
-      match true with
-        | _ when 94 < x - 32 -> false
-        | _ when x == 34     -> false
-        | _ when x == 92     -> false
-        | _                  -> valid_argument text (i + 1)
-    )
-
-let {public} checked_arguments :=
-  | (items : arguments) : u32 -> match items with
-    | no_arguments -> 0
-    | argument (text, rest) -> (
-      let _ := require_value (valid_argument text 0);
-      checked_arguments rest
-    )
-
-// Whether an export remains, its public name, the function that it stands
-// for and the exports after it. export publishes a function under its own
-// name. The other export functions read the list only through this one.
-let next_export :=
-  | (names : exports) : (bool, bytes, bytes, exports) -> match names with
-    | no_exports               -> (false, "", "", no_exports)
-    | export (spelling, later) -> (true, spelling, spelling, later)
-    | export_as (spelling, function, later) -> (true, spelling, function, later)
-
 // The reader refuses these words as public names. Each is a keyword, a
 // type or a primitive that a consumer could no longer call by its name.
-let reserved_name :=
-  | (text : bytes) : bool -> match true with
-    | _ when same_text text "_" 0     -> true
-    | _ when same_text text "let" 0   -> true
-    | _ when same_text text "match" 0 -> true
-    | _ when same_text text "when" 0  -> true
-    | _ when same_text text "with" 0  -> true
-    | _ when same_text text "bool" 0  -> true
-    | _ when same_text text "u32" 0   -> true
-    | _ when same_text text "bytes" 0 -> true
-    | _ when same_text text "true" 0  -> true
-    | _ when same_text text "false" 0 -> true
-    | _ when same_text text "get" 0   -> true
-    | _ when same_text text "put" 0   -> true
-    | _ when same_text text "read" 0  -> true
-    | _ when same_text text "write" 0 -> true
-    | _ when same_text text "alloc" 0 -> true
-    | _ when same_text text "size" 0  -> true
-    | _                               -> false
+let reserved := [
+  "_", "let", "match", "when", "with", "bool", "u32", "bytes", "true", "false", "get",
+  "put", "read", "write", "alloc", "size",
+]
 
-let listed_export :=
-  | (names : exports) (spelling : bytes) : bool -> (
-    let (present, listed, _, later) := next_export names;
-    match present with
-      | false -> false
-      | true  -> match same_text listed spelling 0 with
-        | true  -> true
-        | false -> listed_export later spelling
-  )
+let once_among :=
+  | (texts : [bytes]) (code : u32) (text : bytes) : u32 -> match texts with
+    | [] -> 0
+    | [word, ..rest] -> match compare_text word text with
+      | same      -> host_refuse code
+      | different -> once_among rest code text
 
-// As in the reader, an invalid or reserved public name, an invalid
-// function name or more than 8,192 exports stop with C5, and a public name
-// listed twice in one library with C6. The build checks that each function
-// exists and is visible to the library.
-let checked_exports :=
-  | (names : exports) (count : u32) : u32 -> (
-    let (present, spelling, function, later) := next_export names;
-    match present with
-      | false -> 0
-      | true  -> (
-        let _ := require_value (count < 8192);
-        let _ := require_value (valid_name spelling 0);
-        let _ := match reserved_name spelling with
-          | true  -> host_refuse 5
-          | false -> 0;
-        let _ := require_value (valid_name function 0);
-        let _ := match listed_export later spelling with
-          | true  -> host_refuse 6
-          | false -> 0;
-        checked_exports later (count + 1)
+let alias_names :=
+  | (items : [alias]) : [bytes] -> match items with
+    | [] -> []
+    | [alias (name := shown, ..), ..rest] -> [shown, ..alias_names rest]
+
+// As in the reader, an invalid or reserved public name or an invalid
+// function name stops with C5 and a public name listed twice in one
+// library with C6. The build checks that each function exists and is
+// visible to the library.
+let checked_public :=
+  | (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [shown, ..rest] -> (
+      let _ := checked_name shown;
+      let _ := shown |> once_among reserved 5;
+      let _ := shown |> once_among rest     6;
+      checked_public rest
+    )
+
+let checked_aliases :=
+  | (names : [bytes]) (items : [alias]) : u32 -> match items with
+    | [] -> 0
+    | [alias (name := shown, function := hidden), ..rest] -> (
+      let _ := checked_name hidden;
+      let _ := shown |> once_among names 6;
+      checked_aliases names rest
+    )
+
+// A generated target also pins its tool. An external target belongs to
+// another package, so a package cannot list it as its own.
+let checked_target :=
+  | (item : target) : u32 -> (
+    let parts (_, name, path, _) := target_parts item;
+    let _ := checked_name name;
+    let _ := checked_path path;
+    match item with
+      | lib (exports := exports, aliases := aliases, ..) -> (
+        let _ := checked_public exports;
+        let _ := checked_public (alias_names aliases);
+        checked_aliases exports aliases
+      )
+      | binary (..)   -> 0
+      | suite (..)    -> 0
+      | external (..) -> host_refuse 5
+      | generated (tool := pin, arguments := arguments, ..) -> (
+        let _ := checked_tool pin;
+        checked_arguments arguments
       )
   )
 
-// A generated target also pins its tool. An imported target belongs to
-// another package, so a package cannot list it as its own.
-let checked_kind :=
-  | (item : target) : u32 -> match item with
-    | library (_, _, _)         -> 0
-    | exported (_, _, _, names) -> checked_exports names 0
-    | binary (_, _, _)          -> 0
-    | suite (_, _, _)           -> 0
-    | imported (_, _)           -> host_refuse 5
-    | generated (_, _, pin, items) -> (
-      let tool (program, version) := pin;
-      let _ := require_value (valid_name program 0);
-      let _ := require_value (valid_version version 0 true);
-      checked_arguments items
-    )
+let {public} checked_tool :=
+  | (tool (name := command, version := version) : tool) : u32 -> (
+    let _ := checked_name command;
+    checked_version version
+  )
 
 let checked_targets :=
-  | (items : targets) : u32 -> match items with
-    | no_targets -> 0
-    | more (item, rest) -> (
+  | (items : [target]) : u32 -> match items with
+    | [] -> 0
+    | [item, ..rest] -> (
       let _ := checked_target item;
       checked_targets rest
     )
 
-// Only an exported library lists exports.
-let target_exports :=
-  | (item : target) : exports -> match item with
-    | library (_, _, _)         -> no_exports
-    | exported (_, _, _, names) -> names
-    | binary (_, _, _)          -> no_exports
-    | suite (_, _, _)           -> no_exports
-    | generated (_, _, _, _)    -> no_exports
-    | imported (_, _)           -> no_exports
+// The public names of a library, each followed by its function.
+let public_functions :=
+  | (item : target) : [bytes] -> match item with
+    | lib (exports := exports, aliases := aliases, ..) ->
+      alias_functions aliases (own_functions exports)
+    | binary (..)    -> []
+    | suite (..)     -> []
+    | generated (..) -> []
+    | external (..)  -> []
 
-let same_export :=
-  | (spelling function compared_spelling compared_function : bytes) : bool ->
-    match same_text spelling compared_spelling 0 with
-      | true  -> same_text function compared_function 0
-      | false -> false
+let alias_functions :=
+  | (items : [alias]) (after : [bytes]) : [bytes] -> match items with
+    | [] -> after
+    | [alias (name := shown, function := hidden), ..rest] ->
+      [shown, hidden, ..alias_functions rest after]
 
-// Two lists are identical when they hold the same names in the same order.
-let identical_exports :=
-  | (names compared_names : exports) : bool -> (
-    let (present, spelling, function, later) := next_export names;
-    let (compared_present, compared_spelling, compared_function, compared_later) :=
-      next_export compared_names;
-    let same := same_export spelling function compared_spelling compared_function;
-    match present with
-      | false -> match compared_present with
-        | true  -> false
-        | false -> true
-      | true  -> match compared_present with
-        | false -> false
-        | true  -> match same with
-          | false -> false
-          | true  -> identical_exports later compared_later
-  )
+let own_functions :=
+  | (names : [bytes]) : [bytes] -> match names with
+    | []              -> []
+    | [shown, ..rest] -> [shown, shown, ..own_functions rest]
 
-// Values are immutable trees. Two targets are the same value when their
-// kind, name, path, dependencies and exports agree. Generated targets also
-// carry a tool, but no dependency can resolve to one.
-let identical_target :=
-  | (item compared : target) : bool ->
-    match identical_exports (target_exports item) (target_exports compared) with
-      | false -> false
-      | true  -> identical_parts item compared
+let {public} compare_texts :=
+  | (items compared_items : [bytes]) : comparison -> match items with
+    | [] -> match compared_items with
+      | []       -> same
+      | [_, .._] -> different
+    | [text, ..rest] -> match compared_items with
+      | [] -> different
+      | [compared, ..after] -> match compare_text text compared with
+        | same      -> compare_texts rest after
+        | different -> different
 
-// A module shares the names of these locals, so they avoid words such as
-// other that a module may use for a top-level binding.
-let identical_parts :=
-  | (item compared : target) : bool -> (
-    let (kind, name, path, deps) := target_parts item;
-    let (compared_kind, compared_name, compared_path, compared_deps) :=
+// Two targets are the same value when their kind, name, path, dependencies
+// and exports agree. A generated target also carries a tool, but no
+// dependency can resolve to one.
+let compare_target :=
+  | (item compared : target) : comparison -> (
+    let parts (row_kind, name, path, deps) := target_parts item;
+    let parts (compared_kind, compared_name, compared_path, compared_deps) :=
       target_parts compared;
-    match same_text kind compared_kind 0 with
-      | false -> false
-      | true  -> match same_text name compared_name 0 with
-        | false -> false
-        | true  -> match same_text path compared_path 0 with
-          | false -> false
-          | true  -> identical_targets deps compared_deps
+    let kinds := compare_text (kind_text row_kind) (kind_text compared_kind);
+    let named := both kinds (compare_text name compared_name);
+    match both named (compare_text path compared_path) with
+      | different -> different
+      | same -> compare_texts (public_functions item) (public_functions compared)
+        |> both (compare_targets deps compared_deps)
   )
 
-let identical_targets :=
-  | (items compared_items : targets) : bool -> match items with
-    | no_targets -> match compared_items with
-      | no_targets  -> true
-      | more (_, _) -> false
-    | more (item, rest) -> match compared_items with
-      | no_targets -> false
-      | more (compared, after) -> match identical_target item compared with
-        | true  -> identical_targets rest after
-        | false -> false
+let compare_targets :=
+  | (items compared_items : [target]) : comparison -> match items with
+    | [] -> match compared_items with
+      | []       -> same
+      | [_, .._] -> different
+    | [item, ..rest] -> match compared_items with
+      | [] -> different
+      | [compared, ..after] -> match compare_target item compared with
+        | same      -> compare_targets rest after
+        | different -> different
 
 let resolution := (
-  | unresolved
-  | resolved target
+  | unlisted
+  | listed target
 )
 
-let listed_as :=
-  | (items : targets) (name : bytes) : resolution -> match items with
-    | no_targets -> unresolved
-    | more (item, rest) -> match same_text (target_name item) name 0 with
-      | true  -> resolved item
-      | false -> listed_as rest name
+let target_named :=
+  | (items : [target]) (name : bytes) : resolution -> match items with
+    | [] -> unlisted
+    | [item, ..rest] -> match compare_text (target_name item) name with
+      | same      -> listed item
+      | different -> target_named rest name
 
-// A row names a dependency only by label, so a local dependency must be
-// the same library value that the package lists under that name.
-// Otherwise the plan would silently describe a different graph. C8
-// follows the dedicated reader: a missing dependency or one that is not a
-// library. The planner resolves an imported label across packages.
+// A row names a dependency only by label, so a local one must be the same
+// library value that the package lists under that name. Otherwise the plan
+// would silently describe a different graph. C8 follows the dedicated
+// reader: a missing dependency or one that is not a library. The planner
+// resolves an external label across packages.
 let checked_dependency :=
-  | (items : targets) (dependency : target) : u32 -> (
-    let (kind, name, owner, _) := target_parts dependency;
-    match imported_kind kind with
-      | true  -> (
-        let _ := require_value (valid_name owner 0);
-        require_value (valid_name name 0)
+  | (items : [target]) (dependency : target) : u32 -> (
+    let parts (row_kind, name, owner, _) := target_parts dependency;
+    match row_kind with
+      | external_row  -> (
+        let _ := checked_package owner;
+        checked_name name
       )
-      | false -> local_dependency items dependency kind
+      | library_row   -> local_dependency items dependency name
+      | binary_row    -> host_refuse 8
+      | suite_row     -> host_refuse 8
+      | generated_row -> host_refuse 8
   )
 
 let local_dependency :=
-  | (items : targets) (dependency : target) (kind : bytes) : u32 ->
-    match listed_as items (target_name dependency) with
-      | unresolved -> host_refuse 8
-      | resolved listed -> match same_text kind "library" 0 with
-        | false -> host_refuse 8
-        | true  -> match identical_target listed dependency with
-          | true  -> 0
-          | false -> host_refuse 8
+  | (items : [target]) (dependency : target) (name : bytes) : u32 ->
+    match target_named items name with
+      | unlisted   -> host_refuse 8
+      | listed own -> match compare_target own dependency with
+        | same      -> 0
+        | different -> host_refuse 8
 
 let checked_dependencies :=
-  | (items deps : targets) : u32 -> match deps with
-    | no_targets -> 0
-    | more (dependency, rest) -> (
+  | (items deps : [target]) : u32 -> match deps with
+    | [] -> 0
+    | [dependency, ..rest] -> (
       let _ := checked_dependency items dependency;
       checked_dependencies items rest
     )
 
 let resolved_targets :=
-  | (items remaining : targets) : u32 -> match remaining with
-    | no_targets -> 0
-    | more (item, rest) -> (
-      let (_, _, _, deps) := target_parts item;
+  | (items remaining : [target]) : u32 -> match remaining with
+    | [] -> 0
+    | [item, ..rest] -> (
+      let parts (_, _, _, deps) := target_parts item;
       let _ := checked_dependencies items deps;
       resolved_targets items rest
+    )
+
+// A nested package lies in the directory of its name, so each one is
+// listed once (C6).
+let checked_children :=
+  | (items : [bytes]) : u32 -> match items with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let _ := checked_name name;
+      let _ := name |> once_among rest 6;
+      checked_children rest
     )
 
 let edition_text :=
@@ -427,105 +507,102 @@ let edition_text :=
     | s0_6 -> "s0_6"
     | s0_7 -> "s0_7"
 
+// A row is its fields with a tab between them and a line break after them.
+let {public} tab_fields :=
+  | (items : [bytes]) : u32 -> match items with
+    | [] -> 0
+    | [text, ..rest] -> (
+      let _ := write 9;
+      let _ := host_text text;
+      tab_fields rest
+    )
+
 let {public} fields :=
-  | (kind : bytes, first : bytes, second : bytes) : u32 -> (
-    let _ := host_text kind 0;
-    let _ := write 9;
-    let _ := host_text first 0;
-    let _ := write 9;
-    host_text second 0
+  | (row_kind : bytes) (items : [bytes]) : u32 -> (
+    let _ := host_text row_kind;
+    tab_fields items
   )
 
 let {public} row :=
-  | (kind : bytes, first : bytes, second : bytes) : u32 -> (
-    let _ := fields (kind, first, second);
+  | (row_kind : bytes) (items : [bytes]) : u32 -> (
+    let _ := fields row_kind items;
     write 10
   )
 
-let {public} argument_fields :=
-  | (items : arguments) : u32 -> match items with
-    | no_arguments -> 0
-    | argument (text, rest) -> (
-      let _ := write 9;
-      let _ := host_text text 0;
-      argument_fields rest
-    )
-
 // A generate row continues with the tool, its version and each argument.
-// Publication never reaches an imported target here, because a package
-// cannot list one.
 let invocation_fields :=
   | (item : target) : u32 -> match item with
-    | library (_, _, _)     -> 0
-    | exported (_, _, _, _) -> 0
-    | binary (_, _, _)      -> 0
-    | suite (_, _, _)       -> 0
-    | imported (_, _)       -> 0
-    | generated (_, _, pin, items) -> (
-      let tool (program, version) := pin;
-      let _ := write 9;
-      let _ := host_text program 0;
-      let _ := write 9;
-      let _ := host_text version 0;
-      argument_fields items
+    | generated (tool := pin, arguments := arguments, ..) -> (
+      let tool (name := command, version := version) := pin;
+      tab_fields [command, version, ..arguments]
     )
+    | lib (..)      -> 0
+    | binary (..)   -> 0
+    | suite (..)    -> 0
+    | external (..) -> 0
 
-// A local dependency carries this package's label. An imported one
-// carries the label of the package that owns it.
+// A local dependency carries this package's label and an external one the
+// label of the package that owns it.
 let dependency_rows :=
-  | (owner label : bytes) (items : targets) : u32 -> match items with
-    | no_targets -> 0
-    | more (item, rest) -> (
-      let (kind, name, package_label, _) := target_parts item;
-      let target_label := match imported_kind kind with
-        | true  -> package_label
-        | false -> label;
-      let _ := host_text "depends\t"  0;
-      let _ := host_text owner        0;
-      let _ := host_text "\t//"       0;
-      let _ := host_text target_label 0;
+  | (owner label : bytes) (items : [target]) : u32 -> match items with
+    | [] -> 0
+    | [item, ..rest] -> (
+      let parts (row_kind, name, other_label, _) := target_parts item;
+      let _ := fields "depends" [owner, "//"];
+      let _ := match row_kind with
+        | external_row  -> host_text other_label
+        | library_row   -> host_text label
+        | binary_row    -> host_text label
+        | suite_row     -> host_text label
+        | generated_row -> host_text label;
       let _ := write 58;
-      let _ := host_text name 0;
+      let _ := host_text name;
       let _ := write 10;
       dependency_rows owner label rest
     )
 
+let export_rows :=
+  | (owner : bytes) (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [shown, ..more] -> match more with
+      | [] -> 0
+      | [hidden, ..rest] -> (
+        let _ := row "export" [owner, shown, hidden];
+        export_rows owner rest
+      )
+
 // The reader writes a library's export rows between its own row and its
 // depends rows.
-let export_rows :=
-  | (owner : bytes) (names : exports) : u32 -> (
-    let (present, spelling, function, later) := next_export names;
-    match present with
-      | false -> 0
-      | true  -> (
-        let _ := fields ("export", owner, spelling);
-        let _ := write 9;
-        let _ := host_text function 0;
-        let _ := write 10;
-        export_rows owner later
-      )
-  )
-
 let target_rows :=
-  | (label : bytes) (items : targets) : u32 -> match items with
-    | no_targets -> 0
-    | more (item, rest) -> (
-      let (tag, name, path, deps) := target_parts item;
-      let _ := fields (tag, name, path);
+  | (label : bytes) (items : [target]) : u32 -> match items with
+    | [] -> 0
+    | [item, ..rest] -> (
+      let parts (row_kind, name, path, deps) := target_parts item;
+      let _ := fields (kind_text row_kind) [name, path];
       let _ := invocation_fields item;
       let _ := write 10;
-      let _ := export_rows name (target_exports item);
+      let _ := export_rows name (public_functions item);
       let _ := dependency_rows name label deps;
       target_rows label rest
     )
 
+// The driver takes the child rows out and reads those packages next.
+let child_rows :=
+  | (items : [bytes]) : u32 -> match items with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let _ := row "child" [name];
+      child_rows rest
+    )
+
 // Check every field before the first byte so a rejection leaves no rows.
 let {public} publish :=
-  | (pinned : request) (value : package) : u32 -> (
-    let request (label, _, _) := pinned;
-    let package (version, items) := value;
+  | (request (package := label, target := _) : request) (value : package) : u32 -> (
+    let package (targets := items, packages := children, edition := version) := value;
     let _ := checked_targets items;
     let _ := resolved_targets items items;
-    let _ := row ("package", label, edition_text version);
-    target_rows label items
+    let _ := checked_children children;
+    let _ := row "package" [label, edition_text version];
+    let _ := target_rows label items;
+    child_rows children
   )

@@ -1,48 +1,30 @@
-// The workspace of the Linux seed. generate lowers seed.mlir to LLVM IR
-// with mlir-translate and compiles it with Clang into .work/seed. verify
-// checks the shipped seeds against native.sha256. Each task runs one
-// program in this directory, without a shell.
+let env.std.build.(run, task, workspace)
 
-let env.std.build.(
-  argument, arguments, more_tasks, no_arguments, no_members, no_profiles, no_tasks,
-  no_tools, request, run_program, task, tasks, workspace,
+// The workspace of the Linux seed. Each task runs one program in this
+// directory, without a shell.
+let prepare   := task (name := "prepare", action := run ["mkdir", "-p", ".work"])
+
+let translate := task (
+  name   := "translate",
+  action := run [
+    "mlir-translate", "--mlir-to-llvmir", "seed.mlir", "-o", ".work/seed.ll",
+  ],
+  after := [prepare],
 )
 
-// Two arguments in front of the rest.
-let words :=
-  | (first : bytes, second : bytes, rest : arguments) : arguments ->
-    argument (first, argument (second, rest))
+// Clang compiles the LLVM IR of seed.mlir into .work/seed.
+let generate := task (
+  name   := "generate",
+  action := run [
+    "clang", "-Wno-override-module", "-O2", ".work/seed.ll", "-o", ".work/seed",
+  ],
+  after := [translate],
+)
 
-let exec_task :=
-  | (name : bytes) (argv : arguments) : task -> task (name, run_program argv, no_tasks)
+// The shipped seeds have the checksums in native.sha256.
+let verify := task (
+  name   := "verify",
+  action := run ["shasum", "-a", "256", "-c", "native.sha256"],
+)
 
-let exec_after :=
-  | (name : bytes) (argv : arguments) (previous : task) : task ->
-    task (name, run_program argv, more_tasks (previous, no_tasks))
-
-let seed_tasks :=
-  | (_ : u32) : tasks -> (
-    let work        := words ("mkdir", "-p", argument (".work", no_arguments));
-    let prepare     := exec_task "prepare" work;
-    let llvm_output := words ("-o", ".work/seed.ll", no_arguments);
-    let mlir_input  := argument ("seed.mlir", llvm_output);
-    let lowered     := words ("mlir-translate", "--mlir-to-llvmir", mlir_input);
-    let translate   := exec_after "translate" lowered prepare;
-    let seed_output := words ("-o",  ".work/seed",    no_arguments);
-    let optimized   := words ("-O2", ".work/seed.ll", seed_output);
-    let compiled    := words ("clang", "-Wno-override-module", optimized);
-    let generate    := exec_after "generate" compiled translate;
-    let checksums   := words ("-a", "256", words ("-c", "native.sha256", no_arguments));
-    let verify      := exec_task "verify" (argument ("shasum", checksums));
-    let checks      := more_tasks (generate, more_tasks (verify, no_tasks));
-    more_tasks (prepare, more_tasks (translate, checks))
-  )
-
-let {public} seed :=
-  | (_ : request) ->
-    workspace (
-      members  := no_members,
-      tools    := no_tools,
-      profiles := no_profiles,
-      tasks    := seed_tasks 0,
-    )
+let {public} seed := workspace (tasks := [prepare, translate, generate, verify],)

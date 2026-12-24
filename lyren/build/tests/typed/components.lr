@@ -1,8 +1,5 @@
 let env.std.build.(
-  argument, arguments, b0, backend_defaults, forbid, member, more_members,
-  more_profiles, more_tasks, more_tools, no_arguments, no_members, no_profiles,
-  no_tasks, no_tools, profile, request, run_program, task, tasks, tool, wasip1, wasip2,
-  workspace,
+  b0, forbid, member, profile, run, task, tool, wasip1, wasip2, workspace,
 )
 
 // The package fixture's root with WebAssembly profiles. lr build //app:run
@@ -11,43 +8,30 @@ let env.std.build.(
 // Both run lr exec on a stand-in program that the test copies into the
 // root as adapt.lr and wit.lr, so the root pins lr. The scalar profile
 // forbids simd and threads, so its build ends with validate_wasm.
-// lr exec PROGRAM, which the pin binds to the bundled driver.
-let lr_exec :=
-  | (program : bytes) : arguments ->
-    argument ("lr", argument ("exec", argument (program, no_arguments)))
+let scalar := [forbid "simd", forbid "threads"]
 
 // lr appends --features=FLAGS to the validator's arguments. test then
 // compares FLAGS with the features that forbidding simd and threads
 // implies: relaxed_simd needs simd, and threads also switches the two
 // proposals that build on it.
-let scalar_validator :=
-  | (_ : u32) : arguments -> (
-    let expected := (
-      "--features=-simd,-relaxed-simd,-threads,-shared-everything-threads,-acquire-release-atomics"
-    );
-    argument ("test", argument (expected, argument ("=", no_arguments)))
-  )
+let expected := (
+  "--features=-simd,-relaxed-simd,-threads,-shared-everything-threads,-acquire-release-atomics"
+)
 
-let component_tasks :=
-  | (_ : u32) : tasks -> (
-    let adapt    := task ("adapt_wasip2",  run_program (lr_exec "adapt.lr"), no_tasks);
-    let wit      := task ("component_wit", run_program (lr_exec "wit.lr"),   no_tasks);
-    let validate := task ("validate_wasm", run_program (scalar_validator 0), no_tasks);
-    more_tasks (adapt, more_tasks (wit, more_tasks (validate, no_tasks)))
-  )
-
-let {public} packages :=
-  | (_ : request) -> (
-    let app             := member ("app",    "app",    no_tasks);
-    let shared          := member ("shared", "shared", no_tasks);
-    let component       := profile ("component", wasip2 backend_defaults);
-    let scalar_features := forbid ("simd", forbid ("threads", backend_defaults));
-    let scalar          := profile ("scalar", wasip1 scalar_features);
-    let wasm := more_profiles (component, more_profiles (scalar, no_profiles));
-    workspace (
-      members  := more_members (app, more_members (shared, no_members)),
-      tools    := more_tools (tool ("lr", "s0_7"), no_tools),
-      profiles := more_profiles (profile ("dev", b0), wasm),
-      tasks    := component_tasks 0,
-    )
-  )
+let {public} packages := workspace (
+  members := [
+    member (name := "app",    path := "app"),
+    member (name := "shared", path := "shared"),
+  ],
+  tools    := [tool (name := "lr", version := "s0_7")],
+  profiles := [
+    profile (name := "dev",       backend := b0),
+    profile (name := "component", backend := wasip2 ()),
+    profile (name := "scalar",    backend := wasip1 (features := scalar)),
+  ],
+  tasks := [
+    task (name := "adapt_wasip2",  action := run ["lr", "exec", "adapt.lr"]),
+    task (name := "component_wit", action := run ["lr", "exec", "wit.lr"]),
+    task (name := "validate_wasm", action := run ["test", expected, "="]),
+  ],
+)

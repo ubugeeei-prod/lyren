@@ -13,28 +13,34 @@ The [driver package](.config.lr) owns `//driver:pack`.
 ## Package modules
 
 Use an ordinary Lyren module for a new package. The driver supplies
-[env.std.build](../std/build/) and calls the one public function of type
-`request -> package`. The workspace member supplies the package name.
+[env.std.build](../std/build/) and publishes the one `{public}` value that is
+a `package`. The workspace member supplies the package name.
 The module imports every name that it uses from the library, and its
 imports come first. A name that it does not import is E19.
-For example, the [formatter](../fmt/.config.lr) has one executable.
+For example, the [formatter](../fmt/.config.lr) has one executable, which
+reads two libraries.
 
 ```lr
-let env.std.build.(binary, more, no_targets, package, request, s0_7)
+let env.std.build.(binary, lib, package)
 
-let {public} project :=
-  | (_ : request) -> (
-    let app := binary ("fmt", "fmt.lr", no_targets);
-    package (s0_7, more (app, no_targets))
-  )
+let table := lib (name := "table", source := "table.lr")
+
+let align := lib (name := "align", source := "align.lr", deps := [table])
+
+let {public} project := package (
+  targets := [
+    table,
+    align,
+    binary (name := "fmt", source := "fmt.lr", deps := [align]),
+  ],
+)
 ```
 
 For a larger example, [this package](.config.lr) builds the manifest
-readers against one decoder. The `linker` helper gives the interfaces
-binary a direct dependency on [its input reader](interfaces/input.lr).
-The reader uses `{super}` for functions used by the parent module.
-Its unmarked helpers stay private to the child module. A dependency
-orders the sources, and [binding scopes](packages.md#library-exports-and-aliases)
+readers against one decoder. Its interfaces binary has a direct dependency
+on [its input reader](interfaces/input.lr). The reader uses `{super}` for
+functions used by the parent module. Its unmarked helpers stay private to
+the child module. A dependency orders the sources, and [binding scopes](packages.md#library-exports-and-aliases)
 control which names the consumer can use.
 
 Run `./x build //driver:interfaces` from the repository root to check the
@@ -130,7 +136,7 @@ source byte offset after the at sign.
 | C8 | Local dependency is missing or is not a library |
 | C9 | Missing schema projection or incorrect namespace |
 | C11 | Invalid linker backend, reference, task action or dependencies |
-| C12 | An ordinary module exports no root of type `request -> package` |
+| C12 | An ordinary module exports no `package` or `workspace` |
 | C13 | An ordinary module exports more than one root |
 | C14 | The root of an ordinary module reaches stream I/O |
 
@@ -395,7 +401,7 @@ stops the build without substituting bytecode.
 Import `tool` explicitly in the workspace root. Each binding names a
 program and pins one exact version. Package editions remain independent.
 A [typed root](../std/build/#workspaces) lists the same pins as values,
-such as `more_tools (tool ("cc", "2.1-rc3"), no_tools)`, and they work as
+such as `[tool (name := "cc", version := "2.1-rc3")]`, and they work as
 described below.
 
 ~~~lr

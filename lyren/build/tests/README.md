@@ -68,6 +68,12 @@ without rerunning the action. It observes
 exit status, diagnostics and files on disk rather than the trace, so it
 also runs against the Darwin package.
 
+[nested.lr](nested.lr) runs as its own program on the workspace in
+[nested](nested/.config.lr), whose package `kit` lists a package that lists
+another one. It checks the labels and the build order of nested packages,
+the reach of `{super}` below the outermost package and the errors for a
+missing, repeated or misplaced child.
+
 [transcript.lr](transcript.lr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lr ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The
