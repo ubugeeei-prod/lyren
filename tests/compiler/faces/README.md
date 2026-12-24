@@ -25,7 +25,7 @@ line there. A row that asks for more than faces and systems is pending.
   solves it. A reading ends with the scenario and the expectation of its row
   word for word, so a changed row needs a new reading. Both must reject or
   neither.
-- **Cases.** The same file has 22 problems without a row. They vary the
+- **Cases.** The same file has 24 problems without a row. They vary the
   readings, for example with a loop that closes, a corner where both sides
   agree or a face that no side covers.
 
@@ -59,16 +59,15 @@ The program reads one byte, checks that part of the cases and writes K.
 | 0–2 | Meet, join, cover and equality for all 6,561 pairs of assignments |
 | 3–11 | The same for 6,912 pairs of faces of two dimensions: the 48 of i and k with those of i and k, of k and l and of j and l |
 | 12–18 | 420 terms in place of a dimension: every literal, every meet and join of two literals, the reversal of every literal and of 200 nested terms such as `(x ∧ y) ∨ z`. Each goes into 41 faces that together have every assignment |
-| 19–21 | All 729 systems with three assignments of k and l as faces: the extent and whether it depends on k or l, then the overlaps, the sides that hold and the composition under each of the nine assignments |
+| 19–27 | All 729 systems with three sides on nine faces of k and l, which include none, all, two edges and the whole boundary: the extent and whether it depends on k or l, then the overlaps and the side that holds under each of the nine faces, and the composition on each of the nine assignments |
 
 A part takes at most two thirds of the five billion instructions of a native
 program.
 
 ## Wrong versions
 
-The suite was tried on 92 wrong versions of the libraries. Each changes one
+The suite was tried on 105 wrong versions of the libraries. Each changes one
 place, such as a meet that ignores a clash, a join that keeps a subsumed
-assignment or a walk that forgets the ambient face. The 55 of `faces.lyr` each
-fail in at least one part of the tables. Of the 37 of `systems.lyr`, 33 fail in
-every part from 19 on. The other four change the open box, which only the rows
-and cases use.
+assignment or a walk that forgets the ambient face. All 55 of `faces.lyr` and 45
+of the 50 of `systems.lyr` fail in the tables. The other five change the open
+box, which only the rows and cases use.

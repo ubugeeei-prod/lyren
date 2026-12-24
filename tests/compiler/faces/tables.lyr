@@ -31,6 +31,9 @@ let wider := 6970
 // The faces of two dimensions, as nine bytes each.
 let planes := 7294
 
+// The faces of k and l that a system has, as nine bytes and a zero each.
+let shapes := 7726
+
 let ensure :=
   | (holds : bool) -> match holds with
     | true  -> 0
@@ -386,9 +389,37 @@ let check_terms :=
       check_terms b keys t (index + 1) end base
     )
 
-// The sides of a system are assignments of k and l. So its rows matter only
-// from the point on that has i and j inside the interval.
+// The sides of a system are faces of k and l. So its rows matter only from the
+// point on that has i and j inside the interval.
 let flat := 72
+
+// Nine of these faces, by their points. The three groups have k at 0, at 1 and
+// inside, and each group has l there in the same order. The faces are none,
+// all, an edge, a corner, opposite edges, edges that meet, an edge with a
+// corner, two corners and the boundary.
+let shape_of :=
+  | 0 -> "000 000 000"
+  | 1 -> "111 111 111"
+  | 2 -> "111 000 000"
+  | 3 -> "000 100 000"
+  | 4 -> "111 111 000"
+  | 5 -> "111 010 010"
+  | 6 -> "100 111 000"
+  | 7 -> "010 100 000"
+  | _ -> "111 111 110"
+
+let shape_row :=
+  | (index : u32) -> shapes + index * 10 - flat
+
+let fill_shapes :=
+  | (t : bytes) (index : u32) : u32 -> match index with
+    | 81 -> 0
+    | _  -> (
+      let place := index % 9;
+      let digit := get (shape_of (index / 9), place + place / 3) - 48;
+      let _     := put (t, shapes + index + index / 9, digit);
+      fill_shapes t (index + 1)
+    )
 
 let check_flat :=
   | (b t : bytes) (f : u32) -> check_cells b t f (next_cell t wanted flat)
@@ -407,8 +438,8 @@ let steady :=
 
 let check_extent :=
   | (b keys t : bytes) (s x y z : u32) -> (
-    let _ := mark_join t wanted (row_at x) (row_at y) flat;
-    let _ := mark_join t wanted wanted (row_at z) flat;
+    let _ := mark_join t wanted x y flat;
+    let _ := mark_join t wanted wanted z flat;
     let f := extent_of b s;
     let _ := check_flat b t f;
     let k := truth (independent b (key_of keys 3) f);
@@ -417,16 +448,19 @@ let check_extent :=
     ensure (l = truth (steady t wanted 1 flat))
   )
 
-// A side has the number of its assignment as its value. This is the first
-// side from s on that holds at two points.
+let within :=
+  | (t : bytes) (row other point : u32) : bool -> match true with
+    | _ when point = 81 -> true
+    | _ when get (t, other + point) < get (t, row + point) -> false
+    | _ -> within t row other (point + 1)
+
+// A side has its row as its value. This is the first side from s on that
+// holds wherever a row does.
 let first_side :=
-  | (b t : bytes) (s x y : u32) : u32 -> (
-    let row := row_at (second b s);
-    match get (t, row + x) + get (t, row + y) with
-      | _ when s = 0 -> 0
-      | 2            -> s
-      | _            -> first_side b t (third b s) x y
-  )
+  | (b t : bytes) (s row : u32) : u32 -> match true with
+    | _ when s = 0 -> 0
+    | _ when within t row (second b s) flat -> s
+    | _                                     -> first_side b t (third b s) row
 
 // The next pair of sides, from x with y on, whose rows meet in another one.
 // The wanted row keeps where they do.
@@ -435,7 +469,7 @@ let next_meeting :=
     | _ when x = 0 -> (0, 0)
     | _ when y = 0 -> next_meeting b t row (third b x) (third b (third b x))
     | _ -> (
-      let _ := mark_meet t (row_at (second b x)) (row_at (second b y)) flat;
+      let _ := mark_meet t (second b x) (second b y) flat;
       let _ := mark_meet t wanted row flat;
       match next_cell t wanted flat with
         | 81 -> next_meeting b t row x (third b y)
@@ -456,21 +490,21 @@ let check_overlaps :=
       )
   )
 
-// The first side from s on that holds at some point of an assignment.
+// The first side from s on that holds somewhere on a row.
 let first_touching :=
-  | (b t : bytes) (s w : u32) : u32 -> match s with
+  | (b t : bytes) (s row : u32) : u32 -> match s with
     | 0 -> 0
     | _ -> (
-      let _ := mark_meet t (row_at (second b s)) (row_at w) flat;
+      let _ := mark_meet t (second b s) row flat;
       match next_cell t wanted flat with
-        | 81 -> first_touching b t (third b s) w
+        | 81 -> first_touching b t (third b s) row
         | _  -> s
     )
 
 let check_composed :=
-  | (b t : bytes) (s cell w : u32) -> (
-    let whole := first_side b t s w w;
-    let some  := first_touching b t s w;
+  | (b t : bytes) (s cell row : u32) -> (
+    let whole := first_side     b t s row;
+    let some  := first_touching b t s row;
     match composed b s cell with
       | tube_end found -> (
         let _ := ensure (0 < whole);
@@ -483,18 +517,20 @@ let check_composed :=
       | transported -> ensure (some = 0)
   )
 
-// Take each assignment of k and l from w on as the ambient face.
+// Take each shape as the ambient face, and each assignment of k and l as the
+// cell of a composition.
 let check_ambients :=
-  | (b keys t : bytes) (s z w : u32) : u32 -> match w with
-    | 81 -> 0
-    | _  -> (
-      let cell := cell_of b keys w;
-      let both := either_face b cell (cell_of b keys z);
-      let _    := ensure (side_on b s cell = first_side b t s w w);
-      let _    := ensure (side_on b s both = first_side b t s w z);
-      let _    := check_composed b t s cell w;
-      let _    := check_overlaps b t cell (row_at w) s (third b s);
-      check_ambients b keys t s z (w + 1)
+  | (b keys t : bytes) (s index : u32) : u32 -> match index with
+    | 9 -> 0
+    | _ -> (
+      let row     := shape_row index;
+      let ambient := face_of b keys t row flat;
+      let _       := ensure (side_on b s ambient = first_side b t s row);
+      let _       := check_overlaps b t ambient row s (third b s);
+
+      let x := flat + index;
+      let _ := check_composed b t s (cell_of b keys x) (row_at x);
+      check_ambients b keys t s (index + 1)
     )
 
 let check_systems :=
@@ -502,19 +538,20 @@ let check_systems :=
     | 0 -> 0
     | _ -> (
       let _ := store32 b 20 base;
-      let x := flat + index / 81;
-      let y := flat + index / 9 % 9;
-      let z := flat + index % 9;
-      let s := side b (cell_of b keys z) z 0
-        |> side b (cell_of b keys y) y
-        |> side b (cell_of b keys x) x;
+      let x := shape_row (index / 81);
+      let y := shape_row (index / 9 % 9);
+      let z := shape_row (index % 9);
+      let s := side b (face_of b keys t z flat) z 0
+        |> side b (face_of b keys t y flat) y
+        |> side b (face_of b keys t x flat) x;
       let _ := check_extent b keys t s x y z;
-      let _ := check_ambients b keys t s z flat;
+      let _ := check_ambients b keys t s 0;
       check_systems b keys t (index + 1) end base
     )
 
 // Parts 0 to 2 pair all assignments, 3 to 11 pair faces of two dimensions,
-// 12 to 18 substitute terms and 19 to 21 have all systems of three sides.
+// 12 to 18 substitute terms and 19 to 27 have all systems of three shapes, with
+// one shape for the first side in each part.
 let check_part :=
   | (b keys t : bytes) (part base : u32) : u32 -> match true with
     | _ when part < 3  -> (
@@ -529,9 +566,9 @@ let check_part :=
       let from := (part - 12) * 60;
       check_terms b keys t from (from + 60) base
     )
-    | _ when part < 22 -> (
-      let from := (part - 19) * 243;
-      check_systems b keys t from (from + 243) base
+    | _ when part < 28 -> (
+      let from := (part - 19) * 81;
+      check_systems b keys t from (from + 81) base
     )
     | _                -> write 256
 
@@ -542,9 +579,10 @@ let main :=
     let _    := store32 b 20 128;
     let _    := new_keys b keys 27;
 
-    let t := alloc 7726;
+    let t := alloc 7816;
     let _ := fill_rows t 0 0;
-    let _ := fill_wider t 0;
+    let _ := fill_wider  t 0;
+    let _ := fill_shapes t 0;
     let _ := ensure (list_planes t 0 planes = planes + 48 * 9);
     let _ := check_part b keys t (read 0) (load32 b 20);
     write 75
