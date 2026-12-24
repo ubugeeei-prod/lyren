@@ -237,6 +237,7 @@ describes for options.
 | `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so a call may lead back to it. |
 | `let f : u32 -> string := \| n -> body` | A function whose signature types its one clause, so a call may lead back to it too. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
+| `let header := (magic : u32, flags : u8,)`, `let port := new u16`, `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
 Any of these may have a [module](../elaborate/README.md#modules) of its
@@ -281,8 +282,10 @@ which runs `b` before `a`,
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
-`u32`s and the same forms of `sub` and `mul`, `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
-`a >> 3` by a numeral below 32,
+`u32`s and the same forms of `sub` and `mul`, a
+[layout query](../elaborate/README.md#layout-queries) as `mem.size_of t`,
+which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
+`~a` of `u32`s, `a << 3` and `a >> 3` by a numeral below 32,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
 integers of one type or two bools, `cell e`, `cell.set c e`,
@@ -506,9 +509,9 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 140,200 of the 655,359 input bytes and
-about 37,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 46,000 bytes and about 12,600 tokens with the
+The generator's trimmed unit has 151,800 of the 655,359 input bytes and
+about 40,700 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 47,400 bytes and about 12,900 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -528,11 +531,13 @@ recursively for drops and the final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`,
 a written type of a local provider, as in `let p : provider := arena 3;`,
-inputs of handler type, results kept or returned, partial application
-and several clauses, other instantiations of a type parameter, guarded
-arms of a sum, `decide`, an equality of anything but integers and bools or as
-a value, an arm that moves an owned value from outside the match, reading a
-handle field through a loan without consuming the value, division,
+inputs of handler type, a value of a record, of `new t` or of `layout t`,
+a declaration that only names a type, as `let word := u16`, results kept or
+returned, partial application and several clauses, other instantiations of
+a type parameter, guarded arms of a sum, `decide`, an equality of anything
+but integers and bools or as a value, an arm that moves an owned value from
+outside the match, reading a handle field through a loan without consuming
+the value, division,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators, `checked.add` and its

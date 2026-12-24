@@ -12,6 +12,13 @@ and the discriminant codec together. Array stride rounds size up to
 alignment. Check all size and address arithmetic. Zero-sized elements
 still have a count, alignment, ownership and drop semantics.
 
+`mem.size_of t`, `mem.align_of t` and `mem.offset_of t field` read that
+layout. Each answers in bytes with the target's index type,
+`uint env.target.index_bits`, as [an index](43-operations.md) has it, so a
+place that expects another integer type rejects the query. The type is an
+erased input. Resolve it like any other name and never evaluate it, also
+when a pipeline supplies it. Every stage gives the same answer or none.
+
 A niche is an initialized scalar encoding forbidden in every live value
 of its carrier. A checked invariant may supply such exclusions. It must
 hold at construction, mutation, recovery, foreign entry and every other
