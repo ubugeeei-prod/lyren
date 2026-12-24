@@ -374,9 +374,9 @@ inputs, type parameters, sums, records and overload sets.
   signature. A known value that is no handler, as `u32 3` in
   `with (u32 3) (e)`, is a type error at it. An `alloc p` scope has the
   type and effects of `e`, see storage. An `attempt` scope gives
-  `result t e`, and the fragment does not track the `e` of a failure, so it
-  supports only a scope that a sequence discards: any element but the
-  last, and the last before a trailing semicolon. A body whose effects
+  `result t e`. A sequence discards that of any element but the last, and
+  of the last before a trailing semicolon. [Results](results.md#kept-scopes)
+  says when a scope anywhere else is supported. A body whose effects
   hold an effect variable is unsupported too, since the variable may
   stand for failures that the result would tell apart. A place moved
   inside the scope counts as moved after it, as

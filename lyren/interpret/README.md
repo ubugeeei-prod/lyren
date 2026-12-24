@@ -478,10 +478,10 @@ failure unwinds still ends the run as `invalid`.
 asks. A failure raised in `e` ends it at once, the frames it leaves drop
 what they own on the way, and the scope gives `err` of the failure's
 payload, while an `e` that completes gives `ok` of its value, and the
-run goes on after the scope. The checker accepts such a scope only where
-a sequence discards its result, so the scope gives the payload, which
-the discard drops in the running frame, as dropping `ok v` or `err x`
-drops `v` or `x`. A kept result or another handler is unsupported 1.
+run goes on after the scope. Where a sequence discards the result, the
+scope gives the payload itself, which the discard drops in the running
+frame, as dropping `ok v` or `err x` drops `v` or `x`. Another handler is
+unsupported 1. EFF.FAIL.121 to 127 trace kept results.
 
 ```lyren
 let handle := new u32
@@ -600,8 +600,7 @@ records, moving a field that does not copy out by value, the leading-dot
 projection function `.name`, a pair whose right name is a scalar alias, a
 number in a field of a sum's parameter type, or under `some`, that no
 written type gives the width that arithmetic needs, as in
-`match leaf 3 with | leaf r -> r + 1`, a `result` that a
-scope keeps, effects other than `log` and `fail`, handlers
+`match leaf 3 with | leaf r -> r + 1`, effects other than `log` and `fail`, handlers
 other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and

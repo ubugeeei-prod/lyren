@@ -1,0 +1,246 @@
+// EFF.FAIL - 21, Typed failure composition: with attempt (body) gives
+// result t e, with ok of the value of a body that completes and err of the
+// payload of the first failure. e is never without a failure and the
+// payload's own type for one.
+
+// risky true fails with 7, so the scope gives err 7.
+let caught := (
+  id := "EFF.FAIL.121",
+  source := raw """
+    let risky :=
+      | (stop : bool) -> match stop with
+        | true  -> fail 7
+        | false -> 1
+
+    let main :=
+      | () -> with attempt (risky true)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "err 7"),
+)
+
+// risky false completes with 1, so the scope gives ok 1.
+let completed := (
+  id := "EFF.FAIL.122",
+  source := raw """
+    let risky :=
+      | (stop : bool) -> match stop with
+        | true  -> fail 7
+        | false -> 1
+
+    let main :=
+      | () -> with attempt (risky false)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "ok 1"),
+)
+
+// A signature may write the failure that it has. The sum fails at risky 9.
+let written_payload := (
+  id := "EFF.FAIL.123",
+  source := raw """
+    let risky :=
+      | (n : u32) : u32 / fail string -> match 3 < n with
+        | true  -> fail "big"
+        | false -> n + 1
+
+    let main :=
+      | () -> match with attempt (risky 1 + risky 9) with
+        | ok _  -> "ok"
+        | err s -> s
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "\"big\""),
+)
+
+// A body without a failure gives result u32 never, which ok n covers.
+let cannot_fail := (
+  id := "EFF.FAIL.124",
+  source := raw """
+    let main :=
+      | () -> match with attempt (u32 3) with
+        | ok n -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The call solves e to fail u8, and the first f 4 fails.
+let solved_payload := (
+  id := "EFF.FAIL.125",
+  source := raw """
+    let twice :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) : u32 / e -> f x + f 1
+
+    let main :=
+      | () -> with attempt (twice (| (n : u32) : u32 -> fail (u8 9)) 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "err 9"),
+)
+
+// The inner scope takes the string and its arm fails with 5 in the outer one.
+let nested_scopes := (
+  id := "EFF.FAIL.126",
+  source := raw """
+    let main :=
+      | () -> match with attempt (
+        match with attempt (
+          fail "in";
+          u32 3
+        ) with
+          | ok n  -> n
+          | err _ -> fail (u32 5)
+      ) with
+        | ok _  -> 0
+        | err n -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5"),
+)
+
+// err (reason 2) owns its reason, which close takes and drops.
+let owned_payload := (
+  id := "EFF.FAIL.127",
+  source := raw """
+    let reason := new u32
+
+    let close :=
+      | (r : reason) : u32 -> 1
+
+    let stop :=
+      | (n : u32) : u32 -> fail (reason n)
+
+    let main :=
+      | () -> match with attempt (stop 2) with
+        | ok n  -> n
+        | err r -> close r
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close",),
+    destroys := ("reason",),
+  ),
+)
+
+// The scope gives result u32 u32, which is no u32.
+let result_position := (
+  id := "EFF.FAIL.128",
+  source := raw """
+    let risky :=
+      | (n : u32) : u32 -> fail (u32 7)
+
+    let wrong :=
+      | (n : u32) : u32 -> with attempt (risky n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 5, text := "with attempt"),
+    message := "A result is no u32.",
+  ),
+)
+
+// Pending: the error is a sum of the two payloads, which the fragment lacks.
+let two_payloads := (
+  id := "EFF.FAIL.129",
+  source := raw """
+    let risky :=
+      | (stop : bool) : u32 -> match stop with
+        | true  -> fail "x"
+        | false -> fail (u8 3)
+
+    let target :=
+      | (stop : bool) -> with attempt (risky stop)
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// Pending: a call does not instantiate the payload of a generic function's failure.
+let generic_payload := (
+  id := "EFF.FAIL.130",
+  source := raw """
+    let raise :=
+      | (x : a) : u32 -> fail x
+
+    let main :=
+      | () -> with attempt (raise (u8 3))
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (status := pending, value := "err 3"),
+)
+
+// Pending: the result borrows h, which main drops, so the loan escapes.
+let loan_kept := (
+  id := "EFF.FAIL.131",
+  source := raw """
+    let handle := new u32
+
+    let stop :=
+      | (h : ref handle) : u32 -> fail h
+
+    let target :=
+      | (h : handle) -> with attempt (stop h)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "with attempt"),
+    message := "The kept payload borrows h, which target drops.",
+  ),
+)
+
+// Pending: the checker does not tell this from two payloads.
+let other_payload := (
+  id := "EFF.FAIL.132",
+  source := raw """
+    let risky :=
+      | (n : u32) : u32 / fail string -> fail (u8 5)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 2, text := "fail (u8 5)"),
+    message := "The row admits fail string alone.",
+  ),
+)
