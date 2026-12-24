@@ -10,7 +10,7 @@ Read ASCII bytes. Space, tab, LF and CR separate tokens. A double slash
 starts a comment ending before LF or at EOF. Names use lowercase letters
 or underscore followed by lowercase letters, digits or underscores. A lone
 underscore is a wildcard. Reserved words are let, match, with, u32, bytes,
-bool, true and false. Use maximal tokens, including :=, -> and ==.
+bool, true and false. Use maximal tokens, including :=, ->, |> and ==.
 Decimal numerals have one or more digits and no sign.
 
 ```text
@@ -25,7 +25,9 @@ type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
 pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
 wrapper = name
 body    = expr | "match" expr "with" arm+
-expr    = atom | name atom+ | atom op atom
+expr    = infix ("|>" name atom*)*
+infix   = operand (op operand)*
+operand = atom | name atom+
         | "(" ("let" pat [":" type] ("=" | ":=") body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
@@ -35,8 +37,8 @@ arm     = "|" (decimal | "_") ["when" expr] "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
 
-Each application supplies one argument. A product is one argument. Parenthesize nested
-operations explicitly. Resolve explicit signatures first, allowing recursion.
+Each application supplies one argument. A product is one argument.
+[Precedence](#pipelines-and-operator-precedence) orders the operators. Resolve explicit signatures first, allowing recursion.
 Types are nominal and constructors are globally unique. Constructors without
 payloads are values, others take one argument. Bind each local once in its
 scope, with no shadowing. The initializer is outside the new binding.
@@ -263,3 +265,33 @@ keeps them in the frame. A later application can bind another prefix.
 A fully applied call needs no intermediate closure. Returning a prefix,
 storing it in a data structure or passing it as an argument is outside
 this executable subset.
+
+### Pipelines and operator precedence
+
+~~~lr
+let scale :=
+  | (factor x : u32) : u32 -> factor * x
+
+let main :=
+  | (_ : u32) -> (
+    let area := 2 + 3 * 21;
+    area - 10 - 22
+      |> scale 2
+      |> write
+  )
+~~~
+
+The program writes B. `x |> f a` evaluates `x`, then `a`, and calls `f a x`:
+the left value is the last input of the stage on its right. A stage is a
+function, a constructor, a primitive or a local prefix with the inputs
+before the last. A stage that leaves no input for the value is E11, and
+one that needs a further input is E21. Pipes group from the left and bind loosest, so
+`1 + 2 |> scale 2` is `scale 2 (1 + 2)`. Group a pipeline to use it as an
+operand or an input.
+
+Application binds tighter than every operator. Then `*`, `/` and `%` bind
+tighter than `+` and `-`, and those tighter than `==` and `<`. Operators of
+one level group from the left, as `a - b - c` is `(a - b) - c`. A comparison
+returns bool, which no operator takes, so comparisons do not chain. The
+next dialect reads these forms alike. A source that was accepted before
+keeps its meaning and its image.

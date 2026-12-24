@@ -111,6 +111,7 @@ let arguments : (bytes, u32, u32) -> u32 =
     let check = equal_type (b, atom (b, depth, false), arg);
     match rest with
       | 0 -> 0
+      | _ when pipe_waits b depth -> arguments (b, rest, depth)
       | _ when (peek b) == 59 -> rest
       | _ -> arguments (b, rest, depth)
   )
@@ -270,7 +271,9 @@ let atom : (bytes, u32, bool) -> u32 =
     let limit = match depth < 48 with
       | true -> 0
       | false -> fail (b, 20);
-    let k = take b;
+    let k = match peek b with
+      | 0 when pipe_waits b depth -> 0
+      | _ -> take b;
     match k with
       | 40 -> group (b, depth + 1, tail)
       | 131 -> (
@@ -287,25 +290,100 @@ let atom : (bytes, u32, bool) -> u32 =
       | 1 -> (let number = lit (b, word (b, (position b) - 8)); 1)
       | _ when (k - 134) < 2 -> (let boolean = lit (b, 135 - k); 3)
       | _ when (k - 140) < 6 -> builtin (b, k, depth + 1)
-      | _ when k < symbol_rows -> fail (b, 21)
+      | _ when k < symbol_rows -> match pipe_waits b depth with
+        | true -> piped_value b k
+        | false -> fail (b, 21)
       | _ -> variable (b, k, depth + 1, tail)
+  )
+
+// Whether the stage that reads its inputs at this depth still has its
+// piped value to take. An application nested in the stage reads deeper.
+let pipe_waits :=
+  | (b : bytes) (depth : u32) : bool -> match word (b, at_piped) with
+    | 0 -> false
+    | _ -> (word (b, at_piped_place) / 64) == depth
+
+// Load the piped value where token k follows the written inputs. It opens
+// no input, so the caller reads it again. The end of the source, zero, was
+// not taken.
+let piped_value :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let back = match k with
+      | 0 -> 0
+      | _ -> save (b, at_cursor, position b - 12);
+    let kind = word (b, at_piped);
+    let slot = word (b, at_piped_place) % 64;
+    let load = load_range (b, slot, slot + width (b, kind));
+    let taken = save (b, at_piped, 0);
+    kind
+  )
+
+// x |> f a evaluates x, then a, and calls f a x. The value waits in slots
+// of its own, so the inputs keep their order on the stack. A stage that
+// takes no further input is E11 at the token after it.
+let pipeline :=
+  | (b : bytes) (left depth : u32) (tail : bool) : u32 -> match peek b with
+    | 148 -> (
+      let pipe = take b;
+      let slot = word (b, at_slot);
+      let next = slot + width (b, left);
+      let room = match next < 63 with
+        | true -> 0
+        | false -> fail (b, 16);
+      let store = store_range (b, slot, next);
+      let used = save (b, at_slot, next);
+      let outer = word (b, at_piped);
+      let place = word (b, at_piped_place);
+      let held = save (b, at_piped, left);
+      let level = save (b, at_piped_place, slot + (64 * (depth + 1)));
+      let result = atom (b, depth, tail);
+      let taken = match word (b, at_piped) with
+        | 0 -> 0
+        | _ -> fail (b, 11);
+      let kind = save (b, at_piped, outer);
+      let restored = save (b, at_piped_place, place);
+      let free = save (b, at_slot, slot);
+      pipeline b result depth tail
+    )
+    | _ -> left
+
+// How tightly an operator of operation binds: products over sums over the
+// comparisons, and zero for no operator.
+let binding_level :=
+  | (op : u32) : u32 -> match op with
+    | 0 -> 0
+    | 5 -> 2
+    | 6 -> 2
+    | _ when op < 10 -> 3
+    | _ -> 1
+
+// Take the operators that bind at least as tightly as least. Operators of
+// one level group from the left, so a - b - c is (a - b) - c. A comparison
+// gives a bool, which no operator takes, so comparisons do not chain.
+let infix :=
+  | (b : bytes) (left depth least : u32) : u32 -> (
+    let op = operation (peek b);
+    let level = binding_level op;
+    match level < least with
+      | true -> left
+      | false -> (
+        let first = equal_type (b, left, 1);
+        let token = take b;
+        let operand = atom (b, depth, false);
+        let right = equal_type (b, infix b operand depth (level + 1), 1);
+        let compiled = ins (b, op);
+        let result = match level with
+          | 1 -> 3
+          | _ -> 1;
+        infix b result depth least
+      )
   )
 
 let expr : (bytes, u32, bool) -> u32 =
   | (b, depth, tail) -> (
     let left = atom (b, depth, tail);
-    let op = operation (peek b);
-    match op == 0 with
-      | true -> left
-      | false -> (
-        let first = equal_type (b, left, 1);
-        let token = take b;
-        let right = equal_type (b, atom (b, depth, false), 1);
-        let compiled = ins (b, op);
-        match op < 10 with
-          | true -> 1
-          | false -> 3
-      )
+    let value = infix b left depth 1;
+    pipeline b value depth tail
   )
 
 let definitions : bytes -> u32 =
