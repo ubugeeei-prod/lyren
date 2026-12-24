@@ -7,7 +7,7 @@ over which helper. A row leaves the page when its last copy is gone.
 
 | What the helper does | Copies | Files | Usual names | Module |
 | --- | --- | --- | --- | --- |
-| Find the end of a word, a line or a run of bytes | 176 | 92 | `word_end`, `line_end`, `name_stop`, `skip` | `text.find` |
+| Find the end of a word, a line or a run of bytes | 176 | 92 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
 | Load or store a word as bytes | 123 | 78 | `word`, `half`, `load`, `store`, `save` | `encoding.little`, `encoding.big` |
 | Copy a text or a part of it, join two texts | 118 | 89 | `copy`, `copy_into`, `copy_text`, `copy_name` | `text.copy` |
 | Write a text or a part of it to the output | 98 | 90 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
