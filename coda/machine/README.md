@@ -1,10 +1,10 @@
 # Machine code
 
 This directory lowers [Wire v1](../graph/README.md) to the instructions of a
-processor, one function at a time. The first part is here: it chooses where
-each value lives on arm64, and a witness checks the choice. The encoder, the
-lowering and the object file [come next](#the-rest-of-the-path). No tool of
-Lyren uses any of this yet.
+processor, one function at a time. The first parts are here. One chooses where
+each value lives on arm64, a witness checks the choice, and an encoder knows
+the instructions. The lowering and the object file
+[come next](#the-rest-of-the-path). No tool of Lyren uses any of this yet.
 
 ## Where values live
 
@@ -94,21 +94,26 @@ have no spot, since they are literals that no instruction needs in a register.
 
 Lines of earlier functions can stand before a refusal.
 
+## Encoder
+
+[arm64.lyr](arm64.lyr) has one function for each form of an instruction that
+the lowerer writes. A literal takes one to four instructions. A branch whose
+target has no address yet carries the number of another branch that waits for
+the same target.
+
+The [suite](../../tests/compiler/coda-machine/README.md#instructions) compares
+the words with those of an assembler, which takes no part in a build.
+
 ## The rest of the path
 
 This is the design for the steps that follow. Each is its own change with its
 own tests.
 
-### Encoder
-
-One function for each instruction form writes its four bytes on arm64. The
-suite compares them with a listing of clang, which takes no part in a build.
-
 ### Lowering
 
 Blocks are written in the order of [flow.lyr](../graph/flow.lyr), so most of
 them follow a block that leads to them and need no jump. A branch forward
-waits in a list of its target until that has an address.
+waits until its target has an address.
 
 - **Operations.** [forms.lyr](forms.lyr) says which literal an instruction can
   hold. A division by zero is a trap in Coda and zero on arm64, so the lowerer
@@ -155,8 +160,9 @@ with that one function replaced, in alternating runs with equal output.
 
 ## Files
 
-Each file but the last is a module `env.coda.machine.NAME`. They follow the
-files of the verifier in this order.
+Each file but `spots_main` is a module `env.coda.machine.NAME`. They follow the
+files of the verifier in this order. The encoder only needs `places`, `cells`,
+`words` and `text` of these.
 
 | File | Contents |
 | --- | --- |
@@ -171,3 +177,4 @@ files of the verifier in this order.
 | [spots.lyr](spots.lyr) | The choice |
 | [witness.lyr](witness.lyr) | The check |
 | [spots_main.lyr](spots_main.lyr) | The program that prints the spots |
+| [arm64.lyr](arm64.lyr) | The instructions as numbers |
