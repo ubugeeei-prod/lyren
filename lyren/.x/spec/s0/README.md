@@ -451,8 +451,8 @@ Only a `{public}` declaration can be used, and one module can be imported in
 both ways. Imports stand at the top of their module, before every
 declaration. Only comments may precede them. Nothing of a closed module is in
 scope without an import, so a module can reuse any name that it does not
-import. Importing a type does not bring its variants. Labels belong to their
-type and need no import.
+import, and a closed module sees nothing of a later one. Importing a type
+does not bring its variants. Labels belong to their type and need no import.
 
 An import after a declaration is E10, and so is a malformed header. An
 unknown path is E19 at its last name, or at the first name of the list. An
