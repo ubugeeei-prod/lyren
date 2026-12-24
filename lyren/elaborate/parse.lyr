@@ -171,6 +171,100 @@ let write_facts :=
     | false -> 0
     | true  -> write_facts b x (node + 20) last (write_fact b x node single)
 
+// An operator in parentheses, as (_ + _), names the operation with both
+// inputs still open, by chapter 02, so its group becomes the clause that a
+// unit may write itself, | x y -> x + y, and keeps the operator as its
+// detail. A call with both inputs is the infix expression itself. The names
+// of the inputs are the source from the first hole up to the second one and
+// from the first hole's end on, as "_ + " and " + _". Both hold the
+// operator, so no unit spells either and they hide nothing. This precedes
+// every pass that reads names.
+let name_operators :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let inner := first_child b node;
+      let _     := match node_kind b node with
+        | 7 -> supply_operands b node inner
+        | 8 when names_operation b inner -> open_operator b node inner
+        | _                              -> 0;
+      name_operators b (node + 20) last
+    )
+
+// Whether a node is an infix operator between two holes. Equality, arrows
+// and pipelines keep a grammar of their own, and == and != name nothing, so
+// their holes stay names that nothing binds.
+let names_operation :=
+  | (b : bytes) (node : u32) : bool -> (
+    let left  := first_child b node;
+    let names := match node_detail b node with
+      | 10 -> false
+      | 12 -> false
+      | 13 -> false
+      | 14 -> false
+      | 61 -> false
+      | _  -> true;
+    match node_kind b node with
+      | 6 when names -> match lone_hole b left with
+        | true  -> lone_hole b (next_sibling b left)
+        | false -> false
+      | _            -> false
+  )
+
+let lone_hole :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 1 when source_byte b (node_start b node) = 95 ->
+      node_end b node - node_start b node = 1
+    | _                                             -> false
+
+let open_operator :=
+  | (b : bytes) (group body : u32) : u32 -> (
+    let left     := first_child b body;
+    let right    := next_sibling b left;
+    let start    := node_start b left;
+    let end      := node_end   b right;
+    let middle   := node_end   b left;
+    let first    := new_node b tree_name 1 start (node_start b right);
+    let second   := new_node b tree_name     1 middle end;
+    let patterns := new_node b tree_patterns 0 start  end;
+    let clause   := new_node b tree_clause   0 start  end;
+    match clause with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word b (left + 8) (node_start b right);
+        let _ := store_word b (right    + 4)  middle;
+        let _ := store_word b (first    + 16) second;
+        let _ := store_word b (patterns + 12) first;
+        let _ := store_word b (patterns + 16) body;
+        let _ := store_word b (clause   + 12) patterns;
+        let _ := store_word b (group    + 12) clause;
+        let _ := put (b, group, tree_clauses);
+        put (b, group + 1, node_detail b body)
+      )
+  )
+
+let supply_operands :=
+  | (b : bytes) (call head : u32) : u32 -> (
+    let left  := next_sibling b head;
+    let right := next_sibling b left;
+    let two   := match right with
+      | 0 -> false
+      | _ -> next_sibling b right = 0;
+    match node_kind b head with
+      | 12 when two -> supply_operator b call (node_detail b head) left
+      | _           -> 0
+  )
+
+// The parser gives clauses that the source writes the detail zero.
+let supply_operator :=
+  | (b : bytes) (call operator left : u32) : u32 -> match operator with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (b, call, tree_infix);
+      let _ := put (b, call + 1, operator);
+      store_word b (call + 12) left
+    )
+
 // Names that share a type, as in | (x y : u8) -> x, are an input each. The
 // tree says so with nodes that it has: x comes before the group and takes
 // the type as its child, as a name under a signature does, and the group
@@ -441,6 +535,9 @@ let main :=
     let request := read 0;
     let b       := alloc syntax_arena_size;
     let root    := syntax_parse b (read_parse_source b 0);
+    let _       := match repairs b with
+      | 0 when request = 73 -> name_operators b syntax_node_base (load_word b 20)
+      | _                   -> 0;
     match true with
       | _ when syntax_failed b -> (
         let _ := write 76;

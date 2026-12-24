@@ -32,7 +32,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | RUN.EGC | [Grapheme model](models.md#grapheme-model) | [Edges](operations/unicode/edges.lyr), [Hangul](operations/unicode/hangul.lyr), [Joining](operations/unicode/joining.lyr), [Emoji](operations/unicode/emoji.lyr), [Flags](operations/unicode/flags.lyr), [Contexts](operations/unicode/contexts.lyr) |
 | INF.TEXT | [Text operations](../spec/14-data.md#text-operations) | [Units](operations/unicode/units.lyr), [Clusters](operations/unicode/clusters.lyr), [Comparison](operations/unicode/comparison.lyr), [Canonical](operations/unicode/canonical.lyr), [Ranges](operations/unicode/ranges.lyr), [Proofs](operations/unicode/proofs.lyr), [Domains](operations/unicode/domains.lyr) |
 | RUN.LAW | [Operator models](models.md#operator-models) | [Rotate](inference/operators/rotate.lyr), [Swap](inference/operators/swap.lyr), [Empty](inference/operators/empty.lyr), [Merge](inference/operators/merge.lyr), [Evidence](inference/operators/evidence.lyr) |
-| INF.OP | [Operators as functions](../spec/02-language.md#operators-as-functions) | [Functions](inference/operators/functions.lyr), [Adapters](inference/operators/adapters.lyr) |
+| INF.OP | [Operators as functions](../spec/02-language.md#operators-as-functions) | [Functions](inference/operators/functions.lyr), [Names](inference/operators/names.lyr), [Adapters](inference/operators/adapters.lyr) |
 | RUN.VEC | [Storage models](models.md#storage-models) | [Growth](operations/storage/growth.lyr), [Limits](operations/storage/limits.lyr), [Publication](operations/storage/publish.lyr), [Rollback](operations/storage/rollback.lyr) |
 | INF.VEC | [Collection storage](../spec/43-operations.md#collection-storage) | [Access](operations/storage/access.lyr), [Guards](operations/storage/guards.lyr), [Room](operations/storage/room.lyr) |
 | RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lyr), [Polls](operations/traversal/polls.lyr), [Tiles](operations/traversal/tiles.lyr) |
@@ -290,7 +290,11 @@ fails shows its exit status, never a verdict.
   declare, in a projection or a pattern, and a field of a scalar are
   `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
   and TYP.MATCH.017 observe, and a record pattern by position is `type`
-  at it, so `pattern_labels` is type, as TYP.MATCH.018 observes. A use
+  at it, so `pattern_labels` is type, as TYP.MATCH.018 observes. An
+  operand of another type than its operator takes is `type` at that
+  operand, so `operand_type` is type, as INF.OP.018 observes, and
+  `operator_domain` is type at an operator that takes no such input, as
+  INF.OP.019 observes. A use
   of a place that an earlier use moved is `ownership` at that use, so
   `use_after_move` is ownership, as INF.PROJ.020 and TYP.MATCH.019
   observe, and so is a loan that overlaps an exclusive loan of the same
