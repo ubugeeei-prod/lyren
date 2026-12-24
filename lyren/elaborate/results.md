@@ -48,8 +48,9 @@ write it, as `: u32 / fail string`. So `with attempt (risky true)` is a
 body that cannot fail gives `result t never`.
 
 An effect word has room for one region, variable or failure type. Two
-different failure types, a failure beside a region, a bare `/ fail` and
-the failure of a storage constructor leave the type unknown. A scope that
+different failure types, a failure beside a region, a bare `/ fail`,
+the failure of a storage constructor and that of a record's initializer
+leave the type unknown. A scope that
 is kept is then unsupported `effects`, and so is one whose value or
 payload may hold a loan or a function, since the result outlives what the
 body dropped, and one that catches the failure of a generic function whose
