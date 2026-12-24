@@ -484,6 +484,20 @@ parameter and 165 if a mark from before the check counts.
 Without the comparison of the parameters case 143 fails only at the
 declaration of `nil`. Several checks refuse case 146.
 
+A filter of its own holds [evidence that no source leads to](records.lyr), so
+that a fault of the elaborator could not pass either. Each run must exit 1 with
+E38@4 and LF.
+
+| Byte | Evidence |
+| --- | --- |
+| 0 | Prove `q 0` from `p k` by a term that is older than its key |
+
+Case 0 starts from a rule `p k -> q k` for each k and a proof of `p k` for one k.
+It makes a new key for k and stores it in the older application `p k`.
+Substitution leaves a term alone that is older than the key it replaces, so the
+rule at 0 would still ask for `p k`. The kernel turns this shortcut off when it
+finds a term with a newer part. Without that the case gives K.
+
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
 The recorded split must distinguish `u32` from `bool`. The normal signatures

@@ -498,51 +498,97 @@ let verify_chain :=
 let invalid_registration :=
   | (b : bytes) (owner : u32) -> reject_at b 38 (first b owner)
 
+// How many fields of a term hold its parts, from the first one on. The rest
+// holds a number, a cache or nothing.
+let part_count :=
+  | 3  -> 1
+  | 11 -> 3
+  | 12 -> 3
+  | 15 -> 1
+  | 16 -> 2
+  | 17 -> 3
+  | 36 -> 3
+  | 39 -> 3
+  | 46 -> 3
+  | 47 -> 3
+  | 48 -> 1
+  | 51 -> 3
+  | 53 -> 3
+  | _  -> 0
+
+// Substitution leaves a term alone that is older than the key it replaces.
+// That is wrong once a term is older than one of its parts, so look for such
+// a term and set byte 25, which stops the shortcut. Substitution does not
+// look into an entry (19), which the parsed type of a constructor can hold.
+let check_order :=
+  | (b : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let part := load32 b (at + 4 + 4 * count);
+      match true with
+        | _ when part < at          -> check_order b at (count - 1)
+        | _ when tag_of b part = 19 -> check_order b at (count - 1)
+        | _                         -> put (b, 25, 1)
+    )
+
 // Clear caches on each recheck. Link globals in source order, inserting
 // each call after its owner. A changed tag must not hide either record.
 let prepare_evidence :=
   | (b : bytes) (end next : u32) : u32 -> match end with
-    | 65620           -> next
-    | _ when failed b -> 0
-    | _ -> (
+    | 65620 -> next
+    | _     -> (
       let at   := end - 20;
-      let kind := tag_of b at;
-      let head := match get (b, at + 1) with
+      let kind := get (b, at);
+      match get (b, at + 1) with
+        // Most records are bindings (25), keys and names (1). A key can have
+        // one part, its usage, in the field where a name keeps its type.
+        // Byte 14 is the third byte of that address, which is never zero.
+        | 0 -> match kind with
+          | 25 -> prepare_evidence b at next
+          | 1 when get (b, at + 14) = 0 -> prepare_evidence b at next
+          | 1 when 0 < first b at       -> prepare_evidence b at next
+          | 1  -> (
+            let _ := check_order b at 2;
+            prepare_evidence b at next
+          )
+          | 10 -> (
+            let _ := store32 b (at + 16) 0;
+            let _ := check_order b at 2;
+            prepare_evidence b at next
+          )
+          | 50 -> (
+            let _ := put (b, at + 2, 0);
+            prepare_evidence b at next
+          )
+          | 31 -> invalid_registration b at
+          | 32 -> invalid_registration b next
+          | 49 -> reject b 38 0
+          | _  -> (
+            let _ := check_order b at (part_count kind);
+            prepare_evidence b at next
+          )
         | 31 when kind = 31 -> (
           let _ := store32 b (at + 4) next;
-          at
+          prepare_evidence b at at
         )
         | 31               -> invalid_registration b at
         | 32 when next = 0 -> reject b 38 0
         | 32 when kind = 32 -> (
           let _ := store32 b (at + 4) (at_pos b next);
           let _ := store32 b (next + 4) at;
-          next
+          prepare_evidence b at next
         )
         | 32 -> invalid_registration b next
         | 49 when kind = 49 -> (
           let _ := store32 b (at + 4) next;
-          at
+          prepare_evidence b at at
         )
-        | 49               -> reject b 38 0
-        | 0 when kind = 49 -> reject b 38 0
-        | 0 when kind = 10 -> (
-          let _ := store32 b (at + 16) 0;
-          next
-        )
-        | 0 when kind = 50 -> (
-          let _ := put (b, at + 2, 0);
-          next
-        )
-        | 0 when kind = 31 -> invalid_registration b at
-        | 0 when kind = 32 -> invalid_registration b next
-        | 0 -> next
-        | _ -> reject b 38 0;
-      prepare_evidence b at head
+        | _                 -> reject b 38 0
     )
 
 let recheck :=
   | (b : bytes) -> (
+    let _    := put (b, 25, 0);
     let head := prepare_evidence b (load32 b 20) 0;
     let _    := verify_chain b head;
     store32 b 52 0
