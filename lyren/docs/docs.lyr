@@ -10,9 +10,9 @@ let escape_byte :=
   | (x  : u32) -> write x
 
 let escaped :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
       let _ := escape_byte (get (b, i));
       escaped b (i + 1) end
     )
@@ -112,14 +112,14 @@ let definition_after :=
 // An indented line continues the signature unless it is blank or starts a
 // clause. A line in column one always starts something else.
 let continues :=
-  | (b : bytes) (i : u32) -> match ascii.blank (get (b, i)) with
-    | false -> false
-    | true  -> match get (b, scan.past_blanks b i) with
+  | (b : bytes) (i : u32) -> match get (b, i) with
+    | _ when ascii.blank (get (b, i)) -> match get (b, scan.past_blanks b i) with
       | 0   -> false
       | 10  -> false
       | 13  -> false
       | 124 -> false
       | _   -> true
+    | _                               -> false
 
 let line_break :=
   | 10 -> true
@@ -133,9 +133,9 @@ let signature_end :=
   | (b : bytes) (i depth : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | 47 when get (b, i + 1) = 47    -> signature_end b (line_end b i) depth
-    | _ when line_break (get (b, i)) -> match continues b (next_line b i) with
-      | true  -> signature_end b (next_line b i) depth
-      | false -> i
+    | _ when line_break (get (b, i)) -> match next_line b i with
+      | _ when continues b (next_line b i) -> signature_end b (next_line b i) depth
+      | _                                  -> i
     | _ when top_assigns b i depth   -> i
     | _ when top_equals b i depth    -> definition_after b (i + 1) 0 i
     | _ -> signature_end b (i + 1) (nested (get (b, i), depth))
@@ -151,68 +151,92 @@ let code_end :=
     | _ when ascii.blank (get (b, i)) -> code_end b (i + 1) end last
     | _                               -> code_end b (i + 1) end (i + 1)
 
+// What the section shows of the signature so far. A line break goes in front
+// of every line but the first.
+let shown := (
+  | nothing
+  | lines
+)
+
 // Print the signature line by line with its indentation and LF endings.
 // Lines holding only a comment are left out.
 let signature_lines :=
-  | (b : bytes) (i end : u32) (printed : bool) : u32 -> (
+  | (b : bytes) (i end : u32) (above : shown) : u32 -> (
     let code  := code_end b i end i;
-    let shown := match code = i with
-      | true  -> printed
-      | false -> (
-        let _ := match printed with
-          | true  -> write 10
-          | false -> 0;
+    let below := match code - i with
+      | 0 -> above
+      | _ -> (
+        let _ := match above with
+          | nothing -> 0
+          | lines   -> write 10;
         let _ := escaped b i code;
-        true
+        lines
       );
     let close := line_end b i;
-    match close < end with
-      | false -> 0
-      | true  -> signature_lines b (next_line b close) end shown
+    match close with
+      | _ when close < end -> signature_lines b (next_line b close) end below
+      | _                  -> 0
   )
 
+// A clause head goes on below until its arrow closes it.
+let head_state := (
+  | open
+  | closed
+)
+
+// A bare head such as | n says nothing about types.
+let notation := (
+  | annotated
+  | bare
+)
+
 // Where a clause head stops on the line from i: at an arrow outside
-// brackets or at the line break. Also return the bracket depth there,
-// whether the head goes on below, with no arrow yet, and whether it holds a
-// type annotation. Stopping at a CR keeps CRLF heads to their own lines.
+// brackets or at the line break. Also return the bracket depth there, whether
+// the head is still open and whether it holds a type annotation. Stopping at
+// a CR keeps CRLF heads to their own lines.
 let head_end :=
-  | (b : bytes) (i depth : u32) (typed : bool) : (u32, u32, bool, bool) ->
+  | (b : bytes) (i depth : u32) (types : notation)
+    : (u32, u32, head_state, notation) ->
     match get (b, i) with
-      | 0 -> (i, depth, true, typed)
-      | _ when line_break (get (b, i)) -> (i, depth, true, typed)
+      | 0 -> (i, depth, open, types)
+      | _ when line_break (get (b, i)) -> (i, depth, open, types)
       | 45 when depth = 0 -> match get (b, i + 1) with
-        | 62 -> (i, depth, false, typed)
-        | _  -> head_end b (i + 1) depth typed
-      | 58 -> head_end b (i + 1) depth true
-      | _  -> head_end b (i + 1) (nested (get (b, i), depth)) typed
+        | 62 -> (i, depth, closed, types)
+        | _  -> head_end b (i + 1) depth types
+      | 58 -> head_end b (i + 1) depth annotated
+      | _  -> head_end b (i + 1) (nested (get (b, i), depth)) types
+
+// Whether a line belongs to a typed head, because one is open above it or
+// because a clause starts there with a bar at indent.
+let shows_head :=
+  | (above : head_state) (types : notation) (bar left indent : u32) : bool ->
+    match above with
+      | open   -> true
+      | closed -> match types with
+        | bare -> false
+        | annotated -> match bar with
+          | 124 -> left = indent
+          | _   -> false
 
 // Print each typed clause head with its indentation, from its bar to its
-// arrow, on as many lines as it takes. A clause starts with a bar at
-// indent, and an untyped head such as | n says nothing about types. Lines
-// of the bodies are skipped, and a line in column one ends the definition.
-// Each line is read once, in a self tail call.
+// arrow, on as many lines as it takes. Lines of the bodies are skipped, and a
+// line in column one ends the definition. Each line is read once, in a self
+// tail call.
 let clause_heads :=
-  | (b : bytes) (i indent depth : u32) (open : bool) : u32 -> (
+  | (b : bytes) (i indent depth : u32) (above : head_state) : u32 -> (
     let first := scan.past_blanks b i;
     let close := line_end b i;
     let next  := next_line b close;
-    let (stop, after, more, typed) := head_end b i depth false;
-    let shown := match open with
-      | true  -> true
-      | false -> match first - i = indent with
-        | true  -> match get (b, first) with
-          | 124 -> typed
-          | _   -> false
-        | false -> false;
-    match true with
-      | _ when get (b, i) = 0 -> 0
-      | _ when first = close  -> clause_heads b next indent depth open
-      | _ when first = i      -> 0
-      | _ when shown -> (
-        let _ := signature_lines b i stop true;
-        clause_heads b next indent after more
+    let (stop, after, state, types) := head_end b i depth bare;
+    match get (b, i) with
+      | 0 -> 0
+      | _ when first = close -> clause_heads b next indent depth above
+      | _ when first = i     -> 0
+      | _ when shows_head above types (get (b, first)) (first - i) indent -> (
+        let _ := signature_lines b i stop lines;
+        clause_heads b next indent after state
       )
-      | _            -> clause_heads b next indent 0 false
+      | _ -> clause_heads b next indent 0 closed
   )
 
 // lyren fmt moves a clause that starts on the line of := to a line of its
@@ -221,43 +245,38 @@ let clause_heads :=
 // formatted. A head that goes on below continues on its own lines.
 let inline_heads :=
   | (b : bytes) (bar below : u32) : u32 -> (
-    let (stop, depth, more, typed) := head_end b bar 0 false;
-    let _ := match typed with
-      | true  -> (
+    let (stop, depth, state, types) := head_end b bar 0 bare;
+    match types with
+      | annotated -> (
         let _ := print.text "\n  ";
-        escaped b bar (code_end b bar stop bar)
+        let _ := escaped b bar (code_end b bar stop bar);
+        clause_heads b below 2 depth state
       )
-      | false -> 0;
-    let open := match typed with
-      | true  -> more
-      | false -> false;
-    clause_heads b below 2 depth open
+      | bare -> clause_heads b below 2 depth closed
   )
 
 // A definition by clauses with no declared type shows its typed clause
 // heads, which state its inputs and result. Nothing comes between its
-// name and :=. A bar starts either the rest of that line or, when nothing
-// else follows :=, the next line. The mark is at most the end of the
-// input, so rest stays within the zero bytes of lookahead.
+// name and :=.
 let clauses_after :=
-  | (b : bytes) (name_stop mark : u32) : u32 -> (
-    let rest     := mark + 2;
-    let close    := line_end b rest;
-    let below    := next_line b close;
-    let first    := scan.past_blanks b below;
-    let inline   := scan.past_blanks b rest;
-    let typeless := match scan.past_blanks b name_stop = mark with
-      | true  -> get (b, mark) = 58
-      | false -> false;
-    let alone := code_end b rest close rest = rest;
-    match typeless with
-      | false -> 0
-      | true  -> match get (b, inline) with
-        | 124 -> inline_heads b inline below
-        | _ when alone -> match get (b, first) with
-          | 124 -> clause_heads b below (first - below) 0 false
-          | _   -> 0
-        | _            -> 0
+  | (b : bytes) (name_stop mark : u32) : u32 -> match get (b, mark) with
+    | 58 when scan.past_blanks b name_stop = mark -> clauses b (mark + 2)
+    | _                                           -> 0
+
+// A bar starts either the rest of the line of := or, when nothing else
+// follows :=, the next line.
+let clauses :=
+  | (b : bytes) (rest : u32) : u32 -> (
+    let close  := line_end b rest;
+    let below  := next_line b close;
+    let first  := scan.past_blanks b below;
+    let inline := scan.past_blanks b rest;
+    match get (b, inline) with
+      | 124 -> inline_heads b inline below
+      | _ when code_end b rest close rest = rest -> match get (b, first) with
+        | 124 -> clause_heads b below (first - below) 0 closed
+        | _   -> 0
+      | _                                        -> 0
   )
 
 let comments :=
@@ -268,9 +287,9 @@ let comments :=
     let end  := line_end b start;
     let _    := escaped b start end;
     let next := next_line b end;
-    match next = stop with
-      | true  -> 0
-      | false -> (
+    match stop - next with
+      | 0 -> 0
+      | _ -> (
         let _ := write 10;
         comments b next stop
       )
@@ -291,21 +310,34 @@ let section :=
     let start := match get (b, head) with
       | 123 -> after_scope b (head + 1)
       | _   -> head;
-    match starts_name (get (b, start)) with
-      | false -> 0
-      | true  -> (
+    match get (b, start) with
+      | _ when starts_name (get (b, start)) -> (
         let end  := scan.past_name b start;
         let _    := print.text "<section><h2><code>";
         let _    := escaped b start end;
         let _    := print.text "</code></h2><pre><code>";
         let mark := signature_end b end 0;
-        let _    := signature_lines b at mark false;
+        let _    := signature_lines b at mark nothing;
         let _    := clauses_after b end mark;
         let _    := print.text "</code></pre><pre>";
         let _    := comments b first at;
         print.text "</pre></section>\n"
       )
+      | _                                   -> 0
   )
+
+// What a line is to the documentation.
+let line := (
+  | comment
+  | top_level
+  | other
+)
+
+let line_at :=
+  | (b : bytes) (i : u32) : line -> match i with
+    | _ when marker b i      -> comment
+    | _ when declaration b i -> top_level
+    | _                      -> other
 
 // Only consecutive, left-aligned doc lines attach to a top-level let.
 let documentation := (
@@ -313,26 +345,22 @@ let documentation := (
   | pending u32
 )
 
-let attach :=
-  | (b : bytes) (i : u32) (docs : documentation) -> match docs with
-    | absent -> 0
-    | pending first -> match declaration b i with
-      | true  -> section b first i
-      | false -> 0
-
 let sections :=
   | (b : bytes, i : u32, docs : documentation) : u32 -> match get (b, i) with
     | 0 -> print.text "</main>\n"
     | _ -> (
       let next := next_line b (line_end b i);
-      match marker b i with
-        | true  -> match docs with
+      match line_at b i with
+        | comment   -> match docs with
           | absent    -> sections (b, next, pending i)
           | pending _ -> sections (b, next, docs)
-        | false -> (
-          let _ := attach b i docs;
+        | top_level -> (
+          let _ := match docs with
+            | absent        -> 0
+            | pending first -> section b first i;
           sections (b, next, absent)
         )
+        | other     -> sections (b, next, absent)
     )
 
 let reject :=
