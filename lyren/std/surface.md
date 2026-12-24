@@ -102,7 +102,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.builder` | `open_memstream` of `stdio.h`, `strcat` of `string.h`, Go `strings.Builder` | None | `storage`, `destructors`, `failure` | alloc | medium |
 | `bytes` | `memchr`, `memcmp` and `memmem` of `string.h`, Go `bytes` | Library: [the text modules](text/README.md#modules), which take any bytes | `storage`, `views` | none | small |
 | `text.ascii` | `ctype.h` | Library: [classes](text/README.md#modules) | `integers` | none | small |
-| `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md) and [scalars](iter/README.md) | `views`, `storage` | none | small |
+| `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md), [scalars](iter/README.md) and [the bytes of one](text/README.md#modules) | `views`, `storage` | none | small |
 | `text.utf16` | `uchar.h`, Go `unicode/utf16` | Library: [units](text/README.md#modules). Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
 | `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | None | `views`, `storage` | alloc for NFC | large |
 | `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Library: [ends of runs](text/README.md#modules). Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
@@ -221,7 +221,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `encoding.binary` | `endian.h`, `htonl` of `arpa/inet.h`, `swab` of `unistd.h`, Go `encoding/binary` | Library: [words in bytes](encoding/README.md#words) | `integers`, `storage` | none | small |
 | `encoding.hex` | Go `encoding/hex` | Library: [bytes as digits](encoding/README.md#texts) | `integers`, `storage` | none | small |
 | `encoding.base64` | `a64l` of `stdlib.h`, Go `encoding/base64`, `encoding/base32`, `encoding/ascii85` | Library: [RFC 4648](encoding/README.md#texts), without Base32 and Ascii85 | `integers`, `storage` | none | small |
-| `encoding.json` | Go `encoding/json`, `encoding/json/jsontext`, `encoding/json/v2` | Tool: [language server](../lsp/README.md), [example reader](../.x/examples/json/README.md) | `views`, `storage`. Typed values also need `comptime`. | alloc | large |
+| `encoding.json` | Go `encoding/json`, `encoding/json/jsontext`, `encoding/json/v2` | Library: [values and strings of a text](encoding/README.md#json) | `views`, `storage`. Typed values also need `comptime`. | alloc | large |
 | `encoding.csv` | Go `encoding/csv` | None | `views`, `text.scan` module | none | small |
 | `encoding.xml` | Go `encoding/xml` | None | `views`, `storage` | alloc | large |
 | `encoding.html` | Go `html` | Library: [entities](encoding/README.md#texts-inside-of-other-texts), written only, and [escaped static pages](doc/README.md) | `storage` | none | small |

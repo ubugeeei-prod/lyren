@@ -36,6 +36,7 @@ start. What it answers with is a new text or an index, never a view.
 | [text.split](split.lyr) | The parts of a text: `once`, `by`, `lines`, `fields`, `trim`, `trim_start`, `trim_end` |
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |
 | [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` |
+| [text.scalar](scalar.lyr) | One scalar in UTF-8: `width`, `into` for its bytes, and `is_at` |
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, and `units` and `place_of` for an index into UTF-8 |
 
 `find.is_at "let " text at` tells whether a part stands at an index, and

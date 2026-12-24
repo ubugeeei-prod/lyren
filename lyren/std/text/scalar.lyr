@@ -1,0 +1,59 @@
+// One Unicode scalar and its bytes in UTF-8. A scalar is a number below
+// 1114112 that is no surrogate, so not one from 55296 up to 57343.
+
+// How many bytes a scalar takes.
+let {public} width :=
+  | (code : u32) : u32 -> match code with
+    | _ when code < 128   -> 1
+    | _ when code < 2048  -> 2
+    | _ when code < 65536 -> 3
+    | _                   -> 4
+
+// Put a scalar into a region from an index on. The answer is the index after
+// it. The program stops where the region ends, as put does.
+let {public} into :=
+  | (region : bytes) (code at : u32) : u32 -> (
+    let left := width code - 1;
+    let _    := put (region, at, first_byte code left);
+    put_rest region code left (at + 1)
+  )
+
+// The first byte says how many follow it and holds the highest bits.
+let first_byte :=
+  | (code left : u32) : u32 -> match left with
+    | 0 -> code
+    | 1 -> 192 + code / 64
+    | 2 -> 224 + code / 4096
+    | _ -> 240 + code / 262144
+
+let put_rest :=
+  | (region : bytes) (code left at : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _ := put (region, at, later_byte code left);
+      put_rest region code (left - 1) (at + 1)
+    )
+
+// The other ones hold six bits each. The last one has the lowest.
+let later_byte :=
+  | (code left : u32) : u32 -> match left with
+    | 1 -> 128 + code % 64
+    | 2 -> 128 + code / 64   % 64
+    | _ -> 128 + code / 4096 % 64
+
+// Whether a scalar stands at this index of the text.
+let {public} is_at :=
+  | (code : u32) (text : bytes) (at : u32) : bool -> (
+    let left := width code - 1;
+    match true with
+      | _ when size text < at + left + 1             -> false
+      | _ when get (text, at) = first_byte code left -> is_rest code left text (at + 1)
+      | _                                            -> false
+  )
+
+let is_rest :=
+  | (code left : u32) (text : bytes) (at : u32) : bool -> match left with
+    | 0 -> true
+    | _ when get (text, at) = later_byte code left ->
+      is_rest code (left - 1) text (at + 1)
+    | _                                            -> false

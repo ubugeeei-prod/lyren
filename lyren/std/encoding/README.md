@@ -56,3 +56,78 @@ form there. [quote.lyr](quote.lyr) has the quotes and escapes of Lyren sources,
 | `quote.decode text`, `percent.decode text` | `means data`, or `wrong at` with the index of the first byte that has no meaning there |
 | `html.encode text`, `html.encode_value text` | The text for the content of an element, or for an attribute in double quotes |
 | `html.entity code` | What stands for one character, such as `&lt;` |
+
+## JSON
+
+[json.lyr](json/json.lyr) reads a text as RFC 8259 defines it. It goes over
+the text once, leaves it as it is and makes a table of its values. A value is a
+row of this table, and `json.root` is the whole text.
+
+```lyren
+let env.std.encoding.json
+
+// The line of a position in a request, or 0.
+let line_of :=
+  | (request : bytes) : u32 -> match json.parse request with
+    | json.wrong _    -> 0
+    | json.parsed doc -> match json.find "/params/line" doc json.root with
+      | json.missing    -> 0
+      | json.found line -> match json.integer_of doc line with
+        | json.natural word -> word
+        | json.negative _   -> 0
+        | json.other        -> 0
+```
+
+| Function | Answer |
+| --- | --- |
+| `parse text` | `parsed document`, or `wrong at` with the index of the first byte that does not belong there |
+| `parse_into table text start stop` | The same for a part of a text and a table of the caller |
+| `kind_of document value` | `object`, `array`, `string`, `number`, `yes`, `no` or `null` |
+| `text_of document value` | What a string means. Any other value has its source as text. |
+| `text_width document value`, `text_into region document value at` | How many bytes that takes, and the same into a region of the caller |
+| `is words document value` | Whether the value is a string that means these words |
+| `integer_of document value` | `natural word`, `negative word` or `other` |
+| `source_of document value` | Where the value starts and stops in the text |
+| `member name document value` | `found value` for a name of an object, or `missing` |
+| `find pointer document value` | The same for a JSON Pointer of RFC 6901, such as `"/params/line"` or `"/items/0"` |
+| `inside document value` | The first row that a container holds and the row after its last one |
+| `after document row`, `value_of name` | The next item or name, and the value of a name |
+
+An object with the same name twice is wrong, since two programs can read it in
+two ways. So is an escape for half of a pair of UTF-16. The nesting has no
+limit. The text has to be UTF-8, and
+[`utf8_valid_prefix`](../text/README.md#borrowed-text) checks that.
+
+A row takes twelve bytes. `parse` makes a table of the right size. A program
+that reads one line after the other, as in JSON Lines, takes one table for all
+of them:
+
+```lyren
+let env.std.encoding.json
+
+let env.std.text.scan
+
+// How many lines are a value.
+let count_lines :=
+  | (table text : bytes) (start sum : u32) : u32 -> match start with
+    | _ when start < size text -> (
+      let stop := scan.line_end text start;
+      let here := match json.parse_into table text start stop with
+        | json.parsed _ -> 1
+        | json.wrong _  -> 0;
+      count_lines table text (stop + 1) (sum + here)
+    )
+    | _                        -> sum
+```
+
+[strings.lyr](json/strings.lyr) is the form of one string.
+
+| Function | Answer |
+| --- | --- |
+| `strings.encode text` | The text in quotes |
+| `strings.into region text at`, `strings.width text` | The same into a region of the caller, and how many bytes that takes |
+| `strings.print text`, `strings.print_part text start stop` | 0, after it wrote the text in quotes to the output |
+| `strings.decode text` | `means data`, or `wrong at` as above |
+| `strings.check text at stop` | `ends at` for the string that starts at an index of a larger text, or `fails at` |
+| `strings.decoded_width text at`, `strings.decode_into region text start at` | How many bytes a checked string means, and those bytes into a region |
+| `strings.means_part words start stop text at` | Whether a checked string means a part of another text |
