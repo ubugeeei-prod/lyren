@@ -429,6 +429,15 @@ so with one more before the last the unit is unsupported.
 a comparison past the first 64 is no evidence
 ```
 
+Numerals of one literal share an open type until a use fixes it. When each
+numeral led to the next one, a literal of 900 ran out of native fuel without
+a verdict. Now all of them lead to the first, and the suite writes one of
+2,001.
+
+```text
+a literal of 2001 open numerals is accepted
+```
+
 A constant that names another one, as `let other := three`, is the same
 number as a divisor. The checker follows at most eight of them, since each
 takes a search. The suite writes chains of 8 and of 119 constants. The first
