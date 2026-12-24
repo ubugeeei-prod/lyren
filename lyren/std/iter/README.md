@@ -60,16 +60,16 @@ skip, so each pull does a bounded amount of work.
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
 | `find_map change t` | iter.find_map: the transform of the first item whose transform stays in u32, passing over the others and pulling nothing after it | the same |
-| `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
-| `all_items test t` | iter.all: whether every item passes, stopping at the first that fails | `answered`, `answer_failed` |
+| `any_item test t` | iter.any with the pulls of find_item | `confirmed`, `refuted`, `answer_failed` |
+| `all_items test t` | iter.all: whether every item passes, stopping at the first that fails | `confirmed`, `refuted`, `answer_failed` |
 | `last_item t`, `max_item t`, `min_item t` | iter.last, iter.max and iter.min, pulling every item | `some_item`, `no_item`, `item_failed` |
 | `max_by_key key t`, `min_by_key key t` | iter.max_by_key and min_by_key: the item whose `word_map` key is largest, the last of equal keys, or smallest, the first of them; `distance_to c` keys by the absolute difference to c | the same |
 | `nth_item n t`, `position_of test t` | iter.nth: the item after n others; iter.position: the index of the first item that passes; both stop there | the same |
-| `compare_items other t`, `equal_items other t` | iter.cmp and iter.eq: the items of t against those of other in order, stopping at the first difference | `ordered` with `less`, `equal` or `greater`, or `compare_failed`; `answered`, `answer_failed` |
-| `less_items other t`, `less_or_equal_items`, `greater_items`, `greater_or_equal_items`, `unequal_items` | iter.lt, le, gt, ge and ne, each from one comparison with its pulls; `compare_items` is also iter.partial_cmp, since words are totally ordered | `answered`, `answer_failed` |
-| `is_sorted t`, `is_sorted_by_key key t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is; is_sorted_by_key: the same of the items' `word_map` keys | `answered`, `answer_failed` |
+| `compare_items other t`, `equal_items other t` | iter.cmp and iter.eq: the items of t against those of other in order, stopping at the first difference | `ordered` with `less`, `equal` or `greater`, or `compare_failed`; `confirmed`, `refuted`, `answer_failed` |
+| `less_items other t`, `less_or_equal_items`, `greater_items`, `greater_or_equal_items`, `unequal_items` | iter.lt, le, gt, ge and ne, each from one comparison with its pulls; `compare_items` is also iter.partial_cmp, since words are totally ordered | `confirmed`, `refuted`, `answer_failed` |
+| `is_sorted t`, `is_sorted_by_key key t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is; is_sorted_by_key: the same of the items' `word_map` keys | `confirmed`, `refuted`, `answer_failed` |
 | `reduce_items step t` | iter.reduce: the fold of the items with `minus_item` or `append_digit` from the first item | `some_item`, `no_item` for an empty traversal, `item_failed` |
-| `partition test t` | iter.partition: the items that pass and those that do not, in two regions that grow | `partitioned (yes, no)`, `partition_failed` |
+| `partition test t` | iter.partition: the items that pass and those that do not, in two regions that grow | `partitioned (matching, others)`, `partition_failed` |
 | `unzip pairs` | iter.unzip of a zip in [zip.lyr](zip.lyr): the left and the right items in two regions that grow | `unzipped_into (lefts, rights)`, `unzip_failed` |
 | `zip right left` | iter.zip in [zip.lyr](zip.lyr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `exact_remaining t` | the exact-length evidence of t in [exact.lyr](exact.lyr), without pulling | `exactly n`, `not_exact` |
@@ -129,13 +129,12 @@ every pull, stage effect and failure, as 43-operations.md requires.
 `last_item`, `max_item` and `min_item` pull every item for the same
 reason, though a span knows its last word, while `nth_item`,
 `position_of` and `all_items` stop at the item that decides them. A
-filter's skip is not an item for nth and position. These carry the word
-kept so far in their state and build a result only at the end, so a
-pull allocates nothing. `max_by_key` and `min_by_key` pull every item
-too and also carry the key of the word they keep: as in Rust, an equal
-key replaces it when looking for the largest and does not when looking
-for the smallest, and a key that leaves u32 fails at its item, since it
-cannot be compared.
+filter's skip is not an item for nth and position. The state carries the
+item kept so far, and the first item starts it, so a pull allocates
+nothing. `max_by_key` and `min_by_key` pull every item too and also carry
+the key of the word they keep: as in Rust, an equal key replaces it when
+looking for the largest and does not when looking for the smallest, and a
+key that leaves u32 fails at its item, since it cannot be compared.
 
 `compare_items other t` pulls `t`, the pipeline input, and then `other`
 in each round, as `zip` does, passing over skips on either side. The
