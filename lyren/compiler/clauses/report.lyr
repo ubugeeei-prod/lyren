@@ -1,6 +1,97 @@
 // Read a single C0 Ecode@offset line followed by the original source.
 // Reject malformed input before printing a diagnostic.
-let reason :=
+
+let main :=
+  | (_ : u32) -> match read 0 with
+    | 69 -> (
+      let code := number 64 (digit (read 0));
+      let at   := number 10 (digit (read 0));
+      let b    := alloc 122880;
+      report b code at (source b 0)
+    )
+    | _  -> write 256
+
+let number :=
+  | (stop n : u32) : u32 -> (
+    let x := read 0;
+    match x = stop with
+      | true  -> n
+      | false -> number stop (extend n (digit x))
+  )
+
+let extend :=
+  | (n x : u32) : u32 -> match true with
+    | _ when n < 429496729 -> n * 10 + x
+    | _ when 429496729 < n -> write 256
+    | _ when x < 6         -> 4294967290 + x
+    | _                    -> write 256
+
+let digit :=
+  | (x : u32) : u32 -> match x - 48 < 10 with
+    | true  -> x - 48
+    | false -> write 256
+
+let report :=
+  | (b : bytes) (code at end : u32) : u32 -> match end < at with
+    | true  -> write 256
+    | false -> (
+      let (line, column, start) := locate b at 0 1 0;
+      let _ := print_location line column;
+      let _ := print_error code (reason code) (at = end);
+      let _ := excerpt b start end;
+      let _ := indent b start at;
+      write 10
+    )
+
+// Columns count bytes from one, like the compiler's source lint.
+let locate :=
+  | (b : bytes) (at i line start : u32) : (u32, u32, u32) ->
+    match i = at with
+      | true  -> (line, at - start + 1, start)
+      | false -> match get (b, i) with
+        | 10 -> locate b at (i + 1) (line + 1) (i + 1)
+        | _  -> locate b at (i + 1) line start
+
+let print_location :=
+  | (line column : u32) : u32 -> (
+    let _ := print line;
+    let _ := write 58;
+    print column
+  )
+
+let print :=
+  | (0 : u32)   : u32 -> write 48
+  | (n : u32)   : u32 -> digits n
+  | (s : bytes) : u32 -> text s 0
+  | true : u32        -> text " (end of input)" 0
+  | false : u32       -> 0
+
+let digits :=
+  | 0 : u32 -> 0
+  | n : u32 -> (
+    let _ := digits (n / 10);
+    write (48 + n % 10)
+  )
+
+let text :=
+  | (b : bytes) (i : u32) : u32 -> match i = size b with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (b, i));
+      text b (i + 1)
+    )
+
+let print_error :=
+  | (code : u32) (message : bytes) (eof : bool) : u32 -> (
+    let _ := print ": error[E";
+    let _ := print code;
+    let _ := print "]: ";
+    let _ := print message;
+    let _ := print eof;
+    write 10
+  )
+
+let reason : u32 -> bytes :=
   | 1  -> "source too large"
   | 2  -> "invalid source byte"
   | 3  -> "symbol table full"
@@ -37,61 +128,6 @@ let reason :=
   | 57 -> "supply an argument to select a clause"
   | _  -> "unknown diagnostic"
 
-let digit :=
-  | (x : u32) -> match x - 48 < 10 with
-    | true  -> x - 48
-    | false -> write 256
-
-let extend :=
-  | (n x : u32) -> match true with
-    | _ when n < 429496729 -> n * 10 + x
-    | _ when 429496729 < n -> write 256
-    | _ when x < 6         -> 4294967290 + x
-    | _                    -> write 256
-
-let number :=
-  | (stop n : u32) : u32 -> (
-    let x := read 0;
-    match x = stop with
-      | true  -> n
-      | false -> number stop (extend n (digit x))
-  )
-
-let source :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295 -> i
-      | _ -> (
-        let _ := put (b, i, x);
-        source b (i + 1)
-      )
-  )
-
-// Columns count bytes from one, like the compiler's source lint.
-let locate :=
-  | (b : bytes) (at i line start : u32) : (u32, u32, u32) ->
-    match i = at with
-      | true  -> (line, at - start + 1, start)
-      | false -> match get (b, i) with
-        | 10 -> locate b at (i + 1) (line + 1) (i + 1)
-        | _  -> locate b at (i + 1) line start
-
-let visible :=
-  | 9 -> 9
-  | n -> (match n - 32 < 95 with
-    | true  -> n
-    | false -> 63)
-
-let padding :=
-  | 9 -> 9
-  | _ -> 32
-
-let before_lf :=
-  | (b : bytes) (i end : u32) -> match i + 1 < end with
-    | true  -> get (b, i + 1) = 10
-    | false -> false
-
 let excerpt :=
   | (b : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> write 10
@@ -106,6 +142,17 @@ let excerpt :=
         )
     )
 
+let before_lf :=
+  | (b : bytes) (i end : u32) : bool -> match i + 1 < end with
+    | true  -> get (b, i + 1) = 10
+    | false -> false
+
+let visible :=
+  | 9 : u32 -> 9
+  | n : u32 -> (match n - 32 < 95 with
+    | true  -> n
+    | false -> 63)
+
 let indent :=
   | (b : bytes) (i at : u32) : u32 -> match i = at with
     | true  -> write 94
@@ -114,63 +161,17 @@ let indent :=
       indent b (i + 1) at
     )
 
-let text :=
-  | (b : bytes) (i : u32) : u32 -> match i = size b with
-    | true  -> 0
-    | false -> (
-      let _ := write (get (b, i));
-      text b (i + 1)
-    )
+let padding : u32 -> u32 :=
+  | 9 -> 9
+  | _ -> 32
 
-let digits :=
-  | 0 -> 0
-  | n : u32 -> (
-    let _ := digits (n / 10);
-    write (48 + n % 10)
+let source :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> i
+      | _ -> (
+        let _ := put (b, i, x);
+        source b (i + 1)
+      )
   )
-
-let print :=
-  | (0 : u32)   -> write 48
-  | (n : u32)   -> digits n
-  | (s : bytes) -> text s 0
-  | true        -> text " (end of input)" 0
-  | false       -> 0
-
-let print_location :=
-  | (line column : u32) -> (
-    let _ := print line;
-    let _ := write 58;
-    print column
-  )
-
-let print_error :=
-  | (code : u32) (message : bytes) (eof : bool) -> (
-    let _ := print ": error[E";
-    let _ := print code;
-    let _ := print "]: ";
-    let _ := print message;
-    let _ := print eof;
-    write 10
-  )
-
-let report :=
-  | (b : bytes) (code at end : u32) -> match end < at with
-    | true  -> write 256
-    | false -> (
-      let (line, column, start) := locate b at 0 1 0;
-      let _ := print_location line column;
-      let _ := print_error code (reason code) (at = end);
-      let _ := excerpt b start end;
-      let _ := indent b start at;
-      write 10
-    )
-
-let main :=
-  | (_ : u32) -> match read 0 with
-    | 69 -> (
-      let code := number 64 (digit (read 0));
-      let at   := number 10 (digit (read 0));
-      let b    := alloc 122880;
-      report b code at (source b 0)
-    )
-    | _  -> write 256
