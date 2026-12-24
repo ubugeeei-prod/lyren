@@ -108,13 +108,11 @@ let appended :=
     | _ when get (b, n - 1) = 10 -> cat current (literal "\n")   block
     | _                          -> cat current (literal "\n\n") block
 
-// Actions extend those of owned files: 5 marks an incomplete or repeated
-// block, 6 a configuration that already claims Lyren and 7 a file over
-// 256 KiB, which setup does not edit.
-let block_merge :=
-  | (current block : u32) (style : block_style) : (u32, u32) ->
+// Setup does not edit a file over 256 KiB.
+let block_setup :=
+  | (current block : u32) (style : block_style) : verdict ->
     match length current with
-      | _ when 262144 < length current -> (7, 0)
+      | _ when 262144 < length current -> refuse oversized_file
       | _ -> merge_lines current (buffer current) (length current) block style
 
 // Where setup's block is in a file: from the start of its begin marker to
@@ -153,32 +151,25 @@ let only_block :=
   )
 
 let merge_lines :=
-  | (current : u32) (b : bytes) (n block : u32) (style : block_style) : (u32, u32) ->
+  | (current : u32) (b : bytes) (n block : u32) (style : block_style) : verdict ->
     match find_block b n style with
-      | broken_block             -> (5, 0)
+      | broken_block             -> refuse ambiguous_block
       | one_block (begin, after) -> replaced current b n block begin after style
       | no_block -> match current with
-        | _ when claimed_between b 0 n style -> (6, 0)
-        | _                                  -> (2, appended current b n block)
+        | _ when claimed_between b 0 n style -> refuse claimed_elsewhere
+        | _ -> allow (update (appended current b n block))
 
 // Replace the only block in place.
 let replaced :=
   | (current : u32) (b : bytes) (n block begin after : u32) (style : block_style) :
-    (u32, u32) -> (
+    verdict -> (
       let edited := cat (slice current 0 begin) block (slice current after n);
       match current with
-        | _ when claimed_between b 0 begin style -> (6, 0)
-        | _ when claimed_between b after n style -> (6, 0)
-        | _ when same edited current             -> (0, current)
-        | _                                      -> (2, edited)
+        | _ when claimed_between b 0 begin style -> refuse claimed_elsewhere
+        | _ when claimed_between b after n style -> refuse claimed_elsewhere
+        | _ when same edited current             -> allow unchanged
+        | _                                      -> allow (update edited)
     )
-
-let block_action :=
-  | (state : target_state) (block : u32) (style : block_style) : (u32, u32) ->
-    match state with
-      | absent_target          -> (1, block)
-      | blocked_target         -> (4, 0)
-      | present_target current -> block_merge current block style
 
 let blank_byte :=
   | 9  -> true
@@ -230,24 +221,33 @@ let find_array :=
 
 // VS Code and its forks list installed extensions in extensions.json, one
 // JSON array written as a single value. Setup adds one entry and keeps the
-// rest. Actions: 8 marks a missing registry, 9 another lyren.lyren entry
-// and 10 a file that is not an array.
+// rest.
 let registry_merge :=
-  | (current : u32) (b : bytes) (n entry : u32) : (u32, u32) ->
-    match find_array b n with
-      | no_array -> (10, 0)
-      | array_at (open, close) -> (
-        let ours := "\"relativeLocation\":\"lyren.lyren-0.1.0\"";
-        match current with
-          | _ when has_text b open close ours              -> (0, current)
-          | _ when has_text b open close "\"lyren.lyren\"" -> (9, 0)
-          | _ -> (2, registry_insert current b open close entry)
-      )
+  | (current : u32) (b : bytes) (n entry : u32) : verdict -> match find_array b n with
+    | no_array -> refuse unknown_registry
+    | array_at (open, close) -> (
+      let ours := "\"relativeLocation\":\"lyren.lyren-0.1.0\"";
+      match current with
+        | _ when has_text b open close ours              -> allow unchanged
+        | _ when has_text b open close "\"lyren.lyren\"" -> refuse other_extension
+        | _ -> allow (update (registry_insert current b open close entry))
+    )
 
-let registry_action :=
-  | (state : target_state) (entry : u32) : (u32, u32) -> match state with
-    | absent_target  -> (8, 0)
-    | blocked_target -> (4, 0)
-    | present_target current -> match length current with
-      | _ when 262144 < length current -> (7, 0)
-      | _ -> registry_merge current (buffer current) (length current) entry
+let registry_setup :=
+  | (current entry : u32) : verdict -> match length current with
+    | _ when 262144 < length current -> refuse oversized_file
+    | _ -> registry_merge current (buffer current) (length current) entry
+
+// Only the editor itself creates its registry.
+let setup_verdict :=
+  | (state : target_state) (wanted : u32) (place : placement) : verdict ->
+    match state with
+      | blocked_target -> refuse unreadable_file
+      | absent_target  -> match place with
+        | own_file       -> allow (create wanted)
+        | user_block _   -> allow (create wanted)
+        | registry_entry -> refuse missing_registry
+      | present_target current -> match place with
+        | own_file         -> owned_setup current wanted
+        | user_block style -> block_setup current wanted style
+        | registry_entry   -> registry_setup current wanted

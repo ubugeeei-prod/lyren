@@ -4,16 +4,19 @@
 // ambiguous block or registry stops the run before any change, as in
 // setup. A directory goes only when it is setup's own and empty.
 
-// Removal actions: 11 deletes a file, 12 rewrites a user's file without
-// setup's part and 13 keeps a file that setup did not write. 0 means
-// nothing to remove. Conflicts keep setup's codes and messages.
-let owned_removal :=
-  | (state : target_state) (wanted : u32) : (u32, u32) -> match state with
-    | absent_target  -> (0,  0)
-    | blocked_target -> (13, 0)
-    | present_target current -> match current with
-      | _ when same_owner current wanted -> (11, 0)
-      | _                                -> (13, 0)
+// Removal takes a file of setup's, updates a user's file without setup's
+// part and keeps a file that setup did not write.
+let removal_verdict :=
+  | (state : target_state) (wanted : u32) (place : placement) : verdict ->
+    match state with
+      | absent_target  -> nothing
+      | blocked_target -> allow keep
+      | present_target current -> match place with
+        | user_block style -> block_removal current style
+        | registry_entry   -> registry_removal current wanted
+        | own_file -> match current with
+          | _ when same_owner current wanted -> allow remove
+          | _                                -> allow keep
 
 // A block that ends the file also takes the blank line setup put before it.
 let block_start :=
@@ -25,28 +28,25 @@ let block_start :=
 
 // A file that held only the block was setup's, so it goes too.
 let unblocked :=
-  | (current : u32) (b : bytes) (n begin after : u32) : (u32, u32) -> (
+  | (current : u32) (b : bytes) (n begin after : u32) : verdict -> (
     let start := block_start b begin after n;
     let rest  := append (slice current 0 start) (slice current after n);
     match length rest with
-      | 0 -> (11, 0)
-      | _ -> (12, rest)
+      | 0 -> allow remove
+      | _ -> allow (update rest)
   )
 
 let block_unmerge :=
-  | (current : u32) (b : bytes) (n : u32) (style : block_style) : (u32, u32) ->
+  | (current : u32) (b : bytes) (n : u32) (style : block_style) : verdict ->
     match find_block b n style with
-      | no_block                 -> (0, 0)
-      | broken_block             -> (5, 0)
+      | no_block                 -> nothing
+      | broken_block             -> refuse ambiguous_block
       | one_block (begin, after) -> unblocked current b n begin after
 
 let block_removal :=
-  | (state : target_state) (style : block_style) : (u32, u32) -> match state with
-    | absent_target  -> (0,  0)
-    | blocked_target -> (13, 0)
-    | present_target current -> match length current with
-      | _ when 262144 < length current -> (7, 0)
-      | _ -> block_unmerge current (buffer current) (length current) style
+  | (current : u32) (style : block_style) : verdict -> match length current with
+    | _ when 262144 < length current -> refuse oversized_file
+    | _ -> block_unmerge current (buffer current) (length current) style
 
 let find_bytes :=
   | (b : bytes) (i n : u32) (text : bytes) (k : u32) : u32 -> match true with
@@ -66,60 +66,20 @@ let without_entry :=
 // Only the exact entry setup wrote is setup's to remove. An entry that the
 // editor rewrote or another lyren.lyren stops the run.
 let registry_unlist :=
-  | (current : u32) (b : bytes) (n entry : u32) : (u32, u32) -> (
+  | (current : u32) (b : bytes) (n entry : u32) : verdict -> (
     let k     := length entry;
     let at    := find_bytes b 0 n (buffer entry) k;
     let named := find_bytes b 0 n "\"lyren.lyren\"" 13;
     match n with
-      | _ when named = n -> (0, 0)
-      | _ when at = n    -> (9, 0)
-      | _                -> (12, without_entry current b n at k)
+      | _ when named = n -> nothing
+      | _ when at = n    -> refuse other_extension
+      | _                -> allow (update (without_entry current b n at k))
   )
 
 let registry_removal :=
-  | (state : target_state) (entry : u32) : (u32, u32) -> match state with
-    | absent_target  -> (0,  0)
-    | blocked_target -> (13, 0)
-    | present_target current -> match length current with
-      | _ when 262144 < length current -> (7, 0)
-      | _ -> registry_unlist current (buffer current) (length current) entry
-
-let store_row :=
-  | (rows : bytes) (count editor action path contents : u32) : u32 -> (
-    let at := count * 16;
-    let _  := store_word rows at editor;
-    let _  := store_word rows (at + 4)  action;
-    let _  := store_word rows (at + 8)  path;
-    let _  := store_word rows (at + 12) contents;
-    count + 1
-  )
-
-let removal_files :=
-  | (rows : bytes) (count editor index : u32) (places : editor_places) (driver : u32) :
-    u32 -> match index = file_count editor with
-      | true  -> count
-      | false -> (
-        let (path, wanted, place) := editor_target editor index places driver;
-        let (action, contents) := match place with
-          | own_file         -> owned_removal (observed path) wanted
-          | user_block style -> block_removal (observed path) style
-          | registry_entry   -> registry_removal (observed path) wanted;
-        let next := match action with
-          | 0 -> count
-          | _ -> store_row rows count editor action path contents;
-        removal_files rows next editor (index + 1) places driver
-      )
-
-let removal_editors :=
-  | (rows : bytes) (count mask editor : u32) (places : editor_places) : u32 ->
-    match editor = editor_count with
-      | true  -> count
-      | false -> (
-        let next := match selected (mask, editor) with
-          | false -> count
-          | true  -> removal_files rows count editor 0 places (driver_beside 0);
-        removal_editors rows next mask (editor + 1) places
-      )
+  | (current entry : u32) : verdict -> match length current with
+    | _ when 262144 < length current -> refuse oversized_file
+    | _ -> registry_unlist current (buffer current) (length current) entry
 
 // rmdir removes only an empty directory. Its complaint about one that
 // still holds files is expected, so it goes to /dev/null.
@@ -151,35 +111,6 @@ let discard :=
       | _ -> path_fail path " could not be removed.";
     prune (parent_of path)
   )
-
-let removal_word :=
-  | (action : u32) (dry : bool) : bytes -> match action with
-    | 11 when dry -> "remove"
-    | 11          -> "removed"
-    | 12 when dry -> "update"
-    | 12          -> "updated"
-    | _ when dry  -> "keep"
-    | _           -> "kept"
-
-let removal_apply :=
-  | (rows : bytes) (i count : u32) (dry : bool) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
-      let at     := i * 16;
-      let action := load_word rows (at + 4);
-      let path   := load_word rows (at + 8);
-      let _      := match dry with
-        | true  -> 0
-        | false -> match action with
-          | 11 -> discard path
-          | 12 -> publish path (load_word rows (at + 12))
-          | _  -> 0;
-      let _ := padded (editor_name (load_word rows at)) 10;
-      let _ := padded (removal_word action dry) 11;
-      let _ := emit_data 1 path;
-      let _ := text_part 1 "\n";
-      removal_apply rows (i + 1) count dry
-    )
 
 // Setup's own directories above the parents of its files, innermost
 // first. Removing a file already tried its parent.
@@ -217,33 +148,22 @@ let prune_editors :=
       prune_editors mask (editor + 1) places
     )
 
-let removals :=
-  | (rows : bytes) (i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> match load_word rows (i * 16 + 4) with
-      | 13 -> removals rows (i + 1) count
-      | _  -> 1 + removals rows (i + 1) count
-
 // Without names, remove from every editor setup supports.
 let remove_editors :=
   | (places : editor_places) : u32 -> (
-    let (named, dry) := setup_options 3 0 false;
+    let (named, run) := setup_options 3 0 real_run;
     let mask := match named with
       | 0 -> editor_bit editor_count - 1
       | _ -> named;
-
-    // Each editor has at most eight files, and each row takes 16 bytes.
-    let rows  := alloc (editor_count * 128);
-    let count := removal_editors rows 0 mask 0 places;
-    let _     := match conflicts rows 0 count 0 with
-      | 0 -> 0
-      | _ -> editor_fail "No files changed.";
-    let _ := removal_apply rows 0 count dry;
-    let _ := match dry with
-      | true  -> 0
-      | false -> prune_editors mask 0 places;
-    match true with
-      | _ when removals rows 0 count = 0 -> text_line 1 "Nothing to remove."
-      | _ when dry -> text_line 1 "Dry run. No files changed."
-      | _          -> 0
+    let steps := plan_files take_back mask 0 0 places (driver_beside 0);
+    let _     := stop_on_conflict steps 0;
+    let edits := apply_plan steps run 0;
+    let _     := match run with
+      | dry_run  -> 0
+      | real_run -> prune_editors mask 0 places;
+    match edits with
+      | 0 -> text_line 1 "Nothing to remove."
+      | _ -> match run with
+        | dry_run  -> text_line 1 "Dry run. No files changed."
+        | real_run -> 0
   )

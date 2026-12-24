@@ -76,69 +76,78 @@ let list_editors :=
     list_rows (found_mask places 0 0) 0
   )
 
-// A row holds the editor, the action, the target path and the complete
-// contents to write. For a block those are the user's file with the block.
+// Setup writes its text, and removal takes it back.
+let intent := (
+  | set_up
+  | take_back
+)
+
+// A dry run prints the plan and changes nothing.
+let run_mode := (
+  | dry_run
+  | real_run
+)
+
+// The targets of a run in order. A target has its editor, its path and
+// what to do there, and a conflict its path and the reason.
+let plan := (
+  | planned
+  | target (u32, u32, step, plan)
+  | conflict (u32, refusal, plan)
+)
+
+let add_target :=
+  | (editor path : u32) (answer : verdict) (rest : plan) : plan -> match answer with
+    | nothing    -> rest
+    | allow todo -> target (editor, path, todo, rest)
+    | refuse why -> conflict (path, why, rest)
+
+// Look at every file of the selected editors in the order of the list.
 let plan_files :=
-  | (rows : bytes) (count editor index : u32) (places : editor_places) (driver : u32) :
-    u32 -> match index = file_count editor with
-      | true  -> count
-      | false -> (
+  | (aim : intent) (mask editor index : u32) (places : editor_places) (driver : u32) :
+    plan -> match editor with
+      | _ when editor = editor_count -> planned
+      | _ when index = selected_files mask editor ->
+        plan_files aim mask (editor + 1) 0 places driver
+      | _ -> (
         let (path, wanted, place) := editor_target editor index places driver;
-        let (action, contents) := match place with
-          | own_file         -> (target_action (observed path) wanted, wanted)
-          | user_block style -> block_action (observed path) wanted style
-          | registry_entry   -> registry_action (observed path) wanted;
-        let at := count * 16;
-        let _  := store_word rows at editor;
-        let _  := store_word rows (at + 4)  action;
-        let _  := store_word rows (at + 8)  path;
-        let _  := store_word rows (at + 12) contents;
-        plan_files rows (count + 1) editor (index + 1) places driver
+        let answer := match aim with
+          | set_up    -> setup_verdict (observed path) wanted place
+          | take_back -> removal_verdict (observed path) wanted place;
+        let rest := plan_files aim mask editor (index + 1) places driver;
+        add_target editor path answer rest
       )
 
-let plan_editors :=
-  | (rows : bytes) (count mask editor : u32) (places : editor_places) : u32 ->
-    match editor = editor_count with
-      | true  -> count
-      | false -> (
-        let next := match selected (mask, editor) with
-          | false -> count
-          | true  -> plan_files rows count editor 0 places (driver_beside 0);
-        plan_editors rows next mask (editor + 1) places
-      )
+let selected_files :=
+  | (mask editor : u32) : u32 -> match mask with
+    | _ when selected (mask, editor) -> file_count editor
+    | _                              -> 0
 
-let blocked_reason :=
-  | 3 -> " exists and was not written by lyren editor setup."
-  | 4 -> " is a symbolic link, a directory, unreadable or over 1 MiB."
-  | 5 -> " has an incomplete or repeated lyren editor setup block."
-  | 6 -> " already configures Lyren outside the lyren editor setup block."
-  | 7 -> " is over 256 KiB, the limit for a file that setup edits."
-  | 8 -> " does not exist. Start the editor once, then run setup again."
-  | 9 -> " lists another lyren.lyren. Uninstall it in the editor first."
-  | _ -> " is not a JSON array, so setup cannot add its extension."
-
-// Actions 3 through 10 are conflicts. Setup acts on 0 through 2 and
-// removal on 11 through 13.
-let conflicting :=
-  | (action : u32) : bool -> action - 3 < 8
+let refusal_text : refusal -> bytes :=
+  | foreign_file    -> " exists and was not written by lyren editor setup."
+  | unreadable_file -> " is a symbolic link, a directory, unreadable or over 1 MiB."
+  | ambiguous_block -> " has an incomplete or repeated lyren editor setup block."
+  | claimed_elsewhere ->
+    " already configures Lyren outside the lyren editor setup block."
+  | oversized_file    -> " is over 256 KiB, the limit for a file that setup edits."
+  | missing_registry  ->
+    " does not exist. Start the editor once, then run setup again."
+  | other_extension   ->
+    " lists another lyren.lyren. Uninstall it in the editor first."
+  | unknown_registry  -> " is not a JSON array, so setup cannot add its extension."
 
 // Report every conflict before stopping, so one run lists them all.
-let conflicts :=
-  | (rows : bytes) (i count found : u32) : u32 -> match i = count with
-    | true  -> found
-    | false -> (
-      let action := load_word rows (i * 16 + 4);
-      let _      := match conflicting action with
-        | false -> 0
-        | true  -> (
-          let _ := text_part 2 "lyren: ";
-          let _ := emit_data 2 (load_word rows (i * 16 + 8));
-          text_line 2 (blocked_reason action)
-        );
-      let more := match conflicting action with
-        | false -> found
-        | true  -> found + 1;
-      conflicts rows (i + 1) count more
+let stop_on_conflict :=
+  | (steps : plan) (conflicts : u32) : u32 -> match steps with
+    | planned -> match conflicts with
+      | 0 -> 0
+      | _ -> editor_fail "No files changed."
+    | target (_, _, _, rest)     -> stop_on_conflict rest conflicts
+    | conflict (path, why, rest) -> (
+      let _ := text_part 2 "lyren: ";
+      let _ := emit_data 2 path;
+      let _ := text_line 2 (refusal_text why);
+      stop_on_conflict rest (conflicts + 1)
     )
 
 let parent_of :=
@@ -155,14 +164,14 @@ let make_directory :=
 // Create every parent before writing any file, so a failure here leaves
 // each target as it was.
 let make_parents :=
-  | (rows : bytes) (i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
-      let path := load_word rows (i * 16 + 8);
-      let _    := match load_word rows (i * 16 + 4) with
+  | (steps : plan) : u32 -> match steps with
+    | planned               -> 0
+    | conflict (_, _, rest) -> make_parents rest
+    | target (_, path, todo, rest) -> (
+      let _ := match step_edits todo with
         | 0 -> 0
         | _ -> make_directory (parent_of path);
-      make_parents rows (i + 1) count
+      make_parents rest
     )
 
 // Write a complete copy beside the target, then rename it into place.
@@ -182,73 +191,79 @@ let publish :=
       | _ -> path_fail path " could not be replaced."
   )
 
-let action_word :=
-  | (action : u32) (dry : bool) : bytes -> match action with
-    | 0          -> "unchanged"
-    | 1 when dry -> "create"
-    | 1          -> "created"
-    | _ when dry -> "update"
-    | _          -> "updated"
+// How many files a step changes.
+let step_edits : step -> u32 :=
+  | create _  -> 1
+  | update _  -> 1
+  | remove    -> 1
+  | unchanged -> 0
+  | keep      -> 0
+
+let step_word :=
+  | (todo : step) (run : run_mode) : bytes -> match todo with
+    | create _  -> tense run "create" "created"
+    | update _  -> tense run "update" "updated"
+    | remove    -> tense run "remove" "removed"
+    | keep      -> tense run "keep"   "kept"
+    | unchanged -> "unchanged"
+
+let tense :=
+  | (run : run_mode) (present past : bytes) : bytes -> match run with
+    | dry_run  -> present
+    | real_run -> past
+
+let perform :=
+  | (path : u32) (todo : step) : u32 -> match todo with
+    | create text -> publish path text
+    | update text -> publish path text
+    | remove      -> discard path
+    | unchanged   -> 0
+    | keep        -> 0
 
 // Print each row once its file is in place. A failure leaves the rows
-// already printed as the complete list of changes.
-let apply_rows :=
-  | (rows : bytes) (i count : u32) (dry : bool) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
-      let at     := i * 16;
-      let action := load_word rows (at + 4);
-      let path   := load_word rows (at + 8);
-      let _      := match action = 0 with
-        | true  -> 0
-        | false -> match dry with
-          | true  -> 0
-          | false -> publish path (load_word rows (at + 12));
-      let _ := padded (editor_name (load_word rows at)) 10;
-      let _ := padded (action_word action dry) 11;
+// already printed as the complete list of changes. The result is how many
+// files a real run changes.
+let apply_plan :=
+  | (steps : plan) (run : run_mode) (edits : u32) : u32 -> match steps with
+    | planned               -> edits
+    | conflict (_, _, rest) -> apply_plan rest run edits
+    | target (editor, path, todo, rest) -> (
+      let _ := match run with
+        | dry_run  -> 0
+        | real_run -> perform path todo;
+      let _ := padded (editor_name editor) 10;
+      let _ := padded (step_word todo run) 11;
       let _ := emit_data 1 path;
       let _ := text_part 1 "\n";
-      apply_rows rows (i + 1) count dry
+      apply_plan rest run (edits + step_edits todo)
     )
 
-let changed :=
-  | (rows : bytes) (i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> match load_word rows (i * 16 + 4) with
-      | 0 -> changed rows (i + 1) count
-      | _ -> 1 + changed rows (i + 1) count
-
 let setup_options :=
-  | (i mask : u32) (dry : bool) : (u32, bool) -> match true with
-    | _ when i = argc 0              -> (mask, dry)
-    | _ when arg_is (i, "--dry-run") -> setup_options (i + 1) mask true
-    | _ -> setup_options (i + 1) (with_editor mask (editor_index i 0)) dry
+  | (i mask : u32) (run : run_mode) : (u32, run_mode) -> match true with
+    | _ when i = argc 0              -> (mask, run)
+    | _ when arg_is (i, "--dry-run") -> setup_options (i + 1) mask dry_run
+    | _ -> setup_options (i + 1) (with_editor mask (editor_index i 0)) run
 
 let setup_editors :=
   | (places : editor_places) : u32 -> (
-    let (named, dry) := setup_options 3 0 false;
+    let (named, run) := setup_options 3 0 real_run;
     let mask := match named with
       | 0 -> found_mask places 0 0
       | _ -> named;
     let none :=
       "No supported editor was found. Name one, as in lyren editor setup vim.";
-    let _ := editor_ensure (0 < mask) none;
-
-    // Each editor has at most eight files, and each row takes 16 bytes.
-    let rows  := alloc (editor_count * 128);
-    let count := plan_editors rows 0 mask 0 places;
-    let _     := match conflicts rows 0 count 0 with
-      | 0 -> 0
-      | _ -> editor_fail "No files changed.";
-    let _ := match dry with
-      | true  -> 0
-      | false -> make_parents rows 0 count;
-    let _     := apply_rows rows 0 count dry;
-    let edits := changed rows 0 count;
-    match true with
-      | _ when dry       -> text_line 1 "Dry run. No files changed."
-      | _ when edits = 0 -> 0
-      | _                -> text_line 1 "Restart the editor to load the changes."
+    let _     := editor_ensure (0 < mask) none;
+    let steps := plan_files set_up mask 0 0 places (driver_beside 0);
+    let _     := stop_on_conflict steps 0;
+    let _     := match run with
+      | dry_run  -> 0
+      | real_run -> make_parents steps;
+    let edits := apply_plan steps run 0;
+    match run with
+      | dry_run  -> text_line 1 "Dry run. No files changed."
+      | real_run -> match edits with
+        | 0 -> 0
+        | _ -> text_line 1 "Restart the editor to load the changes."
   )
 
 let help_requested :=
