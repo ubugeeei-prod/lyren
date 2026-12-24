@@ -1,0 +1,317 @@
+// A lint task with a rule runs a program of the repository on the text files
+// that Git tracks. One run reads many files. Each comes as its path, NUL, its
+// bytes and NUL. The program answers each with its findings and NUL.
+
+// Count the files with findings among those without a key in the last stamp.
+// The rule gets their paths from the root on.
+let lint_files :=
+  | (program : linter) (keys : lint_keys) (dir list : u32) : u32 -> (
+    let root  := append dir (literal "/");
+    let files := file_walk (root, list, alloc 8192, alloc 4096);
+    let fd    := io_result (host_memfd "files\x00");
+    let rows  := buffer (stale_files keys files 0 0 fd);
+    check_files program (length root) rows 0 0 0
+  )
+
+// A rule lies in the root's development scope. Refuse a symlinked scope,
+// then resolve the rest like a workspace path. Compile the rule on every run
+// rather than trust an earlier program. The keys cover its code and what
+// starts it, so an edited rule misses every file.
+let rule_linter :=
+  | (dir rule : u32) : (linter, (u32, u32), u32) -> (
+    let base  := append (literal ".work/lint.") (cache_key rule 0 0);
+    let scope := append dir (literal "/.x");
+    let rest  := slice rule 3 (length rule);
+    let path  := match path_status scope with
+      | blocked_path -> 0
+      | absent_path  -> resolve_path scope rest (alloc 0)
+      | present_path -> resolve_path scope rest (alloc 0);
+    let _ := ensure (0 < path) "Expected a lint rule inside .x, without symlinks.\n";
+    let source := optional path;
+    let _      := match source with
+      | 0 -> unread "Missing lint rule " rule
+      | _ -> 0;
+    let code    := native_code source path;
+    let program := match program_place 0 with
+      | in_memory -> repository (prepared code)
+      | in_file   -> (
+        let linked := linked_file code;
+        packaged (linked, buffer linked)
+      );
+    (program, code_key code, base)
+  )
+
+// List the files of the workspace. An entry is a tag, a mode, an object, a
+// stage, TAB, the path and NUL. Where dir is not the root of a checkout, the
+// inputs of the built-in linter take the place of the tracked files.
+let tracked_files :=
+  | (dir graph : u32) : u32 -> match path_status (append dir (literal "/.git")) with
+    | blocked_path -> git_files dir
+    | present_path -> git_files dir
+    | absent_path  -> (
+      let fd   := io_result (host_memfd "files\x00");
+      let rows := buffer (lint_walk dir graph);
+      input_files rows "M 100644 0 0\t" 0 (length dir + 1) fd
+    )
+
+// Git lists a file that differs from its object a second time, with the tag C.
+let git_files :=
+  | (dir : u32) : u32 -> (
+    let options := literal "\x00ls-files\x00-z\x00-t\x00-s\x00-c\x00-m";
+    let command := cat (literal "/usr/bin/git\x00-C\x00") dir options;
+    let entries := filter_result (buffer command) 0;
+    match entries < 2147483648 with
+      | true  -> entries
+      | false -> fail "Cannot list the tracked files with /usr/bin/git.\n"
+  )
+
+// The zero byte behind the rows ends each entry.
+let input_files :=
+  | (rows head : bytes) (i skip fd : u32) : u32 -> match size rows - i with
+    | 1 -> read_fd fd
+    | _ -> (
+      let path := load_word rows i;
+      let _    := write_all fd head 0 (size head);
+      let _    := transfer (data_fd 0) (path + 4 + skip) fd 0 (length path - skip);
+      let _    := write_all fd rows (size rows - 1) 1;
+      input_files rows head (i + 16) skip fd
+    )
+
+// The root with a trailing slash, the list, and windows for one entry and for
+// the name of one file.
+let file_walk := new (u32, u32, bytes, bytes)
+
+// Collect the files without a key, each as a row of its path and source.
+let stale_files :=
+  | (keys : lint_keys) (files : file_walk) (i at fd : u32) : u32 -> (
+    let file_walk (_, list, entry, _) := files;
+    let n := chunk (length list - i, size entry - 1);
+    match n with
+      | 0 -> read_fd fd
+      | _ -> (
+        let _   := position_fd (data_fd 0) (list + 4 + i);
+        let _   := read_all (data_fd 0) entry 0 n;
+        let _   := put (entry, n, 0);
+        let tab := stop entry 0;
+        let end := zero_from entry tab;
+        match end = n with
+          | true  -> fail "Git lists a path that is too long.\n"
+          | false -> (
+            let next := visit_file keys files tab end at fd;
+            stale_files keys files (i + end + 1) next fd
+          )
+      )
+  )
+
+// Git names the object of an unchanged file, so nobody has to open the file for
+// its key. A changed one has no key and is checked each time. Links, submodules
+// and files outside a sparse checkout are no files here.
+let tracked_state := (
+  | unchanged_file
+  | changed_file
+  | no_file
+)
+
+let entry_state :=
+  | (entry : bytes) (end : u32) : tracked_state -> match get (entry, 0) with
+    | 67 -> no_file
+    | 83 -> no_file
+    | _ when 48 < get (entry, 3)        -> no_file
+    | 72 when get (entry, end + 1) = 67 -> changed_file
+    | 72 -> unchanged_file
+    | _  -> changed_file
+
+// Return the place in the last stamp where the search for the next key starts.
+let visit_file :=
+  | (keys : lint_keys) (files : file_walk) (tab end at fd : u32) : u32 -> (
+    let file_walk (_, _, entry, _) := files;
+    match entry_state entry end with
+      | no_file      -> at
+      | changed_file -> add_file files tab end fd at
+      | unchanged_file -> (
+        let next := keep_key keys at (hash_bytes entry 2 end (1, 1));
+        match next with
+          | 0 -> add_file files tab end fd at
+          | _ -> next
+      )
+  )
+
+// Read the file into a row, unless it is gone.
+let add_file :=
+  | (file_walk (root, _, entry, window) : file_walk) (tab end fd at : u32) : u32 -> (
+    let n      := end - tab - 1;
+    let leaf   := reserve n;
+    let _      := write_all (data_fd 0) entry (tab + 1) n;
+    let path   := append root leaf;
+    let source := read_slot (path_bytes path window) 1073741824;
+    match source with
+      | 0 -> at
+      | _ -> (
+        let row := scratch 0;
+        let _   := store_word row 16 path;
+        let _   := store_word row 20 source;
+        let _   := write_all fd row 16 8;
+        at
+      )
+  )
+
+// Check the files of the rows in groups, each in a child, because a look at
+// every byte of a large tree takes more fuel than one process has. The first
+// group has one file, so a rule that never works fails at once. A later one has
+// files up to a mebibyte in all, or a longer one alone.
+let check_files :=
+  | (program : linter) (skip : u32) (rows : bytes) (i limit errors : u32) : u32 ->
+    match size rows - i with
+      | 1 -> errors
+      | _ -> (
+        let end   := group_end rows (i + 8) (length (load_word rows (i + 4))) limit;
+        let pid   := io_result (host_fork 0);
+        let found := match pid with
+          | 0 -> process_exit (check_group program skip rows i end)
+          | _ -> group_errors (io_result (host_wait pid));
+        check_files program skip rows end 1048576 (errors + found)
+      )
+
+let group_end :=
+  | (rows : bytes) (i n limit : u32) : u32 -> match size rows - i with
+    | 1 -> i
+    | _ -> (
+      let total := n + length (load_word rows (i + 4));
+      match limit < total with
+        | true  -> i
+        | false -> group_end rows (i + 8) total limit
+    )
+
+// The status of a child is 64 for findings. Any other failure has its reason on
+// stderr and ends the task.
+let group_errors :=
+  | (status : u32) : u32 -> match status with
+    | 0     -> 0
+    | 16384 -> 1
+    | _     -> process_exit 1
+
+let check_group :=
+  | (program : linter) (skip : u32) (rows : bytes) (i end : u32) : u32 -> (
+    let fd    := io_result (host_memfd "texts\x00");
+    let texts := buffer (text_rows fd rows i end);
+    match run_rule program skip texts 0 (size texts - 1) with
+      | 0 -> 0
+      | _ -> 64
+  )
+
+// Leave out the binary files. Those are the ones with a zero byte, which ends a
+// file in the input of a rule.
+let text_rows :=
+  | (fd : u32) (rows : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> read_fd fd
+    | false -> (
+      let source := load_word rows (i + 4);
+      let limit  := length source;
+      let _      := match zero_in source 0 limit = limit with
+        | true  -> write_all fd rows i 8
+        | false -> 0;
+      text_rows fd rows (i + 8) end
+    )
+
+// Count the files with findings. A trap or spent fuel spoils the answer for all
+// files of a run. Then each half gets a run of its own, down to the file that is
+// to blame.
+let run_rule :=
+  | (program : linter) (skip : u32) (rows : bytes) (i end : u32) : u32 ->
+    match i = end with
+      | true  -> 0
+      | false -> (
+        let fd     := io_result (host_memfd "group\x00");
+        let _      := write_files fd skip rows i end;
+        let answer := lint_report program (read_fd fd);
+        let count  := (end - i) / 8;
+        match count with
+          | _ when complete answer count -> show_findings rows i end answer 0 0
+          | 1 -> broken_answer rows i answer
+          | _ -> (
+            let half  := i + count / 2 * 8;
+            let found := run_rule program skip rows i half;
+            found + run_rule program skip rows half end
+          )
+      )
+
+let write_files :=
+  | (fd skip : u32) (rows : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (
+      let path := load_word rows i;
+      let _    := transfer (data_fd 0) (path + 4 + skip) fd 0 (length path - skip);
+      let _    := write_all fd rows (size rows - 1) 1;
+      let _    := emit_data fd (load_word rows (i + 4));
+      let _    := write_all fd rows (size rows - 1) 1;
+      write_files fd skip rows (i + 8) end
+    )
+
+// A complete answer has one zero byte for each file, the last one at its end.
+let complete :=
+  | (answer count : u32) : bool -> match answer < 2147483648 with
+    | true  -> answers answer 0 (length answer) count
+    | false -> false
+
+let answers :=
+  | (answer i limit count : u32) : bool -> match count with
+    | 0 -> i = limit
+    | _ -> (
+      let end := zero_in answer i limit;
+      match end = limit with
+        | true  -> false
+        | false -> answers answer (end + 1) limit (count - 1)
+    )
+
+let show_findings :=
+  | (rows : bytes) (i end answer at errors : u32) : u32 -> match i = end with
+    | true  -> errors
+    | false -> (
+      let next  := zero_in answer at (length answer);
+      let found := match next = at with
+        | true  -> 0
+        | false -> (
+          let report := slice answer at next;
+          show_report (load_word rows i) (load_word rows (i + 4)) report
+        );
+      show_findings rows (i + 8) end answer (next + 1) (errors + found)
+    )
+
+// The renderer refuses a control byte in a report and then names the file.
+let broken_answer :=
+  | (rows : bytes) (i answer : u32) : u32 -> (
+    let path := load_word rows i;
+    match answer < 2147483648 with
+      | false -> unread "Lint failed on " path
+      | true  -> (
+        let report := append answer (literal "\x01");
+        show_report path (load_word rows (i + 4)) report
+      )
+  )
+
+// The place of the first zero byte of a record from byte i on, or limit.
+let zero_in :=
+  | (h i limit : u32) : u32 -> match limit - i with
+    | 0 -> limit
+    | _ -> (
+      let b  := scratch 0;
+      let n  := chunk (limit - i, 32768);
+      let _  := position_fd (data_fd 0) (h + 4 + i);
+      let _  := read_all (data_fd 0) b 16 n;
+      let at := zero_before b 16 (16 + n);
+      match at - 16 = n with
+        | true  -> zero_in h (i + n) limit
+        | false -> i + at - 16
+    )
+
+let zero_before :=
+  | (b : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> end
+    | false -> match get (b, i) with
+      | 0 -> i
+      | _ -> zero_before b (i + 1) end
+
+let zero_from :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ -> zero_from b (i + 1)

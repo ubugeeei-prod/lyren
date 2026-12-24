@@ -1,33 +1,56 @@
-// One diagnostic per physical line, ignoring comments and quoted bytes.
+// A line of Lyren code has at most 88 columns. Give one diagnostic for each
+// line and ignore comments and quoted bytes.
 let limit := 88
 
-let write_bytes :=
-  | (text : bytes) (i : u32) : u32 -> match i = size text with
-    | true  -> 0
-    | false -> (
-      let _ := write (get (text, i));
-      write_bytes text (i + 1)
+let main :=
+  | (_ : u32) -> files (alloc 4096) (next 0)
+
+// Each file comes as its path, NUL, its bytes and NUL. Answer it with its
+// findings and NUL.
+let files :=
+  | (name : bytes) (x : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> (
+      let n := read_path name x 0;
+      let _ := match ends_in name n ".lyr" with
+        | true  -> scan code (next 0) 1 1 0
+        | false -> skip (next 0);
+      let _ := write 0;
+      files name (next 0)
     )
 
-let emit :=
-  | (text : bytes)  -> write_bytes text 0
-  | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> emit (n / 10);
-    write (48 + n % 10)
+// The next byte of the input, or 0 behind its end.
+let next :=
+  | (_ : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> 0
+      | _          -> x
   )
 
-let report :=
-  | (line column : u32) -> (
-    let _ := emit "L8@";
-    let _ := emit line;
-    let _ := write 58;
-    let _ := emit column;
-    let _ := emit " Code exceeds ";
-    let _ := emit limit;
-    emit " columns\tBreak the expression at an argument boundary.\n"
-  )
+let read_path :=
+  | (name : bytes) (x i : u32) : u32 -> match x with
+    | 0 -> i
+    | _ -> (
+      let _ := put (name, i, x);
+      read_path name (next 0) (i + 1)
+    )
+
+let ends_in :=
+  | (name : bytes) (n : u32) (suffix : bytes) : bool -> match n < size suffix with
+    | true  -> false
+    | false -> same name (n - size suffix) suffix 0
+
+let same :=
+  | (name : bytes) (from : u32) (text : bytes) (i : u32) : bool -> match true with
+    | _ when i = size text -> true
+    | _ when get (name, from + i) = get (text, i) -> same name from text (i + 1)
+    | _                                           -> false
+
+let skip :=
+  | (x : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> skip (next 0)
 
 let state := (
   | code
@@ -38,6 +61,24 @@ let state := (
   | ignore
 )
 
+// One byte of lookahead distinguishes a slash at column 89 from a comment.
+// The byte 0 ends the file, so nothing looks behind it.
+let scan :=
+  | (mode : state) (x line col before : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> (
+      let ahead := next 0;
+      match x with
+        | 13 when ahead = 10 -> scan code (next 0) (line + 1) 1 0
+        | 13                 -> scan code ahead (line + 1) 1 0
+        | 10                 -> scan code ahead (line + 1) 1 0
+        | _ -> (
+          let width := before + byte_columns x;
+          let after := follow mode x ahead line col width;
+          scan after ahead line (col + 1) width
+        )
+    )
+
 // The columns that a character takes, counted at its first byte: two from
 // U+3000 on. lyren/fmt/table.lyr reads the whole character. The bytes that
 // continue one take none.
@@ -47,44 +88,59 @@ let byte_columns :=
     | _ when x < 227      -> 1
     | _                   -> 2
 
+let follow :=
+  | (mode : state) (x ahead line col width : u32) : state -> match mode with
+    | code             -> outside x ahead line col width
+    | ignore           -> ignore
+    | string_escape    -> string
+    | character_escape -> character
+    | string    -> match x with
+      | 34 -> code
+      | 92 -> string_escape
+      | _  -> string
+    | character -> match x with
+      | 39 -> code
+      | 92 -> character_escape
+      | _  -> character
+
 // The report counts bytes, as those of all rules do, and the limit columns.
 let outside :=
-  | (x next line col width : u32) : state -> match x with
-    | 47 when next = 47 -> ignore
-    | 34                -> string
-    | 39                -> character
-    | 9                 -> code
-    | 32                -> code
-    | _ when limit < width -> (let _ := report line col; ignore)
+  | (x ahead line col width : u32) : state -> match x with
+    | 47 when ahead = 47 -> ignore
+    | 34                 -> string
+    | 39                 -> character
+    | 9  -> code
+    | 32 -> code
+    | _ when limit < width -> (
+      let _ := report line col;
+      ignore
+    )
     | _                    -> code
 
-// One byte of lookahead distinguishes a slash at column 89 from a comment.
-let scan :=
-  | (mode : state) (x line col before : u32) : u32 -> (
-    let next  := read 0;
-    let width := before + byte_columns x;
-    match x with
-      | 4294967295        -> 0
-      | 13 when next = 10 -> scan code (read 0) (line + 1) 1 0
-      | 13                -> scan code next (line + 1) 1 0
-      | 10                -> scan code next (line + 1) 1 0
-      | _ -> (
-        let after := match mode with
-          | code             -> outside x next line col width
-          | ignore           -> ignore
-          | string_escape    -> string
-          | character_escape -> character
-          | string    -> match x with
-            | 34 -> code
-            | 92 -> string_escape
-            | _  -> string
-          | character -> match x with
-            | 39 -> code
-            | 92 -> character_escape
-            | _  -> character;
-        scan after next line (col + 1) width
-      )
+let report :=
+  | (line column : u32) : u32 -> (
+    let _ := emit "L8@";
+    let _ := emit line;
+    let _ := write 58;
+    let _ := emit column;
+    let _ := emit " Code exceeds ";
+    let _ := emit limit;
+    emit " columns\tBreak the expression at an argument boundary.\n"
   )
 
-let main :=
-  | (_ : u32) -> scan code (read 0) 1 1 0
+let emit :=
+  | (text : bytes) : u32 -> write_bytes text 0
+  | (n    : u32)   : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> emit (n / 10);
+    write (48 + n % 10)
+  )
+
+let write_bytes :=
+  | (text : bytes) (i : u32) : u32 -> match i = size text with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      write_bytes text (i + 1)
+    )

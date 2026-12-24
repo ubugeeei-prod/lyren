@@ -19,10 +19,19 @@ below it and a missing source.
 ## Write a rule
 
 `lyren run tabs` builds the rule for the build host, Darwin arm64 or Linux
-x86-64, with the packaged compiler. Then it runs the program once per
-lint input: the root's `.config.lyr`, each package's `.config.lyr` and
-every target source, in that order. Each run reads one input on stdin
-and writes its findings on stdout, one line each.
+x86-64, with the packaged compiler. Then it runs the program on every text
+file that Git tracks, in the order of `git ls-files` and with the contents of
+the working tree. An untracked file does not count, and neither do links,
+submodules and binary files, which are those with a zero byte. The task runs
+`/usr/bin/git` without your environment, so the checkout has to belong to you.
+If the root of the workspace is not that of a checkout, the rule gets what the
+built-in linter reads: the root's `.config.lyr`, each package's `.config.lyr`
+and every target source, in that order.
+
+One run reads many files on stdin. Each comes as its path from the root, a
+zero byte, its contents and another zero byte. The program answers on stdout,
+in the same order. For each file it writes the findings, one line each, and a
+zero byte.
 
 ~~~
 L20@2:1 Tab character<TAB>Indent with spaces.
@@ -32,14 +41,19 @@ Write `L`, a code of up to four digits, `@`, the line, `:`, the column,
 a space and a title, then optionally a TAB and a hint. Lines and columns
 are positive and count bytes from one. Codes L1 through L6 belong to the
 built-in linter. A title holds 1 to 120 printable ASCII bytes and a hint
-1 to 200. The task fails when any input has a finding, as with the
+1 to 200. The task fails when any file has a finding, as with the
 built-in linter.
 
-[tabs.lyr](../build/tests/rules/tabs.lyr) reports every TAB byte. Try it on one
-file with `lyren exec lyren/build/tests/rules/tabs.lyr < FILE`. This
-repository's own [line rule](../../.x/lint/lines.lyr) reports L7, and its
-[width rule](../../.x/lint/code_width.lyr) reports L8. The
-`lint_file_length` and `lint_code_width` tasks both run under `lyren run check`.
+[tabs.lyr](../build/tests/rules/tabs.lyr) reports every TAB byte. A rule that
+is not for all files looks at the path first, as the two rules of this
+repository do: the [line rule](../../.x/lint/lines.lyr) reports L7, and the
+[width rule](../../.x/lint/code_width.lyr) reports L8. The `lint_file_length`
+and `lint_code_width` tasks both run under `lyren run check`. Try a rule on one
+file like this:
+
+~~~console
+{ printf 'notes.md\0'; cat notes.md; } | lyren exec .x/lint/lines.lyr
+~~~
 
 ## Trust and limits
 
@@ -52,23 +66,30 @@ memory, so it leaves no program under `.work` that a later run could trust.
 `lyren --linked run TASK` runs it from a file in `.work/linked` instead, for a
 profiler or a debugger.
 
-The renderer checks each record before it writes it. It refuses other
-output, including control bytes, and names the input. A trap or
-exhausted fuel stops the task and names the input as well, after the
-program's own line about its fuel. Up to 200 findings per input are shown.
+The first run has one file, so a rule that never works fails at once. A later
+one has files up to 1 MiB in all, or a longer one alone. If the program traps,
+runs out of fuel or answers another number of files, each half of the files
+gets a run of its own, down to a single file. So the fuel has to suffice for a
+file and not for the tree. A file that fails alone stops the task. lyren names
+it, after the program's own line about its fuel. The renderer checks each
+record before it writes it. It refuses other output, including control bytes,
+and names the file too. Up to 200 findings per file are shown.
 
 ## Cache
 
-A clean task records one digest per input in `.work/lint.HASH.key`. HASH
-names the rule path. Each digest covers the program and what starts it, the
-input path and its contents, so an edited rule checks every input again. A
-failed task publishes nothing.
-The built-in linter keeps its digests in `.work/lint.key`.
+A clean task records one digest in `.work/lint.HASH.key` for each file that Git
+takes for unchanged. HASH names the rule path. Each digest covers the program
+and what starts it, and the path, the mode and the object of the file. So an
+edited rule checks every file again, and a warm task does not open an unchanged
+file. A file that differs from its object is checked each time, and so is every
+file outside a checkout. A failed task publishes nothing. The built-in linter
+keeps its digests in `.work/lint.key`. They cover the path and the contents of
+each input.
 
 The [rule checks](../build/tests/rules.lyr) run a rule task in copies of the
 package fixture. They cover findings in human and JSON form, a dry run,
-the cache, each refused declaration and source, and a product build
-beside a broken rule.
+the cache, each refused declaration and source, a product build beside a
+broken rule and, in a new repository, which files a rule reads.
 
 ## Source lint
 
@@ -92,9 +113,11 @@ A repository adds its own checks as [lint rules](#repository-lint-rules).
 
 ### File length in this repository
 
-The built-in linter sets no line limit. This repository keeps every file
+The built-in linter sets no line limit. This repository keeps every text file
 at 666 physical lines or fewer with its own [rule](../../.x/lint/lines.lyr),
-which the `lint_file_length` task in `lyren run check` runs. Each LF ends one line,
+which the `lint_file_length` task in `lyren run check` runs. The rule names the
+only two exceptions: the index of the language rules, which is one table, and
+the design book, which is an archive. Each LF ends one line,
 including in CRLF. Blank lines and comments count. A nonempty suffix
 without LF counts once. An empty file has zero lines. After 666
 LF-terminated lines the next byte gets a single L7 at line 667, column 1.

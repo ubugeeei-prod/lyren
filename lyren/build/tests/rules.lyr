@@ -24,9 +24,10 @@ let run_tabs :=
   | (driver dir : u32) (expected : u32) : u32 ->
     checked_status (dir, lyren_request driver dir "\trun\ttabs", expected)
 
-// A lint task with a rule runs that repository program on every input in
-// place of the built-in linter. The rule reports its own code, title and
-// hint. A dry run prints the plan without building or running the rule.
+// A lint task with a rule runs that repository program in place of the
+// built-in linter. The copy is no checkout, so the rule reads the inputs of
+// that linter. It reports its own code, title and hint. A dry run prints the
+// plan without building or running the rule.
 let lint_rule :=
   | (driver work : u32) : u32 -> (
     let dir   := fixture_copy work "lint rule";
@@ -59,6 +60,13 @@ let rule_stamp :=
     file (join dir (slice rows 0 (found - 1)))
   )
 
+// A stamp has 16 bytes for each tracked file, and so has this list.
+let expect_keys :=
+  | (dir keys : u32) : u32 -> (
+    let files := git dir "ls-files\t--format=fifteen letters";
+    ensure (length keys = length files) "Expected one key per file.\n"
+  )
+
 // The keys also hold what starts the rule. Only a Darwin package has the
 // loader. A Linux host starts the program itself. Another suite may use the
 // package at the same time, so change a copy.
@@ -76,7 +84,7 @@ let changed_loader :=
         let _ := save path (file (under tools "lint.id"));
         let _ := run_tabs driver dir 0;
         let other := rule_stamp dir;
-        let _     := ensure (length other = 96) "Expected one key per input.\n";
+        let _     := ensure (length other = length keys) "Expected as many keys.\n";
         match same other keys with
           | true  -> fail "Another loader kept the keys of a rule.\n"
           | false -> 0
@@ -84,17 +92,20 @@ let changed_loader :=
   )
 
 // Keys cover the rule program, so an edited rule checks every unchanged
-// input again. A failed run keeps the stamp, and restoring the rule
-// restores the same keys. The built-in lint task keeps its own stamp.
+// file again. A failed run keeps the stamp, and restoring the rule
+// restores the same keys. The built-in lint task keeps its own stamp. The
+// lock file has tabs and stays untracked.
 let rule_cache :=
   | (driver work : u32) : u32 -> (
     let dir  := fixture_copy work "rule cache";
     let rule := tab_rule 0;
     let _    := install_rule dir rule;
     let _    := declare_rule dir ".x/lint/tabs.lyr";
+    let _    := git dir "init\t-q";
+    let _    := git dir "add\t.\t:!lyren.lock";
     let _    := run_tabs driver dir 0;
     let keys := rule_stamp dir;
-    let _    := ensure (length keys = 96) "Expected one key per input.\n";
+    let _    := expect_keys dir keys;
     let _    := install_rule dir (replace rule "| 9 " "| 32");
     let _    := expect_text (run_tabs driver dir 1) "warning[L20]";
     let _    := ensure (same (rule_stamp dir) keys) "A failed rule changed its keys.\n";
@@ -109,7 +120,8 @@ let rule_cache :=
 
 // A rule must be declared inside .x, exist, compile and write a valid
 // report, and its scope must not be a symlink. Each failure stops the
-// task with its own diagnostic. A product build never reads the rule.
+// task with its own diagnostic. A product build never reads the rule. One
+// that answers a single file gets each file in a run of its own.
 let broken_rules :=
   | (driver work : u32) : u32 -> (
     let dir      := fixture_copy work "broken rules";
@@ -129,6 +141,10 @@ let broken_rules :=
     let _        := expect_text (run_tabs driver dir 1) "Lint failed on ";
     let _        := install_rule dir (literal "let main := | (_ : u32) -> write 69\n");
     let _        := expect_text (run_tabs driver dir 1) "Invalid lint report for ";
+    let _        := install_rule dir (literal "let main := | (_ : u32) -> 0\n");
+    let _        := expect_text (run_tabs driver dir 1) "Invalid lint report for ";
+    let _        := install_rule dir (literal "let main := | (_ : u32) -> write 0\n");
+    let _        := run_tabs driver dir 0;
     let moved    := cat (under dir ".x") (literal "\t") (under dir "scope");
     let _        := system_call "/bin/mv\t" moved;
     let _        := system_call "/bin/ln\t-s\tscope\t" (under dir ".x");
@@ -181,4 +197,79 @@ let line_rule :=
     let _     := expect_text found title;
     let _     := expect_text found "= help: Split the file by responsibility.";
     checked_status (dir, lyren_request driver dir "\tlint", 0)
+  )
+
+let git :=
+  | (dir : u32) (args : bytes) : u32 ->
+    must_run (append (literal "/usr/bin/git\t") (literal args)) 0 dir
+
+let blank_lines :=
+  | (n : u32) : u32 -> literal (line_feeds (alloc n) 0)
+
+let one_finding :=
+  | (found : u32) (place : bytes) : u32 -> (
+    let _     := expect_text found place;
+    let b     := buffer found;
+    let first := offset b "warning[" 0;
+    let other := offset b "warning[" (first + 1);
+    ensure (other = size b) "Another file has a finding too.\n"
+  )
+
+// In a checkout a rule reads the text files that Git tracks. All files here
+// but one have too many lines for the checkout's line rule. It must find only
+// the note, because the others are untracked, binary and exempt.
+let tracked_rule :=
+  | (driver work : u32) : u32 -> (
+    let dir  := fixture_copy work "tracked files";
+    let spec := append (literal "\t") (under dir "lyren/.x/spec");
+    let _    := system_call "/bin/mkdir\t-p\t" (append (under dir ".x/lint") spec);
+    let rule := file (literal ".x/lint/lines.lyr");
+    let _    := save (under dir ".x/lint/lines.lyr") rule;
+    let _    := declare_rule dir ".x/lint/lines.lyr";
+    let long := blank_lines 667;
+    let fits := blank_lines 666;
+    let note := under dir "long note.md";
+    let _    := save note long;
+    let _    := save (under dir "short.md") fits;
+    let _    := save (under dir "picture") (append long (literal "\x00"));
+    let _    := save (under dir "lyren/.x/spec/index.json") long;
+    let _    := git dir "init\t-q";
+    let _    := git dir "add\t.";
+    let _    := save (under dir "untracked.md") long;
+    let _    := one_finding (run_tabs driver dir 1) "long note.md:667:1  warning[L7]";
+    let _    := save note fits;
+    let _    := run_tabs driver dir 0;
+    changed_files driver dir (long, fits)
+  )
+
+// A clean task leaves a key of each file. A file that differs from its object
+// in Git counts as it is now, and so does a new one. A file that is gone has
+// no findings.
+let changed_files :=
+  | (driver dir : u32) ((long, fits) : (u32, u32)) : u32 -> (
+    let short := under dir "short.md";
+    let _     := save short long;
+    let _     := one_finding (run_tabs driver dir 1) "short.md:667:1";
+    let _     := save short fits;
+    let _     := run_tabs driver dir 0;
+    let _     := object_key driver dir (long, fits);
+    let _     := system_call "/bin/rm\t" short;
+    let _     := save (under dir "added.md") long;
+    let _     := git dir "add\tadded.md";
+    one_finding (run_tabs driver dir 1) "added.md:667:1"
+  )
+
+// The key of an unchanged file holds its object, so nobody opens the file.
+// Here Git takes an edited one for unchanged, and only a task without the
+// stamp finds what is in it.
+let object_key :=
+  | (driver dir : u32) ((long, fits) : (u32, u32)) : u32 -> (
+    let short := under dir "short.md";
+    let _     := git dir "update-index\t--assume-unchanged\tshort.md";
+    let _     := save short long;
+    let _     := run_tabs driver dir 0;
+    let _     := system_call "/bin/rm\t-r\t" (under dir ".work");
+    let _     := one_finding (run_tabs driver dir 1) "short.md:667:1";
+    let _     := save short fits;
+    git dir "update-index\t--no-assume-unchanged\tshort.md"
   )

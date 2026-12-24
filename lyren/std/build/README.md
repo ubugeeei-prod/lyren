@@ -146,7 +146,7 @@ are
 | Action | Effect |
 | --- | --- |
 | `lint` | Run the built-in linter on the workspace |
-| `lint_rule ".x/lint/tabs.lyr"` | Run a rule program below `.x/` instead |
+| `lint_rule ".x/lint/tabs.lyr"` | Run a rule program below `.x/` on the files that Git tracks |
 | `build (target := "//app:main", profile := dev)` | Build a target with a profile |
 | `test "//app:main"` | Build and run a target, or run a suite file below the root |
 | `run ["printf", "%s", "text"]` | Run a program with exactly these arguments, without a shell |
