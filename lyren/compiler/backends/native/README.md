@@ -57,10 +57,15 @@ image. Independent reconstruction of that starting image remains separate.
 The frontend and backend can share the instruction buffer in a single C0
 program. Source concatenation simply joins complete declarations, including
 exactly one entry point. The combined program takes Lyren source on stdin
-and emits an executable directly on stdout.
+and emits an executable directly on stdout. Its comments and indentation
+exceed C0's source limit, so the [input filter](../../../build/native/bind_input.lr)
+drops them first.
 
 ```
-cat ../../../bootstrap/c0/core/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr linux_x64.lr compile_entry.lr > "$work/native.lr"
+"$work/c0" < ../../../build/native/bind_input.lr | "$work/lower" > "$work/trim"
+chmod 700 "$work/trim"
+cat ../../../bootstrap/c0/core/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+  linux_x64.lr compile_entry.lr | "$work/trim" > "$work/native.lr"
 "$work/c0" < "$work/native.lr" > "$work/native.b0"
 "$work/lower" < "$work/native.b0" > "$work/native"
 chmod 700 "$work/native"
