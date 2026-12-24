@@ -106,7 +106,7 @@ should land before step 6 of the [order of work](#order-of-work).
 | `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md) and [scalars](iter/README.md) | `views`, `storage` | none | small |
 | `text.utf16` | `uchar.h`, Go `unicode/utf16` | Library: [units](text/README.md#modules). Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
 | `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | None | `views`, `storage` | alloc for NFC | large |
-| `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
+| `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Library: [ends of runs](text/README.md#modules). Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
 | `text.pattern` | `fnmatch.h`, Go `path.Match` | None | `views` | none | small |
 | `text.table` | Go `text/tabwriter` | Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
 | `text.template` | Go `text/template`, `text/template/parse` | None | `dictionaries`, `comptime` | caller's | large |

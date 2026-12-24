@@ -31,17 +31,35 @@ start. What it answers with is a new text or an index, never a view.
 | Module | Holds |
 | --- | --- |
 | [text.copy](copy.lyr) | New texts: `slice`, `take`, `drop`, `append`, `concat`, `join`, `replace`, `repeat`, `filled`. Parts of a region: `into`, `part_into`, `fill`. |
-| [text.find](find.lyr) | The place of a part: `first`, `next`, `last`, `after`, `count`. The end of a run: `until`, `past`, `line_end`. |
+| [text.find](find.lyr) | The place of a part: `first`, `next`, `last`, `after`, `count` |
+| [text.scan](scan.lyr) | The end of a run of bytes: `until`, `past` and their forms for some bytes or a class, `line_end`, `next_line`. Backwards: `back_until`. |
 | [text.split](split.lyr) | The parts of a text: `once`, `by`, `lines`, `fields`, `trim`, `trim_start`, `trim_end` |
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |
-| [text.ascii](ascii.lyr) | The classes of `ctype.h`: `is`, `run`, `run_back`, `to_lower`, `to_upper` |
+| [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `to_lower`, `to_upper` |
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, and `units` and `place_of` for an index into UTF-8 |
 
 `find.after "let " text at` is the test for a prefix: `found` has the index
-after it. `find.until " \t" text at` stops at the first byte that is one of
-the listed ones, and `find.past " \t" text at` at the first that is none of
-them. Both answer with the end of the text if there is no such byte.
-`ascii.run ascii.name text at` ends the name that starts at an index.
+after it.
+
+A scan takes its start last and answers with the index where it stops, so a
+pipe goes over the parts of a line. A run that nothing stops ends with the text.
+
+```lyren
+let env.std.text.scan
+
+// The end of the value in a line such as key = 12.
+let value_end :=
+  | (text : bytes) (line : u32) : u32 -> scan.until 61 text line + 1
+    |> scan.past_blanks text
+    |> scan.past_digits text
+```
+
+`scan.until 61 text at` stops at a byte, here `=`. `until_either` and
+`until_any` take two or three bytes, and `until_in " \t" text at` takes them as
+a text. Each is a loop of its own, so a program carries only those that it
+uses. Take the first form that fits. The last one costs two to three times as
+much for each byte. A zero byte is a byte like the others, so
+`until_either 10 0 region at` ends a line in a region that is not full.
 
 `copy.into region text at` puts a text into a region and answers with the
 index after it. A pipe carries the index from one part to the next.
