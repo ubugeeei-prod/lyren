@@ -120,6 +120,157 @@ let {public} right :=
     | words.shr_u -> (0, most)
     | words.shr_s -> (0, most)
 
+// What an operation can say about two inputs that both vary. A test gives its
+// number for any two that are not the same.
+let {public} kind := (
+  | test u32
+  | below
+  | addition
+  | other
+)
+
+let {public} kind_of :=
+  | (op : u32) : kind -> match words.arithmetic_of op with
+    | words.add   -> addition
+    | words.sub   -> other
+    | words.mul   -> other
+    | words.div_u -> other
+    | words.rem_u -> other
+    | words.div_s -> other
+    | words.rem_s -> other
+    | words.and   -> other
+    | words.or    -> other
+    | words.xor   -> other
+    | words.shl   -> other
+    | words.shr_u -> other
+    | words.shr_s -> other
+    | words.eq    -> test 0
+    | words.ne    -> test 1
+    | words.lt_u  -> below
+    | words.lt_s  -> other
+
+// What can take the place of an operation, by the bounds of its result and of
+// its inputs.
+let {public} gist := (
+  | itself
+  | only u32
+  | the_left
+  | the_right
+)
+
+let {public} gist_of :=
+  | (op low high xl xh yl yh : u32) : gist -> match high - low with
+    | 0 -> match yl with
+      | 0 -> unless_trap op low
+      | _ -> only low
+    | _ -> law op xl xh yl yh
+
+// The divisor of an operation can be 0. Then a division has to stay.
+let unless_trap :=
+  | (op low : u32) : gist -> match words.arithmetic_of op with
+    | words.div_u -> itself
+    | words.rem_u -> itself
+    | words.div_s -> itself
+    | words.rem_s -> itself
+    | words.add   -> only low
+    | words.sub   -> only low
+    | words.mul   -> only low
+    | words.and   -> only low
+    | words.or    -> only low
+    | words.xor   -> only low
+    | words.shl   -> only low
+    | words.shr_u -> only low
+    | words.shr_s -> only low
+    | words.eq    -> only low
+    | words.ne    -> only low
+    | words.lt_u  -> only low
+    | words.lt_s  -> only low
+
+let law :=
+  | (op xl xh yl yh : u32) : gist -> match words.arithmetic_of op with
+    | words.add   -> law_of_sum xh yh
+    | words.or    -> law_of_sum xh yh
+    | words.xor   -> law_of_sum xh yh
+    | words.sub   -> if_zero yh
+    | words.shl   -> if_zero yh
+    | words.shr_u -> if_zero yh
+    | words.shr_s -> if_zero yh
+    | words.mul   -> match xh with
+      | _ when is_always 1 xl xh -> the_right
+      | _                        -> if_one yl yh
+    | words.div_u -> if_one yl yh
+    | words.div_s -> if_one yl yh
+    | words.rem_u -> law_of_rest xh yl
+    | words.rem_s -> match yh with
+      | _ when yh < half -> law_of_rest xh yl
+      | _                -> itself
+    | words.and   -> law_of_masks op xl xh yl yh
+    | words.eq    -> law_of_truth 1  xl xh yl yh
+    | words.ne    -> law_of_truth 0  xl xh yl yh
+    | words.lt_u  -> law_of_order xh yh
+    | words.lt_s  -> law_of_order xh yh
+
+let law_of_sum :=
+  | (xh yh : u32) : gist -> match xh with
+    | 0 -> the_right
+    | _ -> if_zero yh
+
+let if_zero : u32 -> gist :=
+  | 0 -> the_left
+  | _ -> itself
+
+let if_one :=
+  | (yl yh : u32) : gist -> match yh with
+    | _ when is_always 1 yl yh -> the_left
+    | _                        -> itself
+
+let law_of_rest :=
+  | (xh yl : u32) : gist -> match xh with
+    | _ when xh < yl -> the_left
+    | _              -> itself
+
+// One input is a mask with a one for each bit that the other one can have.
+let law_of_masks :=
+  | (op xl xh yl yh : u32) : gist -> (
+    let of_x := filled xh;
+    let of_y := filled yh;
+    match op with
+      | _ when kept op yl yh of_x = of_x -> the_left
+      | _ when kept op xl xh of_y = of_y -> the_right
+      | _                                -> itself
+  )
+
+// The bits that a mask keeps, or none if it is not one number.
+let kept :=
+  | (op low high bits : u32) : u32 -> match high - low with
+    | 0 -> (
+      let (_, both, _) := number.pair op 0 low 0 bits 0;
+      both
+    )
+    | _ -> 0
+
+// `b = 1` and `b != 0` are b, if that is 0 or 1.
+let law_of_truth :=
+  | (unit xl xh yl yh : u32) : gist -> match unit with
+    | _ when is_always unit yl yh -> match xh with
+      | _ when xh < 2 -> the_left
+      | _             -> itself
+    | _ when is_always unit xl xh -> match yh with
+      | _ when yh < 2 -> the_right
+      | _             -> itself
+    | _                           -> itself
+
+let {public} is_always :=
+  | (n low high : u32) : bool -> match high - low with
+    | 0 -> low = n
+    | _ -> false
+
+// `0 < b` is b, if that is 0 or 1.
+let law_of_order :=
+  | (xh yh : u32) : gist -> match xh with
+    | 0 when yh < 2 -> the_right
+    | _             -> itself
+
 // The least number with only ones that is not below x. The operations on
 // bits stay below it, too.
 let {public} filled :=

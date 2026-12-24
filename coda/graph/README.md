@@ -273,6 +273,7 @@ then the passes in their order. With `report` it prints what they did.
 | `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump | S1, S2 |
 | `dead` | Leaves out instructions and inputs of blocks that nothing needs | S5 |
 | `share` | Uses an earlier value again if it has the same operation and operands and its block dominates this one. The order of the operands of `add` and the like does not matter | S4 |
+| `ranges` | Finds the least and the greatest number that a value can have, and decides operations and switches by them | S7, S12, C4, K1 |
 | `inputs` | Drops an input of a block if every edge gives it the same value or literal. An edge around a loop can also give it back to itself | C3 |
 | `line` | Makes a switch with equal edges a jump. Joins a block to the only jump that leads to it. Leaves out an empty block that only jumps on | C1 |
 
@@ -297,10 +298,11 @@ that.
 - A switch or a loop that decides nothing stays. It may run forever.
 
 No pass runs another one. `line` and `inputs` show more to `fold` and
-`share`, which leave more to `dead`, so this order does most of the work:
+`share`. A test that is one value for all its uses tells `ranges` more, and
+`dead` takes what the others leave. So this order does most of the work:
 
 ```text
-line inputs fold share line inputs fold share dead line
+line inputs fold share ranges line inputs fold share ranges dead line
 ```
 
 The [passes on calls](#passes-on-calls) come before all of these, as
@@ -315,7 +317,38 @@ switches it changed. The last line has the cells before and after.
 | `P...`, `G...` | 1 | The [refusal](#refusals) of the module |
 | `malformed request` | 1 | The line does not start with `write` or `report` |
 | `unknown pass` | 1 | A word names no pass |
-| `unsupported size` | 1 | The [work](#refusals) for the request is more than 4,500,000. That is 45 times the one for the module, then for each pass 35 times (`share`) or 20 times (the others) the one for the module at that moment. A report can have lines before it. `fold dead` takes any module with up to 52,941 |
+| `unsupported size` | 1 | The [work](#refusals) for the request is more than 9,000,000. That is 45 times the one for the module, then for each pass 55 times (`ranges`), 35 times (`share`) or 20 times (the others) the one for the module at that moment. A report can have lines before it. `fold dead` takes any module with up to 105,882 |
+
+This tool asks for two MiB of memory, so its budget is twice that of the
+others.
+
+### Bounds of numbers
+
+The pass `ranges` keeps the least and the greatest number of each value of 32
+bits, read without a sign. [bounds.lyr](bounds.lyr) says what an operation can
+give for the bounds of its inputs, and an edge of a switch tells more:
+
+- On the edge of a case the switch has read that number. If it is the result
+  of an operation, that says something about the inputs too, as far as five
+  operations back. After `x < 10` has given 1, x is at most 9.
+- On the last edge it has read none of the cases.
+
+This holds in the block behind the edge if no other edge leads there, and in
+all blocks below that one. An input of a block can be what any of its edges
+gives. The pass goes through the blocks once, so an input of a loop can be any
+number.
+
+| Found | Then |
+| --- | --- |
+| An operation has only one possible result | The literal takes its place |
+| An operation gives one of its inputs, such as `x & 15` or `x % 16` for x below 10 | The input takes its place |
+| A sum of x cannot wrap | `x + n < x`, the test for that, is 0 |
+| A number of a switch is left out | Its edge does not count. If one edge is left, the switch takes it |
+
+So a check goes away behind an equal or a stronger one. A division stays as
+long as its divisor can be 0. The pass does not compare two values that both
+vary, and it knows nothing about 64 bits. It takes a limited number of steps
+for each block, so it can miss a decision in a function with very many tests.
 
 ### Passes on calls
 
@@ -387,8 +420,9 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [binary.lyr](binary.lyr) | Numbers in the binary format |
 | [wasm.lyr](wasm.lyr) | One function as WebAssembly |
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
+| [notes.lyr](notes.lyr) | What holds for the numbers of values in one block and those below it |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
-| [fold.lyr](fold.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
+| [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
 | [inline.lyr](inline.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |

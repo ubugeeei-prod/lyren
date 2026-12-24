@@ -106,6 +106,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | Module | Shows |
 | --- | --- |
 | [rules](modules/rules.json), [rules_folded](modules/rules_folded.json) | Each rule of `fold`, and beside them operations that have to stay |
+| [known](modules/known.json), [known_used](modules/known_used.json) | What `ranges` finds after a comparison, a mask, a test of a test, a case and a default. Beside each decision stands a test that looks like it and has to stay |
 | [repeated](modules/repeated.json), [repeated_shared](modules/repeated_shared.json) | Equal values below each other are shared. Those of two sides, of another type and of calls are not |
 | [carried](modules/carried.json), [carried_dropped](modules/carried_dropped.json) | Inputs of a loop that never change go. Two that swap stay |
 | [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
@@ -130,9 +131,9 @@ numbers. The first and the last use the longest order of all passes:
 [bounds.lyr](bounds.lyr) holds the
 [bounds](../../../../coda/graph/bounds.lyr) of results and inputs to what the
 operations compute. For each operation it takes all pairs of bounds with ends
-from a list of nine numbers, and all numbers of the list between them. It
+from a list of ten numbers, and all numbers of the list between them. It
 finds bounds that leave out a number, not those that are wider than they
-have to be.
+have to be. What takes the place of an operation has to be its result.
 
 The suite also builds the optimizer with two mistakes. One makes `x - 0` give
 0, and the sweep has to notice it. The other counts new values wrongly. The
