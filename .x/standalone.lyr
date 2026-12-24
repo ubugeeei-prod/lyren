@@ -6,15 +6,16 @@ let native_seed :=
 let compiler_image :=
   | (_ : u32) : u32 -> literal "lyren/bootstrap/c0/core/compiler.b0"
 
-// The compiler with the limits of one layout, without its comment lines. The
-// seed's image and the binder have those of layout.lyr, 122,879 source bytes.
-// The driver has the wide ones, like the lyren that users get, so that it can
-// read the dependent checker.
+// C0 with the limits of layout.lyr reads at most 122,879 source bytes. This
+// drops the comment lines.
+let code_lines :=
+  | (_ : u32) : u32 -> literal "sed\t/^[[:space:]]*\\/\\//d\t"
+
+// The compiler with the limits of one layout. The seed's image and the binder
+// have those of layout.lyr. The driver has the wide ones, like the lyren that
+// users get, so that it can read the dependent checker.
 let compiler_source :=
-  | (layout : bytes) : u32 -> (
-    let script := literal "sed\t/^[[:space:]]*\\/\\//d\t";
-    command (append script (core_laid layout))
-  )
+  | (layout : bytes) : u32 -> command (append (code_lines 0) (core_laid layout))
 
 let stage_file :=
   | (dir : u32) (leaf : bytes) (contents : u32) : u32 -> (
@@ -48,9 +49,10 @@ let joined_in :=
     stream 1
   )
 
-// The linker asks for memory. The script puts that line in front of the unit.
+// The linker asks for memory. The script puts that line in front of the unit,
+// which stays in dir with its comments.
 let linker_source :=
-  | (_ : u32) : u32 -> (
+  | (dir : u32) : u32 -> (
     let table    := native_path "process_table.lyr\t";
     let encoding := native_path "linux_x64.lyr\t";
     let code     := native_path "linux_code.lyr\t";
@@ -60,7 +62,8 @@ let linker_source :=
     let shared   := cat encoding code (append records segments);
     let process  := append threads (native_path "linux_process.lyr");
     let paths    := cat table shared process;
-    joined_in 0 paths
+    let unit     := stage_file dir "whole link.lyr" (joined_in 0 paths);
+    command (append (code_lines 0) unit)
   )
 
 // Comparing costs about 1,100 instructions for each byte. A process has five
@@ -107,7 +110,7 @@ let stage_driver :=
   | (dir c0 lower core backend : u32) -> (
     let bind_src  := append core (native_source "process_entry.lyr");
     let bind_file := stage_file dir "bind.lyr" bind_src;
-    let link_file := stage_file dir "link.lyr" (linker_source 0);
+    let link_file := stage_file dir "link.lyr" (linker_source dir);
     let bind_ir   := stage_file dir "bind.b0" (run c0 bind_file);
     let link_ir   := stage_file dir "link.b0" (run c0 link_file);
     let bind_elf  := run lower bind_ir;

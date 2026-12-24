@@ -125,7 +125,7 @@ n=lyren/compiler/backends/native
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
 bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
-  "$work/c0" | "$work/lower" > "$work/link"
+  sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
 ```
 
 The image, the state and the code of a program have these properties.
