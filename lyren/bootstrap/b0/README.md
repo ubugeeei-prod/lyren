@@ -55,10 +55,10 @@ with the line `image limit`. The others refuse it as any malformed image.
 
 | Tools | Most instructions |
 | --- | --- |
-| The [compact lowerers and the process linker](../../compiler/backends/native/README.md#compact-linux-programs) for Linux and the [process linker](../../build/native_darwin.md#process-boundary) for Apple silicon | 262,144 |
+| The [compact lowerers and the process linker](../../compiler/backends/native/README.md#compact-linux-programs) for Linux, the [lowerer](../../compiler/backends/native/darwin_arm64.md) and the [process linker](../../build/native_darwin.md#process-boundary) for Apple silicon | 262,144 |
 | [C0 with the wide limits](../c0/core/README.md#units-with-more-tokens), as output | 260,000 |
 | The plain [Linux lowerer](../../compiler/backends/native/README.md#linux-x86-64-lowering) | 131,072 |
-| The seeds, the plain [lowerer for Apple silicon](../../compiler/backends/native/darwin_arm64.md), [LLVM](../../compiler/backends/llvm/), the [WebAssembly lowerer](../../compiler/backends/wasm/), [constant folding](../../compiler/README.md#optional-constant-folding), the [inspector](../../compiler/inspect/README.md#limits-and-cost), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 65,536 |
+| The seeds, [LLVM](../../compiler/backends/llvm/), the [WebAssembly lowerer](../../compiler/backends/wasm/), [constant folding](../../compiler/README.md#optional-constant-folding), the [inspector](../../compiler/inspect/README.md#limits-and-cost), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 65,536 |
 | C0, as output | 51,136 |
 
 The limit has room for a unit with as many tokens as the wide C0 reads. Such
@@ -67,11 +67,11 @@ on the length, so check them before you raise a number of the table.
 
 * **Memory of the tool.** It keeps five bytes and one or two table entries for
   each instruction. 262,144 of them need 2.6 MB in the compact lowerers and
-  3.7 MB in the linker for Apple silicon. A tool that the seed lowers has only
-  one MiB.
-* **Budget of the tool.** For each instruction that they read, the plain lowerer
-  and the linker for Apple silicon spend 33,000 to 51,000, and the compact
-  lowerers up to 129,000. One MiB of memory pays for five billion.
+  4.0 MB in the two tools for Apple silicon. A tool that the seed lowers has
+  only one MiB.
+* **Budget of the tool.** For each instruction that it reads, the plain lowerer
+  spends 33,000 to 51,000, a tool for Apple silicon up to 71,000 and a compact
+  lowerer up to 129,000. One MiB of memory pays for five billion.
 * **Addresses.** The memory of a Linux program starts at 16 MiB, and its code
   has to end below that. The plain lowerer writes 64 bytes for an instruction,
   the compact ones about eight in a program of C0 and 51 for a Store. Each

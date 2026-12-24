@@ -1,7 +1,7 @@
 # Darwin ARM64 object generation
 
-Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lyr),
-the [word reader leaf](darwin_word.lyr), the
+Build `//compiler:darwin_arm64` from the [memory header](memory.lyr), the
+[Mach-O writer](darwin_macho.lyr), the [word reader leaf](darwin_word.lyr), the
 [segment planner](darwin_segment.lyr) and the
 [instruction emitter](darwin_arm64.lyr). The program reads
 one raw [B0 image](../../../bootstrap/b0/) from stdin and writes a
@@ -22,8 +22,8 @@ Set `tools` to their absolute directory. Proceed only after each command succeed
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat darwin_macho.lyr darwin_word.lyr darwin_segment.lyr darwin_arm64.lyr \
-  > "$work/lower.lyr"
+cat memory.lyr darwin_macho.lyr darwin_word.lyr darwin_segment.lyr \
+  darwin_arm64.lyr > "$work/lower.lyr"
 "$tools/compiler" < "$work/lower.lyr" > "$work/lower.b0"
 "$tools/lower" < "$work/lower.b0" > "$work/lower.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -40,8 +40,12 @@ the other objects below. The linker uses the default entry point.
 
 ## Layout and execution
 
-The first pass validates framing, the 1 to 65,536 record count, opcodes,
-reserved operands and absolute branch targets. It marks every target before
+The lowerer takes 1 to [262,144](../../../bootstrap/b0/README.md#length)
+records. Without the memory header the seed can build it too, and it takes
+65,536.
+
+The first pass validates framing, the record count, opcodes, reserved
+operands and absolute branch targets. It marks every target before
 layout selects variable-length ARM64 blocks and records their byte offsets.
 Emission uses those same blocks in one `__TEXT,__text` section.
 Const uses MOVZ/MOVK. Jump and Call use
