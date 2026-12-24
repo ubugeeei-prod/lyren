@@ -1,58 +1,33 @@
 // Append to the ordered C0 core sources. Each program writes X
 // before the probe. Word checks add 01. Traps and the Halt in L leave X.
-let call_slot :=
-  | (b : bytes) (target offset : u32) -> (
-    let _ := lit b offset;
-    emit b 14 target
-  )
 
-let check_word :=
-  | (b : bytes) (expected : u32) -> (
-    let _ := lit b expected;
-    let _ := ins b 10;
+let main :=
+  | (_ : u32) -> (
+    let mode   := read 0;
+    let b      := alloc arena_size;
+    let _      := save b image_magic 19939916;
+    let start  := ins b 12;
+    let writer := pc b;
+    let _      := select_slot b;
+    let _      := store_bytes b 0 false;
+    let _      := ins b 15;
+    let reader := pc b;
+    let _      := address b;
+    let _      := load_bytes b;
+    let last   := pc b - 1;
+    let _      := match mode with
+      | 76 -> put (b, instruction_rows + 5 * last, 0)
+      | 77 -> patch b writer 65537
+      | _  -> 0;
+    let _ := patch b start (pc b);
+    let _ := lit b 88;
     let _ := ins b 19;
-    ins b 0
+    let _ := probe (b, mode, writer, reader);
+    flush (b, image_magic, instruction_rows + pc b * 5)
   )
-
-// Store 0x43424101 or 0x43424104. At offset 0 the first byte switches
-// frames. At offset 1 it changes the offset. Only ABC reaches the new
-// destination, at bytes 1..3 of the reloaded word.
-let round_trip :=
-  | (b : bytes) (writer reader offset : u32) -> (
-    let (value, from, expected) := match offset with
-      | 0 -> (1128415489, 0, 1128415488)
-      | 1 -> (1128415492, 4, 1128415488)
-      | _ -> (1128415489, offset, 1128415489);
-    let _ := lit b value;
-    let _ := call_slot b writer offset;
-    let _ := call_slot b reader from;
-    check_word b expected
-  )
-
-// Const 0 fills one operand. Call to the next PC fills one return slot.
-let fill_stack :=
-  | (b : bytes) (depth op : u32) : u32 -> match depth with
-    | 0 -> 0
-    | _ -> (
-      let _ := match op with
-        | 1 -> lit b 0
-        | _ -> emit b 14 (pc b + 1);
-      fill_stack b (depth - 1) op
-    )
-
-// Exercise layout and emission at the record limit with more than
-// 32,000 unreachable calls sharing the same store routine.
-let fill_image :=
-  | (b : bytes) (writer : u32) : u32 -> match pc b with
-    | 65536 -> 0
-    | 65535 -> ins b 0
-    | _     -> (
-      let _ := call_slot b writer 5;
-      fill_image b writer
-    )
 
 let probe :=
-  | (b : bytes, mode : u32, writer : u32, reader : u32) -> match mode with
+  | (b : bytes, mode : u32, writer : u32, reader : u32) : u32 -> match mode with
     | 65 -> round_trip b writer reader 0
     | 66 -> round_trip b writer reader 1
     | 67 -> round_trip b writer reader 255
@@ -86,12 +61,52 @@ let probe :=
     )
     | _  -> write 256
 
+// Store 0x43424101 or 0x43424104. At offset 0 the first byte switches
+// frames. At offset 1 it changes the offset. Only ABC reaches the new
+// destination, at bytes 1..3 of the reloaded word.
+let round_trip :=
+  | (b : bytes) (writer reader offset : u32) : u32 -> (
+    let (value, from, expected) := match offset with
+      | 0 -> (1128415489, 0, 1128415488)
+      | 1 -> (1128415492, 4, 1128415488)
+      | _ -> (1128415489, offset, 1128415489);
+    let _ := lit b value;
+    let _ := call_slot b writer offset;
+    let _ := call_slot b reader from;
+    check_word b expected
+  )
+
+let call_slot :=
+  | (b : bytes) (target offset : u32) : u32 -> (
+    let _ := lit b offset;
+    emit b 14 target
+  )
+
+let check_word :=
+  | (b : bytes) (expected : u32) : u32 -> (
+    let _ := lit b expected;
+    let _ := ins b 10;
+    let _ := ins b 19;
+    ins b 0
+  )
+
 let load_at_depth :=
   | (b : bytes) (reader depth op : u32) : u32 -> (
     let _ := fill_stack b depth op;
     let _ := call_slot b reader 65535;
     check_word b 0
   )
+
+// Const 0 fills one operand. Call to the next PC fills one return slot.
+let fill_stack :=
+  | (b : bytes) (depth op : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> (
+      let _ := match op with
+        | 1 -> lit b 0
+        | _ -> emit b 14 (pc b + 1);
+      fill_stack b (depth - 1) op
+    )
 
 let store_at_depth :=
   | (b : bytes) (writer depth : u32) : u32 -> (
@@ -102,27 +117,13 @@ let store_at_depth :=
     check_word b 5
   )
 
-let main :=
-  | (_ : u32) -> (
-    let mode   := read 0;
-    let b      := alloc arena_size;
-    let _      := save b image_magic 19939916;
-    let start  := ins b 12;
-    let writer := pc b;
-    let _      := select_slot b;
-    let _      := store_bytes b 0 false;
-    let _      := ins b 15;
-    let reader := pc b;
-    let _      := address b;
-    let _      := load_bytes b;
-    let last   := pc b - 1;
-    let _      := match mode with
-      | 76 -> put (b, instruction_rows + 5 * last, 0)
-      | 77 -> patch b writer 65537
-      | _  -> 0;
-    let _ := patch b start (pc b);
-    let _ := lit b 88;
-    let _ := ins b 19;
-    let _ := probe (b, mode, writer, reader);
-    flush (b, image_magic, instruction_rows + pc b * 5)
-  )
+// Exercise layout and emission at the record limit with more than
+// 32,000 unreachable calls sharing the same store routine.
+let fill_image :=
+  | (b : bytes) (writer : u32) : u32 -> match pc b with
+    | 65536 -> 0
+    | 65535 -> ins b 0
+    | _     -> (
+      let _ := call_slot b writer 5;
+      fill_image b writer
+    )

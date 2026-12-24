@@ -6,6 +6,19 @@
 // of all of it and has two stacks of its own. The memory also sets how many
 // instructions a program may run.
 // One check builds the longest images that the tools take.
+
+// What a child checks, and for how many MiB.
+let subject := (
+  | addresses u32
+  | arrays u32
+  | budgets
+  | lengths
+  | words
+  | process
+  | workers u32
+  | slices (u32, u32)
+)
+
 let main :=
   | (_ : u32) : u32 -> (
     let _   := select_output 2;
@@ -20,18 +33,6 @@ let main :=
     show "programs with 1, 4 and 15 MiB stayed inside their memory\n"
   )
 
-// What a child checks, and for how many MiB.
-let subject := (
-  | addresses u32
-  | arrays u32
-  | budgets
-  | lengths
-  | words
-  | process
-  | workers u32
-  | slices (u32, u32)
-)
-
 let each_size :=
   | (dir sizes : bytes) (i : u32) : u32 -> match size sizes - i with
     | 0 -> 0
@@ -41,14 +42,6 @@ let each_size :=
       let _   := in_child dir (arrays    mib);
       let _   := in_child dir (workers   mib);
       each_size dir sizes (i + 1)
-    )
-
-let each_import :=
-  | (dir : bytes) (mib row : u32) : u32 -> match row with
-    | 11 -> 0
-    | _  -> (
-      let _ := in_child dir (slices (mib, row));
-      each_import dir mib (row + 1)
     )
 
 // The arena of the suite is never freed, so each check has its own process.
@@ -89,20 +82,6 @@ let ending := (
   | stops bytes
 )
 
-let observe_ending :=
-  | (dir exe input : bytes) (want : ending) : u32 -> match want with
-    | passes output -> observe dir exe input 0 output
-    | stops output  -> observe dir exe input 1 output
-
-let run_image :=
-  | (dir image : bytes) (want : ending) : u32 -> (
-    let path := append_bytes dir "memory.b0";
-    let exe  := append_bytes dir "memory";
-    let _    := save path image;
-    let _    := build dir (append_bytes dir "lower3") path exe;
-    observe_ending dir exe "" want
-  )
-
 // The last byte, the one past it and an address that wraps with its base.
 let check_addresses :=
   | (dir : bytes) (mib : u32) : u32 -> (
@@ -113,6 +92,36 @@ let check_addresses :=
     let _    := run_image dir (store_image mib (stop - 1)) (passes "*");
     let _    := run_image dir (store_image mib stop) (stops "");
     run_image dir (store_image mib 4294967295) (stops "")
+  )
+
+let run_image :=
+  | (dir image : bytes) (want : ending) : u32 -> (
+    let path := append_bytes dir "memory.b0";
+    let exe  := append_bytes dir "memory";
+    let _    := save path image;
+    let _    := build dir (append_bytes dir "lower3") path exe;
+    observe_ending dir exe "" want
+  )
+
+let observe_ending :=
+  | (dir exe input : bytes) (want : ending) : u32 -> match want with
+    | passes output -> observe dir exe input 0 output
+    | stops output  -> observe dir exe input 1 output
+
+// The arrays of a program share all of its memory but 64 KiB, which hold the
+// frames. Input of reach.lyr: two sizes and an offset in the second array.
+let check_arrays :=
+  | (dir : bytes) (mib : u32) : u32 -> (
+    let exe  := compile_sized dir "reach" mib;
+    let room := byte_count mib - 65536;
+    let _    := observe_ending dir exe (numbers 0 room (room - 1)) (passes "*");
+    let _    := observe_ending dir exe (numbers 0 (room + 1) 0) (stops "");
+    let _    := observe_ending dir exe (numbers (room - 9) 9  8) (passes "*");
+    let _    := observe_ending dir exe (numbers (room - 9) 10 0) (stops  "");
+    let _    := observe_ending dir exe (numbers 0 room room) (stops "");
+    let _    := observe_ending dir exe (numbers 0 room 4294967295) (stops "");
+    let _    := observe_ending dir exe (numbers 9 4294901751 0) (stops "");
+    observe_ending dir exe (numbers 9 4294967295 0) (stops "")
   )
 
 // The program of a file with the header for its memory on top.
@@ -135,22 +144,6 @@ let numbers :=
   | (a b c : u32) : bytes -> (
     let spaced := append_bytes (digits b) (append_bytes " " (digits c));
     append_bytes (digits a) (append_bytes " " (append_bytes spaced " "))
-  )
-
-// The arrays of a program share all of its memory but 64 KiB, which hold the
-// frames. Input of reach.lyr: two sizes and an offset in the second array.
-let check_arrays :=
-  | (dir : bytes) (mib : u32) : u32 -> (
-    let exe  := compile_sized dir "reach" mib;
-    let room := byte_count mib - 65536;
-    let _    := observe_ending dir exe (numbers 0 room (room - 1)) (passes "*");
-    let _    := observe_ending dir exe (numbers 0 (room + 1) 0) (stops "");
-    let _    := observe_ending dir exe (numbers (room - 9) 9  8) (passes "*");
-    let _    := observe_ending dir exe (numbers (room - 9) 10 0) (stops  "");
-    let _    := observe_ending dir exe (numbers 0 room room) (stops "");
-    let _    := observe_ending dir exe (numbers 0 room 4294967295) (stops "");
-    let _    := observe_ending dir exe (numbers 9 4294901751 0) (stops "");
-    observe_ending dir exe (numbers 9 4294967295 0) (stops "")
   )
 
 // A word at the end of the memory and one across the first MiB. C0 compares an
@@ -198,13 +191,6 @@ let shortened :=
     exe
   )
 
-let linked :=
-  | (dir table name : bytes) : bytes -> (
-    let exe := append_bytes dir name;
-    let _   := build dir "./link" table exe;
-    exe
-  )
-
 // slices.lyr copies its input and writes the number of ENOENT.
 let check_process :=
   | (dir : bytes) : u32 -> (
@@ -220,6 +206,13 @@ let check_process :=
     let _      := checked (host_close fd) unit;
     let _      := run dir "./bind" unit table 0;
     observe dir (linked dir table "process") "high above" 0 "high above\x02"
+  )
+
+let linked :=
+  | (dir table name : bytes) : bytes -> (
+    let exe := append_bytes dir name;
+    let _   := build dir "./link" table exe;
+    exe
   )
 
 // A worker finds the last byte of the memory in its own copy, even after it has
@@ -241,11 +234,25 @@ let run_worker :=
     observe dir (linked dir table "worker") "" code ""
   )
 
+// A slice ends at the last byte or before it. Its length must not wrap.
+let check_slices :=
+  | (dir : bytes) (mib row : u32) : u32 -> (
+    let (_, _, want) := import_at row;
+    let stop := byte_count mib;
+    let _    := run_slice dir mib row (stop - 1) 1 want;
+    let _    := run_slice dir mib row stop 1 (stops "");
+    let _    := run_slice dir mib row (stop + 1) 0 (stops "");
+    let _    := run_slice dir mib row (stop - 1) 2 (stops "");
+    let _    := run_slice dir mib row (stop - 1) 4294967295 (stops "");
+    let _    := run_slice dir mib row 4294967295 2 (stops "");
+    run_slice dir mib row 0 (stop + 1) (stops "")
+  )
+
 // The imports that take a slice: which one it is, how many numbers come before
 // the slice and how a program ends that gives the last byte. That is an empty
 // name, and host_command stops when it cannot run one. The last two are
 // host_join with a handle that does not exist, and host_finish in the caller.
-let import_at :=
+let import_at : u32 -> (u32, u32, ending) :=
   | 0 -> (2,  1, passes "")
   | 1 -> (6,  1, passes "")
   | 2 -> (7,  2, passes "")
@@ -266,16 +273,10 @@ let run_slice :=
     observe_ending dir (linked dir table "slice") "" want
   )
 
-// A slice ends at the last byte or before it. Its length must not wrap.
-let check_slices :=
-  | (dir : bytes) (mib row : u32) : u32 -> (
-    let (_, _, want) := import_at row;
-    let stop := byte_count mib;
-    let _    := run_slice dir mib row (stop - 1) 1 want;
-    let _    := run_slice dir mib row stop 1 (stops "");
-    let _    := run_slice dir mib row (stop + 1) 0 (stops "");
-    let _    := run_slice dir mib row (stop - 1) 2 (stops "");
-    let _    := run_slice dir mib row (stop - 1) 4294967295 (stops "");
-    let _    := run_slice dir mib row 4294967295 2 (stops "");
-    run_slice dir mib row 0 (stop + 1) (stops "")
-  )
+let each_import :=
+  | (dir : bytes) (mib row : u32) : u32 -> match row with
+    | 11 -> 0
+    | _  -> (
+      let _ := in_child dir (slices (mib, row));
+      each_import dir mib (row + 1)
+    )
