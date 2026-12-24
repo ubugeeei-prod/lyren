@@ -106,7 +106,8 @@ For `lsp_edit_tests`, append `client.lyr`, `documents.lyr`, `next_client.lyr`
 and [edits.lyr](../../../tests/compiler/lsp/edits.lyr) to another copy of the
 prefix. It starts `lsp_server` without the host and compares every byte of
 the snapshot that a notification leads to: edits in order, a CR and an LF
-that come together, refused places and 500 edits in one notification.
+that come together, refused places, the bound of 128 KiB and 500 edits in one
+notification.
 
 For `lsp_config_tests`, append `client.lyr`, `documents.lyr` and
 [configs.lyr](../../../tests/compiler/lsp/configs.lyr) to another copy of the
