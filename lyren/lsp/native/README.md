@@ -74,11 +74,15 @@ For `lsp_tests`, append these files to a fresh copy of the four-file prefix.
 tests/compiler/lsp/client.lyr
 tests/compiler/lsp/documents.lyr
 tests/compiler/lsp/hover.lyr
-tests/compiler/lsp/transport.lyr
 tests/compiler/lsp/facts.lyr
 tests/compiler/lsp/hints.lyr
 tests/compiler/lsp/main.lyr
 ```
+
+For `lsp_transport_tests`, append `client.lyr` and
+[transport.lyr](../../../tests/compiler/lsp/transport.lyr) to another copy of
+the prefix. It sends malformed JSON, malformed frames and messages at the size
+limits, and prints `LSP transport tests passed.`
 
 For `lsp_next_tests`, append `client.lyr`, `documents.lyr`, the session
 helpers in [next_client.lyr](../../../tests/compiler/lsp/next_client.lyr),
@@ -105,7 +109,6 @@ For `lsp_config_tests`, append `client.lyr`, `documents.lyr` and
 prefix. It opens a module, a broken one, one without a public root and one
 whose root reaches the prelude's writes, and compares each notification
 with what `lyren check` reports.
-`lsp_tests` itself sits at C0's instruction limit.
 
 The hover cases are a program of their own, `lsp_hover_tests`, since both
 together passed C0's instruction limit. Append `client.lyr`, `documents.lyr`,
