@@ -51,10 +51,22 @@ starts with `let env.demo.scale.(double)`. A part of a path that is no name
 becomes one with `_`: `my-lib/2d.lyr` is `env.my_lib._2d`, and `match.lyr` is
 `env.match_`.
 
+Both commands also evaluate the
+[`comptime` expressions](../elaborate/README.md#values-at-build-time) of a
+unit that the checks accept, since one without a value stops a build. With
+[stage.lyr](../../tests/next/stage.lyr):
+
+```text
+$ lyren check --next stage.lyr
+stage.lyr:3:12  error[N34] comptime failed with "zero"
+  |     | 0 -> fail "zero"
+  |            ^
+```
+
 | Exit status | Meaning | Codes |
 | --- | --- | --- |
 | 0 | accepted, and the run or the build completed | |
-| 1 | rejected, or a failure reached the caller of `main` | N1 to N20, N30, N33, N34, N37 |
+| 1 | rejected, or a failure reached the caller of `main` or left a `comptime` expression | N1 to N20, N30, N33, N34, N37 |
 | 2 | not supported yet by the checker, the evaluator or the generator | N31, N35, N38 |
 | 3 | a limit of the parser, the checker, the evaluator or the generator | N21 to N28, N32, N36, N39 |
 

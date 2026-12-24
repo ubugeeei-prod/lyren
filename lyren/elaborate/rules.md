@@ -325,7 +325,10 @@ have the rules for [guards and patterns](guards.md) and for
   unsupported. A numeral checked against `fin n` is a type error unless
   it is such a natural. The tree image keeps the width of a number rather
   than its value, so a nonzero hex or exponent spelling that fits a word
-  is unsupported. A `fin` agrees only with its own bound, all bounds
+  is unsupported. The bound may stand under `comptime` or be the name of a
+  declaration without a written type that holds a numeral, see
+  [values at build time](README.md#values-at-build-time).
+  A `fin` agrees only with its own bound, all bounds
   share one head for overloads, and neither an operator nor a text hole
   takes one.
 - **Slices.** `slice A` borrows a contiguous initialized range of `A`,

@@ -92,6 +92,16 @@ $ collect < unit.image > unit.table
 $ printf G | cat - unit.image unit.table | generate > program.lyr
 ```
 
+A unit whose group line ends in ` comptime` first goes through request `K`
+of the [evaluator](../interpret/README.md#values-at-build-time), which puts
+the values of its `comptime` expressions into the image that both filters
+read. The collect filter refuses an image that still has one as an
+`unsupported expression`.
+
+```text
+$ printf K | cat - unit.image | interpret > unit.staged
+```
+
 ## Example
 
 The chapter's tree, with a counting arena of three slots:

@@ -13,7 +13,9 @@
 // A finding is a row, N<code>@<offset>, a space and its message, which the
 // diagnostics filter places in the source. lsp_syntax writes the rows of
 // the filters before a run, with the words and codes that the editor shows,
-// and next_observe those of a run.
+// and next_observe those of a run. The comptime expressions of an accepted
+// unit run in next_run too, for check as for exec, since one without a
+// value stops a build.
 let check_next :=
   | (files : u32) : u32 -> (
     let _ := accepted_unit files (joined_source files);
@@ -25,32 +27,74 @@ let check_next :=
 let exec_next :=
   | (files : u32) : u32 -> (
     let (image, known) := accepted_unit files (joined_source files);
-    let resolved := execute ("lsp_settle", cat (literal "E") known image);
-    match ask "next_run" "P" (append image resolved) with
-      | stopped _ -> fail "The evaluator stopped without a result."
-      | finished trace -> (
-        // What the program gave, a NUL and why the run stopped.
-        let report := execute ("next_observe", trace);
-        let place  := byte_after (buffer report) 0 0;
-        let _      := out (slice report 0 (place - 1));
-        match length report - place with
-          | 0 -> 0
-          | _ -> explain files (slice report place (length report))
-      )
+    let (given, rows)  := reported (ran image known "P");
+    let _ := out given;
+    explain_stop files rows
   )
 
+// What next_run writes for a request, with the default calls that the
+// checker resolved.
+let ran :=
+  | (image known : u32) (request : bytes) : u32 -> (
+    let resolved := execute ("lsp_settle", cat (literal "E") known image);
+    match ask "next_run" request (append image resolved) with
+      | stopped _      -> fail "The evaluator stopped without a result."
+      | finished trace -> trace
+  )
+
+// What a program gave and why its run stopped, which the observer writes for
+// request P with a NUL between them. The rows are empty after a run that
+// completed.
+let reported :=
+  | (trace : u32) : (u32, u32) -> (
+    let rest   := slice trace 1 (length trace);
+    let report := execute ("next_observe", append (literal "P") rest);
+    let place  := byte_after (buffer report) 0 0;
+    (slice report 0 (place - 1), slice report place (length report))
+  )
+
+let explain_stop :=
+  | (files rows : u32) : u32 -> match length rows with
+    | 0 -> 0
+    | _ -> explain files rows
+
+// Request S evaluates the comptime expressions of a unit alone and writes
+// accepted once each has its value. next_groups says whether there are any.
+let evaluate_stages :=
+  | (files image known : u32) (grouped : filter_end) : u32 -> match grouped with
+    | stopped _     -> 0
+    | finished line -> match ends line " comptime\n" with
+      | false -> 0
+      | true  -> (
+        let trace := ran image known "S";
+        match is trace "accepted\n" with
+          | true  -> 0
+          | false -> (
+            let (_, rows) := reported trace;
+            explain_stop files rows
+          )
+      )
+
+let ends :=
+  | (line : u32) (text : bytes) : bool -> match length line < size text with
+    | true  -> false
+    | false -> is (slice line (length line - size text) (length line)) text
+
 // The tree image of the unit and what lsp_check found of it, once every
-// check accepts it. A finding ends lyren.
+// check accepts it and its comptime expressions have values. A finding ends
+// lyren.
 let accepted_unit :=
   | (files source : u32) : (u32, u32) -> (
     let image := match ask "lsp_parse" "I" source with
       | finished tree -> tree
       | stopped line  -> explain files (framed "f" line source);
-    let _     := accept files image (ask "next_groups" "G" image);
-    let known := match ask "lsp_check" "C" image with
+    let grouped := ask "next_groups" "G" image;
+    let _       := accept files image grouped;
+    let known   := match ask "lsp_check" "C" image with
       | finished types -> types
       | stopped _      -> explain files (framed "v" 0 image);
     let _ := accept files image (ask "lsp_settle" "C" (append known image));
+    let _ := evaluate_stages files image known grouped;
     (image, known)
   )
 
@@ -208,9 +252,10 @@ let ask :=
   | (unit request : bytes) (input : u32) : filter_end ->
     end_of (run_image (tool unit) (append (literal request) input))
 
-// Only next_groups writes more than the word: the groups that it decided.
-// A filter that stopped without a line gave no verdict. Its row ends with LF.
-// The one of an import tells the user what to do behind a TAB.
+// Only next_groups writes more than the word: the groups that it decided, and
+// comptime for a unit with a comptime expression or input. A filter that
+// stopped without a line gave no verdict. Its row ends with LF. The one of an
+// import tells the user what to do behind a TAB.
 let accept :=
   | (files image : u32) (verdict : filter_end) : u32 -> match verdict with
     | stopped _     -> explain files (framed "v" 0 image)
