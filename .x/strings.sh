@@ -125,20 +125,21 @@ line() {
 # a line for each string and one for what is active now. A window that is too
 # low for all strings shows those that run.
 draw() {
-    local i block= rows=1 fit=$((height - 3)) low=
+    local i block= lines=1 fit=$((height - 3)) low=
+    if [[ -n $coming ]]; then lyre_enter; fi
     if [[ -n $lyre ]]; then lyre_paint; return; fi
     if ((${#names[@]} > fit && resting == 0)); then low=yes; fi
     level=$((swing * turns[beat % 10] / 10000)) beat=$((beat + 1))
     swing=$((swing * 96 / 100))
     for ((i = 0; i < ${#names[@]}; i++)); do
-        if [[ $low && (${states[i]} != run || $rows -gt $fit) ]]; then continue; fi
+        if [[ $low && (${states[i]} != run || $lines -gt $fit) ]]; then continue; fi
         line "$i"
-        block=$block$text$'\033[K\n' rows=$((rows + 1))
+        block=$block$text$'\033[K\n' lines=$((lines + 1))
     done
     block=$block$'\033[K\n  '$dim${below:0:width - 3}$reset$'\033[J'
     if [[ $block == "$shown" ]]; then return; fi
     shown=$block
-    printf '\r%s\033[%dA\r' "$block" "$rows" >&2
+    printf '\r%s\033[%dA\r' "$block" "$lines" >&2
 }
 
 # Let all strings ring together for a quarter of a second.
@@ -161,7 +162,7 @@ chord() {
 # Draw the strings at rest and leave the cursor below them. The picture of a
 # lyre stays if the first word says so.
 settle() {
-    swing=0 below= resting=1
+    swing=0 below= hint= resting=1
     if [[ -n $1 && -n $lyre ]] && lyre_end; then return; fi
     lyre_stop
     draw

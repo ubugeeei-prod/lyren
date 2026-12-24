@@ -46,11 +46,12 @@ boot_line() {
 }
 
 boot_console() {
-    local status summary painter=yes
-    if [[ ${LYREN_MOTION-} == reduced ]]; then painter=; fi
+    local status summary moving=yes
+    if [[ ${LYREN_MOTION-} == reduced ]]; then moving=; fi
     title 'boot, macOS arm64'
     string 'macOS SDK' 'Compiler' 'Native toolchain' 'Workspace tools' 'Self-check'
-    follow boot_line env LYREN_LYRE=$painter bash .x/boot.sh
+    playable=yes
+    follow boot_line env LYREN_LYRE=$moving bash .x/boot.sh
     status=$? active=${active%  }
     if ((status)); then
         boot_rest broken "${active:+$active, }exit $status"
