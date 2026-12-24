@@ -7,7 +7,14 @@
 // of the cursor after a tab, then the image when the parse succeeded. The
 // editor has no other fact of a next-dialect source yet, so every other
 // position, and a literal without contents or bits, answers null.
-let hover_limit := 4096
+
+// What the cursor is on: a token of a number or of a string with its
+// parent, or neither.
+let hovered := (
+  | no_literal
+  | number_token (u32, u32)
+  | string_token (u32, u32)
+)
 
 let main :=
   | (_ : u32) -> (
@@ -27,13 +34,13 @@ let query_result :=
     literal_hover b offsets (load_tree b) count
   )
 
-// What the cursor is on: a token of a number or of a string with its
-// parent, or neither.
-let hovered := (
-  | no_literal
-  | number_token (u32, u32)
-  | string_token (u32, u32)
-)
+let literal_hover :=
+  | (b offsets : bytes) (root count : u32) : u32 -> match count with
+    | 1 when 0 < root -> match literal_at b root 0 (load_word offsets 0) 0 with
+      | no_literal -> say_text "null" 0
+      | number_token (node, parent) -> number_reply b node parent
+      | string_token (node, parent) -> literal_reply b node parent
+    | _               -> say_text "null" 0
 
 // The literal that holds offset, from node down. A string with holes keeps
 // them as children. Inside a hole the literal of its expression answers, as
@@ -52,266 +59,19 @@ let literal_at :=
           | _ -> literal_at b child node offset (depth + 1)
       )
 
-// The literal in the hole of the string at node that holds offset, or the
-// string itself where no literal of a hole does. Each hole is one level
-// deeper, so the height limit bounds the descent.
-let string_at :=
-  | (b : bytes) (node parent offset depth : u32) : hovered -> (
-    let (hole, _) := holding b (first_child b node) offset 0;
-    let inner := match hole with
-      | 0 -> no_literal
-      | _ -> literal_at b hole node offset (depth + 1);
-    match inner with
-      | no_literal -> string_token (node, parent)
-      | number_token (token, above) -> number_token (token, above)
-      | string_token (token, above) -> string_token (token, above)
-  )
-
-let source_spells :=
-  | (b word : bytes) (at i : u32) : bool -> match i with
-    | _ when i = size word -> true
-    | _ when source_byte b (at + i) = get (word, i) -> source_spells b word at (i + 1)
-    | _                                             -> false
-
-// What a string token spells. The one after the name bytes in an
-// application is a byte literal, which also reads \xHH as one octet.
-let spelling := (
-  | text_literal
-  | byte_literal
-)
-
-let spelling_of :=
-  | (b : bytes) (node parent : u32) : spelling -> (
-    let head  := first_child b parent;
-    let start := node_start b head;
-    match node_kind b parent with
-      | 7 when next_sibling b head = node -> match node_kind b head with
-        | _ when opposite (node_end b head - start = 5) -> text_literal
-        | 1 when source_spells b "bytes" start 0        -> byte_literal
-        | _                                             -> text_literal
-      | _                                 -> text_literal
-  )
-
-let scalar_from :=
-  | (out : bytes) (i n value : u32) : u32 -> match n with
-    | 0 -> value
-    | _ -> (
-      let bits := get (out, i) - 128;
-      scalar_from out (i + 1) (n - 1) (value * 64 + bits)
-    )
-
-let hex_digits :=
-  | (c : u32) : u32 -> match c with
-    | _ when c < 16      -> 1
-    | _ when c < 256     -> 2
-    | _ when c < 4096    -> 3
-    | _ when c < 65536   -> 4
-    | _ when c < 1048576 -> 5
-    | _                  -> 6
-
-// A control, a C1 control, a line or paragraph separator or a character
-// that fixes.lyr would replace or delete shows as an escape.
-let escaped_scalar :=
-  | (c : u32) : bool -> match appearance_of c with
-    | blank_space     -> true
-    | format_control  -> true
-    | other_character -> match c with
-      | _ when c < 32       -> true
-      | _ when c - 127 < 33 -> true
-      | _                   -> c - 8232 < 2
-
-// The escape of a literal that spells a backslash, a quote, LF, CR or
-// TAB, inside a JSON string, so each backslash doubles. Other bytes have
-// none.
-let short_escape :=
-  | (c : u32) : bytes -> match c with
-    | 92 -> "\\\\\\\\"
-    | 34 -> "\\\\\\\""
-    | 10 -> "\\\\n"
-    | 13 -> "\\\\r"
-    | 9  -> "\\\\t"
-    | _  -> ""
-
-let say_bytes :=
-  | (out : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let _ := write (get (out, i));
-      say_bytes out (i + 1) end
-    )
-
-// One scalar of the contents as a string literal spells it.
-let say_scalar :=
-  | (out : bytes) (i width c : u32) : u32 -> (
-    let escape := short_escape c;
-    match size escape with
-      | 0 -> match c with
-        | _ when escaped_scalar c -> (
-          let _ := say_text "\\\\u{" 0;
-          let _ := say_hex c (hex_digits c);
-          write 125
-        )
-        | _                       -> say_bytes out i (i + width)
-      | _ -> say_text escape 0
-  )
-
-// The contents of a string from i to end. A scalar that the cut at the
-// limit split is left out.
-let say_spelled :=
-  | (out : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let c := get (out, i);
-      let (width, lead) := match c with
-        | _ when c < 128 -> (1, c)
-        | _ when c < 224 -> (2, c - 192)
-        | _ when c < 240 -> (3, c - 224)
-        | _              -> (4, c - 240);
-      match i with
-        | _ when end < i + width -> 0
-        | _ -> (
-          let scalar := scalar_from out (i + 1) (width - 1) lead;
-          let _      := say_scalar out i width scalar;
-          say_spelled out (i + width) end
-        )
-    )
-
-// The octets of a byte literal from i to end. They need not be UTF-8, so
-// a byte outside printable ASCII shows as \xHH.
-let say_octets :=
-  | (out : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let c      := get (out, i);
-      let escape := short_escape c;
-      let _      := match size escape with
-        | 0 -> match c with
-          | _ when c - 32 < 95 -> write c
-          | _ -> (
-            let _ := say_text "\\\\x" 0;
-            say_hex c 2
-          )
-        | _ -> say_text escape 0;
-      say_octets out (i + 1) end
-    )
-
-// The scalars of valid UTF-8 from i to end: every byte that continues
-// none, so e and U+0301 count two where the precomposed U+00E9 counts one.
-let scalar_count :=
-  | (out : bytes) (i end count : u32) : u32 -> match i with
-    | _ when i = end                 -> count
-    | _ when get (out, i) - 128 < 64 -> scalar_count out (i + 1) end count
-    | _                              -> scalar_count out (i + 1) end (count + 1)
-
-let say_count :=
-  | (n : u32) (one many : bytes) : u32 -> (
-    let _ := say_decimal n;
-    match n with
-      | 1 -> say_text one  0
-      | _ -> say_text many 0
-  )
-
-// The size of complete contents: bytes, then scalars for text. The octets
-// of a byte literal need not be UTF-8, so they have bytes alone.
-let say_size :=
-  | (out : bytes) (end : u32) (form : spelling) : u32 -> (
-    let _ := say_text "Contents: " 0;
-    let _ := say_count (end - 8) " byte" " bytes";
-    match form with
-      | byte_literal -> 0
-      | text_literal -> (
-        let _ := say_text ", " 0;
-        say_count (scalar_count out 8 end 0) " scalar" " scalars"
-      )
-  )
-
-// The hover of a literal: its size and its contents spelled as a literal,
-// or the first 4,096 bytes and an ellipsis, over the UTF-16 range of the
-// token. text.lyr writes how many contents were cut, 0 or 1, at byte 4.
-let say_literal :=
-  | (b out : bytes) (node : u32) (form : spelling) : u32 -> (
-    let end := load_word out 0;
-    let cut := load_word out 4;
-    let _   := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
-    let _   := match cut with
-      | 1 -> say_text "Contents: the first 4096 bytes" 0
-      | _ -> say_size out end form;
-    let _ := say_text "\\n\\\"" 0;
-    let _ := match form with
-      | text_literal -> say_spelled out 8 end
-      | byte_literal -> say_octets  out 8 end;
-    let _ := say_text "\\\"" 0;
-    let _ := match cut with
-      | 1 -> say_text "\xe2\x80\xa6" 0
-      | _ -> 0;
-    let cursor := alloc 12;
-    let (line, column) := position_of b cursor (node_start b node);
-    let (last, stop) := position_of b cursor (node_end b node);
-    let _ := say_text "\"},\"range\":" 0;
-    let _ := say_range line column last stop;
-    write 125
-  )
-
-let literal_hover :=
-  | (b offsets : bytes) (root count : u32) : u32 -> match count with
-    | 1 when 0 < root -> match literal_at b root 0 (load_word offsets 0) 0 with
-      | no_literal -> say_text "null" 0
-      | number_token (node, parent) -> number_reply b node parent
-      | string_token (node, parent) -> literal_reply b node parent
-    | _               -> say_text "null" 0
-
-let literal_reply :=
+// A numeral rounds to nearest, ties to even, from its exact decimal value,
+// once for each width. The hover lists the widths that numerals.lyr reads,
+// and none of them, as for a numeral with a suffix, answers null.
+let number_reply :=
   | (b : bytes) (node parent : u32) : u32 -> (
-    let form  := spelling_of b node parent;
-    let out   := alloc (hover_limit + 8);
-    let start := node_start b node;
-    let end   := node_end   b node;
-    let found := match form with
-      | text_literal -> syntax_contents b out start end
-      | byte_literal -> syntax_byte_contents b out start end;
+    let work  := numeral_work 0;
+    let out   := alloc 48;
+    let start := signed_start b node parent;
+    let end   := node_end b node;
     match node with
-      | _ when found -> say_literal b out node form
-      | _            -> say_text "null" 0
+      | _ when bits_found b out work start end 16 -> say_bits b out work start end
+      | _                                         -> say_text "null" 0
   )
-
-// Whether the numeral from start to end has bits at an IEEE width, from
-// width bits on.
-let bits_found :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end width : u32) : bool -> match width with
-    | 256 -> false
-    | _   -> match numeral_bits b out work start end width numeral_nearest_even with
-      | encoded _ -> true
-      | no_bits   -> bits_found b out work start end (width * 2)
-
-let say_flags :=
-  | (flags : u32) : u32 -> match flags with
-    | 0 -> say_text "exact" 0
-    | _ -> (
-      let _ := say_text "inexact" 0;
-      let _ := match flags / 2 % 2 with
-        | 1 -> say_text ", underflow" 0
-        | _ -> 0;
-      match flags / 4 % 2 with
-        | 1 -> say_text ", overflow" 0
-        | _ -> 0
-    )
-
-// One line for a width whose bits numerals.lyr can compute: its name, the
-// bits in hex and the flags of the rounding.
-let say_width :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end width : u32) : u32 ->
-    match numeral_bits b out work start end width numeral_nearest_even with
-      | no_bits -> 0
-      | encoded flags -> (
-        let _ := say_text "\\nbinary" 0;
-        let _ := say_decimal width;
-        let _ := write 32;
-        let _ := say_bytes out 8 (load_word out 0);
-        let _ := write 32;
-        say_flags flags
-      )
 
 // lyren/elaborate/tree.lyr leaves the prefix kind unnamed.
 let prefix_kind := 27
@@ -331,39 +91,70 @@ let signed_start :=
       | _                                                     -> start
   )
 
-// A numeral rounds to nearest, ties to even, from its exact decimal value,
-// once for each width. The hover lists the widths that numerals.lyr reads,
-// and none of them, as for a numeral with a suffix, answers null.
-let number_reply :=
-  | (b : bytes) (node parent : u32) : u32 -> (
-    let work  := numeral_work 0;
-    let out   := alloc 48;
-    let start := signed_start b node parent;
-    let end   := node_end b node;
-    match node with
-      | _ when bits_found b out work start end 16 -> say_bits b out work start end
-      | _                                         -> say_text "null" 0
+// Whether the numeral from start to end has bits at an IEEE width, from
+// width bits on.
+let bits_found :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end width : u32) : bool -> match width with
+    | 256 -> false
+    | _   -> match numeral_bits b out work start end width numeral_nearest_even with
+      | encoded _ -> true
+      | no_bits   -> bits_found b out work start end (width * 2)
+
+let say_bits :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end : u32) : u32 -> (
+    let _      := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
+    let _      := say_bytes b (syntax_source_base + start) (syntax_source_base + end);
+    let _      := say_text " rounded to nearest, ties to even" 0;
+    let _      := say_width b out work start end 16;
+    let _      := say_width b out work start end 32;
+    let _      := say_width b out work start end 64;
+    let _      := say_width b out work start end 128;
+    let _      := say_integers b start end;
+    let cursor := alloc 12;
+    let (line, column) := position_of b cursor start;
+    let (last, stop) := position_of b cursor end;
+    let _ := say_text "\"},\"range\":" 0;
+    let _ := say_range line column last stop;
+    write 125
   )
 
-let integer_prefix :=
-  | (form : signedness) : bytes -> match form with
-    | signed   -> " i"
-    | unsigned -> " u"
+let say_bytes :=
+  | (out : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := write (get (out, i));
+      say_bytes out (i + 1) end
+    )
 
-// Each width from width to 64 bits, doubling, whose fixed integer holds the
-// value, as numeral_integer in integers.lyr decides it.
-let say_held :=
-  | (b x : bytes) (start end width : u32) (form : signedness) : u32 -> match width with
-    | 128 -> 0
-    | _   -> (
-      let found := numeral_integer b x start end width form;
-      let _     := match found with
-        | _ when found = numeral_in_range -> (
-          let _ := say_text (integer_prefix form) 0;
-          say_decimal width
-        )
-        | _                               -> 0;
-      say_held b x start end (width * 2) form
+// One line for a width whose bits numerals.lyr can compute: its name, the
+// bits in hex and the flags of the rounding.
+let say_width :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end width : u32) : u32 ->
+    match numeral_bits b out work start end width numeral_nearest_even with
+      | no_bits -> 0
+      | encoded flags -> (
+        let _ := say_text "\\nbinary" 0;
+        let _ := say_decimal width;
+        let _ := write 32;
+        let _ := say_bytes out 8 (load_word out 0);
+        let _ := write 32;
+        say_flags flags
+      )
+
+let say_flags :=
+  | (flags : u32) : u32 -> match flags with
+    | 0 -> say_text "exact" 0
+    | _ -> (
+      let _ := say_text "inexact" 0;
+      let _ := match flags / 2 % 2 with
+        | 1 -> say_text ", underflow" 0
+        | _ -> 0;
+      match flags / 4 % 2 with
+        | 1 -> say_text ", overflow" 0
+        | _ -> 0
     )
 
 // The fixed integers of 8 to 64 bits that hold the value, unsigned and
@@ -390,21 +181,231 @@ let say_fixed :=
     say_held b x start end 8 signed
   )
 
-let say_bits :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end : u32) : u32 -> (
-    let _      := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
-    let _      := say_bytes b (syntax_source_base + start) (syntax_source_base + end);
-    let _      := say_text " rounded to nearest, ties to even" 0;
-    let _      := say_width b out work start end 16;
-    let _      := say_width b out work start end 32;
-    let _      := say_width b out work start end 64;
-    let _      := say_width b out work start end 128;
-    let _      := say_integers b start end;
+// Each width from width to 64 bits, doubling, whose fixed integer holds the
+// value, as numeral_integer in integers.lyr decides it.
+let say_held :=
+  | (b x : bytes) (start end width : u32) (form : signedness) : u32 -> match width with
+    | 128 -> 0
+    | _   -> (
+      let found := numeral_integer b x start end width form;
+      let _     := match found with
+        | _ when found = numeral_in_range -> (
+          let _ := say_text (integer_prefix form) 0;
+          say_decimal width
+        )
+        | _                               -> 0;
+      say_held b x start end (width * 2) form
+    )
+
+let integer_prefix :=
+  | (form : signedness) : bytes -> match form with
+    | signed   -> " i"
+    | unsigned -> " u"
+
+let hover_limit := 4096
+
+// What a string token spells. The one after the name bytes in an
+// application is a byte literal, which also reads \xHH as one octet.
+let spelling := (
+  | text_literal
+  | byte_literal
+)
+
+let literal_reply :=
+  | (b : bytes) (node parent : u32) : u32 -> (
+    let form  := spelling_of b node parent;
+    let out   := alloc (hover_limit + 8);
+    let start := node_start b node;
+    let end   := node_end   b node;
+    let found := match form with
+      | text_literal -> syntax_contents b out start end
+      | byte_literal -> syntax_byte_contents b out start end;
+    match node with
+      | _ when found -> say_literal b out node form
+      | _            -> say_text "null" 0
+  )
+
+let spelling_of :=
+  | (b : bytes) (node parent : u32) : spelling -> (
+    let head  := first_child b parent;
+    let start := node_start b head;
+    match node_kind b parent with
+      | 7 when next_sibling b head = node -> match node_kind b head with
+        | _ when opposite (node_end b head - start = 5) -> text_literal
+        | 1 when source_spells b "bytes" start 0        -> byte_literal
+        | _                                             -> text_literal
+      | _                                 -> text_literal
+  )
+
+let source_spells :=
+  | (b word : bytes) (at i : u32) : bool -> match i with
+    | _ when i = size word -> true
+    | _ when source_byte b (at + i) = get (word, i) -> source_spells b word at (i + 1)
+    | _                                             -> false
+
+// The hover of a literal: its size and its contents spelled as a literal,
+// or the first 4,096 bytes and an ellipsis, over the UTF-16 range of the
+// token. text.lyr writes how many contents were cut, 0 or 1, at byte 4.
+let say_literal :=
+  | (b out : bytes) (node : u32) (form : spelling) : u32 -> (
+    let end := load_word out 0;
+    let cut := load_word out 4;
+    let _   := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
+    let _   := match cut with
+      | 1 -> say_text "Contents: the first 4096 bytes" 0
+      | _ -> say_size out end form;
+    let _ := say_text "\\n\\\"" 0;
+    let _ := match form with
+      | text_literal -> say_spelled out 8 end
+      | byte_literal -> say_octets out 8 end;
+    let _ := say_text "\\\"" 0;
+    let _ := match cut with
+      | 1 -> say_text "\xe2\x80\xa6" 0
+      | _ -> 0;
     let cursor := alloc 12;
-    let (line, column) := position_of b cursor start;
-    let (last, stop) := position_of b cursor end;
+    let (line, column) := position_of b cursor (node_start b node);
+    let (last, stop) := position_of b cursor (node_end b node);
     let _ := say_text "\"},\"range\":" 0;
     let _ := say_range line column last stop;
     write 125
+  )
+
+// The size of complete contents: bytes, then scalars for text. The octets
+// of a byte literal need not be UTF-8, so they have bytes alone.
+let say_size :=
+  | (out : bytes) (end : u32) (form : spelling) : u32 -> (
+    let _ := say_text "Contents: " 0;
+    let _ := say_count (end - 8) " byte" " bytes";
+    match form with
+      | byte_literal -> 0
+      | text_literal -> (
+        let _ := say_text ", " 0;
+        say_count (scalar_count out 8 end 0) " scalar" " scalars"
+      )
+  )
+
+let say_count :=
+  | (n : u32) (one many : bytes) : u32 -> (
+    let _ := say_decimal n;
+    match n with
+      | 1 -> say_text one  0
+      | _ -> say_text many 0
+  )
+
+// The scalars of valid UTF-8 from i to end: every byte that continues
+// none, so e and U+0301 count two where the precomposed U+00E9 counts one.
+let scalar_count :=
+  | (out : bytes) (i end count : u32) : u32 -> match i with
+    | _ when i = end                 -> count
+    | _ when get (out, i) - 128 < 64 -> scalar_count out (i + 1) end count
+    | _                              -> scalar_count out (i + 1) end (count + 1)
+
+// The contents of a string from i to end. A scalar that the cut at the
+// limit split is left out.
+let say_spelled :=
+  | (out : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let c := get (out, i);
+      let (width, lead) := match c with
+        | _ when c < 128 -> (1, c)
+        | _ when c < 224 -> (2, c - 192)
+        | _ when c < 240 -> (3, c - 224)
+        | _              -> (4, c - 240);
+      match i with
+        | _ when end < i + width -> 0
+        | _ -> (
+          let scalar := scalar_from out (i + 1) (width - 1) lead;
+          let _      := say_scalar out i width scalar;
+          say_spelled out (i + width) end
+        )
+    )
+
+let scalar_from :=
+  | (out : bytes) (i n value : u32) : u32 -> match n with
+    | 0 -> value
+    | _ -> (
+      let bits := get (out, i) - 128;
+      scalar_from out (i + 1) (n - 1) (value * 64 + bits)
+    )
+
+// One scalar of the contents as a string literal spells it.
+let say_scalar :=
+  | (out : bytes) (i width c : u32) : u32 -> (
+    let escape := short_escape c;
+    match size escape with
+      | 0 -> match c with
+        | _ when escaped_scalar c -> (
+          let _ := say_text "\\\\u{" 0;
+          let _ := say_hex c (hex_digits c);
+          write 125
+        )
+        | _                       -> say_bytes out i (i + width)
+      | _ -> say_text escape 0
+  )
+
+// The escape of a literal that spells a backslash, a quote, LF, CR or
+// TAB, inside a JSON string, so each backslash doubles. Other bytes have
+// none.
+let short_escape :=
+  | (c : u32) : bytes -> match c with
+    | 92 -> "\\\\\\\\"
+    | 34 -> "\\\\\\\""
+    | 10 -> "\\\\n"
+    | 13 -> "\\\\r"
+    | 9  -> "\\\\t"
+    | _  -> ""
+
+// A control, a C1 control, a line or paragraph separator or a character
+// that fixes.lyr would replace or delete shows as an escape.
+let escaped_scalar :=
+  | (c : u32) : bool -> match appearance_of c with
+    | blank_space     -> true
+    | format_control  -> true
+    | other_character -> match c with
+      | _ when c < 32       -> true
+      | _ when c - 127 < 33 -> true
+      | _                   -> c - 8232 < 2
+
+let hex_digits :=
+  | (c : u32) : u32 -> match c with
+    | _ when c < 16      -> 1
+    | _ when c < 256     -> 2
+    | _ when c < 4096    -> 3
+    | _ when c < 65536   -> 4
+    | _ when c < 1048576 -> 5
+    | _                  -> 6
+
+// The octets of a byte literal from i to end. They need not be UTF-8, so
+// a byte outside printable ASCII shows as \xHH.
+let say_octets :=
+  | (out : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let c      := get (out, i);
+      let escape := short_escape c;
+      let _      := match size escape with
+        | 0 -> match c with
+          | _ when c - 32 < 95 -> write c
+          | _ -> (
+            let _ := say_text "\\\\x" 0;
+            say_hex c 2
+          )
+        | _ -> say_text escape 0;
+      say_octets out (i + 1) end
+    )
+
+// The literal in the hole of the string at node that holds offset, or the
+// string itself where no literal of a hole does. Each hole is one level
+// deeper, so the height limit bounds the descent.
+let string_at :=
+  | (b : bytes) (node parent offset depth : u32) : hovered -> (
+    let (hole, _) := holding b (first_child b node) offset 0;
+    let inner := match hole with
+      | 0 -> no_literal
+      | _ -> literal_at b hole node offset (depth + 1);
+    match inner with
+      | no_literal -> string_token (node, parent)
+      | number_token (token, above) -> number_token (token, above)
+      | string_token (token, above) -> string_token (token, above)
   )
