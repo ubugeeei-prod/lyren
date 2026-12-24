@@ -90,7 +90,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `option` | null pointers, Go's `v, ok` | Next dialect: [`map`, `and_then`, `fold` and four more](next/README.md#optional-values). Prelude: [`option`, `some`, `none`](../elaborate/README.md#fragment) | `closures`, `views` for an option of a loan | caller's | small |
 | `result` | `errno.h` | Next dialect: [`map`, `and_then`, `fold` and eight more](next/README.md#results). Prelude: [`result`, `ok`, `err`](../elaborate/results.md) | `closures`, `failure` | caller's | small |
 | `error` | `errno.h` (messages), Go `errors` | None | `parameters`, `dictionaries` | none | medium |
-| `function` | none, [chapter 2](../.x/spec/02-language.md) names it | Next dialect: [`compose`, `flip`, `tap` and three more](next/README.md#functions) | `closures` | caller's | small |
+| `function` | none, [chapter 2](../.x/spec/02-language.md) names it | Next dialect: [`compose`, `flip`, `tap` and five more](next/README.md#functions) | `closures` | caller's | small |
 | `cmp` | Go `cmp` | Library: [order of words and texts](cmp/README.md) | `dictionaries`, `integers` | none | small |
 | `default` | `calloc` and Go zero values | Prelude: [`default`](../elaborate/README.md#fragment) | `dictionaries` | caller's | small |
 
