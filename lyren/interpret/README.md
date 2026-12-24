@@ -34,12 +34,14 @@ between files. For the run filter, then join these files in this order.
 6. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
 7. [operators.lr](operators.lr) runs the operators on integers and truth
    values.
-8. [locals.lr](locals.lr) runs sequences, binds their locals and drops
+8. [overflow.lr](overflow.lr) runs `checked.add`, `overflowing.add` and
+   `saturating.add`.
+9. [locals.lr](locals.lr) runs sequences, binds their locals and drops
    them when they end.
-9. [sums.lr](sums.lr) constructs values of declared sums, binds their
-   payloads in patterns and takes fields out of what a match consumes.
-10. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-11. [main.lr](main.lr) is the run filter.
+10. [sums.lr](sums.lr) constructs values of declared sums, binds their
+    payloads in patterns and takes fields out of what a match consumes.
+11. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+12. [main.lr](main.lr) is the run filter.
 
 For the observer, join [text.lr](../syntax/text.lr) and
 [fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
@@ -287,7 +289,8 @@ the caller's scope, then runs the clause in a frame of its own. As
 ## Operators
 
 `+`, `-`, `*` and the comparisons take two integers of one type, and `&&`,
-`||` and `!` take truth values. How they run, and how an addition finds the
+`||` and `!` take truth values. `checked.add`, `overflowing.add` and
+`saturating.add` take two integers as `+` does. How they run, and how an addition finds the
 width at which it wraps, are on [a page of their own](operators.md).
 
 ## Text
@@ -556,8 +559,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 93,943 of the
-143,359 bytes and 24,833 of the 36,998 tokens that the
+Trimmed as the replays build them, the run filter takes 96,700 of the
+143,359 bytes and about 25,500 of the 36,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 32,935 bytes and about 9,300 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
@@ -580,10 +583,8 @@ other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are
-`checked.add`, `overflowing.add` and `saturating.add`, a unit
-that uses the name `float`, `f32` or `f64` without declaring it at top
-level, since nothing here rounds, numbers
-beyond 64 bits, a comparison chain, a number at an integer width that no prelude
+a unit that uses the name `float`, `f32` or `f64` without declaring it
+at top level, since nothing here rounds, numbers beyond 64 bits, a comparison chain, a number at an integer width that no prelude
 word names, as `u24`, hex numerals with a point or an exponent, a
 choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes
