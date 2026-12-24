@@ -84,8 +84,11 @@ and 51,136 output instructions. Resource exhaustion can still trap.
 A byte literal takes two instructions for each four bytes, five or fewer
 for each byte left over and six around them. The runtime's word writer
 passes the bytes through frame zero, slot 3.
-The runtime reserves 64 KiB for its frames and the rest of the seed's
-1 MiB for an invocation arena. Frames do not escape a call.
+The runtime reserves 64 KiB for its frames and the rest of the
+[memory](../../../.x/spec/s0/#memory) for an invocation arena. `unit_start`
+reads the header that asks for more than one MiB before the lexer starts and
+leaves the number in the magic word of the image, where `memory_end` finds it.
+Frames do not escape a call.
 
 ## Units with more tokens
 

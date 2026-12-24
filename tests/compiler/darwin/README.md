@@ -132,6 +132,10 @@ printf 'ok\n' | cmp - "$run/drained"
 Linked without the exit drain, the same `drain` run leaves no file. The
 process ends while its worker is still running.
 
+Put `let env.memory := 4` on the first line of the unit and run every mode
+again. The results are the same, and each worker copies 4 MiB. The
+[memory suite](../memory/) checks the bounds of larger programs.
+
 ## Check malformed images and runtime guards
 
 Build [images.lyr](images.lyr) as a plain native generator. The selector
