@@ -76,9 +76,10 @@ The cases cover these observations.
   [../profile](../profile/) covers escaped output, recursion, C0 itself
   and the run limit.
 - **Refusals.** A position in the leading comment or on the blank line
-  after `double`, a malformed query, seven edits of the scale sidecar, a
+  after `double`, a malformed query, eight edits of the scale sidecar, a
   missing end line, a partial or missing image and one byte past the
-  largest image each give one line and exit 1.
+  largest image each give one line and exit 1. One of the edits is a row
+  that starts at 4294967295, where the next number would be 0.
   The pass refuses an unknown request, a foreign image, its own output and
   an invalid opcode whose sidecar identity was made to match. The size
   view refuses a padded, repeated or seventeenth root, a root that is no
