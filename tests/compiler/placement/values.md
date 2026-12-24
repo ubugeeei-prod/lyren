@@ -273,6 +273,11 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_cell | A parameter that stands for a cell, and one for the contents of a cell or a loan. | `log a`, then `value 8` |
 | generic_loan | A loan for a parameter alone. | unsupported instance at `c` |
 | generic_plain | An instance at a bool calls a plain function of a `tree a`. | `value 4` |
+| divide_model | `div`, `mod`, `quot` and `rem` by five numerals, on 0, 1, 2^31, 2^32 - 1 and four random words. | the lines that Python's integers give |
+| divide_dynamic | A divisor that may be zero, which needs a check that may fail. | unsupported expression at `y` |
+| divide_zero | `rem (u32 7) (u32 0)`. | rejected type at `(u32 0)` |
+| divide_value | `div` alone, which no call completes. | unsupported name at `div` |
+| divide_truth | `div (u32 7) true`. | rejected type at `true` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at

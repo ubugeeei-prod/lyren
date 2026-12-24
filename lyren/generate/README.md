@@ -58,6 +58,7 @@ files follow in this order, one LF between files.
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
+| | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -300,7 +301,8 @@ chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `u32`s and the same forms of `sub` and `mul`, a
 [layout query](../elaborate/README.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
-`~a` of `u32`s, `a << 3` and `a >> 3` by a numeral below 32,
+`~a` of `u32`s, `a << 3` and `a >> 3` by a numeral below 32, `div a 3`, `mod a 3`, `quot a 3` and
+`rem a 3` of a `u32` by a numeral but 0,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
 integers of one type or two bools, `cell e`, `cell.set c e`,
@@ -558,7 +560,8 @@ a sum's type parameter, an instance chosen by the type around a call, as
 loan, `cell a` before an argument gives `a` its type, guarded arms of a sum,
 `decide`, an equality of anything but integers and bools or as a value, an
 arm that moves an owned value from outside the match, reading a handle field
-through a loan without consuming the value, division,
+through a loan without consuming the value, a division
+by anything but a numeral,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators, `checked.add` and its

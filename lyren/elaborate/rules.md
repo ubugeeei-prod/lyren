@@ -184,7 +184,7 @@ inputs, type parameters, sums, records and overload sets.
   whether it copies the sign bit. A numeral on the left is unsupported. At
   a width that is no power of two a count close to it is read only when
   it is spelled in decimal digits.
-- **Division.** `x / y` on two numbers of one floating type has that type.
+- **Floating division.** `x / y` on two numbers of one floating type has that type.
   It follows the rule of `+` and needs no evidence about `y`, since
   [chapter 16](../.x/spec/16-division.md#failure-and-evidence) asks for
   that on integers and rationals only and
@@ -203,7 +203,15 @@ inputs, type parameters, sums, records and overload sets.
   call takes the type that the conversion names, and later values must
   agree with it. By law R126 no conversion is implicit. `widen x` of the
   [design example](../.x/spec/00-design.md) is no prelude name yet.
-- **Other operators.** `/` on integers, `%` and `**` are unsupported.
+- **Division.** `div`, `mod`, `quot` and `rem` take their operands by the
+  rule of `+` and give their type, by
+  [chapter 16](../.x/spec/16-division.md#failure-and-evidence). A zero
+  numeral as the divisor, also under a constructor as in `u8 0`, is a type
+  error, and any other one needs no check. Every other divisor is
+  unsupported: it needs evidence or a check that requests
+  `fail zero_divisor`. So are the names without two operands. `/` and `%`
+  on an integer are operator errors.
+- **Other operators.** `%` on anything else and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a

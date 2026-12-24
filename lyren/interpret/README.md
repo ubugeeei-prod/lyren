@@ -45,22 +45,23 @@ between files. For the run filter, then join these files in this order.
 11. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
 12. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-13. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+13. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+14. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-14. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+15. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-15. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+16. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-16. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+17. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-17. [extents.lyr](../compiler/layout/extents.lyr) and
+18. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-18. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-19. [main.lyr](main.lyr) is the run filter.
+19. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+20. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -323,8 +324,9 @@ the caller's scope, then runs the clause in a frame of its own. As
 
 `+`, `-`, `*`, `&`, `|`, `^` and the comparisons take two integers of one
 type, `~` and the shifts one, and `∧`, `∨` and `¬` take truth values.
-`checked.add`, `overflowing.add` and `saturating.add`, and the same forms of
-`sub` and `mul`, take two integers as `+` does. How they run, and how an addition finds the
+`checked.add`, `overflowing.add` and `saturating.add`, the same forms of
+`sub` and `mul`, and `div`, `mod`, `quot` and `rem` take two integers as `+`
+does. How they run, and how an addition finds the
 width at which it wraps, are on [a page of their own](operators.md).
 
 ## Text
