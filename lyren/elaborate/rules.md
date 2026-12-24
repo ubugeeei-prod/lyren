@@ -361,7 +361,10 @@ inputs, type parameters, sums, records and overload sets.
   no construction form yet. `arena n` makes a `provider` from a `u32`
   capacity, and `alloc p` makes a handler from a provider. A `with` scope
   of that handler checks its body as it is, as
-  [construction in place](../.x/spec/25-placement.md) asks. The
+  [construction in place](../.x/spec/25-placement.md) asks. So an argument
+  or a receiver lends the place that the body names:
+  `append (with (alloc r) (h)) h` makes the two loans of `append h h`, as
+  MEM.OWN.024 shows. `attempt` consumes what its body gives instead. The
   [placement replay](../../tests/compiler/placement/README.md) owns those
   rules in the generator.
 - **Storage regions.** A provider that a name or a field names outlives the
