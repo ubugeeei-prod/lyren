@@ -1,19 +1,12 @@
 // Documentation is a source view. No code in the input is evaluated.
-let emit :=
-  | (s : bytes) (i : u32) : u32 -> match i = size s with
-    | true  -> 0
-    | false -> (
-      let _ := write (get (s, i));
-      emit s (i + 1)
-    )
-
-let text :=
-  | (s : bytes) -> emit s 0
+let env.std.io.print
+let env.std.text.ascii
+let env.std.text.scan
 
 let escape_byte :=
-  | (38 : u32) -> text "&amp;"
-  | (60 : u32) -> text "&lt;"
-  | (62 : u32) -> text "&gt;"
+  | (38 : u32) -> print.text "&amp;"
+  | (60 : u32) -> print.text "&lt;"
+  | (62 : u32) -> print.text "&gt;"
   | (x  : u32) -> write x
 
 let escaped :=
@@ -24,28 +17,13 @@ let escaped :=
       escaped b (i + 1) end
     )
 
-let line_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 10 -> i
-    | 13 -> i
-    | _  -> line_end b (i + 1)
+let line_end := scan.until_any 0 10 13
 
 let next_line :=
   | (b : bytes) (end : u32) -> match get (b, end) with
     | 0 -> end
     | 13 when get (b, end + 1) = 10 -> end + 2
     | _                             -> end + 1
-
-let space :=
-  | 9  -> true
-  | 32 -> true
-  | _  -> false
-
-let skip :=
-  | (b : bytes) (i : u32) : u32 -> match space (get (b, i)) with
-    | true  -> skip b (i + 1)
-    | false -> i
 
 // The input has four zero bytes of lookahead.
 let marker :=
@@ -60,21 +38,14 @@ let marker :=
 let declaration :=
   | (b : bytes) (i : u32) -> match get (b, i) with
     | 108 when get (b, i + 1) = 101 -> match get (b, i + 2) with
-      | 116 -> space (get (b, i + 3))
+      | 116 -> ascii.blank (get (b, i + 3))
       | _   -> false
     | _                             -> false
 
-let letter :=
-  | (x : u32) -> match true with
-    | _ when x - 97 < 26 -> true
-    | _ when x - 65 < 26 -> true
-    | _                  -> x = 95
-
-let name_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | _ when letter (get (b, i))  -> name_end b (i + 1)
-    | _ when get (b, i) - 48 < 10 -> name_end b (i + 1)
-    | _                           -> i
+let starts_name :=
+  | (x : u32) -> match x with
+    | 95 -> true
+    | _  -> ascii.letter x
 
 // Comparisons such as ==, <= and != belong to the declared type.
 let comparison :=
@@ -141,9 +112,9 @@ let definition_after :=
 // An indented line continues the signature unless it is blank or starts a
 // clause. A line in column one always starts something else.
 let continues :=
-  | (b : bytes) (i : u32) -> match space (get (b, i)) with
+  | (b : bytes) (i : u32) -> match ascii.blank (get (b, i)) with
     | false -> false
-    | true  -> match get (b, skip b i) with
+    | true  -> match get (b, scan.past_blanks b i) with
       | 0   -> false
       | 10  -> false
       | 13  -> false
@@ -176,9 +147,9 @@ let code_end :=
     | 0              -> last
     | 10             -> last
     | 13             -> last
-    | 47 when get (b, i + 1) = 47 -> last
-    | _ when space (get (b, i))   -> code_end b (i + 1) end last
-    | _                           -> code_end b (i + 1) end (i + 1)
+    | 47 when get (b, i + 1) = 47     -> last
+    | _ when ascii.blank (get (b, i)) -> code_end b (i + 1) end last
+    | _                               -> code_end b (i + 1) end (i + 1)
 
 // Print the signature line by line with its indentation and LF endings.
 // Lines holding only a comment are left out.
@@ -222,7 +193,7 @@ let head_end :=
 // Each line is read once, in a self tail call.
 let clause_heads :=
   | (b : bytes) (i indent depth : u32) (open : bool) : u32 -> (
-    let first := skip b i;
+    let first := scan.past_blanks b i;
     let close := line_end b i;
     let next  := next_line b close;
     let (stop, after, more, typed) := head_end b i depth false;
@@ -253,7 +224,7 @@ let inline_heads :=
     let (stop, depth, more, typed) := head_end b bar 0 false;
     let _ := match typed with
       | true  -> (
-        let _ := text "\n  ";
+        let _ := print.text "\n  ";
         escaped b bar (code_end b bar stop bar)
       )
       | false -> 0;
@@ -273,9 +244,9 @@ let clauses_after :=
     let rest     := mark + 2;
     let close    := line_end b rest;
     let below    := next_line b close;
-    let first    := skip b below;
-    let inline   := skip b rest;
-    let typeless := match skip b name_stop = mark with
+    let first    := scan.past_blanks b below;
+    let inline   := scan.past_blanks b rest;
+    let typeless := match scan.past_blanks b name_stop = mark with
       | true  -> get (b, mark) = 58
       | false -> false;
     let alone := code_end b rest close rest = rest;
@@ -311,28 +282,28 @@ let after_scope :=
     | 0   -> i
     | 10  -> i
     | 13  -> i
-    | 125 -> skip b (i + 1)
+    | 125 -> scan.past_blanks b (i + 1)
     | _   -> after_scope b (i + 1)
 
 let section :=
   | (b : bytes) (first at : u32) -> (
-    let head  := skip b (at + 3);
+    let head  := scan.past_blanks b (at + 3);
     let start := match get (b, head) with
       | 123 -> after_scope b (head + 1)
       | _   -> head;
-    match letter (get (b, start)) with
+    match starts_name (get (b, start)) with
       | false -> 0
       | true  -> (
-        let end  := name_end b start;
-        let _    := text "<section><h2><code>";
+        let end  := scan.past_name b start;
+        let _    := print.text "<section><h2><code>";
         let _    := escaped b start end;
-        let _    := text "</code></h2><pre><code>";
+        let _    := print.text "</code></h2><pre><code>";
         let mark := signature_end b end 0;
         let _    := signature_lines b at mark false;
         let _    := clauses_after b end mark;
-        let _    := text "</code></pre><pre>";
+        let _    := print.text "</code></pre><pre>";
         let _    := comments b first at;
-        text "</pre></section>\n"
+        print.text "</pre></section>\n"
       )
   )
 
@@ -349,24 +320,24 @@ let attach :=
       | true  -> section b first i
       | false -> 0
 
-let scan :=
+let sections :=
   | (b : bytes, i : u32, docs : documentation) : u32 -> match get (b, i) with
-    | 0 -> text "</main>\n"
+    | 0 -> print.text "</main>\n"
     | _ -> (
       let next := next_line b (line_end b i);
       match marker b i with
         | true  -> match docs with
-          | absent    -> scan (b, next, pending i)
-          | pending _ -> scan (b, next, docs)
+          | absent    -> sections (b, next, pending i)
+          | pending _ -> sections (b, next, docs)
         | false -> (
           let _ := attach b i docs;
-          scan (b, next, absent)
+          sections (b, next, absent)
         )
     )
 
 let reject :=
   | (reason : bytes) -> (
-    let _ := text reason;
+    let _ := print.text reason;
     write 256
   )
 
@@ -391,7 +362,7 @@ let main :=
     let _   := put (b, end + 1, 0);
     let _   := put (b, end + 2, 0);
     let _   := put (b, end + 3, 0);
-    let _   := text "<!doctype html>\n<meta charset=utf-8>\n";
-    let _   := text "<title>Lyren API</title>\n<main><h1>Lyren API</h1>\n";
-    scan (b, 0, absent)
+    let _   := print.text "<!doctype html>\n<meta charset=utf-8>\n";
+    let _   := print.text "<title>Lyren API</title>\n<main><h1>Lyren API</h1>\n";
+    sections (b, 0, absent)
   )
