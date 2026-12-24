@@ -163,7 +163,7 @@ URI over 4,096 bytes have none.
 | N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2` |
 | N15 | An invalid token: an unsupported character, or a string that the [lexer](../syntax/README.md) cannot finish, which spans from its quote or `raw` prefix. Such a string is unterminated, a run of three quotes without a line break, a multiline string with a line indented less than its closing quotes, or one without a closing line, which runs to the end of the input. A printable ASCII character names itself, as in `Unsupported character $`, and any other its code point, as in `Unsupported character U+00A0` for a no-break space or `U+202E` for a bidirectional control |
 | N16 | A missing handler after `with`, as in `with 3 (x)` |
-| N17 | A line in a [block](../.x/spec/03-syntax.md#layout-of-sequences) that starts at the column of no step, or behind a tab, at its first token |
+| N17 | A line in a [block](../.x/spec/03-syntax.md#layout-of-sequences) that starts at the column of no step, or behind a tab, at its first token. A bar, a `\|>` or a body further left than what it continues names the column to use |
 | N19 | A missing node of a kind the editor does not name yet |
 | N20 | The parser stopped without a result |
 | N21 to N28 | A [parser limit](../syntax/README.md#limits-and-cost), numbered 20 plus its reason, at the offset where the parse failed |

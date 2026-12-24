@@ -3,19 +3,23 @@
 Two programs of the [syntax tests](README.md) check
 [the layout of sequences](../../../lyren/.x/spec/03-syntax.md#layout-of-sequences).
 [blocks.txt](blocks.txt) holds sources with blocks beside their explicit forms,
-and [blocks.lyr](blocks.lyr) reads them on standard input. Each of the 24
+and [blocks.lyr](blocks.lyr) reads them on standard input. Each of the 25
 sources gives the tree of its explicit form, with LF and with CRLF, and keeps
 that tree through its layout, which is written out too unless the source is
-its own layout. Eleven more have a line at the column of no step, a missing
-body, a `let` without a step behind it or a stray semicolon, and must recover
-with the trees written beside them. Tabs come from the program itself. The
-summary is `blocks: 24 programs read as their signs, 11 recovered`. Each kind of
-token that continues a step at any column has a line here that fails without
-its rule.
+its own layout. Twenty-four more must recover with the trees written beside
+them. They have a line at the column of no step, a missing body, a `let` without
+a step behind it, a stray semicolon, or a bar, a pipe or a body further left
+than what it continues. The tree of such a line shows the column to reach and
+holds what stands there. The program itself writes the sources with tabs, one
+with columns above 255, and a bar in the hole of a string, which must not take
+the column of a bar that the arena held before. The summary is
+`blocks: 25 programs read as their signs, 24 recovered`. Each kind of token that
+starts no step has a line here that fails without its rule.
 
 The `b` mode of [drawn.lyr](drawn.lyr) draws 120 programs and writes each twice
 from the same draws, once with signs and once with columns, comments and line
-breaks at random places. Both give the same nodes, and the layout settles with
-its steps at their levels. A layout that puts what follows a body behind a
+breaks at random places. A bar, a pipe and a body start no line further left
+than allowed. Both give the same nodes, and the layout settles with its steps at
+their levels. A layout that puts what follows a body behind a
 comment at the column of that body fails there with `layout changed the tree`,
 since the line would be a step of its own.
