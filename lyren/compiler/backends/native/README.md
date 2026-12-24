@@ -277,7 +277,8 @@ more input.
 The filter keeps two 4,096-byte pages behind the return stack. A read refills
 the first page when empty. Writes drain the other page when full and on
 either normal or trapping exit. A failed drain exits directly to avoid
-repeating a partial write.
+repeating a partial write. A signal that ends the process drops what this page
+still holds, so up to 4,095 bytes of the output are missing then.
 
 [The copy fixture](../../../build/tests/filter_io.lyr) checks empty, partial,
 exact and multi-page output, including failure after the final byte.
