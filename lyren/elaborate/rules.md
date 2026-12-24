@@ -211,8 +211,9 @@ inputs, type parameters, sums, records and overload sets.
   other one needs no check. An input or a name of an arm needs a check, so
   the division adds the effect `fail`, if nothing in scope may say that it
   is nonzero: no guard, no left operand of `&&` or `||`, and no match but
-  on another such name. Every other divisor is unsupported, as evidence is
-  not read yet. So are the names without two operands. `/` and `%`
+  on another such name. After an arm `0` without a guard the names of the
+  later arms, and that subject, are nonzero and need no check. Every other
+  divisor is unsupported. So are the names without two operands. `/` and `%`
   on an integer are operator errors.
 - **Other operators.** `%` on anything else and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and

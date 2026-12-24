@@ -11,8 +11,9 @@ let division_head :=
 // rule of synth_operands, and so do the other three. A call with one operand
 // or three is unsupported. A divisor known to be zero is a type error
 // whatever the dividend holds, and one known to be another number needs no
-// check. One that is any value of its type, as far as the scope says, needs
-// a check that requests fail zero_divisor. Any other one is unsupported.
+// check, and neither does one after an arm for 0. One that is any value of
+// its type, as far as the scope says, needs a check that requests fail
+// zero_divisor. Any other one is unsupported.
 let synth_division :=
   | (b e : bytes) (left : u32) : u32 -> (
     let right := next_sibling b left;
@@ -26,10 +27,11 @@ let synth_division :=
     let number := match elaborate_failed e with
       | true  -> 0
       | false -> written_number b e right;
-    let open := open_name b e right;
+    let (_, state) := divisor_name b e right;
     match true with
       | _ when elaborate_failed e -> 0
-      | _ when 0 < open   -> (
+      | _ when state = 2          -> ty
+      | _ when state = 1  -> (
         let _ := add_effect_word e effect_fail;
         ty
       )
@@ -81,19 +83,21 @@ let open_binding :=
     index
   )
 
-// The binding of an open name counted from one, or zero for any other
-// operand.
-let open_name :=
-  | (b e : bytes) (operand : u32) : u32 -> (
+// The binding of a local operand counted from one, and what the scope says
+// about it: 0 for something or for any other operand, 1 for an open name
+// and 2 for a number that is not zero.
+let divisor_name :=
+  | (b e : bytes) (operand : u32) : (u32, u32) -> (
     let node  := unwrapped b operand;
     let found := match node_kind b node = tree_name with
       | true  -> find_local b e node
       | false -> 0;
-    match true with
-      | _ when found = 0 -> 0
-      | _ when found - 1 < load_word e elaborate_evidence   -> 0
-      | _ when get (e, elaborate_open_base + found - 1) = 0 -> 0
-      | _                                                   -> found
+    let state := match found with
+      | 0 -> 0
+      | _ -> get (e, elaborate_open_base + found - 1);
+    match state with
+      | 1 when found - 1 < load_word e elaborate_evidence -> (found, 0)
+      | _                                                 -> (found, state)
   )
 
 // A guard, and the left operand of && and ||, may speak about any name in
@@ -117,22 +121,23 @@ let lower_evidence :=
 // leave_arms restores.
 let enter_arms :=
   | (b e : bytes) (node subject : u32) : (u32, u32, u32) -> (
-    let found := open_name b e node;
+    let (found, state) := divisor_name b e node;
     let floor := load_word e elaborate_evidence;
     let known := load_word e elaborate_arms_known;
-    let whole := match found with
-      | 0 -> (
-        let _ := raise_evidence e;
-        true
+    match state with
+      | 1 -> (
+        let whole := match integer_type e (resolve e subject) with
+          | true  -> 1
+          | false -> 0;
+        let _ := put (e, elaborate_open_base + found - 1, 0);
+        let _ := store_word e elaborate_arms_known (found * 4 + whole);
+        (floor, known, found)
       )
       | _ -> (
-        let _ := put (e, elaborate_open_base + found - 1, 0);
-        integer_type e (resolve e subject)
-      );
-    let _ := match whole with
-      | true  -> store_word e elaborate_arms_known 1
-      | false -> store_word e elaborate_arms_known 0;
-    (floor, known, found)
+        let _ := raise_evidence e;
+        let _ := store_word e elaborate_arms_known 1;
+        (floor, known, 0)
+      )
   )
 
 let leave_arms :=
@@ -145,19 +150,49 @@ let leave_arms :=
       | _ -> open_binding e (found - 1)
   )
 
-// An arm that a guard or a numeral of an earlier one or of its own speaks
-// about closes its names from mark on.
+// The word elaborate_arms_known holds four times the open subject, counted
+// from one, plus 0 while no arm speaks about the names of the arms, 1 once
+// one may and 2 once an arm took the whole integer if it is zero. Every
+// later arm of that match has another number.
+let know_arms :=
+  | (e : bytes) : u32 -> (
+    let known := load_word e elaborate_arms_known;
+    match known % 4 with
+      | 0 -> store_word e elaborate_arms_known (known + 1)
+      | _ -> 0
+  )
+
+let exclude_zero :=
+  | (b e : bytes) (pattern slot : u32) : u32 -> (
+    let (node, _) := pattern_parts b pattern;
+    let found := load_word e elaborate_arms_known / 4;
+    match true with
+      | _ when elaborate_failed e             -> 0
+      | _ when opposite (numeral_node b node) -> 0
+      | _ when 0 < number_size b (unsigned_number b node) -> 0
+      | _ when node_kind b slot = tree_guard              -> 0
+      | _ -> (
+        let _ := store_word e elaborate_arms_known (found * 4 + 2);
+        match found with
+          | 0 -> 0
+          | _ -> put (e, elaborate_open_base + found - 1, 2)
+      )
+  )
+
+// What the arms say holds for the names from mark on.
 let close_known :=
-  | (e : bytes) (mark : u32) : u32 -> match load_word e elaborate_arms_known with
-    | 0 -> 0
-    | _ -> close_from e mark (binding_count e)
+  | (e : bytes) (mark : u32) : u32 ->
+    match load_word e elaborate_arms_known % 4 with
+      | 0 -> 0
+      | 1 -> close_from e mark (binding_count e) 0
+      | _ -> close_from e mark (binding_count e) 2
 
 let close_from :=
-  | (e : bytes) (index stop : u32) : u32 -> match index < stop with
+  | (e : bytes) (index stop state : u32) : u32 -> match index < stop with
     | false -> 0
     | true  -> (
-      let _ := put (e, elaborate_open_base + index, 0);
-      close_from e (index + 1) stop
+      let _ := put (e, elaborate_open_base + index, state);
+      close_from e (index + 1) stop state
     )
 
 // Chapter 16 rejects / and % once an integer type is known for an operand,
