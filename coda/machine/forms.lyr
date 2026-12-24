@@ -27,11 +27,10 @@ let {public} form := (
 let {public} of :=
   | (b : bytes) (at place : u32) : form -> (
     let v := cells.load b place;
-    match constants.is_known b v with
-      | false -> absent
-      | true  -> match place - at with
-        | 4 -> of_second b at v
-        | _ -> of_first  b at v
+    match place - at with
+      | 4 when constants.is_known b v -> of_second b at v
+      | 2 when constants.is_known b v -> of_first  b at v
+      | _                             -> absent
   )
 
 let of_second :=
@@ -77,58 +76,70 @@ let of_first :=
       | words.lt_u  -> compared b v
       | words.lt_s  -> compared b v
 
-// The place of the operand that the instruction can hold, or 0.
-let {public} held :=
-  | (b : bytes) (at : u32) : u32 -> match of b at (at + 4) |> is_absent with
-    | false -> at + 4
-    | true  -> match of b at (at + 2) |> is_absent with
-      | false -> at + 2
-      | true  -> 0
+// The operand of an operation that its instruction can hold.
+let {public} operand := (
+  | neither
+  | first
+  | second
+)
 
-let is_absent :=
+let {public} held :=
+  | (b : bytes) (at : u32) : operand -> match at with
+    | _ when of b at (at + 4) |> exists -> second
+    | _ when of b at (at + 2) |> exists -> first
+    | _                                 -> neither
+
+let exists :=
   | (it : form) : bool -> match it with
-    | absent         -> true
-    | plus _         -> false
-    | minus _        -> false
-    | left _         -> false
-    | right _        -> false
-    | signed_right _ -> false
-    | lowest _       -> false
-    | against _      -> false
+    | absent         -> false
+    | plus _         -> true
+    | minus _        -> true
+    | left _         -> true
+    | right _        -> true
+    | signed_right _ -> true
+    | lowest _       -> true
+    | against _      -> true
 
 // A shift takes its count modulo the width.
 let count :=
   | (b : bytes) (at v : u32) : u32 -> constants.low b v % (32 * code.type b at + 32)
 
 let compared :=
-  | (b : bytes) (v : u32) : form -> match is_small b v with
-    | true  -> against (constants.low b v)
-    | false -> absent
-
-let is_small :=
-  | (b : bytes) (v : u32) : bool -> match constants.high b v with
-    | 0 -> constants.low b v < 4096
-    | _ -> false
+  | (b : bytes) (v : u32) : form -> match distance b v with
+    | above n -> against n
+    | below _ -> absent
+    | far     -> absent
 
 let sum :=
-  | (b : bytes) (v : u32) : form -> match true with
-    | _ when is_small b v  -> plus (constants.low b v)
-    | _ when is_minute b v -> minus (0 - constants.low b v)
-    | _                    -> absent
+  | (b : bytes) (v : u32) : form -> match distance b v with
+    | above n -> plus n
+    | below n -> minus n
+    | far     -> absent
 
 let difference :=
-  | (b : bytes) (v : u32) : form -> match true with
-    | _ when is_small b v  -> minus (constants.low b v)
-    | _ when is_minute b v -> plus (0 - constants.low b v)
-    | _                    -> absent
+  | (b : bytes) (v : u32) : form -> match distance b v with
+    | above n -> minus n
+    | below n -> plus n
+    | far     -> absent
 
-// A number from -4095 to -1.
-let is_minute :=
-  | (b : bytes) (v : u32) : bool -> match 4294963200 < constants.low b v with
-    | false -> false
-    | true  -> match constants.type b v with
-      | 0 -> true
-      | _ -> constants.high b v = 4294967295
+// How far a number is from zero, if that is less than 4096.
+let range := (
+  | above u32
+  | below u32
+  | far
+)
+
+let distance :=
+  | (b : bytes) (v : u32) : range -> (
+    let low := constants.low b v;
+    match constants.high b v with
+      | 0 when low < 4096 -> above low
+      | 0 when 4294963200 < low -> match constants.type b v with
+        | 0 -> below (0 - low)
+        | _ -> far
+      | 4294967295 when 4294963200 < low -> below (0 - low)
+      | _                                -> far
+  )
 
 // How many bits a number stands for, if it is of the kind that is asked for.
 let bits := (
@@ -182,11 +193,17 @@ let ones :=
       | 0 -> exponent_from (constants.low b v + 1) 0
       | _ -> other
 
-// Whether the switch here is on a comparison right in front of it.
-let {public} is_fused :=
-  | (b : bytes) (at : u32) : bool -> (
+// What a switch looks at: the flags of a comparison right in front of it,
+// or the value of its operand.
+let {public} subject := (
+  | flags
+  | value
+)
+
+let {public} subject_of :=
+  | (b : bytes) (at : u32) : subject -> (
     let from := cells.load b (at + 2) |> constants.definition b;
-    match from + 6 = at with
-      | true  -> code.operation b from - words.first_comparison < 4
-      | false -> false
+    match at - from with
+      | 6 when code.operation b from - words.first_comparison < 4 -> flags
+      | _                                                         -> value
   )
