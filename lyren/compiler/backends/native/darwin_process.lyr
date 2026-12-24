@@ -1,6 +1,6 @@
-// Alternate entry for darwin_arm64.lyr plus darwin_host.lyr and
-// darwin_threads.lyr. Only this linker accepts LRP. All call offsets are
-// relative to __text.
+// Alternate entry for darwin_arm64.lyr plus darwin_host.lyr,
+// process_table.lyr and darwin_threads.lyr. Only this linker accepts LRP.
+// All call offsets are relative to __text.
 
 // Indices 1..7 belong to the shared runtime. Only declare the prefix
 // needed by this version, including the time and file APIs for reports.
@@ -295,36 +295,30 @@ let process_target :=
   | 4 -> 760
   | _ -> write 256
 
-let worker_guard :=
-  | (b : bytes) (slot : u32) -> match slot with
-    | 7  -> private_descriptor b 5
-    | 8  -> private_descriptor b 5
-    | 9  -> private_descriptor b 1
-    | 10 -> caller_pipe b
-    | 12 -> caller_only b 2
-    | 13 -> caller_only b 2
-    | 14 -> caller_only b 1
-    | 16 -> caller_only b 2
-    | 19 -> caller_only b 2
-    | _  -> 0
-
 // LRP5 keeps every LRP4 routine, including the executable query.
+let guarded_routine :=
+  | (b : bytes) (slot : u32) -> match slot with
+    | 3  -> jump_to b (process_target 3)
+    | 11 -> fork_routine b
+    | _  -> (
+      let _ := match slot with
+        | 5 -> executable_query b
+        | _ -> 0;
+      host_routine b slot
+    )
+
 let thread_routine :=
   | (b : bytes) (slot : u32) -> match slot with
-    | 3               -> select_guard b
-    | 11              -> fork_routine b
+    | 4               -> process_target 4
     | 20              -> spawn_worker b
     | 21              -> join_worker b
     | 22              -> finish_worker b
     | 23              -> thread_identity b
-    | _ when slot < 5 -> process_target slot
+    | _ when slot < 3 -> process_target slot
     | _ -> (
       let start := host_position b;
-      let _     := worker_guard b slot;
-      let _     := match slot with
-        | 5 -> executable_query b
-        | _ -> 0;
-      let _ := host_routine b slot;
+      let _     := worker_guard b (import_rule slot);
+      let _     := guarded_routine b slot;
       start
     )
 
@@ -371,23 +365,6 @@ let bind_process :=
         | _                         -> write 256
     )
 
-let read_process :=
-  | (table : bytes) (i : u32) : bytes -> match i = size table with
-    | true  -> table
-    | false -> (
-      let _ := put (table, i, read 0);
-      read_process table (i + 1)
-    )
-
-// LRP1 through LRP5 in little-endian order.
-let process_slots :=
-  | 827347532 -> 5
-  | 844124748 -> 15
-  | 860901964 -> 16
-  | 877679180 -> 20
-  | 894456396 -> 24
-  | _         -> write 256
-
 // LRP1 uses only the zeroed counters. The longer formats branch here
 // from byte 24 to save argc, argv and envp, then resume initialization.
 let host_entry :=
@@ -413,9 +390,9 @@ let emit_host :=
 
 let main :=
   | (_ : u32) -> (
-    let tag     := read_process (alloc 4) 0;
+    let tag     := read_table (alloc 4) 0;
     let slots   := process_slots (load_word tag 0);
-    let table   := read_process (alloc (slots * 4)) 0;
+    let table   := read_table (alloc (slots * 4)) 0;
     let image   := alloc 327684;
     let n       := count image (ingest image 0);
     let t       := alloc table_size;

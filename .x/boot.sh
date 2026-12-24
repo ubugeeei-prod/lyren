@@ -97,7 +97,7 @@ darwin_tools() {
     cat "$n"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$w/arm64.lyr"
     sed '/^let main :/,$d' "$n/darwin_arm64.lyr" >> "$w/arm64.lyr"
     cat "$n/darwin_host.lyr" >> "$w/arm64.lyr"
-    cat "$w/arm64.lyr" "$n"/{darwin_threads,darwin_process}.lyr | code \
+    cat "$w/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_process}.lyr | code \
         > "$w/link.lyr"
     echo 'Compiling bind and link' >&2
     darwin_pair darwin_plain
@@ -153,7 +153,7 @@ case $(uname -s)-$(uname -m) in
         "$seed" < "$c/compiler.b0" > "$w/c0"
         chmod 700 "$w/c0"
         "$w/c0" < "$w/bind.lyr" | "$seed" > "$w/bind"
-        join "$n"/linux_{x64,code,records,segments,process}.lyr | "$w/c0" | "$seed" > "$w/link"
+        join "$n"/{process_table,linux_{x64,code,records,segments,process}}.lyr | "$w/c0" | "$seed" > "$w/link"
         chmod 700 "$w/bind" "$w/link"
         join "${api[@]}" .x/{build_steps,workspace,pack}.lyr | "$w/bind" | "$w/link" > "$w/pack"
         chmod 700 "$w/pack"

@@ -45,7 +45,7 @@ cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
 # C0 reads at most 122,879 bytes, so these two drop their comment lines.
 code() { sed '/^[[:space:]]*\/\//d' "$@"; }
 code "$work/core.lyr" "$native/process_entry.lyr" > "$work/bind.lyr"
-code "$work/arm64.lyr" "$native"/{darwin_threads,darwin_process}.lyr > "$work/link.lyr"
+code "$work/arm64.lyr" "$native"/{process_table,darwin_threads,darwin_process}.lyr > "$work/link.lyr"
 cat "$work/core.lyr" "$native"/{linux_x64,process}.lyr lyren/build/native.lyr \
   > "$work/driver.lyr"
 

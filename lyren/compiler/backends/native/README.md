@@ -107,6 +107,9 @@ files behind `linux_x64.lyr`:
 | [linux_records.lyr](linux_records.lyr) | One record or group: slots, memory, branches, calls and streams |
 | [linux_segments.lyr](linux_segments.lyr) | Groups, segments, their checks, addresses and the routines of every program |
 
+The process linker also needs [process_table.lyr](process_table.lyr), in front of
+all other files. The linker for macOS reads the same table.
+
 The image, the state and the code of a program have these properties.
 
 - **Segments.** A segment ends at a branch, a call, a return, a stream or a
