@@ -334,6 +334,8 @@ Each of these changes made the replay fail when it was tried.
   exits with status 1 before it prints anything.
 - Every word operation is emitted as `+`: case sub_wraps prints `r+1`.
 - No guard ever holds: equal_guards gives 5355 and equal_options 3434.
+- The guard of an arm is taken for its body when the arms' numerals get their
+  type: equal_typed is unsupported at `4294967296`.
 - A guard may have an effect: equal_effect logs `a` and gives 1, and
   equal_repeats yields a program instead of its verdict.
 - An operand of a condition takes no level of depth: the generator ends
