@@ -492,9 +492,9 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 120,534 of the 655,359 input bytes and
-about 32,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,833 bytes and about 12,100 tokens with the
+The generator's trimmed unit has 126,534 of the 655,359 input bytes and
+about 34,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 43,933 bytes and about 12,100 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,

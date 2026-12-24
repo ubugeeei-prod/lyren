@@ -410,6 +410,9 @@ generator refuses is listed with its verdict, as a case is.
 | cycle_region | A result that may lie in a closed provider only through a function still being typed. | rejected region at `a` |
 | cycle_unstated | A function without a written result type is called back. | unsupported recursion at `a` |
 | cycle_five | Five functions in a ring, one typed within another. | limit 10 at `e` |
+| cycle_forward | A member whose whole body is a call, in a ring that 100,000 rounds run. | `value 5` |
+| cycle_wide | An `i64` and nested patterns in two functions that take a list apart in turn. | the events, a log of three numbers, then `value 9223372021854775803` |
+| cycle_piped | 100,000 calls round a ring as the last stages of pipelines. | `value 249999999999999` |
 | pattern_cover | `cons (x, nil)` and `nil` leave longer lists over. | rejected coverage at `match` |
 | pattern_foreign | `nil` where a word is. | rejected type at `nil` |
 | pattern_wide | A numeral that no `u32` holds. | rejected type at the numeral |
@@ -475,7 +478,7 @@ offsets, equal_cover for coverage at its `match`, equal_effect for effect
 at `noisy` and equal_truth for type at `true`. equal_plain and equal_moves
 are unsupported at the same offsets there.
 
-It accepts cycle_lists, whose run gives the same value. The other cycle
+It accepts cycle_lists and cycle_wide, whose runs give the same values. The other cycle
 programs recurse on words, which nothing certifies, so without a signature
 that writes `/ diverge`, which the generator does not read, the checker
 leaves them unsupported, and their values come from the rules, worked out by
@@ -613,6 +616,8 @@ Each of these changes made the replay fail when it was tried.
   mutual_no_heap yields a program too.
 - A call passes no zeros for the inputs that its callee lacks: C0 refuses
   value program cycle_inputs.
+- A function's body that is a call checks the callee's status: value program
+  cycle_forward traps in the native frames.
 - `<=` and `>=` are not negated: value program bool_order prints
   `value false`.
 - `&&` is decided by true and `||`'s word stays: value program bool_demand
