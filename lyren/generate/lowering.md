@@ -148,9 +148,10 @@ value. Status 1 means it failed and already dropped what it held.
   no guard stands beside a name that S0 would read as a declaration. Running
   a guard whose arm is not reached changes nothing, since a guard, like an
   operand of `decide_bool`, may not log, request memory, make or write a
-  cell, build a text or call a function that does or that calls itself: those
-  are unsupported `expression`, as is a guard that moves an owned value,
-  inside `attempt` too. A guarded arm covers nothing.
+  cell, build a text, divide by anything but a numeral or call a function
+  that does or that calls itself: those are unsupported `expression`, as is
+  a guard that moves an owned value, inside `attempt` too. A guarded arm
+  covers nothing.
 - **Results that may overflow.** A sum of two words leaves the range just
   when the second one is more than `4294967295 - a`, which borrows
   nothing. `checked.add a b` is an option, whose tag and payload are
@@ -166,9 +167,12 @@ value. Status 1 means it failed and already dropped what it held.
 - **Division.** `div a 3` and `quot a 3` are `a / 3`, and `mod a 3` and
   `rem a 3` are `a % 3`, which for words are the same pair. A zero numeral
   is a type error, as in the checker, so no test stands before the
-  division. Any other divisor is unsupported: it needs the check of
-  [chapter 16](../.x/spec/16-division.md#failure-and-evidence). So are
-  the other integer types.
+  division. Any other divisor `y` gets the check of
+  [chapter 16](../.x/spec/16-division.md#failure-and-evidence): the step
+  `match y with | 0 -> zero_failed m | _ -> (0, x / y)` fails as a refused
+  request does, and word 52 of the machine keeps the two apart. The checker
+  decides which divisors may fail. The input of a pipeline is the divisor
+  and runs before the dividend. The other integer types are unsupported.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

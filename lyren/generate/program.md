@@ -28,7 +28,7 @@ Its status says how it ended, as that of `lyren exec --next` does:
 | Status | Standard error | The program |
 | --- | --- | --- |
 | 0 | | completed |
-| 1 | `main failed with oom` | main failed |
+| 1 | `main failed with oom` or `main failed with zero_divisor` | main failed |
 | 1 | `The output could not be written` | lost its output |
 | 1 | `Broken rule: use of a cell that is not live` | broke a rule of the machine, which only a mistake of the generator does |
 | 3 | `Not completed: the text space is full` | reached a limit |

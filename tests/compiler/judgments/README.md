@@ -125,7 +125,17 @@ changes once the evaluator can run it.
 | [divided_numerals](cases/divided_numerals.lyr) | divided | `1 / 2` may be an exact fraction, which this fragment lacks. |
 | [division_numerals](cases/division_numerals.lyr) | minus_numerals | Two numerals, as for a difference. |
 | [division_float](cases/division_float.lyr) | division_numerals | [Chapter 16](../../../lyren/.x/spec/16-division.md#arithmetic) divides integers, so a floating dividend is unsupported. |
-| [division_dynamic](cases/division_dynamic.lyr) | difference | A divisor that may be zero needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure the checker does not infer yet. |
+| [division_dynamic](cases/division_dynamic.lyr) | difference | A divisor that may be zero infers the failure effect of the check that [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) asks for. |
+| [division_pure](cases/division_pure.lyr) | division_dynamic | A signature without `fail` refuses that division. |
+| [division_signature](cases/division_signature.lyr) | division_dynamic | An input that takes its type from the signature may be any value too. |
+| [division_piped](cases/division_piped.lyr) | division_dynamic | `y \|> div x` divides x by y, and the checker reads the input first, as it runs first. |
+| [division_branch](cases/division_branch.lyr) | division_dynamic | An earlier arm proves the divisor nonzero, so inferring `fail` would be wrong, and evidence is not read yet. |
+| [division_guard](cases/division_guard.lyr) | division_branch | So may a guard. |
+| [division_otherwise](cases/division_otherwise.lyr) | division_guard | A clause runs only after the guard before it failed, so that guard speaks of its input. |
+| [division_overload](cases/division_overload.lyr) | division_otherwise | An unguarded clause ends that, and the guard on a `u8` never spoke of the `u32`: 3. |
+| [division_both](cases/division_both.lyr) | division_branch | And so may the left operand of `∧`. |
+| [division_known](cases/division_known.lyr) | division_dynamic | A name whose declaration is a zero numeral is a known zero, unlike an input. |
+| [division_constant](cases/division_constant.lyr) | division_known | `other` is 3 through `three`, although an input has that name, and `word 3` is `u32 3`: the run gives 3. |
 | [division_value](cases/division_value.lyr) | difference | `div` as a function value is unsupported. |
 | [division_partial](cases/division_partial.lyr) | division_value | So is a division of one operand. |
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
@@ -380,6 +390,17 @@ so with one more before the last the unit is unsupported.
 ```text
 3000 conversions under 64 comparisons are accepted
 a comparison past the first 64 is no evidence
+```
+
+A constant that names another one, as `let other := three`, is the same
+number as a divisor. The checker follows at most eight of them, since each
+takes a search. The suite writes chains of 8 and of 119 constants. The first
+is accepted. The second one is unsupported, where the walk once ran out of
+native frames without a verdict.
+
+```text
+a divisor eight constants from its numeral is accepted
+a divisor 119 constants from its numeral is unsupported
 ```
 
 ## Text verdicts

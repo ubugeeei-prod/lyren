@@ -111,6 +111,7 @@ let check_numeral :=
       | _ when kind = type_meta -> unsupported e missing_pattern at
       | _ when integer_type e t -> (
         let _ := defer b e (reads_numeral numeral) 0;
+        let _ := store_word e elaborate_arms 0;
         match kind with
           | _ when numeral_fits b e numeral t -> 0
           | _                                 -> reject_rule e rule_type at
@@ -169,21 +170,26 @@ let guard_condition :=
       )
 
 // A match arm and a function clause check their guard, if slot is one,
-// then the body after it against the result, while what the guard compared
-// is evidence, see conversions.lyr. Return the body.
+// then the body after it against the result. While the body is checked, what the
+// guard compared is evidence, see conversions.lyr, and every local before it is
+// closed, see division.lyr. Return the body.
 let check_guarded :=
   | (b e : bytes) (slot result : u32) : u32 -> (
-    let body := match node_kind b slot = tree_guard with
-      | true  -> check_guard b e slot
-      | false -> slot;
+    let floor := load_word e elaborate_floor;
     let known := evidence_count e;
-    let _     := match body = slot with
-      | true  -> 0
-      | false -> add_evidence b e (first_child b slot);
+    let body  := match node_kind b slot = tree_guard with
+      | false -> slot
+      | true  -> (
+        let _     := close_below e (binding_count e);
+        let after := check_guard b e slot;
+        let _     := add_evidence b e (first_child b slot);
+        after
+      );
     let _ := match check_against b e body result use_consume with
       | true  -> 0
       | false -> reject_rule e rule_type (node_start b body);
     let _ := store_word e elaborate_evidence known;
+    let _ := store_word e elaborate_floor    floor;
     body
   )
 
@@ -213,8 +219,10 @@ let check_arms :=
         let _        := match node_kind b slot = tree_result with
           | true  -> unsupported e missing_pattern (node_start b slot)
           | false -> 0;
+        let _   := open_names e mark (binding_count e);
         let _   := check_guarded b e slot result;
         let _   := pop_bindings e mark;
+        let _   := pass_arm b e slot mark;
         let end := from + width;
         let _   := copy_states e (snapshot + width) from from end states_merge;
         let _   := copy_states e snapshot from from end states_restore;
@@ -244,7 +252,9 @@ let check_match :=
       | 0 -> 0
       | _ -> (
         let first := first_child b arms;
+        let state := enter_arms b e subject_node subject;
         let _     := check_arms b e first subject result snapshot width lent 0;
+        let _     := leave_arms e state;
         let union := snapshot + width;
         let _     := copy_states e union from from (from + width) states_restore;
         let _     := close_snapshot e snapshot;

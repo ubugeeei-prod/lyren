@@ -16,6 +16,7 @@ error and its exit status. An output of 4,096 bytes or more shows its length.
 | [output](output.lyr) | An output that is longer than the buffer. |
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
 | [full](full.lyr) | A heap without a slot left, which fails with the same word. |
+| [divide](divide.lyr) | A zero divisor after a refused request that was handled. |
 | [nested](nested.lyr) | More nested calls than B0 has frames, which no message names. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 
