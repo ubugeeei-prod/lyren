@@ -1,0 +1,462 @@
+// Segments of an image, the two runs over it and what surrounds the code.
+//
+// A record that starts a group gets an operation of its own in the image,
+// which says all that the generator has to know about the group:
+//
+//   20  Const and the call of the helper that loads a slot
+//   21  Const and the call of the helper that stores a slot
+//   22  the call of the helper that checks an index
+//   23  the call of the helper that loads a word
+//   24  0 Dup Load 1 Add Store, which enters a function of C0
+//   25  the same with Sub, which leaves it
+//   26  Zero to a trap
+//
+// Return the operation of the record at i, whose byte is at p.
+let code_fuse :=
+  | (b : bytes) (i p : u32) : u32 -> (
+    let op   := get (b, p);
+    let next := match op with
+      | 1  -> match get (b, p + 5) with
+        | 14 -> code_names_slot  b i p
+        | 3  -> code_moves_frame b i p
+        | _  -> 1
+      | 14 -> (
+        let kind := code_helper b p;
+        match kind < 3 with
+          | true  -> 14
+          | false -> 19 + kind
+      )
+      | 13 -> match code_trapping b (code_aim b p) with
+        | 0 -> 13
+        | _ -> 26
+      | _  -> op;
+    match next = op with
+      | true  -> op
+      | false -> (
+        let _ := put (b, p, next);
+        next
+      )
+  )
+
+// The helper that a call enters.
+let code_helper :=
+  | (b : bytes) (p : u32) : u32 -> get (b, code_marks + code_aim b p) % 8
+
+// 1 for a record that only traps, which code_traps found.
+let code_trapping :=
+  | (b : bytes) (i : u32) : u32 -> get (b, code_marks + i) / 32
+
+let code_starts :=
+  | (b : bytes) (i : u32) : u32 -> get (b, code_marks + i) / 8 % 2
+
+// Only offsets of words in a frame, which take one byte.
+let code_names_slot :=
+  | (b : bytes) (i p : u32) : u32 -> (
+    let kind := code_helper b (p + 5);
+    match true with
+      | _ when 1 < kind - 1              -> 1
+      | _ when 0 < code_starts b (i + 1) -> 1
+      | _ when 255 < elf_read_word b (p + 1) -> 1
+      | _ when 0 < get (b, p + 1) % 4        -> 1
+      | _                                    -> 19 + kind
+  )
+
+let code_moves_frame :=
+  | (b : bytes) (i p : u32) : u32 -> (
+    let ops    := get (b, p + 10) * 256 + get (b, p + 15);
+    let first  := elf_read_word b (p + 1);
+    let second := elf_read_word b (p + 16);
+    let near   := code_starts b (i + 1) + code_starts b (i + 2) + code_starts b (i + 3);
+    let starts := near + code_starts b (i + 4) + code_starts b (i + 5);
+    let same   := first * 2 + second + starts * 4;
+    match get (b, p + 20) with
+      | _ when 0 < ops - 4097           -> 1
+      | _ when 0 < get (b, p + 25) - 17 -> 1
+      | _ when 0 < same - 1             -> 1
+      | 5 -> 24
+      | 6 -> 25
+      | _ -> 1
+  )
+
+// What an operation does, in one word: the operands that it pops (2 bits),
+// its peak above the depth before it (3), what it pushes (2), the return
+// addresses that it needs (2), whether it ends a segment (1), its records
+// (3) and its fuel. A stream ends a segment, since what the program wrote
+// before a trap counts.
+let code_effect :=
+  | (op : u32) : u32 -> match op with
+    | 1              -> code_facts 0 1 1 1
+    | 20             -> code_facts 0 4 1 33 + 128 + 1024
+    | 21             -> code_facts 1 4 0 63 + 128 + 1024
+    | 13             -> code_facts 1 0 0 1 + 512
+    | 14             -> code_facts 0 0 0 1 + 512
+    | 3              -> code_facts 1 1 2 1
+    | 4              -> code_facts 2 0 2 1
+    | 2              -> code_facts 1 0 0 1
+    | 0              -> code_facts 0 0 0 1 + 512
+    | _ when op < 12 -> code_facts 2 0 1 1
+    | 16             -> code_facts 1 0 1 1
+    | 17             -> code_facts 2 0 0 1
+    | 18             -> code_facts 0 1 1 1   + 512
+    | 19             -> code_facts 1 0 0 1   + 512
+    | _ when op < 20 -> code_facts 0 0 0 1   + 512
+    | 22             -> code_facts 3 5 1 103 + 256
+    | 23             -> code_facts 1 3 1 27  + 128
+    | 26             -> code_facts 1 0 0 1
+    | _              -> code_facts 0 3 0 6 + 5 * 1024
+
+let code_facts :=
+  | (pops peak pushes fuel : u32) : u32 ->
+    pops + 4 * peak + 32 * pushes + 1024 + 8192 * fuel
+
+// Follow the records from i to the end of their segment. depth starts at
+// 128, and low and high are its bounds. more is the number of return
+// addresses that calls of helpers need. A segment also ends before a record
+// that another one reaches. The mark behind the last record stands there.
+let code_scan :=
+  | (b : bytes) (i depth low high fuel more : u32) : (u32, u32, u32, u32, u32) -> (
+    let does  := code_effect (code_fuse b i (5 * i + 4));
+    let least := depth - does % 4;
+    let peak  := depth + does / 4 % 8;
+    let after := least + does / 32 % 4;
+    let stop  := i + does / 1024 % 8;
+    let spent := fuel + does / 8192;
+    let down  := match least < low with
+      | true  -> least
+      | false -> low;
+    let up := match high < peak with
+      | true  -> peak
+      | false -> high;
+    let calls := match more < does / 128 % 4 with
+      | true  -> does / 128 % 4
+      | false -> more;
+    match does / 512 % 2 + code_starts b stop with
+      | 0 when after - 40 < 176 -> code_scan b stop after down up spent calls
+      | _                       -> (stop, spent, down, up, calls)
+  )
+
+// Charge the fuel of a segment and check the operands it needs and the room
+// it takes, 1 <= depth - need <= 4096 - need - more in one comparison.
+let code_check :=
+  | (b : bytes) (at fuel need more level : u32) : u32 -> (
+    let _ := match fuel < 128 with
+      | true  -> code_spend b at fuel
+      | false -> code_bound b at 73 129 232 fuel 2;
+    let _ := match need with
+      | 0 when more = 0 -> 0
+      | 0               -> code_stack b at (code_operands + 4 * (4096 - more)) 7
+      | _ when more = 0 -> code_stack b at (code_operands + 4 * need) 2
+      | _ -> (
+        let _ := code_three b 68 141 155;
+        let _ := code_word b (0 - code_operands - 4 * need);
+        code_bound b at 65 129 251 (4 * (4096 - need - more)) 7
+      );
+    match level with
+      | 0 -> 0
+      | _ when get (b, code_deep) < level -> (
+        let _ := put (b, code_deep, level);
+        code_depth b at level
+      )
+      | _                                 -> 0
+  )
+
+// The short form of the subtraction and its trap.
+let code_spend :=
+  | (b : bytes) (at fuel : u32) : u32 -> match code_more b 10 with
+    | 0 -> 0
+    | _ -> (
+      let take := write 73 + write 131 + write 232 + write fuel;
+      take + code_put_branch 2 (code_trap - at - get (b, code_cursor))
+    )
+
+let code_stack :=
+  | (b : bytes) (at limit condition : u32) : u32 -> (
+    let _ := code_six b 129 251 limit;
+    code_fail b at condition
+  )
+
+// Return the address behind the code so far.
+let code_flush :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let n := get (b, code_cursor);
+    let _ := put (b, code_cursor, 0);
+    at + n
+  )
+
+let code_records :=
+  | (b : bytes) (i stop at : u32) : u32 -> match i = stop with
+    | true  -> at
+    | false -> (
+      let width := code_record b at i;
+      let next  := match get (b, code_cursor) < 100 with
+        | true  -> at
+        | false -> code_flush b at;
+      code_records b (i + width) stop next
+    )
+
+// Other records reach a segment with any frame and registers.
+let code_start :=
+  | (b : bytes) : u32 -> (
+    let _ := code_forget b;
+    put (b, code_framed, 0) + put (b, code_deep, 0)
+  )
+
+// Both runs start in the same state, since they have to agree on each byte.
+let code_run :=
+  | (b : bytes) (count writes : u32) : u32 -> (
+    let _ := put (b, code_writes, writes);
+    let _ := put (b, code_base, 128) + put (b, code_top, 128);
+    let _ := put (b, code_select, 255);
+    let _ := put (b, code_held,   1);
+    let _ := put (b, code_clock,  0);
+    let _ := code_start b;
+    code_segments b 0 count (elf_block 8) 1
+  )
+
+// goes is 1 when the records before i continue there. A record that nothing
+// reaches gets no code.
+let code_segments :=
+  | (b : bytes) (i count at goes : u32) : u32 -> match i = count with
+    | true  -> (
+      let _ := code_jump b at code_trap;
+      code_flush b at
+    )
+    | false -> (
+      let first := code_starts b i;
+      match first + goes with
+        | 0 -> code_segments b (i + 1) count at 0
+        | _ -> (
+          let _ := match first with
+            | 0 -> 0
+            | _ -> code_reach b i at;
+          let (stop, fuel, low, high, level) := code_scan b i 128 128 128 0 0;
+          let _    := code_check b at fuel (128 - low) (high - 128) level;
+          let last := code_records b i stop at;
+          let on   := match get (b, 5 * stop - 1) with
+            | 13 -> 1
+            | 0  -> 0
+            | 12 -> 0
+            | 15 -> 0
+            | _  -> code_count 1 (code_close b);
+          code_segments b stop count (code_flush b last) on
+        )
+    )
+
+// A branch or a return leaves nothing pending. What ends in a call can be a
+// helper that loads a slot.
+let code_close :=
+  | (b : bytes) : u32 -> (
+    let _ := match get (b, code_flag) with
+      | 0 -> 0
+      | _ -> code_settle b;
+    code_rest b
+  )
+
+let code_reach :=
+  | (b : bytes) (i at : u32) : u32 -> (
+    let _ := code_start b;
+    match get (b, code_writes) with
+      | 0 -> code_save b (code_places + 4 * i) at
+      | _ -> 0
+  )
+
+// Note where branches lead and which helpers of C0 the calls enter. A
+// target outside the image is a routine.
+let code_mark :=
+  | (b : bytes) (i count : u32) (load store : bytes) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let p := 5 * i + 4;
+      let _ := match get (b, p) with
+        | 12 -> code_first b (code_aim b p)
+        | 14 -> code_called b (code_aim b p) count load store
+        | 13 -> (
+          let to := code_aim b p;
+          match code_traps b to count with
+            | true  -> code_with b to 32
+            | false -> code_first b to
+        )
+        | _  -> 0;
+      code_mark b (i + 1) count load store
+    )
+
+let code_first :=
+  | (b : bytes) (to : u32) : u32 -> code_with b to 8
+
+let code_with :=
+  | (b : bytes) (to bit : u32) : u32 -> (
+    let mark := get (b, code_marks + to);
+    match mark / bit % 2 with
+      | 0 -> put (b, code_marks + to, mark + bit)
+      | _ -> 0
+  )
+
+let code_called :=
+  | (b : bytes) (to count : u32) (load store : bytes) : u32 -> (
+    let _    := code_first b to;
+    let mark := get (b, code_marks + to);
+    match mark / 16 % 2 with
+      | 1 -> 0
+      | _ -> (
+        let left := match to < count with
+          | true  -> count - to
+          | false -> 0;
+        let kind := code_kind b (5 * to + 4) left load store;
+        put (b, code_marks + to, mark + 16 + kind)
+      )
+  )
+
+// A Load beyond the memory, as the runtime of C0 has it for failed checks.
+let code_traps :=
+  | (b : bytes) (i count : u32) : bool -> (
+    let p := 5 * i + 4;
+    match get (b, p) with
+      | 1 when i + 1 < count -> match get (b, p + 5) with
+        | 16 when code_limit b - 1 < elf_read_word b (p + 1) -> true
+        | _                                                  -> false
+      | _                    -> false
+  )
+
+// The helper whose first record is at p: 1 loads and 2 stores the slot at an
+// offset, 3 checks an index and 4 loads a word. Zero is none of them. The
+// text of the load starts with a name for each operation.
+let code_kind :=
+  | (b : bytes) (p left : u32) (load store : bytes) : u32 -> match get (b, p) with
+    | 1 when elf_match b p left load load  20 31 -> 1
+    | 1 when elf_match b p left load store 0  61 -> 2
+    | 3 when elf_match b p left load load 25 26  -> 4
+    | 3 when code_checks_index b p left          -> 3
+    | _                                          -> 0
+
+// Dup 252 store Swap Lt Zero 252 load Add Return checks an index. The calls
+// in it came first, so its two helpers are known by now.
+let code_checks_index :=
+  | (b : bytes) (p left : u32) : bool -> match 9 < left with
+    | false -> false
+    | true  -> (
+      let first  := get (b, p + 5)  + 32 * get (b, p + 10);
+      let second := get (b, p + 15) + 32 * get (b, p + 20);
+      let third  := get (b, p + 25) + 32 * get (b, p + 30);
+      let fourth := get (b, p + 35) + 32 * get (b, p + 40);
+      let slots  := elf_read_word b (p + 6) * 256 + elf_read_word b (p + 31);
+      match true with
+        | _ when 0 < first - 449                -> false
+        | _ when 0 < second - 356               -> false
+        | _ when 0 < third - 45                 -> false
+        | _ when 0 < fourth - 174               -> false
+        | _ when 0 < get (b, p + 45) - 15       -> false
+        | _ when 0 < code_helper b (p + 10) - 2 -> false
+        | _ when 0 < code_helper b (p + 35) - 1 -> false
+        | _ when code_trapping b (code_aim b (p + 25)) = 0 -> false
+        | _                                                -> slots = 252 * 257
+    )
+
+// Find every address. The code starts behind eight blocks of routines, and
+// the blocks of further routines follow it.
+let code_plan :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let load   := "...DSA.MQR.....rLW..0LbMAD2ADLS1ALbMAwMSDLS1ALbMAAr";
+    let store  := "1SWD1L0LbMASbRWbQD1L0LbMA1ASbRWbQD1L0LbMA2ASbRWbQ1L0LbMA3ASWr";
+    let _      := code_mark b 0 count load store;
+    let _      := code_first b count;
+    let end    := code_run b count 0;
+    let blocks := (end - elf_block 0 + 63) / 64;
+    let _      := code_save b code_blocks blocks;
+    let _      := code_routines b (code_places + 4 * count) (elf_block blocks) 64;
+    end
+  )
+
+let code_routines :=
+  | (b : bytes) (p at left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := code_save b p at;
+      code_routines b (p + 4) (at + 64) (left - 1)
+    )
+
+// Write what code_plan placed, then fill the last block.
+let code_program :=
+  | (b : bytes) (count end : u32) : u32 -> (
+    let _ := code_run b count 1;
+    elf_repeat (elf_block (elf_read_word b code_blocks) - end) 144
+  )
+
+// As elf_header, with room for return addresses of eight bytes, the slack
+// and the pages behind the operand stack.
+let code_header :=
+  | (mib count : u32) : u32 -> (
+    let _     := elf_word 1179403647 + elf_word 65794 + elf_quad 0;
+    let _     := elf_word 4063234    + elf_word 1     + elf_quad 4194592;
+    let _     := elf_quad 64 + elf_quad 0 + elf_word 0;
+    let _     := elf_word 3670080 + elf_half 3 + elf_repeat 6 0;
+    let total := 323 + count * 64;
+    let _     := elf_segment 1 5 4194304 total total;
+    let _     := match mib with
+      | 1 -> elf_segment 1 6 16777216 0 (code_pages + 8192 - 16777216)
+      | _ -> elf_data mib;
+    let _ := elf_segment 1685382481 6 0 0 0;
+    elf_repeat 24 0
+  )
+
+// The first two blocks: find the frame again after byte 0 changed, and store
+// a word into the first slot of frame zero as the helper of C0 does.
+let code_frame_routines :=
+  | (mib : u32) : u32 -> (
+    let zero := elf_base mib;
+    // movzx ebp,[zero] / shl ebp,8 / add ebp,zero / ret
+    let byte  := elf_two 15 182 + elf_two 44 37 + elf_word zero;
+    let scale := elf_three 193 229 8;
+    let base  := elf_two 129 197 + elf_word zero + elf_one 195;
+    let _     := elf_pad (byte + scale + base) 32;
+    // push rax, rcx and rdx / mov edx,[rsp+32] / mov [zero+1],0 / xor ecx,ecx
+    let keep  := elf_three 80 81 82;
+    let value := elf_two 139 84 + elf_two 36 32;
+    let first := elf_three 198 4 37 + elf_word (zero + 1) + elf_one 0;
+    let count := elf_two 49 201;
+    // next: movzx eax,[zero] / shl eax,8 / movzx r11d,[zero+1] / add eax,r11d
+    let frame := elf_two 15 182 + elf_two 4 37 + elf_word zero;
+    let page  := elf_three 193 224 8;
+    let slot  := elf_three 68 15 182 + elf_two 28 37 + elf_word (zero + 1);
+    let place := elf_three 68 1 216;
+    // add eax,ecx / mov [rax+zero],dl / shr edx,8 / inc ecx / cmp ecx,4
+    // jne next / pop all / call the first routine / ret 8
+    let store := elf_two 1 200 + elf_two 136 144 + elf_word zero;
+    let next  := elf_three 193 234 8 + elf_two 255 193 + elf_three 131 249 4;
+    let body  := frame + page + slot + (place + store + next);
+    let again := elf_two 117 (254 - body);
+    let head  := keep + value + (first + count) + (body + again);
+    let done  := elf_three 90 89 88;
+    let used  := 32 + head + done + 5;
+    let call  := elf_immediate 232 (0 - used);
+    elf_pad (head + done + call + elf_three 194 8 0) 96
+  )
+
+// The entry of the program. Streams start with empty buffers.
+let code_begin :=
+  | (mib : u32) : u32 -> (
+    let keep     := elf_two 72 137 + elf_two 36 37 + elf_word code_saved;
+    let operands := elf_immediate 187 code_operands;
+    let returns  := elf_immediate 188 code_returns;
+    let frame    := elf_immediate 189 (elf_base mib);
+    let trap     := elf_one 65 + elf_immediate 186 code_trap;
+    let high     := mib + (10757 * mib + 61952 * mib / 65536) / 65536;
+    let fuel     := elf_two 73 184 + (elf_word (705032704 * mib) + elf_word high);
+    let empty    := elf_three 69 49 228 + elf_three 69 49 246;
+    let used     := keep + operands + (returns + frame) + (trap + fuel + empty);
+    // The block after the next one holds the code.
+    elf_pad (used + elf_immediate 233 (128 - used - 5)) 64
+  )
+
+// mov rsp,[saved]: the machine stack of the process, with its arguments.
+let code_process_stack :=
+  | (_ : u32) : u32 -> elf_two 72 139 + elf_two 36 37 + elf_word code_saved
+
+// Trap, Halt and the entry, 64 bytes at the end of the header.
+let code_exits :=
+  | (report : u32) : u32 -> (
+    let stack := code_process_stack 0;
+    let trap  := elf_immediate 233 (report - (code_trap + stack + 5));
+    let _     := elf_pad (stack + trap) 16;
+    let _     := elf_exit_code 0;
+    elf_pad (elf_immediate 233 (elf_block 6 - (code_trap + 37))) 32
+  )

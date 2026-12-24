@@ -235,21 +235,53 @@ let process_prefix :=
     cat header (instruction 12 6) stubs
   )
 
-// One of each opcode occupies 665 bytes in a filter. A process starts
-// with six jumps and replaces both 22-byte I/O entries with 35-byte calls.
-// The fallthrough trap must immediately follow the last instruction.
-let compact_widths :=
+// Branch over each opcode in turn. The records from op to the last opcode
+// start at pc, so all of them are reachable and none of them runs.
+let stepped :=
+  | (op pc : u32) : u32 -> match op with
+    | 20 -> instruction 0 0
+    | _  -> (
+      let skip := append (instruction 1 0) (instruction 13 (pc + 3));
+      cat skip (instruction op 0) (stepped (op + 1) (pc + 3))
+    )
+
+// The offset of the jump that follows the last record. It leads to the trap
+// at 256 and ends a block that no-operations fill.
+let final_jump :=
+  | (elf : bytes) (i : u32) : u32 -> match size elf < i + 69 with
+    | true  -> fail "Missing final jump.\n"
+    | false -> (
+      let next  := i + 5;
+      let found := match get (elf, i) with
+        | 233 when load_word elf (i + 1) = 256 - next -> filled elf next
+        | _                                           -> false;
+      match found with
+        | true  -> i
+        | false -> final_jump elf (i + 1)
+    )
+
+let filled :=
+  | (elf : bytes) (i : u32) : bool -> match true with
+    | _ when i % 64 = 0         -> true
+    | _ when get (elf, i) = 144 -> filled elf (i + 1)
+    | _                         -> false
+
+// Every opcode has code. The first run of the lowerer finds each address and
+// the second one writes, so both have to agree on the length of the code.
+// What follows it starts a block, 64 bytes each behind the header.
+let compact_opcodes :=
   | (work tools : u32) -> (
-    let records := opcodes (alloc 100) 0;
-    let image   := append (literal "LB0\x01") records;
+    let exe     := under work "opcodes";
+    let image   := append (literal "LB0\x01") (stepped 0 0);
     let filter  := run_filter (under tools "filter") image;
-    let trap    := "\x41\xff\xe2";
-    let end     := 320 + 665;
-    let _       := ensure (is (slice filter end (end + 3)) trap) "Filter layout.\n";
-    let input   := append (process_prefix 0) records;
+    let _       := final_jump (buffer filter) 832;
+    let _       := save_mode exe filter 448;
+    let _       := ensure (length (must_run exe 0 0) = 0) "An opcode ran.\n";
+    let input   := append (process_prefix 0) (stepped 0 6);
     let process := run_filter (under work "link") input;
-    let stop    := end + (6 * 14 + 26);
-    ensure (is (slice process stop (stop + 3)) trap) "Process layout.\n"
+    let _       := final_jump (buffer process) 832;
+    let _       := save_mode exe process 448;
+    ensure (length (must_run exe 0 0) = 0) "A process opcode ran.\n"
   )
 
 // Swap preserves both full words. Subtracting 65536 after the
@@ -280,18 +312,6 @@ let compact_swaps :=
     swap_case exe (under work "link") header
   )
 
-// The call at PC 7 reaches PC 4, 93 bytes before its continuation.
-// The conditional branch at PC 8 skips 144 bytes to reach PC 14.
-let direct_branches :=
-  | (elf : u32) -> (
-    let call := slice elf 464 469;
-
-    let _ := ensure (is call "\xe9\xa3\xff\xff\xff") "Wrong backward call.\n";
-
-    let zero := slice elf 497 503;
-    ensure (is zero "\x0f\x84\x90\x00\x00\x00") "Wrong forward branch.\n"
-  )
-
 let compact_process :=
   | (work : u32) -> (
     let link   := under work "link";
@@ -303,13 +323,10 @@ let compact_process :=
     let callee := cat (instruction 1  65) (instruction 15 0) (instruction 15 0);
     let body   := cat select caller callee;
     let elf    := run_filter link (append prefix body);
-    // Six blocks of code, one trap block, eight helpers and the report of
-    // exhausted fuel, two blocks each.
-    let _   := ensure (length elf = 323 + 25 * 64) "Unexpected process layout.\n";
-    let _   := direct_branches elf;
-    let exe := under work "compact-call";
-    let _   := save_mode exe elf 448;
-    let _   := ensure (is (must_run exe 0 0) "A") "Wrong process return.\n";
+    let _      := final_jump (buffer elf) 832;
+    let exe    := under work "compact-call";
+    let _      := save_mode exe elf 448;
+    let _      := ensure (is (must_run exe 0 0) "A") "Wrong process return.\n";
     // PC 8 calls PC 7. Returning past the last record must hit the trap.
     let last := cat (instruction 12 8) (instruction 15 0) (instruction 14 7);
     let trap := run_filter link (append prefix last);
@@ -370,7 +387,7 @@ let main :=
     let _       := invalid_archives expand;
     let _       := seed_image pack expand;
     let _       := binder_input tools;
-    let _       := compact_widths (arg 2) tools;
+    let _       := compact_opcodes (arg 2) tools;
     let _       := compact_process (arg 2);
     let _       := compact_swaps (arg 2) tools;
     let _       := package_tests (arg 2) tools pack expand;

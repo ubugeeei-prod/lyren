@@ -36,7 +36,8 @@ head -c 4 "$work/$unit.lrp"
 ```
 
 The same tables can go through a native cross-linker built from
-`linux_x64.lyr` followed by `linux_process.lyr`. Its output is Linux x86-64
+`linux_x64.lyr`, `linux_code.lyr`, `linux_records.lyr`, `linux_segments.lyr` and
+`linux_process.lyr`. Its output is Linux x86-64
 ELF. The host fixture checks Darwin-specific errno and flags.
 
 ## Run the native programs

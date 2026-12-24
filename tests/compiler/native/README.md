@@ -45,7 +45,7 @@ H=lyren/build/native
 T=tests/compiler/native
 
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$BUILD/bind.lyr"
-cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$BUILD/link.lyr"
+cat "$N"/linux_{x64,code,records,segments,process}.lyr > "$BUILD/link.lyr"
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
     "$T/run.lyr" "$T/elf.lyr" "$T/bootstrap.lyr" "$T/cases.lyr" \
     "$T/replay.lyr" "$T/compiler.lyr" "$T/wide.lyr" "$T/layout.lyr" \

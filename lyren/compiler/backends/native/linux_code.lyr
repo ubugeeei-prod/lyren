@@ -1,0 +1,608 @@
+// Code for a whole B0 image, for the tools and programs that the seed does
+// not make. A segment is a run of records that is entered at its start and
+// left at its end. One check there covers its fuel and both of its stacks.
+// Inside it, operands stay in registers until something else can see them.
+//
+// ebx is the operand stack, as in the ordinary emitter. The machine stack
+// holds B0 return addresses and ebp the address of the current frame. r8 is
+// the fuel and r10 the trap. eax, ecx, edx, esi and edi hold operands. r9 and
+// r11 are free between two instructions of B0. The rest belongs to streams.
+//
+// The generator runs twice over the same records. The first run finds the
+// address of each segment, the second one writes. Its state lives in one
+// region: the image from zero, then what the names below say. An access
+// costs less fuel than an argument that each function hands on.
+//
+// A byte for each record: the helper that starts there (1 to 4), 8 when a
+// segment has to start there, 16 once a call was seen and 32 for a trap.
+let code_marks := 327684
+
+// The address of each segment, then of the routines behind the program.
+let code_places := 393284
+
+// Five registers: how many operands use each, the frame offset that it also
+// holds or 255, and whether its value is known to fit in a byte.
+let code_refs  := 655684
+
+let code_tags  := 655689
+
+let code_small := 655694
+
+// The length of the code behind the last known address, and 1 in the run
+// that writes it.
+let code_cursor := 655699
+
+let code_writes := 655700
+
+// The operands from base to top are pending. 128 is the depth at the start.
+let code_base := 655701
+
+let code_top  := 655702
+
+// Where a comparison waits in the flags: 1 on top, 2 below a constant.
+let code_flag := 655703
+
+// The offset that a slot store still has to leave in byte 1, or 255.
+let code_select := 655704
+
+// Whether the frame is known not to be zero, how many further return
+// addresses are known to fit, and whether a register can hold a slot.
+let code_framed := 655705
+
+let code_deep   := 655706
+
+let code_held   := 655707
+
+let code_clock  := 655708
+
+let code_blocks := 655712
+
+let code_queue  := 655716
+
+// For each slot of a frame the register that took it last.
+let code_holders := 655780
+
+let code_room    := 655844
+
+// Addresses of the program. The return stack ends in one page of slack,
+// which the calls below it use. Its lowest words keep the first rsp and a
+// byte for streams. Two pages behind it buffer the streams of a filter.
+let code_operands := 17825792
+
+let code_saved    := 17842176
+
+let code_byte     := 17842184
+
+let code_deepest  := 17846272
+
+let code_returns  := 17879040
+
+let code_pages    := 17879040
+
+let code_trap     := 4194560
+
+let code_save :=
+  | (b : bytes) (p n : u32) : u32 -> (
+    let low  := put (b, p, n % 256) + put (b, p + 1, n / 256 % 256);
+    let high := put (b, p + 2, n / 65536 % 256) + put (b, p + 3, n / 16777216);
+    low + high
+  )
+
+// Count n bytes and return whether to write them. One record of the image
+// takes fewer than 156 bytes.
+let code_more :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := put (b, code_cursor, get (b, code_cursor) + n);
+    get (b, code_writes)
+  )
+
+let code_one :=
+  | (b : bytes) (x : u32) : u32 -> match code_more b 1 with
+    | 0 -> 0
+    | _ -> write x
+
+let code_two :=
+  | (b : bytes) (x y : u32) : u32 -> match code_more b 2 with
+    | 0 -> 0
+    | _ -> write x + write y
+
+let code_three :=
+  | (b : bytes) (x y z : u32) : u32 -> match code_more b 3 with
+    | 0 -> 0
+    | _ -> write x + write y + write z
+
+let code_four :=
+  | (b : bytes) (x y z last : u32) : u32 -> match code_more b 4 with
+    | 0 -> 0
+    | _ -> write x + write y + write z + write last
+
+let code_word :=
+  | (b : bytes) (n : u32) : u32 -> match code_more b 4 with
+    | 0 -> 0
+    | _ -> code_put_word n
+
+// Two bytes and a word, such as an operation on a number.
+let code_six :=
+  | (b : bytes) (x y n : u32) : u32 -> match code_more b 6 with
+    | 0 -> 0
+    | _ -> write x + write y + code_put_word n
+
+let code_put_word :=
+  | (n : u32) : u32 -> (
+    let low := write (n % 256) + write (n / 256 % 256);
+    low + write (n / 65536 % 256) + write (n / 16777216)
+  )
+
+// A jump (233) or a call (232). The code behind the last known address at is
+// as long as the cursor says, so the distance starts behind the instruction.
+let code_near :=
+  | (b : bytes) (at op to : u32) : u32 -> match code_more b 5 with
+    | 0 -> 0
+    | _ -> write op + code_put_word (to - at - get (b, code_cursor))
+
+let code_jump :=
+  | (b : bytes) (at to : u32) : u32 -> code_near b at 233 to
+
+let code_call :=
+  | (b : bytes) (at to : u32) : u32 -> code_near b at 232 to
+
+// Conditions: 2 below, 3 not below, 4 equal, 5 not equal, 7 above.
+let code_branch :=
+  | (b : bytes) (at condition to : u32) : u32 -> match code_more b 6 with
+    | 0 -> 0
+    | _ -> code_put_branch condition (to - at - get (b, code_cursor))
+
+let code_put_branch :=
+  | (condition distance : u32) : u32 ->
+    write 15 + write (128 + condition) + code_put_word distance
+
+let code_fail :=
+  | (b : bytes) (at condition : u32) : u32 -> code_branch b at condition code_trap
+
+// Three bytes and a number, which compare it with a 64-bit register, and a
+// branch to the trap.
+let code_bound :=
+  | (b : bytes) (at x y z n condition : u32) : u32 -> match code_more b 13 with
+    | 0 -> 0
+    | _ -> (
+      let compare := write x + write y + write z + code_put_word n;
+      let trap    := code_trap - at - get (b, code_cursor);
+      compare + code_put_branch condition trap
+    )
+
+// The machine numbers of the five registers.
+let code_number :=
+  | (r : u32) : u32 -> match r < 3 with
+    | true  -> r
+    | false -> r + 3
+
+// An instruction with an operand at the distance d from ebx (3) or ebp (5).
+let code_memory :=
+  | (b : bytes) (op n base d : u32) : u32 -> match d + 128 < 256 with
+    | true  -> code_three b op (64 + 8 * n + base) (d % 256)
+    | false -> code_six b op (128 + 8 * n + base) d
+
+let code_absolute :=
+  | (b : bytes) (n address : u32) : u32 -> code_six b (8 * n + 4) 37 address
+
+let code_arena :=
+  | (b : bytes) : u32 -> elf_base (get (b, 3))
+
+let code_limit :=
+  | (b : bytes) : u32 -> get (b, 3) * 1048576
+
+// Compare a register with a number.
+let code_versus :=
+  | (b : bytes) (r n : u32) : u32 -> (
+    code_six b 129 (248 + code_number r) n
+  )
+
+// An operand is the index of its Const, 65536 and its register, or 131072
+// and the condition under which a comparison in the flags holds.
+let code_value :=
+  | (b : bytes) (e : u32) : u32 -> elf_read_word b (5 * e + 5)
+
+let code_free :=
+  | (b : bytes) (e : u32) : u32 -> match e / 65536 with
+    | 1 -> (
+      let at := code_refs + e % 65536;
+      put (b, at, get (b, at) - 1)
+    )
+    | _ -> 0
+
+let code_push :=
+  | (b : bytes) (e : u32) : u32 -> (
+    let top := get (b, code_top);
+    let _   := match top - get (b, code_base) < 12 with
+      | true  -> 0
+      | false -> code_spill b;
+    let p := code_queue + top % 16 * 4;
+    let _ := put (b, p, e % 256) + put (b, p + 2, e / 65536);
+    let _ := match e < 65536 with
+      | true  -> put (b, p + 1, e / 256)
+      | false -> 0;
+    put (b, code_top, top + 1)
+  )
+
+let code_operand :=
+  | (b : bytes) (place : u32) : u32 -> (
+    let p    := code_queue + place % 16 * 4;
+    let kind := get (b, p + 2);
+    match kind with
+      | 0 -> get (b, p) + get (b, p + 1) * 256
+      | _ -> get (b, p) + kind * 65536
+  )
+
+// Move the deepest pending operand to its place on the operand stack.
+let code_spill :=
+  | (b : bytes) : u32 -> (
+    let base := get (b, code_base);
+    let e    := code_operand b base;
+    let d    := (base - 128) * 4;
+    let _    := match e < 65536 with
+      | true  -> (
+        let _ := code_memory b 199 0 3 d;
+        code_word b (code_value b e)
+      )
+      | false -> (
+        let _ := code_memory b 137 (code_number (e % 65536)) 3 d;
+        code_free b e
+      );
+    put (b, code_base, base + 1)
+  )
+
+let code_spill_all :=
+  | (b : bytes) (top : u32) : u32 -> match top - get (b, code_base) with
+    | 0 -> 0
+    | _ -> (
+      let _ := code_spill b;
+      code_spill_all b top
+    )
+
+let code_claim :=
+  | (b : bytes) (r : u32) : u32 -> (
+    let _ := put (b, code_tags  + r, 255);
+    let _ := put (b, code_small + r, 0);
+    let _ := put (b, code_refs  + r, 1);
+    r
+  )
+
+let code_take :=
+  | (b : bytes) : u32 -> (
+    let r := code_unused b 0;
+    match r with
+      | 5 -> code_evict b 0
+      | _ -> code_claim b r
+  )
+
+let code_unused :=
+  | (b : bytes) (r : u32) : u32 -> match r with
+    | 5 -> 5
+    | _ when get (b, code_tags + r) < 255 -> code_unused b (r + 1)
+    | _ when 0 < get (b, code_refs + r)   -> code_unused b (r + 1)
+    | _                                   -> r
+
+// Give up what a register holds of the frame, in turn.
+let code_evict :=
+  | (b : bytes) (tried : u32) : u32 -> match tried with
+    | 5 -> (
+      let _ := code_spill b;
+      code_take b
+    )
+    | _ -> (
+      let r := (get (b, code_clock) + tried) % 5;
+      match get (b, code_refs + r) with
+        | 0 -> (
+          let _ := put (b, code_clock, r + 1);
+          code_claim b r
+        )
+        | _ -> code_evict b (tried + 1)
+    )
+
+let code_pop :=
+  | (b : bytes) : u32 -> (
+    let top := get (b, code_top) - 1;
+    let _   := put (b, code_top, top);
+    match top < get (b, code_base) with
+      | false -> code_operand b top
+      | true  -> (
+        let _ := put (b, code_base, top);
+        let r := code_take b;
+        let _ := code_memory b 139 (code_number r) 3 ((top - 128) * 4);
+        65536 + r
+      )
+  )
+
+// No register holds a slot of the frame any more.
+let code_forget :=
+  | (b : bytes) : u32 -> match get (b, code_held) with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (b, code_held, 0);
+      let _ := put (b, code_tags, 255) + put (b, code_tags + 1, 255);
+      let _ := put (b, code_tags + 2, 255) + put (b, code_tags + 3, 255);
+      put (b, code_tags + 4, 255)
+    )
+
+// The register of an operand. A constant takes one.
+let code_register :=
+  | (b : bytes) (e : u32) : u32 -> match e < 65536 with
+    | false -> e % 65536
+    | true  -> (
+      let n := code_value b e;
+      let r := code_take b;
+      let _ := code_one b (184 + code_number r);
+      let _ := code_word b n;
+      let _ := match n < 256 with
+        | true  -> put (b, code_small + r, 1)
+        | false -> 0;
+      r
+    )
+
+// A register of its own for an operand that the next instruction changes.
+let code_own :=
+  | (b : bytes) (e : u32) : u32 -> match e < 65536 with
+    | true  -> code_register b e
+    | false -> (
+      let r := e % 65536;
+      match get (b, code_refs + r) with
+        | 1 -> (
+          let _ := put (b, code_tags + r, 255);
+          r
+        )
+        | _ -> (
+          let copy := code_take b;
+          let _    := code_two b 139 (192 + 8 * code_number copy + code_number r);
+          let _    := put (b, code_small + copy, get (b, code_small + r));
+          let _    := code_free b e;
+          copy
+        )
+    )
+
+let code_push_flags :=
+  | (b : bytes) (condition : u32) : u32 -> (
+    let _ := code_push b (131072 + condition);
+    put (b, code_flag, 1)
+  )
+
+// Turn a comparison into 0 or 1. Taking a register only moves words.
+let code_set :=
+  | (b : bytes) (e : u32) : u32 -> (
+    let r := code_take b;
+    let n := code_number r;
+    let _ := code_four b 64 15 (144 + e % 65536) (192 + n);
+    let _ := code_four b 64 15 182 (192 + 9 * n);
+    let _ := put (b, code_small + r, 1);
+    code_push b (65536 + r)
+  )
+
+// Leave nothing in the flags, before an instruction that changes them.
+let code_settle :=
+  | (b : bytes) : u32 -> (
+    let waits := get (b, code_flag);
+    match waits with
+      | 0 -> 0
+      | _ -> (
+        let _   := put (b, code_flag, 0);
+        let top := code_pop b;
+        match waits with
+          | 1 -> code_set b top
+          | _ -> (
+            let _ := code_set b (code_pop b);
+            code_push b top
+          )
+      )
+  )
+
+let code_put_select :=
+  | (b : bytes) : u32 -> (
+    let k := get (b, code_select);
+    match k with
+      | 255 -> 0
+      | _   -> (
+        let _ := put (b, code_select, 255);
+        let _ := code_one b 198;
+        let _ := code_absolute b 0 (code_arena b + 1);
+        code_one b k
+      )
+  )
+
+// Leave every operand on the operand stack. No flag changes.
+let code_rest :=
+  | (b : bytes) : u32 -> (
+    let top := get (b, code_top);
+    let _   := match get (b, code_select) with
+      | 255 -> 0
+      | _   -> code_put_select b;
+    let _ := match top - get (b, code_base) with
+      | 0 -> 0
+      | _ -> code_spill_all b top;
+    match top with
+      | 128 -> 0
+      | _   -> (
+        let _ := code_memory b 141 3 3 ((top - 128) * 4);
+        put (b, code_base, 128) + put (b, code_top, 128)
+      )
+  )
+
+// The logarithm of a power of two, or 32.
+let code_log :=
+  | (n k : u32) : u32 -> match n with
+    | 0 -> 32
+    | 1 -> k
+    | _ -> match n % 2 with
+      | 0 -> code_log (n / 2) (k + 1)
+      | _ -> 32
+
+let code_push_register :=
+  | (b : bytes) (r : u32) : u32 -> code_push b (65536 + r)
+
+// Add a number to a register in a new one.
+let code_offset :=
+  | (b : bytes) (e n : u32) : u32 -> (
+    let r := code_register b e;
+    let _ := code_free b (65536 + r);
+    let d := code_take b;
+    let _ := code_memory b 141 (code_number d) (code_number r) n;
+    code_push_register b d
+  )
+
+let code_add :=
+  | (b : bytes) : u32 -> (
+    let y := code_pop b;
+    let x := code_pop b;
+    match true with
+      | _ when y < 65536 -> code_offset b x (code_value b y)
+      | _ when x < 65536 -> code_offset b y (code_value b x)
+      | _ -> (
+        let sum := code_number (x % 65536) + 8 * code_number (y % 65536);
+        let _   := code_free b x;
+        let _   := code_free b y;
+        let d   := code_take b;
+        let _   := code_three b 141 (8 * code_number d + 4) sum;
+        code_push_register b d
+      )
+  )
+
+let code_subtract :=
+  | (b : bytes) : u32 -> (
+    let y := code_pop b;
+    let x := code_pop b;
+    match y < 65536 with
+      | true  -> code_offset b x (0 - code_value b y)
+      | false -> (
+        let d := code_own b x;
+        let _ := code_two b 43 (192 + 8 * code_number d + code_number (y % 65536));
+        code_result b d y
+      )
+  )
+
+// The result in d can be any word. The other operand is used up.
+let code_result :=
+  | (b : bytes) (d y : u32) : u32 -> (
+    let _ := code_free b y;
+    let _ := put (b, code_small + d, 0);
+    code_push_register b d
+  )
+
+let code_multiply :=
+  | (b : bytes) : u32 -> (
+    let top   := code_pop b;
+    let below := code_pop b;
+    let (x, y) := match below < 65536 with
+      | true  -> (top, below)
+      | false -> (below, top);
+    let d := code_own b x;
+    let n := code_number d;
+    let _ := match y < 65536 with
+      | true  -> (
+        let factor := code_value b y;
+        let k      := code_log factor 0;
+        match k with
+          | 32 -> (
+            code_six b 105 (192 + 9 * n) factor
+          )
+          | _  -> code_three b 193 (224 + n) k
+      )
+      | false -> code_three b 15 175 (192 + 8 * n + code_number (y % 65536));
+    code_result b d y
+  )
+
+let code_divide :=
+  | (b : bytes) (at op : u32) : u32 -> (
+    let y := code_pop b;
+    let k := match y < 65536 with
+      | true  -> code_log (code_value b y) 0
+      | false -> 32;
+    match k with
+      | 32 -> (
+        let _ := code_push b y;
+        code_quotient b at op
+      )
+      | _  -> (
+        let r := code_own b (code_pop b);
+        let n := code_number r;
+        let _ := match op with
+          | 8 -> code_three b 193 (232 + n) k
+          | _ -> (
+            let mask := code_value b y - 1;
+            let _    := code_six b 129 (224 + n) mask;
+            match mask < 256 with
+              | true  -> put (b, code_small + r, 1)
+              | false -> 0
+          );
+        code_push_register b r
+      )
+  )
+
+// The machine divides edx and eax. Both operands pass through memory.
+let code_quotient :=
+  | (b : bytes) (at op : u32) : u32 -> (
+    let place := get (b, code_top) - 2;
+    let _     := code_spill_all b (place + 2);
+    let _     := code_forget b;
+    let _     := put (b, code_top,  place);
+    let _     := put (b, code_base, place);
+    let _     := code_memory b 139 0 3 ((place - 128) * 4);
+    let _     := code_memory b 139 1 3 ((place - 127) * 4);
+    let _     := code_two  b 133 201;
+    let _     := code_fail b at  4;
+    let _     := code_two  b 49  210;
+    let _     := code_two  b 247 241;
+    let r     := match op with
+      | 8 -> 0
+      | _ -> 2;
+    code_push_register b (code_claim b r)
+  )
+
+let code_compare :=
+  | (b : bytes) (x y : u32) : u32 -> (
+    let r := code_register b x;
+    let n := code_number r;
+    let _ := match y < 65536 with
+      | false -> code_two b 59 (192 + 8 * n + code_number (y % 65536))
+      | true  -> (
+        let number := code_value b y;
+        match number with
+          | 0 -> code_two b 133 (192 + 9 * n)
+          | _ -> code_versus b r number
+      );
+    let _ := code_free b (65536 + r);
+    code_free b y
+  )
+
+// A constant stands on the right. Compared with zero, a comparison is its
+// own opposite.
+let code_equal :=
+  | (b : bytes) : u32 -> (
+    let y := code_pop b;
+    match get (b, code_flag) with
+      | 2 -> (
+        let condition := code_pop b % 65536;
+        code_push_flags b (condition + 1 - 2 * (condition % 2))
+      )
+      | _ -> (
+        let x := code_pop b;
+        let _ := match x < 65536 with
+          | true  -> code_compare b y x
+          | false -> code_compare b x y;
+        code_push_flags b 4
+      )
+  )
+
+let code_less :=
+  | (b : bytes) : u32 -> (
+    let y := code_pop b;
+    let x := code_pop b;
+    match true with
+      | _ when y < 65536 -> code_below b x y 2
+      | _ when x < 65536 -> code_below b y x 7
+      | _                -> code_below b x y 2
+  )
+
+// Against zero test leaves no borrow, as cmp does, so each condition holds.
+let code_below :=
+  | (b : bytes) (x y condition : u32) : u32 -> (
+    let _ := code_compare b x y;
+    code_push_flags b condition
+  )

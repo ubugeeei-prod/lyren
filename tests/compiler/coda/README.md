@@ -38,7 +38,7 @@ T=tests/compiler/coda
 D=.work/coda
 mkdir -p "$D"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
-cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
+cat "$N"/linux_{x64,code,records,segments,process}.lyr > "$D/link.lyr"
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" \
     "$T/fixtures.lyr" "$T/limits.lyr" "$T/cases.lyr" "$T/assertions.lyr" \
       > "$D/common.lyr"

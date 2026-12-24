@@ -65,7 +65,7 @@ T=tests/compiler/typefacts
 mkdir -p .work/typefacts
 D=$(mktemp -d .work/typefacts/run.XXXXXX)
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
-cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
+cat "$N"/linux_{x64,code,records,segments,process}.lyr > "$D/link.lyr"
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/check.lyr" "$T/replay.lyr" > "$D/replay.lyr"
 ```

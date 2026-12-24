@@ -54,7 +54,7 @@ let render_unit :=
 
 // Keep the build order and archive coverage in one place. Each row names
 // a file installed next to lyren and its source inputs in dependency order.
-let filter_count := 24
+let filter_count := 23
 
 let executable_unit :=
   | (_ : u32) -> (
@@ -70,20 +70,23 @@ let executable_unit :=
 let backend_path :=
   | (leaf : bytes) -> append (literal "lyren/compiler/backends/native/") (literal leaf)
 
+// Every lowerer but that of the seed shares the first four files.
+let lowerer_unit :=
+  | (entry : bytes) : u32 -> (
+    let shared := "linux_x64 linux_code linux_records linux_segments";
+    append (source_names "lyren/compiler/backends/native/" shared) (backend_path entry)
+  )
+
 // The modules of std that the passes import come in front, see .x/join.sh.
 let layout_unit :=
   | (_ : u32) ->
     append (source_names "lyren/fmt/" "table align") (literal "lyren/fmt/fmt.lyr")
 
 let filter_spec :=
-  | 0  -> (
-    let backend := append (literal "\t") (backend_path "linux_x64.lyr\t");
-    let entry   := append backend (src_path "build_entry.lyr");
-    ("build", append (core_inputs 0) entry)
-  )
-  | 1  -> ("check",   compiler_unit "check_entry.lyr")
-  | 2  -> ("library", compiler_unit "library_entry.lyr")
-  | 3  -> ("types",   compiler_unit "types.lyr")
+  | 0  -> ("configure", compiler_unit "build/root.lyr")
+  | 1  -> ("check",     compiler_unit "check_entry.lyr")
+  | 2  -> ("library",   compiler_unit "library_entry.lyr")
+  | 3  -> ("types",     compiler_unit "types.lyr")
   | 4  -> ("lint", literal "lyren/lint/lint.lyr")
   | 5  -> ("fmt", layout_unit 0)
   | 6  -> ("suite", literal "lyren/test/suite.lyr")
@@ -116,7 +119,6 @@ let filter_spec :=
   | 20 -> ("specialize", executable_unit 0)
   | 21 -> ("manifests", manifest_unit "manifests_entry.lyr")
   | 22 -> ("docs", literal "lyren/docs/docs.lyr")
-  | 23 -> ("configure", compiler_unit "build/root.lyr")
   | _  -> ("", fail "Unknown workspace filter.\n")
 
 let install_filters :=
@@ -476,20 +478,24 @@ let install_tool_host :=
   )
 
 // Bootstrap the buffered emitter once. Each invocation consumes an entire
-// file. Wait for the child to exit before replacing its executable.
+// file. Wait for the child to exit before replacing its executable. The
+// seed made the binder and the linker of this run, so replace them too.
 let bootstrap_filters :=
   | (work dir : u32) -> (
-    let backend  := backend_path "linux_x64.lyr\t";
-    let entry    := backend_path "filter_entry.lyr";
-    let image    := compile_sources work (append backend entry);
+    let image    := compile_sources work (lowerer_unit "filter_entry.lyr");
     let _        := install_image dir "filter" image (seed_file 0);
     let filter   := under dir "filter";
     let _        := install_image dir "filter" image filter;
     let compiler := file (core_file "compiler.b0");
     let _        := install_image dir "c0" compiler filter;
     let _        := assemble dir "trim" (trim_source 0);
+    let entry    := append (literal "\t") (backend_path "process_entry.lyr");
+    let binder   := compile_sources dir (append (core_inputs 0) entry);
+    let _        := install_image work "bind" binder filter;
+    let linker   := compile_sources dir (lowerer_unit "linux_process.lyr");
+    let _        := install_image work "link" linker filter;
     // Generated user programs retain ordinary, unbuffered stream semantics.
-    assemble dir "lower" (append backend (backend_path "program_entry.lyr"))
+    assemble dir "lower" (lowerer_unit "program_entry.lyr")
   )
 
 // Install the source texts that lyren joins with user code: the runtime of

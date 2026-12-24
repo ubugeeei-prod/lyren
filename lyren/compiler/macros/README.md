@@ -198,7 +198,8 @@ the following concatenation.
 
 Bind the runner and check the LRP4 tag and twenty little-endian import
 indices preceding B0. Use the [Darwin process linker](../../build/native_darwin.md)
-or the Linux linker built from linux_x64.lyr followed by linux_process.lyr.
+or the Linux linker built from linux_x64.lyr, linux_code.lyr,
+linux_records.lyr, linux_segments.lyr and linux_process.lyr in this order.
 
 ~~~text
 replay DIR EXPAND C0 LOWER object|elf

@@ -12,7 +12,8 @@ Use the current process binder. Check the first four bytes of each
 process table for `LRP4` before linking. The binder is the concatenation
 of [the ordered core sources](../../../bootstrap/c0/core/) and
 `lyren/compiler/backends/native/process_entry.lyr`. The linker uses
-`linux_x64.lyr` followed by `linux_process.lyr` from that backend.
+`linux_x64.lyr`, `linux_code.lyr`, `linux_records.lyr`, `linux_segments.lyr` and
+`linux_process.lyr` of that backend in this order.
 
 The common prefix for each LRP4 process is the following ordered list.
 

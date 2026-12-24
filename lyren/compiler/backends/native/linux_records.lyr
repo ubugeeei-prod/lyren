@@ -1,0 +1,461 @@
+// One record of B0 after another. See linux_code.lyr for the operands.
+//
+// Trap when an operand that goes to a byte does not fit.
+let code_fits :=
+  | (b : bytes) (at e : u32) : u32 -> match e < 65536 with
+    | true  -> match code_value b e < 256 with
+      | true  -> 0
+      | false -> code_jump b at code_trap
+    | false -> match get (b, code_small + e % 65536) with
+      | 1 -> 0
+      | _ -> (
+        let _ := code_versus b (e % 65536) 255;
+        code_fail b at 7
+      )
+
+let code_load :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let e := code_pop b;
+    let _ := code_put_select b;
+    match e < 65536 with
+      | true  -> (
+        let address := code_value b e;
+        match address < code_limit b with
+          | false -> (
+            let _ := code_jump b at code_trap;
+            code_push b e
+          )
+          | true  -> (
+            let r := code_take b;
+            let _ := code_two b 15 182;
+            let _ := code_absolute b (code_number r) (code_arena b + address);
+            code_push_byte b r
+          )
+      )
+      | false -> (
+        let _ := code_versus b (e % 65536) (code_limit b);
+        let _ := code_fail b at 3;
+        let _ := code_free b e;
+        let r := code_take b;
+        let n := 8 * code_number r + code_number (e % 65536);
+        let _ := code_three b 15 182 (128 + n);
+        let _ := code_word b (code_arena b);
+        code_push_byte b r
+      )
+  )
+
+let code_push_byte :=
+  | (b : bytes) (r : u32) : u32 -> (
+    let _ := put (b, code_small + r, 1);
+    code_push_register b r
+  )
+
+// A byte can land in a frame, so no register speaks for one afterwards. At
+// zero it changes the frame.
+let code_store :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let value := code_pop        b;
+    let place := code_pop        b;
+    let _     := code_put_select b;
+    let _     := code_fits b at value;
+    let _     := match place < 65536 with
+      | true  -> code_store_at b at value (code_value b place)
+      | false -> code_store_in b at value (place % 65536);
+    let _ := code_free b value;
+    let _ := code_free b place;
+    let _ := put (b, code_framed, 0);
+    code_forget b
+  )
+
+let code_store_at :=
+  | (b : bytes) (at value address : u32) : u32 -> match address < code_limit b with
+    | false -> code_jump b at code_trap
+    | true  -> (
+      let place := code_arena b + address;
+      let _     := match value < 65536 with
+        | true  -> (
+          let _ := code_one b 198;
+          let _ := code_absolute b 0 place;
+          code_one b (code_value b value % 256)
+        )
+        | false -> (
+          let _ := code_two b 64 136;
+          code_absolute b (code_number (value % 65536)) place
+        );
+      match address with
+        | 0 -> code_call b at (elf_block 0)
+        | _ -> 0
+    )
+
+let code_store_in :=
+  | (b : bytes) (at value r : u32) : u32 -> (
+    let n := code_number r;
+    let _ := code_versus b r (code_limit b);
+    let _ := code_fail b at 3;
+    let _ := match value < 65536 with
+      | true  -> (
+        let _ := code_six b 198 (128 + n) (code_arena b);
+        code_one b (code_value b value % 256)
+      )
+      | false -> (
+        let source := 8 * code_number (value % 65536);
+        let _      := code_three b 64 136 (128 + source + n);
+        code_word b (code_arena b)
+      );
+    let _ := code_two b 133 (192 + 9 * n);
+    let _ := code_two b 117 5;
+    code_call b at (elf_block 0)
+  )
+
+// The register that holds the slot at the offset k, or 5.
+let code_holding :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let r := get (b, code_holders + k / 4);
+    match get (b, code_tags + r) = k with
+      | true  -> r
+      | false -> 5
+  )
+
+let code_hold :=
+  | (b : bytes) (r k : u32) : u32 -> (
+    let _ := put (b, code_held, 1) + put (b, code_holders + k / 4, r);
+    put (b, code_tags + r, k)
+  )
+
+// The first word of frame zero holds the frame and the offset of the last
+// slot store. No register can speak for it.
+let code_slot_load :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let held := match k with
+      | 0 when get (b, code_framed) = 0 -> 6
+      | _                               -> code_holding b k;
+    match held with
+      | 6 -> (
+        let _ := code_put_select b;
+        let r := code_take b;
+        let _ := code_memory b 139 (code_number r) 5 0;
+        code_push_register b r
+      )
+      | 5 -> (
+        let r := code_take b;
+        let _ := code_memory b 139 (code_number r) 5 k;
+        let _ := code_hold b r k;
+        code_push_register b r
+      )
+      | _ -> (
+        let _ := put (b, code_refs + held, get (b, code_refs + held) + 1);
+        code_push_register b held
+      )
+  )
+
+// The helper of the image writes byte 1, then one byte after another through
+// bytes 0 and 1. That is one word, except for the word of frame zero that
+// holds these two.
+let code_slot_store :=
+  | (b : bytes) (at k : u32) : u32 -> match k with
+    | 0 when get (b, code_framed) = 0 -> code_first_slot b at
+    | _ -> (
+      let e    := code_pop b;
+      let held := code_holding b k;
+      let _    := match held with
+        | 5 -> 0
+        | _ -> put (b, code_tags + held, 255);
+      let _ := match e < 65536 with
+        | true  -> (
+          let _ := code_memory b 199 0 5 k;
+          code_word b (code_value b e)
+        )
+        | false -> (
+          let r := e % 65536;
+          let _ := code_memory b 137 (code_number r) 5 k;
+          code_hold b r k
+        );
+      let _ := code_free b e;
+      put (b, code_select, k)
+    )
+
+// In frame zero call the slow store with the value, else store the word and
+// the offset here.
+let code_first_slot :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let r := code_register b (code_pop b);
+    let n := code_number r;
+    let _ := code_six b 129 253 (code_arena b);
+    let _ := code_two b 117 8;
+    let _ := code_one b (80 + n);
+    let _ := code_call b at (elf_block 0 + 32);
+    let _ := code_two b 235 11;
+    let _ := code_four b 137 (69 + 8 * n) 0 198;
+    let _ := code_absolute b 0 (code_arena b + 1);
+    let _ := code_one b 0;
+    let _ := put (b, code_select, 255);
+    let _ := code_free b (65536 + r);
+    code_forget b
+  )
+
+// Region, length and index become an address. The helper keeps the index in
+// the last slot.
+let code_index :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let r      := code_register b (code_pop b);
+    let length := code_pop b;
+    let _      := match length < 65536 with
+      | true  -> code_versus b r (code_value b length)
+      | false -> (
+        let n := code_number (length % 65536);
+        code_two b 59 (192 + 8 * code_number r + n)
+      );
+    let _ := code_fail b at 3;
+    let _ := code_free b length;
+    let _ := put (b, code_refs + r, get (b, code_refs + r) + 1);
+    let _ := code_push_register b r;
+    let _ := code_slot_store b at 252;
+    let _ := code_push_register b r;
+    code_add b
+  )
+
+// Four bytes at an address from the operand stack. The helper traps when
+// one of them lies outside the memory.
+let code_field :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let e := code_register b (code_pop b);
+    let _ := code_put_select b;
+    let _ := code_versus b e (code_limit b - 4);
+    let _ := code_fail b at 7;
+    let _ := code_free b (65536 + e);
+    let r := code_take b;
+    let n := 8 * code_number r + code_number e;
+    let _ := code_six b 139 (128 + n) (code_arena b);
+    code_push_register b r
+  )
+
+// Enter (24) or leave a function. A frame above 255 or below zero would
+// not fit in the byte at zero.
+let code_move_frame :=
+  | (b : bytes) (at op : u32) : u32 -> (
+    let zero := code_arena b;
+    let _    := match op with
+      | 24 -> (
+        let _ := code_six b 129 197 256;
+        let _ := code_six b 129 253 (zero + 65536);
+        code_fail b at 4
+      )
+      | _  -> (
+        let _ := code_six b 129 237 256;
+        let _ := code_six b 129 253 zero;
+        code_fail b at 2
+      );
+    let _ := code_forget b;
+    let _ := put (b, code_framed, 25 - op);
+    // The frame is the second byte of ebp. eax, ecx and edx name theirs.
+    let r := match true with
+      | _ when get (b, code_refs) = 0     -> 0
+      | _ when get (b, code_refs + 1) = 0 -> 1
+      | _ when get (b, code_refs + 2) = 0 -> 2
+      | _                                 -> 3;
+    match r with
+      | 3 -> (
+        let _ := code_three b 65 137 235;
+        let _ := code_three b 65 193 235;
+        let _ := code_three b 8  68  136;
+        code_absolute b 3 zero
+      )
+      | _ -> (
+        let _ := code_two b 139 (197 + 8 * r);
+        let _ := code_one b 136;
+        code_absolute b (4 + r) zero
+      )
+  )
+
+let code_condition :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let e := code_pop b;
+    match e / 65536 with
+      | 0 -> match code_value b e with
+        | 0 -> code_jump b at to
+        | _ -> 0
+      | 1 -> (
+        let n := code_number (e % 65536);
+        let _ := code_free b e;
+        let _ := code_two b 133 (192 + 9 * n);
+        code_branch b at 4 to
+      )
+      | _ -> (
+        let condition := e % 65536;
+        let _         := put (b, code_flag, 0);
+        code_branch b at (condition + 1 - 2 * (condition % 2)) to
+      )
+  )
+
+// The operand of a branch, and the address of what it names.
+let code_aim :=
+  | (b : bytes) (p : u32) : u32 ->
+    get (b, p + 1) + get (b, p + 2) * 256 + get (b, p + 3) * 65536
+
+let code_place :=
+  | (b : bytes) (p : u32) : u32 ->
+    elf_read_word b (code_places + 4 * code_aim b p)
+
+// Move what is below a condition to memory first. The moves keep flags and
+// registers, so the condition can still be read.
+let code_zero :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let e := code_pop b;
+    let _ := code_free b e;
+    let _ := code_rest b;
+    let _ := match e / 65536 with
+      | 1 -> put (b, code_refs + e % 65536, get (b, code_refs + e % 65536) + 1)
+      | _ -> 0;
+    let _ := code_push b e;
+    code_condition b at to
+  )
+
+let code_enter :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let _ := code_rest b;
+    let _ := match get (b, code_deep) with
+      | 0 -> (
+        let _ := put (b, code_deep, 1);
+        code_depth b at 1
+      )
+      | _ -> 0;
+    let _ := code_call b at to;
+    let _ := put (b, code_framed, 0);
+    code_forget b
+  )
+
+// Trap unless this many return addresses fit.
+let code_depth :=
+  | (b : bytes) (at more : u32) : u32 ->
+    code_bound b at 72 129 252 (code_deepest + 8 * more) 2
+
+let code_leave :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := code_rest b;
+    let _ := code_bound b at 72 129 252 code_returns 4;
+    code_one b 195
+  )
+
+// A stream returns a word or takes a byte in eax and can use any register.
+let code_read :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := code_rest b;
+    let _ := code_call b at (elf_block 2);
+    let _ := code_forget b;
+    code_push_register b (code_claim b 0)
+  )
+
+let code_write :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let e := code_pop b;
+    let _ := code_fits b at e;
+    let _ := code_free b e;
+    let _ := code_rest b;
+    let _ := match e < 65536 with
+      | true  -> (
+        let _ := code_one b 184;
+        code_word b (code_value b e)
+      )
+      | false -> code_two b 139 (192 + code_number (e % 65536));
+    let _ := code_call b at (elf_block 4);
+    code_forget b
+  )
+
+let code_drop :=
+  | (b : bytes) : u32 -> (
+    let top := get (b, code_top);
+    match top = get (b, code_base) with
+      | false -> code_free b (code_pop b)
+      | true  -> put (b, code_base, top - 1) + put (b, code_top, top - 1)
+  )
+
+let code_twice :=
+  | (b : bytes) : u32 -> (
+    let e := code_pop b;
+    let _ := match e < 65536 with
+      | true  -> 0
+      | false -> (
+        let r := e % 65536;
+        put (b, code_refs + r, get (b, code_refs + r) + 1)
+      );
+    let _ := code_push b e;
+    code_push b e
+  )
+
+let code_exchange :=
+  | (b : bytes) : u32 -> (
+    let y := code_pop b;
+    let x := code_pop b;
+    let _ := code_push b y;
+    code_push b x
+  )
+
+// Whether the flags stay as they are: a comparison goes to Zero, or to Eq
+// with the constant zero.
+let code_keeps_flags :=
+  | (b : bytes) (op : u32) : bool -> match get (b, code_flag) with
+    | 1 -> match op with
+      | 1  -> (
+        let _ := put (b, code_flag, 2);
+        true
+      )
+      | 13 -> true
+      | _  -> op = 26
+    | _ -> match op with
+      | 10 -> code_value b (code_operand b (get (b, code_top) - 1)) = 0
+      | _  -> false
+
+// Translate the record at i, or the group that starts there, and return how
+// many records that took. linux_segments.lyr gives a group its operation.
+let code_record :=
+  | (b : bytes) (at i : u32) : u32 -> (
+    let p  := 5 * i + 4;
+    let op := get (b, p);
+    let _  := match get (b, code_flag) with
+      | 0 -> 0
+      | _ when code_keeps_flags b op -> 0
+      | _                            -> code_settle b;
+    match op with
+      | 1              -> code_count 1 (code_push b i)
+      | 20             -> code_count 2 (code_slot_load b (get (b, p + 1)))
+      | 21             -> code_count 2 (code_slot_store b at (get (b, p + 1)))
+      | 13             -> code_count 1 (code_zero b at (code_place b p))
+      | _ when op < 12 -> code_count 1 (code_compute b at op)
+      | _ when op < 20 -> code_count 1 (code_control b at p op)
+      | 22             -> code_count 1 (code_index b at)
+      | 23             -> code_count 1 (code_field b at)
+      | 26             -> code_count 1 (code_condition  b at code_trap)
+      | _              -> code_count 6 (code_move_frame b at op)
+  )
+
+let code_count :=
+  | (records _ : u32) : u32 -> records
+
+let code_compute :=
+  | (b : bytes) (at op : u32) : u32 -> match op with
+    | 10 -> code_equal    b
+    | 11 -> code_less     b
+    | 5  -> code_add      b
+    | 3  -> code_twice    b
+    | 4  -> code_exchange b
+    | 6  -> code_subtract b
+    | 7  -> code_multiply b
+    | 2  -> code_drop     b
+    | 0  -> (
+      let _ := code_rest b;
+      code_jump b at (code_trap + 16)
+    )
+    | _  -> code_divide b at op
+
+let code_control :=
+  | (b : bytes) (at p op : u32) : u32 -> match op with
+    | 14 -> code_enter b at (code_place b p)
+    | 12 -> (
+      let _ := code_rest b;
+      code_jump b at (code_place b p)
+    )
+    | 15 -> code_leave b at
+    | 16 -> code_load  b at
+    | 17 -> code_store b at
+    | 18 -> code_read  b at
+    | _  -> code_write b at

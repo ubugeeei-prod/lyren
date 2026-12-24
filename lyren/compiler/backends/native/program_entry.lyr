@@ -1,10 +1,61 @@
 // Lower the image of a user's program. It reports exhausted fuel, unlike
-// the bootstrap tools that lower_entry.lyr makes.
+// the bootstrap tools that lower_entry.lyr makes, and each stream operation
+// is one system call, so another process can follow its progress.
+//
+// Return the byte in eax, or 4294967295 at the end of the input.
+let program_read :=
+  | (at : u32) : u32 -> (
+    // read (0, byte, 1) / test eax,eax / js trap
+    let op     := elf_two 49 192 + elf_two 49 255;
+    let place  := elf_immediate 190 code_byte + elf_immediate 186 1;
+    let call   := elf_two 15 5 + elf_two 133 192;
+    let head   := op + place + call;
+    let failed := elf_two 15 136 + elf_word (code_trap - (at + head + 6));
+    // jz empty / movzx eax,[byte] / ret / empty: mov eax,-1 / ret
+    let test  := elf_two 116 9;
+    let byte  := elf_two 15 182 + elf_two 4 37 + elf_word code_byte + elf_one 195;
+    let empty := elf_immediate 184 4294967295 + elf_one 195;
+    elf_pad (head + failed + test + byte + empty) 128
+  )
+
+// Write the byte in al.
+let program_write :=
+  | (at : u32) : u32 -> (
+    // mov [byte],al / write (1, byte, 1) / cmp eax,1 / jne trap / ret
+    let store  := elf_three 136 4 37 + elf_word code_byte;
+    let op     := elf_immediate 184 1 + elf_two 137 199;
+    let place  := elf_immediate 190 code_byte + elf_two 137 194;
+    let call   := elf_two 15 5 + elf_three 131 248 1;
+    let head   := store + op + place + call;
+    let failed := elf_two 15 133 + elf_word (code_trap - (at + head + 6));
+    elf_pad (head + failed + elf_one 195) 64
+  )
+
+// Write the program of a valid image, which lies at the start of b.
+let lower_program :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let mib    := get (b, 3);
+    let end    := code_plan b count;
+    let blocks := elf_read_word b code_blocks;
+    let report := elf_block blocks;
+    let _      := code_header mib (blocks + 2);
+    let _      := code_exits report;
+    let _      := code_frame_routines mib;
+    let _      := program_read  (elf_block 2);
+    let _      := program_write (elf_block 4);
+    let _      := elf_repeat 64 144;
+    let _      := code_begin mib;
+    let _      := elf_repeat 64 144;
+    let _      := code_program b count end;
+    let _      := elf_pad (elf_report 8 report) 128;
+    elf_fail 0
+  )
+
 let main :=
   | (_ : u32) : u32 -> (
-    let image  := alloc 327684;
-    let length := elf_read_image image 0;
-    match elf_valid image length with
-      | true  -> elf_program image 0 ((length - 4) / 5)
+    let b := alloc code_room;
+    let n := elf_read_image b 0;
+    match elf_valid b n with
+      | true  -> lower_program b ((n - 4) / 5)
       | false -> write 256
   )
