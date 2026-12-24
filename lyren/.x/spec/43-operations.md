@@ -303,6 +303,63 @@ same order, so it holds with their effects too. The
 [laws](../../../tests/next/option_laws.lyr) of the [module](../../std/next/README.md#optional-values)
 run in the reference evaluator.
 
+## Results
+
+A result holds the value of a step or the cause of its failure. A callback
+runs at most once, and an input that the answer does not hold is dropped. X
+and Y denote types of causes.
+
+| Path | Inputs | Result |
+| --- | --- | --- |
+| result.fold | A to B / F, X to B / F, result A X | B / F |
+| result.map | A to B / F, result A X | result B X / F |
+| result.map_err | X to Y / F, result A X | result A Y / F |
+| result.and_then | A to result B X / F, result A X | result B X / F |
+| result.or_else | X to result A Y / F, result A X | result A Y / F |
+| result.flatten | result (result A X) X | result A X |
+| result.or_value | A, result A X | A |
+| result.swap | result A X | result X A |
+| result.to_option | result A X | option A |
+| result.from_option | X, option A | result A X |
+| result.transpose | option (result A X) | result (option A) X |
+
+Fold takes one answer for each constructor, in their order. Or_else runs its
+callback only for err. Transpose gives `ok none` for none, since a step that
+did not run did not fail.
+
+```text
+map f         = fold (compose ok f) err
+map_err f     = fold ok (compose err f)
+and_then f    = fold f err
+or_else f     = fold ok f
+flatten       = fold same err
+or_value x    = fold same (constant x)
+swap          = fold err ok
+to_option     = fold some (constant none)
+from_option e = option.fold (err e) ok
+transpose     = option.fold (ok none) (map some)
+
+fold ok err = same
+map same = same
+map (compose g f) = compose (map g) (map f)
+compose (map g) (map_err f) = compose (map_err f) (map g)
+compose (and_then f) ok = f
+and_then ok = same
+and_then (compose (and_then g) f) = compose (and_then g) (and_then f)
+compose swap swap = same
+compose swap (map_err f) = compose (map f) swap
+compose swap (or_else f) = compose (and_then (compose swap f)) swap
+compose to_option (from_option e) = same
+compose (from_option e) to_option = map_err (constant e)
+compose (fold (option.map ok) (compose some err)) transpose = same
+```
+
+The three laws of swap carry those of map and and_then over to map_err and
+or_else. The last line has the way back from transpose. These laws hold with
+the effects of the callbacks, as those of an option do. The
+[laws](../../../tests/next/result_laws.lyr) of the
+[module](../../std/next/README.md#results) run in the reference evaluator.
+
 ## Storage, text and services
 
 [Bracket indexing](30-execution.md#indexing) may request `fail bounds`.

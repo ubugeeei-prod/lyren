@@ -9,9 +9,11 @@ header of its module, and a program imports it by that path.
 | --- | --- |
 | [function.lyr](function.lyr) | `env.std.function` |
 | [option.lyr](option.lyr) | `env.std.option` |
+| [result.lyr](result.lyr) | `env.std.result` |
 | [num/bits.lyr](num/bits.lyr) | `env.std.num.bits` |
 
-Name the file of a module before the program that uses it:
+Name the file of a module before the program that uses it, and before a module
+that imports it, as `option` before `result`:
 
 ```text
 $ cat name.lyr
@@ -112,6 +114,72 @@ type check rejects it where one option is expected, and `and_then` is what the
 program wants. The [transcript](../../../tests/next/transcript.txt) shows that
 error after a run of the [laws](../../../tests/next/option_laws.lyr).
 
+## Results
+
+A result holds the value of a step or the cause of its failure. It comes last in
+every function, as an option does. [Chapter 43](../../.x/spec/43-operations.md#results)
+has the signatures and the laws.
+
+| Function | Answer |
+| --- | --- |
+| `fold f g` | `f x` for the value `x`, `g cause` after a failure |
+| `map f` | A result of `f x` |
+| `map_err f` | The same value, or `f cause` as the cause |
+| `and_then f` | `f x`, where `f` may fail itself |
+| `or_else f` | The same value, or `f cause`, where `f` may find a value |
+| `flatten` | The result inside a result |
+| `or_value x` | The value, or `x` after a failure |
+| `swap` | The value as the cause, and the cause as the value |
+| `to_option` | An option of the value |
+| `from_option cause` | The value of an option, or `cause` without one |
+| `transpose` | A result of an option for an option of a result |
+
+```text
+$ cat shop.lyr
+let env.std.result
+let env.std.result.(err, ok)
+
+let main :=
+  | () -> order 2
+
+let order : u32 -> result u32 string :=
+  | shelf ->
+    price shelf
+      |> result.from_option "empty shelf"
+      |> result.and_then affordable
+
+let price : u32 -> option u32 :=
+  | shelf -> match shelf with
+    | 1 -> some 3
+    | 2 -> some 12
+    | _ -> none
+
+let affordable : u32 -> result u32 string :=
+  | n -> match n with
+    | _ when n < 10 -> ok n
+    | _             -> err "too much"
+$ lyren exec --next lyren/std/next/option.lyr lyren/std/next/result.lyr shop.lyr
+value err "too much"
+```
+
+`and_then` joins steps whose causes have one type, and `map_err` gives them one
+first. The [transcript](../../../tests/next/transcript.txt) shows the error
+without it, after a run of the [laws](../../../tests/next/result_laws.lyr).
+
+`transpose` is for a step on a value that may be missing. After
+`option.map parse` it gives `ok none` for a missing value, which is no failure,
+and the cause for a value that `parse` refused. A `?` behind it passes that
+cause on, which it cannot do with an option of a result.
+
+`swap` turns each function into its mirror, so only the two mirrors that
+programs need often have a name, `map_err` and `or_else`. What a short pipeline
+says has no name either:
+
+- `fold same recover` gives the value, or the one that `recover` makes of the
+  cause.
+- `swap` and then `to_option` give an option of the cause.
+- `fold (option.map ok) (compose some err)` is the way back from `transpose`.
+
 ## Bits of a word
 
 The functions take a `u32`, answer for every word and request no effect.
@@ -146,26 +214,33 @@ evaluator.
 
 ## Still missing
 
-- **The type of an option.** `option`, `some` and `none` are words of the
-  prelude, which the module passes on. `checked.add` and `slice.get` answer with
-  that type, so a sum of the module's own would be a second type of the same
-  name. It can move here once these two answer with the declared sum, and once
-  the 200 or so cases and test programs that write `some` without an import have
-  one, as [chapter 17](../../.x/spec/17-library.md#discovery-and-scope) asks.
+- **The types themselves.** `option` and `result` are words of the prelude, and
+  the modules pass them on with their constructors. `checked.add` and
+  `slice.get` answer with an option and `attempt` with a result, so a sum of a
+  module's own would be a second type of the same name. A type can move here
+  once these answer with the declared sum, and once the cases and test programs
+  that write its constructors without an import have one, as
+  [chapter 17](../../.x/spec/17-library.md#discovery-and-scope) asks. About 200
+  of them write `some`.
 - **Finding the file.** No command looks for the file of an import, so the
   command line names it.
 - **Effects.** A signature cannot name the effects of a function that it takes,
-  as in `(a -> b / e) -> option a -> option b / e`. So the functions of
-  `option` take pure functions only. A clause can name them, and `tap` has one.
-  But the checker forgets them when such a function gets only a part of its
-  inputs. It accepts `let quiet : u32 -> u32 := tap note`, which writes to the
-  log. In a pipeline they count. `option` follows when this is repaired.
+  as in `(a -> b / e) -> option a -> option b / e`. So `option` and `result`
+  take pure functions only. A clause can name them, and `tap` has one. But the
+  checker forgets them when such a function gets only a part of its inputs. It
+  accepts `let quiet : u32 -> u32 := tap note`, which writes to the log. In a
+  pipeline they count. `option` and `result` follow when this is repaired.
 - **Loans for a type letter.** With an `age` that takes a `ref user`, the
   checker lets `on age older` compare two people through loans. The evaluator
   still moves both into the call. A run that uses one of them again ends with
   `N37`, which says that checker and evaluator disagree.
 - **Pairs.** `curry` and `uncurry` of
   [chapter 2](../../.x/spec/02-language.md#curried-calls-and-product-adapters)
-  need a product without labels, which the checker does not read in a type.
+  and a result of two values need a product without labels, which the checker
+  does not read in a type.
+- **All causes.** `and_then` stops at the first failure. A function that joins
+  the causes of two steps needs a
+  [semigroup](../functional.md#structures) of them, and the checker does not
+  read such a record.
 - **Native code.** The generator refuses generic functions and functions as
   inputs. The reference evaluator runs both.
