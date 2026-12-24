@@ -173,8 +173,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator | ./observer
 ```
 
-The trimmed group filter takes 74,574 of the wide compiler's 135,167 input
-bytes and 20,069 of its 35,998 tokens. A change to any of its files, the
+The trimmed group filter takes 74,574 of the wide compiler's 143,359 input
+bytes and 20,069 of its 36,998 tokens. A change to any of its files, the
 shared ones included, must stay within them, or the suite stops at
 `recursion tools exit 1`.
 
