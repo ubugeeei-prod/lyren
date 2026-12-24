@@ -14,17 +14,13 @@ of [the ordered core sources](../../../bootstrap/c0/core/) and
 `lyren/compiler/backends/native/process_entry.lyr`. That backend also has
 [the sources of the linker](../../../compiler/backends/native/README.md#compact-linux-programs).
 
-The common prefix for each LRP4 process is the following ordered list.
-
-1. `lyren/compiler/backends/native/process.lyr`
-2. `lyren/compiler/backends/native/host_process.lyr`
-3. `lyren/compiler/backends/native/report_process.lyr`
-4. `lyren/build/native/records.lyr`
+Each LRP4 process starts with the [record store](../records.lyr). It imports the
+process files, which [join.sh](../../../../.x/join.sh) puts in front of it.
 
 The driver starts with [memory.lyr](../../../cli/memory.lyr), whose header asks
 for more [memory](../../../.x/spec/s0/README.md#memory) and must be the first
-line of the unit. After the prefix append these sources in order, relative to
-`lyren/build/`.
+line of the unit. After the record store come these sources in order, relative
+to `lyren/build/`.
 
 1. `native/paths.lyr`
 2. `native/tools/argv.lyr`, `native/tools/fields.lyr`, `native/tools/bridge.lyr`

@@ -466,8 +466,8 @@ from the repository root through the `probes pack` step. In that same Bash
 session, use the staged driver and a fresh private directory.
 
 ~~~bash
-cat "$n"/{process,host_process,report_process}.lyr lyren/build/native/records.lyr \
-  .x/native_host.lyr .x/test_shell.lyr lyren/build/tests/linker.lyr .x/wasi_tests.lyr |
+bash .x/join.sh lyren/build/native/records.lyr .x/{native_host,test_shell}.lyr \
+  lyren/build/tests/linker.lyr .x/wasi_tests.lyr |
   "$work/bind" | "$work/link" > "$work/wasi"
 chmod 700 "$work/wasi"
 "$work/wasi" "$work/lyren" "$(mktemp -d)" --linker-only

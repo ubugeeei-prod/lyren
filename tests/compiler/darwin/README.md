@@ -10,9 +10,9 @@ linker.
 
 ## Bind and link
 
-The common prefix ends at `host_process.lyr`. The clock fixture supplies
-only the LRP3 extension. The report fixture uses the full LRP4 signatures
-and the shared workspace record store.
+The first two programs start with the calls through `host_process.lyr`. The
+clock fixture supplies only the LRP3 extension. The report fixture uses the
+shared workspace record store, which imports the full LRP4 signatures.
 
 ```
 cases=tests/compiler/darwin
@@ -20,8 +20,7 @@ shared=lyren/build/native
 cat "$native"/{process,host_process}.lyr > "$work/imports.lyr"
 cat "$work/imports.lyr" "$shared/host.lyr" "$cases/host.lyr" > "$work/host.lyr"
 cat "$work/imports.lyr" "$cases/clock.lyr" > "$work/clock.lyr"
-cat "$work/imports.lyr" "$native/report_process.lyr" "$shared/records.lyr" \
-  "$cases/report.lyr" > "$work/report.lyr"
+bash .x/join.sh "$shared/records.lyr" "$cases/report.lyr" > "$work/report.lyr"
 ```
 
 Repeat with `unit=host`, `unit=clock` and `unit=report`. Expect tags
@@ -172,7 +171,7 @@ loader has to refuse damaged objects. Use the package from the
 and the linked `host` and `report` with their objects in `work`.
 
 ```bash
-cat "$package/api.lyr" .x/test_shell.lyr "$cases/loaded.lyr" |
+bash .x/join.sh "$shared/records.lyr" .x/{native_host,test_shell}.lyr "$cases/loaded.lyr" |
   "$work/bind" | "$work/link" > "$work/loaded.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/loaded" "$work/loaded.o"
@@ -190,10 +189,11 @@ Keep the test entries beside `workspace-tools` so the custom linker can
 use its B0 to ELF lowerer. Use a fresh directory for each suite.
 
 ```bash
-cat "$package/api.lyr" .x/test_shell.lyr lyren/build/tests/{check,transcript}.lyr \
-  .x/cli_tests.lyr > "$package/cli.lyr"
-cat "$package/api.lyr" .x/test_shell.lyr lyren/build/tests/linker.lyr \
-  .x/wasi_tests.lyr > "$package/wasi.lyr"
+host="lyren/build/native/records.lyr .x/native_host.lyr .x/test_shell.lyr"
+bash .x/join.sh $host lyren/build/tests/{check,transcript}.lyr .x/cli_tests.lyr \
+  > "$package/cli.lyr"
+bash .x/join.sh $host lyren/build/tests/linker.lyr .x/wasi_tests.lyr \
+  > "$package/wasi.lyr"
 for unit in cli wasi; do
   "$package/bind" < "$package/$unit.lyr" > "$package/$unit.lrp"
   "$package/link" < "$package/$unit.lrp" > "$package/$unit.o"
