@@ -32,7 +32,7 @@ formatter ran.
 | Dialect | [sample.lr](sample.lr) without `--next`, and `lr help fmt` | The sample unchanged, since the S0 formatter skips non-ASCII text, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lr: Expected lr fmt [--next] FILE.` |
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lr: Missing source file PATH`, then nothing |
-| S0 | The five [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
+| S0 | The six [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
 | S0 bodies | [bodies.lr](bodies.lr), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
 | S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
 
