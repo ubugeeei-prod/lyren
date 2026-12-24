@@ -1,28 +1,55 @@
-// Open the pages of the book in a browser. Suite 15 leaves the page with the
-// rules and suite 23 the edition without scripts.
+// Open the pages of the book in a browser. The suites before this one leave
+// them in its directory.
 let main :=
   | (_ : u32) : u32 -> (
-    let _       := select_output 2;
-    let dir     := append_bytes (path_arg 2) "/";
-    let b       := start_browser dir (path_arg 3);
-    let path    := append_bytes dir "search.html";
-    let html    := whole_file path;
-    let taken   := search_works (open_page b path);
-    let damaged := open_page b (damaged_copy dir html);
-    throws damaged 1;
-    search_rests damaged;
-    work_fails dir damaged
-      "1 expected, 0 found: //div[@role='search'][not(@hidden)]\n";
-    search_rests (open_without_scripts b path);
+    let _     := select_output 2;
+    let dir   := append_bytes (path_arg 2) "/";
+    let b     := start_browser dir (path_arg 3);
+    let labs  := [queue, parser, request, picker, playground];
+    let found := visit_all b dir [letters, rules, ..labs];
     edition_reads (open_without_scripts b (append_bytes dir "static.html"));
-    let pages := page_row "search" html taken;
-    let text  := report (product_of b) pages (module_rows html ["search"] 0);
+    let rows (pages := pages, modules := modules) := found;
+    let text := report (product_of b) pages modules;
     stop_browser b;
     save (append_bytes dir "pages.md") text
   )
 
-// The page with another letter in the magic number of its module, so that no
-// browser compiles it.
+// The rows of both tables in the report.
+let rows := new (pages : bytes, modules : bytes)
+
+let visit_all :=
+  | (b : browser) (dir : bytes) (sites : [site]) : rows -> match sites with
+    | [] -> rows (pages := "", modules := "")
+    | [first, ..others] -> (
+      let rows (pages := top, modules := held) := visit b dir first;
+      let rows (pages := pages, modules := modules) := visit_all b dir others;
+      rows (
+        pages   := append_bytes top  pages,
+        modules := append_bytes held modules
+      )
+    )
+
+// A page works, keeps what it can after an exception, and leaves a reader the
+// text when its module is damaged or no script runs.
+let visit :=
+  | (b : browser) (dir : bytes) (s : site) : rows -> (
+    let name  := file_name s;
+    let path  := joined [dir, name, ".html"];
+    let html  := whole_file path;
+    let taken := works (open_page b path) s;
+    traps (open_page b path) s;
+    let damaged := open_page b (damaged_copy dir html);
+    stops damaged s;
+    work_fails dir damaged s;
+    rests (open_without_scripts b path) s;
+    rows (
+      pages   := page_row name html taken,
+      modules := module_rows html (modules_of s) 0
+    )
+  )
+
+// The page with another letter in the magic number of its first module, so
+// that no browser compiles it.
 let damaged_copy :=
   | (dir html : bytes) : bytes -> (
     let path := append_bytes dir "damaged.html";
@@ -36,19 +63,21 @@ let damaged_copy :=
 // The check of a working page has to fail on this one. It runs in a process of
 // its own, which ends at the first thing that it misses.
 let work_fails :=
-  | (dir : bytes) (p : page) (missed : bytes) : () -> (
+  | (dir : bytes) (p : page) (s : site) : () -> (
     let log := append_bytes dir "damaged.err";
     let pid := checked (host_fork 0) "fork";
     match pid with
       | 0 -> (
         let _ := checked (redirect log 2 384) log;
-        let _ := search_works p;
+        let _ := works p s;
         let _ := process_exit 0;
         ()
       )
       | _ -> (
-        let _ := expect_exit pid 1 "the check of a damaged page";
-        let _ := expect "the check of a damaged page" log missed;
+        let page (file := path, ..) := p;
+        let missed := joined [path, "\n1 expected, 0 found: ", first_need s, "\n"];
+        let _      := expect_exit pid 1 "the check of a damaged page";
+        let _      := expect "the check of a damaged page" log missed;
         ()
       )
   )
@@ -61,10 +90,7 @@ let edition_reads :=
     finds p 394 "//main/section[@id]";
     finds p 0 ":enabled";
     rules_stand p;
-    press p tab;
-    press p tab;
-    press p tab;
-    finds p 1 "a[href='#rules']:focus";
+    reach p tab "a[href='#rules']";
     press p enter;
     finds p 1 "#rules:target"
   )

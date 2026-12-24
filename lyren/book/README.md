@@ -204,8 +204,9 @@ Open the page offline. Look for two idle rounds and a finish on round 22.
 Change the first line to `a` and the second to `3`. Choose 実行 and expect
 `A` and one idle round. Replace `3` with `51` to see the Japanese input
 error. Choose 例に戻す to restore both lines and the initial trace.
-Without scripting the example stays readable. Keyboard focus, scrolling
-and announcements still need browser verification.
+Without scripting the example stays readable. A
+[browser](../../tests/compiler/browser/) takes these steps with the
+keyboard. Scrolling and announcements still need a person to check them.
 
 The textarea has a limit of 1024 UTF-16 code units. The handler checks
 the smaller exercise limits in Lyren. Each click sends the action and
@@ -263,8 +264,8 @@ The static result is `200 3`. Change the last line to `[1,[2,3]]` and
 choose 実行 to see `200 2`. Try `["あ",]` and look for a JSON error
 at byte 7. Choose 例に戻す to restore both the request and its result.
 The native tests check these actions at the handler boundary and
-inspect the fallback HTML. Keyboard and screen reader checks need
-a browser.
+inspect the fallback HTML. A [browser](../../tests/compiler/browser/)
+takes them with the keyboard. Screen readers still need a person.
 
 ## Standard library directory
 

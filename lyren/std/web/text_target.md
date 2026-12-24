@@ -55,4 +55,5 @@ This protocol supports exactly one lookup and one assignment to a present
 target. It cannot carry arbitrary JS objects or multiple DOM mutations.
 The [native replay](../../../tests/compiler/doc/view.lyr) checks both
 Japanese outputs, missing and invalid inputs and repeatable Wasm bytes.
-It does not execute the Wasm in a browser.
+A [browser](../../../tests/compiler/browser/) opens the page and changes
+the selection.
