@@ -59,22 +59,31 @@ signatures and the laws.
 | `tap look` | Its input, after `look` has read it |
 
 ```text
-$ cat fee.lyr
+$ cat tea.lyr
 let env.std.function.(flip, tap)
+
+let order := (
+  item  : string,
+  price : u32,
+)
 
 let main :=
   | () ->
-    10
+    order (item := "tea", price := 10)
+      |> tap show
+      |> price
       |> flip minus 3
-      |> tap (note "without the fee")
+
+let show : ref order -> () / log :=
+  | o -> log "${o.item} for ${o.price}"
+
+let price : order -> u32 :=
+  | o -> o.price
 
 let minus : u32 -> u32 -> u32 :=
   | x y -> x - y
-
-let note : string -> ref u32 -> () / log :=
-  | text _ -> log text
-$ lyren exec --next lyren/std/next/function.lyr fee.lyr
-without the fee
+$ lyren exec --next lyren/std/next/function.lyr tea.lyr
+tea for 10
 value 7
 ```
 
@@ -82,12 +91,16 @@ value 7
 - `compose` runs its last function first, so `measure |> compose weigh` measures
   and then weighs.
 - `on age older` compares two people by their age.
+- `same` and `constant` fill a place that asks for a function.
+  `result.map_err (constant "not found")` gives every failure one cause, and
+  `result.fold same recover` leaves a value as it is.
 - `tap` lends its input, which may be an owner. What `look` does counts for the
   whole pipeline, so a function with a pure signature cannot hide it.
 
-The [transcript](../../../tests/next/transcript.txt) shows the error for
-`compose` in the wrong order and the one for a hidden log, after a run of the
-[laws](../../../tests/next/function_laws.lyr).
+The [transcript](../../../tests/next/transcript.txt) has a run of the
+[laws](../../../tests/next/function_laws.lyr) and one of a
+[false law](../../../tests/next/law_broken.lyr). Then it shows the error for
+`compose` in the wrong order and the one for a hidden log.
 
 ## Optional values
 
@@ -107,7 +120,9 @@ has the signatures and the laws.
 | `or_else f` | The same option, or `f ()` without a value |
 
 A function that is passed runs at most once. A value that the answer does not
-hold is dropped, so an option may hold a file or another owner.
+hold is dropped, so an option may hold a file or another owner. An input runs
+before the call, so `or_value (spare ())` runs `spare` in any case. `or_else`
+takes the function itself and runs it only without a value.
 
 `map` with a function that may find nothing gives an option in an option. The
 type check rejects it where one option is expected, and `and_then` is what the
@@ -168,8 +183,9 @@ without it, after a run of the [laws](../../../tests/next/result_laws.lyr).
 
 `transpose` is for a step on a value that may be missing. After
 `option.map parse` it gives `ok none` for a missing value, which is no failure,
-and the cause for a value that `parse` refused. A `?` behind it passes that
-cause on, which it cannot do with an option of a result.
+and the cause for a value that `parse` refused. So
+`(text |> option.map parse |> result.transpose)?` passes that cause on, which
+`?` cannot do with an option of a result.
 
 `swap` turns each function into its mirror, so only the two mirrors that
 programs need often have a name, `map_err` and `or_else`. What a short pipeline
@@ -178,6 +194,8 @@ says has no name either:
 - `fold same recover` gives the value, or the one that `recover` makes of the
   cause.
 - `swap` and then `to_option` give an option of the cause.
+- `from_option ()` and then `fold same make` give the value of an option or,
+  without one, what `make ()` gives. Only then does `make` run.
 - `fold (option.map ok) (compose some err)` is the way back from `transpose`.
 
 ## Bits of a word
@@ -222,18 +240,27 @@ evaluator.
   that write its constructors without an import have one, as
   [chapter 17](../../.x/spec/17-library.md#discovery-and-scope) asks. About 200
   of them write `some`.
-- **Finding the file.** No command looks for the file of an import, so the
-  command line names it.
+- **Finding the file.** `--next` does not look for the file of an import, so
+  the command line names it.
 - **Effects.** A signature cannot name the effects of a function that it takes,
-  as in `(a -> b / e) -> option a -> option b / e`. So `option` and `result`
-  take pure functions only. A clause can name them, and `tap` has one. But the
-  checker forgets them when such a function gets only a part of its inputs. It
-  accepts `let quiet : u32 -> u32 := tap note`, which writes to the log. In a
-  pipeline they count. `option` and `result` follow when this is repaired.
+  as in `(a -> b / e) -> option a -> option b / e`. So every function here but
+  `tap` takes pure functions only. A clause can name them, and `tap` has one.
+  But the checker forgets them when such a function gets only a part of its
+  inputs. It accepts `let quiet : u32 -> u32 := tap note`, which writes to the
+  log. In a pipeline they count. The others follow when this is repaired.
 - **Loans for a type letter.** With an `age` that takes a `ref user`, the
-  checker lets `on age older` compare two people through loans. The evaluator
-  still moves both into the call. A run that uses one of them again ends with
-  `N37`, which says that checker and evaluator disagree.
+  checker lets `on age older ada bob` compare two people through loans. The
+  evaluator still moves both into the call. A run that uses one of them again
+  ends with `N37`, which says that checker and evaluator disagree. The same
+  holds for `compose`, `flip` and any other letter. A function whose signature
+  writes the loans, with the clause `| x y -> on age older x y`, works.
+- **Functions that run once.** `constant file` gives the file away in its first
+  call. The checker does not count the calls yet, so a second one ends the run
+  with `N37`.
+- **Numbers behind a loan.** The test of `filter` and the look of `tap` get a
+  loan. No operator and no text hole reads a number or a text through one yet,
+  so a test of a `ref u32` cannot say `n < 10`. A field of a record reads as
+  usual, as in `grown` above.
 - **Pairs.** `curry` and `uncurry` of
   [chapter 2](../../.x/spec/02-language.md#curried-calls-and-product-adapters)
   and a result of two values need a product without labels, which the checker
