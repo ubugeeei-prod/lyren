@@ -1,0 +1,69 @@
+// Records that a table reuses under a new generation. A table is a region
+// of records of one width. The first word of a record is its generation,
+// the second one its state. A record that ends moves on to its next
+// generation, so whoever kept the old one can tell that it has ended.
+
+let {package} largest_word := 4294967295
+
+// The states. A fresh table holds zero, free. A record whose generation
+// reached the largest word retires instead of becoming free, so no
+// generation is ever reused.
+let {package} slot_free := 0
+
+let {package} slot_live := 1
+
+let slot_retired        := 2
+
+let {package} differs :=
+  | (left right : u32) : bool -> match left = right with
+    | true  -> false
+    | false -> true
+
+let {package} opposite :=
+  | (true  : bool) : bool -> false
+  | (false : bool) : bool -> true
+
+// Little-endian words in a byte region.
+let {package} pool_word :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let low  := get (b, i) + get (b, i + 1) * 256;
+    let high := get (b, i + 2) + get (b, i + 3) * 256;
+    low + high * 65536
+  )
+
+let {package} pool_store_word :=
+  | (b : bytes) (i word : u32) : u32 -> (
+    let _ := put (b, i, word % 256);
+    let _ := put (b, i + 1, word / 256   % 256);
+    let _ := put (b, i + 2, word / 65536 % 256);
+    put (b, i + 3, word / 16777216)
+  )
+
+// S0 has no trap primitive. A zero division traps without the write
+// effect that the usual write 256 would add to every caller.
+let {package} pool_trap :=
+  | (_ : u32) : u32 -> 0 / 0
+
+let {package} record_live :=
+  | (table : bytes) (record : u32) : bool -> pool_word table (record + 4) = slot_live
+
+// The lowest free record from an index on, or the total when every record
+// is live or retired. Record 0 starts at a byte of the table.
+let {package} free_record :=
+  | (table : bytes) (start width index total : u32) : u32 -> match index < total with
+    | false -> total
+    | true  -> match pool_word table (start + index * width + 4) = slot_free with
+      | true  -> index
+      | false -> free_record table start width (index + 1) total
+
+// Free a record under its next generation, or retire it at the largest.
+let {package} end_record :=
+  | (table : bytes) (record : u32) : u32 -> (
+    let generation := pool_word table record;
+    match generation = largest_word with
+      | true  -> pool_store_word table (record + 4) slot_retired
+      | false -> (
+        let _ := pool_store_word table record (generation + 1);
+        pool_store_word table (record + 4) slot_free
+      )
+  )

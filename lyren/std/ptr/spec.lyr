@@ -1,0 +1,280 @@
+// The number of a broken rule, above every word that these cases use.
+let broken :=
+  | (rule : refusal) : u32 -> match rule with
+    | other_pool         -> 1001
+    | dead_origin        -> 1002
+    | outside_origin     -> 1003
+    | wrapping_range     -> 1004
+    | misaligned         -> 1005
+    | read_only          -> 1006
+    | uninitialized      -> 1007
+    | not_owner          -> 1008
+    | stale_registration -> 1009
+    | other_device       -> 1010
+    | no_register        -> 1011
+    | register_width     -> 1012
+    | register_direction -> 1013
+    | not_loan           -> 1014
+    | loans_exhausted    -> 1015
+    | suspended          -> 1016
+    | frozen             -> 1017
+
+// Two slots of 16 bytes, the first at the address 4096.
+let small_pool :=
+  | (_ : u32) : pool -> create_pool 1 4096 2 16
+
+// A pointer into no pool, which every access refuses.
+let nowhere :=
+  | (_ : u32) : pointer -> pointer (origin (0, 0, 0, 0, 0, shared, 0, 0), 0)
+
+let reserved_in :=
+  | (heap : pool) (length : u32) : pointer -> match reserve heap length with
+    | reserved owner -> owner
+    | oversized      -> nowhere 0
+    | exhausted      -> nowhere 0
+
+let given :=
+  | (answer : derivation) : pointer -> match answer with
+    | derived p        -> p
+    | derive_refused _ -> nowhere 0
+
+let derived_as :=
+  | (answer : derivation) : u32 -> match answer with
+    | derived p           -> address p
+    | derive_refused rule -> broken rule
+
+let loaded_as :=
+  | (answer : load) : u32 -> match answer with
+    | loaded word       -> word
+    | load_refused rule -> broken rule
+
+let stored_as :=
+  | (answer : store) : u32 -> match answer with
+    | stored             -> 0
+    | store_refused rule -> broken rule
+
+let released_as :=
+  | (answer : release_result) : u32 -> match answer with
+    | released             -> 0
+    | release_refused rule -> broken rule
+
+// Reserve eight bytes, store 7 in the first word and load a word from so
+// many bytes after the start.
+let load_after :=
+  | (distance : u32) : u32 -> (
+    let heap  := small_pool 0;
+    let owner := reserved_in heap 8;
+    let _     := store_u32 heap owner 7;
+    match offset owner distance 1 with
+      | derived p           -> load_u32 heap p |> loaded_as
+      | derive_refused rule -> broken rule
+  )
+
+// Load through the owner of a slot that was released and given out again.
+let load_stale :=
+  | (_ : u32) : u32 -> (
+    let heap  := small_pool 0;
+    let first := reserved_in heap 8;
+    let _     := store_u32 heap first 7;
+    let _     := release heap first;
+    let again := reserved_in heap 8;
+    let _     := store_u32 heap again 9;
+    let same  := match address first = address again with
+      | true  -> 0
+      | false -> write 256;
+    same + loaded_as (load_u32 heap first)
+  )
+
+let release_twice :=
+  | (_ : u32) : u32 -> (
+    let heap  := small_pool 0;
+    let owner := reserved_in heap 8;
+    let once  := release heap owner |> released_as;
+    once + released_as (release heap owner)
+  )
+
+// Lend the first word of the owner for reading, then store or load through
+// the owner, and once more after the loan has ended.
+let while_shared :=
+  | (writing ended : bool) : u32 -> (
+    let heap  := small_pool 0;
+    let owner := reserved_in heap 8;
+    let _     := store_u32 heap owner 7;
+    let loan  := share heap owner |> given;
+    let _     := match ended with
+      | true  -> end_loan heap loan |> released_as
+      | false -> 0;
+    access_by heap owner writing
+  )
+
+let while_viewed :=
+  | (writing ended : bool) : u32 -> (
+    let heap  := small_pool 0;
+    let owner := reserved_in heap 8;
+    let _     := store_u32 heap owner 7;
+    let loan  := view heap owner 1 4 |> given;
+    let _     := match ended with
+      | true  -> end_loan heap loan |> released_as
+      | false -> 0;
+    access_by heap owner writing
+  )
+
+let access_by :=
+  | (heap : pool) (p : pointer) (writing : bool) : u32 -> match writing with
+    | true  -> store_u32 heap p 8 |> stored_as
+    | false -> load_u32 heap p |> loaded_as
+
+// Load through a view that was made from another view, which has ended.
+let load_orphan :=
+  | (_ : u32) : u32 -> (
+    let heap  := small_pool 0;
+    let owner := reserved_in heap 8;
+    let _     := store_u32 heap owner 7;
+    let outer := view heap owner 2 4 |> given;
+    let inner := view heap outer 1 4 |> given;
+    let _     := end_loan heap outer;
+    load_u32 heap inner |> loaded_as
+  )
+
+let store_shared :=
+  | (_ : u32) : u32 -> (
+    let heap := small_pool 0;
+    let loan := reserved_in heap 8 |> share heap |> given;
+    store_u32 heap loan 7 |> stored_as
+  )
+
+// Release through a loan of the whole reservation.
+let release_loan :=
+  | (_ : u32) : u32 -> (
+    let heap := small_pool 0;
+    let loan := reserved_in heap 8 |> share heap |> given;
+    release heap loan |> released_as
+  )
+
+// A foreign function answers with a number, so many bytes after the start of
+// the loan of 8 bytes that it was called with.
+let foreign_answer :=
+  | (distance : u32) : u32 -> (
+    let heap := small_pool 0;
+    let loan := reserved_in heap 8 |> share heap |> given;
+    foreign_view heap loan (address loan + distance) 1 4 |> derived_as
+  )
+
+// Register the owner for callbacks and read the word through the handle that
+// came back, before or after the registration ended.
+let callback_load :=
+  | (ended : bool) : u32 -> (
+    let heap      := small_pool 0;
+    let callbacks := create_registry 5 1;
+    let owner     := reserved_in heap 8;
+    let _         := store_u32 heap owner 7;
+    match register callbacks heap owner with
+      | registry_full       -> 0
+      | enroll_refused rule -> broken rule
+      | enrolled handle -> (
+        let _ := match ended with
+          | true  -> unregister callbacks heap handle |> released_as
+          | false -> 0;
+        match callback_loan callbacks handle with
+          | derived loan        -> load_u32 heap loan |> loaded_as
+          | derive_refused rule -> broken rule
+      )
+  )
+
+// A device with a status register to read at 0 and a command register to
+// write at 4, both four bytes wide.
+let small_device :=
+  | (_ : u32) : mapping -> (
+    let device := declare_register (create_contract 2) 0 0 4 read_register;
+    let both   := declare_register device 1 4 4 write_register;
+    match map_device 9 8192 both with
+      | mapped m         -> m
+      | contract_refused -> mapping (alloc 0, alloc 0, alloc 12, 0, 0, 0)
+  )
+
+let register_of :=
+  | (device : mapping) (pos : u32) : register_pointer ->
+    match register_at device pos with
+      | register_derived p -> p
+      | register_refused _ -> register_pointer (0, 0, 0)
+
+let device_load :=
+  | (pos : u32) : u32 -> (
+    let device := small_device 0;
+    let _      := device_answer device 0 7;
+    match register_at device pos with
+      | register_derived p    -> volatile_load_u32 device p |> loaded_as
+      | register_refused rule -> broken rule
+  )
+
+let device_store :=
+  | (pos : u32) : u32 -> (
+    let device := small_device 0;
+    volatile_store_u32 device (register_of device pos) 1 |> stored_as
+  )
+
+// Load through a pointer from before the device was mapped again.
+let device_stale :=
+  | (_ : u32) : u32 -> (
+    let device := small_device 0;
+    let status := register_of device 0;
+    let _      := unmap device;
+    match remap device with
+      | true  -> volatile_load_u32 device status |> loaded_as
+      | false -> 0
+  )
+
+// Two registers of four bytes that share the bytes from 2 on.
+let overlapping_contract :=
+  | (_ : u32) : u32 -> (
+    let device := declare_register (create_contract 2) 0 0 4 read_register;
+    let both   := declare_register device 1 2 4 read_register;
+    match map_device 9 8192 both with
+      | mapped _         -> 1
+      | contract_refused -> 0
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "reads and writes only the bytes of the reservation"
+    | expect (load_after 0) to_be 7
+    | expect (load_after 4) to_be (broken uninitialized)
+    | expect (load_after 1) to_be (broken misaligned)
+    | expect (load_after 8) to_be (broken outside_origin)
+    | expect (load_after 9) to_be (broken outside_origin)
+
+  | it "refuses the owner of a slot that was given out again"
+    | expect (load_stale 0) to_be (broken dead_origin)
+    | expect (release_twice 0) to_be (broken dead_origin)
+
+  | it "holds the owner back while a loan lives"
+    | expect (while_shared false false) to_be 7
+    | expect (while_shared true false) to_be (broken frozen)
+    | expect (while_shared true true) to_be 0
+    | expect (while_viewed false false) to_be (broken suspended)
+    | expect (while_viewed false true) to_be 7
+
+  | it "gives a loan no more rights than its lender has"
+    | expect (store_shared 0) to_be (broken read_only)
+    | expect (release_loan 0) to_be (broken not_owner)
+    | expect (load_orphan 0) to_be (broken dead_origin)
+
+  | it "takes a number from foreign code only inside the loan"
+    | expect (foreign_answer 4) to_be 4100
+    | expect (foreign_answer 2) to_be (broken misaligned)
+    | expect (foreign_answer 8) to_be (broken outside_origin)
+
+  | it "gives a callback its loan until the registration ends"
+    | expect (callback_load false) to_be 7
+    | expect (callback_load true) to_be (broken stale_registration)
+
+  | it "reaches a device only as its contract says"
+    | expect (device_load 0) to_be 7
+    | expect (device_load 4) to_be (broken register_direction)
+    | expect (device_load 2) to_be (broken no_register)
+    | expect (device_store 4) to_be 0
+    | expect (device_store 0) to_be (broken register_direction)
+    | expect (device_stale 0) to_be (broken dead_origin)
+    | expect (overlapping_contract 0) to_be 0
+)

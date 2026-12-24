@@ -1,6 +1,5 @@
 // Integer-only foreign calls and callback registrations of
-// lyren/.x/spec/23-provenance.md, after origin.lyr. Foreign code sees only
-// numbers. The caller keeps a loan for the duration of the call and makes
+// lyren/.x/spec/23-provenance.md. Foreign code sees only numbers. The caller keeps a loan for the duration of the call and makes
 // it the origin of whatever number comes back, after checking that number
 // against the loan and the foreign contract. A callback receives no
 // pointer either. It names a registration, and the registry hands out the
@@ -10,7 +9,7 @@
 // kept: count elements of width bytes at that number must lie within the
 // loan, aligned, with the loan still live. The result is a loan of exactly
 // those elements. The number alone chooses no origin.
-let foreign_view :=
+let {public} foreign_view :=
   | (heap : pool) (loan : pointer) (number count width : u32) : derivation ->
     match with_address loan number with
       | derived q             -> view heap q count width
@@ -19,16 +18,16 @@ let foreign_view :=
 // Registry identity, slot and generation. A handle from an ended
 // registration never matches the slot's next registration, even when that
 // one lends the same address.
-let registration := new (u32, u32, u32)
+let {public} registration := new (u32, u32, u32)
 
 // The table holds one record per slot: generation, state, then the
 // registry's own loan as nine words, its origin's pool, slot, generation,
 // low and high, its permission as 0 or 1, its loan and that loan's
 // generation, and its address. The creator chooses the registry's
 // identity, as it does a pool's.
-let registry := new (bytes, u32)
+let {public} registry := new (bytes, u32)
 
-let enrollment :=
+let {public} enrollment :=
   (
   | enrolled registration
   | registry_full
@@ -42,7 +41,7 @@ let registry_total :=
   | (table : bytes) : u32 -> size table / 44
 
 // A registry of 1 to 4,096 slots. Any other count traps.
-let create_registry :=
+let {public} create_registry :=
   | (identity count : u32) : registry -> (
     let length := match count - 1 < 4096 with
       | true  -> count * 44
@@ -90,14 +89,6 @@ let stored_loan :=
     pointer (from, pool_word table (record + 40))
   )
 
-// The lowest free slot, or the slot total when none is free.
-let registry_free :=
-  | (table : bytes) (slot total : u32) : u32 -> match slot < total with
-    | false -> total
-    | true  -> match pool_word table (registry_record slot + 4) = slot_free with
-      | true  -> slot
-      | false -> registry_free table (slot + 1) total
-
 // Keep a loan in a free slot: a child of the registered pointer over its
 // range, never the owner, which unregister ends.
 let enroll :=
@@ -117,12 +108,12 @@ let enroll :=
 
 // Register a live pointer for callbacks. The registry holds its own loan
 // until the registration ends.
-let register :=
+let {public} register :=
   | (callbacks : registry) (heap : pool) (lender : pointer) : enrollment -> (
     let registry (table, _) := callbacks;
     let pointer (from, _) := lender;
     let total := registry_total table;
-    let slot  := registry_free table 0 total;
+    let slot  := free_record table 0 44 0 total;
     match origin_check heap from with
       | denied reason -> enroll_refused reason
       | permitted     -> match slot = total with
@@ -139,9 +130,8 @@ let registration_current :=
       | _ when differs owner identity                 -> false
       | _ when opposite (slot < registry_total table) -> false
       | _ -> (
-        let state  := pool_word table (record + 4);
         let latest := pool_word table record;
-        match state = slot_live with
+        match record_live table record with
           | true  -> generation = latest
           | false -> false
       )
@@ -149,7 +139,7 @@ let registration_current :=
 
 // The registered loan, for a callback holding a current handle. The loan
 // itself is checked again by whatever access the callback makes.
-let callback_loan :=
+let {public} callback_loan :=
   | (callbacks : registry) (handle : registration) : derivation -> (
     let registry (table, _) := callbacks;
     let registration (_, slot, _) := handle;
@@ -162,21 +152,16 @@ let callback_loan :=
 // the reservation has not ended it already, and its slot moves to the
 // next generation, or retires at the largest one, so the ended handle
 // never matches again.
-let unregister :=
+let {public} unregister :=
   | (callbacks : registry) (heap : pool) (handle : registration) : release_result -> (
     let registry (table, _) := callbacks;
-    let registration (_, slot, generation) := handle;
+    let registration (_, slot, _) := handle;
     let record := registry_record slot;
     match registration_current callbacks handle with
       | false -> release_refused stale_registration
       | true  -> (
-        let _ := end_loan heap (stored_loan table record);
-        let _ := match generation = largest_word with
-          | true  -> pool_store_word table (record + 4) slot_retired
-          | false -> (
-            let _ := pool_store_word table record (generation + 1);
-            pool_store_word table (record + 4) slot_free
-          );
+        let _ := stored_loan table record |> end_loan heap;
+        let _ := end_record table record;
         released
       )
   )
