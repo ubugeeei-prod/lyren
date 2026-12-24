@@ -286,7 +286,7 @@ An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
 quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
 `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, an array `[7, 5, 12]`, its element `xs[i]`, a division `div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one
-that is not zero or by [an input](rules.md), a comparison with
+that is not zero or by [an input](numbers.md), a comparison with
 `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`, a negation
 `¬a`, the decision `decide_bool (a = b)`, `()`, a parenthesized expression, a
 product `(a, b)` or `(a,)`, a sequence `(a; b)`, a clause value such as
@@ -315,8 +315,8 @@ own.
 
 [rules.md](rules.md) states what the checker asks of a unit, rule by rule,
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
-type parameters, sums, records and overload sets. [Results](results.md) and
-[products](products.md) have rules of their own.
+type parameters, sums, records and overload sets. [Numbers](numbers.md),
+[results](results.md) and [products](products.md) have rules of their own.
 
 ### Arrays
 
