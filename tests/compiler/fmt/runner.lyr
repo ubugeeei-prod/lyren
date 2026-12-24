@@ -28,9 +28,9 @@ let fmt_next :=
   | (lyren path : u32) : u32 -> fmt_output lyren "\tfmt\t--next\t" path
 
 let fmt_expect :=
-  | (printed want : u32) : u32 -> match same printed want with
-    | true  -> 0
-    | false -> (
+  | (printed want : u32) : u32 -> match printed with
+    | _ when same printed want -> 0
+    | _ -> (
       let _ := log printed;
       fail "lyren fmt printed an unexpected layout.\n"
     )
@@ -48,9 +48,9 @@ let fmt_refused :=
     let errors  := stream 2;
     let _       := ensure (code = 1) "lyren fmt did not fail.\n";
     let _       := ensure (length printed = 0) "lyren fmt printed partial text.\n";
-    match same errors message with
-      | true  -> 0
-      | false -> (
+    match errors with
+      | _ when same errors message -> 0
+      | _ -> (
         let _ := log errors;
         fail "lyren fmt explained a refusal differently.\n"
       )
@@ -58,9 +58,9 @@ let fmt_refused :=
 
 // buffer adds one byte after the text, so stop before it.
 let fmt_crlf_into :=
-  | (text target : bytes) (i at : u32) : u32 -> match i + 1 < size text with
-    | false -> at
-    | true  -> (
+  | (text target : bytes) (i at : u32) : u32 -> match size text - i with
+    | 1 -> at
+    | _ -> (
       let c     := get (text, i);
       let moved := match c with
         | 10 -> (
@@ -81,9 +81,9 @@ let fmt_crlf :=
   )
 
 let fmt_fill :=
-  | (text : bytes) (i : u32) : u32 -> match i < size text with
-    | false -> i
-    | true  -> (
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> i
+    | _ -> (
       let _ := put (text, i, 32);
       fmt_fill text (i + 1)
     )
@@ -188,20 +188,20 @@ let fmt_limits :=
 
 // Copy part into text at an offset and return the offset after it.
 let fmt_put_text :=
-  | (text part : bytes) (at i : u32) : u32 -> match i < size part with
-    | false -> at + i
-    | true  -> (
+  | (text part : bytes) (at i : u32) : u32 -> match size part - i with
+    | 0 -> at + i
+    | _ -> (
       let _ := put (text, at + i, get (part, i));
       fmt_put_text text part at (i + 1)
     )
 
 let fmt_sequence :=
-  | (text : bytes) (at element wide : u32) : u32 -> match element = 2099 with
-    | true  -> at
-    | false -> (
-      let name := match element < wide with
-        | true  -> "ab;"
-        | false -> "a;";
+  | (text : bytes) (at element wide : u32) : u32 -> match element with
+    | 2099 -> at
+    | _    -> (
+      let name := match element with
+        | _ when element < wide -> "ab;"
+        | _                     -> "a;";
       fmt_sequence text (fmt_put_text text name at 0) (element + 1) wide
     )
 
@@ -392,25 +392,32 @@ let fmt_legacy :=
       fmt_legacy lyren (i + 1)
     )
 
-// Run the checker on a path, a source and a layout, and require the line
-// it prints and whether it succeeds.
+// How the checker leaves a layout: it exits with 0, or it traps behind the
+// line that names what is wrong.
+let judgment := (
+  | accepted
+  | rejected
+)
+
+// Run the checker on a path, a source and a layout, and require its judgment
+// and the line it prints.
 let fmt_judged :=
-  | (checker work : u32) (source laid : bytes) (want : bytes) (ok : bool) : u32 ->
-    fmt_judged_text checker work (literal source) (literal laid) want ok
+  | (checker work : u32) (source laid : bytes) (want : judgment) (line : bytes) : u32 ->
+    fmt_judged_text checker work (literal source) (literal laid) want line
 
 let fmt_judged_text :=
-  | (checker work source laid : u32) (want : bytes) (ok : bool) : u32 -> (
+  | (checker work source laid : u32) (want : judgment) (line : bytes) : u32 -> (
     let path    := under work "fmt-judged.in";
     let fields  := cat (literal "control\x00") source (literal "\x00");
     let _       := save path (cat fields laid (literal "\x00"));
     let code    := capture_in checker path 0;
     let verdict := stream 1;
     let _       := stream 2;
-    let exited  := match ok with
-      | true  -> code = 0
-      | false -> 0 < code;
+    let exited  := match want with
+      | accepted -> code = 0
+      | rejected -> 0 < code;
     let _ := ensure exited "The checker exited unexpectedly.\n";
-    ensure (is verdict want) "The checker judged a control differently.\n"
+    ensure (is verdict line) "The checker judged a control differently.\n"
   )
 
 // A group of one input may give way to its name and lose its two
@@ -420,12 +427,12 @@ let fmt_input_controls :=
   | (checker work : u32) (changed : bytes) : u32 -> (
     let source := "let f := | (x) -> x // (c)";
     let laid   := "let f :=\n  | x -> x // (c)\n";
-    let _      := fmt_judged checker work source laid "laid out\n" true;
+    let _      := fmt_judged checker work source laid accepted "laid out\n";
     let lost   := "let f :=\n  | x -> x // c)\n";
-    let _      := fmt_judged checker work source lost changed false;
+    let _      := fmt_judged checker work source lost rejected changed;
     let pair   := "let f := | (x y) -> x";
     let tree   := "fmt FAIL control tree changed\n";
-    fmt_judged checker work pair "let f :=\n  | x y -> x\n" tree false
+    fmt_judged checker work pair "let f :=\n  | x y -> x\n" rejected tree
   )
 
 // The lines of a multiline string may move together, which keeps its
@@ -434,11 +441,11 @@ let fmt_string_controls :=
   | (checker work : u32) (changed : bytes) : u32 -> (
     let source  := "let s := f \"\"\"\n      a\n        b\n      \"\"\"";
     let moved   := "let s := f \"\"\"\n  a\n    b\n  \"\"\"\n";
-    let _       := fmt_judged checker work source moved "laid out\n" true;
+    let _       := fmt_judged checker work source moved accepted "laid out\n";
     let line    := "let s := f \"\"\"\n  a\n  b\n  \"\"\"\n";
-    let _       := fmt_judged checker work source line changed false;
+    let _       := fmt_judged checker work source line rejected changed;
     let closing := "let s := f \"\"\"\n      a\n        b\n  \"\"\"\n";
-    fmt_judged checker work source closing changed false
+    fmt_judged checker work source closing rejected changed
   )
 
 // The complete declarations of a recovered unit may move, but neither a
@@ -448,15 +455,15 @@ let fmt_recovery_controls :=
   | (checker work : u32) : u32 -> (
     let source  := "let g:=1\nlet f := (a";
     let kept    := "let g := 1\nlet f := (a";
-    let _       := fmt_judged checker work source kept "recovered\n" true;
+    let _       := fmt_judged checker work source kept accepted "recovered\n";
     let changed := "fmt FAIL control a broken declaration changed\n";
     let inside  := "let g := 1\nlet f := ( a";
-    let _       := fmt_judged checker work source inside changed false;
+    let _       := fmt_judged checker work source inside rejected changed;
     let before  := "let g := 1\n\nlet f := (a";
-    let _       := fmt_judged checker work source before changed  false;
-    let _       := fmt_judged checker work "(a"   "(a"   "kept\n" true;
+    let _       := fmt_judged checker work source before rejected changed;
+    let _       := fmt_judged checker work "(a"   "(a"   accepted "kept\n";
     let moved   := "fmt FAIL control recovered source changed\n";
-    fmt_judged checker work "(a" "( a" moved false
+    fmt_judged checker work "(a" "( a" rejected moved
   )
 
 // A symbol may replace its own ASCII spelling, but not another one, and a
@@ -465,12 +472,12 @@ let fmt_symbol_controls :=
   | (checker work : u32) (changed : bytes) : u32 -> (
     let source  := "let f := | a b -> a && !b // a && b";
     let spelled := "let f :=\n  | a b -> a \xe2\x88\xa7 \xc2\xacb // a && b\n";
-    let _       := fmt_judged checker work source spelled "laid out\n" true;
+    let _       := fmt_judged checker work source spelled accepted "laid out\n";
     let either  := "let f :=\n  | a b -> a \xe2\x88\xa8 !b // a && b\n";
     let tree    := "fmt FAIL control tree changed\n";
-    let _       := fmt_judged checker work source either tree false;
+    let _       := fmt_judged checker work source either rejected tree;
     let noted   := "let f :=\n  | a b -> a && !b // a \xe2\x88\xa7 b\n";
-    fmt_judged checker work source noted changed false
+    fmt_judged checker work source noted rejected changed
   )
 
 // The first arm takes 87 columns. In one column with the second arm it would
@@ -482,10 +489,10 @@ let fmt_width_controls :=
     let source := cat (literal "let f := | a -> ") name (literal " 1 | bbb -> 2");
     let ending := append name (literal " 1\n  | bbb -> 2\n");
     let laid   := append (literal "let f :=\n  | a -> ") ending;
-    let _      := fmt_judged_text checker work source laid "laid out\n" true;
+    let _      := fmt_judged_text checker work source laid accepted "laid out\n";
     let padded := append (literal "let f :=\n  | a   -> ") ending;
     let passed := "fmt FAIL control alignment passes 88 columns\n";
-    fmt_judged_text checker work source padded passed false
+    fmt_judged_text checker work source padded rejected passed
   )
 
 // The checker reads tokens and comments with the lexer. R215's multiline
@@ -496,10 +503,10 @@ let fmt_checker_controls :=
   | (checker work : u32) : u32 -> (
     let string  := "\"\"\"\n    a\n      b\n    \"\"\"";
     let ended   := "\"\"\"\n    a\n      b\n    \"\"\"\n";
-    let _       := fmt_judged checker work string ended "laid out\n" true;
+    let _       := fmt_judged checker work string ended accepted "laid out\n";
     let changed := "fmt FAIL control a token, comment or literal changed\n";
     let spaced  := "let t := 1 // c  d\n";
-    let _       := fmt_judged checker work "let t := 1 // c d" spaced changed false;
+    let _       := fmt_judged checker work "let t := 1 // c d" spaced rejected changed;
     let _       := fmt_string_controls checker work changed;
     let _       := fmt_recovery_controls checker work;
     let _       := fmt_symbol_controls checker work changed;
