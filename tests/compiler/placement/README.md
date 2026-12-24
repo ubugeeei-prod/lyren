@@ -191,7 +191,8 @@ gap passes as one of these rejections.
 | recursion_regions | lifetime_local | A function that passes its providers on rotated may return a slot of any of them, which the typing finds in its third pass: rejected region at `a`. |
 | recursion_dropped | recursion_regions | The same result dropped before the local arena closes: `a+0 a-0 heap+5`. |
 | recursion_unstated | recursion | A function that calls itself without a written result type is unsupported. |
-| recursion_mutual | recursion | Two functions that call each other are unsupported. |
+| recursion_mutual | recursion | Two functions that call each other: `r+4`. |
+| mutual_no_heap | recursion_mutual | A request that a function reaches only through one still being typed: rejected effect at `start`. |
 | tail_deep | recursion_word | A call from an arm of a function's body match is a tail call: 100,000 levels give `r+100000`. |
 | tail_failure | recursion_failure | A failed request 1,000 tail calls deep returns its failure through each: `r!1000`, fail oom. |
 | tail_held | recursion | An arm that still holds a local makes no tail call and drops it after the call: `heap+0 heap+1 heap+2 heap-2 heap-1 heap-0`. |
@@ -377,6 +378,15 @@ generator refuses is listed with its verdict, as a case is.
 | pattern_whole | A final name takes the whole sum. | `heap+4 heap-4`, then `value 4` |
 | pattern_hidden | An input named `nil` hides the constructor, so `nil` is a binder. | `value 1` |
 | pattern_order | `cons (_, nil)` before `cons (3, _)`, and `cons _` for both fields. | `value 32` |
+| cycle_deep | `even 100001`, whose every call is a tail call of the other function. | `value false` |
+| cycle_lists | `odd` and `even` take a list apart in turn. | `value true` |
+| cycle_inputs | Three members with two inputs, one, and a unit beside two. | `value 22` |
+| cycle_joined | Two cycles through one function form one group of three, beside a group of two. | `value 53` |
+| cycle_main | `main` is a member of a group. | `value 4` |
+| cycle_failure | The third request fails two calls deep. | `r+2 r+8 r!0 r-8 r-2`, then `fail oom` |
+| cycle_region | A result that may lie in a closed provider only through a function still being typed. | rejected region at `a` |
+| cycle_unstated | A function without a written result type is called back. | unsupported recursion at `a` |
+| cycle_five | Five functions in a ring, one typed within another. | limit 10 at `e` |
 | pattern_cover | `cons (x, nil)` and `nil` leave longer lists over. | rejected coverage at `match` |
 | pattern_foreign | `nil` where a word is. | rejected type at `nil` |
 | pattern_wide | A numeral that no `u32` holds. | rejected type at the numeral |
@@ -435,6 +445,12 @@ bool_pattern at the same offsets, and accepts bool_option, whose run gives
 `value some true`. It does not read comparisons, `&&`, `||`, `!` and
 constructors yet, so the `.out` files of the other bool programs come from
 the rules, worked out by hand.
+
+It accepts cycle_lists, whose run gives the same value. The other cycle
+programs recurse on words, which nothing certifies, so without a signature
+that writes `/ diverge`, which the generator does not read, the checker
+leaves them unsupported, and their values come from the rules, worked out by
+hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
 
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
 pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,
@@ -556,6 +572,14 @@ Each of these changes made the replay fail when it was tried.
   program pattern_steps with status 1 and no verdict.
 - A declaration of any kind hides a constructor of its name in a pattern:
   value program pattern_missed says unsupported expression at `none`.
+- Functions that call each other stay separate S0 functions: value program
+  cycle_deep traps in B0's 255 native frames before it prints anything.
+- The unit is typed once although a function called another one still
+  being typed: value program cycle_region runs, and the runtime stops it
+  with `fault: a closed provider still holds a live slot`. Case
+  mutual_no_heap yields a program too.
+- A call passes no zeros for the inputs that its callee lacks: C0 refuses
+  value program cycle_inputs.
 - `<=` and `>=` are not negated: value program bool_order prints
   `value false`.
 - `&&` is decided by true and `||`'s word stays: value program bool_demand

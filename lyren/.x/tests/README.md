@@ -462,8 +462,8 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report}.lyr \
   lyren/syntax/{text,fragments}.lyr "$g/collect.lyr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
 cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.lyr \
-  "$g"/{expressions,applications,handlers,functions,regions,boxes}.lyr \
-  "$g"/{matches,patterns,comparisons,bits,integers,wide,main}.lyr |
+  "$g"/{expressions,applications,handlers,functions,recursion}.lyr \
+  "$g"/{regions,boxes,matches,patterns,comparisons,bits,integers,wide,main}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
