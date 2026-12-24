@@ -103,8 +103,8 @@ first-boot package manifest still needs a workspace.
 
 Every target of such a build has a process of its own, because hashing the
 sources and products of all of them takes more fuel than one process has.
-The first target that fails ends the build with its status. A runtime trap
-is silent, so lyren then reports `Stopped while building //PKG:ID`.
+The first target that fails ends the build with its status. After a trap,
+such as `lyren: Out of fuel`, lyren adds `Stopped while building //PKG:ID`.
 
 ## Inspect a manifest
 
@@ -454,7 +454,7 @@ let {public} demo := workspace (
 ```
 
 For this example, concatenate [linux_x64.lyr](../compiler/backends/native/linux_x64.lyr)
-and [lower_entry.lyr](../compiler/backends/native/lower_entry.lyr) with a newline
+and [program_entry.lyr](../compiler/backends/native/program_entry.lyr) with a newline
 between them into `native driver.lyr` at the workspace root. Run
 `lyren build //app:main --profile custom` in a scaffolded project.
 
@@ -527,8 +527,9 @@ For E19 the caret points at the unresolved identifier, even when the
 compiler reports the next token. Lint displays up to 200 findings per file
 and reports truncation. Workspace build positions refer to the concatenated
 target source. Type errors in generated test code refer to the expanded
-suite. Host failures without a source location carry the CLI code. A
-source that lyren cannot read is one of them, and its message names the path.
+suite. Host failures without a source location carry the CLI code. Their
+message names a source that lyren cannot read or that a tool stopped on. A tool
+without fuel first writes a plain line such as `fmt: Out of fuel`.
 
 Build the renderer in this order.
 

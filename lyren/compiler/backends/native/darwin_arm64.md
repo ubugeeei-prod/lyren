@@ -50,8 +50,9 @@ target can span the full section. Call saves the address after B on the
 B0 return stack, and Return branches to the popped address. A trap follows
 the last block, including when returning from a final Call.
 
-The first 248 bytes of code contain the entry, exit and I/O routines.
-Only the five BL instructions calling libSystem have external
+The first 308 bytes of code contain the entry, exit and I/O routines and
+the report of exhausted fuel.
+Only the seven BL instructions calling libSystem have external
 `ARM64_RELOC_BRANCH26` relocations. The object contains no B0 stream or
 dispatch loop. The backend needs no external code generator.
 
@@ -66,8 +67,11 @@ dispatch loop. The backend needs no external code generator.
   only test carry. Blocking I/O has no timeout.
 * Read and Write use single-byte file descriptor operations. EOF pushes
   0xffffffff. SIGPIPE is ignored so a broken pipe takes the I/O trap.
-* Halt returns 0. Traps return 1 without a diagnostic. Earlier writes
-  remain observable. The native program takes its own stdin at execution.
+* Halt returns 0. Traps return 1. Only exhausted fuel has a diagnostic, one
+  line on stderr such as `demo: Out of fuel` with the name of the process
+  from `getprogname`. x22 holds the fuel, and only a failed charge makes it
+  negative. Earlier writes remain observable. The native program takes its
+  own stdin at execution.
 
 ### Compact frame access
 
@@ -133,12 +137,12 @@ and 136 to 145 of `compiler.b0`.
 ### Straight-line segments
 
 [darwin_segment.lyr](darwin_segment.lyr) groups records that cannot write,
-read, branch, call or return. Every trap exits 1 without a diagnostic,
-so once nothing more can reach stdout, an earlier trap is
-indistinguishable from a later one. A segment therefore charges its fuel
-and checks its stack once. Its ordinary records carry neither check.
-Load and Store keep their address and value checks, and division keeps
-its zero check.
+read, branch, call or return. Every trap exits 1, so once nothing more can
+reach stdout, an earlier trap looks like a later one. A segment therefore
+charges its fuel and checks its stack once. Its ordinary records carry
+neither check. Load and Store keep their address and value checks, and
+division keeps its zero check. A program whose fuel ends inside a segment
+reports exhausted fuel even if one of these checks would have failed first.
 
 A segment opens at its first plain record and ends at a Jump, Zero or
 Call target. Halt, Read, Write, Jump, Zero, Call and Return end it too
@@ -198,7 +202,7 @@ path and echo just the first. Empty input traps when Store receives EOF.
 | B | Exit 0 after long forward and backward branches across 65,536 records |
 | C, D | Exit 0 at exactly 4,096 calls or 4,096 operands |
 | E | Exit 1 on Read with a full stack |
-| F | Exit 1 after exhausting fuel in a self-jump |
+| F | Exit 1 after exhausting fuel in a self-jump, with the report on stderr |
 | G, H, I | Exit 1 on call overflow, empty Return or empty Drop |
 | J, K | Exit 1 on Load at 1 MiB or Write of 256 |
 | L, M | Exit 1 on Div or Rem by zero |
@@ -246,7 +250,8 @@ stdout and exit status separately.
 | W, Z | empty | 1 | Fuel runs out before Write |
 
 U through W call backward into the slot helpers. X through Z call
-forward. The backward cases trade one Dup for the initial Jump.
+forward. The backward cases trade one Dup for the initial Jump. V, W, Y
+and Z also report exhausted fuel on stderr.
 
 Use [slot_cases.lyr](slot_cases.lyr) the same way with **binary** selectors
 0 through 16. Modes 0, 1, 4, 5, 8, 9, 10, 14 and 15 produce `58 01` and

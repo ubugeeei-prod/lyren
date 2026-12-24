@@ -20,7 +20,7 @@ with the system linker.
 * [contracts.lyr](contracts.lyr) checks entry ownership, private names,
   version pins and package graph isolation.
 * [filter_io.lyr](filter_io.lyr) checks copy boundaries, EOF, exit
-  status and partial output before a trap.
+  status, partial output before a trap and the report of exhausted fuel.
 
 The workspace fixture stages [coda.lyr](coda.lyr) as its own program.
 It builds the Coda compiler and RPN sample with the packaged `lyren` and
@@ -85,8 +85,8 @@ place. Both programs share [copies.lyr](copies.lyr).
 [stale](stale/.config.lyr). It gives every target an old product of four
 megabytes with a wrong key, which is more to hash than one process has fuel
 for, and builds without a label. Then it checks that a failed target ends
-the build with one diagnostic, that lyren names a target whose process ran out
-of fuel, and that a lint task sees what the task before it wrote.
+the build with one diagnostic, that a process without fuel says so and lyren
+names its target, and that a lint task sees what the task before it wrote.
 
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and

@@ -19,7 +19,7 @@ starts. Discard the output on any failure. Only run trusted programs.
 | Exit | Meaning |
 | --- | --- |
 | 0 | Silent check or complete ELF on stdout |
-| 1 | C0 rejection on stderr, or a runtime trap that can be silent |
+| 1 | C0 rejection on stderr, or a runtime trap. Only exhausted fuel has a message |
 | 2 | Wrong argument count or unknown command, with usage on stderr |
 | 3 | Open failure with host errno, or a read/write error |
 
@@ -227,8 +227,9 @@ argv. The process opens one input read-only and relies on exit to close
 it. LRP1 uses the 128-byte SysV red zone below the initial stack pointer
 for input. Each successful open resets the cursor. Descriptor zero keeps
 single-byte reads. LRP2 uses the machine stack for process operations and
-keeps its original stream routines. Programs built by lyren retain normal
-stdin/stdout and receive no process imports.
+keeps its original stream routines. A process without fuel writes a line
+such as `lyren: Out of fuel` to stderr and exits 1. Programs built by lyren
+retain normal stdin/stdout and receive no process imports.
 
 For manifests, package resolution, caching and tasks, build the
 [native workspace CLI](../../.x/checks.md). Its driver uses

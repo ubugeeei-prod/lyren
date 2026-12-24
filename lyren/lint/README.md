@@ -54,8 +54,8 @@ profiler or a debugger.
 
 The renderer checks each record before it writes it. It refuses other
 output, including control bytes, and names the input. A trap or
-exhausted fuel stops the task and names the input as well. Up to 200
-findings per input are shown.
+exhausted fuel stops the task and names the input as well, after the
+program's own line about its fuel. Up to 200 findings per input are shown.
 
 ## Cache
 

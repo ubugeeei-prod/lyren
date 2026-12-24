@@ -115,6 +115,7 @@ newline on every run. Stderr reports both times in milliseconds.
 | `bound` | Handles 1–16 in order, EAGAIN for a seventeenth, reuse after join |
 | `fail` | Status 1 after a trap and 7 after `process_exit 7`, both empty, sibling intact |
 | `stream` | Status 3 after a worker's B0 write. Stderr is exactly `lyren: IO error` and a newline |
+| `spent` | Status 1 and an empty result after a worker's last fuel, sibling intact. Stderr is exactly `threads: Out of fuel` and a newline |
 | `join` | EINVAL for a repeated handle, 0 and 17 |
 | `refuse` | EPERM for thirteen process-wide requests in a worker and for `host_finish` in the caller |
 | `private` | Neither side sees the other's write after the spawn |
@@ -200,11 +201,11 @@ or return slots already in use before main. It also matched with
 [loaded.lyr](loaded.lyr) runs the host and the report from their files and
 through [lyren-run](../../../lyren/build/native_darwin.md#programs-in-memory).
 Status, output and messages must be the same and as expected. This covers the
-arguments, a child, the descriptors, the environment, the streams, traps and
-exit codes. Then `vmmap` looks at a program that waits for input. No memory may
-be writable and executable, and SIGTERM must end the program. Another one writes
-into its own code. At last the loader has to refuse damaged objects. Use the
-package from the
+arguments, a child, the descriptors, the environment, the streams, traps, exit
+codes and the name in the report about fuel. Then `vmmap` looks at a program that
+waits for input. No memory may be writable and executable, and SIGTERM must end
+the program. Another one writes into its own code. At last the loader has to
+refuse damaged objects. Use the package from the
 [workspace build](../../../lyren/build/native_darwin.md#workspace-integration)
 and the linked `host` and `report` with their objects in `work`.
 

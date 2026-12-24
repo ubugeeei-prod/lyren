@@ -22,9 +22,20 @@ or host linker is needed by the output.
 The ordinary lowerer reserves 64 bytes per instruction. It maps each
 index to 0x400140 + 64 * index, including forward calls. The entry sets up the
 stack cursors, trap destination and a fixed budget of five billion source
-instructions. Exit 0 means Halt. Invalid execution exits 1. Native
-executables have a fixed budget and do not print trap names. The budget
+instructions. Exit 0 means Halt. Invalid execution exits 1. The budget
 limits instructions and does not bound blocking system calls.
+
+### Exhausted fuel
+
+A native program that has spent its budget writes one line to stderr, such
+as `demo: Out of fuel`, and exits 1. The name is the last part of `argv[0]`.
+Other traps print nothing. On Linux r8 holds the fuel, and only a failed
+charge makes it negative. `elf_report` checks that after every trap and
+writes the line in one `writev` call. The compact tools below carry the
+report, and [program_entry.lyr](program_entry.lyr) lowers user programs with
+it. The programs of lower_entry.lyr stay silent, because the checked-in
+[Linux seed](../../../bootstrap/b0/mlir/#linux-x86-64) is an image of that
+emitter.
 
 Run from `lyren/compiler/backends/native` on Linux x86-64. The tree
 program writes A.
