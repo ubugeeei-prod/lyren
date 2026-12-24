@@ -45,7 +45,7 @@ H=lyren/build/native
 T=tests/compiler/native
 
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$BUILD/bind.lyr"
-cat "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$BUILD/link.lyr"
+bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$BUILD/link.lyr"
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
     "$T/run.lyr" "$T/elf.lyr" "$T/bootstrap.lyr" "$T/cases.lyr" \
     "$T/replay.lyr" "$T/compiler.lyr" "$T/wide.lyr" "$T/layout.lyr" \
@@ -57,7 +57,10 @@ chmod 700 "$BUILD/c0"
 "$BUILD/c0" < "$BUILD/bind.lyr" > "$BUILD/bind.b0"
 "$BUILD/c0" < "$BUILD/link.lyr" > "$BUILD/link.b0"
 "$LOWER0" < "$BUILD/bind.b0" > "$BUILD/bind"
-"$LOWER0" < "$BUILD/link.b0" > "$BUILD/link"
+# LOWER0 refuses the linker, which asks for more than one MiB of memory.
+cat "$N"/{linux_x64,lower_entry}.lyr | "$BUILD/c0" | "$LOWER0" > "$BUILD/lower"
+chmod 700 "$BUILD/lower"
+"$BUILD/lower" < "$BUILD/link.b0" > "$BUILD/link"
 chmod 700 "$BUILD/bind" "$BUILD/link"
 "$BUILD/bind" < "$BUILD/native.lyr" > "$BUILD/native.lrp"
 "$BUILD/link" < "$BUILD/native.lrp" > "$BUILD/native-replay"

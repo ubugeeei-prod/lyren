@@ -1,20 +1,17 @@
 // The longest image that a linker or a lowerer takes, and one record more. The
-// linker for Apple silicon has 4 MiB of memory, and the one for Linux has one.
+// plain lowerer for Linux has one MiB of memory, room for half as many records.
 let check_lengths :=
   | (dir : bytes) : u32 -> (
     let table := import_table 0;
-    let lower := append_bytes dir "lower3";
-    let magic := run_longest dir "./link" table 65536;
+    let magic := run_longest dir "./link" table 262144;
+    let _     := refuse_longer dir "./link" table 262144;
     match magic with
       | 1179403647 -> (
-        let _ := refuse_longer dir "./link" table 65536;
-        let _ := run_longest dir lower "" 131072;
+        let lower := append_bytes dir "lower3";
+        let _     := run_longest dir lower "" 131072;
         refuse_longer dir lower "" 131072
       )
-      | _ -> (
-        let _ := run_longest dir "./link" table 262144;
-        refuse_longer dir "./link" table 262144
-      )
+      | _          -> 0
   )
 
 // Run an image of this many records and give the first word of its program.
@@ -34,26 +31,31 @@ let refuse_longer :=
   | (dir tool table : bytes) (count : u32) : u32 ->
     observe_file dir tool (save_records dir table (count + 1)) 1 ""
 
-// The first record jumps over all others to the last five, which select stdout,
-// write an asterisk and jump back to a Halt behind the records of the imports.
-// Without a linker the import is a function that returns.
+// The first record jumps over all others to the last eight. They select stdout,
+// add 43 to the end of the input, write that asterisk and jump back to a Halt
+// behind the records of the imports. Without a linker the import is a function
+// that returns. The very last record never runs. It makes the first one the
+// target of a branch, whose address a linker keeps beside the last records.
 let save_records :=
   | (dir table : bytes) (count : u32) : bytes -> (
     let path  := append_bytes dir "length.b0";
     let first := sized_image 1 23;
-    let _     := record (first, 0, 12, count - 5);
+    let _     := record (first, 0, 12, count - 8);
     let _     := zeros first 1 21;
     let _     := record (first, 21, 15, 0);
-    let last  := sized_image 1 5;
+    let last  := sized_image 1 8;
     let _     := record (last, 0, 1,  1);
     let _     := record (last, 1, 14, 4);
-    let _     := record (last, 2, 1,  42);
-    let _     := record (last, 3, 19, 0);
-    let _     := record (last, 4, 12, 22);
+    let _     := record (last, 2, 18, 0);
+    let _     := record (last, 3, 1,  43);
+    let _     := record (last, 4, 5,  0);
+    let _     := record (last, 5, 19, 0);
+    let _     := record (last, 6, 12, 22);
+    let _     := record (last, 7, 12, 0);
     let fd    := checked (open_file path 577 384) path;
     let _     := write_part fd table 0 (size table);
     let _     := write_part fd first 0 (size first);
-    let _     := write_halts fd (alloc 65535) (count - 28);
+    let _     := write_halts fd (alloc 65535) (count - 31);
     let _     := write_part fd last 4 (size last);
     let _     := checked (host_close fd) path;
     path

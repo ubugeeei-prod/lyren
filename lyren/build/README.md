@@ -410,11 +410,11 @@ let {public} demo := workspace (
 )
 ```
 
-For this example, concatenate `linux_x64.lyr`, `linux_code.lyr`,
-`linux_records.lyr`, `linux_segments.lyr` and `program_entry.lyr` of the
-[native backend](../compiler/backends/native/) into `native driver.lyr` at the
-workspace root. Run `lyren build //app:main --profile custom` in a scaffolded
-project.
+For this example, let [.x/join.sh](../../.x/join.sh) join `linux_x64.lyr`,
+`linux_code.lyr`, `linux_records.lyr`, `linux_segments.lyr` and
+`program_entry.lyr` of the [native backend](../compiler/backends/native/) into
+`native driver.lyr` at the workspace root. Run
+`lyren build //app:main --profile custom` in a scaffolded project.
 
 The list is the program and its arguments. The CLI runs it like the `run`
 action of a task: in the workspace root with ordinary process permissions,
