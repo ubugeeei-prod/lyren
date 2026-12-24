@@ -17,7 +17,7 @@ until the [measurements](optimizations/order.md#measurements) exist.
 | --- | --- |
 | [Facts](optimizations/facts.md) | Fifteen kinds of checked facts, with examples, and what each one allows |
 | [Rule](optimizations/rule.md) | What Coda cannot express, what every instruction does, how a pass is validated |
-| [Order](optimizations/order.md) | Steps from Wire v0, measurements, open questions |
+| [Order](optimizations/order.md) | Steps, measurements, open questions |
 | [Values](optimizations/values.md) | Values, control flow and checks |
 | [Memory](optimizations/memory.md) | Loads, stores, allocation and layout |
 | [Loops](optimizations/loops.md) | Loops, vectors and parallel work |
@@ -37,10 +37,10 @@ One row is one optimization, whatever the projects call it.
 | Memory | 21 | 0 | 7 | 12 | 2 |
 | Loops | 14 | 0 | 1 | 13 | 0 |
 | Vectors and parallel work | 10 | 0 | 0 | 7 | 3 |
-| Whole program | 23 | 2 | 8 | 12 | 1 |
+| Whole program | 23 | 1 | 8 | 13 | 1 |
 | Machine code | 19 | 1 | 8 | 10 | 0 |
 | JIT techniques | 13 | 1 | 4 | 4 | 4 |
-| Total | 136 | 11 | 31 | 82 | 12 |
+| Total | 136 | 10 | 31 | 83 | 12 |
 
 *Exists* means in Coda or a native lowerer. *Partial* means a narrower form,
 sometimes in a stage before Coda. *No subject* means that Lyren has nothing for
@@ -80,7 +80,7 @@ Every row applies to a compiler that works ahead of time as it stands. The
 
 | Need | Meaning | Comes with [step](optimizations/order.md#steps) |
 | --- | --- | --- |
-| SSA | Blocks with parameters, edges with arguments. One block of Wire v0 is the smallest case | 3 |
+| SSA | Blocks with parameters, edges with arguments. One block is the smallest case | 3 |
 | summary | Effects, failure, termination and size of a function | 4 |
 | target | Instructions, costs and registers of a processor | 6 |
 | types | Widths other than 32, floats, sums, products | 7 |

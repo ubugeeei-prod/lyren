@@ -1,0 +1,135 @@
+// Suite 51 gives the interpreter of Wire v1 the requests of runs.txt, whose
+// lines are `NAME | MODULE | REQUEST | ANSWER`, and the compiled module to
+// the engine of the Wasm suite. A fifth part says what the way through
+// WebAssembly answers instead.
+//
+// A compiler with a mistake shows that the engine notices one. At last the
+// suite looks for a line for every scenario of coda/.x/tests/semantics.jsonl.
+let main :=
+  | (_ : u32) -> (
+    let _    := select_output 2;
+    let _    := require (argc 0 = 3) "usage: coda-runs LOWER0 DIR";
+    let dir  := append_bytes (path_arg 2) "/";
+    let _    := in_child dir "tools" built;
+    let runs := every_line dir (graph_file "runs.txt") evaluated;
+    let _    := report runs " runs got the same answers from the engine\n";
+    let _    := in_child dir "wrong_compiler" controlled;
+    let _    := show "a wrong compiler was noticed\n";
+    let _    := in_child dir "scenarios" searched;
+    show "every scenario has a line in a table\n"
+  )
+
+let task := (
+  | built
+  | evaluated
+  | controlled
+  | searched
+)
+
+let answer_line :=
+  | (dir line : bytes) (use : task) : u32 -> match use with
+    | built      -> build_tools dir
+    | evaluated  -> run_line dir line
+    | controlled -> control dir
+    | searched   -> scenarios_known 0
+
+let build_tools :=
+  | (dir : bytes) : u32 -> (
+    let _ := build_graph dir "run";
+    let _ := build_graph dir "compile";
+    let _ := build_rows dir;
+    let _ := modules_of_numbers dir;
+    build_engine dir
+  )
+
+// A refusal of the interpreter exits with 1. An answer exits with 0, also
+// one that says that there was no result. Only a result or a trap tells what
+// the compiled module has to do.
+let run_line :=
+  | (dir line : bytes) : u32 -> (
+    let input   := part line 1 |> module_path dir;
+    let request := part line 2;
+    let answer  := part line 3;
+    let whole   := append_bytes answer "\n";
+    let text    := with_request dir request input;
+    let exe     := append_bytes dir "run";
+    match get (answer, 0) |> kind_of with
+      | refused -> observe_file dir exe text 1 whole
+      | stopped -> observe_file dir exe text 0 whole
+      | ended   -> (
+        let _ := observe_file dir exe text 0 whole;
+        engine_line dir input request answer line
+      )
+  )
+
+// What an answer says, which starts with `return`, `trap` or `inconclusive`
+// if the request ran.
+let answer_kind := (
+  | ended
+  | stopped
+  | refused
+)
+
+let kind_of : u32 -> answer_kind :=
+  | 105 -> stopped
+  | 114 -> ended
+  | 116 -> ended
+  | _   -> refused
+
+let engine_line :=
+  | (dir input request answer line : bytes) : u32 -> (
+    let fourth := size line - size answer;
+    let other  := match same (slice line fourth (size line)) answer with
+      | true  -> answer
+      | false -> part line 4;
+    match get (other, 0) with
+      | 117 -> not_compiled dir input other
+      | _   -> (
+        let _ := compiled dir input;
+        must_answer dir request (append_bytes other "\n")
+      )
+  )
+
+// Let the compiler write an addition for each subtraction.
+let control :=
+  | (dir : bytes) : u32 -> (
+    let input := module_path dir "basics";
+    let old   := "words.sub   -> plain b (107 + 18 * type)";
+    let new   := "words.sub   -> plain b (106 + 18 * type)";
+    let unit  := write_edited dir "compile.lyr" old new "wrong";
+    let wrong := compile dir unit "wrong";
+    let _     := run dir wrong input (append_bytes dir "case.wasm") false 0;
+    let _     := must_answer dir "100 add 7 5" "return 12\n";
+    must_answer dir "100 sub 7 5" "return 12\n"
+  )
+
+// The lines of pending.txt say what the other scenarios wait for.
+let scenarios_known :=
+  | (_ : u32) : u32 -> (
+    let lines := append_bytes (graph_table "cases.txt") (graph_table "runs.txt")
+      |> append_bytes (graph_table "passes.txt")
+      |> append_bytes (graph_table "pending.txt")
+      |> append_bytes (load_within 16384 "tests/compiler/coda/machine/refused.txt");
+    every_scenario lines (load_within 16384 "coda/.x/tests/semantics.jsonl") 0
+  )
+
+let graph_table :=
+  | (leaf : bytes) : bytes -> graph_file leaf |> load_within 16384
+
+// A row starts with its name in quotes, behind `{"id":`.
+let every_scenario :=
+  | (lines rows : bytes) (start : u32) : u32 -> match start < size rows with
+    | false -> 0
+    | true  -> (
+      let id := slice rows (start + 7) (find rows 34 (start + 7));
+      let _  := match has_line lines id 0 with
+        | true  -> 0
+        | false -> fail (append_bytes "no line for " id);
+      every_scenario lines rows (find rows 10 start + 1)
+    )
+
+let has_line :=
+  | (lines id : bytes) (start : u32) : bool -> match true with
+    | _ when size lines < start + 1 -> false
+    | _ when same (slice lines start (find lines 32 start)) id -> true
+    | _ -> has_line lines id (find lines 10 start + 1)

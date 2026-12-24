@@ -2,8 +2,8 @@
 
 [Plan](../optimizations.md) · [Columns and codes](../optimizations.md#how-to-read-a-row) · [Facts](facts.md) · [Rule](rule.md)
 
-These rows work inside one function and need no memory model. Most of them
-apply to blocks of Wire v0 or to its next version with control flow.
+These rows work inside one function, on a block or on its graph of blocks. They
+need no memory model.
 
 ## Values
 

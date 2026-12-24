@@ -78,7 +78,7 @@ of the semantics. Lyren code reaches it only at the boundaries that
 | Second free, free of a borrowed slot | Does not verify | semantics |
 | Call without room for a frame | Open, see [Q6](order.md#questions) | [chapter 31](../../lyren/.x/spec/31-cost.md#stack-capacity) |
 | A cycle that never ends | It runs forever. That is a behaviour, not an error | semantics |
-| Fuel ends in an interpreter | `inconclusive`. Neither a trap nor divergence | [semantics](../.x/spec/semantics.md#scalar-execution) |
+| Fuel ends in an interpreter | `inconclusive`. Neither a trap nor divergence | [semantics](../.x/spec/semantics.md#execution) |
 
 Checks and their operations stay separate instructions. `load` states its
 interval and its check. A pass that proves the interval replaces the pair with

@@ -1,38 +1,13 @@
 # Coda execution and validation
 
-[Wire v0](../../README.md) · [Wire v1](../../graph/README.md) ·
-[Cases](../tests/semantics.jsonl)
+[Wire v1](../../graph/README.md) · [Scenarios](../tests/semantics.jsonl)
 
-This contract is independent of a source language. The scalar fragment
-defines Wire v0, and version 1 adds a graph of blocks. The rules for memory
-are requirements for a later version. No reader accepts them yet.
+This contract is independent of a source language. The
+[form](../../graph/README.md) of a module says which ones are valid. The rules
+for memory are requirements for a later version. No reader accepts them yet.
 
-## Scalar execution
+## Execution
 
-Validate the entire module first. Invoke an export at its declared arity.
-Values are elements of the integers modulo 2^32. Signed wire literals
-map to residues. Compare return bits without host signed overflow.
-A frame consists of function, next instruction index and an ordered
-vector initially containing arguments. A stack also records suspended
-caller frames. Each transition takes exactly one of the following steps.
-
-* Constant appends its residue. Add, sub and mul append the corresponding
-  residue on the two indexed operands. Advance the instruction index.
-* Call snapshots argument values in operand order, advances and suspends
-  the caller, then pushes a fresh callee frame. There is no implicit
-  continuation value in the module.
-* At end of block select the return index. Pop and append to the waiting
-  caller, or finish with the selected value at the outermost return.
-
-Every listed instruction runs, even when its result is unused. A recursive
-cycle can diverge. A fuel stop, host stack exhaustion or engine limit is
-inconclusive for mathematical divergence. A bounded interpreter charges
-one unit before each transition, including return. Entry setup costs zero.
-A verifier rejection precedes execution and has no trace.
-
-## Version 1
-
-The [form of Wire v1](../../graph/README.md) says which modules are valid.
 Validate the entire module first, including blocks and functions that
 nothing reaches. Every rule below then gives one result or one trap.
 
@@ -57,9 +32,13 @@ one of the following steps.
 
 A block that runs again defines its values again. Dominance ensures that no
 operand refers to a value of an earlier pass that this pass has not
-defined. A bounded interpreter charges one unit before each transition, so
-an instruction costs one unit and so does the ending of a block. A run that
-stops for lack of fuel or room is inconclusive.
+defined. Every instruction on the way runs, even when nothing uses its result.
+
+A run may never end. A bounded interpreter charges one unit before each
+transition, so an instruction costs one unit and so does the ending of a
+block. To start an export costs nothing. A run that stops for lack of fuel or
+room is inconclusive. That is no answer to whether it would end. A module that
+the verifier refuses has no run at all.
 
 ### Traps and order
 
@@ -132,5 +111,5 @@ body. A required failed validation blocks publication.
 A proof record names the input and output, rule, side conditions,
 simulation relation and checker revision. Recompute obligations from
 both bodies. Never trust optimizer assertions or count passing samples
-as a proof. Keep evidence outside emitted programs. Wire v0 verification
-alone establishes none of the future lowering claims.
+as a proof. Keep evidence outside emitted programs. That a module is valid
+says nothing about the code that a lowering makes of it.
