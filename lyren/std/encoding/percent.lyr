@@ -1,0 +1,78 @@
+// Texts inside of a URL. RFC 3986 keeps letters, digits and the four
+// characters - . _ ~ as they are. Every other byte stands there as % and two
+// hexadecimal digits, so the text can be any part of the URL.
+let env.package.encoding.hex
+let env.package.num.digits.(symbol)
+let env.package.text.ascii
+
+let {public} encode :=
+  | (text : bytes) : bytes -> (
+    let result := width_from text 0 0 |> alloc;
+    encode_from text result 0 0
+  )
+
+let width_from :=
+  | (text : bytes) (at sum : u32) : u32 -> match at < size text with
+    | false -> sum
+    | true  -> match stays (get (text, at)) with
+      | true  -> width_from text (at + 1) (sum + 1)
+      | false -> width_from text (at + 1) (sum + 3)
+
+let encode_from :=
+  | (text result : bytes) (from at : u32) : bytes -> match from < size text with
+    | false -> result
+    | true  -> (
+      let byte := get (text, from);
+      match stays byte with
+        | true  -> (
+          let _ := put (result, at, byte);
+          encode_from text result (from + 1) (at + 1)
+        )
+        | false -> (
+          let _ := put (result, at, 37);
+          let _ := put (result, at + 1, symbol (byte / 16) |> ascii.to_upper);
+          let _ := put (result, at + 2, symbol (byte % 16) |> ascii.to_upper);
+          encode_from text result (from + 1) (at + 3)
+        )
+    )
+
+let stays :=
+  | (code : u32) : bool -> match code with
+    | 45  -> true
+    | 46  -> true
+    | 95  -> true
+    | 126 -> true
+    | _   -> ascii.alphanumeric code
+
+// What a text means, or the index of the first character that is wrong: one
+// behind % that is no digit. The index is the end of the text if it ends
+// before the second digit.
+let {public} decoded := (
+  | means bytes
+  | wrong u32
+)
+
+let {public} decode :=
+  | (text : bytes) : decoded -> decode_from text (held text 0 0 |> alloc) 0 0
+
+let held :=
+  | (text : bytes) (at sum : u32) : u32 -> match at < size text with
+    | false -> sum
+    | true  -> match get (text, at) with
+      | 37 -> held text (at + 3) (sum + 1)
+      | _  -> held text (at + 1) (sum + 1)
+
+let decode_from :=
+  | (text data : bytes) (from at : u32) : decoded -> match from < size text with
+    | false -> means data
+    | true  -> match get (text, from) with
+      | 37 -> match hex.byte_at text (from + 1) with
+        | hex.fails  place -> wrong place
+        | hex.stands byte  -> (
+          let _ := put (data, at, byte);
+          decode_from text data (from + 3) (at + 1)
+        )
+      | _  -> (
+        let _ := put (data, at, get (text, from));
+        decode_from text data (from + 1) (at + 1)
+      )

@@ -111,7 +111,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
 | `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | None | `views`, `storage` | alloc | large |
 | `fmt` | `printf` family of `stdio.h`, `wchar.h`, `inttypes.h`, `fmtmsg.h`, Go `fmt` | Prelude: [text holes](../interpret/README.md#text) for words and texts | `dictionaries`, `closures`, `floats` for floats | caller's | large |
-| `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Library: [numerals of a word](num/README.md#numerals). Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
+| `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Library: [numerals of a word](num/README.md#numerals), [texts in quotes](encoding/README.md#texts-inside-of-other-texts). Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
 
 ### Numbers
 
@@ -204,7 +204,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `net` | `sys/socket.h`, `sys/un.h`, `netinet/in.h`, `netinet/tcp.h`, `net/if.h`, Go `net` | None | `services`, `destructors`, `tasks`, `io` module | net | large |
 | `net.address` | `arpa/inet.h`, `netinet/in.h`, Go `net/netip` | None | `integers`, `views` | none | small |
 | `net.resolve` | `netdb.h`, Go `net` | None | `services` | net | medium |
-| `net.url` | Go `net/url` | None | `views`, `text.builder` module | none | small |
+| `net.url` | Go `net/url` | Library: [percent signs](encoding/README.md#texts-inside-of-other-texts), without the parts of a URL | `views`, `text.builder` module | none | small |
 | `net.http` | Go `net/http`, `net/http/httptrace`, `net/http/httputil` | None | `net`, `task` modules, `net.tls` for HTTPS | net | large |
 | `net.http.cookie` | Go `net/http/cookiejar` | None | `map`, `time` modules | none | small |
 | `net.http.gateway` | Go `net/http/cgi`, `net/http/fcgi` | None | `net.http`, `process` modules | net, process | small |
@@ -223,7 +223,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `encoding.json` | Go `encoding/json`, `encoding/json/jsontext`, `encoding/json/v2` | Tool: [language server](../lsp/README.md), [example reader](../.x/examples/json/README.md) | `views`, `storage`. Typed values also need `comptime`. | alloc | large |
 | `encoding.csv` | Go `encoding/csv` | None | `views`, `text.scan` module | none | small |
 | `encoding.xml` | Go `encoding/xml` | None | `views`, `storage` | alloc | large |
-| `encoding.html` | Go `html` | Library: [escaped static pages](doc/README.md) | `storage` | none | small |
+| `encoding.html` | Go `html` | Library: [entities](encoding/README.md#texts-inside-of-other-texts), written only, and [escaped static pages](doc/README.md) | `storage` | none | small |
 | `encoding.html.template` | Go `html/template` | None | `text.template` module | caller's | large |
 | `encoding.mime` | Go `mime`, `mime/multipart`, `mime/quotedprintable`, `net/mail` | None | `views`, `net.line` module | none | medium |
 | `encoding.pem` | Go `encoding/pem` | None | `encoding.base64` module | none | small |

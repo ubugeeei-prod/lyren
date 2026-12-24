@@ -1,0 +1,137 @@
+// Texts in quotes, as a Lyren source holds them. A quote, a backslash and
+// every byte that is not printable ASCII stand behind a backslash, so any
+// region of bytes becomes one line.
+let env.package.encoding.hex
+let env.package.text.ascii.(printable)
+
+let {public} encode :=
+  | (text : bytes) : bytes -> (
+    let quoted := alloc (width text);
+    let _      := into quoted text 0;
+    quoted
+  )
+
+// How many bytes a text takes in quotes.
+let {public} width :=
+  | (text : bytes) : u32 -> width_from text 0 2
+
+let width_from :=
+  | (text : bytes) (at sum : u32) : u32 -> match at < size text with
+    | false -> sum
+    | true  -> (
+      let count := match form_of (get (text, at)) with
+        | itself   -> 1
+        | letter _ -> 2
+        | number   -> 4;
+      width_from text (at + 1) (sum + count)
+    )
+
+// Put a text in quotes into a region from an index on. The answer is the
+// index after it. The program stops where the region ends, as put does.
+let {public} into :=
+  | (region text : bytes) (at : u32) : u32 -> (
+    let stop := put_one region 34 at |> put_from region text 0;
+    put_one region 34 stop
+  )
+
+let put_from :=
+  | (region text : bytes) (from at : u32) : u32 -> match from < size text with
+    | false -> at
+    | true  -> put_byte region (get (text, from)) at
+      |> put_from region text (from + 1)
+
+let put_byte :=
+  | (region : bytes) (byte at : u32) : u32 -> match form_of byte with
+    | itself      -> put_one region byte at
+    | letter code -> put_one region 92 at |> put_one region code
+    | number -> put_one region 92 at |> put_one region 120 |> hex.put_byte region byte
+
+let put_one :=
+  | (region : bytes) (code at : u32) : u32 -> (
+    let _ := put (region, at, code);
+    at + 1
+  )
+
+// How a byte stands in quotes: as it is, as a letter behind a backslash, or
+// as \x and two digits.
+let form := (
+  | itself
+  | letter u32
+  | number
+)
+
+let form_of :=
+  | (byte : u32) : form -> match byte with
+    | 9  -> letter 116
+    | 10 -> letter 110
+    | 13 -> letter 114
+    | 34 -> letter 34
+    | 92 -> letter 92
+    | _ when printable byte -> itself
+    | _                     -> number
+
+// What a text in quotes means, or the index of the first byte that has no
+// meaning there. The index is the end of the text if the last quote is
+// missing.
+let {public} decoded := (
+  | means bytes
+  | wrong u32
+)
+
+let {public} decode :=
+  | (quoted : bytes) : decoded -> match size quoted with
+    | 0 -> wrong 0
+    | _ -> match get (quoted, 0) with
+      | 34 -> decode_from quoted (held quoted 1 0 |> alloc) 1 0
+      | _  -> wrong 0
+
+// How many bytes stand between the quotes. Each escape is one of them.
+let held :=
+  | (quoted : bytes) (at sum : u32) : u32 -> match at < size quoted with
+    | false -> sum
+    | true  -> match get (quoted, at) with
+      | 34 -> sum
+      | 92 -> held quoted (escape_end quoted (at + 1)) (sum + 1)
+      | _  -> held quoted (at + 1) (sum + 1)
+
+let escape_end :=
+  | (quoted : bytes) (at : u32) : u32 -> match at < size quoted with
+    | false -> at
+    | true  -> match get (quoted, at) with
+      | 120 -> at + 3
+      | _   -> at + 1
+
+let decode_from :=
+  | (quoted text : bytes) (at count : u32) : decoded -> match at < size quoted with
+    | false -> wrong at
+    | true  -> (
+      let code := get (quoted, at);
+      match code with
+        | 34 -> match at + 1 = size quoted with
+          | true  -> means text
+          | false -> wrong (at + 1)
+        | 92 -> match escape quoted (at + 1) with
+          | hex.fails  place -> wrong place
+          | hex.stands byte  -> (
+            let _ := put (text, count, byte);
+            decode_from quoted text (escape_end quoted (at + 1)) (count + 1)
+          )
+        | _ when printable code -> (
+          let _ := put (text, count, code);
+          decode_from quoted text (at + 1) (count + 1)
+        )
+        | _                     -> wrong at
+    )
+
+// The byte that an escape stands for, from the index after the backslash.
+let escape :=
+  | (quoted : bytes) (at : u32) : hex.spelled -> match at < size quoted with
+    | false -> hex.fails at
+    | true  -> match get (quoted, at) with
+      | 110 -> hex.stands 10
+      | 114 -> hex.stands 13
+      | 116 -> hex.stands 9
+      | 34  -> hex.stands 34
+      | 92  -> hex.stands 92
+      | 120 -> hex.byte_at quoted (at + 1)
+      | _   -> hex.fails at
