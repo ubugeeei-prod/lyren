@@ -24,8 +24,8 @@ let main :=
     let _      := report costs " runs took the stated steps before and after them\n";
     let _      := every_line dir (graph_file "sweep.txt") swept;
     let _      := show "the passes keep each operation for all 8-bit inputs\n";
-    let _      := in_child dir "wrong_rule"  controlled;
-    let _      := in_child dir "wrong_graph" controlled;
+    let _      := in_child dir "wrong_rule"  noticed;
+    let _      := in_child dir "wrong_graph" dropped;
     let _      := show "a wrong rule was noticed, and an invalid graph dropped\n";
     let _      := every_seed dir "tame " generated 1 40;
     let _      := every_seed dir "wild " generated 1 40;
@@ -39,20 +39,22 @@ let task := (
   | unchanged
   | counted
   | swept
-  | controlled
+  | noticed
+  | dropped
   | generated
 )
 
 let answer_line :=
   | (dir line : bytes) (use : task) : u32 -> match use with
-    | built      -> build_tools dir
-    | bounded    -> observe dir (append_bytes dir "bounds") (alloc 0) 0 (alloc 0)
-    | rewritten  -> rewrite_line dir line
-    | unchanged  -> keep_line dir line
-    | counted    -> step_line dir line
-    | swept      -> sweep_line dir line
-    | controlled -> control dir line
-    | generated  -> compare_line dir line
+    | built     -> build_tools dir
+    | bounded   -> observe dir (append_bytes dir "bounds") (alloc 0) 0 (alloc 0)
+    | rewritten -> rewrite_line dir line
+    | unchanged -> keep_line dir line
+    | counted   -> step_line dir line
+    | swept     -> sweep_line dir line
+    | noticed   -> notice_rule dir line
+    | dropped   -> drop_graph dir line
+    | generated -> compare_line dir line
 
 let build_tools :=
   | (dir : bytes) : u32 -> (
@@ -163,29 +165,31 @@ let sweep_line :=
       |> must_run dir (append_bytes dir "swept.json") (part line 1)
 
 // Build the passes with a mistake. A rule with a wrong result leaves a valid
-// module, so only a run can notice it. Code that uses other values is
-// refused by the verifier, and then the old code has to stay.
-let control :=
-  | (dir name : bytes) : u32 -> match same name "wrong_rule" with
-    | true  -> (
-      let old := "words.sub   -> sum b type v y x";
-      let _   := build_edited dir name old "words.sub   -> sum b type v y y";
-      let _   := optimized dir name "write fold" (append_bytes dir "sweep.json")
-        "swept.json";
-      let request := "150000 sub 127 0 1 -1 2 31 32 64 -2147483648";
-      must_run dir (append_bytes dir "swept.json") request "return 1\n"
-    )
-    | false -> (
-      let old   := "(stand.spare + 2 * v) n";
-      let _     := build_edited dir name old "(stand.spare + 2 * v) (n + 1)";
-      let input := module_path dir "joins";
-      let exe   := append_bytes dir name;
-      let whole := with_request dir "report dead" input;
-      let _     := observe_file dir exe whole 0
-        "dead main refused G1@main.0.0\ncells 52 52\n";
-      let again := with_request dir "write dead" input;
-      load input |> observe_file dir exe again 0
-    )
+// module, so only a run can notice it.
+let notice_rule :=
+  | (dir name : bytes) : u32 -> (
+    let old     := "words.sub   -> sum b type v y x";
+    let _       := build_edited dir name old "words.sub   -> sum b type v y y";
+    let input   := append_bytes dir "sweep.json";
+    let _       := optimized dir name "write fold" input "swept.json";
+    let request := "150000 sub 127 0 1 -1 2 31 32 64 -2147483648";
+    must_run dir (append_bytes dir "swept.json") request "return 1\n"
+  )
+
+// Code that uses other values is refused by the verifier, and then the old
+// code has to stay.
+let drop_graph :=
+  | (dir name : bytes) : u32 -> (
+    let old   := "(stand.spare + 2 * v) n";
+    let _     := build_edited dir name old "(stand.spare + 2 * v) (n + 1)";
+    let input := module_path dir "joins";
+    let exe   := append_bytes dir name;
+    let whole := with_request dir "report dead" input;
+    let _     := observe_file dir exe whole 0
+      "dead main refused G1@main.0.0\ncells 52 52\n";
+    let again := with_request dir "write dead" input;
+    load input |> observe_file dir exe again 0
+  )
 
 let build_edited :=
   | (dir name old new : bytes) : u32 -> (
