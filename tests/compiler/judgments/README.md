@@ -126,9 +126,12 @@ changes once the evaluator can run it.
 | [division_numerals](cases/division_numerals.lyr) | minus_numerals | Two numerals, as for a difference. |
 | [division_dynamic](cases/division_dynamic.lyr) | difference | A divisor that may be zero infers the failure effect of the check that [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) asks for. |
 | [division_pure](cases/division_pure.lyr) | division_dynamic | A signature without `fail` refuses that division. |
-| [division_branch](cases/division_branch.lyr) | division_dynamic | An earlier arm proves the divisor nonzero, so inferring `fail` would be wrong, and evidence is not read yet. |
-| [division_guard](cases/division_guard.lyr) | division_branch | So may a guard. |
-| [division_both](cases/division_both.lyr) | division_branch | And so may the left operand of `&&`. |
+| [division_branch](cases/division_branch.lyr) | division_pure | An unguarded arm for 0 proves the divisor of the later arms nonzero, so the division needs no check. |
+| [division_zero](cases/division_zero.lyr) | division_branch | The arm for 0 itself refutes that divisor, which no chapter makes an error here. |
+| [division_one](cases/division_one.lyr) | division_branch | An arm for another number leaves zero possible. |
+| [division_later](cases/division_later.lyr) | division_branch | So does a guarded arm for 0. |
+| [division_guard](cases/division_guard.lyr) | division_dynamic | A guard may prove the divisor nonzero, and guards are not read as evidence yet. |
+| [division_both](cases/division_both.lyr) | division_guard | So may the left operand of `&&`. |
 | [division_known](cases/division_known.lyr) | division_dynamic | A name whose declaration is a zero numeral is a known zero, unlike an input. |
 | [division_value](cases/division_value.lyr) | difference | `div` as a function value is unsupported. |
 | [division_partial](cases/division_partial.lyr) | division_value | So is a division of one operand. |
