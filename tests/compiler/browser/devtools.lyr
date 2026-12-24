@@ -5,8 +5,8 @@
 // one, so all of them have the number 1.
 
 // The process, this side's ends of the pipes and the last message. The events
-// are two bytes: 1 for a page that opens and 2 once it has loaded, then how many
-// exceptions no script caught.
+// are three bytes: 1 for a page that opens and 2 once it has loaded, how many
+// exceptions no script caught, and how many workers there are.
 let browser := new (
   process  : u32,
   commands : u32,
@@ -47,13 +47,16 @@ let start_browser :=
     let process := checked started program;
     drop 3;
     drop 4;
-    browser (
+    let b := browser (
       process  := process,
       commands := commands,
       answers  := answers,
       message  := alloc 8192,
-      events   := alloc 2
-    )
+      events   := alloc 3
+    );
+    ask (whole_browser b) "Target.setDiscoverTargets"
+      ["\"discover\":true,\"filter\":[{\"type\":\"worker\"}]"];
+    b
   )
 
 // Keep the pipes from getting the numbers 3 and 4.
@@ -164,7 +167,7 @@ let finds :=
   )
 
 // Search until a node is there, for what a page does after its answer to a key.
-// So many searches take a few seconds, or a minute on a busy machine.
+// So many searches take about half a minute.
 let awaits :=
   | (p : page) (query : bytes) : () ->
     awaits_within 5000 p query (search_for p query)
@@ -232,6 +235,21 @@ let throws :=
     match found with
       | _ when found = wanted -> ()
       | _ -> misses p [digits wanted, " exceptions expected, ", digits found, " found"]
+  )
+
+// Wait until the pages have this many workers. The browser ends one that never
+// returns about a second after its page has given it up.
+let workers :=
+  | (p : page) (wanted : u32) : () -> (
+    let page (within := b, ..) := p;
+    let browser (events := events, ..) := b;
+    match wanted with
+      | _ when get (events, 2) = wanted -> ()
+      | _ -> (
+        hear p (append_bytes "this many workers: " (digits wanted)) 0;
+        note b;
+        workers p wanted
+      )
   )
 
 // Press a key until the focus is on the node of a selector.
@@ -375,6 +393,10 @@ let note :=
         put (events, 0, 2 * opened)
       | _ when prefix_at said "{\"method\":\"Runtime.exceptionThrown\"" 0 0 ->
         put (events, 1, get (events, 1) + 1)
+      | _ when prefix_at said "{\"method\":\"Target.targetCreated\"" 0 0    ->
+        put (events, 2, get (events, 2) + 1)
+      | _ when prefix_at said "{\"method\":\"Target.targetDestroyed\"" 0 0  ->
+        put (events, 2, get (events, 2) - 1)
       | _                                                                   -> 0;
     ()
   )
