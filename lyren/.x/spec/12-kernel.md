@@ -94,7 +94,8 @@ equations from tactics, compiler optimizations or ownership evidence.
 
 [Two libraries](../../compiler/dependent/faces.md) already compute with the
 faces and systems of this section. The [dependent checker](../../compiler/dependent/)
-has no dimensions, systems or composition yet.
+has no dimensions, systems or composition yet. [Its plan](../../compiler/dependent/cubical.md)
+says in which order they come and what the kernel checks.
 
 ## Path induction
 
