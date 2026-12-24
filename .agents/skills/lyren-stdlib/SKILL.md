@@ -30,5 +30,8 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    against [service fixtures](../../../lyren/.x/tests/services/).
 4. Run `./x std_tests`, then `./x check`. Verify the new case is named
    in output or covered by its named group. Run the corresponding native
-   replay when an operation also has generated cases. Document results per
-   profile. Do not add ambient OS access, entropy or a heap fallback.
+   replay when an operation also has generated cases. The suites of the
+   [modules](../../../lyren/std/README.md#modules) run in
+   [suite 53](../../../tests/compiler/std/README.md) of the native replay.
+   Document results per profile. Do not add ambient OS access, entropy or a
+   heap fallback.
