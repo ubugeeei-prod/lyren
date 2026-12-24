@@ -345,8 +345,8 @@ Each of these changes made the replay fail when it was tried.
   `heap+9`, then the runtime stops it with `fault: a live slot has no
   owner`.
 - A closed provider keeps its number: case arena_loop prints thirteen
-  steps, down to `a+4 a-4`, then the runtime stops it with `fault: too
-  many providers`.
+  steps, down to `a+4 a-4`, then the runtime stops it with `fault: provider
+  table full`.
 - An arm never drops what it still holds: case match_tree prints
   `heap+1`, then the runtime stops it with `fault: a live slot has no
   owner`.

@@ -77,7 +77,8 @@ one filter. The request names the build restriction: `G` none, `H`
 main's value after the outcome, see [Values](#values). A malformed image
 or table is an unsupported tree, and a table's links are not checked,
 as an image's are not. Join [runtime.lyr](runtime.lyr),
-[runtime_integers.lyr](runtime_integers.lyr) and the program with one LF
+[runtime_integers.lyr](runtime_integers.lyr),
+[runtime_events.lyr](runtime_events.lyr) and the program with one LF
 between them and compile the result with C0.
 
 ```text
@@ -194,7 +195,7 @@ let main :=
     let m := machine_new 0;
     let (outcome, result) := lr_main m;
     let _ := machine_finish m outcome result 0;
-    report_word outcome result
+    report_word m outcome result
   )
 ```
 
@@ -369,6 +370,12 @@ value. [Lowering](lowering.md) gives the rules: the order of evaluation,
 unwinding, calls, matches and handlers.
 
 ## Runtime
+
+runtime.lyr keeps the words, the texts and the providers of a machine and
+prints a value. runtime_events.lyr lays out its tables, grants and drops the
+slots and shows what happened to each. It defines `machine_write`,
+`machine_log`, `machine_fault` for a broken rule and `machine_full` for a full
+table, which the shared files and the helpers of [cells.lyr](cells.lyr) call.
 
 A machine holds the providers, the slots they granted and the provider
 that serves the next request. The heap is provider zero. A request on a
