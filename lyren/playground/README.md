@@ -7,7 +7,7 @@ WebAssembly and runs them in a worker.
 | Module | Source | Role |
 | --- | --- | --- |
 | compiler | [compiler.b0](../bootstrap/c0/core/compiler.b0) itself | Check, and Run: S0 to B0 |
-| backend | [templates.lyr, lower.lyr and wasm1.lyr](../compiler/backends/wasm/) | Run: B0 to a wasm1 module |
+| backend | [wasm1.lyr](../compiler/backends/wasm/wasm1.lyr) | Run: B0 to a wasm1 module |
 | locate | [locate.lyr](locate.lyr) | Place a rejection in the editor |
 | inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
 | share | [share.lyr](share.lyr) | Encode and decode a shared address |
@@ -44,7 +44,7 @@ wasm=lyren/compiler/backends/wasm
 page=lyren/playground
 "$seed" < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-cat "$wasm"/{templates,lower,wasm1}.lyr > "$work/backend.lyr"
+bash .x/join.sh "$wasm/wasm1.lyr" > "$work/backend.lyr"
 "$work/c0" < "$work/backend.lyr" > "$work/backend.b0"
 "$seed" < "$work/backend.b0" > "$work/wasm1"
 chmod 700 "$work/wasm1"

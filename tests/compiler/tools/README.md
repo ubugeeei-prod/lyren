@@ -15,8 +15,8 @@ existing workspace test files. The latter are `diagnostics.lyr`,
 `lyren/build/tests/`. Bind and link that unit. Keep the usual workspace
 filters, including tasks, help, diagnostics, plan and C0. The filter test
 also requires the `wasm` sibling and its `wasm.id` file. The builder
-compiles `templates.lyr`, `lower.lyr` and `wasm1.lyr` of
-`lyren/compiler/backends/wasm`.
+compiles `wasm1.lyr` of `lyren/compiler/backends/wasm` with the modules that it
+imports.
 
 The [workspace runner](../../../lyren/build/tests/workspace.lyr) calls
 `tool_tests (work, tools)` after staging the package. Use a fresh private

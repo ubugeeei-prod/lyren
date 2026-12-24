@@ -1,7 +1,7 @@
 # B0 to WebAssembly
 
-Compile [templates.lyr](templates.lyr), [lower.lyr](lower.lyr) and exactly one
-entry file ([wasm1.lyr](wasm1.lyr) or [wasi1.lyr](wasi1.lyr)) with C0. The
+Join one entry file, [wasm1.lyr](wasm1.lyr) or [wasi1.lyr](wasi1.lyr), with the
+modules that it imports and compile the unit with C0. The
 result consumes one [B0 image](../../../bootstrap/b0/) from standard input and
 writes a WebAssembly binary. It supports programs with one MiB of
 [memory](../../../bootstrap/b0/README.md#memory) and rejects an image that
@@ -9,26 +9,26 @@ asks for more. Check the process status before using the output. The reader
 validates all records before emission,
 including unreachable instructions. The limit is 65,536 instructions. A
 longer image ends with exit 1 after the line `image limit`.
-lower.lyr holds the validation and the lowering both targets share, and
-templates.lyr the function bodies that every module has. Each
+[lower.lyr](lower.lyr) holds the validation and the lowering both targets share,
+and [templates.lyr](templates.lyr) the function bodies that every module has. Each
 entry file holds its target's types, imports, memory and exports, its
 Read and Write bodies and its generator, so neither emitter carries the
 other target's code. What a module may take of its host and give to it is
 decided by the [boundary modules](abi/README.md).
 
-On Linux x86-64, run these commands from `lyren/compiler/backends/wasm`. Check each command before continuing.
+On Linux x86-64, run these commands from the repository root. Check each command before continuing.
 
 ```
 set -e
 work=$(mktemp -d)
-seed=../../../bootstrap/b0/mlir/linux0.static
-"$seed" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
+seed=lyren/bootstrap/b0/mlir/linux0.static
+"$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-cat templates.lyr lower.lyr wasm1.lyr > "$work/lower.lyr"
+bash .x/join.sh lyren/compiler/backends/wasm/wasm1.lyr > "$work/lower.lyr"
 "$work/c0" < "$work/lower.lyr" > "$work/lower.b0"
 "$seed" < "$work/lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-"$work/c0" < ../../examples/tree.lyr > "$work/tree.b0"
+"$work/c0" < lyren/compiler/examples/tree.lyr > "$work/tree.b0"
 "$work/lower" < "$work/tree.b0" > "$work/tree.wasm"
 ```
 
@@ -48,7 +48,7 @@ The module exposes only byte I/O. Halt discards any remaining operands.
 
 ## WASI Preview 1 command
 
-Select `wasi1.lyr` in the first command above. The core module exports
+Join `wasi1.lyr` instead of `wasm1.lyr` above. The core module exports
 `_start: () → ()` and `memory`. It imports only `fd_read` and `fd_write`
 from `wasi_snapshot_preview1`, both with four i32 parameters and one i32
 errno result. Run a fresh instance with a Preview 1 command host.
