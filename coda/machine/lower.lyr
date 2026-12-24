@@ -56,10 +56,12 @@ let {public} function :=
   )
 
 let passable :=
-  | (b : bytes) (list : u32) : u32 ->
-    match cells.load b list < registers.last_free + 1 with
-      | true  -> 0
-      | false -> text.stop "unsupported number of inputs"
+  | (b : bytes) (list : u32) : u32 -> (
+    let count := cells.load b list;
+    match count with
+      | _ when count < registers.last_free + 1 -> 0
+      | _ -> text.stop "unsupported number of inputs"
+  )
 
 // Take values from x0, x1 and so on.
 let arrive :=
@@ -70,9 +72,9 @@ let arrive :=
   )
 
 let arrive_from :=
-  | (b : bytes) (v spot stop : u32) : u32 -> match spot = stop with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (v spot stop : u32) : u32 -> match spot with
+    | _ when spot = stop -> 0
+    | _ -> (
       let _ := tables.spot b v |> moves.add b spot v;
       arrive_from b (v + 1) (spot + 1) stop
     )
@@ -86,25 +88,25 @@ let pass :=
   )
 
 let pass_from :=
-  | (b : bytes) (at stop spot : u32) : u32 -> match at = stop with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (at stop spot : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
       let v := cells.load b at;
       let _ := moves.add b (tables.spot b v) v spot;
       pass_from b (at + 2) stop (spot + 1)
     )
 
 let blocks :=
-  | (b : bytes) (room reached k to : u32) : u32 -> match k = reached with
-    | true  -> to
-    | false -> (
+  | (b : bytes) (room reached k to : u32) : u32 -> match k with
+    | _ when k = reached -> to
+    | _ -> (
       let n        := flow.nth b reached k;
       let list     := flow.start b n;
       let v        := flow.first_value b n + cells.load b list;
       let last     := flow.ending b n;
-      let follower := match k + 1 = reached with
-        | true  -> no_block
-        | false -> flow.nth b reached (k + 1);
+      let follower := match k with
+        | _ when k + 1 = reached -> no_block
+        | _                      -> flow.nth b reached (k + 1);
       jumps.start_block b n to
         |> body b n (code.after_list b list) last v 0
         |> ending b room last follower
@@ -116,9 +118,9 @@ let no_block := 65535
 let body :=
   | (b : bytes) (n at stop v i to : u32) : u32 -> (
     let _ := witness.stand b n i;
-    match at = stop with
-      | true  -> to
-      | false -> (
+    match at with
+      | _ when at = stop -> to
+      | _ -> (
         let next := match code.form b at with
           | words.literal  -> compute.instruction b at v to
           | words.pair     -> compute.instruction b at v to
@@ -168,9 +170,9 @@ let collect :=
   )
 
 let collect_from :=
-  | (b : bytes) (at stop v : u32) : u32 -> match at = stop with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (at stop v : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
       let from := cells.load b at;
       let _    := moves.add b (tables.spot b from) from (tables.spot b v);
       collect_from b (at + 2) stop (v + 1)
@@ -179,10 +181,11 @@ let collect_from :=
 let last_edge :=
   | (b : bytes) (follower way to : u32) : u32 -> (
     let _    := collect b way;
+    let n    := cells.load b way;
     let next := moves.settle b to;
-    match cells.load b way = follower with
-      | true  -> next
-      | false -> jumps.to_block b arm64.jump (cells.load b way) next
+    match n with
+      | _ when n = follower -> next
+      | _                   -> jumps.to_block b arm64.jump n next
   )
 
 // Take an edge if the branch w goes. An edge with moves has them right
@@ -202,10 +205,10 @@ let case_edge :=
 
 // Take the first edge if the branch w goes, or else the second one.
 let two_ways :=
-  | (b : bytes) (follower w yes no to : u32) : u32 ->
-    match cells.load b yes = follower with
-      | true  -> case_edge b (arm64.unless w) no to |> last_edge b follower yes
-      | false -> case_edge b w yes to |> last_edge b follower no
+  | (b : bytes) (follower w yes no to : u32) : u32 -> match follower with
+    | _ when cells.load b yes = follower ->
+      case_edge b (arm64.unless w) no to |> last_edge b follower yes
+    | _ -> case_edge b w yes to |> last_edge b follower no
 
 let cases :=
   | (b : bytes) (follower x way left to : u32) : u32 -> match left with
@@ -247,9 +250,8 @@ let on_flags :=
 let way_for :=
   | (b : bytes) (n way left : u32) : u32 -> match left with
     | 1 -> way
-    | _ -> match cells.load4 b (way - 4) = n with
-      | true  -> way
-      | false -> (
-        let (following, rest) := code.next_edge b way left;
-        way_for b n following rest
-      )
+    | _ when cells.load4 b (way - 4) = n -> way
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      way_for b n following rest
+    )
