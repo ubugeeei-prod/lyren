@@ -1,0 +1,64 @@
+# Worker threads
+
+An LRP5 program runs scoped workers, each on a thread of the operating system.
+These rules hold on macOS and on Linux x86-64.
+[One fixture](../../../../tests/compiler/workers/) checks them on both systems.
+The four imports are in [thread_process.lyr](thread_process.lyr).
+
+```lyren
+let start_job :=
+  | (job : u32) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> host_finish (run_job job)
+      | _ -> handle
+  )
+```
+
+- `host_spawn 0` returns twice, like `host_fork`. A new thread receives 0
+  and a private copy of the caller's B0 memory, both stacks and the
+  `host_scratch` slice, taken at the call. The copy costs more in a program
+  that [asks for more memory](../../../.x/spec/s0/README.md#memory). The thread
+  has its own fuel and native stack. The caller receives the lowest free handle
+  from 1 to 16. Neither side sees a later write by the other.
+- `host_finish result` keeps the bytes for the join and ends the worker with
+  status 0. A trap gives status 1, and a worker without fuel writes the
+  same line as a process. `process_exit n` ends only the worker.
+  A worker has no B0 streams: Read or Write gives status 3 and the
+  runtime's I/O message on stderr.
+- `host_join (handle, buffer)` waits until the worker has ended, copies at most
+  `size buffer` bytes, releases the worker and returns the status and the
+  full result length. A joined or unknown handle gives EINVAL and zero
+  without waiting. `host_thread 0` returns the low word of the kernel
+  thread ID.
+- A spawn returns EAGAIN while 16 handles are unjoined, or the error of the
+  system if it has no memory or no thread left. Nothing remains of a failed
+  spawn.
+- A worker gets EPERM for spawn, join, fork, exec, command, wait, dup, pipe,
+  memfd and `select_output` and for reads, writes and closes on descriptors 0
+  to 2. Its argv is empty. Descriptors are shared by the process, so a worker
+  should close only those it opened.
+- Halt, traps and `process_exit` in the caller first join every unjoined
+  worker and release its result. No worker outlives the image, and none
+  is cancelled. Only `host_exec` and `host_command` in the caller and a signal
+  that ends the process stop the workers too. A forked child drops the copied
+  handles.
+
+The systems differ in the following. Errors keep their numbers, so EAGAIN is 35
+on macOS and 11 on Linux, while EPERM, ENOMEM and EINVAL are 1, 12 and 22 on
+both. A failed spawn returns ENOMEM or the error of `pthread_create` on macOS,
+and the error of `mmap`, `mprotect` or `clone` on Linux. On macOS `host_finish`
+copies the result to new memory and traps if there is none. On Linux the result
+stays in the memory of the worker until the join. A forked child keeps the
+copies of its parent's workers on macOS and unmaps them on Linux.
+
+The runtime for macOS ignores SIGPIPE, so a write to a pipe without a reader
+returns EPIPE. A program on Linux inherits from its parent what this signal does.
+By default it ends the process with its workers. If the parent ignores it, the
+write returns EPIPE too.
+
+The routines are in [darwin_threads.lyr](darwin_threads.lyr) for macOS, which
+uses POSIX threads, and in [linux_threads.lyr](linux_threads.lyr) for
+[Linux](README.md#worker-threads-on-linux-x86-64). Both process linkers take
+the calls that a worker may not make from
+[process_table.lyr](process_table.lyr).

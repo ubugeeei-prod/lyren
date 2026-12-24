@@ -13,7 +13,7 @@ needs no PATH, adjacent compiler, VM, Rust adapter or SDK at runtime.
 The **host** is macOS. The shared `lyren build` command is a **cross-build**.
 Run its output on Linux x86-64. The Mach-O emitter remains a separate
 native tool. The [process linker](#process-boundary) also supports
-LRP2 through LRP4 for trusted tools. For repository tasks, build the
+LRP2 through LRP5 for trusted tools. For repository tasks, build the
 [workspace package](#workspace-integration) below.
 
 ## Build lyren
@@ -242,7 +242,7 @@ separate from these process tests.
 | LRP2 | 15 | `host_process.lyr` |
 | LRP3 | 16 | `host_monotonic` |
 | LRP4 | 20 | All of `report_process.lyr`, including the clock |
-| LRP5 | 24 | LRP4 and all of `thread_process.lyr`, Darwin only |
+| LRP5 | 24 | LRP4 and all of `thread_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -281,46 +281,9 @@ file and process permissions and no timeout. Bind only trusted sources.
 
 ### Worker threads
 
-LRP5 runs scoped workers on POSIX threads. The routines live in
-[darwin_threads.lyr](../compiler/backends/native/darwin_threads.lyr) and
-the [fixture](../../tests/compiler/darwin/threads.lyr) checks each rule.
-The Linux process linker rejects an LRP5 table before writing any byte.
-
-```lyren
-let start_job :=
-  | (job : u32) : u32 -> (
-    let handle := host_spawn 0;
-    match handle with
-      | 0 -> host_finish (run_job job)
-      | _ -> handle
-  )
-```
-
-- `host_spawn 0` returns twice, like `host_fork`. A new thread receives 0
-  and a private copy of the caller's B0 memory, both stacks and the
-  `host_scratch` slice, taken at the call. The copy costs more in a program
-  that [asks for more memory](../.x/spec/s0/README.md#memory). The thread has
-  its own fuel and native stack. The caller receives the lowest free handle
-  from 1 to 16. Neither side sees a later write by the other.
-- `host_finish result` copies the bytes out and ends the worker with
-  status 0. A trap gives status 1, and a worker without fuel writes the
-  same line as a process. `process_exit n` ends only the worker.
-  A worker has no B0 streams: Read or Write gives status 3 and the
-  runtime's I/O message on stderr.
-- `host_join (handle, buffer)` waits with `pthread_join`, copies at most
-  `size buffer` bytes, releases the worker and returns the status and the
-  full result length. A joined or unknown handle gives EINVAL and zero
-  without waiting. `host_thread 0` returns the low word of the kernel
-  thread ID.
-- A spawn returns EAGAIN while 16 handles are unjoined, ENOMEM or the
-  pthread error, freeing any partial allocation. A worker gets EPERM for
-  spawn, join, fork, exec, command, wait, dup, pipe, memfd and
-  `select_output` and for reads, writes and closes on descriptors 0 to 2.
-  Its argv is empty. Descriptors are shared by the process, so a worker
-  should close only those it opened.
-- Halt, traps and `process_exit` in the caller first join every unjoined
-  worker and release its result. No worker outlives the image, and none
-  is cancelled. A forked child drops the copied handles.
+LRP5 runs [scoped workers](../compiler/backends/native/workers.md) by the same
+rules as on Linux. A worker is a POSIX thread here, and its routines are in
+[darwin_threads.lyr](../compiler/backends/native/darwin_threads.lyr).
 
 ## Workspace integration
 

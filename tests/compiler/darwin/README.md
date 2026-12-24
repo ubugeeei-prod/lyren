@@ -92,51 +92,8 @@ test ! -s "$work/err"
 
 ## Worker threads
 
-[threads.lyr](threads.lyr) exercises the [LRP5 workers](../../../lyren/build/native_darwin.md#worker-threads).
-Append it to the full report prefix, the thread imports and the shared
-host library. Expect tag `LRP5`, then link as above with `unit=threads`.
-The Linux cross-linker must reject the same table with exit 1 and no
-output.
-
-```
-cat "$work/imports.lyr" "$native"/{report_process,thread_process}.lyr \
-  "$shared/host.lyr" "$cases/threads.lyr" > "$work/threads.lyr"
-```
-
-Run each mode from an empty directory. Every run should exit 0 with
-empty stderr except where the table says otherwise. Without arguments
-the program runs four jobs on four threads and again serially. Stdout
-must be exactly `3304990752 1568170625 4126317794 2389497667` and a
-newline on every run. Stderr reports both times in milliseconds.
-
-| Arguments | Checks |
-| --- | --- |
-| none | Equal hashes, four distinct kernel threads besides the caller, overlapping intervals |
-| `repeat` | 200 rounds of eight workers, each hash checked |
-| `bound` | Handles 1–16 in order, EAGAIN for a seventeenth, reuse after join |
-| `fail` | Status 1 after a trap and 7 after `process_exit 7`, both empty, sibling intact |
-| `stream` | Status 3 after a worker's B0 write. Stderr is exactly `lyren: IO error` and a newline |
-| `spent` | Status 1 and an empty result after a worker's last fuel, sibling intact. Stderr is exactly `threads: Out of fuel` and a newline |
-| `join` | EINVAL for a repeated handle, 0 and 17 |
-| `refuse` | EPERM for thirteen process-wide requests in a worker and for `host_finish` in the caller |
-| `private` | Neither side sees the other's write after the spawn |
-| `truncate` | A 100-byte result joined into 10 bytes reports 100 and leaves the next byte |
-| `fork` | A forked child exits at once and the caller still joins its worker |
-| `drain` | The caller returns without joining. Afterwards `drained` holds `ok` and a newline |
-| `abort` | Exit 1 after the caller traps. `drained` is still complete |
-
-```
-run=$(mktemp -d "$work/threads.XXXXXXXX")
-(cd "$run" && env -i "$work/threads" drain)
-printf 'ok\n' | cmp - "$run/drained"
-```
-
-Linked without the exit drain, the same `drain` run leaves no file. The
-process ends while its worker is still running.
-
-Put `let env.memory := 4` on the first line of the unit and run every mode
-again. The results are the same, and each worker copies 4 MiB. The
-[memory suite](../memory/) checks the bounds of larger programs.
+The [worker suite](../workers/) runs LRP5 programs on macOS and on Linux. Its
+README says how to run it on Apple silicon.
 
 ## Check malformed images and runtime guards
 

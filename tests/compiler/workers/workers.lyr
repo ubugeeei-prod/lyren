@@ -1,0 +1,585 @@
+// Scoped workers of an LRP5 program, one mode for each rule. Append this to
+// the process, host, report and thread imports and to the shared host
+// library. Only the caller has the standard streams. A failed check says so
+// on stderr and exits 1. README.md lists the modes.
+let main :=
+  | (_ : u32) : u32 -> match argc 0 with
+    | 1 -> parallel hashes 4 2500000
+    | 2 when arg_is (1, "times")    -> parallel times  4 2500000
+    | 2 when arg_is (1, "repeat")   -> repeated 200
+    | 2 when arg_is (1, "bound")    -> bounded 0
+    | 2 when arg_is (1, "reuse")    -> reused 0
+    | 2 when arg_is (1, "fail")     -> failures 0
+    | 2 when arg_is (1, "stream")   -> closed_streams 0
+    | 2 when arg_is (1, "spent")    -> spent 0
+    | 2 when arg_is (1, "join")     -> rejoined 0
+    | 2 when arg_is (1, "refuse")   -> refused 0
+    | 2 when arg_is (1, "private")  -> private_copy 0
+    | 2 when arg_is (1, "truncate") -> truncated 0
+    | 2 when arg_is (1, "fork")     -> forked 0
+    | 2 when arg_is (1, "exec")     -> replaced 0
+    | 2 when arg_is (1, "unread")   -> unread 0
+    | 3 when arg_is (1, "memory")   -> full_copy (number (text_at 2) 0 0)
+    | 3 when arg_is (1, "own")      -> own_file (text_at 2)
+    | 3 when arg_is (1, "return")   -> drained returns (text_at 2)
+    | 3 when arg_is (1, "exit")     -> drained exits   (text_at 2)
+    | 3 when arg_is (1, "trap")     -> drained traps   (text_at 2)
+    | _                             -> process_exit 2
+
+let expect :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> (
+      let _ := transfer false 2 message 0;
+      process_exit 1
+    )
+
+let text_at :=
+  | (index : u32) : bytes -> (
+    let (length, text) := argument index;
+    let _ := expect (length = size text) "argument\n";
+    text
+  )
+
+let number :=
+  | (text : bytes) (at sum : u32) : u32 -> match size text - at with
+    | 0 -> sum
+    | _ -> number text (at + 1) (sum * 10 + get (text, at) - 48)
+
+let print_number :=
+  | (n : u32) : u32 -> match n / 10 with
+    | 0 -> write (48 + n)
+    | _ -> (
+      let _ := print_number (n / 10);
+      write (48 + n % 10)
+    )
+
+let set_word :=
+  | (b : bytes) (at x : u32) : u32 -> (
+    let _ := put (b, at, x % 256);
+    let _ := put (b, at + 1, x / 256   % 256);
+    let _ := put (b, at + 2, x / 65536 % 256);
+    put (b, at + 3, x / 16777216)
+  )
+
+let word_at :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let low  := get (b, at) + 256 * get (b, at + 1);
+    let high := get (b, at + 2) + 256 * get (b, at + 3);
+    low + 65536 * high
+  )
+
+// A job that only computes. Each step is a self tail call, so its depth stays
+// the same. The number of the job makes its hash differ from the others.
+let churn :=
+  | (state job left : u32) : u32 -> match left with
+    | 0 -> state
+    | _ -> churn (state * 1664525 + (1013904223 + job)) job (left - 1)
+
+// Workers start at once, or they meet first: each writes a byte to the first
+// pipe and waits for one from the second.
+let beginning := (
+  | at_once
+  | together (u32, u32)
+)
+
+let meet :=
+  | (how : beginning) : u32 -> match how with
+    | at_once -> 0
+    | together (here, go) -> (
+      let byte := alloc 1;
+      let _    := expect (host_write (here, 0, 1, byte) = 1) "";
+      expect (host_read (go, 0, 1, byte) = 1) ""
+    )
+
+// The record of a job has its hash and its thread. host_spawn returns twice.
+// The worker does not return from host_finish.
+let start_job :=
+  | (how : beginning) (job rounds : u32) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> (
+        let record := alloc 8;
+        let _      := meet how;
+        let _      := set_word record 0 (churn job job rounds);
+        let _      := set_word record 4 (host_thread 0);
+        host_finish record
+      )
+      | _ -> handle
+  )
+
+// The jobs from 0 on get the handles from 1 on.
+let start_jobs :=
+  | (how : beginning) (count rounds job : u32) : u32 -> match count - job with
+    | 0 -> count
+    | _ -> (
+      let handle := start_job how job rounds;
+      let _      := expect (handle = job + 1) "handles in order\n";
+      start_jobs how count rounds (job + 1)
+    )
+
+let join_job :=
+  | (handle : u32) : bytes -> (
+    let record := alloc 8;
+    let (status, length) := host_join (handle, record);
+    let _ := expect (status = 0) "status of a job\n";
+    let _ := expect (length = 8) "length of a record\n";
+    record
+  )
+
+let join_jobs :=
+  | (records : bytes) (job : u32) : u32 -> match size records / 8 - job with
+    | 0 -> job
+    | _ -> (
+      let _ := copy_into records (8 * job) (join_job (job + 1)) 0;
+      join_jobs records (job + 1)
+    )
+
+// Compute each hash once more in the caller.
+let check_jobs :=
+  | (records : bytes) (rounds job : u32) : u32 -> match size records / 8 - job with
+    | 0 -> job
+    | _ -> (
+      let hash := churn job job rounds;
+      let _    := expect (word_at records (8 * job) = hash) "hash of a job\n";
+      check_jobs records rounds (job + 1)
+    )
+
+let run_jobs :=
+  | (count rounds : u32) : u32 -> (
+    let records := alloc (8 * count);
+    let _       := start_jobs at_once count rounds 0;
+    let _       := join_jobs records 0;
+    check_jobs records rounds 0
+  )
+
+// What parallel prints.
+let report := (
+  | hashes
+  | times
+)
+
+// Four workers that all run at the same time: none goes on before the caller
+// has heard of the fourth. They compute the same as the caller alone.
+let parallel :=
+  | (what : report) (count rounds : u32) : u32 -> (
+    let (arrived, here) := host_pipe 0;
+    let (go, away)      := host_pipe 0;
+    let started := milliseconds 0;
+    let records := alloc (8 * count);
+    let _       := start_jobs (together (here, go)) count rounds 0;
+    let _       := expect (transfer true  arrived (alloc count) 0 = count) "meeting\n";
+    let _       := expect (transfer false away    (alloc count) 0 = count) "meeting\n";
+    let _       := join_jobs records 0;
+    let joined  := milliseconds 0;
+    let _       := different_threads records (host_thread 0) 0;
+    let _       := check_jobs records rounds 0;
+    match what with
+      | hashes -> print_hashes records 0
+      | times  -> print_times (joined - started) (milliseconds 0 - joined)
+  )
+
+let milliseconds :=
+  | (_ : u32) : u32 -> (
+    let (seconds, nanoseconds) := host_monotonic 0;
+    seconds * 1000 + nanoseconds / 1000000
+  )
+
+// No two of the workers and the caller have the same thread.
+let different_threads :=
+  | (records : bytes) (caller job : u32) : u32 -> match size records / 8 - job with
+    | 0 -> 0
+    | _ -> (
+      let thread := word_at records (8 * job + 4);
+      let _      := expect (0 < absent records caller job) "thread of the caller\n";
+      let _      := expect (0 < absent records thread (job + 1)) "thread twice\n";
+      different_threads records caller (job + 1)
+    )
+
+// 0 if a job from here on ran on the thread.
+let absent :=
+  | (records : bytes) (thread job : u32) : u32 -> match size records / 8 - job with
+    | 0 -> 1
+    | _ -> match word_at records (8 * job + 4) - thread with
+      | 0 -> 0
+      | _ -> absent records thread (job + 1)
+
+let print_hashes :=
+  | (records : bytes) (job : u32) : u32 -> (
+    let _ := print_number (word_at records (8 * job));
+    match size records / 8 - job with
+      | 1 -> write 10
+      | _ -> (
+        let _ := write 32;
+        print_hashes records (job + 1)
+      )
+  )
+
+let print_times :=
+  | (shared alone : u32) : u32 -> (
+    let _ := transfer false 1 "milliseconds with workers " 0;
+    let _ := print_number shared;
+    let _ := transfer false 1 ", without " 0;
+    let _ := print_number alone;
+    write 10
+  )
+
+// Many short rounds use the handles 1 to 8 again and again.
+let repeated :=
+  | (round : u32) : u32 -> match round with
+    | 0 -> 0
+    | _ -> (
+      let _ := run_jobs 8 (2000 + round);
+      repeated (round - 1)
+    )
+
+// Start workers until a spawn fails and print their number and the errno. A
+// worker that has ended still has its handle. The joins give all of them back,
+// so the second time is like the first.
+let bounded :=
+  | (_ : u32) : u32 -> (
+    let (count, error) := start_all 0;
+    let _ := finish_all count;
+    let (again, _) := start_all 0;
+    let _ := expect (again = count) "workers after a failed spawn\n";
+    let _ := finish_all again;
+    let _ := print_number count;
+    let _ := write 32;
+    let _ := print_number (0 - error);
+    write 10
+  )
+
+let start_all :=
+  | (count : u32) : (u32, u32) -> (
+    let handle := start_job at_once count 1000;
+    match handle - count with
+      | 1 -> start_all (count + 1)
+      | _ -> (count, handle)
+  )
+
+let finish_all :=
+  | (count : u32) : u32 -> (
+    let records := alloc (8 * count);
+    let _       := join_jobs records 0;
+    check_jobs records 1000 0
+  )
+
+// A spawn takes the lowest free handle, in whatever order the joins came.
+let reused :=
+  | (_ : u32) : u32 -> (
+    let _ := start_jobs at_once 16 1000 0;
+    let _ := join_job 9;
+    let _ := join_job 5;
+    let _ := expect (start_job at_once 4 1000 = 5) "lowest free handle\n";
+    let _ := expect (start_job at_once 8 1000 = 9) "next free handle\n";
+    finish_all 16
+  )
+
+// How a worker ends without a result.
+let fault := (
+  | by_trap
+  | by_exit u32
+  | by_read
+  | by_write
+  | by_fuel
+)
+
+let start_fault :=
+  | (how : fault) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> match how with
+        | by_trap        -> write 256
+        | by_exit status -> process_exit status
+        | by_read        -> read 0
+        | by_write       -> write 65
+        | by_fuel        -> churn 0 0 4294967295
+      | _ -> handle
+  )
+
+let join_fault :=
+  | (handle wanted : u32) (message : bytes) : u32 -> (
+    let (status, length) := host_join (handle, alloc 16);
+    let _ := expect (status = wanted) message;
+    expect (length = 0) message
+  )
+
+// Only the worker ends, and its status has all 32 bits. The others go on.
+let failures :=
+  | (_ : u32) : u32 -> (
+    let healthy := start_job at_once 0 1000;
+    let trapped := start_fault by_trap;
+    let stopped := start_fault (by_exit 7);
+    let far     := start_fault (by_exit 4294901767);
+    let _       := join_fault trapped 1 "trap\n";
+    let _       := join_fault stopped 7 "exit\n";
+    let _       := join_fault far 4294901767 "wide status\n";
+    let record  := join_job healthy;
+    expect (word_at record 0 = churn 0 0 1000) "healthy worker\n"
+  )
+
+// A worker has no B0 streams. The runtime reports each attempt on stderr.
+let closed_streams :=
+  | (_ : u32) : u32 -> (
+    let _ := join_fault (start_fault by_read) 3 "read\n";
+    join_fault (start_fault by_write) 3 "write\n"
+  )
+
+// No worker has fuel for so many steps. It ends like a trap, after the line
+// of the runtime on stderr.
+let spent :=
+  | (_ : u32) : u32 -> (
+    let healthy := start_job at_once 0 1000;
+    let _       := join_fault (start_fault by_fuel) 1 "fuel\n";
+    let record  := join_job healthy;
+    expect (word_at record 0 = churn 0 0 1000) "healthy worker\n"
+  )
+
+// A handle names a worker until its join. After that, and outside 1 to 16, a
+// join returns EINVAL and waits for nobody.
+let rejoined :=
+  | (_ : u32) : u32 -> (
+    let handle := start_job at_once 0 1000;
+    let _      := join_job handle;
+    let _      := join_fault handle (0 - 22) "second join\n";
+    let _      := join_fault 0      (0 - 22) "handle 0\n";
+    let _      := join_fault 2      (0 - 22) "handle 2\n";
+    let _      := join_fault 17     (0 - 22) "handle 17\n";
+    join_fault 4294967295 (0 - 22) "last handle\n"
+  )
+
+// What a worker gets for the requests of its caller. The last three are the
+// second words of a refused pipe and join, and argv, which is empty.
+let request :=
+  | (index : u32) : u32 -> match index with
+    | 0  -> host_spawn 0
+    | 1  -> host_fork  0
+    | 2  -> host_exec    "x\x00"
+    | 3  -> host_command "x\x00"
+    | 4  -> host_wait 1
+    | 5  -> host_dup (3, 1)
+    | 6  -> host_memfd "x\x00"
+    | 7  -> select_output 2
+    | 8  -> host_write (1, 0, 1, "x")
+    | 9  -> host_read (0, 0, 1, alloc 1)
+    | 10 -> host_close 2
+    | 11 -> (let (reader, _) := host_pipe 0; reader)
+    | 12 -> (let (status, _) := host_join (1, alloc 4); status)
+    | 13 -> (let (_, writer) := host_pipe 0; writer)
+    | 14 -> (let (_, length) := host_join (1, alloc 4); length)
+    | _  -> host_arg (0, alloc 4)
+
+let requests :=
+  | (record : bytes) (index : u32) : bytes -> match size record / 4 - index with
+    | 0 -> record
+    | _ -> (
+      let _ := set_word record (4 * index) (request index);
+      requests record (index + 1)
+    )
+
+let check_requests :=
+  | (record : bytes) (index : u32) : u32 -> match size record / 4 - index with
+    | 0 -> 0
+    | _ -> (
+      let wanted := match index with
+        | _ when index < 13 -> 0 - 1
+        | 15                -> 0 - 22
+        | _                 -> 0;
+      let _ := expect (word_at record (4 * index) = wanted) "request of a worker\n";
+      check_requests record (index + 1)
+    )
+
+let refused :=
+  | (_ : u32) : u32 -> (
+    let _      := expect (host_finish "x" = 0 - 1) "finish of the caller\n";
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> host_finish (requests (alloc 64) 0)
+      | _ -> (
+        let record := alloc 64;
+        let (status, length) := host_join (handle, record);
+        let _ := expect (status = 0)  "status of the requests\n";
+        let _ := expect (length = 64) "length of the requests\n";
+        check_requests record 0
+      )
+  )
+
+// Each side changes its own copy after the spawn. The worker finds the slice
+// that the caller has set aside.
+let private_copy :=
+  | (_ : u32) : u32 -> (
+    let data   := alloc 2;
+    let _      := put (data, 0, 1);
+    let _      := put (data, 1, 2);
+    let _      := host_scratch data;
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> (
+        let own := host_scratch (alloc 0);
+        let _   := put (own, 0, 9);
+        host_finish own
+      )
+      | _ -> (
+        let _    := put (data, 1, 8);
+        let seen := alloc 2;
+        let (status, length) := host_join (handle, seen);
+        let _ := expect (status + length = 2) "private result\n";
+        let _ := expect (get (seen, 0) = 9) "change of the worker\n";
+        let _ := expect (get (seen, 1) = 2) "change of the caller leaked\n";
+        let _ := expect (get (data, 0) = 1) "change of the worker leaked\n";
+        expect (get (data, 1) = 8) "change of the caller\n"
+      )
+  )
+
+// Two arrays take all the memory. The copies of the spawn and of the join
+// both reach its last bytes.
+let full_copy :=
+  | (length : u32) : u32 -> (
+    let data   := alloc length;
+    let back   := alloc length;
+    let last   := length - 1;
+    let _      := put (data, 0,    1);
+    let _      := put (data, last, 2);
+    let _      := put (back, last, 3);
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> (
+        let _ := expect (get (data, 0) + get (data, last) = 3) "";
+        let _ := expect (get (back, last) = 3) "";
+        let _ := put (data, last, 4);
+        host_finish data
+      )
+      | _ -> (
+        let (status, count) := host_join (handle, back);
+        let _ := expect (status = 0) "status of a full copy\n";
+        let _ := expect (count = length) "length of a full copy\n";
+        let _ := expect (get (back, 0) + get (back, last) = 5) "end of a full copy\n";
+        expect (get (data, last) = 2) "memory of the caller\n"
+      )
+  )
+
+let fill :=
+  | (b : bytes) (at : u32) : bytes -> match size b - at with
+    | 0 -> b
+    | _ -> (
+      let _ := put (b, at, at * 7 % 256);
+      fill b (at + 1)
+    )
+
+// A join copies what fits and returns the full length. The guard follows the
+// buffer in memory, so a longer copy would change it.
+let truncated :=
+  | (_ : u32) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> host_finish (fill (alloc 100) 0)
+      | _ -> (
+        let part  := alloc 10;
+        let guard := alloc 1;
+        let _     := put (guard, 0, 77);
+        let (status, length) := host_join (handle, part);
+        let _ := expect (status = 0) "status of a long result\n";
+        let _ := expect (length = 100) "full length\n";
+        let _ := expect (get (part, 9) = 63) "last byte that fits\n";
+        expect (get (guard, 0) = 77) "copy past the buffer\n"
+      )
+  )
+
+// A forked child has no workers. It neither joins the one of its caller nor
+// waits for it, and its first handle is free. The caller keeps its worker.
+let forked :=
+  | (_ : u32) : u32 -> (
+    let handle := start_job at_once 0 3000000;
+    let child  := host_fork 0;
+    match child with
+      | 0 -> (
+        let _ := join_fault handle (0 - 22) "handle after a fork\n";
+        run_jobs 2 1000
+      )
+      | _ -> (
+        let _      := expect (host_wait child = 0) "forked child\n";
+        let record := join_job handle;
+        expect (word_at record 0 = churn 0 0 3000000) "worker after a fork\n"
+      )
+  )
+
+// A worker that waits for a byte.
+let start_reader :=
+  | (reader : u32) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> process_exit (host_read (reader, 0, 1, alloc 1))
+      | _ -> handle
+  )
+
+// An image that does not exist leaves the workers alone. The next image does
+// not wait for them, even for one that is blocked.
+let replaced :=
+  | (_ : u32) : u32 -> (
+    let (reader, writer) := host_pipe 0;
+    let first := start_reader reader;
+    let _     := expect (host_exec "/dev/null/x\x00" = 0 - 20) "image below a file\n";
+    let _     := expect (host_write (writer, 0, 1, "x") = 1) "write to a worker\n";
+    let _     := join_fault first 1 "worker after a failed image\n";
+    let _     := start_reader reader;
+    let error := host_exec "/bin/sh\x00-c\x00exit 5\x00";
+    let _     := host_close writer;
+    expect (error = 0) "next image\n"
+  )
+
+// Nobody reads what the worker writes. It gets EPIPE where the signal is
+// ignored, and otherwise the process ends.
+let unread :=
+  | (_ : u32) : u32 -> (
+    let (reader, writer) := host_pipe 0;
+    let _      := host_close reader;
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> process_exit (host_write (writer, 0, 1, "x"))
+      | _ -> join_fault handle (0 - 32) "pipe without a reader\n"
+  )
+
+// A worker may use the files that it opens.
+let own_file :=
+  | (path : bytes) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> (
+        let _    := expect (write_file path "abc" = 3) "";
+        let fd   := open_file path 0 0;
+        let part := alloc 2;
+        let _    := expect (host_seek (fd, 1, 0) = 1) "";
+        let _    := expect (host_read (fd, 0, 2, part) = 2) "";
+        let _    := expect (host_close fd = 0) "";
+        host_finish part
+      )
+      | _ -> (
+        let part := alloc 2;
+        let (status, length) := host_join (handle, part);
+        let _ := expect (status + length = 2) "file of a worker\n";
+        expect (equal_prefix part "bc" 2) "bytes of a file\n"
+      )
+  )
+
+let ending := (
+  | returns
+  | exits
+  | traps
+)
+
+// However the caller ends, it first waits for a worker that nobody joined.
+// The file of the worker is complete then.
+let drained :=
+  | (how : ending) (path : bytes) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> (
+        let _ := churn 0 0 3000000;
+        let _ := write_file path "ok\n";
+        host_finish ""
+      )
+      | _ -> match how with
+        | returns -> 0
+        | exits   -> process_exit 5
+        | traps   -> write 256
+  )

@@ -111,8 +111,9 @@ files behind `linux_x64.lyr`:
 | [linux_records.lyr](linux_records.lyr) | One record or group: slots, memory, branches, calls and streams |
 | [linux_segments.lyr](linux_segments.lyr) | Groups, segments, their checks, addresses and the routines of every program |
 
-The process linker also needs [process_table.lyr](process_table.lyr), in front of
-all other files. The linker for macOS reads the same table.
+The process linker also needs [process_table.lyr](process_table.lyr) in front of
+all other files and [linux_threads.lyr](linux_threads.lyr) in front of its own.
+The linker for macOS reads the same table.
 
 Join the files of a unit with [.x/join.sh](../../../../.x/join.sh). It puts the
 line in which `linux_code.lyr` asks for [memory](../../../bootstrap/b0/README.md#memory)
@@ -123,7 +124,7 @@ the [plain lowerer](#linux-x86-64-lowering) and use that one:
 n=lyren/compiler/backends/native
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
-bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,process}}.lyr |
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
   "$work/c0" | "$work/lower" > "$work/link"
 ```
 
@@ -145,8 +146,9 @@ The image, the state and the code of a program have these properties.
   one page of slack behind its 4,096 entries for system calls. Linux gives
   the stack of the process, whose address the entry saves.
 - **Threads.** Each access to the memory or the stacks of the program goes
-  through `code_fs`. In a program with workers it writes a prefix that adds
-  the distance of the thread's own copy. Other programs pay nothing.
+  through `code_fs`. In a program with
+  [workers](#worker-threads-on-linux-x86-64) it writes a prefix that adds the
+  distance of the thread's own copy. Other programs pay nothing.
 - **Addresses.** The generator runs twice. The first run finds the address of
   each segment, the second one writes. A record that nothing reaches gets no
   code. The routines take blocks of 64 bytes: eight before the code, the
@@ -184,6 +186,80 @@ limits of this backend, and compare exit status and output with the lowered
 program. Draw operand stacks near both ends, slots, helpers with one changed
 record, branches into groups, and fuel that ends inside a segment. Seed the
 generator with a wrong check first, to see that the comparison finds it.
+
+## Worker threads on Linux x86-64
+
+[linux_threads.lyr](linux_threads.lyr) keeps the [rules for workers](workers.md)
+in LRP5 programs. A worker is a thread that the program makes with `clone`. It
+runs on one mapping of its own, its block.
+
+### Why a thread
+
+A forked process would get its copy of the memory for less, and its code would
+need no prefix. But a worker must end with its caller, and it must not do more
+than a worker on macOS could:
+
+- `execve` ends the other threads in the step in which it succeeds, and leaves
+  them alone if it fails. Processes would go on and keep descriptors open. The
+  caller could not end them first, since the call may still fail.
+- A signal that ends the caller ends all its threads, also SIGKILL. A process
+  would live on, or need a second signal that the kernel has to be asked for.
+- A signal cannot end one thread alone, so a join never has to tell of a worker
+  that was killed. One process of several can be.
+- Threads share their descriptors, as the rules say.
+
+### The block of a thread
+
+A block is as large as the data segment of the program. Each address of the
+segment has its place in the block, at the same distance for all of them.
+
+| Address | Content |
+| --- | --- |
+| 0x1000000 | The memory of the program. More than 1 MiB is at 0x1200000 instead |
+| 0x1100000 | Operand stack |
+| 0x1104000 | Slack for the return stack. Its lowest words belong to the thread: distance, id, status, result and the edges of the return stack |
+| 0x1105000 | Return stack |
+| 0x110D000 | Guard page, which no thread may touch |
+| 0x110E000 | Machine stack for the host routines |
+
+All threads run the same code. The base of FS holds the distance of the block,
+which is zero in the caller, and each access to the memory or a stack has the FS
+prefix. `rsp` is an address in the block itself, so a check of the return stack
+reads its edges from the block. This makes the code of our tools 10 to 18 percent
+longer, so only LRP5 programs have it.
+
+### From spawn to join
+
+A spawn maps the block, closes the guard page, copies the memory and both stacks
+and calls `clone` with these flags:
+
+| Flags | Use |
+| --- | --- |
+| `CLONE_VM`, `CLONE_FS`, `CLONE_FILES`, `CLONE_SIGHAND`, `CLONE_THREAD`, `CLONE_SYSVSEM` | One process with one address space and one set of descriptors |
+| `CLONE_SETTLS` | The thread starts with its distance in FS |
+| `CLONE_PARENT_SETTID` | The kernel stores the thread id in the block before the thread runs |
+| `CLONE_CHILD_CLEARTID` | The kernel clears the id when the thread has left its memory, and wakes who waits for it |
+
+The worker leaves its status and the place of its result in the block and calls
+`exit`. A join waits with `futex` until the id is zero, copies the result and
+unmaps the block. A thread needs its stack up to its last system call, so nothing
+unmaps a block before that. Halt, a trap, `process_exit` and an I/O error in the
+caller wait for each worker in the same way, and then `exit_group` ends the
+process. A forked child has no other thread. It unmaps its copies of the blocks
+and forgets the handles.
+
+No two threads use a word at the same time. The caller writes a block before its
+thread exists and reads it after the id is zero. The id itself is written by the
+kernel only, in one store, and x86-64 shows a store no earlier than the ones
+before it.
+
+Each failure has a result:
+
+| Call | Result |
+| --- | --- |
+| `mmap`, `mprotect`, `clone` | The spawn unmaps the block, takes no handle and returns the error |
+| `futex` | Whatever it returns, the wait looks at the id again |
+| `munmap` | Cannot fail, since it gets the block that `mmap` returned, and the program has fewer than a hundred mappings |
 
 ## File filters on Linux x86-64
 

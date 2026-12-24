@@ -194,7 +194,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `task` | `aio.h`, `poll.h`, `sys/select.h`, Go `context` | Prelude: [`future`, `.await`](../elaborate/README.md#fragment) | `tasks`, `parameters` | async | large |
-| `thread` | `threads.h`, `pthread.h`, `sched.h` | Tool: [macOS workers](../build/native_darwin.md#worker-threads) | `tasks`, `services`, `closures` | thread | large |
+| `thread` | `threads.h`, `pthread.h`, `sched.h` | Tool: [workers](../compiler/backends/native/workers.md) | `tasks`, `services`, `closures` | thread | large |
 | `sync` | locks of `threads.h` and `pthread.h`, `semaphore.h`, Go `sync` | Library: [word channel](sync/README.md#word-channels) | `tasks`, `pointers`, `destructors` | sync | large |
 | `sync.atomic` | `stdatomic.h`, Go `sync/atomic` | Library: [order rules, dependent checker](sync/README.md#atomic-orders) | `pointers`, `integers` | sync | medium |
 

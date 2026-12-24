@@ -1,0 +1,337 @@
+// The worker routines of LRP5 for linux_process.lyr. workers.md states the
+// rules, and README.md says why a worker is a thread.
+//
+// host_spawn maps a block as large as the data segment, copies the memory and
+// both stacks into it and clones a thread that runs on the copy. The code
+// names the addresses of the first block, and FS holds the distance from there
+// to the block of the thread. In the caller it is zero. The two pages behind
+// the return stack are a guard page and the machine stack for the routines.
+// The slack page below that stack says, behind code_edges:
+//
+//   17842224  distance, thread id, status, offset and length of the result
+//   17842248  distances of the workers 1 to 16, only used by the caller
+//
+// The thread id is zero in the caller. The kernel stores it before a worker
+// starts. When the worker ends, the kernel clears it and wakes the caller.
+let worker_distance := 17842224
+
+let worker_thread   := 17842232
+
+let worker_status   := 17842236
+
+let worker_result   := 17842240
+
+let worker_length   := 17842244
+
+let worker_handles  := 17842248
+
+let worker_guard    := 17879040
+
+let worker_top      := 17887216
+
+// Blocks 2 to 5 in front of the code. code_stop jumps to the first of them.
+// The others expect the distance of a worker in rbp, which every routine may
+// use, since the way back to the program finds the frame again.
+let linux_runtime :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> elf_repeat 256 144
+    | _ -> (
+      let _ := elf_pad (linux_end    0) 64;
+      let _ := elf_pad (linux_settle 0) 40;
+      let _ := elf_pad (linux_unmap  b) 24;
+      elf_pad (linux_copy_block b) 128
+    )
+
+let linux_call :=
+  | (at : u32) : u32 -> elf_immediate 184 at + elf_two 255 208
+
+let linux_call_settle :=
+  | (_ : u32) : u32 -> linux_call (elf_block 3)
+
+let linux_call_unmap :=
+  | (_ : u32) : u32 -> linux_call (elf_block 3 + 40)
+
+let linux_call_copy :=
+  | (_ : u32) : u32 -> linux_call (elf_block 4)
+
+// Block 7, behind the entry. Select the standard output and write down the
+// edges of the return stack.
+let linux_first :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> elf_repeat 64 144
+    // mov r13d, 1
+    | _ -> elf_pad (elf_two 65 189 + elf_word 1 + linux_edges 0) 64
+
+let linux_edges :=
+  | (more : u32) : u32 -> match more with
+    | 4 -> 0
+    | _ -> (
+      // mov qword [address], edge
+      let store := code_text "\x48\xc7\x04\x25" + elf_word (code_edges + 8 * more);
+      store + elf_word (code_edge more) + linux_edges (more + 1)
+    )
+
+// Not equal in a worker: cmp dword fs:[thread], 0.
+let linux_in_worker :=
+  | (_ : u32) : u32 -> code_text "\x64\x83\x3c\x25" + elf_word worker_thread + elf_one 0
+
+// The kernel does not use FS. Add the distance to a pointer in rdi.
+let linux_distance :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> 0
+    | _ -> code_text "\x64\x48\x03\x3c\x25" + elf_word worker_distance
+
+// Every end comes here with its status in edi. A worker leaves the status
+// in its block. The caller waits for all its workers before it ends.
+let linux_end :=
+  | (_ : u32) : u32 -> (
+    let caller := linux_in_worker 0 + elf_two 117 38;
+    // push rdi / mov ebx, 16
+    let first := elf_one 87 + elf_immediate 187 16;
+    // next: mov rbp, [rbx*8 + handles - 8] / test rbp, rbp / jz idle
+    let load := code_text "\x48\x8b\x2c\xdd" + elf_word (worker_handles - 8);
+    let live := code_text "\x48\x85\xed\x74\x07" + linux_call_settle 0;
+    // idle: dec ebx / jnz next / pop rdi / exit_group
+    let next  := code_text "\xff\xcb\x75\xe8\x5f";
+    let group := linux_kernel 231;
+    // mov fs:[status], edi / exit
+    let worker := code_text "\x64\x89\x3c\x25" + elf_word worker_status;
+    caller + first + load + live + next + group + worker + linux_kernel 60
+  )
+
+// Wait for the end of a worker. Whatever futex returns, only a cleared id ends
+// the wait. The kernel wakes a shared futex, so wait on one.
+let linux_settle :=
+  | (_ : u32) : u32 -> (
+    // again: mov edx, [rbp + thread] / test edx, edx / jz ended
+    let id   := code_text "\x8b\x95" + elf_word worker_thread;
+    let live := code_text "\x85\xd2\x74\x15";
+    // lea rdi, [rbp + thread] / xor esi, esi / xor r10d, r10d / futex
+    let word := code_text "\x48\x8d\xbd" + elf_word worker_thread;
+    let wait := code_text "\x31\xf6\x45\x31\xd2" + linux_kernel 202;
+    // jmp again / ended: mov r10d, trap / ret
+    let again := code_text "\xeb\xe1\x41\xba" + elf_word code_trap;
+    id + live + word + wait + again + elf_one 195
+  )
+
+// A running thread needs its stack. Only call this after a wait, after a
+// failed clone or in a forked child, which has no other thread.
+let linux_unmap :=
+  | (b : bytes) : u32 -> (
+    let (start, room) := code_data (get (b, 3));
+    // lea rdi, [rbp + start] / mov esi, room / munmap / ret
+    let block := code_text "\x48\x8d\xbd" + elf_word start;
+    block + elf_immediate 190 room + linux_kernel 11 + elf_one 195
+  )
+
+// Copy the memory and both stacks and write what the worker says about
+// itself. Its return stack has other edges, and its machine stack holds argc
+// zero and the argv[0] of the caller for the report. The caller of this
+// routine has pushed three words above its own argc.
+let linux_copy_block :=
+  | (b : bytes) : u32 -> (
+    let operands := linux_copy code_operands 2048;
+    let returns  := linux_copy code_deepest  4096;
+    let memory   := linux_copy (code_arena b) (get (b, 3) * 131072);
+    // mov [rbp + distance], rbp / lea rax, [rbp + top] / mov [rbp + saved], rax
+    let own := code_text "\x48\x89\xad" + elf_word worker_distance;
+    let top := code_text "\x48\x8d\x85" + elf_word worker_top;
+    let run := code_text "\x48\x89\x85" + elf_word code_saved;
+    // mov rcx, [rsp + 40] / mov [rax + 8], rcx / mov ecx, 4
+    let name := code_text "\x48\x8b\x4c\x24\x28\x48\x89\x48\x08" + elf_immediate 185 4;
+    // next: mov rax, [rcx*8 + edges - 8] / add rax, rbp
+    let edge := code_text "\x48\x8b\x04\xcd" + elf_word (code_edges - 8);
+    let move := code_text "\x48\x01\xe8";
+    // mov [rbp + rcx*8 + edges - 8], rax / dec ecx / jnz next / ret
+    let store := code_text "\x48\x89\x84\xcd" + elf_word (code_edges - 8);
+    let next  := code_text "\xff\xc9\x75\xe9\xc3";
+    let words := operands + returns + memory;
+    words + own + top + run + name + edge + move + store + next
+  )
+
+let linux_copy :=
+  | (from words : u32) : u32 -> (
+    // mov esi, from / lea rdi, [rsi + rbp] / mov ecx, words / rep movsq
+    let source := elf_immediate 190 from + code_text "\x48\x8d\x3c\x2e";
+    source + elf_immediate 185 words + code_text "\xf3\x48\xa5"
+  )
+
+// Return the lowest free handle, -EAGAIN when 16 workers wait for a join, or
+// the error of mmap, mprotect or clone. After an error nothing remains.
+let linux_spawn :=
+  | (b : bytes) (start_at : u32) : u32 -> (
+    let (start, room) := code_data (get (b, 3));
+    // xor ecx, ecx / next: cmp qword [rcx*8 + handles], 0 / je free
+    let first := code_text "\x31\xc9\x48\x83\x3c\xcd" + elf_word worker_handles;
+    let free  := code_text "\x00\x74\x0e";
+    // inc ecx / cmp ecx, 16 / jne next / mov eax, -11 / jmp result
+    let next := code_text "\xff\xc1\x83\xf9\x10\x75\xee";
+    let full := elf_immediate 184 (0 - 11) + elf_two 235 70;
+    // free: push r8 / push r9 / push rcx / mmap(0, room, 3, 34, -1, 0)
+    let save := code_text "\x41\x50\x41\x51\x51\x31\xff";
+    let all  := elf_immediate 190 room + elf_immediate 186 3;
+    let kind := elf_one 65 + elf_immediate 186 34;
+    let file := code_text "\x49\x83\xc8\xff\x45\x31\xc9";
+    let map  := linux_kernel 9;
+    // cmp rax, -4096 / ja failed / lea rbp, [rax - start] / jmp linux_start
+    let test  := code_text "\x48\x3d" + elf_word (0 - 4096) + elf_two 119 14;
+    let block := code_text "\x48\x8d\xa8" + elf_word (0 - start);
+    let go    := elf_jump start_at;
+    // failed: pop rcx / pop r9 / pop r8 / mov r10d, trap / result:
+    let failed := code_text "\x59\x41\x59\x41\x58\x41\xba" + elf_word code_trap;
+    let search := first + free + next + full;
+    let args   := save + all + kind + file;
+    search + args + map + test + block + go + failed + linux_replace b
+  )
+
+// The second half has a slot of its own. rbp holds the distance of the new
+// block, and the machine stack the index of the handle, the return stack of
+// the caller and its fuel.
+let linux_start :=
+  | (b : bytes) : u32 -> (
+    // mprotect(guard, 4096, 0) / test eax, eax / jnz undo
+    let page  := code_text "\x48\x8d\xbd" + elf_word worker_guard;
+    let none  := elf_immediate 190 4096 + elf_two 49 210 + linux_kernel 10;
+    let guard := page + none + code_text "\x85\xc0\x75\x43";
+    // copy / mov r9, [rsp + 8] / add r9, rbp
+    let copy := linux_call_copy 0 + code_text "\x4c\x8b\x4c\x24\x08\x49\x01\xe9";
+    // clone(flags, top, &thread, &thread, distance)
+    let flags := elf_immediate 191 4001536;
+    let top   := code_text "\x48\x8d\xb5" + elf_word worker_top;
+    let id    := code_text "\x48\x8d\x95" + elf_word worker_thread;
+    let base  := code_text "\x49\x89\xd2\x49\x89\xe8";
+    let clone := flags + top + id + base + linux_kernel 56;
+    // test eax, eax / jz worker / js undo / pop rcx
+    let which := code_text "\x85\xc0\x74\x26\x78\x0e\x59";
+    // mov [rcx*8 + handles], rbp / lea eax, [rcx + 1] / jmp caller
+    let publish := code_text "\x48\x89\x2c\xcd" + elf_word worker_handles;
+    let handle  := code_text "\x8d\x41\x01\xeb\x0a";
+    // undo: push rax / unmap / pop rax / pop rcx
+    let undo := elf_one 80 + linux_call_unmap 0 + elf_two 88 89;
+    // caller: pop r9 / pop r8 / mov r10d, trap / jmp result
+    let caller := code_text "\x41\x59\x41\x58\x41\xba" + elf_word code_trap;
+    let both   := which + publish + handle + undo + caller + elf_two 235 26;
+    // worker: or r12d, -1 / or r13d, -1 / mov r10d, trap / mov r8, fuel
+    let streams := code_text "\x41\x83\xcc\xff\x41\x83\xcd\xff\x41\xba";
+    let fuel    := elf_word code_trap + code_fuel (get (b, 3));
+    // xor eax, eax / result:
+    let worker := streams + fuel + elf_two 49 192 + linux_replace b;
+    guard + copy + clone + both + worker
+  )
+
+// (handle, buffer) -> (status, length). Take the handle, wait for the end of
+// the worker, copy what fits and unmap the block. The result is empty unless
+// the worker finished with one.
+let linux_join :=
+  | (b : bytes) : u32 -> (
+    let region := elf_require 3 + linux_literal b;
+    // xor edx, edx / mov eax, -1 / in a worker: jne result
+    let refuse := elf_two 49 210 + elf_immediate 184 (0 - 1) + linux_in_worker 0;
+    // mov eax, [handle] / dec eax / cmp eax, 16 / jae invalid
+    let handle := elf_two 117 85 + linux_access b 139 67 244;
+    let range  := code_text "\xff\xc8\x83\xf8\x10\x73\x45";
+    // xor ebp, ebp / xchg [rax*8 + handles], rbp / test rbp, rbp / jz invalid
+    let take := code_text "\x31\xed\x48\x87\x2c\xc5" + elf_word worker_handles;
+    let live := code_text "\x48\x85\xed\x74\x36";
+    // push rdi / push rcx / wait / pop rcx / pop rdi
+    let wait := elf_two 87 81 + linux_call_settle 0 + elf_two 89 95;
+    // mov edx, [rbp + length] / cmp ecx, edx / cmova ecx, edx
+    let length := code_text "\x8b\x95" + elf_word worker_length;
+    let fits   := code_text "\x39\xd1\x0f\x47\xca";
+    // mov esi, [rbp + result] / lea rsi, [rbp + rsi + memory] / rep movsb
+    let offset := code_text "\x8b\xb5" + elf_word worker_result;
+    let source := code_text "\x48\x8d\xb4\x35" + elf_word (code_arena b);
+    let copy   := length + fits + offset + source + elf_two 243 164;
+    // push [rbp + status] / unmap / pop rax / jmp result
+    let status := code_text "\xff\xb5" + elf_word worker_status;
+    let free   := linux_call_unmap 0 + code_text "\x58\xeb\x05";
+    // invalid: mov eax, -22 / result: store both words and drop the third
+    let invalid := elf_immediate 184 (0 - 22);
+    let first   := linux_access b 137 67 244;
+    let second  := linux_access b 137 83 248;
+    let entry   := region + refuse + handle + range + take + live;
+    let result  := invalid + first + second + elf_pop 0;
+    entry + wait + copy + status + free + result
+  )
+
+// A worker names its result and ends with status 0. The bytes stay in its
+// block until the join. The caller has nobody to finish for.
+let linux_finish :=
+  | (b : bytes) : u32 -> (
+    let region := elf_require 2 + linux_literal b;
+    let words  := 2;
+    let refuse := linux_in_worker 0 + elf_two 117 (linux_refusal words);
+    let caller := linux_refuse b words;
+    // mov eax, [offset] / mov fs:[result], eax / mov fs:[length], ecx
+    let offset := linux_access b 139 67 248;
+    let result := code_text "\x64\x89\x04\x25" + elf_word worker_result;
+    let length := code_text "\x64\x89\x0c\x25" + elf_word worker_length;
+    // xor edi, edi
+    let status := elf_two 49 255 + code_stop b;
+    region + refuse + caller + offset + result + length + status
+  )
+
+let linux_identity :=
+  | (b : bytes) : u32 -> elf_require 1 + linux_kernel 186 + linux_replace b
+
+// After fork. The child has only the calling thread. It unmaps its copies of
+// the blocks and drops the handles, so its end waits for nobody.
+let linux_forget :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> 0
+    | _ -> (
+      // test eax, eax / jnz parent / mov edx, 16
+      let child := code_text "\x85\xc0\x75\x21" + elf_immediate 186 16;
+      // next: xor ebp, ebp / xchg [rdx*8 + handles - 8], rbp
+      let take := code_text "\x31\xed\x48\x87\x2c\xd5";
+      let from := elf_word (worker_handles - 8);
+      // test rbp, rbp / jz idle / unmap
+      let live := code_text "\x48\x85\xed\x74\x07" + linux_call_unmap 0;
+      // idle: dec edx / jnz next / xor eax, eax / parent:
+      let next := code_text "\xff\xca\x75\xe6\x31\xc0";
+      child + take + from + live + next
+    )
+
+// A guard stands before the routine of an import. In a worker it returns if
+// the rule refuses the call. The routine checks its operands again.
+let linux_guard :=
+  | (b : bytes) (rule : worker_rule) : u32 -> match rule with
+    | allowed -> 0
+    | refused words     -> (
+      let check  := elf_require words + linux_in_worker 0;
+      let caller := elf_two 116 (linux_refusal words);
+      check + caller + linux_refuse b words
+    )
+    | own_descriptor at -> (
+      let check  := elf_require at + linux_in_worker 0;
+      let caller := elf_two 116 (7 + linux_refusal at);
+      // cmp dword fs:[rbx - 4*at], 3 / jae routine
+      let stream := code_text "\x64\x83\x7b" + elf_two (256 - 4 * at) 3;
+      let own    := elf_two 115 (linux_refusal at);
+      check + caller + stream + own + linux_refuse b at
+    )
+    | refused_pair -> (
+      let check := elf_require 1 + elf_room 0 + linux_in_worker 0 + elf_two 116 21;
+      let error := elf_immediate 184 (0 - 1) + linux_replace b;
+      // xor eax, eax / mov fs:[rbx], eax / add ebx, 4
+      let zero := code_text "\x31\xc0\x64\x89\x03\x83\xc3\x04";
+      check + error + zero + linux_return 0
+    )
+
+// Return -1 in place of the arguments.
+let linux_refuse :=
+  | (b : bytes) (words : u32) : u32 -> (
+    let drop := match words with
+      | 1 -> 0
+      | _ -> elf_three 131 235 (4 * (words - 1));
+    drop + elf_immediate 184 (0 - 1) + linux_replace b + linux_return 0
+  )
+
+// The bytes that linux_refuse takes.
+let linux_refusal : u32 -> u32 :=
+  | 1 -> 13
+  | _ -> 16
+
+// mov rsp, r9 / ret: go back to the program with the frame that it has.
+let linux_return :=
+  | (_ : u32) : u32 -> code_text "\x4c\x89\xcc\xc3"
