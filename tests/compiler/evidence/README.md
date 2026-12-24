@@ -392,6 +392,27 @@ occurrences and every run must restore the original arena cursor.
 | 139 | Let the second constructor name another type as its sum | 1, E38@4 and LF |
 | 140 | A constructor as a value | 0, K |
 | 141 | Replace it by one that its sum does not list | 1, E38@33 and LF |
+| 142 | Vectors, a family with the parameter a and a number as index | 0, K |
+| 143 | Let `nil` take its parameter from `type 1` | 1, E38@46 and LF |
+| 144–145 | Let `nil` build `main num zero` or `num` | 1, E38@46 and LF |
+| 146 | Count no parameters, so the element type is an index | 1, E38@46 and LF |
+| 147 | Let `cons` hold a vector with another parameter | 1, E38@46 and LF |
+| 148–149 | Let it hold `main a n -> num` or `num -> main a n` | 1, E38@46 and LF |
+| 150 | Let it hold `type 0` | 1, E38@46 and LF |
+| 151 | A family in `type 1` whose index is a type of `type 0` | 0, K |
+| 152 | Lower that family to `type 0` | 1, E38@4 and LF |
+| 153 | Take the parameter of a family from a sum declared after it | 1, E38@4 and LF |
+| 154 | A constructor with an implicit element of its own family | 0, K |
+| 155 | Give its result an index that is stuck and mentions the family | 1, E38@41 and LF |
+| 156 | Induction over a vector of any length | 0, K |
+| 157 | Let its motive take vectors of length zero only | 1, E38@163 and LF |
+| 158 | Apply a family to a level that its type does not mention | 0, K |
+| 159 | Replace this level by one that nothing binds | 1, E38@60 and LF |
+| 160 | A family over a level as a value | 0, K |
+| 161 | A constructor as a value | 0, K |
+| 162 | Replace it by one whose sum is a pair type that holds it | 1, E38@33 and LF |
+| 163 | Declare no family, but keep one whose parameter inhabits 0 | 1, E38@4 and LF |
+| 164 | Declare no constructor, but keep one whose parameter is a level | 1, E38@4 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -412,6 +433,16 @@ the check of the motive's type, case 123 without that of a method and case
 sum's own list. Without the check of the payload's universe, of strict
 positivity, of a constructor's sum or of an empty list, cases 134, 132 and
 133, 139 and 136 fail only at a later declaration.
+
+[families.lyr](families.lyr) holds the changes 142 to 164. Each case that fails
+gives K without one check: 144, 145 and 147 to 149 without that of the
+places of the sum, 150 and 152 without those of the universe of an input and
+of an index, 153 without the search for the sum in its own family, 155
+without that in an index, 157 without that of the motive, 159 without that
+of a level argument, 162 without that of a constructor's sum, 163 without
+that of the family's type and 164 without that of the kind of a parameter.
+Without the comparison of the parameters case 143 fails only at the
+declaration of `nil`. Several checks refuse case 146.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
