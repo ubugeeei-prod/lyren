@@ -222,6 +222,9 @@ used or explained above.
 - The [dependent checker](../lyren/compiler/dependent/README.md#checking-rules)
   still knows a name only after its declaration and reports E32 before it. So
   files for it go from the bottom up until it reads the whole top level first.
+- The workspace task `lint_file_order` runs the [order rule](../.x/lint/order.lyr)
+  in the directories that follow this. When you convert another one, add it to
+  the table in the rule.
 
 ## Read what ships
 

@@ -43,11 +43,12 @@ built-in linter.
 
 A rule can [import](../build/packages.md#one-file) from the members of the
 workspace. [tabs.lyr](../build/tests/rules/tabs.lyr) reports every TAB byte. One
-that is not for all files looks at the path first, as the two rules of this
-repository do: the [line rule](../../.x/lint/lines.lyr) reports L7, and the
-[width rule](../../.x/lint/code_width.lyr) reports L8. The `lint_file_length`
-and `lint_code_width` tasks both run under `lyren run check`. Try a rule on one
-file like this:
+that is not for all files looks at the path first, as the three rules of this
+repository do: the [line rule](../../.x/lint/lines.lyr) reports L7, the
+[width rule](../../.x/lint/code_width.lyr) L8 and the
+[order rule](../../.x/lint/order.lyr) L9. The tasks `lint_file_length`,
+`lint_code_width` and `lint_file_order` run under `lyren run check`. Try a rule
+on one file like this:
 
 ~~~console
 { printf 'notes.md\0'; cat notes.md; } | lyren exec .x/lint/lines.lyr
@@ -132,6 +133,21 @@ readable.
 The [native tooling suite](../../tests/compiler/tooling/layout.lyr) runs
 the rule and the built-in linter at each boundary, with LF and CRLF line
 ends.
+
+### File order in this repository
+
+A file [reads from top to bottom](../../.github/CONTRIBUTING.md#read-a-file-from-top-to-bottom).
+The `lint_file_order` task runs the [order rule](../../.x/lint/order.lyr), which
+reports L9 for each function that stands above all its callers in the file. It
+says nothing of a function with the scope `{public}`, of one that the `env.test`
+block calls, of a macro template, and of the first of functions that call each
+other. It takes a name in a comment, in a text, behind a dot or before a colon
+for no call, and it does not look for calls in the holes of a text.
+
+The tree moves to this order one directory at a time. The rule has a table of
+the places that follow it, and a change that converts a directory adds it there.
+The [tooling suite](../../tests/compiler/tooling/layout.lyr) runs the rule on
+[one file](../../tests/tooling/order.input) with each of these cases.
 
 ### Width feedback
 

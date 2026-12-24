@@ -1,0 +1,482 @@
+// Owner rule: a file reads from top to bottom, so a function stands below the
+// first one that calls it. Report each that stands above all its callers. What
+// has the scope {public} or what the tests of a suite call is offered and may
+// stand anywhere, and so may the first of functions that call each other. The
+// rule reads names as the lexer does and needs no compiler. It holds for the
+// places in the table below and is silent elsewhere.
+
+// One arena keeps a file as its bytes and a NUL, a row for each declaration of
+// the top level, the rows by their names, and the calls as pairs of rows. Rows
+// count from one, and zero is none.
+let at_rows    := 65536
+
+let at_names   := 196608
+
+let at_calls   := 212992
+
+let arena_size := 475136
+
+let main :=
+  | (_ : u32) : u32 -> files (alloc arena_size) (alloc 4096) (next 0)
+
+// Each file comes as its path, NUL, its bytes and NUL. Answer it with its
+// findings and NUL.
+let files :=
+  | (b name : bytes) (x : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> (
+      let n := read_path name x 0;
+      let _ := match true with
+        | _ when converted name n 0 -> file b (read_text b (next 0) 0)
+        | _                         -> skip (next 0);
+      let _ := write 0;
+      files b name (next 0)
+    )
+
+let read_path :=
+  | (name : bytes) (x i : u32) : u32 -> match x with
+    | 0 -> i
+    | _ -> (
+      let _ := put (name, i, x);
+      read_path name (next 0) (i + 1)
+    )
+
+// The next byte of the input, or 0 behind its end.
+let next :=
+  | (_ : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> 0
+      | _          -> x
+  )
+
+// Whether the path leads to a source in one of the places.
+let converted :=
+  | (name : bytes) (n i : u32) : bool -> (
+    let from := directory i;
+    match size from with
+      | 0 -> false
+      | _ when holds name n 0 from -> holds name n (n - 4) ".lyr"
+      | _                          -> converted name n (i + 1)
+  )
+
+// A directory joins this table when its files follow the order.
+let directory : u32 -> bytes :=
+  | 0 -> "lyren/document/"
+  | _ -> ""
+
+let holds :=
+  | (name : bytes) (n at : u32) (part : bytes) : bool -> match n with
+    | _ when n < at + size part -> false
+    | _                         -> same name at part 0
+
+let same :=
+  | (b : bytes) (at : u32) (part : bytes) (i : u32) : bool -> match true with
+    | _ when i = size part -> true
+    | _ when get (b, at + i) = get (part, i) -> same b at part (i + 1)
+    | _                                      -> false
+
+let file :=
+  | (b : bytes) (end : u32) : u32 -> (
+    let rows  := declare b 0 end 0;
+    let calls := link b 0 end 0 0 0;
+    let _     := check b 1 rows calls 0 1;
+    forget b rows
+  )
+
+// A declaration starts with a word in the first column. Give each its row and
+// return their number.
+let declare :=
+  | (b : bytes) (i end rows : u32) : u32 -> (
+    let (kind, start, stop) := token b i end;
+    match kind with
+      | 0 -> rows
+      | _ when opens b kind start -> (
+        let _ := declare_row b start stop end (rows + 1);
+        declare b stop end (rows + 1)
+      )
+      | _                         -> declare b stop end rows
+  )
+
+// The kind of a token that is a word. Any other mark is its own byte.
+let a_word := 97
+
+// Read the token from i on past comments and text: its kind, its first byte
+// and the byte behind it. The kind is zero at the end.
+let token :=
+  | (b : bytes) (i end : u32) : (u32, u32, u32) -> match i < end with
+    | false -> (0, end, end)
+    | true  -> (
+      let x := get (b, i);
+      match x with
+        | 34 -> token b (quote_end b x (i + 1)) end
+        | 39 -> token b (quote_end b x (i + 1)) end
+        | 47 when get (b, i + 1) = 47 -> token b (line_end b i) end
+        | _ when x < 33               -> token b (i + 1) end
+        | _ when in_word x            -> (a_word, i, word_end b (i + 1))
+        | _                           -> (x, i, i + 1)
+    )
+
+// A line feed or the end closes an open quote.
+let quote_end :=
+  | (b : bytes) (quote i : u32) : u32 -> (
+    let x := get (b, i);
+    match x with
+      | 0  -> i
+      | 10 -> i
+      | 92 when 0 < get (b, i + 1) -> quote_end b quote (i + 2)
+      | _ when x = quote           -> i + 1
+      | _                          -> quote_end b quote (i + 1)
+  )
+
+let line_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i
+    | _  -> line_end b (i + 1)
+
+let in_word :=
+  | (x : u32) : bool -> match x with
+    | 95                 -> true
+    | _ when 127 < x     -> true
+    | _ when x - 48 < 10 -> true
+    | _ when x - 65 < 26 -> true
+    | _                  -> x - 97 < 26
+
+let word_end :=
+  | (b : bytes) (i : u32) : u32 -> match in_word (get (b, i)) with
+    | true  -> word_end b (i + 1)
+    | false -> i
+
+let opens :=
+  | (b : bytes) (kind start : u32) : bool -> match kind with
+    | _ when kind = a_word -> match start with
+      | 0 -> true
+      | _ -> get (b, start - 1) = 10
+    | _                    -> false
+
+// The kinds of a row. A helper is a function that nobody offers.
+let other   := 0
+
+let helper  := 1
+
+let offered := 2
+
+let tests   := 3
+
+let declare_row :=
+  | (b : bytes) (start stop end row : u32) : u32 -> match true with
+    | _ when spells b start stop "env" -> save_row b row start start tests
+    | _ when spells b start stop "let" -> (
+      let (mark, name, behind) := token b stop end;
+      match mark with
+        | 123 -> (
+          let (_, scope, scope_end) := token b behind end;
+          let (_, _, closed)        := token b scope_end end;
+          let (_, from, to)         := token b closed end;
+          match spells b scope scope_end "public" with
+            | true  -> name_row b row from to offered
+            | false -> name_row b row from to (kind_from b to end)
+        )
+        | _   -> name_row b row name behind (kind_from b behind end)
+    )
+    | _                                -> save_row b row start start other
+
+let spells :=
+  | (b : bytes) (start stop : u32) (name : bytes) : bool -> match stop - start with
+    | _ when stop - start = size name -> same b start name 0
+    | _                               -> false
+
+// A row holds where its name starts and ends, its kind, the first row that
+// calls it, the last row from which reach came here, and its place in the
+// table of names.
+let row_size  := 24
+
+let to_end    := 4
+
+let to_kind   := 8
+
+let to_caller := 12
+
+let to_mark   := 16
+
+let to_place  := 20
+
+let save_row :=
+  | (b : bytes) (row start stop kind : u32) : u32 -> (
+    let at := row_at row;
+    let _  := save b at start;
+    let _  := save b (at + to_end)    stop;
+    let _  := save b (at + to_kind)   kind;
+    let _  := save b (at + to_caller) 0;
+    let _  := save b (at + to_mark)   0;
+    save b (at + to_place) at
+  )
+
+let row_at :=
+  | (row : u32) : u32 -> at_rows + row_size * (row - 1)
+
+let save :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let _ := save_half b at (n % 65536);
+    save_half b (at + 2) (n / 65536)
+  )
+
+let save_half :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let _ := put (b, at, n % 256);
+    put (b, at + 1, n / 256)
+  )
+
+// An import has no name of its own. The first of two declarations keeps theirs.
+let name_row :=
+  | (b : bytes) (row start stop kind : u32) : u32 -> match true with
+    | _ when spells b start stop "env" -> save_row b row start start other
+    | _ -> (
+      let _     := save_row b row start stop kind;
+      let place := slot b start stop;
+      match half b place with
+        | 0 -> (
+          let _ := save b (row_at row + to_place) place;
+          save_half b place row
+        )
+        | _ -> 0
+    )
+
+// The place in the table of names that has the row of the name, or none yet.
+let slot :=
+  | (b : bytes) (start stop : u32) : u32 -> find b start stop (hash b start stop 0)
+
+let find :=
+  | (b : bytes) (start stop key : u32) : u32 -> (
+    let place := at_names + 2 * (key % 8192);
+    let row   := half b place;
+    match row with
+      | 0 -> place
+      | _ when named b (row_at row) start stop -> place
+      | _                                      -> find b start stop (key + 1)
+  )
+
+let half :=
+  | (b : bytes) (at : u32) : u32 -> get (b, at) + 256 * get (b, at + 1)
+
+let named :=
+  | (b : bytes) (at start stop : u32) : bool -> (
+    let from := word b at;
+    match word b (at + to_end) - from = stop - start with
+      | true  -> equal b from start stop
+      | false -> false
+  )
+
+let word :=
+  | (b : bytes) (at : u32) : u32 -> half b at + 65536 * half b (at + 2)
+
+let equal :=
+  | (b : bytes) (i j stop : u32) : bool -> match true with
+    | _ when j = stop                -> true
+    | _ when get (b, i) = get (b, j) -> equal b (i + 1) (j + 1) stop
+    | _                              -> false
+
+let hash :=
+  | (b : bytes) (i stop key : u32) : u32 -> match i with
+    | _ when i = stop -> key
+    | _               -> hash b (i + 1) stop (key * 31 + get (b, i))
+
+// A function has an arrow in its signature or starts with a bar. The template
+// of a macro has a bang behind its name and stands above its calls. i is the
+// byte behind the name.
+let kind_from :=
+  | (b : bytes) (i end : u32) : u32 -> (
+    let (mark, _, stop) := token b i end;
+    match mark with
+      | 0  -> other
+      | 33 -> other
+      | 45 when get (b, stop) = 62 -> helper
+      | 58 when get (b, stop) = 61 -> (
+        let (first, _, _) := token b (stop + 1) end;
+        match first with
+          | 124 -> helper
+          | _   -> other
+      )
+      | _                          -> kind_from b stop end
+  )
+
+// Follow each word to the row that it names. row is the declaration around it
+// and before the mark in front of it. Return the number of calls.
+let link :=
+  | (b : bytes) (i end row before calls : u32) : u32 -> (
+    let (kind, start, stop) := token b i end;
+    match kind with
+      | 0 -> calls
+      | _ when opens b kind start -> link b stop end (row + 1) kind calls
+      | _ when kind = a_word -> (
+        let found := half b (slot b start stop);
+        let more  := match found with
+          | 0 -> calls
+          | _ when found = row              -> calls
+          | _ when no_use b stop end before -> calls
+          | _                               -> call b row found calls;
+        link b stop end row kind more
+      )
+      | _                    -> link b stop end row kind calls
+  )
+
+// A name behind a dot belongs to a module or a value, and one between a
+// parenthesis or comma and a colon is a label.
+let no_use :=
+  | (b : bytes) (i end before : u32) : bool -> match before with
+    | 46 -> true
+    | 40 -> before_colon b i end
+    | 44 -> before_colon b i end
+    | _  -> false
+
+let before_colon :=
+  | (b : bytes) (i end : u32) : bool -> (
+    let (mark, _, _) := token b i end;
+    mark = 58
+  )
+
+let call :=
+  | (b : bytes) (from to calls : u32) : u32 -> (
+    let at   := row_at to;
+    let pair := at_calls + 8 * calls;
+    let _    := save b pair from;
+    let _    := save b (pair + 4) to;
+    let _    := match word b (row_at from + to_kind) = tests with
+      | true  -> save b (at + to_kind) offered
+      | false -> 0;
+    let _ := match word b (at + to_caller) with
+      | 0 -> save b (at + to_caller) from
+      | _ -> 0;
+    calls + 1
+  )
+
+// Lines count from one, and the one of last is line.
+let check :=
+  | (b : bytes) (row rows calls last line : u32) : u32 -> match row with
+    | _ when rows < row -> 0
+    | _ when misplaced b (row_at row) row calls -> (
+      let start := word b (row_at row);
+      let here  := line_of b start last line;
+      let _     := report b here (row_at (word b (row_at row + to_caller)));
+      check b (row + 1) rows calls start here
+    )
+    | _ -> check b (row + 1) rows calls last line
+
+let misplaced :=
+  | (b : bytes) (at row calls : u32) : bool -> match true with
+    | _ when word b (at + to_caller) < row  -> false
+    | _ when word b (at + to_kind) = helper -> (
+      let _ := save b (at + to_mark) row;
+      let _ := reach b row 0 calls 0;
+      has_stranger b row 0 calls
+    )
+    | _                                     -> false
+
+// Mark the rows that the function leads to, until no call adds one.
+let reach :=
+  | (b : bytes) (row i calls added : u32) : u32 -> match i with
+    | _ when i = calls -> match added with
+      | 0 -> 0
+      | _ -> reach b row 0 calls 0
+    | _ -> (
+      let pair := at_calls + 8 * i;
+      let to   := row_at (word b (pair + 4)) + to_mark;
+      let new  := match marked b (word b pair) row with
+        | false -> 0
+        | true  -> match word b to with
+          | _ when word b to = row -> 0
+          | _ -> (
+            let _ := save b to row;
+            1
+          );
+      reach b row (i + 1) calls (added + new)
+    )
+
+let marked :=
+  | (b : bytes) (from row : u32) : bool -> word b (row_at from + to_mark) = row
+
+// Whether a caller of the function is none of those that it leads to.
+let has_stranger :=
+  | (b : bytes) (row i calls : u32) : bool -> (
+    let pair := at_calls + 8 * i;
+    match true with
+      | _ when i = calls -> false
+      | _ when word b (pair + 4) = row -> match marked b (word b pair) row with
+        | true  -> has_stranger b row (i + 1) calls
+        | false -> true
+      | _                              -> has_stranger b row (i + 1) calls
+  )
+
+let line_of :=
+  | (b : bytes) (at i line : u32) : u32 -> match true with
+    | _ when i = at          -> line
+    | _ when get (b, i) = 10 -> line_of b at (i + 1) (line + 1)
+    | _                      -> line_of b at (i + 1) line
+
+let report :=
+  | (b : bytes) (line caller : u32) : u32 -> (
+    let _     := emit "L9@";
+    let _     := emit line;
+    let _     := emit ":1 Function above its first caller\tMove it below ";
+    let start := word b caller;
+    let _     := say b start (word b (caller + to_end)) 80;
+    emit ", which calls it first.\n"
+  )
+
+let emit :=
+  | (text : bytes) : u32 -> write_bytes text 0
+  | (n    : u32)   : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> emit (n / 10);
+    write (48 + n % 10)
+  )
+
+let write_bytes :=
+  | (text : bytes) (i : u32) : u32 -> match i = size text with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      write_bytes text (i + 1)
+    )
+
+// A finding is short and has only ASCII.
+let say :=
+  | (b : bytes) (i stop left : u32) : u32 -> match i with
+    | _ when i = stop -> 0
+    | _ when left = 0 -> emit "..."
+    | _ -> (
+      let _ := match get (b, i) with
+        | _ when 126 < get (b, i) -> write 63
+        | _                       -> write (get (b, i));
+      say b (i + 1) stop (left - 1)
+    )
+
+// A row without a name has its place in the row itself.
+let forget :=
+  | (b : bytes) (rows : u32) : u32 -> match rows with
+    | 0 -> 0
+    | _ -> (
+      let _ := save_half b (word b (row_at rows + to_place)) 0;
+      forget b (rows - 1)
+    )
+
+// Keep the bytes of the file and return their number. The built-in linter
+// refuses a source of more than 65,535 bytes, so this rule keeps none of it.
+let read_text :=
+  | (b : bytes) (x i : u32) : u32 -> match x with
+    | 0 -> (
+      let _ := put (b, i, 0);
+      i
+    )
+    | _ when i = at_rows - 1 -> skip (next 0)
+    | _ -> (
+      let _ := put (b, i, x);
+      read_text b (next 0) (i + 1)
+    )
+
+let skip :=
+  | (x : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> skip (next 0)
