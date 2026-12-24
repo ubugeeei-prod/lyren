@@ -1,0 +1,141 @@
+// Prints ../tables/cases.lyr. The facts of a code point are its simple lower and
+// upper case, as differences, and what ../case.lyr has to know of it.
+let env.memory := 12
+
+let env.package.io.print
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.unicode.make.lists
+let env.package.text.unicode.make.planes
+let env.package.text.unicode.make.runs
+let env.package.text.unicode.make.ucd
+let env.package.text.unicode.series
+
+// The hints are 1 for Cased, 2 for Case_Ignorable, and 4 for a code point whose
+// upper case has several code points.
+let property_names := ["Cased", "Case_Ignorable"]
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let line  := alloc 1024;
+    let _     := head line;
+    let facts := planes.some 5;
+    let found := alloc 6144;
+    let count := read_lines property_names line facts found 0;
+    let _     := runs.table facts;
+    let _     := print.text "\nlet {public} count   := " + print.decimal count;
+    let _     := print.text "\n\nlet {public} several := [\n";
+    let _     := lists.rows (sorted facts found (alloc (count * 21)) 0 0) 7;
+    print.line "]"
+  )
+
+let head :=
+  | (line : bytes) : u32 -> (
+    let _ := ucd.head line "cases" [
+      "UnicodeData.txt", "DerivedCoreProperties.txt", "SpecialCasing.txt",
+    ];
+    let _ := print.line "// The facts are what the lower case adds to a code point";
+    let _ := print.line "// and what the upper case takes away, each in two bytes and";
+    let _ := print.line "// without a carry, and the sum of 1 for Cased, 2 for";
+    let _ := print.line "// Case_Ignorable and 4 for what the list has. An entry has";
+    let _ := print.line "// a code point, its full upper case and its full title case,";
+    print.line "// each as three code points with a 0 for none."
+  )
+
+// UnicodeData.txt has a category of two letters in field 2, the upper case in field
+// 12 and the lower case in field 13. The next file names a property in field 1.
+// The last one has the full upper case in field 3. The answer is how many
+// entries stand in found.
+let read_lines :=
+  | (names : [bytes]) (line facts found : bytes) (count : u32) : u32 ->
+    match ucd.next line with
+      | ucd.finished -> count
+      | ucd.codes (first := first, stop := stop) -> (
+        let (from, end) := ucd.field line 2;
+        let more := match ucd.name_in names line 1 with
+          | find.found which -> hint facts (which + 1) first stop
+          | find.missing     -> match end - from with
+            | 2 -> simple line facts first
+            | _ -> full line facts found first count;
+        read_lines names line facts found (count + more)
+      )
+
+// Add a hint to the code points from code up to stop.
+let hint :=
+  | (facts : bytes) (value code stop : u32) : u32 -> match code < stop with
+    | false -> 0
+    | true  -> (
+      let _ := planes.set facts 4 code (planes.at facts 4 code + value);
+      hint facts value (code + 1) stop
+    )
+
+let simple :=
+  | (line facts : bytes) (code : u32) : u32 -> (
+    let added := mapped line 13 code - code;
+    let taken := code - mapped line 12 code;
+    let _     := planes.set facts 0 code (added % 256);
+    let _     := planes.set facts 1 code (added / 256 % 256);
+    let _     := planes.set facts 2 code (taken % 256);
+    let _     := planes.set facts 3 code (taken / 256 % 256);
+    0
+  )
+
+// The code point in a field, or the code point itself if the field is empty.
+let mapped :=
+  | (line : bytes) (field code : u32) : u32 -> (
+    let (start, stop) := ucd.field line field;
+    match stop - start with
+      | 0 -> code
+      | _ -> (
+        let (other, _) := ucd.code line start 0;
+        other
+      )
+  )
+
+// Note the upper case of a line in SpecialCasing.txt if it has several code points
+// and no condition, which would stand in field 4. The answer is 1 then. The title
+// case is in field 2.
+let full :=
+  | (line facts found : bytes) (code count : u32) : u32 -> (
+    let place := count * 7;
+    let (from, end) := ucd.field line 4;
+    match from < end with
+      | true  -> 0
+      | false -> match codes_into found line (ucd.field line 3) (place + 1) 0 < 2 with
+        | true  -> 0
+        | false -> (
+          let _ := series.set found place code;
+          let _ := codes_into found line (ucd.field line 2) (place + 4) 0;
+          let _ := hint facts 4 code (code + 1);
+          1
+        )
+  )
+
+// Put the code points of a field into a list from a place on, and count them.
+let codes_into :=
+  | (found line : bytes) ((at, stop) : (u32, u32)) (place count : u32) : u32 ->
+    match at < stop with
+      | false -> count
+      | true  -> (
+        let (code, end) := ucd.code line at 0;
+        let _ := series.set found place code;
+        codes_into found line (end + 1, stop) (place + 1) (count + 1)
+      )
+
+// The entries in the order of their code points.
+let sorted :=
+  | (facts found list : bytes) (code place : u32) : bytes ->
+    match place * 3 < size list with
+      | false -> list
+      | true  -> match planes.at facts 4 code < 4 with
+        | true  -> sorted facts found list (code + 1) place
+        | false -> (
+          let _ := copy_entry found list code 0 place;
+          sorted facts found list (code + 1) (place + 7)
+        )
+
+let copy_entry :=
+  | (found list : bytes) (code from place : u32) : u32 ->
+    match series.at found from = code with
+      | false -> copy_entry found list code (from + 7) place
+      | true  -> copy.part_into list found (from * 3) (from * 3 + 21) (place * 3)
