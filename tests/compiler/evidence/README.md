@@ -49,6 +49,11 @@ same. The pass adds `specialize.lyr`.
 
 The editor prefix joins `lyren/lsp/common.lyr` and `lyren/lsp/response.lyr`.
 
+Every part of the replay and every case runs in a child process. A process
+never frees its 1 MiB arena. Case 19 fills nearly half of one with its
+requests of 64 KiB, and checking the image of each compiled program takes
+another 8 KiB.
+
 For a stream probe, compile the host, native run and ELF helpers followed by
 `corpus.lyr`, `editor.lyr`, `observations.lyr` and `probe.lyr` with C0.
 Send three raw bytes for case (0–19), observation and direction. Direction 0
@@ -477,8 +482,8 @@ result must hold at the right points and be the same list as the face built
 from those points in another order. So the test also checks that equal faces
 have one normal form.
 
-One process checks one face, since a call of a native program costs about a
-thousand of its five billion instructions. Eleven wrong versions of the
-library, such as a meet that ignores a clash or a join that keeps a
-subsumed assignment, each fail in at least 34 of the 48 runs. The four rows
-alone miss six of them.
+One process checks one face. The five billion instructions of a native
+program suffice for the first four faces, not for five. Eleven wrong
+versions of the library, such as a meet that ignores a clash or a join that
+keeps a subsumed assignment, each fail in at least 34 of the 48 runs. The
+four rows alone miss six of them.
