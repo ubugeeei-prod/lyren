@@ -29,21 +29,10 @@ let scaffold :=
     example (dir, src, "", 0, "Hello, demo!\n")
   )
 
-// Verify the complete plan before opening any source. Each file is prefixed
-// with LF, preserving the original bytes and compiler self-build identity.
-let include_plan :=
-  | (fd : u32) (b plan : bytes) (i : u32) : u32 -> match i = size plan with
-    | true  -> checked (host_close fd) "builder input"
-    | false -> (
-      let end  := delimiter plan i (size plan) 10;
-      let name := field (alloc (end - i)) plan i 0;
-      let _    := write_part fd "\n" 0 1;
-      let _    := source_part fd b name;
-      include_plan fd b plan (end + 1)
-    )
-
-// The group's arena never frees and already holds the graph, so the three
-// plans copy their sources through one buffer instead of 120 KiB each.
+// Verify the complete plan before opening any source. The driver joins the
+// files behind the first line of the plan, which selects the output. The
+// group's arena never frees and already holds the graph, so the three plans
+// copy their unit through one buffer instead of 120 KiB each.
 let build_plan :=
   | (dir graph file_buffer : bytes) (target : u32) (mode tag : bytes) : bytes -> (
     let (name, paths) := plans target;
@@ -52,10 +41,12 @@ let build_plan :=
     let expected := concat tag "\n" paths;
     let _        := require (size expected = size plan) name;
     let _        := require (equal_prefix expected plan (size plan)) name;
+    let unit     := join_unit dir paths (append_bytes dir "plan.lyr");
     let input    := append_bytes dir "build.in";
     let fd       := checked (open_file input 577 384) input;
-    let _        := write_part fd plan 0 1;
-    let _        := include_plan fd file_buffer plan 2;
+    let _        := write_part fd plan 0 2;
+    let _        := source_part fd file_buffer unit;
+    let _        := checked (host_close fd) "builder input";
     input
   )
 
