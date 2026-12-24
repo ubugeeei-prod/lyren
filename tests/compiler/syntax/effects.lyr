@@ -15,48 +15,48 @@
 // and the arena parses again after it. Rows are parsed only: the checker
 // still reports them unsupported.
 let effects_case :=
-  | (i : u32) : (bytes, bytes, bool, bytes) -> match i with
-    | 0  -> ("spec", effects_spec 0, true, check_join
+  | (i : u32) : (bytes, bytes, parse_status, bytes) -> match i with
+    | 0  -> ("spec", effects_spec 0, parses, check_join
       "(unit (let read_text (: (-> path (/ (app result string io_error)"
       " (effects (. fs read) alloc (app fail oom))))) read))")
-    | 1  -> ("single", "let report : nat -> unit / stdout := print", true,
+    | 1  -> ("single", "let report : nat -> unit / stdout := print", parses,
       "(unit (let report (: (-> nat (/ unit stdout))) print))")
-    | 2  -> ("result", "| (p : path) : string / fs.read, alloc -> p", true,
+    | 2  -> ("result", "| (p : path) : string / fs.read, alloc -> p", parses,
       check_join "(clauses (clause ((group (: p path)))"
       " (: (/ string (effects (. fs read) alloc))) p))")
-    | 3  -> ("local", "(let f : a -> b / x, y := g; f)", true,
+    | 3  -> ("local", "(let f : a -> b / x, y := g; f)", parses,
       "(group (seq (let (f) (: (-> a (/ b (effects x y)))) g) f))")
-    | 4  -> ("arrow", "let f : a -> b / x, y -> c := g", true,
+    | 4  -> ("arrow", "let f : a -> b / x, y -> c := g", parses,
       "(unit (let f (: (-> a (-> (/ b (effects x y)) c))) g))")
-    | 5  -> ("console", effects_console 0, true, check_join (check_join
+    | 5  -> ("console", effects_console 0, parses, check_join (check_join
       "(unit (let console (group (tuple (: poll (-> unit (/ event device)))"
       " (: try_write (-> u8 (/ bool device)))")
       " (: idle (-> unit (/ unit device))) ,))))")
-    | 6  -> ("grouped", "let f : (a -> b / x, y) -> c := g", true,
+    | 6  -> ("grouped", "let f : (a -> b / x, y) -> c := g", parses,
       "(unit (let f (: (-> (group (tuple (-> a (/ b x)) y)) c)) g))")
-    | 7  -> ("callback", "(| x : u8 / a, b -> x)", true,
+    | 7  -> ("callback", "(| x : u8 / a, b -> x)", parses,
       "(group (clauses (clause (x) (: (/ u8 (effects a b))) x)))")
-    | 8  -> ("constructor", "let t := ( | c : t / x, y | d )", true,
+    | 8  -> ("constructor", "let t := ( | c : t / x, y | d )", parses,
       "(unit (let t (group (sum ((c) (: (/ t (effects x y)))) (d)))))")
-    | 9  -> ("value", "let v := a / b, c", false,
+    | 9  -> ("value", "let v := a / b, c", recovers,
       "(unit (let v (/ a b) (error , c)))")
-    | 10 -> ("guard", "match v with | x when a / b, c -> 0", false, check_join
+    | 10 -> ("guard", "match v with | x when a / b, c -> 0", recovers, check_join
       "(match v (clauses (clause (x) (when (/ a b)) (missing arrow@27)"
       " (missing body@27)))) (error , c) (error -> 0)")
-    | 11 -> ("open", "let f : a / x, := g", false,
+    | 11 -> ("open", "let f : a / x, := g", recovers,
       "(unit (let f (: (/ a (effects x (missing operand@14)))) g))")
-    | 12 -> ("bar", "| x : u8 / a, b | y -> 0", false, check_join
+    | 12 -> ("bar", "| x : u8 / a, b | y -> 0", recovers, check_join
       "(clauses (clause (x) (: (/ u8 (effects a b))) (missing arrow@15)"
       " (missing body@15)) (clause (y) 0))")
-    | 13 -> ("declaration", effects_reading 0, true, check_join (check_join
+    | 13 -> ("declaration", effects_reading 0, parses, check_join (check_join
       "(unit (let read_text (: (-> path (/ (app result string io_error)"
       " (effects (. fs read) alloc (app fail oom))))) (clauses (clause (p)")
       " (group (seq (let (file) (? (app open p))) (app read_all file)))))))")
-    | 14 -> ("leading", "let f : a / , y := g", false,
+    | 14 -> ("leading", "let f : a / , y := g", recovers,
       "(unit (let f (: (/ a (effects (missing operand@11) y))) g))")
-    | 15 -> ("ended", "let f : a / x, y -> := g", false,
+    | 15 -> ("ended", "let f : a / x, y -> := g", recovers,
       "(unit (let f (: (-> (/ a (effects x y)) (missing operand@19))) g))")
-    | _  -> ("", "", false, "")
+    | _  -> ("", "", recovers, "")
 
 // The book's read_text with a body, its row on a line of its own as the
 // book breaks it: line breaks never select a parse.
@@ -84,14 +84,12 @@ let effects_console :=
 
 let effects_cases :=
   | (b out : bytes) (i : u32) : u32 -> (
-    let (id, source, complete, want) := effects_case i;
+    let (id, source, status, want) := effects_case i;
     match size id with
       | 0 -> i
       | _ -> (
-        let seen := parsed_tree id b out source complete observe_located;
-        let _    := match check_same seen want 0 with
-          | true  -> 0
-          | false -> show_tree id seen want;
+        let seen := parsed_tree id b out source status observe_located;
+        let _    := check_text id seen want;
         effects_cases b out (i + 1)
       )
   )
@@ -123,8 +121,8 @@ let effects_limit :=
     let _      := check_require "row" (past = 0) "accepted 8,189 effects";
     let reason := syntax_failure b;
     let _      := check_require "row" (reason = failed_tokens) "wrong reason";
-    let again  := parsed_tree "row" b out "let f : a / x, y := g" true observe_spelled;
-    let want   := "(unit (let f (: (/ a (effects x y))) g))";
+    let again := parsed_tree "row" b out "let f : a / x, y := g" parses observe_spelled;
+    let want  := "(unit (let f (: (/ a (effects x y))) g))";
     check_require "row" (check_same again want 0) "no tree after the limit"
   )
 
