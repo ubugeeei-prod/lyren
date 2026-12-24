@@ -19,23 +19,24 @@ let companion_part :=
     let pid := checked (host_fork 0) "companion fork";
     match pid with
       | 0 -> (
-        let buffer := alloc 65536;
-        let _      := match part with
-          | 0 -> companion_scripts dir buffer
-          | 1 -> module_checks dir buffer
-          | 2 -> vsix_package dir buffer
-          | _ -> vsix_read dir;
+        let _ := match part with
+          | 0 -> companion_scripts dir
+          | 1 -> module_checks dir (alloc 65536)
+          | 2 -> vsix_package dir
+          | _ -> vsix_read    dir;
         process_exit 0
       )
       | _ -> expect_exit pid 0 "companion"
   )
 
+// extension.js comes from two programs, the helpers and tree first and the
+// session second, so that each stays within C0's instruction limit.
 let companion_scripts :=
-  | (dir buffer : bytes) : u32 -> (
-    let (files_unit, host_unit, session_unit) := generator_units dir buffer;
-    let files   := compile dir files_unit   "companion-files";
-    let host    := compile dir host_unit    "companion-host";
-    let session := compile dir session_unit "companion-session";
+  | (dir : bytes) : u32 -> (
+    let files := companion_tool dir (companion_file "files_main.lyr") "companion-files";
+    let host  := companion_tool dir (companion_file "host_main.lyr")  "companion-host";
+    let view  := companion_file "session_main.lyr";
+    let session := companion_tool dir view "companion-session";
     let _       := manifest_checks (generated dir files "p" "package.json" 2048);
     let _       := worker_checks (generated dir files "w" "worker.js" 2048);
     let _       := host_checks (host_script dir host session);
@@ -46,28 +47,12 @@ let companion_scripts :=
     expect files refused ""
   )
 
-// Every generator starts with the editor's byte helpers and advice table.
-// extension.js comes from two units, the helpers and tree first and the
-// session second, so that each stays within C0's instruction limit.
-let generator_units :=
-  | (dir buffer : bytes) : (bytes, bytes, bytes) -> (
-    let common     := "lyren/lsp/common.lyr";
-    let files_head := scratch dir "companion-files-head.lyr";
-    let identity   := companion_file "identity.lyr";
-    let _     := join buffer files_head common identity (companion_file "manifest.lyr");
-    let files := scratch dir "companion-files.lyr";
-    let worker := companion_file "worker.lyr";
-    let _      := join buffer files files_head worker (companion_file "files_main.lyr");
-    let host_head := scratch dir "companion-host-head.lyr";
-    let limits    := companion_file "limits.lyr";
-    let _         := join buffer host_head common limits (companion_file "host.lyr");
-    let host      := scratch dir "companion-host.lyr";
-    let tree      := companion_file "tree.lyr";
-    let _         := join buffer host host_head tree (companion_file "host_main.lyr");
-    let session   := scratch dir "companion-session.lyr";
-    let entry     := companion_file "session_main.lyr";
-    let _         := join buffer session common (companion_file "session.lyr") entry;
-    (files, host, session)
+// Build a program from the file of its main function. The join finds the modules
+// that it imports.
+let companion_tool :=
+  | (dir path name : bytes) : bytes -> (
+    let unit := join_unit path (scratch dir (append_bytes name ".lyr"));
+    compile dir unit name
   )
 
 let scratch :=

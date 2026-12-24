@@ -137,23 +137,9 @@ bash .x/join.sh "$dependent"/{dialect,arena,syntax,terms,substitution,kernel}.ly
   "$dependent"/{facts,display,goals,goals_main}.lyr > "$work/goals.lyr"
 "$work/c0_wide" < "$work/goals.lyr" > "$work/goals.b0"
 "$work/wasm1" < "$work/goals.b0" > "$ext/goals.wasm"
-for f in lyren/lsp/common.lyr "$goals"/{identity,manifest,worker,files_main}.lyr
-do cat "$f"; echo; done > "$work/files.lyr"
-"$work/c0" < "$work/files.lyr" > "$work/files.b0"
-"$seed" < "$work/files.b0" > "$work/files"
-for f in lyren/lsp/common.lyr "$goals"/{limits,host,tree,host_main}.lyr
-do cat "$f"; echo; done > "$work/host.lyr"
-"$work/c0" < "$work/host.lyr" > "$work/host.b0"
-"$seed" < "$work/host.b0" > "$work/host"
-for f in lyren/lsp/common.lyr "$goals"/{session,session_main}.lyr
-do cat "$f"; echo; done > "$work/session.lyr"
-"$work/c0" < "$work/session.lyr" > "$work/session.b0"
-"$seed" < "$work/session.b0" > "$work/session"
-for f in "$goals"/memory.lyr lyren/lsp/common.lyr \
-  "$goals"/{identity,crc,zip,vsix,vsix_main}.lyr
-do cat "$f"; echo; done > "$work/vsix.lyr"
-"$work/c0" < "$work/vsix.lyr" > "$work/vsix.b0"
-"$work/lower" < "$work/vsix.b0" > "$work/vsix"
+for f in files host session vsix
+do bash .x/join.sh "$goals/${f}_main.lyr" | "$work/c0" | "$work/lower" > "$work/$f"
+done
 chmod 700 "$work/files" "$work/host" "$work/session" "$work/vsix"
 printf p | "$work/files" > "$ext/package.json"
 printf w | "$work/files" > "$ext/worker.js"
@@ -174,7 +160,8 @@ always give the same files. The files generator writes `package.json` for
 `p` and `worker.js` for `w`, and traps on any other request. The scripts
 are fixed text apart from the limits in [limits.lyr](limits.lyr) and the
 titles and hints from [lyren/lsp/common.lyr](../lsp/common.lyr), which
-go through the editor's JSON quoting.
+go through the editor's JSON quoting. Each program is one main file, and
+[join.sh](../../.x/join.sh) finds the modules that it imports.
 
 | File | Size | Budget |
 | --- | --- | --- |
@@ -201,7 +188,7 @@ publisher, version, title, summary and engine from
 [identity.lyr](identity.lyr). [crc.lyr](crc.lyr) computes CRC-32 with
 arithmetic, since S0 has no bitwise operators. A 64 KiB table of byte
 pairs keeps a 1 MiB module within the fuel of two MiB of memory, for which
-[memory.lyr](memory.lyr) asks. The seed supports one, so the last program goes
+[vsix_main.lyr](vsix_main.lyr) asks. The seed supports one, so the programs go
 through the lowerer that the commands above build.
 
 ## Try it without installing
