@@ -99,7 +99,11 @@ let kept_case :=
       | _ -> ("the guest ran", kept_view before (views.after_call before 2) 65536 4)
   )
 
-// Growths up to a limit and past it, and the last age.
+let first_four :=
+  | (memory : views.memory) : bytes -> span_words (views.take memory 0 4)
+
+// Growths up to a limit and past it, then the last ages. The count stops at
+// the last one, since a view of age 0 would seem fresh again after it.
 let growth_case :=
   | (k : u32) : (bytes, bytes) -> match k with
     | 0 -> ("1 page of 2 grows by 1", growth_words (views.grow (of_pages 1 2) 1))
@@ -108,11 +112,13 @@ let growth_case :=
       let wrapped := views.grow (of_pages 1 2) 4294967295;
       ("1 page of 2 grows by 2^32 - 1", growth_words wrapped)
     )
+    | 3 -> ("2 pages of 1 grows by 1", growth_words (views.grow (of_pages 2 1) 1))
     | _ -> (
       let old  := views.memory (pages := 1, most := 1, age := 4294967294);
-      let last := span_words (views.take old 0 4);
-      let none := span_words (views.take (views.after_call old 1) 0 4);
-      ("the last two ages", listed (last, none))
+      let last := views.after_call old  1;
+      let more := views.after_call last 1;
+      let seen := listed (first_four last, first_four more);
+      ("the last two ages, then one more", listed (first_four old, seen))
     )
 
 let declaration_words :=
@@ -122,18 +128,21 @@ let declaration_words :=
     | views.outside_core32     -> "outside Core32"
     | views.malformed          -> "malformed"
 
-// Modules with one memory section each, after its bytes.
+// Modules that no emitter writes, each as what follows its header.
 let memory_case :=
   | (k : u32) : (bytes, bytes) -> match k with
-    | 0 -> ("no memory section", "")
-    | 1 -> ("a memory without a limit", "\x05\x03\x01\x00\x01")
-    | 2 -> ("a shared memory", "\x05\x04\x01\x03\x01\x02")
-    | 3 -> ("a memory of 64-bit offsets", "\x05\x03\x01\x04\x01")
-    | 4 -> ("two memories", "\x05\x05\x02\x00\x01\x00\x01")
-    | 5 -> ("a memory that starts above its limit", "\x05\x04\x01\x01\x02\x01")
-    | 6 -> ("a memory of 65537 pages", "\x05\x05\x01\x00\x81\x80\x04")
-    | 7 -> ("a byte after the memory", "\x05\x04\x01\x00\x01\x00")
-    | _ -> ("a memory cut in its limit", "\x05\x03\x01\x01\x01")
+    | 0  -> ("no memory section", "")
+    | 1  -> ("an empty memory section", "\x05\x01\x00")
+    | 2  -> ("a byte after no memory", "\x05\x02\x00\x00")
+    | 3  -> ("a memory without a limit", "\x05\x03\x01\x00\x01")
+    | 4  -> ("a shared memory", "\x05\x04\x01\x03\x01\x02")
+    | 5  -> ("a memory of 64-bit offsets", "\x05\x03\x01\x04\x01")
+    | 6  -> ("two memories", "\x05\x05\x02\x00\x01\x00\x01")
+    | 7  -> ("a memory that starts above its limit", "\x05\x04\x01\x01\x02\x01")
+    | 8  -> ("a memory of 65537 pages", "\x05\x05\x01\x00\x81\x80\x04")
+    | 9  -> ("a limit of 65537 pages", "\x05\x06\x01\x01\x01\x81\x80\x04")
+    | 10 -> ("a byte after the memory", "\x05\x04\x01\x00\x01\x00")
+    | _  -> ("a memory cut in its limit", "\x05\x03\x01\x01\x01")
 
 let after_length :=
   | (extra : bytes) (at : u32) : bytes ->
@@ -158,7 +167,7 @@ let module_case :=
     | 7 -> ("the core module", pages_words core)
     | _ -> ("the core module grows by 1", growth_words (views.grow core 1))
 
-// Ten spans, five kept views, four growths, nine modules with a memory
+// Ten spans, five kept views, five growths, twelve modules with a memory
 // section of their own, then nine questions to the modules of the backend.
 let adjacent_case :=
   | (command core : views.memory) (k : u32) : (bytes, bytes) -> match true with
@@ -170,13 +179,13 @@ let adjacent_case :=
       let (label, (used, again)) := kept_case (k - 10);
       (joined "a view, then " label, listed (used, again))
     )
-    | _ when k < 19 -> growth_case (k - 15)
-    | _ when k < 28 -> (
-      let (label, section) := memory_case (k - 19);
+    | _ when k < 20 -> growth_case (k - 15)
+    | _ when k < 32 -> (
+      let (label, section) := memory_case (k - 20);
       let binary := joined "\x00asm\x01\x00\x00\x00" section;
       (label, declaration_words (views.declared binary))
     )
-    | _             -> module_case command core (k - 28)
+    | _             -> module_case command core (k - 32)
 
 let started :=
   | (binary : bytes) : views.memory -> match views.declared binary with
@@ -194,7 +203,7 @@ let adjacent_rows :=
 
 let case_rows :=
   | (command core : views.memory) (k : u32) : u32 -> match k with
-    | 37 -> 0
+    | 41 -> 0
     | _  -> (
       let (label, seen) := adjacent_case command core k;
       let _ := adjacent_line label seen;
