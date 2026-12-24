@@ -39,11 +39,11 @@ let start_job :=
   to 2. Its argv is empty. Descriptors are shared by the process, so a worker
   should close only those it opened. `host_lock` locks an open file, so threads
   that use one descriptor share its lock.
-- Halt, a trap, `process_exit` and an I/O error in the caller first join every
-  unjoined worker and release its result. No worker outlives the image, and none
-  is cancelled. Only `host_exec` and `host_command` in the caller and a signal
-  that ends the process stop the workers too. A forked child drops the copied
-  handles.
+- Halt, a trap, `process_exit`, spent fuel and an I/O error in the caller first
+  join every unjoined worker and release its result. The line on stderr about
+  fuel or I/O comes before that wait. No worker outlives the image, and none is
+  cancelled. Only `host_exec` and `host_command` in the caller and a signal that
+  ends the process stop the workers too. A forked child drops the copied handles.
 
 The systems differ in the following. Errors keep their numbers, so EAGAIN is 35
 on macOS and 11 on Linux, while EPERM, ENOMEM and EINVAL are 1, 12 and 22 on

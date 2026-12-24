@@ -28,6 +28,7 @@ can exit 0 as well.
 | `unread` | A write to a pipe without a reader gives EPIPE on macOS, and on Linux if the shell ignores SIGPIPE. By default the signal ends the process there |
 | `own FILE` | A worker opens, writes, locks, reads and closes a file |
 | `return FILE`, `exit FILE`, `trap FILE`, `error FILE` | The caller ends in each way without a join, and the file of its worker is complete. The last one writes to the end of a pipe that is for reading |
+| `last FILE` | The caller runs out of fuel. FILE is the stderr, and the worker waits until the line of the runtime about that is there. Then it makes an I/O error, whose line comes second |
 
 `times` prints how long the four workers and the caller alone took. The suite
 does not run it.
