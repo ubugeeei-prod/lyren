@@ -86,7 +86,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lr) |
 | INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lr), [calls](inference/usage/calls.lr) |
 | INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lr), [projections](inference/views/projections.lr), [certificates](inference/views/certificates.lr) |
-| PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr), [deductions](evidence/relations/deductions.lr) |
+| PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr), [deductions](evidence/relations/deductions.lr), [guards](evidence/relations/guards.lr) |
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lr) |
 
 Start with the first pending observation you can independently check.

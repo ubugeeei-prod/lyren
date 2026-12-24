@@ -102,25 +102,43 @@ let check_numeral :=
 // binding visible before it is external. Its own locals sit above the
 // floor and follow the ordinary rules. Any effect of the call, wherever a
 // callee performs it, rejects the guard, and so does an effect variable,
-// which no unresolved call may assume empty. Return the body after it.
+// which no unresolved call may assume empty. The condition may state an
+// equality, see check_condition. Return the body after it.
 let check_guard :=
   | (b e : bytes) (slot : u32) : u32 -> (
-    let condition     := first_child b slot;
-    let at            := node_start b condition;
+    let tested        := first_child b slot;
+    let at            := node_start b tested;
     let saved_effects := own_effects e;
     let saved_floor   := guard_floor e;
     let _             := store_word e 24 (binding_count e);
-    let ty            := synth b e condition use_consume;
+    let _             := guard_condition b e tested;
     let _             := match true with
       | _ when elaborate_failed e -> 0
-      | _ when opposite (unify e ty (prim type_bool)) -> reject_rule e rule_type at
-      | _ when 0 < effects e + effect_variable_of e   ->
+      | _ when 0 < effects e + effect_variable_of e ->
         effect_error e (body_effects e) 0 at
-      | _                                             -> 0;
+      | _                                           -> 0;
     let _ := restore_effects e saved_effects;
     let _ := store_word e 24 saved_floor;
     next_sibling b slot
   )
+
+// A condition that states an equality, joins two or negates one is checked
+// as such, and any other one is a truth value.
+let guard_condition :=
+  | (b e : bytes) (node : u32) : condition ->
+    match shape_of b (unwrapped b node) with
+      | states_equality  -> check_condition b e node
+      | joins_conditions -> check_condition b e node
+      | denies_condition -> check_condition b e node
+      | tests_truth -> (
+        let ty := synth b e node use_consume;
+        match unify e ty (prim type_bool) with
+          | true  -> boolean
+          | false -> (
+            let _ := reject_rule e rule_type (node_start b node);
+            faulty
+          )
+      )
 
 // A match arm and a function clause check their guard, if slot is one,
 // then the body after it against the result. Return the body.

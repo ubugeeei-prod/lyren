@@ -9,7 +9,9 @@ their right one, and wrap at the width of that type, by the rules that
 `i8 (-128) * (-1)` is -128 and `u64 4294967297 * 4294967299` keeps
 17179869187, the product modulo 2^64. `<`, `>`, `<=` and `>=` run their
 operands in the same order and compare them as signed or unsigned numbers
-of that type, so `i8 (-1) < 1` is true and `u8 255 < 1` false.
+of that type, so `i8 (-1) < 1` is true and `u8 255 < 1` false. The
+condition `x = y` of a guard runs its operands in that order too and holds
+when the two numbers, or the two truth values, are the same.
 
 `a && b` runs `b` only after `a` gave true, and `a || b` only after
 false, as [chapter 21](../.x/spec/21-resources.md#effects-and-handlers)

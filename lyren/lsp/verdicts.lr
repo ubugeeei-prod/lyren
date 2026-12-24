@@ -10,8 +10,9 @@
 //   N33  no well-formed verdict, as when the checker trapped, a warning
 //
 // lyren/interpret/observe.lr gives a run that lr stops the codes from N34.
-// The item covers the outermost node that starts at the verdict's offset,
-// or no bytes there when none does. Accepted adds nothing.
+// The item covers the outermost node that starts at the verdict's offset, or
+// an operator of the first dialect there, or no bytes when neither does.
+// Accepted adds nothing.
 let code_severity :=
   | (code : u32) : u32 -> match code with
     | 31 -> 4
@@ -105,22 +106,40 @@ let starting_at :=
       | _                                   -> starting_at b child offset taken
   )
 
-// Whether the detail from from to at is the word ambiguous, the one rule
-// of report.lr in lyren/elaborate that names no check.
-let ambiguous_detail :=
-  | (text : bytes) (from at : u32) : bool -> match at - from == 9 with
-    | true  -> same_from text "ambiguous" from 0
-    | false -> false
+// Whether the detail from from to at is this word.
+let detail_is :=
+  | (text : bytes) (from at : u32) (word : bytes) : bool ->
+    match at - from == size word with
+      | true  -> same_from text word from 0
+      | false -> false
+
+// The text before and after the rule that rejects a unit. Of the rules that
+// report.lr in lyren/elaborate names, ambiguous is no check, and a reader
+// of the first dialect may not know what the last two ask for.
+let around_rule :=
+  | (text : bytes) (from at : u32) : (bytes, bytes) -> match true with
+    | _ when detail_is text from at "ambiguous" -> ("Rejected as ", "")
+    | _ when detail_is text from at "operator"  ->
+      ("Rejected by the ", " check: write x = y, or !(x = y) for !=")
+    | _ when detail_is text from at "decision"  ->
+      ("Rejected by the ", " check: nothing decides this equality")
+    | _                                         -> ("Rejected by the ", " check")
+
+// Where a verdict at an offset ends: with the node that starts there, or
+// after an operator, which is no node.
+let verdict_end :=
+  | (b text : bytes) (node from at offset : u32) : u32 -> match true with
+    | _ when 0 < node -> node_end b node
+    | _ when source_length b < offset + 2      -> offset
+    | _ when detail_is text from at "operator" -> offset + 2
+    | _                                        -> offset
 
 let verdict_found :=
   | (out b text : bytes) (root code from at offset : u32) : u32 -> (
     let node := starting_at b root offset 0;
-    let end  := match node with
-      | 0 -> offset
-      | _ -> node_end b node;
+    let end  := verdict_end b text node from at offset;
     let (lead, trail) := match code with
-      | 30 when ambiguous_detail text from at -> ("Rejected as ", "")
-      | 30 -> ("Rejected by the ", " check")
+      | 30 -> around_rule text from at
       | 31 -> ("Not checked yet: unsupported ", "")
       | _  -> ("Not checked: the checker's ", " limit was reached");
     let _ := item_start out b code offset end;

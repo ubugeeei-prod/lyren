@@ -2,17 +2,20 @@
 // lyren/elaborate sorts by what they do.
 
 let evaluate_infix :=
-  | (b v : bytes) (node : u32) : u32 -> match operator_kind (node_detail b node) with
-    | 0 -> lacking v lacking_expression (node_start b node)
-    | 3 -> evaluate_logical b v node
-    | _ -> evaluate_numbers b v node
+  | (b v : bytes) (node : u32) : u32 -> match operation_of (node_detail b node) with
+    | arithmetic -> evaluate_numbers b v node
+    | ordering   -> evaluate_numbers b v node
+    | equality   -> evaluate_numbers b v node
+    | connective -> evaluate_logical b v node
+    | foreign    -> lacking v lacking_expression (node_start b node)
 
 // An operator on two numbers runs its left operand, then its right one.
 // Both have one scalar, so either shows it: where the left operand is
 // written, or else in its value, and for a numeral on the left, as in
 // 0 < n, the same way on the right. An operation at u128 or i128, of more
 // bits than the evaluator keeps, or at a scalar that neither operand shows
-// is unsupported, never run at a guess.
+// is unsupported, never run at a guess. An equality, which only a guard
+// asks for, also takes two truth values, which show no scalar.
 let evaluate_numbers :=
   | (b v : bytes) (node : u32) : u32 -> (
     let left    := first_child b node;
@@ -36,7 +39,9 @@ let evaluate_numbers :=
       | _ when 0 < shown    -> shown
       | _                   -> value_second v second;
     match true with
-      | _ when run_halted v               -> 0
+      | _ when run_halted v -> 0
+      | _ when value_kind v first == value_bool ->
+        truth_value (holds_boolean v second (value_first v first))
       | _ when opposite (kept_word width) -> lacking v lacking_expression at
       | _ -> operate v (node_detail b node) first second width at
   )
@@ -55,6 +60,7 @@ let operate :=
       | 62 -> truth_value (below v second first  width)
       | 15 -> truth_value (opposite (below v second first  width))
       | 16 -> truth_value (opposite (below v first  second width))
+      | 61 -> truth_value (same_number v first second)
       | _  -> fixed v width low high at
   )
 
@@ -116,6 +122,14 @@ let below :=
       | true  -> value_first v first < value_first v second
       | false -> left < right
   )
+
+// Whether two numbers of one scalar are equal. Both words hold a number
+// extended to 64 bits, so equal numbers have equal words at any width.
+let same_number :=
+  | (v : bytes) (first second : u32) : bool ->
+    match value_first v first == value_first v second with
+      | true  -> value_third v first == value_third v second
+      | false -> false
 
 // && runs its right operand only after true and || only after false, as
 // chapter 21 lets the other truth value ignore the delayed right side. The
