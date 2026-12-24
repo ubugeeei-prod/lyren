@@ -63,8 +63,8 @@ chmod 700 "$work/wasm1"
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
 "$work/c0" < lyren/lint/lint.lyr > "$work/lint.b0"
 "$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
-for f in lyren/std/text/utf8.lyr lyren/fmt/{table,align,fmt}.lyr
-do cat "$f"; echo; done > "$work/format.lyr"
+bash .x/join.sh lyren/std/text/utf8.lyr lyren/fmt/{table,align,fmt}.lyr \
+  > "$work/format.lyr"
 "$work/c0" < "$work/format.lyr" > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
 for f in lyren/lsp/common.lyr lyren/build/messages.lyr "$page/codes.lyr"

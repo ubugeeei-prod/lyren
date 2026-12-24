@@ -3,60 +3,62 @@
 // in one column. Words are what single spaces separate outside literals.
 // align.lyr describes the lines first, and lyren/fmt/README.md#columns gives
 // the rules.
-let align_columns    := 88
+let env.package.align.(arm_row, blank_between, body_follows, line_indent, rest_width)
 
-let align_line_limit := 8192
+let {package} max_width := 88
+
+let {package} max_lines := 8192
 
 // A row describes a line in words: its start, the end of its code, the end
 // of the header before the operator, the operator, the parenthesis depth at
 // its start, the lowest depth it reaches, the depth after it, its kind and
 // the width that its header is padded to.
-let align_row_size := 48
+let {package} row_size    := 48
 
-let align_depth    := 4
+let {package} depth       := 4
 
-let align_lowest   := 5
+let {package} lowest      := 5
 
-let align_after    := 6
+let {package} depth_after := 6
 
-let align_kind     := 7
+let {package} row_kind    := 7
 
-let align_width    := 8
+let {package} padded      := 8
 
 // Where the tables of a header and of the code from the operator on start,
 // as a line number plus one, and the width of the header there.
-let header_table    := 9
+let {package} header_table := 9
 
-let value_table     := 10
+let {package} value_table  := 10
 
-let header_width_at := 11
+let {package} header_width := 11
 
-let cell :=
+let {package} cell :=
   | (rows : bytes) (row index : u32) : u32 -> (
-    let p   := row * align_row_size + index * 4;
+    let p   := row * row_size + index * 4;
     let low := get (rows, p) + get (rows, p + 1) * 256;
     low + get (rows, p + 2) * 65536
   )
 
-let set_cell :=
+let {package} set_cell :=
   | (rows : bytes) (row index value : u32) : u32 -> (
-    let p := row * align_row_size + index * 4;
+    let p := row * row_size + index * 4;
     let _ := put (rows, p, value % 256);
     let _ := put (rows, p + 1, value / 256 % 256);
     put (rows, p + 2, value / 65536)
   )
 
 // A column takes two bytes, the widths of its narrowest and widest word.
-let table_word_limit := 32
+let max_words   := 32
 
-let column_room      := 8
+let column_room := 8
 
-let pair_room        := 4
+let pair_room   := 4
 
-let {public} table_columns :=
-  | (_ : u32) : bytes -> alloc (table_word_limit * 2)
+let {package} new_columns :=
+  | (_ : u32) : bytes -> alloc (max_words * 2)
 
-let string_end :=
+let {package} string_end :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
     | 34 -> i + 1
     | 92 -> string_end text (i + 2)
@@ -67,12 +69,12 @@ let string_end :=
 // byte stays as it is, whatever quotes, spaces or line breaks the literal
 // holds, and the fences are not written. A quote outside them opens a string
 // that closes on its line.
-let fence_end :=
+let {package} fence_end :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
     | 255 -> i + 1
     | _   -> fence_end text (i + 1)
 
-let after_spaces :=
+let {package} after_spaces :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
     | 32 -> after_spaces text (i + 1)
     | _  -> i
@@ -89,7 +91,7 @@ let name_character :=
     | 226                -> false
     | _                  -> x < 255
 
-let after_name :=
+let {package} after_name :=
   | (text : bytes) (i : u32) : u32 -> match name_character (get (text, i)) with
     | true  -> after_name text (i + 1)
     | false -> i
@@ -140,7 +142,7 @@ let scalar_at :=
 
 // The columns of the text from i to end, and the n before it. The bytes that
 // continue a character, 128 to 191, take none, and neither does a fence.
-let {public} measure :=
+let {package} measure :=
   | (text : bytes) (i end n : u32) : u32 -> match i = end with
     | true  -> n
     | false -> (
@@ -170,7 +172,7 @@ let after_symbol :=
 // Whether two parts start with the same word or with names that share what
 // stands before an underscore, such as read_line and read_word. Patterns in
 // parentheses start with none.
-let {public} related :=
+let related :=
   | (text : bytes) (i j : u32) : bool -> (
     let first := after_sign text i;
     let other := after_sign text j;
@@ -210,7 +212,7 @@ let shares_start :=
 
 // Whether two parts of lines differ only in their names, numbers and
 // strings, and have one of these in common.
-let {public} same_shape :=
+let same_shape :=
   | (text : bytes) (i end j stop : u32) (shared : bool) : bool -> match true with
     | _ when i = end  -> match j = stop with
       | true  -> shared
@@ -266,12 +268,12 @@ let low_width :=
 let high_width :=
   | (columns : bytes) (column : u32) : u32 -> get (columns, column * 2 + 1)
 
-let {public} smaller :=
+let {package} smaller :=
   | (a b : u32) : u32 -> match a < b with
     | true  -> a
     | false -> b
 
-let {public} larger :=
+let {package} larger :=
   | (a b : u32) : u32 -> match a < b with
     | true  -> b
     | false -> a
@@ -279,7 +281,7 @@ let {public} larger :=
 // The width of a part once its words share these columns, or limit when it
 // has too many words, a column would differ too much or the part would not
 // fit below limit. The last word needs no padding.
-let {public} table_width :=
+let shared_width :=
   | (text columns : bytes) (i end column width limit : u32) : u32 -> (
     let stop := word_end text i end;
     let word := measure text i stop 0;
@@ -289,27 +291,27 @@ let {public} table_width :=
       | _ when limit < width + high + 1 -> limit
       | _ when column_room < high - low -> limit
       | _ when stop = end               -> width + word
-      | _ when column + 1 = table_word_limit -> limit
+      | _ when column + 1 = max_words   -> limit
       | _ -> (
         let next := after_spaces text stop;
-        table_width text columns next end (column + 1) (width + high + 1) limit
+        shared_width text columns next end (column + 1) (width + high + 1) limit
       )
   )
 
 // Start columns with one part.
-let {public} start_columns :=
+let start_columns :=
   | (text columns : bytes) (i end column : u32) : u32 -> (
     let stop := word_end text i end;
     let word := smaller (measure text i stop 0) 255;
     let _    := put (columns, column * 2, word);
     let _    := put (columns, column * 2 + 1, word);
     match true with
-      | _ when stop = end -> 0
-      | _ when column + 1 = table_word_limit -> 0
+      | _ when stop = end             -> 0
+      | _ when column + 1 = max_words -> 0
       | _ -> start_columns text columns (after_spaces text stop) end (column + 1)
   )
 
-let {public} widen_columns :=
+let widen_columns :=
   | (text columns : bytes) (i end column : u32) : u32 -> (
     let stop := word_end text i end;
     let word := measure text i stop 0;
@@ -324,7 +326,7 @@ let {public} widen_columns :=
   )
 
 // The width of a part with one space between its words.
-let {public} spaced_width :=
+let {package} spaced_width :=
   | (text : bytes) (i end width : u32) : u32 -> (
     let stop  := word_end text i end;
     let after := measure text i stop width;
@@ -333,7 +335,7 @@ let {public} spaced_width :=
       | false -> spaced_width text (after_spaces text stop) end (after + 1)
   )
 
-let {public} write_spaced :=
+let write_spaced :=
   | (text : bytes) (i end : u32) : u32 -> (
     let stop := word_end text i end;
     let _    := write_text text i stop;
@@ -347,7 +349,7 @@ let {public} write_spaced :=
 
 // Two lines alone are weak evidence of a table, so their columns must be
 // closer in width.
-let {public} pair_fits :=
+let pair_fits :=
   | (text columns : bytes) (i end column : u32) : bool -> (
     let stop := word_end text i end;
     match true with
@@ -357,7 +359,7 @@ let {public} pair_fits :=
       | _ -> pair_fits text columns (after_spaces text stop) end (column + 1)
   )
 
-let {public} write_columns :=
+let write_columns :=
   | (text columns : bytes) (i end column : u32) : u32 -> (
     let stop := word_end text i end;
     let _    := write_text text i stop;
@@ -369,7 +371,7 @@ let {public} write_columns :=
       )
   )
 
-let {public} write_bytes :=
+let {package} write_bytes :=
   | (text : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> 0
     | false -> (
@@ -378,7 +380,7 @@ let {public} write_bytes :=
     )
 
 // Write the text from i to end without the fences of its literals.
-let {public} write_text :=
+let {package} write_text :=
   | (text : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> 0
     | false -> (
@@ -389,7 +391,7 @@ let {public} write_text :=
       write_text text (i + 1) end
     )
 
-let {public} write_spaces :=
+let {package} write_spaces :=
   | (n : u32) : u32 -> match n with
     | 0 -> 0
     | _ -> (
@@ -398,7 +400,7 @@ let {public} write_spaces :=
     )
 
 // The part of a line that a table arranges, from its first word to its end.
-let table_part :=
+let part_of :=
   | (text rows : bytes) (row kind : u32) : (u32, u32) ->
     match kind = header_table with
       | true  -> (after_spaces text (cell rows row 0), cell rows row 2)
@@ -406,82 +408,82 @@ let table_part :=
 
 // Arms relate their headers, and any lines of a run their values. A value
 // that goes on over more lines is no row.
-let table_row :=
+let is_row :=
   | (text rows : bytes) (count row kind : u32) : bool -> match true with
     | _ when cell rows row 3 = 0 -> false
     | _ when kind = header_table ->
-      cell rows row align_kind = arm_row
+      cell rows row row_kind = arm_row
     | _ when body_follows text rows count row -> false
-    | _ -> cell rows row align_after = cell rows row align_depth
+    | _ -> cell rows row depth_after = cell rows row depth
 
 let same_place :=
   | (text rows : bytes) (first row : u32) : bool -> match true with
-    | _ when cell rows row align_kind = cell rows first align_kind -> match true with
-      | _ when cell rows row align_depth = cell rows first align_depth ->
+    | _ when cell rows row row_kind = cell rows first row_kind -> match true with
+      | _ when cell rows row depth = cell rows first depth ->
         line_indent text rows row = line_indent text rows first
-      | _                                                              -> false
-    | _                                                            -> false
+      | _                                                  -> false
+    | _                                                        -> false
 
 // The room that a line leaves for its part, one byte more than fits.
-let table_limit :=
+let room_for :=
   | (text rows : bytes) (row kind : u32) : u32 -> match cell rows row 3 with
     | 0 -> 0
     | _ -> (
       let before := match kind = header_table with
         | true  -> line_indent text rows row + rest_width text rows row
-        | false -> cell rows row align_width;
-      align_columns - smaller before align_columns
+        | false -> cell rows row padded;
+      max_width - smaller before max_width
     )
 
 // The line after row that may continue its table. Blank lines separate
 // declarations.
-let table_next :=
+let next_row :=
   | (text rows : bytes) (count row : u32) : u32 -> match true with
     | _ when row + 2 < count -> match blank_between text rows row (row + 1) with
       | true  -> row + 2
       | false -> row + 1
     | _                      -> row + 1
 
-let find_tables :=
+let {package} find :=
   | (
     text  : bytes, rows : bytes, columns : bytes,
     count : u32, row : u32, kind : u32
   ) : u32 -> match row < count with
     | false -> 0
-    | true  -> match table_row text rows count row kind with
-      | false -> find_tables (text, rows, columns, count, row + 1, kind)
+    | true  -> match is_row text rows count row kind with
+      | false -> find (text, rows, columns, count, row + 1, kind)
       | true  -> (
-        let (i, end) := table_part text rows row kind;
+        let (i, end) := part_of text rows row kind;
         let _        := start_columns text columns i end 0;
-        let limit    := table_limit text rows row kind;
-        let last     := table_last (text, rows, columns, count, row, kind) limit;
-        let is_table := match last = table_next text rows count row with
+        let limit    := room_for text rows row kind;
+        let last     := last_row (text, rows, columns, count, row, kind) limit;
+        let is_table := match last = next_row text rows count row with
           | true  -> pair_fits text columns i end 0
           | false -> row < last;
         let _ := match is_table with
-          | true  -> mark_table (text, rows, columns, row, last, kind) row
+          | true  -> mark (text, rows, columns, row, last, kind) row
           | false -> 0;
-        find_tables (text, rows, columns, count, last + 1, kind)
+        find (text, rows, columns, count, last + 1, kind)
       )
 
 // Widen the columns by each line that continues the table. Every line of it
 // must keep to the room that the fullest one leaves.
-let table_last :=
+let last_row :=
   | (
     text  : bytes, rows : bytes, columns : bytes,
     count : u32, row : u32, kind : u32
   ) (room : u32) : u32 -> (
-    let next := table_next text rows count row;
+    let next := next_row text rows count row;
     match next < count with
       | false -> row
       | true  -> (
-        let limit := smaller room (table_limit text rows next kind);
+        let limit := smaller room (room_for text rows next kind);
         match continues (text, rows, columns, count, row, kind) next limit with
           | false -> row
           | true  -> (
-            let (i, end) := table_part text rows next kind;
+            let (i, end) := part_of text rows next kind;
             let _ := widen_columns text columns i end 0;
-            table_last (text, rows, columns, count, next, kind) limit
+            last_row (text, rows, columns, count, next, kind) limit
           )
       )
   )
@@ -490,22 +492,22 @@ let continues :=
   | (
     text  : bytes, rows : bytes, columns : bytes,
     count : u32, row : u32, kind : u32
-  ) (next limit : u32) : bool -> match table_row text rows count next kind with
+  ) (next limit : u32) : bool -> match is_row text rows count next kind with
     | false -> false
     | true  -> match same_place text rows row next with
       | false -> false
       | true  -> (
-        let (i, end)  := table_part text rows row kind;
-        let (j, stop) := table_part text rows next kind;
+        let (i, end)  := part_of text rows row kind;
+        let (j, stop) := part_of text rows next kind;
         let alike := match related text i j with
           | true  -> same_shape text i end j stop false
           | false -> false;
         match alike with
           | false -> false
-          | true  -> table_width text columns j stop 0 0 limit < limit
+          | true  -> shared_width text columns j stop 0 0 limit < limit
       )
 
-let mark_table :=
+let mark :=
   | (
     text  : bytes, rows : bytes, columns : bytes,
     first : u32, last : u32, kind : u32
@@ -516,20 +518,20 @@ let mark_table :=
       let _ := match kind = header_table with
         | false -> 0
         | true  -> (
-          let (i, end) := table_part text rows row kind;
-          let width := table_width text columns i end 0 0 align_columns;
-          set_cell rows row header_width_at (line_indent text rows row + width)
+          let (i, end) := part_of text rows row kind;
+          let width := shared_width text columns i end 0 0 max_width;
+          set_cell rows row header_width (line_indent text rows row + width)
         );
-      mark_table (text, rows, columns, first, last, kind) (row + 1)
+      mark (text, rows, columns, first, last, kind) (row + 1)
     )
 
 // Read the columns of a table again when its first line is written.
-let load_columns :=
+let {package} load_columns :=
   | (text rows columns : bytes) (count row kind : u32) : u32 ->
     match cell rows row kind = row + 1 with
       | false -> 0
       | true  -> (
-        let (i, end) := table_part text rows row kind;
+        let (i, end) := part_of text rows row kind;
         let _ := start_columns text columns i end 0;
         load_rows (text, rows, columns, count, row + 1, kind) (row + 1)
       )
@@ -546,15 +548,15 @@ let load_rows :=
         let _ := match cell rows row 3 with
           | 0 -> 0
           | _ -> (
-            let (i, end) := table_part text rows row kind;
+            let (i, end) := part_of text rows row kind;
             widen_columns text columns i end 0
           );
         load_rows (text, rows, columns, count, table, kind) (row + 1)
       )
 
-let write_part :=
+let {package} write_part :=
   | (text rows columns : bytes) (row kind : u32) : u32 -> (
-    let (i, end) := table_part text rows row kind;
+    let (i, end) := part_of text rows row kind;
     match cell rows row kind with
       | 0 -> write_spaced text i end
       | _ -> write_columns text columns i end 0

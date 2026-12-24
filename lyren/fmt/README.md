@@ -28,11 +28,12 @@ tests](../../tests/compiler/fmt/) run both through `lyren`.
 
 ## S0
 
-[utf8.lyr](../std/text/utf8.lyr), [table.lyr](table.lyr), [align.lyr](align.lyr) and
-[fmt.lyr](fmt.lyr) in this order are a standalone Lyren program. Follow the
-[native build instructions](../../.x/checks.md) through
-`probes pack`. The resulting `workspace-tools/fmt` filter takes a source
-file on stdin and writes the formatted bytes to stdout.
+[fmt.lyr](fmt.lyr) is a standalone Lyren program. It imports
+[utf8.lyr](../std/text/utf8.lyr), [table.lyr](table.lyr) and
+[align.lyr](align.lyr) by name, so `.x/join.sh` joins them first. Follow the
+[native build instructions](../../.x/checks.md) through `probes pack`. The
+resulting `workspace-tools/fmt` filter takes a source file on stdin and writes
+the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.
 A declaration has one blank line before it. An import after another stays
