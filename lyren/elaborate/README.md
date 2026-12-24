@@ -17,8 +17,9 @@ parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
 `blocks.lyr`, `kinds.lyr`, `expressions.lyr`, `groups.lyr` and
 `clauses.lyr`, then
 [integers.lyr](../syntax/integers.lyr), [modules.lyr](modules.lyr) and
-[link.lyr](link.lyr), which link the [modules](modules.md) of a unit, and
-[parse.lyr](parse.lyr).
+[link.lyr](link.lyr), which link the [modules](modules.md) of a unit,
+[columns.lyr](columns.lyr) and [arms.lyr](arms.lyr), which make
+[clauses by pattern](declarations.md) one clause, and [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
@@ -120,8 +121,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-219,500 bytes and 55,200 tokens, the settling filter 92,300 bytes
-and 24,800 tokens, and the parse filter 97,900 bytes and 27,000 tokens.
+219,500 bytes and 55,200 tokens, the settling filter 94,100 bytes
+and 25,300 tokens, and the parse filter 114,800 bytes and 31,300 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -195,6 +196,8 @@ arena.lyr gives that input. An operator in parentheses, as `(_ + _)`,
 becomes the clause that it stands for, and a call of it with both inputs the
 infix expression, see [operators.md](operators.md). This comes before the
 facts and the links.
+Clauses by pattern become one clause whose body is a match, see
+[arms.lyr](arms.lyr), so no reader has a rule for them either.
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with
@@ -223,6 +226,7 @@ used that way.
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let subtract := \| (x y : u32) -> x - y` | One clause with two inputs of the same type. |
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload or one, which may be a product. |
+| `let size : option a -> u32 := \| none -> 0 \| some x -> 1` | [Clauses by pattern](declarations.md): one function that matches its input. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. |
 | `let run : (a -> b / e) -> a -> b / e := \| f x -> f x` | A function that passes on the effects `e` of the one that it takes. |
@@ -556,8 +560,8 @@ filter links them and what it refuses.
 ## Not yet
 
 Effect rows of several variables, recursion without a signature, type
-parameters of several clauses, of clause values and of values other than
-functions, copy and drop obligations on a parameter, the group filter's
+parameters of several clauses without a pattern, of clause values and of values
+other than functions, copy and drop obligations on a parameter, the group filter's
 certificates in the checker, reading a cell, `sync`, written future types,
 a kept `attempt` of several failure types, handler values outside a scope, the
 regions of providers, the sequence form `let _ := with h;`, randomness,
@@ -568,7 +572,8 @@ projection function `.name`, sums of several parameters, labeled or
 `lazy` payloads, copying a sum, selections inside an import list, a selected
 name in a pattern that is no constructor, scopes beyond one module and on local
 bindings, abstract types with default evidence, a constructor set used as
-a value, candidates that split after their first input, literal clauses,
+a value, candidates that split after their first input, clauses by pattern
+without a signature or as an argument,
 numeral patterns of a `fin`, a floating type or a loan and joining effects
 inside a group's result are missing, although the parser reads several of
 them. A numeral whose type nothing fixes is a `u32`, where full Lyren keeps an

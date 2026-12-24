@@ -23,7 +23,7 @@ in the order of its README.
 | --- | --- |
 | `lsp_server` | `lsp/server.lyr` and the modules that it imports |
 | `lsp_render` | `lsp/common.lyr`, `lsp/response.lyr`, [checker sources][checker], `lsp/render.lyr` |
-| `lsp_parse` | `syntax/arena.lyr`, `syntax/tokens.lyr`, `syntax/lexer.lyr`, `syntax/names.lyr`, `syntax/blocks.lyr`, `syntax/kinds.lyr`, `syntax/expressions.lyr`, `syntax/groups.lyr`, `syntax/clauses.lyr`, `syntax/integers.lyr`, `elaborate/modules.lyr`, `elaborate/link.lyr`, `elaborate/parse.lyr` |
+| `lsp_parse` | `syntax/arena.lyr`, `syntax/tokens.lyr`, `syntax/lexer.lyr`, `syntax/names.lyr`, `syntax/blocks.lyr`, `syntax/kinds.lyr`, `syntax/expressions.lyr`, `syntax/groups.lyr`, `syntax/clauses.lyr`, `syntax/integers.lyr`, `elaborate/modules.lyr`, `elaborate/link.lyr`, `elaborate/columns.lyr`, `elaborate/arms.lyr`, `elaborate/parse.lyr` |
 | `lsp_syntax` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `lsp/syntax.lyr`, `lsp/error_tokens.lyr`, `lsp/verdicts.lyr`, `lsp/outline.lyr`, `lsp/fixes.lyr` |
 | `lsp_hover` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `syntax/text.lyr`, `syntax/integers.lyr`, `syntax/numerals.lyr`, `syntax/decimal.lyr`, `lsp/literals.lyr` |
 | `lsp_check` | `syntax/arena.lyr`, `elaborate/tree.lyr`, then the files up to `main.lyr` in the [checker's order](../../elaborate/README.md) |

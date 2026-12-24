@@ -1,0 +1,425 @@
+// The inputs of a set of clauses, position by position. arms.lyr asks here
+// whether a set under a signature is one function whose inputs have patterns,
+// and which of these inputs its match is on. Everything follows from the names
+// of the unit, since no type is known yet.
+
+// The token rows are free once the parse has ended. After the prelude words
+// come the first constructor of each hash bucket and a row of each
+// constructor: its name, the next row of the bucket and the name of its type.
+// A constructor takes two tokens at least, its bar and its name. The last is a
+// word for each input of a set.
+let constructor_heads := 67648
+
+let constructor_rows  := 69696
+
+let input_words       := 168000
+
+let input_limit       := 64
+
+// Enter the constructors of each declaration from this one on.
+let list_constructors :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let _ := clear_heads b constructor_heads;
+    enter_sums b declaration constructor_rows
+  )
+
+let clear_heads :=
+  | (b : bytes) (head : u32) : u32 -> match head = constructor_rows with
+    | true  -> 0
+    | false -> (
+      let _ := store_word b head 0;
+      clear_heads b (head + 4)
+    )
+
+let enter_sums :=
+  | (b : bytes) (declaration row : u32) : u32 -> match declaration with
+    | 0 -> row
+    | _ when opposite (node_kind b declaration = tree_declaration) -> row
+    | _ -> (
+      let bound := bound_pattern b declaration;
+      let first := match node_kind b bound = tree_name with
+        | true  -> first_alternative b declaration
+        | false -> 0;
+      let last := enter_constructors b first bound row;
+      enter_sums b (next_sibling b declaration) last
+    )
+
+let enter_constructors :=
+  | (b : bytes) (alternative sum row : u32) : u32 -> match alternative with
+    | 0 -> row
+    | _ -> (
+      let name := first_child b (first_child b alternative);
+      let head := name_slot b name constructor_heads;
+      let _    := store_word b row name;
+      let _    := store_word b (row + 4) (load_word b head);
+      let _    := store_word b (row + 8) sum;
+      let _    := store_word b head row;
+      enter_constructors b (next_sibling b alternative) sum (row + 12)
+    )
+
+// The row of the constructor that a name denotes, or zero.
+let constructor_row :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let name := denoted_name b node;
+    find_constructor b name (load_word b (name_slot b name constructor_heads))
+  )
+
+let find_constructor :=
+  | (b : bytes) (name row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ when same_binding b (load_word b row) name -> row
+    | _ -> find_constructor b name (load_word b (row + 4))
+
+let same_binding :=
+  | (b : bytes) (first second : u32) : bool ->
+    match name_module b first = name_module b second with
+      | true  -> alike b first second
+      | false -> false
+
+// What a name says in a pattern. ok and err are constructors only before a
+// payload, since neither is a keyword. A name that a module gives or that an
+// import renames is a constructor or a mistake, never a binder.
+let name_meaning := (
+  | binds_value
+  | binds_nothing
+  | names_outcome
+  | lacks_payload
+  | carries_payload
+)
+
+let meaning_of :=
+  | (b : bytes) (node : u32) : name_meaning -> match node_kind b node = tree_name with
+    | false -> binds_value
+    | true  -> (
+      let row := constructor_row b node;
+      match row with
+        | 0 -> word_meaning b node
+        | _ -> match next_sibling b (load_word b row) with
+          | 0 -> lacks_payload
+          | _ -> carries_payload
+    )
+
+// The codes are those of some, none, true, false, ok and err, see words.lyr.
+let word_meaning :=
+  | (b : bytes) (name : u32) : name_meaning ->
+    match node_fact b (denoted_name b name) with
+      | 1  -> carries_payload
+      | 2  -> lacks_payload
+      | 3  -> lacks_payload
+      | 4  -> lacks_payload
+      | 69 -> names_outcome
+      | 70 -> names_outcome
+      | _ when node_fact b name = name_linked         -> binds_nothing
+      | _ when name_module b name = module_unresolved -> binds_nothing
+      | _                                             -> binds_value
+
+let takes_payload :=
+  | (b : bytes) (name : u32) : bool -> match meaning_of b name with
+    | binds_value     -> false
+    | binds_nothing   -> false
+    | names_outcome   -> false
+    | lacks_payload   -> false
+    | carries_payload -> true
+
+// What a clause says of the value at an input: nothing, how it names it or
+// what a match has to test.
+let input_role := (
+  | skips_value
+  | names_value
+  | tests_value
+)
+
+// The inputs that the clauses write at one position: only _, one name, names
+// that differ or a pattern among them.
+let input_column := (
+  | column_open
+  | column_named u32
+  | column_split
+  | column_tested
+)
+
+// Keep the node of each input that the new clause takes over, from position k
+// on, and zero for a part of the subject. Return how many inputs have a
+// pattern and how many parts the subject has.
+let place_inputs :=
+  | (b : bytes) (first count k tested parts : u32) : (u32, u32) ->
+    match count - k with
+      | 0 -> (tested, parts)
+      | _ -> match input_column_at b first k count with
+        | column_open -> (
+          let _ := store_word b (input_words + k * 4) (atom_at b first k);
+          place_inputs b first count (k + 1) tested parts
+        )
+        | column_named atom -> (
+          let _ := store_word b (input_words + k * 4) atom;
+          place_inputs b first count (k + 1) tested parts
+        )
+        | column_split  -> (
+          let _ := store_word b (input_words + k * 4) 0;
+          place_inputs b first count (k + 1) tested (parts + 1)
+        )
+        | column_tested -> (
+          let _ := store_word b (input_words + k * 4) 0;
+          place_inputs b first count (k + 1) (tested + 1) (parts + 1)
+        )
+
+// A name stays an input only if it means the same in every clause.
+let input_column_at :=
+  | (b : bytes) (first k count : u32) : input_column ->
+    match read_column b first k count column_open with
+      | column_open -> column_open
+      | column_named atom -> match clashes b first k (input_name b atom) with
+        | true  -> column_split
+        | false -> column_named atom
+      | column_split  -> column_split
+      | column_tested -> column_tested
+
+let atom_at :=
+  | (b : bytes) (clause k : u32) : u32 ->
+    sibling_at b (first_child b (first_child b clause)) k
+
+let sibling_at :=
+  | (b : bytes) (node k : u32) : u32 -> match k with
+    | 0 -> node
+    | _ -> sibling_at b (next_sibling b node) (k - 1)
+
+let read_column :=
+  | (b : bytes) (clause k count : u32) (seen : input_column) : input_column ->
+    match clause with
+      | 0 -> seen
+      | _ -> (
+        let atom := atom_at b clause k;
+        let role := match heads_payload b atom (count - k) with
+          | true  -> tests_value
+          | false -> role_of b atom;
+        let next := match role with
+          | skips_value -> seen
+          | names_value -> join_name b seen atom
+          | tests_value -> column_tested;
+        read_column b (next_sibling b clause) k count next
+      )
+
+// Whether an input, the left-th from the end, is the constructor that heads
+// its header, as some in | some x ->. Only then has the last one atoms after
+// it, see input_count in arms.lyr.
+let heads_payload :=
+  | (b : bytes) (atom left : u32) : bool -> match left with
+    | 1 -> 0 < next_sibling b atom
+    | _ -> false
+
+// The name of an input with a type is always a binder, as x in (x : t). (),
+// an implicit input and a product of names test nothing either.
+let role_of :=
+  | (b : bytes) (atom : u32) : input_role -> (
+    let place := input_place b atom;
+    let inner := first_child b place;
+    match node_kind b place with
+      | 1 when lone_hole b place -> skips_value
+      | 1 -> name_role b place
+      | 8 when place = atom -> names_value
+      | 8 -> role_of b place
+      | 9 -> parts_role b inner
+      | 11 when node_kind b inner = tree_name -> names_value
+      | 11 -> role_of b inner
+      | 21 -> names_value
+      | _  -> tests_value
+  )
+
+let name_role :=
+  | (b : bytes) (name : u32) : input_role -> match meaning_of b name with
+    | binds_value     -> names_value
+    | binds_nothing   -> tests_value
+    | names_outcome   -> names_value
+    | lacks_payload   -> tests_value
+    | carries_payload -> tests_value
+
+let parts_role :=
+  | (b : bytes) (part : u32) : input_role -> match part with
+    | 0 -> names_value
+    | _ -> match role_of b part with
+      | skips_value -> parts_role b (next_sibling b part)
+      | names_value -> parts_role b (next_sibling b part)
+      | tests_value -> tests_value
+
+let join_name :=
+  | (b : bytes) (seen : input_column) (atom : u32) : input_column -> match seen with
+    | column_open        -> first_name b atom
+    | column_named first -> shared_name b first atom
+    | column_split       -> column_split
+    | column_tested      -> column_tested
+
+// () and an implicit input stay inputs as a name does. The parts of a product
+// have names of their own, which only a pattern binds.
+let first_name :=
+  | (b : bytes) (atom : u32) : input_column -> match true with
+    | _ when names_input b atom -> column_named atom
+    | _ when node_kind b atom = tree_group -> match input_place b atom = atom with
+      | true  -> column_named atom
+      | false -> column_split
+    | _                                    -> column_split
+
+let names_input :=
+  | (b : bytes) (atom : u32) : bool -> node_kind b (input_name b atom) = tree_name
+
+// Two clauses name one input if the names are alike and so are the types
+// that both write. An input without a name has to be written alike.
+let shared_name :=
+  | (b : bytes) (first second : u32) : input_column -> (
+    let written := input_type b first;
+    let other   := input_type b second;
+    match true with
+      | _ when opposite (names_input b second) -> match alike b first second with
+        | true  -> column_named first
+        | false -> column_split
+      | _ when opposite (names_input b first)  -> column_split
+      | _ when opposite (alike b (input_name b first) (input_name b second)) ->
+        column_split
+      | _ when other = 0             -> column_named first
+      | _ when written = 0           -> column_named second
+      | _ when alike b written other -> column_named first
+      | _                            -> column_split
+  )
+
+// Whether some clause from this one on gives the input at position k, named
+// so by the others, another meaning: it writes _ there and names something
+// else, another input of it binds the name, or the type that it writes names
+// another input. An input without a name has to stand in every clause.
+let clashes :=
+  | (b : bytes) (clause k name : u32) : bool -> match clause with
+    | 0 -> false
+    | _ -> (
+      let patterns := first_child b clause;
+      let first    := first_child b patterns;
+      let atom     := atom_at b clause k;
+      let skipped  := lone_hole b (input_place b atom);
+      let named    := match name with
+        | 0 -> skipped
+        | _ when bound_beside b first atom name          -> true
+        | _ when names_bound b (input_type b atom) first -> true
+        | _ when skipped -> mentions b (next_sibling b patterns) name
+        | _              -> false;
+      match named with
+        | true  -> true
+        | false -> clashes b (next_sibling b clause) k name
+    )
+
+// Whether an input from atom on, other than own, binds a name.
+let bound_beside :=
+  | (b : bytes) (atom own name : u32) : bool -> match true with
+    | _ when atom = 0                -> false
+    | _ when atom = own              -> bound_beside b (next_sibling b atom) own name
+    | _ when binds_alike b atom name -> true
+    | _                              -> bound_beside b (next_sibling b atom) own name
+
+let binds_alike :=
+  | (b : bytes) (atom name : u32) : bool -> (
+    let pattern := input_name b atom;
+    match pattern with
+      | 0 -> mentions b (first_child b atom) name
+      | _ when node_kind b pattern = tree_name -> alike b pattern name
+      | _ -> mentions b (first_child b pattern) name
+  )
+
+// Whether a node, a later sibling or a node below them is a name spelled so.
+let mentions :=
+  | (b : bytes) (node name : u32) : bool -> match true with
+    | _ when node = 0 -> false
+    | _ when node_kind b node = tree_name -> match alike b node name with
+      | true  -> true
+      | false -> mentions b (next_sibling b node) name
+    | _ when mentions b (first_child b node) name -> true
+    | _ -> mentions b (next_sibling b node) name
+
+// Whether a type names an input of the header that starts at first.
+let names_bound :=
+  | (b : bytes) (node first : u32) : bool -> match true with
+    | _ when node = 0 -> false
+    | _ when node_kind b node = tree_name -> match bound_beside b first 0 node with
+      | true  -> true
+      | false -> names_bound b (next_sibling b node) first
+    | _ when names_bound b (first_child b node) first -> true
+    | _ -> names_bound b (next_sibling b node) first
+
+// Whether the clauses are an overload set and no single function: at some
+// position from k on each tells a type of the input, and not all the same.
+let overloaded :=
+  | (b : bytes) (first count k : u32) : bool -> match count - k with
+    | 0 -> false
+    | _ -> match other_type b first k count 0 0 with
+      | 0 -> overloaded b first count (k + 1)
+      | _ -> true
+
+// The last type that a clause tells of the input at position k besides the
+// first one. Zero if there is none or if a clause tells no type.
+let other_type :=
+  | (b : bytes) (clause k count first other : u32) : u32 -> match clause with
+    | 0 -> other
+    | _ -> (
+      let atom := atom_at b clause k;
+      let next := next_sibling b clause;
+      let told := match heads_payload b atom (count - k) with
+        | true  -> constructor_type b atom
+        | false -> told_type b atom;
+      match told with
+        | 0                -> 0
+        | _ when first = 0 -> other_type b next k count told  0
+        | _ when same_type b first told -> other_type b next k count first other
+        | _                             -> other_type b next k count first told
+    )
+
+// The type that a pattern tells: the name of a written or declared one, the
+// code of a prelude constructor's or zero. An alias has a name of its own.
+let told_type :=
+  | (b : bytes) (atom : u32) : u32 -> (
+    let place := input_place b atom;
+    let ty    := input_type  b place;
+    match node_kind b place with
+      | _ when 0 < ty               -> type_head b ty
+      | 1 when names_result b place -> 0
+      | 1 -> constructor_type b place
+      | 7 -> constructor_type b (first_child b place)
+      | 8 when place = atom -> 0
+      | 8 -> told_type b place
+      | _ -> 0
+  )
+
+let names_result :=
+  | (b : bytes) (name : u32) : bool -> match meaning_of b name with
+    | binds_value     -> false
+    | binds_nothing   -> false
+    | names_outcome   -> true
+    | lacks_payload   -> false
+    | carries_payload -> false
+
+let type_head :=
+  | (b : bytes) (ty : u32) : u32 -> match node_kind b ty with
+    | 1 -> denoted_name b ty
+    | 7 -> type_head b (first_child b ty)
+    | 8 -> type_head b (first_child b ty)
+    | _ -> 0
+
+// The codes of option, bool and result.
+let constructor_type :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let row := constructor_row b name;
+    match node_fact b (denoted_name b name) with
+      | _ when 0 < row -> load_word b (row + 8)
+      | 1              -> 8
+      | 2              -> 8
+      | 3              -> 5
+      | 4              -> 5
+      | 69             -> 68
+      | 70             -> 68
+      | _              -> 0
+  )
+
+let same_type :=
+  | (b : bytes) (first second : u32) : bool -> match true with
+    | _ when first < 256  -> type_word b second = first
+    | _ when second < 256 -> type_word b first  = second
+    | _                   -> same_binding b first second
+
+let type_word :=
+  | (b : bytes) (ty : u32) : u32 -> match ty < 256 with
+    | true  -> ty
+    | false -> node_fact b ty

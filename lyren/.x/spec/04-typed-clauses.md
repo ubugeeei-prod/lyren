@@ -367,6 +367,20 @@ Constructors in clause heads and general lowering still need implementation
 coverage. The [standalone specializer](../../compiler/dependent/specialize.md)
 can already lower resolved overloads in scalar programs to S0.
 
+The [next-dialect checker](../../elaborate/) reads the matrix of a set under
+a signature. The set is the one function of the first step above, a match on
+the inputs that have patterns, whose arms are the clauses:
+
+```lyren
+let map : (a -> b) -> option a -> option b :=
+  | f none     -> none
+  | f (some x) -> some (f x)
+```
+
+[Its rules](../../elaborate/declarations.md) tell what becomes of the other
+inputs, and the [cases](../tests/types/clauses/matches.lyr) observe them. A
+matrix without a signature, as in `describe`, is still unsupported there.
+
 ## Boundary cases for the implementation
 
 | Input or change | Required observation |
