@@ -17,9 +17,9 @@ let legacy_member :=
 // The texts of a trace, each ended by a line break, as the elements of a
 // JSON array. The first text starts at offset 0.
 let legacy_trace_texts :=
-  | (items : bytes) (from i : u32) : u32 -> match i < (size items) with
-    | false -> 0
-    | true  -> match get (items, i) with
+  | (items : bytes) (from i : u32) : u32 -> match i with
+    | _ when i = size items -> 0
+    | _ -> match get (items, i) with
       | 10 -> (
         let _ := match from with
           | 0 -> 0
@@ -39,15 +39,21 @@ let legacy_trace_member :=
   )
 
 // What the ID observes, as the expect object of tests/cases.jsonl.
+let legacy_observed_name : legacy_observation -> bytes :=
+  | status_alone             -> "check"
+  | one_text (observe, _)    -> observe
+  | trace_texts (observe, _) -> observe
+
+// What the ID observes, as the expect object of tests/cases.jsonl.
 let legacy_expect_object :=
-  | (legacy_expect (status, observe, value, listed) : legacy_expect) : u32 -> (
-    let _ := legacy_member "observe" observe;
+  | (legacy_expect (status, seen) : legacy_expect) : u32 -> (
+    let _ := legacy_member "observe" (legacy_observed_name seen);
     let _ := emit ", \"expect\": {\"status\": ";
     let _ := quote status 0 (size status);
-    let _ := match true with
-      | _ when legacy_same observe "check" -> 0
-      | _ when listed -> legacy_trace_member observe value
-      | _             -> legacy_member observe value;
+    let _ := match seen with
+      | status_alone                 -> 0
+      | one_text (observe, value)    -> legacy_member observe value
+      | trace_texts (observe, items) -> legacy_trace_member observe items;
     emit "}}\n"
   )
 
@@ -95,14 +101,14 @@ let legacy_case_name :=
 // The cases of one shard, which share the family of its first case.
 let legacy_shard_rows :=
   | (dir : bytes) (r : legacy_reader) (taken : legacy_taken) (family : bytes)
-    (cases_read : u32) : u32 -> match legacy_more r with
-      | false -> cases_read
-      | true  -> (
+    (cases_read : u32) : u32 -> match cases_read with
+      | _ when legacy_more r -> (
         let c           := legacy_next_case r taken family;
         let _           := legacy_case_rows dir c;
         let next_family := legacy_family (legacy_case_name c);
         legacy_shard_rows dir r taken next_family (cases_read + 1)
       )
+      | _                    -> cases_read
 
 // The list of the shards of legacy cases, each a path below lyren/.x/tests
 // on a line of its own.
@@ -148,9 +154,8 @@ let legacy_shards :=
   | (dir : bytes) (entries : legacy_reader) (count : u32) : u32 -> (
     let legacy_reader (list_path, list, listed, line_at) := entries;
     let i := legacy_at entries;
-    match i < listed with
-      | false -> count
-      | true  -> (
+    match i with
+      | _ when i < listed -> (
         let stop := legacy_line_end list i listed;
         let _ := legacy_require entries (i < stop) "an empty line instead of a shard";
         let child := host_fork 0;
@@ -160,6 +165,7 @@ let legacy_shards :=
         let _ := legacy_move entries (stop + 1);
         legacy_shards dir entries (count + 1)
       )
+      | _                 -> count
   )
 
 let legacy_rows_path :=
