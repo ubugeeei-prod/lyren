@@ -95,7 +95,7 @@ categories and fourteen `panic_free_` rows are pending in this suite.
 | limit, seed, revision, trace | schedules and replay manifests |
 | panic_free_expect | a program only. A match on a result without an arm for `err` is rejected for coverage |
 | panic_free_propagate | a program, and an expectation for `accept and preserve cleanup` in the table above. The operator `?` runs |
-| the other `panic_free_` rows | routines that end the program, unchecked assertions, refinements, reading a cell, an entry point's failure mapping, indexing, allocation in the evaluator, foreign contracts, stack bounds and destructors |
+| the other `panic_free_` rows | routines that end the program, unchecked assertions, refinements, reading a cell, an entry point's failure mapping, an index without a proof, allocation in the evaluator, foreign contracts, stack bounds and destructors |
 
 ## Adjacent cases
 

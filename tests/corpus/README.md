@@ -58,9 +58,9 @@ chmod 700 "$work/runner"
 ```
 
 C0 reads at most 122,879 bytes. The unit fits, and the
-[input filter](../../lyren/build/native/bind_input.lyr) keeps it below that:
-it first drops comments and needless blanks. Every line break stays, so
-C0's diagnostics still name the right lines.
+[input filter](../../lyren/build/native/bind_input.lyr) leaves it more room:
+it drops comments and needless blanks. Every line break stays, so C0's
+diagnostics still name the right lines.
 
 Every run first writes `$work/rows`: the manifest, then the rows of the
 [legacy cases](../../lyren/.x/runner/legacy/README.md) that left it,

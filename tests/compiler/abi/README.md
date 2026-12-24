@@ -453,12 +453,11 @@ not match. Exported, `digest` takes a span from C as a copy in the
 arena, the processor's side of `abi_empty`, a null span with length 0
 as the empty value, and of `abi_length`, a null span with length 1
 refused before any access. The adapters do not take the S0 type `()`, so
-`note`, `ready` and
-`bell` each have a word that stands for no parameters or no result, and
-the runs show that it never crosses: `note` returns after the adapter
-drops its word, `ready` sees 0 rather than the caller's edi, and `bell`'s
-provider sees edi cleared rather than main's 7, while main sees 0 rather
-than the 1 in rax. `each` is the processor's side of passing a callback
+`note`, `ready` and `bell` each have a word that stands for no parameters
+or no result, and the runs show that it never crosses: `note` returns
+after the adapter drops its word, `ready` sees 0 rather than the caller's
+edi, and `bell`'s provider sees edi cleared rather than main's 7, while
+main sees 0 rather than the 1 in rax. `each` is the processor's side of passing a callback
 as a code pointer and a context, with the context the first parameter of
 each invocation: the callback reads through its first argument, so the
 other order would fault rather than give a sum. `ingest` is the

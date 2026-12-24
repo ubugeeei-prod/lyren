@@ -171,7 +171,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 
 It prints `bars: 21 rows, 5 rewrites each`. The other programs take the
 sources the table at the top lists, in that order. C0 rejects a trimmed
-unit over its limit with `E1@81919`, so measure the trimmed size of each
+unit over its limit with `E1@122879`, so measure the trimmed size of each
 program before adding to the library or the shared helpers. A native
 build of the line or width lint reads one file on standard input, as in
 `lint < tests/compiler/syntax/drawn.lyr`. It ignores a path argument, so a
