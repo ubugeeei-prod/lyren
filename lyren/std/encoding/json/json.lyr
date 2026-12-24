@@ -1,0 +1,493 @@
+// JSON texts, as RFC 8259 defines them. The reader finds the values of a text
+// in one pass and leaves the text as it is.
+let env.package.encoding.json.strings
+let env.package.encoding.little
+let env.package.text.copy
+let env.package.text.scan
+
+// A text and the table of its values. A value is a row of the table, and the
+// first one, root, is the whole text. The name of a member has a row as well,
+// right before that of its value.
+let {public} document := new (text : bytes, table : bytes)
+
+let {public} root     := 0
+
+let {public} reading  := (
+  | parsed document
+  | wrong u32
+)
+
+// Read a text that is one value. The answer is wrong with the index of the
+// first byte that JSON does not have there, or with the end of the text if
+// something is missing. No object can have a name twice. The second one is
+// wrong.
+let {public} parse :=
+  | (text : bytes) : reading -> (
+    let table := alloc (row_size * rows text 0 1);
+    parse_into table text 0 (size text)
+  )
+
+// Enough rows for a text: one, and one for each of [ { , and : that is not in
+// a string.
+let rows :=
+  | (text : bytes) (at sum : u32) : u32 -> match at with
+    | _ when at < size text -> match get (text, at) with
+      | 34  -> rows text (scan.past_quoted text (at + 1)) sum
+      | 44  -> rows text (at + 1) (sum + 1)
+      | 58  -> rows text (at + 1) (sum + 1)
+      | 91  -> rows text (at + 1) (sum + 1)
+      | 123 -> rows text (at + 1) (sum + 1)
+      | _   -> rows text (at + 1) sum
+    | _                     -> sum
+
+// Read the value that a text has from start up to stop, into a table of the
+// caller. It takes twelve bytes for each value and each name, and one without
+// room is wrong. The next text can have the same table once nobody needs this
+// document any more.
+let {public} parse_into :=
+  | (table text : bytes) (start stop : u32) : reading ->
+    read_values table text stop start 0 outside
+
+// A row has three words: where the value starts in the text, where it stops,
+// and the row after it and all that it holds. A name has the last word of its
+// value. As long as a container is open, its second word is the container
+// around it, so the nesting needs no calls and has no limit of its own.
+let row_size    : u32 := 12
+
+let stop_field  : u32 := 4
+
+let after_field : u32 := 8
+
+// The container around the root.
+let outside     : u32 := 4294967295
+
+// What the reader does at the index that it has reached.
+let step := (
+  | value_next
+  | finished
+  | misfit
+)
+
+let read_values :=
+  | (table text : bytes) (stop from row open : u32) : reading -> (
+    let (next, at, free, around) := read_value table text stop from row open;
+    match next with
+      | value_next -> read_values table text stop at free around
+      | finished   -> document (text := text, table := table) |> parsed
+      | misfit     -> wrong at
+  )
+
+// Read the value that comes next, up to the place of the one after it. The
+// free row is for this value, and open is the container around it.
+let read_value :=
+  | (table text : bytes) (stop from row open : u32) : (step, u32, u32, u32) -> (
+    let at   := past_layout text from stop;
+    let free := row + row_size;
+    match code_at text at stop with
+      | _ when size table < free -> (misfit, at, row, open)
+      | 91  -> (
+        let first := enter table text stop at row open;
+        match code_at text first stop with
+          | 93 -> leave table text stop first free row
+          | _  -> (value_next, first, free, row)
+      )
+      | 123 -> (
+        let first := enter table text stop at row open;
+        match code_at text first stop with
+          | 125 -> leave table text stop first free row
+          | _   -> read_name table text stop first free row
+      )
+      | _   -> match scalar_end text at stop with
+        | strings.fails flaw -> (misfit, flaw, row, open)
+        | strings.ends  end  -> (
+          let _ := put_row table row at end free;
+          settle table text stop end row free open
+        )
+  )
+
+// The byte at an index before stop, or 256.
+let code_at :=
+  | (text : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at < stop -> get (text, at)
+    | _                -> 256
+
+let past_layout :=
+  | (text : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at < stop -> match get (text, at) with
+      | 32 -> past_layout text (at + 1) stop
+      | 10 -> past_layout text (at + 1) stop
+      | 13 -> past_layout text (at + 1) stop
+      | 9  -> past_layout text (at + 1) stop
+      | _  -> at
+    | _                -> at
+
+let put_row :=
+  | (table : bytes) (row start stop next : u32) : u32 ->
+    little.store table start row |> little.store table stop |> little.store table next
+
+// Open the container that starts here. The answer is the index of what it
+// holds first.
+let enter :=
+  | (table text : bytes) (stop at row open : u32) : u32 -> (
+    let _ := put_row table row at open 0;
+    past_layout text (at + 1) stop
+  )
+
+// Close a container that holds nothing.
+let leave :=
+  | (table text : bytes) (stop at row open : u32) : (step, u32, u32, u32) ->
+    close table (at + 1) row open |> settle table text stop (at + 1) open row
+
+// End the open container. The answer is the one around it.
+let close :=
+  | (table : bytes) (stop row open : u32) : u32 -> (
+    let around := little.load table (open + stop_field);
+    let _      := little.store table stop (open + stop_field)
+      |> little.store table row;
+    around
+  )
+
+// Go on behind a value that is complete: past each bracket that closes the
+// open container, up to the place of the next value. The last value is the
+// complete one.
+let settle :=
+  | (table text : bytes) (stop from last row open : u32) : (step, u32, u32, u32) -> (
+    let at   := past_layout text from stop;
+    let code := code_at text at stop;
+    match true with
+      | _ when open = outside -> match at with
+        | _ when at = stop -> (finished, at, row, open)
+        | _                -> (misfit,   at, row, open)
+      | _ when get (text, little.load table open) = 91 -> match code with
+        | 44 -> (value_next, at + 1, row, open)
+        | 93 -> close table (at + 1) row open
+          |> settle table text stop (at + 1) open row
+        | _  -> (misfit, at, row, open)
+      | _ -> (
+        let _ := little.store table row (last - row_size + after_field);
+        match code with
+          | 44  -> read_name table text stop (past_layout text (at + 1) stop) row open
+          | 125 -> close table (at + 1) row open
+            |> settle table text stop (at + 1) open row
+          | _   -> (misfit, at, row, open)
+      )
+  )
+
+// Read a name and the colon behind it.
+let read_name :=
+  | (table text : bytes) (stop at row open : u32) : (step, u32, u32, u32) ->
+    match strings.check text at stop with
+      | strings.fails flaw -> (misfit, flaw, row, open)
+      | strings.ends  end  -> (
+        let free  := row + row_size;
+        let colon := past_layout text end stop;
+        match code_at text colon stop with
+          | _ when size table < free -> (misfit, at, row, open)
+          | _ when is_taken table text at end row open -> (misfit, at, row, open)
+          | 58 -> (
+            let _ := put_row table row at end 0;
+            (value_next, colon + 1, free, open)
+          )
+          | _  -> (misfit, colon, row, open)
+      )
+
+// Whether the open object already has the name from start up to stop. Only a
+// name with an escape needs storage, for what it means.
+let is_taken :=
+  | (table text : bytes) (start stop row open : u32) : bool -> (
+    let width   := strings.decoded_width text start;
+    let first   := open + row_size;
+    let earlier := match true with
+      | _ when first = row -> missing
+      | _ when width = stop - start - 2 ->
+        named text (start + 1) (stop - 1) table text row first
+      | _ -> (
+        let name := alloc width;
+        let _    := strings.decode_into name text start 0;
+        named name 0 width table text row first
+      );
+    match earlier with
+      | found _ -> true
+      | missing -> false
+  )
+
+// The name among the rows from row up to end that means some words, which
+// stand in a text from start up to stop.
+let named :=
+  | (words : bytes) (start stop : u32) (table text : bytes) (end row : u32) : place ->
+    match true with
+      | _ when row = end -> missing
+      | _ when strings.means_part words start stop text (little.load table row) ->
+        found row
+      | _ -> little.load table (row + after_field)
+        |> named words start stop table text end
+
+// The end of a value that is no container.
+let scalar_end :=
+  | (text : bytes) (at stop : u32) : strings.ending -> match code_at text at stop with
+    | 34  -> strings.check text at stop
+    | 102 -> word_end text (at + 1) stop 1702063201
+    | 110 -> word_end text (at + 1) stop 7105653
+    | 116 -> word_end text (at + 1) stop 6649202
+    | 45  -> number_end text (at + 1) stop
+    | _   -> number_end text at stop
+
+// The end of false, null or true. The word has the letters after the first
+// one, with the next one in its lowest byte.
+let word_end :=
+  | (text : bytes) (at stop word : u32) : strings.ending -> match word with
+    | 0 -> strings.ends at
+    | _ when code_at text at stop = word % 256 ->
+      word_end text (at + 1) stop (word / 256)
+    | _                                        -> strings.fails at
+
+// The end of a number after its sign. A zero stands alone before the point.
+let number_end :=
+  | (text : bytes) (at stop : u32) : strings.ending -> (
+    let end := match code_at text at stop with
+      | 48 -> at + 1
+      | _  -> past_digits text at stop;
+    match code_at text end stop with
+      | _ when end = at -> strings.fails at
+      | 46              -> fraction_end text (end + 1) stop
+      | _               -> exponent_end text end stop
+  )
+
+let past_digits :=
+  | (text : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at < stop -> match true with
+      | _ when get (text, at) - 48 < 10 -> past_digits text (at + 1) stop
+      | _                               -> at
+    | _                -> at
+
+let fraction_end :=
+  | (text : bytes) (at stop : u32) : strings.ending -> (
+    let end := past_digits text at stop;
+    match end with
+      | _ when end = at -> strings.fails at
+      | _               -> exponent_end text end stop
+  )
+
+let exponent_end :=
+  | (text : bytes) (at stop : u32) : strings.ending -> match code_at text at stop with
+    | 69  -> power_end text (at + 1) stop
+    | 101 -> power_end text (at + 1) stop
+    | _   -> strings.ends at
+
+let power_end :=
+  | (text : bytes) (at stop : u32) : strings.ending -> (
+    let start := match code_at text at stop with
+      | 43 -> at + 1
+      | 45 -> at + 1
+      | _  -> at;
+    let end := past_digits text start stop;
+    match end with
+      | _ when end = start -> strings.fails start
+      | _                  -> strings.ends  end
+  )
+
+// What a value is.
+let {public} kind := (
+  | object
+  | array
+  | string
+  | number
+  | yes
+  | no
+  | null
+)
+
+let {public} kind_of :=
+  | (doc : document) (value : u32) : kind -> match first_byte doc value with
+    | 34  -> string
+    | 91  -> array
+    | 102 -> no
+    | 110 -> null
+    | 116 -> yes
+    | 123 -> object
+    | _   -> number
+
+let first_byte :=
+  | (document (text := text, table := table) : document) (value : u32) : u32 ->
+    get (text, little.load table value)
+
+// The part of the text that is a value, from its first byte up to the index
+// after its last one.
+let {public} source_of :=
+  | (document (table := table, ..) : document) (value : u32) : (u32, u32) ->
+    (little.load table value, little.load table (value + stop_field))
+
+// What a string means. Any other value has its source as text.
+let {public} text_of :=
+  | (doc : document) (value : u32) : bytes -> (
+    let text := alloc (text_width doc value);
+    let _    := text_into text doc value 0;
+    text
+  )
+
+let {public} text_width :=
+  | (doc : document) (value : u32) : u32 -> (
+    let (start, stop) := source_of doc value;
+    match first_byte doc value with
+      | 34 -> strings.decoded_width (whole doc) start
+      | _  -> stop - start
+  )
+
+// Put the text of a value into a region from an index on. The answer is the
+// index after it.
+let {public} text_into :=
+  | (region : bytes) (doc : document) (value at : u32) : u32 -> (
+    let (start, stop) := source_of doc value;
+    match first_byte doc value with
+      | 34 -> strings.decode_into region (whole doc) start at
+      | _  -> copy.part_into region (whole doc) start stop at
+  )
+
+let whole :=
+  | (document (text := text, ..) : document) : bytes -> text
+
+// Whether a value is the string that means some words.
+let {public} is :=
+  | (words : bytes) (doc : document) (value : u32) : bool ->
+    match first_byte doc value with
+      | 34 -> (
+        let (start, _) := source_of doc value;
+        strings.means_part words 0 (size words) (whole doc) start
+      )
+      | _  -> false
+
+// A number without a fraction and an exponent, if a word holds it, or how far
+// below zero it is.
+let {public} integer := (
+  | natural u32
+  | negative u32
+  | other
+)
+
+let {public} integer_of :=
+  | (doc : document) (value : u32) : integer -> (
+    let (start, stop) := source_of doc value;
+    match first_byte doc value with
+      | 45 -> match digits_word (whole doc) (start + 1) stop 0 with
+        | natural word  -> negative word
+        | negative word -> negative word
+        | other         -> other
+      | _  -> digits_word (whole doc) start stop 0
+  )
+
+let digits_word :=
+  | (text : bytes) (at stop word : u32) : integer -> match at with
+    | _ when at = stop -> natural word
+    | _ -> (
+      let digit := get (text, at) - 48;
+      match true with
+        | _ when 9 < digit -> other
+        | _ when (4294967295 - digit) / 10 < word -> other
+        | _ -> digits_word text (at + 1) stop (word * 10 + digit)
+    )
+
+// What a container holds: the first row of it and the one after the last. In
+// an object these are the names. A value that holds nothing has the same row
+// for both.
+let {public} inside :=
+  | (doc : document) (value : u32) : (u32, u32) -> (value + row_size, after doc value)
+
+// The next item of an array, or the next name of an object.
+let {public} after :=
+  | (document (table := table, ..) : document) (row : u32) : u32 ->
+    little.load table (row + after_field)
+
+let {public} value_of :=
+  | (name : u32) : u32 -> name + row_size
+
+let {public} place := (
+  | found u32
+  | missing
+)
+
+// The value that an object has for a name.
+let {public} member :=
+  | (name : bytes) (doc : document) (value : u32) : place ->
+    member_part name 0 (size name) doc value
+
+let member_part :=
+  | (words : bytes) (start stop : u32)
+    (document (text := text, table := table) : document) (value : u32) : place ->
+    match get (text, little.load table value) with
+      | 123 -> (
+        let end := little.load table (value + after_field);
+        match named words start stop table text end (value + row_size) with
+          | found name -> found (name + row_size)
+          | missing    -> missing
+      )
+      | _   -> missing
+
+// The value that a JSON Pointer of RFC 6901 leads to from another one. The
+// pointer has a / before each name of a member and each index of an item, as
+// in "/params/position/line". In a name ~1 stands for / and ~0 for ~.
+let {public} find :=
+  | (pointer : bytes) (doc : document) (value : u32) : place ->
+    find_from pointer 0 doc value
+
+let find_from :=
+  | (pointer : bytes) (at : u32) (doc : document) (value : u32) : place -> match at with
+    | _ when at = size pointer -> found value
+    | _ when get (pointer, at) = 47 -> (
+      let stop := scan.until 47 pointer (at + 1);
+      match part_of pointer (at + 1) stop doc value with
+        | found next -> find_from pointer stop doc next
+        | missing    -> missing
+    )
+    | _                             -> missing
+
+let part_of :=
+  | (pointer : bytes) (start stop : u32) (doc : document) (value : u32) : place ->
+    match first_byte doc value with
+      | 91 -> item_at pointer start stop doc value
+      | _ when scan.until 126 pointer start < stop -> (
+        let name := unescaped pointer start stop;
+        member_part name 0 (size name) doc value
+      )
+      | _ -> member_part pointer start stop doc value
+
+let unescaped :=
+  | (pointer : bytes) (start stop : u32) : bytes -> (
+    let region := alloc (stop - start);
+    let end    := unescape_into region pointer start stop 0;
+    copy.take end region
+  )
+
+let unescape_into :=
+  | (region pointer : bytes) (from stop at : u32) : u32 -> match true with
+    | _ when stop < from + 1 -> at
+    | _ when get (pointer, from) = 126 -> (
+      let _ := match code_at pointer (from + 1) stop with
+        | 49 -> put (region, at, 47)
+        | _  -> put (region, at, 126);
+      unescape_into region pointer (from + 2) stop (at + 1)
+    )
+    | _ -> (
+      let _ := put (region, at, get (pointer, from));
+      unescape_into region pointer (from + 1) stop (at + 1)
+    )
+
+// The item whose index is the numeral from start up to stop. A zero in front
+// of another digit makes no index.
+let item_at :=
+  | (pointer : bytes) (start stop : u32) (doc : document) (value : u32) : place -> (
+    let zero := code_at pointer start stop = 48;
+    match digits_word pointer start stop 0 with
+      | negative _ -> missing
+      | other      -> missing
+      | natural index -> match stop - start with
+        | 0           -> missing
+        | 1           -> nth doc (after doc value) index (value + row_size)
+        | _ when zero -> missing
+        | _           -> nth doc (after doc value) index (value + row_size)
+  )
+
+let nth :=
+  | (doc : document) (end index row : u32) : place -> match index with
+    | _ when row = end -> missing
+    | 0                -> found row
+    | _                -> after doc row |> nth doc end (index - 1)

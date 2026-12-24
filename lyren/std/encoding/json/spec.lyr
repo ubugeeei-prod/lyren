@@ -1,0 +1,234 @@
+let env.package.cmp.(same)
+let env.package.encoding.json
+let env.package.encoding.json.strings
+let env.package.num.digits
+let env.package.text.copy
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+// How many rows a text has, or the letters no and the index of what is wrong.
+let counted :=
+  | (text : bytes) : bytes -> match json.parse text with
+    | json.parsed doc -> json.after doc json.root / 12 |> digits.decimal
+    | json.wrong  at  -> digits.decimal at |> copy.append "no"
+
+// The text of the value that a pointer leads to from the root.
+let looked_up :=
+  | (pointer text : bytes) : bytes -> match json.parse text with
+    | json.wrong  _   -> "wrong"
+    | json.parsed doc -> match json.find pointer doc json.root with
+      | json.missing     -> "missing"
+      | json.found value -> json.text_of doc value
+
+let named :=
+  | (name text : bytes) : bytes -> match json.parse text with
+    | json.wrong  _   -> "wrong"
+    | json.parsed doc -> match json.member name doc json.root with
+      | json.missing     -> "missing"
+      | json.found value -> json.text_of doc value
+
+let kind :=
+  | (text : bytes) : bytes -> match json.parse text with
+    | json.wrong  _   -> "wrong"
+    | json.parsed doc -> match json.kind_of doc json.root with
+      | json.object -> "object"
+      | json.array  -> "array"
+      | json.string -> "string"
+      | json.number -> "number"
+      | json.yes    -> "yes"
+      | json.no     -> "no"
+      | json.null   -> "null"
+
+let integer :=
+  | (text : bytes) : bytes -> match json.parse text with
+    | json.wrong  _   -> "wrong"
+    | json.parsed doc -> match json.integer_of doc json.root with
+      | json.natural  word -> digits.decimal word
+      | json.negative word -> digits.decimal word |> copy.append "-"
+      | json.other         -> "other"
+
+// The texts of all that the root holds, with a bar behind each one.
+let listed :=
+  | (text : bytes) : bytes -> match json.parse text with
+    | json.wrong  _   -> "wrong"
+    | json.parsed doc -> (
+      let (first, end) := json.inside doc json.root;
+      list_from doc end first ""
+    )
+
+let list_from :=
+  | (doc : json.document) (end row : u32) (shown : bytes) : bytes -> match row with
+    | _ when row = end -> shown
+    | _ -> copy.append (json.text_of doc row) "|"
+      |> copy.append shown
+      |> list_from doc end (json.after doc row)
+
+// Read the lines of a text one after the other with one table, and count the
+// values and names of all of them.
+let line_rows :=
+  | (table text : bytes) (start sum : u32) : u32 -> match start with
+    | _ when start < size text -> (
+      let stop := line_stop text start;
+      match json.parse_into table text start stop with
+        | json.wrong  at  -> 1000 + at
+        | json.parsed doc ->
+          line_rows table text (stop + 1) (sum + json.after doc json.root / 12)
+    )
+    | _                        -> sum
+
+let line_stop :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text -> at
+    | _ -> match get (text, at) with
+      | 10 -> at
+      | _  -> line_stop text (at + 1)
+
+let unquoted :=
+  | (text : bytes) : bytes -> match strings.decode text with
+    | strings.means meaning -> meaning
+    | strings.wrong at      -> digits.decimal at |> copy.append "no"
+
+// Each of the first 128 characters once.
+let every_character :=
+  | (_ : u32) : bytes -> numbered (alloc 128) 0
+
+let numbered :=
+  | (region : bytes) (at : u32) : bytes -> match at with
+    | _ when at < size region -> (
+      let _ := put (region, at, at);
+      numbered region (at + 1)
+    )
+    | _                       -> region
+
+let round_trip :=
+  | (text : bytes) : u32 -> strings.encode text |> unquoted |> is text
+
+let nested :=
+  | (depth : u32) : bytes -> copy.append (copy.repeat depth "[") (copy.repeat depth "]")
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "counts the values and names of a text"
+    | expect (counted "null" |> is "1") to_be 1
+    | expect (counted " [ ] " |> is "1") to_be 1
+    | expect (counted "{\"a\":1,\"b\":[true,{}]}" |> is "7") to_be 1
+    | expect (counted "\t[1 ,\n2\r]" |> is "3") to_be 1
+
+  | it "reads nested values without a limit of its own"
+    | expect (nested 5000 |> counted |> is "5000") to_be 1
+    | expect (copy.repeat 5000 "[" |> counted |> is "no5000") to_be 1
+
+  | it "names the first byte that does not belong there"
+    | expect (counted "" |> is "no0") to_be 1
+    | expect (counted "[1,]" |> is "no3") to_be 1
+    | expect (counted "[1 2]" |> is "no3") to_be 1
+    | expect (counted "[}" |> is "no1") to_be 1
+    | expect (counted "{1:2}" |> is "no1") to_be 1
+    | expect (counted "{\"a\" 1}" |> is "no5") to_be 1
+    | expect (counted "{\"a\":1,}" |> is "no7") to_be 1
+    | expect (counted "{\"a\":1" |> is "no6") to_be 1
+    | expect (counted "[] []" |> is "no3") to_be 1
+    | expect (counted "trie" |> is "no2") to_be 1
+    | expect (counted "nul" |> is "no3") to_be 1
+    | expect (counted "\x0b1" |> is "no0") to_be 1
+
+  | it "reads numbers as the grammar has them"
+    | expect (counted "-0.5e+10" |> is "1") to_be 1
+    | expect (counted "01" |> is "no1") to_be 1
+    | expect (counted "+1" |> is "no0") to_be 1
+    | expect (counted "-" |> is "no1") to_be 1
+    | expect (counted ".5" |> is "no0") to_be 1
+    | expect (counted "1." |> is "no2") to_be 1
+    | expect (counted "1e+" |> is "no3") to_be 1
+
+  | it "refuses the second value for a name, also if an escape spells it"
+    | expect (counted "{\"a\":1,\"b\":2,\"a\":3}" |> is "no13") to_be 1
+    | expect (counted "{\"a\":1,\"\\u0061\":2}" |> is "no7") to_be 1
+    | expect (counted "{\"\\u0061\":1,\"a\":2}" |> is "no12") to_be 1
+    | expect (counted "{\"a\":1,\"ab\":2,\"\":3}" |> is "7") to_be 1
+    | expect (counted "{\"a\":{\"a\":1}}" |> is "5") to_be 1
+
+  | it "says what a value is"
+    | expect (kind "{}" |> is "object") to_be 1
+    | expect (kind "[1]" |> is "array") to_be 1
+    | expect (kind "\"\"" |> is "string") to_be 1
+    | expect (kind "-1" |> is "number") to_be 1
+    | expect (kind "true" |> is "yes") to_be 1
+    | expect (kind "false" |> is "no") to_be 1
+    | expect (kind " null" |> is "null") to_be 1
+
+  | it "gives the word of a number that has one"
+    | expect (integer "0" |> is "0") to_be 1
+    | expect (integer "4294967295" |> is "4294967295") to_be 1
+    | expect (integer "4294967296" |> is "other") to_be 1
+    | expect (integer "-2147483648" |> is "-2147483648") to_be 1
+    | expect (integer "1.0" |> is "other") to_be 1
+    | expect (integer "1e2" |> is "other") to_be 1
+    | expect (integer "\"1\"" |> is "other") to_be 1
+
+  | it "finds the value for a name"
+    | expect (named "b" "{\"a\":1,\"b\":[2]}" |> is "[2]") to_be 1
+    | expect (named "b" "{\"a\":{\"b\":2}}" |> is "missing") to_be 1
+    | expect (named "a/b" "{\"a\\/b\":\"c\\nd\"}" |> is "c\nd") to_be 1
+    | expect (named "a" "[\"a\",1]" |> is "missing") to_be 1
+
+  | it "follows a pointer"
+    | expect (looked_up "" "[1, 2]" |> is "[1, 2]") to_be 1
+    | expect (looked_up "/a/b" "{\"a\":{\"b\":2}}" |> is "2") to_be 1
+    | expect (looked_up "/1/c" "[1,{\"c\":true}]" |> is "true") to_be 1
+    | expect (looked_up "/2" "[1,2]" |> is "missing") to_be 1
+    | expect (looked_up "/01" "[1,2]" |> is "missing") to_be 1
+    | expect (looked_up "/-" "[1,2]" |> is "missing") to_be 1
+    | expect (looked_up "/" "{\"\":3}" |> is "3") to_be 1
+    | expect (looked_up "/" "[1]" |> is "missing") to_be 1
+    | expect (looked_up "/a~1b/m~0n" "{\"a/b\":{\"m~n\":4}}" |> is "4") to_be 1
+    | expect (looked_up "a" "{\"a\":1}" |> is "missing") to_be 1
+
+  | it "lists what a container holds"
+    | expect (listed "[1,[2,3],\"x\"]" |> is "1|[2,3]|x|") to_be 1
+    | expect (listed "{\"a\":{\"b\":1},\"c\":2}" |> is "a|c|") to_be 1
+    | expect (listed "[]" |> is "") to_be 1
+    | expect (listed "7" |> is "") to_be 1
+
+  | it "reads the lines of a text with one table"
+    | expect (line_rows (alloc 60) "[1,2]\n{\"a\":[1]}\n3\n" 0 0) to_be 8
+    | expect (line_rows (alloc 60) "[1,\n2]" 0 0) to_be 1003
+    | expect (line_rows (alloc 35) "[1,2]" 0 0) to_be 1003
+
+  | it "puts a text in quotes"
+    | expect (strings.encode "a b" |> is "\"a b\"") to_be 1
+    | expect (strings.encode "\"\\/" |> is "\"\\\"\\\\/\"") to_be 1
+    | expect (strings.encode "\t\n\r" |> is "\"\\t\\n\\r\"") to_be 1
+    | expect (strings.encode "\x08\x0c" |> is "\"\\b\\f\"") to_be 1
+    | expect (strings.encode "\x00\x1f" |> is "\"\\u0000\\u001f\"") to_be 1
+    | expect (strings.encode "\x7f\xc3\xa9" |> is "\"\x7f\xc3\xa9\"") to_be 1
+    | expect (strings.width "a\n\x00") to_be 11
+
+  | it "reads what a string means"
+    | expect (unquoted "\"\\\"\\\\\\/\"" |> is "\"\\/") to_be 1
+    | expect (unquoted "\"\\b\\f\\n\\r\\t\"" |> is "\x08\x0c\n\r\t") to_be 1
+    | expect (unquoted "\"\\u0041\\u00e9\"" |> is "A\xc3\xa9") to_be 1
+    | expect (unquoted "\"\\u3042\"" |> is "\xe3\x81\x82") to_be 1
+    | expect (unquoted "\"\\ud83d\\uDE03\"" |> is "\xf0\x9f\x98\x83") to_be 1
+    | expect (unquoted "\"\\u0000\"" |> is "\x00") to_be 1
+    | expect (round_trip (every_character 0)) to_be 1
+
+  | it "names the first byte that means nothing in a string"
+    | expect (unquoted "a" |> is "no0") to_be 1
+    | expect (unquoted "\"a" |> is "no2") to_be 1
+    | expect (unquoted "\"a\"b" |> is "no3") to_be 1
+    | expect (unquoted "\"\n\"" |> is "no1") to_be 1
+    | expect (unquoted "\"\\q\"" |> is "no2") to_be 1
+    | expect (unquoted "\"\\u00g0\"" |> is "no5") to_be 1
+    | expect (unquoted "\"\\" |> is "no2") to_be 1
+
+  | it "refuses half of a pair where its escape starts"
+    | expect (unquoted "\"a\\ud83d\"" |> is "no2") to_be 1
+    | expect (unquoted "\"\\ude03\"" |> is "no1") to_be 1
+    | expect (unquoted "\"\\ud83d\\u0041\"" |> is "no1") to_be 1
+    | expect (unquoted "\"\\ud83dude03\"" |> is "no1") to_be 1
+)

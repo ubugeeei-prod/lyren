@@ -1,0 +1,290 @@
+// Strings of JSON: a text in quotes, where a backslash starts an escape. The
+// text is UTF-8 on both sides, and its bytes from 128 on stand as they are.
+let env.package.num.digits
+let env.package.text.scalar
+let env.package.text.utf16
+
+let {public} encode :=
+  | (text : bytes) : bytes -> (
+    let quoted := alloc (width text);
+    let _      := into quoted text 0;
+    quoted
+  )
+
+// How many bytes a text takes as a string.
+let {public} width :=
+  | (text : bytes) : u32 -> width_from text 0 2
+
+let width_from :=
+  | (text : bytes) (at sum : u32) : u32 -> match at with
+    | _ when at < size text -> (
+      let count := match form_of (get (text, at)) with
+        | itself   -> 1
+        | letter _ -> 2
+        | number   -> 6;
+      width_from text (at + 1) (sum + count)
+    )
+    | _                     -> sum
+
+// Put a text as a string into a region from an index on. The answer is the
+// index after it. The program stops where the region ends, as put does.
+let {public} into :=
+  | (region text : bytes) (at : u32) : u32 -> (
+    let stop := put_one region 34 at |> put_from region text 0;
+    put_one region 34 stop
+  )
+
+let put_from :=
+  | (region text : bytes) (from at : u32) : u32 -> match from with
+    | _ when from < size text -> put_byte region (get (text, from)) at
+      |> put_from region text (from + 1)
+    | _                       -> at
+
+let put_byte :=
+  | (region : bytes) (byte at : u32) : u32 -> match form_of byte with
+    | itself      -> put_one region byte at
+    | letter code -> put_one region 92 at |> put_one region code
+    | number -> put_one region 92 at
+      |> put_one region 117
+      |> put_one region 48
+      |> put_one region 48
+      |> put_one region (digits.symbol (byte / 16))
+      |> put_one region (digits.symbol (byte % 16))
+
+let put_one :=
+  | (region : bytes) (code at : u32) : u32 -> (
+    let _ := put (region, at, code);
+    at + 1
+  )
+
+// Write a text as a string to the output. This needs no storage, and the
+// answer is 0.
+let {public} print :=
+  | (text : bytes) : u32 -> print_part text 0 (size text)
+
+// The bytes of a text from start up to stop as a string.
+let {public} print_part :=
+  | (text : bytes) (start stop : u32) : u32 -> (
+    let _ := write 34;
+    let _ := print_from text start stop;
+    let _ := write 34;
+    0
+  )
+
+let print_from :=
+  | (text : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at < stop -> (
+      let _ := print_byte (get (text, at));
+      print_from text (at + 1) stop
+    )
+    | _                -> 0
+
+let print_byte :=
+  | (byte : u32) : u32 -> match form_of byte with
+    | itself -> write byte
+    | letter code -> (
+      let _ := write 92;
+      write code
+    )
+    | number -> (
+      let _ := write 92;
+      let _ := write 117;
+      let _ := write 48;
+      let _ := write 48;
+      let _ := digits.symbol (byte / 16) |> write;
+      digits.symbol (byte % 16) |> write
+    )
+
+// How a byte stands in a string: as it is, as a letter behind a backslash,
+// or as \u and four digits.
+let form := (
+  | itself
+  | letter u32
+  | number
+)
+
+let form_of :=
+  | (byte : u32) : form -> match byte with
+    | 34               -> letter 34
+    | 92               -> letter 92
+    | _ when 31 < byte -> itself
+    | 8                -> letter 98
+    | 9                -> letter 116
+    | 10               -> letter 110
+    | 12               -> letter 102
+    | 13               -> letter 114
+    | _                -> number
+
+// What a text means that is one string, or the index of the first byte that
+// is wrong.
+let {public} decoded := (
+  | means bytes
+  | wrong u32
+)
+
+let {public} decode :=
+  | (quoted : bytes) : decoded -> match check quoted 0 (size quoted) with
+    | fails place -> wrong place
+    | ends stop   -> match stop with
+      | _ when stop < size quoted -> wrong stop
+      | _ -> (
+        let text := alloc (decoded_width quoted 0);
+        let _    := decode_into text quoted 0 0;
+        means text
+      )
+
+// Where a string ends, that is the index after its last quote, or what is
+// wrong: the index of a byte, or of the end if the string goes on there. Half
+// of a pair of UTF-16 is wrong from its backslash on.
+let {public} ending := (
+  | ends u32
+  | fails u32
+)
+
+// Read the string that starts at an index of the text and ends before stop.
+let {public} check :=
+  | (text : bytes) (at stop : u32) : ending -> match code_at text at stop with
+    | 34 -> check_from text (at + 1) stop
+    | _  -> fails at
+
+let check_from :=
+  | (text : bytes) (at stop : u32) : ending -> match at with
+    | _ when at < stop -> (
+      let code := get (text, at);
+      match true with
+        | _ when code = 34 -> ends (at + 1)
+        | _ when code = 92 -> match escape_at text at stop with
+          | flaw place  -> fails place
+          | point value -> check_from text (past_escape text at value) stop
+        | _ when code < 32 -> fails at
+        | _                -> check_from text (at + 1) stop
+    )
+    | _                -> fails at
+
+// The byte at an index before stop, or 256.
+let code_at :=
+  | (text : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at < stop -> get (text, at)
+    | _                -> 256
+
+// The scalar that an escape stands for, or the index of what is wrong.
+let escape := (
+  | point u32
+  | flaw u32
+)
+
+// Read the escape whose backslash is at an index.
+let escape_at :=
+  | (text : bytes) (at stop : u32) : escape -> match code_at text (at + 1) stop with
+    | 34  -> point 34
+    | 47  -> point 47
+    | 92  -> point 92
+    | 98  -> point 8
+    | 102 -> point 12
+    | 110 -> point 10
+    | 114 -> point 13
+    | 116 -> point 9
+    | 117 -> match four_digits text (at + 2) stop 4 0 with
+      | flaw place -> flaw place
+      | point high -> match high with
+        | _ when 2047 < high - 55296 -> point high
+        | _                          -> pair_at text at stop high
+    | _   -> flaw (at + 1)
+
+// The scalar of a high half and the escape behind it.
+let pair_at :=
+  | (text : bytes) (at stop high : u32) : escape ->
+    match unit_at text (at + 6) stop with
+      | flaw _    -> flaw at
+      | point low -> match utf16.decode high low with
+        | utf16.scalar value -> point value
+        | utf16.no_pair      -> flaw at
+
+let unit_at :=
+  | (text : bytes) (at stop : u32) : escape -> match code_at text at stop with
+    | 92 when code_at text (at + 1) stop = 117 -> four_digits text (at + 2) stop 4 0
+    | _                                        -> flaw at
+
+let four_digits :=
+  | (text : bytes) (at stop left word : u32) : escape -> match left with
+    | 0 -> point word
+    | _ -> match code_at text at stop |> digits.value with
+      | digits.other -> flaw at
+      | digits.digit value ->
+        four_digits text (at + 1) stop (left - 1) (word * 16 + value)
+
+// The index after an escape for a scalar.
+let past_escape :=
+  | (text : bytes) (at value : u32) : u32 -> match get (text, at + 1) with
+    | 117 when value < 65536 -> at + 6
+    | 117 -> at + 12
+    | _   -> at + 2
+
+// The functions below read a string that check accepts, from the index of its
+// first quote. In any other text, an escape that is wrong reads as U+FFFD, and
+// the program stops if the string has no end.
+
+// How many bytes a string means.
+let {public} decoded_width :=
+  | (text : bytes) (at : u32) : u32 -> decoded_from text (at + 1) 0
+
+let decoded_from :=
+  | (text : bytes) (at sum : u32) : u32 -> match get (text, at) with
+    | 34 -> sum
+    | 92 -> (
+      let value := escaped text at;
+      decoded_from text (past_escape text at value) (sum + scalar.width value)
+    )
+    | _  -> decoded_from text (at + 1) (sum + 1)
+
+let escaped :=
+  | (text : bytes) (at : u32) : u32 -> match escape_at text at (size text) with
+    | point value -> value
+    | flaw _      -> 65533
+
+// Put what a string means into a region from an index on. The answer is the
+// index after it.
+let {public} decode_into :=
+  | (region text : bytes) (start at : u32) : u32 ->
+    decode_from region text (start + 1) at
+
+let decode_from :=
+  | (region text : bytes) (from at : u32) : u32 -> (
+    let code := get (text, from);
+    match true with
+      | _ when code = 34 -> at
+      | _ when code = 92 -> (
+        let value := escaped text from;
+        let next  := scalar.into region value at;
+        decode_from region text (past_escape text from value) next
+      )
+      | _ -> (
+        let _ := put (region, at, code);
+        decode_from region text (from + 1) (at + 1)
+      )
+  )
+
+// Whether a string means the words from start up to stop.
+let {public} means_part :=
+  | (words : bytes) (start stop : u32) (text : bytes) (at : u32) : bool ->
+    means_from words start stop text (at + 1)
+
+let means_from :=
+  | (words : bytes) (from stop : u32) (text : bytes) (at : u32) : bool -> (
+    let code := get (text, at);
+    match true with
+      | _ when code = 34   -> from = stop
+      | _ when from = stop -> false
+      | _ when code = 92   -> (
+        let value := escaped text at;
+        let next  := from + scalar.width value;
+        match true with
+          | _ when stop < next -> false
+          | _ when scalar.is_at value words from ->
+            means_from words next stop text (past_escape text at value)
+          | _                                    -> false
+      )
+      | _ when code = get (words, from) ->
+        means_from words (from + 1) stop text (at + 1)
+      | _                               -> false
+  )
