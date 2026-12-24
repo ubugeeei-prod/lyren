@@ -63,118 +63,64 @@ let bars_expected :=
 
 // Drop each @offset, which the rewritten sources move.
 let bars_unlocated :=
-  | (text target : bytes) (i at : u32) (skipping : bool) : u32 ->
-    match i < size text with
-      | false -> at
-      | true  -> (
-        let c     := get (text, i);
-        let digit := c - 48 < 10;
-        match true with
-          | _ when c = 64 -> bars_unlocated text target (i + 1) at true
-          | _ when digit  -> match skipping with
-            | true  -> bars_unlocated text target (i + 1) at true
-            | false -> (
-              let _ := put (target, at, c);
-              bars_unlocated text target (i + 1) (at + 1) false
-            )
-          | _ -> (
-            let _ := put (target, at, c);
-            bars_unlocated text target (i + 1) (at + 1) false
-          )
-      )
+  | (text target : bytes) (i at : u32) : u32 -> match i with
+    | _ when i < size text -> (
+      let c := get (text, i);
+      match c with
+        | 64 -> bars_unlocated text target (bars_offset_end text (i + 1)) at
+        | _  -> (
+          let _ := put (target, at, c);
+          bars_unlocated text target (i + 1) (at + 1)
+        )
+    )
+    | _                    -> at
+
+let bars_offset_end :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text           -> i
+    | _ when get (text, i) - 48 < 10 -> bars_offset_end text (i + 1)
+    | _                              -> i
 
 let bars_plain :=
   | (located : bytes) : bytes -> (
     let target := alloc (size located);
-    let length := bars_unlocated located target 0 0 false;
+    let length := bars_unlocated located target 0 0;
     rewrite_exact target length
   )
 
-// The observation sits after the buffer's eight-byte header.
+// The observation of a source, which must have the status of its row.
 let bars_observed :=
-  | (out want : bytes) (i : u32) : bool -> match i = size want with
-    | true  -> output_length out = i
-    | false -> match i < output_length out with
-      | false -> false
-      | true  -> match get (out, output_start + i) = get (want, i) with
-        | true  -> bars_observed out want (i + 1)
-        | false -> false
-
-let bars_show :=
-  | (id out want : bytes) : u32 -> (
-    let _ := check_put "syntax FAIL ";
-    let _ := check_put id;
-    let _ := check_put "\n  actual   ";
-    let _ := check_span out output_start (load_word out 0);
-    let _ := check_put "\n  expected ";
-    let _ := check_put want;
-    let _ := write 10;
-    write 256
-  )
-
-let bars_parse :=
-  | (id b source : bytes) : u32 -> (
+  | (id b out source : bytes) (status : parse_status) (mode : u32) : bytes -> (
     let root := syntax_parse_text b source;
     let _    := check_require id (0 < root) "parse failed";
-    root
+    let _    := check_status id (syntax_complete b) status;
+    let _    := syntax_observe b out mode root;
+    let _    := check_require id (opposite (output_overflowed out)) "tree too long";
+    format_copy out
   )
-
-// A complete tree is required exactly when the row expects a parse.
-let bars_status :=
-  | (id b : bytes) (complete : bool) : u32 -> match syntax_complete b with
-    | true  -> check_require id complete "complete tree in a recover row"
-    | false -> check_require id (opposite complete) "recovered tree in a parse row"
 
 let bars_check :=
-  | (id b out source : bytes) (complete : bool) (mode : u32) (want : bytes) : u32 -> (
-    let root := bars_parse  id b source;
-    let _    := bars_status id b complete;
-    let _    := syntax_observe b out mode root;
-    let _ := check_require id (opposite (output_overflowed out)) "observation too long";
-    match bars_observed out want 0 with
-      | true  -> 0
-      | false -> bars_show id out want
-  )
-
-// The shape of a source, copied out of the buffer before the next parse.
-let bars_shape :=
-  | (id b out source : bytes) (complete : bool) : bytes -> (
-    let root   := bars_parse  id b source;
-    let _      := bars_status id b complete;
-    let _      := syntax_observe b out observe_shape root;
-    let length := output_length out;
-    let shape  := alloc length;
-    let _      := rewrite_span out shape output_start (output_start + length) 0;
-    shape
-  )
+  | (id b out source : bytes) (status : parse_status) (mode : u32) (want : bytes)
+    : u32 -> check_text id (bars_observed id b out source status mode) want
 
 // Run every rewrite of one source. The line-break rewrite reads the token
 // table, so it is built while the original parse is still in the arena.
 let bars_rewrites :=
-  | (id b out source : bytes) (complete : bool) (want : bytes) : u32 -> (
-    let _      := bars_check id b out source complete observe_located want;
+  | (id b out source : bytes) (status : parse_status) (want : bytes) : u32 -> (
+    let _      := bars_check id b out source status observe_located want;
     let broken := broken_lines b source;
     let plain  := bars_plain want;
-    let _      := bars_check id b out broken complete observe_spelled plain;
+    let _      := bars_check id b out broken status observe_spelled plain;
     let lines  := respaced source "\n";
-    let _      := bars_check id b out lines complete observe_spelled plain;
+    let _      := bars_check id b out lines status observe_spelled plain;
     let crlf   := respaced source "\r\n";
-    let _      := bars_check id b out crlf complete observe_spelled plain;
+    let _      := bars_check id b out crlf status observe_spelled plain;
     let noted  := respaced source "\n// | x -> y\n";
-    let _      := bars_check id b out noted complete observe_spelled plain;
-    let shape  := bars_shape id b out source complete;
-    let other  := bars_shape id b out (renamed source) complete;
+    let _      := bars_check id b out noted status observe_spelled plain;
+    let shape  := bars_observed id b out source status observe_shape;
+    let other  := bars_observed id b out (renamed source) status observe_shape;
     check_require id (check_same shape other 0) "renaming changed the shape"
   )
-
-let bars_complete :=
-  | (id status : bytes) : bool -> match true with
-    | _ when check_same status "parse" 0   -> true
-    | _ when check_same status "recover" 0 -> false
-    | _ -> (
-      let _ := check_fail id "unknown status";
-      false
-    )
 
 let bars_bit :=
   | (index bit : u32) : u32 -> match index with
@@ -183,30 +129,30 @@ let bars_bit :=
 
 let bars_row :=
   | (rows b out : bytes) (start end : u32) : u32 -> (
-    let id       := row_field rows "\"id\""     start end;
-    let source   := row_field rows "\"source\"" start end;
-    let complete := bars_complete id (row_field rows "\"status\"" start end);
+    let id     := row_field rows "\"id\""     start end;
+    let source := row_field rows "\"source\"" start end;
+    let status := row_status id (row_field rows "\"status\"" start end);
     let (index, want) := bars_expected id;
     let _ := check_require id (index < 21) "no independent tree";
-    let _ := bars_rewrites id b out source complete want;
+    let _ := bars_rewrites id b out source status want;
     bars_bit index 1
   )
 
 let bars_rows :=
   | (rows b out : bytes) (i seen count : u32) : (u32, u32) ->
-    match i < size rows with
-      | false -> (seen, count)
-      | true  -> (
+    match i with
+      | _ when i < size rows -> (
         let end := row_line_end rows i;
-        match end = i with
-          | true  -> bars_rows rows b out (end + 1) seen count
-          | false -> (
+        match end with
+          | _ when end = i -> bars_rows rows b out (end + 1) seen count
+          | _ -> (
             let bit   := bars_row rows b out i end;
             let fresh := seen / bit % 2 = 0;
             let _     := check_require "rows" fresh "duplicate id";
             bars_rows rows b out (end + 1) (seen + bit) (count + 1)
           )
       )
+      | _                    -> (seen, count)
 
 let main :=
   | (_ : u32) -> (
