@@ -43,10 +43,12 @@ On arm64 macOS run these commands with `name=interfaces` and again with
   -lSystem -o "$D/$name" "$D/$name.o"
 ```
 
-Use each letter A through T and a through z as `id`. The fixture generator
+Use the digits 0 and 1 and each letter A through V and a through z as
+`id`. The fixture generator
 takes two bytes. I selects the request and O selects expected stdout.
 Check the filter exit code independently, even when stdout matches.
-Uppercase cases require 0. Lowercase cases require 1 and only `E26` plus LF.
+Uppercase cases require 0. The other cases require 1 and one line, `E26`
+alone or with the hidden name and its place.
 
 ```sh
 printf 'I%s' "$id" | "$D/fixtures" > "$D/in"
@@ -62,7 +64,8 @@ cmp "$D/expected" "$D/actual"
 | C–J | Direct import, sibling privacy, each scope and legacy visibility |
 | K–O | Re-exports, alias rewriting, pathless plans, strings and comments |
 | P–S | Restricted library, root order, ordinary names, CRLF and same package |
-| T | A public value that a direct dependent reads |
+| T–V | A public value and the constructors of a scoped sum |
+| 0–1 | A constructor of an unmarked sum and one outside its ancestor |
 | a–h | Module and package boundaries, absent and transitive edges |
 | i–l | Restricted exports, alias collisions and root underflow |
 | m–w | Invalid scopes, token boundaries, placement and duplicate marks |

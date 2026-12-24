@@ -64,7 +64,7 @@ lr pkg verify
 
 ## Library exports and aliases
 
-Put the scope after `let` on a top-level function, value or `new` type.
+Put the scope after `let` on a top-level function, value, sum or `new` type.
 Put documentation above the binding. See the [visibility rules](../.x/spec/18-interfaces.md#binding-visibility).
 
 ```lyren
@@ -77,8 +77,16 @@ let {super} quadruple :=
 let {public} limit := 64
 ```
 
-A sum takes no scope, since its constructors would keep none of their
-own.
+The constructors of a sum have the scope of the sum, so whoever can name it
+can also build and match it. The name of a `new` type is its constructor
+too.
+
+```lyren
+let {public} reading := (
+  | exact u32
+  | out_of_range
+)
+```
 
 Source files in the same package directory form a module. For a function
 in `compiler/check/terms.lr` the following scopes apply.
@@ -96,7 +104,10 @@ a sibling as an ancestor is an error. A consumer in another package must
 depend directly on the exporting target or on a target that re-exports
 the name. The library header includes public functions in source order
 after explicit aliases, without duplicates. Scoped functions stay internal.
-A public value has no entry in the header. Consumers read it from source.
+A public value or type has no entry in the header. Consumers read it from
+source. A use of a name that no scope or dependency makes visible stops the
+build with its place, as in `E26 spec.lr:3:14 checked_u32 is not visible
+here`. The path is relative to the package.
 
 A package with no explicit scopes in the build plan keeps the legacy sharing
 rules below. Once a scope is present, the linker enforces module scope

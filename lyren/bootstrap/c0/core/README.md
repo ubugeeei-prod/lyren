@@ -214,7 +214,8 @@ For `//compiler:lib`, compile [the nine core sources](#c0-core) followed by LF a
 [library_entry.lr](../../../compiler/library_entry.lr). Supply one implementation identifier per line, a blank
 line, then the source. All lines use LF. Empty exports are allowed.
 At most 8192 entries and 32768 prefix bytes including the blank line fit.
-Unknown exports and non-functions produce E26 at a prefix byte offset.
+Unknown exports and non-functions produce E26 at a prefix byte offset. So
+does a name whose rows name several input types, which has no single entry.
 Source diagnostics remain relative to the start of the source.
 
 The driver writes a decimal instruction index and LF for each requested

@@ -190,21 +190,19 @@ let binding :=
       | _  -> 0
   )
 
-// A function, a value or a new type can be marked. A sum header cannot,
-// since its constructors would keep no scope of their own. Link public
-// functions in declaration order so library headers and entry roots never
-// depend on hash order. A header names functions only: a public value
-// reaches the source of a direct dependent.
+// Link public functions in declaration order so library headers and entry
+// roots never depend on hash order. A header names functions only: a
+// public value or type reaches the source of a direct dependent. Return
+// what index keeps while it reads the sum that the binding may start.
 let marked_binding :=
-  | (b : bytes) (p i scope : u32) -> (
+  | (b : bytes) (p i scope : u32) : u32 -> (
     let name    := skip b i;
     let _       := require (initial (get (b, name)));
     let nominal := binding b p name;
     let slot    := symbol b name;
     let _       := require (load b slot == name);
-    let _       := require (nominal == 0);
     let _       := store b (slot + 7) scope;
-    match scope with
+    let _       := match scope with
       | 1 when get (b, slot + 6) == 1 -> (
         let last := load b (p + 21);
         let link := match last with
@@ -213,7 +211,18 @@ let marked_binding :=
         let _ := store b link slot;
         store b (p + 21) slot
       )
-      | _                             -> 0
+      | _                             -> 0;
+    match nominal with
+      | 0 -> 0
+      | _ -> 1 + scope
+  )
+
+// Whoever can name a sum can also match it, so its constructors have its
+// scope.
+let constructor :=
+  | (b : bytes) (p name scope : u32) : u32 -> (
+    let _ := define b p name 0;
+    store b (symbol b name + 7) scope
   )
 
 // ASCII "let" encoded in the same little-endian order used by load.
@@ -223,7 +232,8 @@ let is_let :=
     | _                   -> false
 
 // Scan a unit for top-level lets. depth counts open brackets. nominal is
-// set after a sum header, so each name after a bar defines a constructor.
+// one more than the scope of the sum whose header came last, so each name
+// after a bar defines a constructor, or zero after any other header.
 let index :=
   | (b : bytes, p : u32, start : u32, nominal : u32, depth : u32) : u32 -> (
     let i := skip b start;
@@ -237,7 +247,7 @@ let index :=
       | 124 -> (
         let _ := match nominal with
           | 0 -> 0
-          | _ -> define b p (skip b (i + 1)) 0;
+          | _ -> constructor b p (skip b (i + 1)) (nominal - 1);
         index (b, p, i + 1, nominal, depth)
       )
       | _ when initial x -> (
@@ -249,9 +259,9 @@ let index :=
             | 123 -> (
               let _ := require (depth == 0);
               let (scope, name) := scoped_name b p header;
-              let _ := put (b, package_flag b p, 1);
-              let _ := marked_binding b p name scope;
-              index (b, p, name, 0, depth)
+              let _   := put (b, package_flag b p, 1);
+              let sum := marked_binding b p name scope;
+              index (b, p, name, sum, depth)
             )
             | _ when depth == 0 -> index (b, p, end, binding b p end, depth)
             | _                 -> index (b, p, end, 0, depth)
@@ -328,12 +338,11 @@ let resolve :=
       | _                 -> imported (b, load b (p + 6), name, 0);
     match direct with
       | _ when owner + direct == 0 -> 0
-      | 0 -> (
-        let _     := require belongs;
-        let scope := load b (slot + 7);
-        let _     := require (visible b owner p scope);
-        load b slot
-      )
+      | 0 -> match belongs with
+        | false -> hidden b p name
+        | true  -> match visible b owner p (load b (slot + 7)) with
+          | true  -> load b slot
+          | false -> hidden b p name
       | _ when belongs -> (
         let _ := require (load b slot == direct);
         direct
@@ -343,6 +352,32 @@ let resolve :=
 
 let emit_name :=
   | (b : bytes) (i : u32) : u32 -> emit b i (finish b i)
+
+// Name the first use that no dependency makes visible, at its place in the
+// file, whose path is relative to its package.
+let hidden :=
+  | (b : bytes) (p name : u32) : u32 -> (
+    let path := load b (p + 12);
+    let (row, column) := place b (load b (p + 9)) name 1 1;
+    let _ := emit "E26 " 0 4;
+    let _ := emit b path (stop b path);
+    let _ := write 58;
+    let _ := decimal row;
+    let _ := write 58;
+    let _ := decimal column;
+    let _ := write 32;
+    let _ := emit_name b name;
+    let _ := emit " is not visible here\n" 0 21;
+    write 256
+  )
+
+// The line and the column of the byte at end, both from one.
+let place :=
+  | (b : bytes) (i end row column : u32) : (u32, u32) -> match i == end with
+    | true  -> (row, column)
+    | false -> match get (b, i) with
+      | 10 -> place b (i + 1) end (row + 1) 1
+      | _  -> place b (i + 1) end row (column + 1)
 
 // Check collisions before emitting either list. A manifest identity
 // export keeps its original position and suppresses the discovered copy.
