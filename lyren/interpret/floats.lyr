@@ -31,9 +31,9 @@ let float_word :=
 
 // Whether the evaluator runs numbers of the scalar that the word names.
 let runs_word :=
-  | (word : u32) : bool -> match kept_word word with
-    | true  -> true
-    | false -> float_word word
+  | (word : u32) : bool -> match word_bits word with
+    | 0 -> float_word word
+    | _ -> true
 
 // The scalar that float w names by its width, or zero.
 let float_named :=
@@ -146,8 +146,8 @@ let rounded_float :=
     signed_float v word upper lower negative at
   )
 
-// A number that no written type reached yet: a numeral of an integer that
-// two words hold, or a literal, see literals.lyr.
+// A number that no written type reached yet: a numeral of an integer, or a
+// literal, see literals.lyr.
 let unsettled_number :=
   | (v : bytes) (value : u32) : bool -> match value_kind v value with
     | 2  -> value_second v value = 0
@@ -168,7 +168,7 @@ let takes_float :=
 let settled :=
   | (v : bytes) (value word at : u32) : u32 -> match value_kind v value with
     | _ when run_halted v                 -> value
-    | 2 when kept_word word               -> sized v value word
+    | 2 when 0 < word_bits word           -> sized v value word
     | _ when opposite (float_word word)   -> lacking v lacking_expression at
     | _ when unsettled_number v value     -> settled_float v value word at
     | 24 when value_second v value = word -> value
@@ -185,8 +185,10 @@ let sized_number :=
 
 let settled_float :=
   | (v : bytes) (value word at : u32) : u32 -> (
-    let one := float_one word;
+    let one  := float_one word;
+    let free := load_word v 12;
     let (high, low, exponent) := match value_kind v value with
+      | 2 when 0 < number_apart v value -> wide_bits v value one at
       | 2 -> numeral_bits v value one
       | _ -> (
         let stored := get (v, value + 2) + get (v, value + 3) * 256;
@@ -201,7 +203,7 @@ let settled_float :=
         let _ := store_word v (value + 4) (value_first v made);
         let _ := store_word v (value + 8) word;
         let _ := store_word v (value + 12) (value_third v made);
-        let _ := store_word v 12 made;
+        let _ := store_word v 12 free;
         value
       )
   )
@@ -221,6 +223,32 @@ let numeral_bits :=
     match jammed upper lower with
       | 0 -> (0, 0, 0)
       | _ -> raised_bits upper lower (one + 63)
+  )
+
+// The same for a numeral of more than two words: the highest 64 bits of its
+// magnitude, with the rest jammed into the lowest one.
+let wide_bits :=
+  | (v : bytes) (value one at : u32) : (u32, u32, u32) -> (
+    let zero  := new_value v value_u32 0 0 0 at;
+    let whole := match true with
+      | _ when run_halted v            -> 0
+      | _ when number_negative v value -> wide_joined v 45 zero value 0 at
+      | _                              -> value;
+    match run_halted v with
+      | true  -> (0, 0, 0)
+      | false -> (
+        let count := number_count v whole;
+        let top   := number_word v whole (count - 1);
+        let (_, _, last) := raised_bits top 0 (count * 32 - 1);
+        let kept := wide_shift v whole (last - 63) false 0 at;
+        let back := wide_shift v kept  (last - 63) true  0 at;
+        match run_halted v with
+          | true  -> (0, 0, 0)
+          | false -> (
+            let lost := number_order v back whole;
+            (value_third v kept, jammed (value_first v kept) lost, one + last)
+          )
+      )
   )
 
 // Whether the unit names a floating type, see run.lyr. Only then may a

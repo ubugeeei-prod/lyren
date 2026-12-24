@@ -17,8 +17,10 @@ trace, and the observer filter `observe` prints that trace in one line.
 For either, concatenate `lyren/syntax/arena.lyr`, then `tree.lyr`,
 `words.lyr` and `print.lyr` from [lyren/elaborate](../elaborate/), then
 [arena.lyr](arena.lyr), which holds the registers, tables, limits,
-outcomes, events and value records that both filters read, with one LF
-between files. For the run filter, then join these files in this order.
+outcomes, events and value records that both filters read, and
+[numbers.lyr](numbers.lyr), which reads the words of an integer and names
+the scalars, with one LF between files. For the run filter, then join
+these files in this order.
 
 1. [values.lyr](values.lyr) makes values, resources, captures and texts
    with the values of their holes, and wraps integers.
@@ -33,8 +35,8 @@ between files. For the run filter, then join these files in this order.
    reads the integer scalar that a name spells.
 5. [floats.lyr](floats.lyr) rounds a number to a floating format and gives
    a numeral the scalar that a written type names.
-6. [literals.lyr](literals.lyr) reads the exact value of a numeral that no
-   integer of 64 bits holds, see [floats](floats.md).
+6. [literals.lyr](literals.lyr) reads the exact value of a numeral with a
+   point or an exponent, see [floats](floats.md).
 7. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
    `ieee.equal` and `bits.equal`.
 8. [records.lyr](records.lyr) constructs nominal values, through their
@@ -47,29 +49,31 @@ between files. For the run filter, then join these files in this order.
     `saturating.add`, and the same forms of `sub` and `mul`.
 12. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
 13. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-14. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-15. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+14. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
+15. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+16. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-16. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+17. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-17. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+18. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-18. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+19. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-19. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+20. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-20. [extents.lyr](../compiler/layout/extents.lyr) and
+21. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-21. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-22. [main.lyr](main.lyr) is the run filter.
+22. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+23. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
-literal as the lexer reads it, then [observe.lyr](observe.lyr), which
+literal as the lexer reads it, then [digits.lyr](digits.lyr), which prints
+integers, [observe.lyr](observe.lyr), which
 reports a run in one line, and [report.lyr](report.lyr), the observer
 filter.
 
@@ -206,10 +210,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   whole subject for a lone name. A record pattern, as `(width := w)`,
   binds views of its fields and `_` none, and the hidden owner keeps the
   record. A numeral pattern matches the number it names and binds nothing:
-  both words of the two are compared, and their signs where a number has
-  no scalar, since an `i128` -1 and 18446744073709551615 share their words.
-  A numeral that the evaluator does not read as a value either, as `1e2` or
-  one past 64 bits, is unsupported 1 once an arm with it is tried. Once the
+  the signs and all words of the two are compared, since an `i128` -1 and
+  18446744073709551615 share their first two words. A numeral that the
+  evaluator does not read as a value either, as `1e2`, is unsupported 1
+  once an arm with it is tried. Once the
   arm is taken, a binder of a field that holds a
   resource takes it out of the record, as chapter 26 moves `h` alone out
   of `s`: the arm drops it, or what it was given to does, and the hidden
@@ -564,7 +568,9 @@ made at its first use and shared by every later one, so a call or a
 discarded result takes no record and reading a top-level value never
 runs its initializer again.
 Each capture takes a value record, so making a clause value in a frame
-of n named bindings takes n records.
+of n named bindings takes n records. A number that needs more than two
+words takes a record more for each four of them, so 2^65535 - 1 takes 513,
+see [Wide numbers](operators.md#wide-numbers).
 
 A name lookup compares only the declarations whose names hash to the
 same bucket, as the checker's lookups do. Before that, each lookup took
@@ -607,8 +613,7 @@ than `log` and `fail`, handlers other than `attempt`, destructors with
 effects, constructor clauses and top-level values that hold resources are
 missing, and so is the checker's choice between heads that one value class
 does not tell apart, as `u8` and `u32` inputs, for a numeral that no written
-type reached. So are `float 128`, numbers beyond 64 bits, a number at a wider
-integer type, as `u65` or `u128`, a comparison chain, an integer written with
+type reached. So are `float 128`, a comparison chain, an integer written with
 a point or an exponent, a choice between heads by any other integer type, and
 the loan that a clause value bound in the caller's frame keeps while a later
 call takes the same place exclusively, which needs the liveness of that

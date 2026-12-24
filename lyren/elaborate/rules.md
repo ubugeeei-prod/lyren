@@ -137,8 +137,8 @@ inputs, type parameters, sums, records and overload sets.
   `f64 0.1 + 0.2`, by [chapter 15](../.x/spec/15-numeric.md#floating-semantics),
   and `f64 1.5 + f32 2.5` is a type error at the right operand. An operand
   of any other type is unsupported. The
-  [reference evaluator](../interpret/operators.md) runs these at up
-  to 64 bits, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
+  [reference evaluator](../interpret/operators.md) runs these at every
+  width, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
   and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lyr) wraps
   `i8 (-128) - 1` to 127.
 - **Comparisons.** `<`, `>`, `≤` and `≥` take their operands by the
@@ -254,7 +254,7 @@ inputs, type parameters, sums, records and overload sets.
   [chapter 15](../.x/spec/15-numeric.md#floating-semantics) asks an explicit
   checked operation on them for other reports. A call needs both operands,
   so `checked.add x` is unsupported too. The [reference evaluator](../interpret/operators.md#results-that-may-overflow)
-  runs them at up to 64 bits. A member counts by its own spelling, so an
+  runs them at every width. A member counts by its own spelling, so an
   import that renames `sub` does not change `checked.sub`. `sub` and `mul`
   are no prelude words and stay free as names.
 - **Comparisons of floating numbers.** `ieee.equal x y` and `bits.equal x y`

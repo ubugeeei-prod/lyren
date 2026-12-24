@@ -154,48 +154,6 @@ let float_shape :=
     | 256 -> (5, 11)
     | _   -> (0, 0)
 
-// An integer scalar of at most 64 bits without a prelude word, as u24 or
-// i7, has this code plus its bits, and other_signed more if it has a sign.
-// One of more bits has the code word_wide, of no bits, so a number written
-// at such a type is unsupported there. No prelude word has these codes.
-let word_other   := 1024
-
-let other_signed := 512
-
-let word_wide    := 255
-
-// The bits of the integer scalar that a prelude word names, or zero for
-// any other word: 8 for u8 and i8, words 18 and 33, 16 for i16 and u16,
-// 32 for u32 and i32, 64 for u64 and i64, 128 for i128 and u128.
-let word_bits :=
-  | (word : u32) : u32 -> match word with
-    | 18 -> 8
-    | 33 -> 8
-    | 34 -> 16
-    | 35 -> 16
-    | 6  -> 32
-    | 36 -> 32
-    | 28 -> 64
-    | 37 -> 64
-    | 38 -> 128
-    | 39 -> 128
-    | _ when word < word_other -> 0
-    | _                        -> word % other_signed
-
-// Whether the word names a signed integer scalar: i8 to i128 are the
-// words from 33 to 38, except u16 at 35.
-let signed_word :=
-  | (word : u32) : bool -> match word with
-    | 35 -> false
-    | _ when word < word_other + other_signed -> word - 33 < 6
-    | _                                       -> true
-
-// Whether the evaluator runs numbers of the scalar that the word names. It
-// keeps 64 bits of each, so u128 and i128 are not run yet, and no other
-// word, of no bits, is a scalar.
-let kept_word :=
-  | (word : u32) : bool -> word_bits word - 1 < 64
-
 // A frame is three registers: its floor, the declaration whose call runs,
 // plus one, and the captures it sees. Set them and give the ones they
 // replace, which the caller sets again once the frame ends.
@@ -368,28 +326,6 @@ let add_run_declaration :=
       )
   )
 
-// Resolutions are 8-byte records that the checker wrote: a default call's
-// node and the nominal declaration whose unit entry it runs.
-let run_resolution_row :=
-  | (index : u32) : u32 -> run_resolution_base + index * 8
-
-let add_run_resolution :=
-  | (v : bytes) (node index : u32) : u32 -> (
-    let count := load_word v 52;
-    let row   := run_resolution_row count;
-    let _     := store_word v row node;
-    let _     := store_word v (row + 4) index;
-    store_word v 52 (count + 1)
-  )
-
-// The declaration a call resolved to, plus one, or zero.
-let resolved_declaration :=
-  | (v : bytes) (node i : u32) : u32 -> match i = load_word v 52 with
-    | true  -> 0
-    | false -> match load_word v (run_resolution_row i) = node with
-      | true  -> load_word v (run_resolution_row i + 4) + 1
-      | false -> resolved_declaration v node (i + 1)
-
 // Bindings are 16-byte records on a stack: the name node, the value and
 // the state. An owner drops its value when its scope ends. A view only
 // lends it, as a loan argument and a candidate payload do. A hidden
@@ -533,11 +469,18 @@ let clear_run :=
 // fail, future, cell, cell.set, u32 and u8.
 let value_bool := 1
 
-// A number holds the low word of its value, the prelude word of its scalar and the high
-// word. A numeral alone has no scalar yet, zero, until a constructor or a written type
-// gives it one. The two words hold the value in two's complement, which a signed scalar
-// extends with copies of its sign bit and an unsigned one with zeros, so i8 (-1) holds
-// 4294967295 twice and u8 255 holds 255 and 0.
+// A number holds the low word of its value, the prelude word of its scalar
+// and the high word. A numeral alone has no scalar yet, zero, until a
+// constructor or a written type gives it one. The two words hold the value
+// in two's complement, which a signed scalar extends with copies of its
+// sign bit and an unsigned one with zeros, so i8 (-1) holds 4294967295
+// twice and u8 255 holds 255 and 0. A numeral alone and a number of more
+// than 64 bits are exact: they mark a negative one in the record's second
+// byte, and all words past the ones they keep are then ones, else zeros.
+// When two words do not hold such a number, its record's upper half counts
+// the words it keeps, the least significant first, in value records of
+// their own, and its first word is their offset. It keeps no word more than
+// it needs, so equal numbers keep equal words.
 let value_u32 := 2
 
 // A string holds its literal and the first record of its holes' values,
@@ -631,12 +574,6 @@ let value_second :=
 
 let value_third :=
   | (v : bytes) (value : u32) : u32 -> load_word v (value + 12)
-
-// A number keeps its low word first and its high word third, and reads
-// and prints both in 16-bit halves, so no product leaves a word. This is
-// the low half of a word.
-let low_half :=
-  | (word : u32) : u32 -> word - word / 65536 * 65536
 
 // The requests that run a unit: R, L, D, P and N, which run it alike and
 // differ in what the observer prints.
