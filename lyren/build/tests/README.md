@@ -108,8 +108,11 @@ fails if there are more. Any number of jobs must give the same report.
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The
-driver of [check.lyr](check.lyr) runs it after its own checks, on Linux and
-on Darwin, and typed.lyr reads its transcript with the same functions.
+[lanes](../../../tests/lanes/transcript.txt) of `lyren test` and the
+[examples](../../compiler/examples/README.md#dependent-checker) of the
+dependent checker have a transcript too. The driver of [check.lyr](check.lyr)
+replays all three after its own checks, on Linux and on Darwin, and typed.lyr
+reads its transcript with the same functions.
 
 The [check job](../../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh

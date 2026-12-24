@@ -84,7 +84,7 @@ track [coverage](.x/coverage.md), resource use and [source languages](.x/languag
 ## Read the design
 
 - [Design notes](lyren/.x/spec/00-design.md) · [Specification](lyren/.x/spec/) · [Decisions](lyren/.x/spec/37-decisions.md) · [Open questions](lyren/.x/spec/39-open.md)
-- [Compiler](lyren/compiler/) · [Standard library](lyren/std/) · [Editor](lyren/lsp/) · [Coda](coda/) · [Tono](tono/)
+- [Examples](lyren/compiler/examples/) · [Compiler](lyren/compiler/) · [Standard library](lyren/std/) · [Editor](lyren/lsp/) · [Coda](coda/) · [Tono](tono/)
 - [Performance goals](.x/bench/performance.md) · [Benchmarks](.x/bench/) · [Contributing](.github/CONTRIBUTING.md)
 - Japanese design book ([PDF](lyren/.x/book/language-design.pdf) · [HTML](lyren/.x/book/language-design.html), download and open locally). The PDF still shows the former names `lr` and `.lr`.
 
