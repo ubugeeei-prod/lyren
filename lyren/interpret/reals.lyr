@@ -1,4 +1,4 @@
-// Run +, -, * and the orders on floating numbers of one format, as chapter
+// Run +, -, *, / and the orders on floating numbers of one format, as chapter
 // 15 asks: each operation gives the exact result rounded once, to nearest
 // with ties to even, and an invalid one the positive quiet NaN whose only
 // fraction bit is the highest. floats.lyr describes a significand and
@@ -9,6 +9,7 @@ let operate_floats :=
     | 43 -> float_result v operator word first second at
     | 45 -> float_result v operator word first second at
     | 42 -> float_result v operator word first second at
+    | 47 -> float_result v operator word first second at
     | 60 -> truth_value (float_ordered v operator word first second)
     | 62 -> truth_value (float_ordered v operator word first second)
     | 15 -> truth_value (float_ordered v operator word first second)
@@ -117,6 +118,11 @@ let float_result :=
         | _ -> quiet_nan v word at
       | 42 when 2 < left + right -> infinite_float v word other at
       | 42 -> signed_float v word 0 0 other at
+      | 47 when left = right -> match left with
+        | 1 -> float_quotient v word (high, low) (upper, lower) other at
+        | _ -> quiet_nan v word at
+      | 47 when right < left -> infinite_float v word other at
+      | 47 -> signed_float v word 0 0 other at
       | 45 -> float_sum v word (minus, high, low) (opposite less, upper, lower) at
       | _  -> float_sum v word (minus, high, low) (less, upper, lower) at
   )
@@ -143,6 +149,44 @@ let float_product :=
     let exponent := left + right - float_one word + 1;
     let (near, far, unit) := raised_bits whole (jammed second_word lost) exponent;
     rounded_float v word near far unit negative at
+  )
+
+// The quotient of two finite magnitudes above zero. Both significands move
+// down a bit, which holds nothing, so that twice a remainder has room, and
+// 57 bits of the quotient leave at least three past those that a format
+// keeps.
+let float_quotient :=
+  | (v : bytes) (word : u32) (first second : (u32, u32)) (negative : bool)
+    (at : u32) : u32 -> (
+    let (high,  low,   left)  := opened_float word first;
+    let (upper, lower, right) := opened_float word second;
+    let halved   := lowered upper lower 1;
+    let exponent := left + float_one word + 7 - right;
+    let (near, far)       := quotient_words (lowered high low 1) halved (0, 0) 57;
+    let (top, last, unit) := raised_bits near far exponent;
+    rounded_float v word top last unit negative at
+  )
+
+// Append the next bits of a quotient to those found so far, given what is
+// left of the dividend, and jam the last remainder into the lowest bit.
+let quotient_words :=
+  | (left divisor found : (u32, u32)) (bits : u32) : (u32, u32) -> (
+    let (high,  low)   := left;
+    let (upper, lower) := divisor;
+    let (near,  far)   := found;
+    let borrow := match low < lower with
+      | true  -> 1
+      | false -> 0;
+    let (bit, rest, last) := match compared_words high low upper lower with
+      | 0 -> (0, high, low)
+      | _ -> (1, high - upper - borrow, low - lower);
+    let next := (near * 2 + far / 2147483648, far * 2 + bit);
+    match bits with
+      | 1 -> (near * 2 + far / 2147483648, jammed (far * 2 + bit) (jammed rest last))
+      | _ -> (
+        let twice := (rest * 2 + last / 2147483648, last * 2);
+        quotient_words twice divisor next (bits - 1)
+      )
   )
 
 // The sum of two words modulo two to the 32, and its carry.

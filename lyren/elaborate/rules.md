@@ -183,7 +183,13 @@ inputs, type parameters, sums, records and overload sets.
   whether it copies the sign bit. A numeral on the left is unsupported. At
   a width that is no power of two a count close to it is read only when
   it is spelled in decimal digits.
-- **Other operators.** Division, `%` and `**` are unsupported.
+- **Division.** `x / y` on two numbers of one floating type has that type.
+  It follows the rule of `+` and needs no evidence about `y`, since
+  [chapter 16](../.x/spec/16-division.md#failure-and-evidence) asks for
+  that on integers and rationals only and
+  [chapter 14](../.x/spec/14-data.md#arithmetic) leaves IEEE division to
+  the floating rules.
+- **Other operators.** `/` on integers, `%` and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a
