@@ -2,8 +2,8 @@
 
 The root [.config.lyr](../../.config.lyr) is an ordinary module of
 [env.std.build](../std/build/#workspaces). Its workspace value lists the
-members, the pinned driver, the named build profiles and the tasks. Each
-package has a .config.lyr beside its sources.
+members, the named build profiles and the tasks. Each package has a
+.config.lyr beside its sources.
 A package imports only its declared dependencies. The [bootstrap
 package](../bootstrap/.config.lyr) defines `//bootstrap:core` and
 `//bootstrap:compiler`. The [compiler package](../compiler/#current-compiler)
@@ -340,9 +340,10 @@ stops the build without substituting bytecode.
 
 ## Local toolchains
 
-A workspace can pin exact versions of its tools and of lyren itself.
-[toolchains.md](toolchains.md) describes the `tool` values, the store in
-`LYREN_HOME` and the `lyren toolchain` commands.
+A task that runs `lyren` runs the driver that runs the task. A workspace can
+pin exact versions of its other tools. [toolchains.md](toolchains.md)
+describes the `tool` values, the store in `LYREN_HOME` and the
+`lyren toolchain` commands.
 
 ### Replay the native workspace
 
@@ -380,7 +381,6 @@ let custom := profile (name := "custom", backend := linux_x64 (linker := link))
 
 let {public} demo := workspace (
   members  := [member (name := "app", path := "app")],
-  tools    := [tool (name := "lyren", version := "s0_7")],
   profiles := [custom],
 )
 ```
@@ -478,21 +478,21 @@ packet begins with its byte count as a little-endian u32.
 
 ## Workspace suites
 
-Declare a suite with `suite` in a package module, as the
-[standard library](../std/.config.lyr) does. Give the suite a source file
-containing an env.test block and ordinary library dependencies. Run lyren
-test //std:spec for a working example. The test runtime, suite translator,
-resolved dependencies and source all contribute to the cache key. A binary cannot depend on a suite. With native dev,
-label suites use the same output paths as binaries. File suites such as
-`lyren test tests/example.lyr` and the generated test task compile under
-`.work/dev/.suites/`. Outside a workspace, lyren lowers the file suite to a
-native program that runs from memory. `lyren --linked test FILE` runs it from a
-file in `.work/linked`, which a profiler or a debugger can open. The option
-also works for `exec`, for configurations and on Linux. Either way the suite's
-[report](../test/)
-goes to stdout and names each failed expectation by file, line and
-column. A failed case makes lyren exit with status 1. Set `LYREN_TEST_CASE`
-to run only the cases whose titles contain its text.
+Declare a suite with `suite` in a package module, as the [standard
+library](../std/.config.lyr) does. Give the suite a source file containing
+an env.test block and ordinary library dependencies. Run lyren test
+//std:spec for a working example. The test runtime, suite translator,
+resolved dependencies and source all contribute to the cache key. A binary
+cannot depend on a suite. With native dev, label suites use the same output
+paths as binaries. File suites such as `lyren test tests/example.lyr` and
+the generated test task compile under `.work/dev/.suites/`. Outside a
+workspace, lyren lowers the file suite to a native program that runs from
+memory. `lyren --linked test FILE` runs it from a file in `.work/linked`,
+which a profiler or a debugger can open. The option also works for `exec`,
+for configurations and on Linux. Either way the suite's [report](../test/)
+goes to stdout and names each failed expectation by file, line and column. A
+failed case makes lyren exit with status 1. Set `LYREN_TEST_CASE` to run
+only the cases whose titles contain its text.
 
 ## Library exports and aliases
 

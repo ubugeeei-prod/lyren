@@ -216,7 +216,7 @@ workspace
 member	app	app
 profile	dev	native
 
-tool	lyren	s0_7
+tool	cc	2.1
 
 task	lint	lint
 task	build	build	//app:main	dev
