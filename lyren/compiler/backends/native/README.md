@@ -185,12 +185,12 @@ suite](../../../build/tests/filter_io.lyr) runs stack, frame and slot cases and
 records that are nearly a group, and every tool of the workspace is itself such
 a program.
 
-To compare the generator with the definition, run random images under an
-interpreter of the [B0 rules](../../../bootstrap/b0/README.md) that has the
-limits of this backend, and compare exit status and output with the lowered
-program. Draw operand stacks near both ends, slots, helpers with one changed
-record, branches into groups, and fuel that ends inside a segment. Seed the
-generator with a wrong check first, to see that the comparison finds it.
+The suite of [random images](../../../../tests/compiler/images/) runs each image
+in a machine that follows the [B0 rules](../../../bootstrap/b0/README.md) and
+compares exit status and output with those of the lowered programs. It draws
+operand stacks near both ends, slots, helpers with one changed record, branches
+into groups, and fuel that ends inside a segment. Before you trust it with a new
+group, put a wrong check into the generator, to see that the suite finds it.
 
 ## Worker threads on Linux x86-64
 
