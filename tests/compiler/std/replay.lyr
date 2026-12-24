@@ -23,57 +23,34 @@ let std_suites :=
 let std_source :=
   | (name : bytes) : bytes -> source_path "lyren/std/" name
 
-// num/bits is the module env.package.num.bits, and cmp/cmp is
-// env.package.cmp. The modules import each other by these names.
-let short_name :=
-  | (name : bytes) : bytes -> (
-    let middle := size name / 2;
-    let last   := slice name (middle + 1) (size name);
-    match true with
-      | _ when size last < middle            -> name
-      | _ when equal_prefix name last middle -> last
-      | _                                    -> name
-  )
-
-let join_modules :=
-  | (fd : u32) (buffer names : bytes) (at : u32) : u32 ->
-    match list_entry_at names at with
-      | no_entry -> 0
-      | one_entry (name, next) -> (
-        let path := source_path "lyren/package/" (short_name name);
-        let _    := source_part fd buffer (std_source name);
-        let _    := close_module fd (module_name path);
-        join_modules fd buffer names next
-      )
+let std_paths :=
+  | (_ : u32) : bytes -> source_paths "lyren/std/" (std_modules 0)
 
 // The modules, the runtime of lyren test and then the suite as its reader
-// writes it. The last line that the reader gets names the file for reports.
+// writes it. The reader copies the imports of the suite, so they get their
+// paths first. The last line of its input names the file for reports.
 let join_suite :=
-  | (dir name unit : bytes) : u32 -> (
+  | (dir name : bytes) : bytes -> (
     let path    := std_source name;
-    let input   := append_bytes dir "std-suite.lyr";
-    let lowered := append_bytes dir "std-lowered.lyr";
-    let buffer  := alloc 65536;
-    let marked  := checked (open_file input 577 384) input;
-    let _       := source_part marked buffer path;
+    let open    := append_bytes "-- " path;
+    let named   := join_unit dir open (append_bytes dir "std-suite.lyr");
+    let input   := append_bytes dir "std-suite.in";
+    let fd      := checked (open_file input 577 384) input;
+    let _       := source_part fd (alloc 65536) named;
     let mark    := append_bytes "\n\x01" path;
-    let _       := write_part marked mark 0 (size mark);
-    let _       := checked (host_close marked) input;
+    let _       := write_part fd mark 0 (size mark);
+    let _       := checked (host_close fd) input;
+    let lowered := append_bytes dir "std-lowered.lyr";
     let _       := run dir (append_bytes dir "std-reader") input lowered false 0;
-    let fd      := checked (open_file unit 577 384) unit;
-    let _       := join_modules fd buffer (std_modules 0) 0;
-    let _       := source_part fd buffer "lyren/test/test_runtime.lyr";
-    let _       := close_module fd "deps.test.test_runtime";
-    let _       := source_part fd buffer lowered;
-    checked (host_close fd) unit
+    let runtime := append_bytes "lyren/test/test_runtime.lyr -- " lowered;
+    let unit    := append_bytes dir "std-unit.lyr";
+    join_unit dir (append_bytes (std_paths 0) runtime) unit
   )
 
 // Print the cases of a suite, also when one of them fails.
 let run_suite_of :=
   | (dir name : bytes) : u32 -> (
-    let unit    := append_bytes dir "std-unit.lyr";
-    let _       := join_suite dir name unit;
-    let program := compile dir unit "std-suite";
+    let program := compile dir (join_suite dir name) "std-suite";
     let empty   := append_bytes dir "std-empty";
     let _       := save empty "";
     let output  := append_bytes dir "std-cases";
@@ -109,12 +86,8 @@ let run_suites_of :=
 // lines.lyr shows what it reads. Its input ends after a line or inside one.
 let build_lines :=
   | (dir : bytes) : bytes -> (
-    let unit   := append_bytes dir "std-unit.lyr";
-    let buffer := alloc 65536;
-    let fd     := checked (open_file unit 577 384) unit;
-    let _      := join_modules fd buffer (std_modules 0) 0;
-    let _      := source_part fd buffer "tests/compiler/std/lines.lyr";
-    let _      := checked (host_close fd) unit;
+    let paths := append_bytes (std_paths 0) "tests/compiler/std/lines.lyr";
+    let unit  := join_unit dir paths (append_bytes dir "std-unit.lyr");
     compile dir unit "std-lines"
   )
 

@@ -199,61 +199,50 @@ let copy_file :=
     core_write fd buf 0 n
   )
 
-// Join files into dir/leaf with LF between them. An empty third path is
-// left out.
-let join_files :=
-  | (dir buf leaf first second third : bytes) : bytes -> (
-    let joined := append_bytes dir leaf;
+// The build library, both hosts and then the module, joined as in the driver:
+// all but the module are closed. The arguments of the joiner are its paths.
+let configured_unit :=
+  | (dir path : bytes) : bytes -> (
+    let open  := arg ("--", arg (path, no_args));
+    let hosts := arg ("lyren/compiler/build/workspace.lyr", open);
+    let paths := arg ("lyren/std/build/build.lyr",
+      arg ("lyren/compiler/build/host.lyr", hosts));
+    let args  := arg ("/bin/bash", arg (".x/join.sh", paths));
+    let unit  := append_bytes dir "/module.lyr";
+    let error := append_bytes dir "/tool.err";
+    let pid   := spawn args "/dev/null" unit error false;
+    let _     := check_status (wait_process pid) 0 path;
+    let _     := expect_file error (alloc 0);
+    unit
+  )
+
+// The unit and the entry that the front end printed for it.
+let evaluated_unit :=
+  | (dir buf unit entry : bytes) : bytes -> (
+    let joined := append_bytes dir "/evaluation.lyr";
     let fd     := core_checked (open_file joined 577 384);
-    let _      := copy_file fd buf first;
+    let _      := copy_file fd buf unit;
     let _      := core_write fd "\n" 0 1;
-    let _      := copy_file fd buf second;
-    let _      := match size third with
-      | 0 -> 0
-      | _ -> (
-        let _ := core_write fd "\n" 0 1;
-        copy_file fd buf third
-      );
-    let _ := core_checked (host_close fd);
+    let _      := copy_file fd buf entry;
+    let _      := core_checked (host_close fd);
     joined
   )
 
-// As in the driver's prelude, a header ends the module of a file.
-let closed_module :=
-  | (dir buf source name : bytes) : bytes -> (
-    let header := append_bytes dir "/header.lyr";
-    let text   := append_bytes (append_bytes "\nlet env.module := env." name) "\n";
-    let _      := save header text;
-    join_files dir buf (append_bytes "/" name) source header ""
-  )
-
-// lyren/compiler/build/NAME.lyr is the module env.compiler.build.NAME.
-let closed_host :=
-  | (dir buf name : bytes) : bytes -> (
-    let source := append_bytes "lyren/compiler/build/" (append_bytes name ".lyr");
-    closed_module dir buf source (append_bytes "compiler.build." name)
-  )
-
-// A module runs as the driver runs it: the front end checks its prelude,
-// the build library and both hosts, joined with the module by LF, C0
+// A module runs as the driver runs it: the front end checks its unit, C0
 // compiles that unit with the entry that the front end printed, and the
 // program publishes the module's rows for the pinned request.
 let module_records :=
   | (dir lower buf path name : bytes) : bytes -> (
-    let library    := closed_module dir buf "lyren/std/build/build.lyr" "std.build";
-    let package    := closed_host dir buf "host";
-    let workspace  := closed_host dir buf "workspace";
-    let hosts      := join_files dir buf "/hosts.lyr"  package workspace "";
-    let unit       := join_files dir buf "/module.lyr" library hosts     path;
-    let entry      := append_bytes dir "/entry.lyr";
-    let front      := append_bytes dir "/configure";
-    let _          := invoke (dir, front, unit, entry, false, 0);
-    let evaluation := join_files dir buf "/evaluation.lyr" unit entry "";
-    let _          := compile_tool dir lower evaluation "/evaluate";
-    let pinned     := append_bytes dir "/pinned";
-    let _          := save pinned (append_bytes name "\tx86_64\tx86_64\n");
-    let output     := append_bytes dir "/records";
-    let _ := invoke (dir, append_bytes dir "/evaluate", pinned, output, false, 0);
+    let unit   := configured_unit dir path;
+    let entry  := append_bytes dir "/entry.lyr";
+    let front  := append_bytes dir "/configure";
+    let _      := invoke (dir, front, unit, entry, false, 0);
+    let joined := evaluated_unit dir buf unit entry;
+    let _      := compile_tool dir lower joined "/evaluate";
+    let pinned := append_bytes dir "/pinned";
+    let _      := save pinned (append_bytes name "\tx86_64\tx86_64\n");
+    let output := append_bytes dir "/records";
+    let _      := invoke (dir, append_bytes dir "/evaluate", pinned, output, false, 0);
     load_file output buf
   )
 

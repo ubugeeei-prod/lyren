@@ -40,15 +40,34 @@ let source_parts :=
         source_parts fd buf root names next
       )
 
-// Join the files of a list, each closed as a module.
-let module_parts :=
-  | (fd : u32) (buf root names : bytes) (at : u32) : u32 ->
-    match list_entry_at names at with
-      | no_entry -> 0
-      | one_entry (name, next) -> (
-        let _ := module_part fd buf (source_path root name);
-        module_parts fd buf root names next
-      )
+// Join the files of a unit as lyren build does, see .x/join.sh: each is a
+// closed module, but those behind -- form an open one together. Spaces separate
+// the paths.
+let join_unit :=
+  | (dir paths unit : bytes) : bytes -> (
+    let error := append_bytes dir "join.err";
+    let args  := arg ("/bin/bash", arg (".x/join.sh", path_args paths 0));
+    let _     := expect_exit (spawn args "/dev/null" unit error false) 0 unit;
+    let _     := expect ".x/join.sh" error (alloc 0);
+    unit
+  )
+
+let path_args :=
+  | (paths : bytes) (at : u32) : argv -> match list_entry_at paths at with
+    | no_entry               -> no_args
+    | one_entry (path, next) -> arg (path, path_args paths next)
+
+// The paths of the names in a list, each with a space behind it.
+let source_paths :=
+  | (root names : bytes) : bytes -> source_paths_at root names 0
+
+let source_paths_at :=
+  | (root names : bytes) (at : u32) : bytes -> match list_entry_at names at with
+    | no_entry -> alloc 0
+    | one_entry (name, next) -> (
+      let path := append_bytes (source_path root name) " ";
+      append_bytes path (source_paths_at root names next)
+    )
 
 let source_path :=
   | (root name : bytes) : bytes -> append_bytes root (append_bytes name ".lyr")
@@ -85,38 +104,6 @@ let fill_slice :=
         let _ := put (copy, k, get (text, start + k));
         fill_slice text start copy (k + 1)
       )
-
-// Join a source file and close it as the module that its path names:
-// lyren/std/text/text.lyr is env.std.text.
-let module_part :=
-  | (fd : u32) (buf path : bytes) : u32 -> (
-    let _ := source_part fd buf path;
-    close_module fd (module_name path)
-  )
-
-// End the module of the source joined so far.
-let close_module :=
-  | (fd : u32) (name : bytes) : u32 -> (
-    let header := append_bytes "\nlet env.module := env." (append_bytes name "\n");
-    write_part fd header 0 (size header)
-  )
-
-// The path without lyren/ and .lyr, with a dot for each slash.
-let module_name :=
-  | (path : bytes) : bytes -> dotted path (alloc (size path - 10)) 0
-
-let dotted :=
-  | (path name : bytes) (k : u32) : bytes -> match size name - k with
-    | 0 -> name
-    | _ -> (
-      let _ := put (name, k, dot_for_slash (get (path, k + 6)));
-      dotted path name (k + 1)
-    )
-
-let dot_for_slash :=
-  | (byte : u32) : u32 -> match byte with
-    | 47 -> 46
-    | _  -> byte
 
 let join :=
   | (buf dest first middle last : bytes) : u32 -> (

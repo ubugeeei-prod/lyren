@@ -5,12 +5,10 @@ Suite 53 runs what checks the
 `.config.lyr` names them yet, so neither `lyren test` nor `lyren run check`
 reaches them.
 
-[replay.lyr](replay.lyr) lists the modules, each after the ones that it
-imports, and their suites. It joins every module and the
-[test runtime](../../../lyren/test/README.md), each with its header, and then
-one suite as its reader writes it. The compiler of this checkout builds the unit,
-and the program prints its cases. A module `num/bits` is closed as
-`env.package.num.bits`, so the sources are joined without an edit.
+[replay.lyr](replay.lyr) lists the modules and their suites. It joins every
+module, the [test runtime](../../../lyren/test/README.md) and then one suite as
+its reader writes it, with [join.sh](../../../.x/join.sh). The compiler of this
+checkout builds the unit, and the program prints its cases.
 
 [lines.lyr](lines.lyr) is a program with `io.input` and `io.print`. It reads
 [lines.txt](lines.txt) and [last.txt](last.txt) and has to print
