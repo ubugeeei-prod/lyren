@@ -116,8 +116,8 @@ used that way.
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t`, `layout packed t` for a record
-`t` or a function `a -> b`. The packed layout is a distinct type whose
+`option t`, `ref t`, `mut t`, `cell t`, `slice t`, `layout packed t` for
+a record `t` or a function `a -> b`. The packed layout is a distinct type whose
 representation is the record's, so `wire_header (magic := 1,)`
 constructs one, but a `header` and a `layout packed header` do not
 convert. Only the packed modifier is read here; `layout c` and
@@ -303,7 +303,7 @@ application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
-runs a program. The
+runs a program, and no unit can construct a slice yet. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
