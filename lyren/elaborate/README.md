@@ -50,8 +50,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 77,147 of C0's 81,919
-input bytes and 20,689 of its 21,999 tokens, and the parse filter 58,812
+workspace builder does. Trimmed, the filter takes 76,568 of C0's 81,919
+input bytes and 20,485 of its 21,999 tokens, and the parse filter 58,822
 bytes and 16,851 tokens. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
