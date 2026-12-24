@@ -217,36 +217,50 @@ let specialization_scale :=
     out (file (probe_path "specialization.csv"))
   )
 
-// Building the native driver and comparing it with other languages each take
-// a large share of the budget.
-let build_part :=
-  | (tmp : u32) : u32 -> (
-    let pid := io_result (host_fork 0);
-    match pid with
-      | 0 -> (
-        let _ := standalone tmp;
-        process_exit 0
-      )
-      | _ -> finish_part pid "Native driver failed.\n"
+// Building the native driver, replaying the specializer with it and comparing
+// it with other languages each take a large share of the budget. Comparing two
+// files costs about 700 instructions for each byte.
+let part := (
+  | building
+  | replaying
+  | comparing
+)
+
+let do_part :=
+  | (tmp : u32) (p : part) : u32 -> (
+    let dir := join tmp (literal "native-lyren");
+    let exe := join dir (literal "lyren");
+    match p with
+      | building  -> standalone tmp
+      | replaying -> replay_specialization (isolated exe) dir
+      | comparing -> native exe tmp
   )
 
-let native_part :=
-  | (lyren tmp : u32) : u32 -> (
+let part_failure :=
+  | building  -> "Native driver failed.\n"
+  | replaying -> "Specialization replay failed.\n"
+  | comparing -> "Native probes failed.\n"
+
+let in_child :=
+  | (tmp : u32) (p : part) : u32 -> (
     let pid := io_result (host_fork 0);
     match pid with
       | 0 -> (
-        let _ := native lyren tmp;
+        let _ := do_part tmp p;
         process_exit 0
       )
-      | _ -> finish_part pid "Native probes failed.\n"
+      | _ -> finish_part pid (part_failure p)
   )
+
+let isolated :=
+  | (exe : u32) : u32 -> append (literal "env\t-i\tPATH=\t") exe
 
 let main :=
   | (_ : u32) -> (
-    let _    := initialize_driver 0;
-    let tmp  := arg 1;
-    let _    := build_part tmp;
-    let path := join tmp (literal "native-lyren/lyren");
-    let _    := native_part path tmp;
-    specialization_scale (append (literal "env\t-i\tPATH=\t") path) tmp
+    let _   := initialize_driver 0;
+    let tmp := arg 1;
+    let _   := in_child tmp building;
+    let _   := in_child tmp replaying;
+    let _   := in_child tmp comparing;
+    specialization_scale (isolated (join tmp (literal "native-lyren/lyren"))) tmp
   )
