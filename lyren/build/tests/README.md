@@ -23,8 +23,8 @@ with the system linker.
   status, partial output before a trap and the report of exhausted fuel.
 
 The workspace fixture stages [coda.lyr](coda.lyr) as its own program.
-It builds the Coda compiler and RPN sample with the packaged `lyren` and
-runs the native Coda replay against them.
+It builds the tools of Coda with the packaged `lyren` and runs each of them on
+an example.
 
 The workspace fixture runs [projects.lyr](projects.lyr) as its own
 program. It creates both templates with `lyren new` and `lyren init`, runs

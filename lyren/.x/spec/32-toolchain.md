@@ -76,7 +76,7 @@ At each transition pin source, toolchain, target, options and dependencies. Comp
 
 Check names, types, evidence, usage, effects and lifetime obligations before erasure. Keep transparent computation available where conversion reads it. Erase irrelevant evidence and specialize known dictionaries. Lower runtime values, explicit cleanup paths and closures into an independently verifiable IR. Other language front ends must be able to use Coda without a Lyren installation or Lyren proof terms. Learn from LLVM, MLIR and Cranelift without requiring any of them to build or run.
 
-[Wire v0](../../../coda/README.md) has a closed schema, one block, i32 values, earlier operands, checked call arity and a single result. Verify before emission. Retain exports and reachable callees. Cache Wasm fragments with resolved call indices because dead function removal can renumber a live call. Failed session updates preserve the published state. Check both the ordinary and RPN inputs. Future control flow, memory, target lowering and pass interfaces require explicit verification and versioning. The native B0 path is separate.
+[Wire v1](../../../coda/graph/README.md) has a closed schema, functions of blocks with inputs, words of 32 and 64 bits, operands that dominate their uses and checked calls. No instruction has an undefined case. Verify before emission and after each rewrite, and keep the last checked body. Retain exports and the callees that they reach. A witness checks where the [machine path](../../../coda/machine/README.md) puts each value. Memory, other processors and an interface for passes require explicit verification and versioning. The native B0 path is separate.
 
 ## ABI and storage formats
 

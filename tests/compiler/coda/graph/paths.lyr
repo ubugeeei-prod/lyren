@@ -1,0 +1,217 @@
+// Compare what flow.lyr finds out about random graphs with its definition.
+// A block dominates another one if the entry has no way to that one without
+// it. An edge leads to a lower number unless it closes a cycle. Print the
+// seed of each graph with a fault, and end with status 1 if there was one.
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let env.deps.coda.graph.code
+
+let env.deps.coda.graph.flow
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc places.extent;
+    match graphs b 1 300 0 with
+      | 0 -> 0
+      | _ -> write 256
+  )
+
+// The state of the random numbers, then one byte for each block: whether
+// the entry reaches it, whether the last walk did, and which ones wait.
+let state   := places.arrival_stop
+
+let all     := state + 4
+
+let last    := state + 37
+
+let waiting := state + 70
+
+// A graph has at most 31 blocks, so this is none of them.
+let nothing := 32
+
+let graphs :=
+  | (b : bytes) (seed stop wrong : u32) : u32 -> match stop < seed with
+    | true  -> wrong
+    | false -> (
+      let faults := graph b seed (seed % 31 + 1);
+      let _      := match faults with
+        | 0 -> 0
+        | _ -> (
+          let _ := text.decimal seed;
+          write 10
+        );
+      graphs b (seed + 1) stop (wrong + faults)
+    )
+
+// Write a function without a name and without results, and return how many
+// answers about its blocks are wrong.
+let graph :=
+  | (b : bytes) (seed count : u32) : u32 -> (
+    let _       := cells.store4 b state seed;
+    let _       := cell b count (places.code + 4) |> blocks b 0 count;
+    let _       := flow.survey b places.code;
+    let reached := flow.analyse b count;
+    let _       := reach b all nothing 0;
+    numbers b count reached 0
+      |> pairs b count 0
+      |> climbs b count 0
+  )
+
+let cell :=
+  | (b : bytes) (x at : u32) : u32 -> (
+    let _ := cells.store b at x;
+    at + 2
+  )
+
+let blocks :=
+  | (b : bytes) (n count at : u32) : u32 -> match n = count with
+    | true  -> at
+    | false -> (
+      let edges := match count with
+        | 1 -> 0
+        | _ -> roll b 4;
+      cell b 0 at |> ending b n count edges |> blocks b (n + 1) count
+    )
+
+// A return, a jump or a switch on value 0, as code.lyr describes them.
+let ending :=
+  | (b : bytes) (n count edges at : u32) : u32 -> match edges with
+    | 0 -> cell b 22 at |> cell b 0
+    | 1 -> cell b 23 at |> edge b n count
+    | _ ->
+      cell b 24 at
+        |> cell b 0
+        |> cell b (edges - 1)
+        |> cases b n count (edges - 1)
+
+let cases :=
+  | (b : bytes) (n count left at : u32) : u32 -> match left with
+    | 0 -> edge b n count at
+    | _ ->
+      cell b left at |> cell b 0 |> edge b n count |> cases b n count (left - 1)
+
+// Two of three edges lead to the next block, so that the graphs are deep.
+let edge :=
+  | (b : bytes) (n count at : u32) : u32 -> (
+    let to := match roll b 3 with
+      | 0 -> roll b (count - 1)
+      | _ -> n % (count - 1);
+    cell b (to + 1) at |> cell b 0
+  )
+
+let roll :=
+  | (b : bytes) (below : u32) : u32 -> (
+    let x := cells.load4 b state * 1103515245 + 12345;
+    let _ := cells.store4 b state x;
+    x / 65536 % below
+  )
+
+// Mark every block to which there is a way from one without another.
+let reach :=
+  | (b : bytes) (marks without from : u32) : u32 -> (
+    let _ := clear b marks (marks + nothing);
+    let _ := put (b, marks + without, 1);
+    let _ := enter b marks from 0 |> walk b marks;
+    put (b, marks + without, 0)
+  )
+
+let clear :=
+  | (b : bytes) (at stop : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let _ := put (b, at, 0);
+      clear b (at + 1) stop
+    )
+
+// Mark a block that has no mark, and let it wait. Return how many wait.
+let enter :=
+  | (b : bytes) (marks n count : u32) : u32 -> match get (b, marks + n) with
+    | 0 -> (
+      let _ := put (b, marks   + n,     1);
+      let _ := put (b, waiting + count, n);
+      count + 1
+    )
+    | _ -> count
+
+let walk :=
+  | (b : bytes) (marks count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let n := get (b, waiting + count - 1);
+      let (way, left) := flow.ending b n |> code.first_edge b;
+      follow b marks way left (count - 1) |> walk b marks
+    )
+
+let follow :=
+  | (b : bytes) (marks way left count : u32) : u32 -> match left with
+    | 0 -> count
+    | _ -> (
+      let more := enter b marks (cells.load b way) count;
+      let (following, rest) := code.next_edge b way left;
+      follow b marks following rest more
+    )
+
+// The blocks that the entry reaches have the numbers from 1 on, and those
+// in the sequence go down.
+let numbers :=
+  | (b : bytes) (count reached n : u32) : u32 -> match n = count with
+    | true  -> match reached with
+      | 0 -> 0
+      | _ -> 1
+    | false -> (
+      let k     := flow.order b n;
+      let right := match get (b, all + n) with
+        | 0 -> k = 0
+        | _ -> flow.nth b (flow.order b 0) (flow.order b 0 - k) = n;
+      match right with
+        | true  -> numbers b count (reached - get (b, all + n)) (n + 1)
+        | false -> 1
+    )
+
+let pairs :=
+  | (b : bytes) (count over faults : u32) : u32 -> match over = count with
+    | true  -> faults
+    | false -> (
+      let _ := reach b last over 0;
+      row b count over 0 faults |> pairs b count (over + 1)
+    )
+
+let row :=
+  | (b : bytes) (count over n faults : u32) : u32 -> match n = count with
+    | true  -> faults
+    | false -> (
+      let bound := get (b, all + n) - get (b, last + n);
+      let fault := match flow.dominates b over n with
+        | true  -> 1 - bound
+        | false -> bound;
+      row b count over (n + 1) (faults + fault)
+    )
+
+let climbs :=
+  | (b : bytes) (count n faults : u32) : u32 -> match n = count with
+    | true  -> faults
+    | false -> (
+      let (way, left) := match flow.order b n with
+        | 0 -> (0, 0)
+        | _ -> flow.ending b n |> code.first_edge b;
+      closing b n way left faults |> climbs b count (n + 1)
+    )
+
+let closing :=
+  | (b : bytes) (n way left faults : u32) : u32 -> match left with
+    | 0 -> faults
+    | _ -> (
+      let to    := cells.load b way;
+      let fault := match flow.order b to < flow.order b n with
+        | true  -> 0
+        | false -> (
+          let _ := reach b last nothing to;
+          1 - get (b, last + n)
+        );
+      let (following, rest) := code.next_edge b way left;
+      closing b n following rest (faults + fault)
+    )

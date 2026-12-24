@@ -1,0 +1,147 @@
+// Write the instructions that each line of the input asks for, as words in
+// hexadecimal. A line has the name of a function of arm64.lyr and its
+// numbers without the place. An operation starts with its number in the
+// format, and a branch ends with its own place and that of its target.
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.words
+
+let env.deps.coda.machine.arm64
+
+// The name of a line, up to its NUL, and then four bytes for each number.
+let numbers := 100
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc 200000;
+    lines b (read 0)
+  )
+
+let lines :=
+  | (b : bytes) (x : u32) : u32 -> match x with
+    | 4294967295 -> 0
+    | _ -> (
+      let _    := letters b 0 x;
+      let stop := encode b places.code;
+      let _    := show b places.code stop;
+      lines b (read 0)
+    )
+
+let letters :=
+  | (b : bytes) (i x : u32) : u32 -> match x with
+    | 10 -> put (b, i, 0)
+    | 32 -> (
+      let _ := put (b, i, 0);
+      digits b 0 0 (read 0)
+    )
+    | _  -> (
+      let _ := put (b, i, x);
+      letters b (i + 1) (read 0)
+    )
+
+let digits :=
+  | (b : bytes) (k n x : u32) : u32 -> match x - 48 < 10 with
+    | true  -> digits b k (10 * n + x - 48) (read 0)
+    | false -> (
+      let _ := cells.store4 b (numbers + 4 * k) n;
+      match x with
+        | 10 -> 0
+        | _  -> digits b (k + 1) 0 (read 0)
+    )
+
+let number :=
+  | (b : bytes) (k : u32) : u32 -> cells.load4 b (numbers + 4 * k)
+
+let asks :=
+  | (b name : bytes) : bool -> starts b name 0
+
+let starts :=
+  | (b name : bytes) (i : u32) : bool -> match size name - i with
+    | 0 -> get (b, i) = 0
+    | _ -> match get (b, i) = get (name, i) with
+      | true  -> starts b name (i + 1)
+      | false -> false
+
+let encode :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let c := number b 0;
+    let d := number b 1;
+    let x := number b 2;
+    let y := number b 3;
+    let z := number b 4;
+    match true with
+      | _ when asks b "operation" ->
+        arm64.operation b (words.arithmetic_of c) d x y z to
+      | _ when asks b "multiply_subtract" ->
+        arm64.multiply_subtract b c d x y z to
+      | _ when asks b "add_number"     -> arm64.add_number b c d x y to
+      | _ when asks b "sub_number"     -> arm64.sub_number b c d x y to
+      | _ when asks b "sub_pages"      -> arm64.sub_pages      b c d x to
+      | _ when asks b "compare"        -> arm64.compare        b c d x to
+      | _ when asks b "compare_number" -> arm64.compare_number b c d x to
+      | _ when asks b "compare_stack"  -> arm64.compare_stack b c to
+      | _ when asks b "set_if"         -> arm64.set_if b c d to
+      | _ when asks b "keep_bits"      -> arm64.keep_bits    b c d x y to
+      | _ when asks b "shl_number"     -> arm64.shl_number   b c d x y to
+      | _ when asks b "shr_u_number"   -> arm64.shr_u_number b c d x y to
+      | _ when asks b "shr_s_number"   -> arm64.shr_s_number b c d x y to
+      | _ when asks b "move"           -> arm64.move       b c d to
+      | _ when asks b "lower_half"     -> arm64.lower_half b c d to
+      | _ when asks b "with_sign"      -> arm64.with_sign  b c d to
+      | _ when asks b "literal"        -> arm64.literal   b c d x to
+      | _ when asks b "load"           -> arm64.load      b c d x to
+      | _ when asks b "load_half"      -> arm64.load_half b c d x to
+      | _ when asks b "store"          -> arm64.store     b c d x to
+      | _ when asks b "load_two"       -> arm64.load_two  b c d x to
+      | _ when asks b "store_two"      -> arm64.store_two b c d x to
+      | _ when asks b "push_two"       -> arm64.push_two  b c d x to
+      | _ when asks b "pop_two"        -> arm64.pop_two   b c d x to
+      | _ when asks b "return"         -> arm64.return b to
+      | _                              -> branch b c d x y to
+  )
+
+let branch :=
+  | (b : bytes) (c d x y to : u32) : u32 -> match true with
+    | _ when asks b "jump"         -> aim b arm64.jump c d to
+    | _ when asks b "call"         -> aim b arm64.call c d to
+    | _ when asks b "jump_if"      -> aim b (arm64.jump_if c) d x to
+    | _ when asks b "jump_unless"  -> aim b (arm64.jump_if c |> arm64.unless) d x to
+    | _ when asks b "jump_if_zero" -> aim b (arm64.jump_if_zero c d) x y to
+    | _ when asks b "jump_unless_zero" ->
+      aim b (arm64.jump_if_zero c d |> arm64.unless) x y to
+    | _                                -> write 256
+
+// A branch first waits with a number, which has to come out again. A wrong
+// one stops the program.
+let aim :=
+  | (b : bytes) (w from target to : u32) : u32 -> (
+    let waiting := arm64.with_link w 4321;
+    let bare    := 0 - arm64.link_of waiting |> arm64.with_link waiting;
+    match bare = w with
+      | true  -> arm64.word b (arm64.aimed bare from target) to
+      | false -> write 256
+  )
+
+let show :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let _    := cells.load4 b at |> hexadecimal 8;
+    let next := at + 4;
+    match next = stop with
+      | true  -> write 10
+      | false -> (
+        let _ := write 32;
+        show b next stop
+      )
+  )
+
+let hexadecimal :=
+  | (width n : u32) : u32 -> (
+    let _ := match width with
+      | 1 -> 0
+      | _ -> hexadecimal (width - 1) (n / 16);
+    match n % 16 < 10 with
+      | true  -> write (48 + n % 16)
+      | false -> write (87 + n % 16)
+  )

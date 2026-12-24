@@ -64,18 +64,18 @@ A wrong choice is refused as `W<rule>@<function>.<block>.<instruction>`.
 | W5 | The steps for [moves that happen at once](#moves) bring a wrong value somewhere |
 
 A refusal is a mistake in the lowerer, never one in the module. The
-[machine suite](../../tests/compiler/coda-machine/) puts such mistakes into
+[machine suite](../../tests/compiler/coda/machine/) puts such mistakes into
 it and compares what the witness says.
 
 ## Print the spots
 
-[spots_main.lyr](spots_main.lyr) prints one line for each function. Join
-`memory`, then `places` to `check` as
-[the verifier does](../graph/README.md#refusals), and then the
-[files of this directory](#files) up to `witness`. Compile them the same way.
+[spots_main.lyr](spots_main.lyr) prints one line for each function. The
+[first page](../README.md#try-it) shows how to build the tools of Coda.
 
 ```sh
-"$work/spots" < coda/examples/sum.json
+lyren build //coda:spots --profile release
+P=.work/release/coda
+"$P/spots" < coda/examples/sum.json
 ```
 
 ```text
@@ -102,7 +102,7 @@ the lowerer writes. A literal takes one to four instructions. A branch whose
 target has no address yet carries the number of another branch that waits for
 the same target.
 
-The [suite](../../tests/compiler/coda-machine/README.md#instructions) compares
+The [suite](../../tests/compiler/coda/machine/README.md#instructions) compares
 the words with those of an assembler, which takes no part in a build.
 
 ## Lowering
@@ -161,29 +161,22 @@ and a symbol for each export behind it. A linker for macOS 13 or later takes
 it, and a C program can call the exports.
 
 [lower_main.lyr](lower_main.lyr) is the program that reads a module and writes
-the file. On a Mac with Apple silicon, get `c0` and `lower` as the
-[Darwin page](../../lyren/compiler/backends/native/darwin_arm64.md#build-and-run-on-apple-silicon)
-shows and put them into a directory `$work`. The program is too long for C0
-with its comments and spaces, so `sed` takes them out.
+the file. Its target is `//coda:lower`. On a Mac with Apple silicon, build it
+with the tools of `./x boot`:
 
 ```sh
-for part in machine/memory graph/{places,cells,words,text,names,reader,code} \
-  graph/{dominators,flow,work,check} machine/{registers,operands,tables} \
-  machine/{constants,forms,needs,lasts,wishes,spots,witness,arm64,jumps} \
-  machine/{frame,moves,compute,lower,entry,whole,object,lower_main}
-do
-  cat "coda/$part.lyr"
-done | sed 's/^ *//; /^\/\//d' > "$work/machine.lyr"
-"$work/c0" < "$work/machine.lyr" > "$work/machine.b0"
-"$work/lower" < "$work/machine.b0" > "$work/machine.o"
-cc "$work/machine.o" -o "$work/machine"
+lyren build //coda:lower --profile dev
+tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
+P=.work/dev/coda
+"$tools/darwin_arm64" < "$P/lower.b0" > "$P/lower.o"
+cc "$P/lower.o" -o "$P/lower"
 ```
 
 Then lower a module and call it.
 
 ```sh
-"$work/machine" < coda/examples/sum.json > "$work/sum.o"
-cat > "$work/main.c" <<'END'
+"$P/lower" < coda/examples/sum.json > "$P/sum.o"
+cat > "$P/main.c" <<'END'
 #include <stdint.h>
 #include <stdio.h>
 
@@ -195,7 +188,7 @@ int main(void) {
   printf("%u %llu\n", end, results[0]);
 }
 END
-cc "$work/main.c" "$work/sum.o" -o "$work/sum" && "$work/sum"
+cc "$P/main.c" "$P/sum.o" -o "$P/sum" && "$P/sum"
 ```
 
 This prints `0 5050`. The answers of the tool are those for the
@@ -261,13 +254,13 @@ registers, the literals that an instruction holds and the encoder.
 
 ## Files
 
-Each file but `memory`, `spots_main` and `lower_main` is a module
-`env.coda.machine.NAME`. They follow the files of the verifier in this order.
-The encoder only needs `places`, `cells`, `words` and `text` of these.
+Each file is a [module](../../lyren/build/packages.md#modules) of the package
+and imports others by name. The two that end in `_main` are the programs. They
+ask for 4 MiB, since the instructions of a native tool
+[grow with its memory](../../lyren/.x/spec/s0/README.md).
 
 | File | Contents |
 | --- | --- |
-| [memory.lyr](memory.lyr) | The memory of a tool, in front of all other files |
 | [registers.lyr](registers.lyr) | The registers of arm64 and the slots as numbers |
 | [operands.lyr](operands.lyr) | The values that an instruction or an ending uses |
 | [tables.lyr](tables.lyr) | Where the lowerer keeps what it knows |

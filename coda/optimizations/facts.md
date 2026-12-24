@@ -166,7 +166,7 @@ intervals choose 32-bit registers for indices and 8-bit lanes for vectors.
 | --- | --- |
 | Fact | The row of a call. An empty row means that it has no effect, does not fail and ends. |
 | Today | The checker infers [rows](../../lyren/elaborate/rules.md) with effect variables and regions. |
-| Missing | Rows in the generated code. A call in Wire v0 says nothing about its callee. |
+| Missing | Rows in the generated code. A call in Coda says nothing about its callee. |
 | In Coda | Each function declares a summary: effects by region, failures, whether it ends. |
 | Recheck | The verifier recomputes the summary from the body and the callees. A declared row may be larger, never smaller. |
 | If wrong | Output is lost, doubled or out of order. |
@@ -359,7 +359,7 @@ the example. Whether a request may disappear is [Q9](order.md#questions).
 | Fact | An empty row, a certificate that the call ends, and known inputs. |
 | Today | The [group filter](../../lyren/elaborate/recursion.md) certifies structural recursion. The specializer reduces transparent definitions. |
 | Missing | The certificate in the generated code, an evaluator with a budget, results as constant data. |
-| In Coda | The [reference interpreter](../README.md#run-a-module) runs the call on fuel. The result replaces it. When fuel ends, the call stays. |
+| In Coda | The [reference interpreter](../graph/README.md#run-a-module) runs the call on fuel. The result replaces it. When fuel ends, the call stays. |
 | Recheck | Run it again. The same certificate lets L8 delete a loop without results. |
 | If wrong | A wrong constant, or a build that depends on the machine. |
 | Prior work | [Compile-time evaluation in Zig][zig] |

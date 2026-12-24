@@ -9,21 +9,20 @@ the tables ([S, C, K](values.md), [M](memory.md), [L, V](loops.md),
 ## Steps
 
 Today Coda has a verifier, a reference interpreter and a Wasm compiler for
-[Wire v0](../README.md) and for [Wire v1](../graph/README.md), which has the
-blocks of step 3, 64-bit words and tail calls. [Sessions](../native/session.md)
-use Wire v0. The [passes](../graph/README.md#optimize-a-module) work on
-Wire v1 only. Their driver is step 1. Of step 2 they do S1, S2, S4, S5 and I1
-for small leaves, of step 3 C1 to C3, and of step 4 the self calls of C9. The
-suite runs every rule on all 8-bit inputs. The proofs for 32 bits are open,
-since [Tono](../../tono/README.md) has no theory of machine words. Step 6
+[Wire v1](../graph/README.md), which has the blocks of step 3, 64-bit words and
+tail calls. The [passes](../graph/README.md#optimize-a-module) have the driver
+of step 1. Of step 2 they do S1, S2, S4, S5 and I1 for small leaves, of step 3
+C1 to C3, and of step 4 the self calls of C9. The suite runs every rule on all
+8-bit inputs. The proofs for 32 bits are open, since
+[Tono](../../tono/README.md) has no theory of machine words. Step 6
 [has arm64](../machine/README.md) with a witness for the registers. x86-64
 and the rules for choosing instructions are open.
 
 | Step | Adds | Rows and facts | Done when |
 | --- | --- | --- | --- |
 | 1. Pass driver | Verify, rewrite, verify again. Keep the last checked body. Report what was applied and refused. | – | A seeded wrong rewrite is refused, and each pass runs against the interpreter |
-| 2. Clean-up on Wire v0 | Passes on one block. Calls leave only if the calls below them form no cycle. | S1, S2, S4, S5, S8, and I1 for one-block callees | Every rule holds for all 8-bit inputs and has a proof for 32 bits |
-| 3. Control flow | Blocks with parameters, Booleans, checked traps, structured output for Wasm. | C1–C5, C11, K1, K5, K6, S13 | The [graph rules](../.x/spec/semantics.md#version-1) run in the interpreter, the scenario `semantics_swap` included |
+| 2. Clean-up | Passes on one block. Calls leave only if the calls below them form no cycle. | S1, S2, S4, S5, S8, and I1 for one-block callees | Every rule holds for all 8-bit inputs and has a proof for 32 bits |
+| 3. Control flow | Blocks with parameters, Booleans, checked traps, structured output for Wasm. | C1–C5, C11, K1, K5, K6, S13 | The [graph rules](../.x/spec/semantics.md#execution) run in the interpreter, the scenario `semantics_swap` included |
 | 4. Summaries | Effects, failure, termination and size per function. | I6, I1, I3, I4, I20, C8, C9, F6 | A summary that claims too little is refused |
 | 5. A real producer | The [generator](../../lyren/generate/README.md) writes Coda ([#16](https://github.com/ubugeeei-prod/lyren/issues/16)). | F3, F9, F14, I10, I17, J10 | A program runs through S0 and through Coda with equal output |
 | 6. Machine path | Selection rules, one-pass register allocation, frames, block order. | G1–G4, G9, G10, G13, G15, G16, G19, J1, J2 | Each allocation passes the witness check, on both processors |
@@ -111,7 +110,7 @@ column says what Coda does until then, always the cautious side.
 | Q2 | May the compiler cache results of pure calls? | [Only explicit memoization](../../lyren/.x/spec/21-resources.md#effects-and-handlers) reuses a keyed result. | F7 | Sharing inside one function only |
 | Q3 | Is a profile a build input? In which format, and pinned how? | Layout [may not depend](../../lyren/.x/spec/24-layout.md#using-proofs-in-coda) on it. The [query key](../../lyren/.x/spec/34-artifacts.md#query-identity) does not name it. | I2, I12–I14, J3–J5 | No profile |
 | Q4 | Can a user tell two traps apart, by reason, place or time? | The [semantics](../.x/spec/semantics.md#traps-and-order) keeps traps, returns and divergence apart. It leaves this question open. | K3, K5, merging of traps | Traps keep their order. The lowerer of B0 merges them, since B0 traps are silent |
-| Q5 | Is fuel part of a compiled program? | Fuel is a limit of [interpreters](../.x/spec/semantics.md#scalar-execution). The B0 lowerers charge it in native code. | K5, every pass that changes step counts | Coda programs carry no fuel |
+| Q5 | Is fuel part of a compiled program? | Fuel is a limit of [interpreters](../.x/spec/semantics.md#execution). The B0 lowerers charge it in native code. | K5, every pass that changes step counts | Coda programs carry no fuel |
 | Q6 | What happens when a call finds no room for its frame? Are tail calls guaranteed? | A bound or a [capacity check](../../lyren/.x/spec/31-cost.md#stack-capacity) is required, and tail position alone gives no credit. The rule [R044](../../lyren/.x/spec/38-rules.md) wants a constant stack for mutual tail calls. | C9, C10, I1 | Inlining may only lower the bound. Self tail calls only |
 | Q7 | May a call with an empty row disappear if it would run out of stack or memory? | `diverge` covers calls that do not end. Exhaustion in a function that ends is [not listed](../../lyren/.x/spec/08-recursion.md#inductive-computation). | S5, L8, F13 | Removed only when its stack is bounded |
 | Q8 | Who defines certificates for Coda, and who checks them? | Coda must work [without Lyren proof terms](../../lyren/.x/spec/32-toolchain.md#lowering-and-coda). The kernel checks only those. | F4, F10, F11, K7 | Facts that the verifier can recompute |

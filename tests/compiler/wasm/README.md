@@ -154,8 +154,7 @@ ten decimal digits counting executed instructions and LF, and halts.
 A size line such as `72 main -4` invokes the named export with these
 inputs instead, and an H line is then followed by a line with its results.
 An i64 is written as two signed numbers, its low and its high half. The
-[Coda replay](../coda-run/) and the [graph suite](../coda-graph/) use this
-form.
+[suites of Coda](../coda/README.md) use this form.
 
 | Letter | Outcome |
 | --- | --- |

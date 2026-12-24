@@ -1,11 +1,10 @@
 # Wire v1
 
-Wire v1 is Coda with control flow: blocks with inputs, branches over
-several cases, calls with several results, tail calls and 64-bit words.
-The [execution rules](../.x/spec/semantics.md#version-1) say what a module
-does. This page says which modules are valid and how each other one is
-refused. [Wire v0](../README.md#wire-format-v0) stays the format of the
-[incremental sessions](../native/session.md) and of the tools listed there.
+Wire v1 is the format of [Coda](../README.md): blocks with inputs, branches
+over several cases, calls with several results, tail calls and words of 32 and
+64 bits. The [execution rules](../.x/spec/semantics.md#execution) say what a
+module does. This page says which modules are valid and how each other one is
+refused. No tool reads another version.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[
@@ -120,23 +119,14 @@ leads to the version for the guess and the other to the ordinary code.
 The verifier is silent for a valid module. Any other gets one line on
 standard output, then a trap.
 
-`lyren build` has no target for it yet. Its linker keeps one table of names for
-a package, and these files are
-[modules](../../lyren/.x/spec/s0/README.md) with private names of their own.
-Join them in the order of the [table below](#files). On Linux, build
-`c0` and `lower` in a directory `$work` as the
-[backend page](../../lyren/compiler/backends/native/README.md) shows, then run
-from the root of the repository:
-
 ```sh
-(cd coda/graph && cat places.lyr cells.lyr words.lyr text.lyr names.lyr \
-  reader.lyr code.lyr dominators.lyr flow.lyr work.lyr check.lyr \
-  check_main.lyr) > "$work/check.lyr"
-"$work/c0" < "$work/check.lyr" > "$work/check.b0"
-"$work/lower" < "$work/check.b0" > "$work/check"
-chmod 700 "$work/check"
-"$work/check" < coda/examples/sum.json
+lyren build //coda:verify --profile release
+P=.work/release/coda
+"$P/verify" < coda/examples/sum.json
 ```
+
+The other tools are built like this one. The [first page](../README.md#try-it)
+shows how to do it on a Mac.
 
 The reader checks the text first and stops at the first fault. The number
 after `@` counts the bytes before the one at which it stands.
@@ -205,13 +195,12 @@ module, which it verifies first. Inputs are signed decimal numbers, and an
 `i64` is written as its low and its high half.
 
 ```sh
-{ echo '100 sum 5'; cat coda/examples/sum.json; } | "$work/run"
+{ echo '100 sum 5'; cat coda/examples/sum.json; } | "$P/evaluate"
 ```
 
-This prints `return 15`. Build `run` like `check` above, from the files of
-its row in the [table below](#files). One unit of fuel pays for one
-transition of the [execution rules](../.x/spec/semantics.md#version-1), an
-instruction or the ending of a block. This run takes 29.
+This prints `return 15`. One unit of fuel pays for one transition of the
+[execution rules](../.x/spec/semantics.md#execution), an instruction or the
+ending of a block. This run takes 29.
 
 | Answer | Exit | Meaning |
 | --- | --- | --- |
@@ -238,7 +227,7 @@ memory, and uses functions with several results and the tail calls of
 WebAssembly 3.
 
 ```sh
-"$work/compile" < coda/examples/sum.json > "$work/sum.wasm"
+"$P/compile" < coda/examples/sum.json > "$P/sum.wasm"
 ```
 
 Every value has a local of its own, and an edge sets the inputs of its
@@ -275,8 +264,8 @@ and prints the result as a module. The first line has the word `write` and
 then the passes in their order. With `report` it prints what they did.
 
 ```sh
-{ echo 'write fold dead'; cat coda/examples/sum.json; } | "$work/optimize"
-{ echo 'report fold dead'; cat coda/examples/sum.json; } | "$work/optimize"
+{ echo 'write fold dead'; cat coda/examples/sum.json; } | "$P/optimize"
+{ echo 'report fold dead'; cat coda/examples/sum.json; } | "$P/optimize"
 ```
 
 | Pass | What it does | Rows of the [plan](../optimizations/values.md) |
@@ -296,7 +285,7 @@ code, the function stays as it was. The report names the refusal, as in
 `dead main refused G1@main.0.0`. So a mistake in a pass can never make a
 module invalid. It can still make a valid module that computes something
 else. Only a
-[comparison of runs](../../tests/compiler/coda-graph/README.md#passes) finds
+[comparison of runs](../../tests/compiler/coda/graph/README.md#passes) finds
 that.
 
 - A division stays unless its divisor is a literal other than zero, since it
@@ -358,7 +347,7 @@ call of the function, a loop pays if
 The new first block makes the one jump more. A module does not say how often
 a function turns, so the pass takes t as 8. If a call makes fewer turns, it
 loses at most 2 * m + 1 steps. The engine confirms these counts in
-[steps.txt](../../tests/compiler/coda-graph/steps.txt). A native target has
+[steps.txt](../../tests/compiler/coda/graph/steps.txt). A native target has
 other costs and will need a rule of its own.
 
 In the report `inline` and `loop` count calls. `uncalled` has a line with the
@@ -366,17 +355,16 @@ number 1 for each function that goes.
 
 ## Files
 
-Each file is a module `env.coda.graph.NAME`, but for the four that end in
-`_main`. A tool joins the ones that it needs. `optimize` has more tokens than
-C0 takes in its ordinary layout, so compile it with the
-[wide one](../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
+Each file is a [module](../../lyren/build/packages.md#modules) of the package
+and imports others by name. The four that end in `_main` are the programs. The
+[configuration](../.config.lyr) of the package lists them all.
 
-| Tool | Files |
+| Program | Target |
 | --- | --- |
-| `check` | `places` to `check`, then `check_main` |
-| `run` | `places` to `run`, then `run_main` |
-| `compile` | `places` to `check`, `shape`, `binary`, `wasm`, `compile_main` |
-| `optimize` | `places` to `number`, then `stand` to `passes` and `optimize_main` |
+| [check_main.lyr](check_main.lyr) | `//coda:verify` |
+| [run_main.lyr](run_main.lyr) | `//coda:evaluate` |
+| [compile_main.lyr](compile_main.lyr) | `//coda:compile` |
+| [optimize_main.lyr](optimize_main.lyr) | `//coda:optimize` runs passes and checks each new function |
 
 | File | Contents |
 | --- | --- |
@@ -394,20 +382,16 @@ C0 takes in its ordinary layout, so compile it with the
 | [number.lyr](number.lyr) | What each operation computes |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
 | [run.lyr](run.lyr) | The interpreter |
-| [check_main.lyr](check_main.lyr) | The program that verifies |
-| [run_main.lyr](run_main.lyr) | The program that runs |
 | [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
 | [binary.lyr](binary.lyr) | Numbers in the binary format |
 | [wasm.lyr](wasm.lyr) | One function as WebAssembly |
-| [compile_main.lyr](compile_main.lyr) | The program that compiles |
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
 | [fold.lyr](fold.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
 | [inline.lyr](inline.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |
-| [optimize_main.lyr](optimize_main.lyr) | The program that runs passes and checks each new function |
 
-The [graph suite](../../tests/compiler/coda-graph/) has a case for each
+The [suites](../../tests/compiler/coda/graph/README.md) have a case for each
 code, for both sides of each limit and for each answer of the interpreter,
 the compiler and the optimizer.
