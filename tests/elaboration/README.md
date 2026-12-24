@@ -180,8 +180,13 @@ form of the solver scenarios, with these additions:
 No suite reads this file. All cases are pending until their step moves them to
 a file that the [solver replay](../compiler/solver/) reads, together with its
 expected report. The cases of step 1 are now the `chain_` and `two_routes` rows
-of the [adjacent scenarios](../solver/adjacent.jsonl). `join_crossed`,
-`divisor_zero` and `divisor_large` give evidence that replay must refuse.
+of the [adjacent scenarios](../solver/adjacent.jsonl). There `checked` means
+only that a separate session replays the certificate. Whether the kernel accepts
+it is [recorded apart](../solver/README.md#kernel-checks), and `chain_full` and
+`two_routes` are `checked` there although the kernel adapter refuses them.
+
+`join_crossed`, `divisor_zero` and `divisor_large` give evidence that replay
+must refuse.
 
 A case `x_gap` weakens a fact or strengthens the goal of `x`, and its
 `counterexample` shows that no proof may exist.
