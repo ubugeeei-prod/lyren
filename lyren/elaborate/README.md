@@ -82,7 +82,10 @@ files. The second starts with the first six of them.
     patterns that take one apart.
 28. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-29. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+29. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+    [writes.lyr](writes.lyr) and [arenas.lyr](arenas.lyr), in this order,
+    reject a box that outlives its [arena](regions.md).
+30. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -117,7 +120,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-200,500 bytes and 50,300 tokens, the settling filter 92,300 bytes
+219,500 bytes and 55,200 tokens, the settling filter 92,300 bytes
 and 24,800 tokens, and the parse filter 97,900 bytes and 27,000 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -385,7 +388,7 @@ fields up to the one it names, so it takes up to twice the steps of a size.
 [rules.md](rules.md) states what the checker asks of a unit, rule by rule,
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md),
-[products](products.md), [arrays](arrays.md) and
+[products](products.md), [arrays](arrays.md), [arenas](regions.md) and
 [named operators](operators.md) have rules of their own.
 
 ## Verdicts
@@ -482,12 +485,12 @@ at most eight constants, and one further away is `unsupported expression`. A
 walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
-The arena takes 107,172 bytes beside the syntax arena, and that of the
-settling filter 218,240. On Apple silicon
-a 54,776-byte unit of 400 functions, each matching an option with a
-guarded arm, took 0.48 s of user time to read, parse and check in one
-process. Parsing alone took 0.30 s. Before declaration names were
-hashed, the same unit ran out of native fuel after 1.2 s.
+The arena takes 107,200 bytes beside the syntax arena, and that of the
+settling filter 218,240. On Apple silicon a 54,776-byte unit of 400
+functions, each matching an option with a guarded arm, took 0.48 s of user
+time to read, parse and check in one process. Parsing alone took 0.30 s.
+Before declaration names were hashed, the same unit ran out of native fuel
+after 1.2 s.
 
 The names of locals are hashed into 256 chains, the newest first. In a
 function of 300 locals that each read its input, the walk through all of
@@ -579,12 +582,11 @@ no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
 runs a program. No unit can construct a slice or a vector yet, and the
-evaluator cannot run a pointer operation. The
-[reference evaluator](../interpret/) runs what it accepted, and the
+[reference evaluator](../interpret/), which runs what the checker accepted,
+cannot run a pointer operation. The
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
 [judgment replay](../../tests/compiler/judgments/README.md) and the
-[destruction replay](../../tests/compiler/destruction/README.md) use
-both. The [inference replay](../../tests/compiler/inference/README.md)
+[destruction replay](../../tests/compiler/destruction/README.md) use both. The [inference replay](../../tests/compiler/inference/README.md)
 checks overload sets and binding scopes with the group filter and the
 checker and runs two of its cases.

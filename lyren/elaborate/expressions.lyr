@@ -163,7 +163,7 @@ let bind_local :=
     let ty := match true with
       | _ when opposite plain -> unsupported e missing_expression (node_start b binding)
       | _ when signature = 0  -> synth b e value use_consume
-      | _ -> checked_as b e value (type_of_tree b e (first_child b signature));
+      | _ -> checked_local b e value (type_of_tree b e (first_child b signature));
     let _      := settle_rows e ty rows (node_start b value);
     let _      := share_numerals b e made;
     let _      := settle_loans e 0 ty;
@@ -217,11 +217,11 @@ let synth_sequence :=
 // A constructor from any type into the type of the given kind around it,
 // as some : a -> option a, cell : a -> cell a and box : a -> box a, with
 // the effects that the call may request. The second word of the new type
-// is 1 in the scope of a temporary arena, see storage_within.
+// is the region that serves it, see regions.lyr.
 let wrapping :=
   | (e : bytes) (kind requested at : u32) : u32 -> (
     let inner := fresh_meta e 0;
-    let made  := arena_mark e / arena_body;
+    let made  := current_region e;
     new_type e type_arrow inner (new_type e kind inner made 0 0) requested at
   )
 
@@ -246,10 +246,9 @@ let prelude_value :=
       | _ when code = word_box   ->
         wrapping e type_box (effect_alloc + effect_fail) at
       | _ when code = word_arena ->
-        new_type e type_arrow (prim type_u32)
-          (new_type e type_provider 0 0 0 at) 0 at
+        new_type e type_arrow (prim type_u32) (new_provider e at) 0 at
       | _ when code = word_alloc ->
-        new_type e type_arrow (new_type e type_provider 0 0 0 at)
+        new_type e type_arrow (new_provider e at)
           (new_type e type_alloc 0 0 0 at) 0 at
       | _ when result_word code  -> result_constructor e code at
       | _ when scope_word code   -> unsupported e missing_expression at
@@ -413,7 +412,7 @@ let apply_argument :=
 // Each arrow carries the effects of the call that saturates it.
 let pass_arrow :=
   | (e : bytes) (arrow : u32) : u32 -> (
-    let _ := add_effect_word e (call_effects e (type_effects e arrow));
+    let _ := run_arrow e (type_effects e arrow);
     type_second e arrow
   )
 
@@ -564,6 +563,7 @@ let await_future :=
       | 14 -> (
         let _ := add_effect_word e (type_effects e found);
         let _ := add_effect_word e effect_async;
+        let _ := check_awaited e (type_effects e found);
         type_first e found
       )
       | _  -> reject_rule e rule_type at
@@ -597,6 +597,7 @@ let meet_result :=
 // whose input comes before the rest.
 let synth_apply :=
   | (b e : bytes) (node expected : u32) : u32 -> (
+    let around   := open_call e;
     let head     := first_child b node;
     let argument := next_sibling b head;
     let base     := load_word e 64;
@@ -643,5 +644,5 @@ let synth_apply :=
       );
     let _ := settle_rows e result top (node_start b node);
     let _ := store_word e 64 base;
-    result
+    leave_call b e head result around
   )
