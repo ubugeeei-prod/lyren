@@ -5,7 +5,7 @@
 The [C0 core](../bootstrap/c0/core/) implements a subset of
 [S0 revision 7](../.x/spec/s0/).
 Its library (`//bootstrap:core`) and self-build entry (`//bootstrap:compiler`)
-stay in [bootstrap](../bootstrap/). The [compiler manifest](.config.lyr)
+stay in [bootstrap](../bootstrap/). The [compiler package](.config.lyr)
 defines the following tools. From the repository root, `lyren build //compiler:lower`
 builds the Linux emitter as a B0 program. To compile the example straight
 to ELF, use `lyren build //compiler:example --profile release`.

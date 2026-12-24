@@ -3,12 +3,11 @@
 [32 · Implementation and compatibility](32-toolchain.md) · [Contents](README.md) · [34 · Development artifacts and incremental reuse](34-artifacts.md)
 
 **Accepted target, pre-alpha.** The [workspace driver](../../build/)
-evaluates ordinary C0 package and workspace modules with a public root.
-The [driver package](../../build/.config.lyr) uses this form. The
-[dedicated reader](../../build/config.lyr) handles first-boot manifests.
-The examples below use the target language, including labeled dependency
-products beyond the current [build library](../../std/build/).
-See [acceptance scenarios](../tests/build.jsonl).
+evaluates ordinary C0 package and workspace modules with a public root,
+such as the [driver package](../../build/.config.lyr). A configuration has
+no other form. The examples below use the target language, including
+labeled dependency products beyond the current [build
+library](../../std/build/). See [acceptance scenarios](../tests/build.jsonl).
 
 ## One language
 
@@ -109,17 +108,15 @@ evaluate the plan needed to construct itself.
 
 Use the first capable driver to evaluate its own .config.lyr and rebuild
 the compiler, driver and build library. Run the resulting driver again
-in a clean checkout with the same pinned inputs, without the seed reader
-or a warm cache. Compare normalized plans, interfaces, output bytes and
-failure observations between the two self-builds. Record provenance.
-A fixed point checks reproducibility, not correctness.
+in a clean checkout with the same pinned inputs and without a warm cache.
+Compare normalized plans, interfaces, output bytes and failure observations
+between the two self-builds. Record provenance. A fixed point checks
+reproducibility, not correctness.
 
-Retire the dedicated reader from normal builds only after both self-builds
-agree and the acceptance suite passes. Keep any remaining first-boot
-logic isolated from user configuration. The final default entry point is
-`lyren build` from the root. No shell orchestration, Rust, libc, external
-compiler or installed package manager is required on the freestanding
-bootstrap target.
+Keep the logic of the first boot isolated from user configuration. The final
+default entry point is `lyren build` from the root. No shell orchestration,
+Rust, libc, external compiler or installed package manager is required on
+the freestanding bootstrap target.
 
 ## Test protocol
 

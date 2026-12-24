@@ -160,16 +160,17 @@ built. Describing a task or a program runs nothing. In the example `lyren run
 check` lints, then builds `//app:main` with `dev`.
 
 The workspace pins `lyren` to `s0_7`, which `lyren toolchain show` reports as
-bundled. A pin selects an executable below `LYREN_HOME` exactly as a manifest's
-`tool` declaration does, before any task or build runs.
+bundled. A pin selects an [executable below
+`LYREN_HOME`](../../build/README.md#local-toolchains) before any task or
+build runs.
 
 ### Backends
 
 The backends are `native`, `darwin_arm64`, `linux_x64`, `b0`, `wasm1`,
 `wasip1`, `wasip2`, `wasip3` and `llvm_ir`. A `wasip2` or `wasip3` profile
 adapts its module with the listed tasks `adapt_wasip2` or `adapt_wasip3` and
-`component_wit`, each a `run` task that waits for none, as a manifest's
-tasks of those names do.
+`component_wit`, each a [`run` task](../../build/wasm.md#webassembly-profiles)
+that waits for none.
 
 `linux_x64 ()` uses the built-in linker. A profile can name another one, a
 program and its arguments:
@@ -185,10 +186,9 @@ reads the compiled [B0 image](../../bootstrap/b0/) on stdin and writes the
 executable to stdout, which the driver [checks](../../build/README.md#a-linker-of-a-profile)
 before it publishes anything. A program without a name is refused (C5).
 
-Each WebAssembly backend takes the proposals that its profile permits or
-forbids, by the names of a manifest's
-[features](../../build/wasm.md#target-features), and leaves every other one
-to the backend. `wasip2 ()` decides none.
+Each WebAssembly backend takes the
+[proposals](../../build/wasm.md#target-features) that its profile permits or
+forbids and leaves every other one to the backend. `wasip2 ()` decides none.
 
 ```lyren
 let scalar := [forbid "simd", forbid "threads"]
@@ -196,12 +196,10 @@ let scalar := [forbid "simd", forbid "threads"]
 let wasi   := profile (name := "wasip1", backend := wasip1 (features := scalar))
 ```
 
-The profile row then lists the same features as a manifest profile with
-`simd = false` and `threads = false`: forbidding simd forbids
-relaxed_simd, and forbidding threads forbids the proposals that the
-validator switches with it. An unknown name (C4), a proposal named twice
-(C6) or a permitted proposal that needs a forbidden one (C5) stops the
-root before any row.
+Forbidding simd forbids relaxed_simd too, and forbidding threads forbids the
+proposals that the validator switches with it. An unknown name (C4), a
+proposal named twice (C6) or a permitted proposal that needs a forbidden one
+(C5) stops the root before any row.
 
 ### Tasks of a member
 

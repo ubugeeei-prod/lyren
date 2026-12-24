@@ -12,12 +12,12 @@ is a TAB and a percent sign followed by the validated package-relative
 source path, for example `%c0/core/image.lyr`. Keep the metadata LF, decimal
 source byte count, LF and source bytes. Older rows without a path use the
 package root. Use the metadata plan for all workspace
-builds, including single-file binaries with no manifest exports.
+builds, including single-file binaries with no export rows.
 
 An explicit scope activates module privacy for its whole package in the plan.
-A local manifest alias in that package must refer to a public
+A local alias in that package must refer to a public
 function. Explicit re-exports follow a direct dependency's public names.
-Library output lists manifest names first and adds remaining bare names
+Library output lists the exported names first and adds remaining bare names
 in declaration order. The implementation list uses the same order.
 The source still contains the scopes for C0.
 

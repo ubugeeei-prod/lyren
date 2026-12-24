@@ -1,8 +1,8 @@
 # Native workspace tools on Linux x86-64
 
 [toolchain.lyr](../../toolchain.lyr) selects the version and establishes
-trust before activation. The driver reads the current manifest with the
-pins filter on every invocation. No binding survives the process. Only
+trust before activation. The driver takes the pins from the rows of the
+evaluated root on every invocation. No binding survives the process. Only
 the trusted driver may call these operations. Never expose them to a
 workspace filter or compiled project.
 
@@ -69,7 +69,7 @@ The builder hard-links `check` as `lyren-check` and embeds the final
 executable's SHA-256 digest in `lyren-tools`. For an S0 check the driver
 validates the directory and file metadata, then the helper hashes the
 executable and checks its exit status and streams. The checker runs
-with an empty environment. A manifest or dependent check does not need
+with an empty environment. A configuration or dependent check does not need
 that executable. On Darwin the builder selects `darwin.lyr` in place
 of `query.lyr`. One generator, whose entry is `darwin_shim.lyr`, writes the
 Mach-O shim from `darwin_sys.lyr` and [the loader](../../native_darwin.md#programs-in-memory)
@@ -106,7 +106,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 47 | Print the active SDK path and the linker path that operation 45 uses. |
 | 48 | Check an ordinary `.config.lyr` and compile its evaluation program. |
 | 49 | Run `lyren new` or `lyren init` with inherited streams. |
-| 50 | Resolve the manifest's tool pins, or list the store and bundled lyren. |
+| 50 | Resolve the root's tool pins, or list the store and bundled lyren. |
 | 51 | List, lock or verify the package inputs for `lyren pkg` and `--frozen`. |
 
 For operation 26 a leading equals byte distinguishes an empty value from

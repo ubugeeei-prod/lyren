@@ -219,9 +219,10 @@ legacy package, source dependencies continue to share private implementation
 names.
 
 Evaluating the configuration rejects duplicate public names and reserved
-words. The package graph and the lock record each name and its function. Building validates each export against its own target or the public
-names of direct dependencies. It rejects unknown implementations, private
-cross-package references and ambiguous uses. A manifest export names a
+words. The package graph and the lock record each name and its function.
+Building validates each export against its own target or the public names of
+direct dependencies. It rejects unknown implementations, private
+cross-package references and ambiguous uses. A listed export names a
 function. The linker rewrites identifier tokens and preserves comments
 and quoted bytes. All sources still share C0's global namespace, including
 private implementation names. Avoid collisions across the entire closure.
@@ -243,8 +244,8 @@ public names, distinct in-range entry points, a live constant and removal
 of an unused function's sentinel. The last command exercises the alias
 from another package and writes A. In a disposable copy, replace result
 in app/main.lyr with answer, value or unused. Each unguarded build of
-//app:run must fail. Duplicating result in the facade export list must
-fail while reading the manifest.
+//app:run must fail. Listing result twice for the facade must fail while
+evaluating the configuration.
 
 The CLI requests a metadata-bearing plan with a leading exclamation mark.
 A NUL after the backend selector signals extra fields on each source row.

@@ -58,7 +58,7 @@ The runner expects the probe and fixture paths to share that volume.
 - Keep inspection and help independent of delegation. Check cwd,
   original argv, exits 23 and 127 and malformed inspection commands.
 - Verify all pins before running any task or publishing a lockfile or
-  manifest cache. Change the outer pin after a successful nested run.
+  evaluated rows. Change the outer pin after a successful nested run.
 - Reject invalid homes, linked releases and executables, empty files,
   incomplete local versions and writable bins. Reject malformed task,
   driver and validator images without a shell fallback.

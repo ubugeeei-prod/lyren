@@ -466,7 +466,7 @@ still cross-compile to ELF.
 
 ### Programs in memory
 
-A generated B0 program, such as a test or a manifest, runs once and needs
+A generated B0 program, such as a test or a configuration, runs once and needs
 neither the SDK nor the system linker. macOS scans each new program file
 before its first start, often for longer than the program runs. So the
 driver lowers the image and starts [lyren-run](native/tools/darwin_run.lyr),
@@ -494,9 +494,10 @@ which calls the program from memory.
   linked program. Only `proc_pidpath` tells the difference, since the file of
   the process is the loader.
 
-No object is kept, so an old one cannot run. The rows of an evaluated manifest
-are kept. Their key holds the source with everything that makes a program of
-it, up to the lowerer, and the loader and the name of the entry, `_main`.
+No object is kept, so an old one cannot run. The rows of an evaluated
+configuration are kept. Their key holds the source with everything that
+makes a program of it, up to the lowerer, and the loader and the name of the
+entry, `_main`.
 
 `lyren --linked COMMAND` links these programs instead and runs them from
 `.work/linked`, named by the digest of the image. Each path goes to stderr, and
@@ -512,4 +513,4 @@ The [command shim](native/tools/darwin_sys.lyr) changes directory and calls
 `execv` with the selected path and original arguments.
 
 Run the [Darwin replay](../../tests/compiler/darwin/#workspace-commands)
-to test diagnostics, manifests, projects and custom linkers.
+to test diagnostics, configurations, projects and custom linkers.

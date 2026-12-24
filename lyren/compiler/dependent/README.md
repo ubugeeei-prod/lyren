@@ -18,7 +18,7 @@ share its parser and checker. Start with the [examples](polymorphism.md).
 
 ## Checker source order
 
-The [compiler manifest](../.config.lyr) assembles `//compiler:dependent_core`
+The [compiler package](../.config.lyr) assembles `//compiler:dependent_core`
 in this order. Each file shares the same arena.
 
 1. [arena.lyr](arena.lyr) holds the registers, the first error and the records.
@@ -150,7 +150,7 @@ Unmarked fragments keep S0 semantics. Use `--dependent` to check one
 explicitly as a dependent fragment. The choice applies to the entire
 unit and a rejection ends the check. The two fragments do not combine
 S0 arithmetic or execution with dependent terms. A file named
-`.config.lyr` uses the manifest reader.
+`.config.lyr` uses the [configuration front end](../build/).
 
 `lyren types` and hover publish occurrences only after every declaration
 checks. The [proof example](../../../tests/dependent/proof.lyr) instantiates
