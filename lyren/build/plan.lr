@@ -28,21 +28,23 @@ let ingest :=
     match x == 4294967295 with
       | true  -> check (get (b, i - 1) == 10) 1
       | false -> (
-        let valid := match x == 10 with
-          | true  -> true
-          | false -> match x == 9 with
-            | true  -> true
-            | false -> x - 33 < 94;
+        let valid := match x with
+          | 9  -> true
+          | 10 -> true
+          | _  -> x - 32 < 95;
         let printable := check valid 1;
         let _         := put (b, i, x);
         ingest b (i + 1)
       )
   )
 
+// The end of a kind, a name or a path, which holds no space. Only the
+// arguments of a program do, and those are copied whole.
 let stop :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) < 32 with
-    | true  -> i
-    | false -> stop b (i + 1)
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 32 -> check false 1
+    | _ when get (b, i) < 32 -> i
+    | _                      -> stop b (i + 1)
 
 let field :=
   | (b : bytes) (p : u32) : u32 -> (
@@ -187,14 +189,15 @@ let member_path :=
       | true  -> 0
       | false -> path (b, p, p)
 
+// The offset of the LF that ends a row. The options of a profile and the
+// arguments of a program run up to it, and any of them may be empty.
+let row_end :=
+  | (b : bytes) (p : u32) : u32 -> line (b, p) - 1
+
 // A generate row continues with a nonempty tool and version, then any
-// arguments, which may be empty. Return the offset of its LF.
+// arguments.
 let pinned_end :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let tool    := field b p;
-    let version := field b tool;
-    line (b, version) - 1
-  )
+  | (b : bytes) (p : u32) : u32 -> row_end b (stop b (value b p))
 
 // The reader's workspace row carries a name, an extension and a repository.
 // An evaluated workspace root publishes a bare row instead.
@@ -234,11 +237,9 @@ let index_rows :=
         | false -> value b i;
       let after     := stop b last;
       let delimiter := match t with
+        | 3 -> row_end b after
         | 8 -> stop b (field b last)
         | 9 -> pinned_end b last
-        | 3 -> match get (b, after) with
-          | 9 -> stop b (field b last)
-          | _ -> after
         | _ -> after;
       let count  := check (get (b, delimiter) == 10) 1;
       let active := match t with
@@ -387,7 +388,7 @@ let render :=
       render b (i + 1) n
     )
 
-// linux_x64 selects E (an ELF) without a linker task and D with one.
+// linux_x64 selects E (an ELF) without a linker and D with one.
 let native_mode :=
   | (0 : u32) : u32 -> 69
   | (_ : u32) : u32 -> 68
@@ -549,7 +550,8 @@ let emit_mode :=
       write 10
     )
     | _ -> (
-      // D carries a linker task name. Only the workspace CLI can run it.
+      // D carries the linker's program and arguments. Only the workspace CLI
+      // can run it.
       let supported := match mode with
         | 68 -> check rich 6
         | _  -> 0;
@@ -559,7 +561,7 @@ let emit_mode :=
       let index := load b 720990;
       let _     := match index with
         | 0 -> 0
-        | _ -> output b index;
+        | _ -> rest (b, index);
       write 10
     )
 

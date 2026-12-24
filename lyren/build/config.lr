@@ -326,8 +326,7 @@ let declarations :=
     )
 
 // One record of tab-separated fields: the type, binding and primary value,
-// then a profile's comma-separated features or its linker, or the
-// workspace's repository.
+// then a profile's comma-separated features or the workspace's repository.
 let emit_row :=
   | (b : bytes) (row : u32) : u32 -> (
     let t     := get (b, row);
@@ -341,40 +340,17 @@ let emit_row :=
       | false -> match t == 4 with
         | true  -> name_out b value
         | false -> text_out b value;
-    let _ := match t with
-      | _ when has_policy b row -> (
+    let _ := match has_policy b row with
+      | false -> 0
+      | true  -> (
         let _ := feature_policy b row;
         emit_features b 1 9
-      )
-      | 4 -> match load b (row + 10) with
-        | 0 -> 0
-        | _ -> (let _ := write 9; name_out b (load b (row + 10)))
-      | _ -> 0;
+      );
     let _ := match t == 1 with
       | true  -> (let _ := write 9; text_out b (load b (row + 6)))
       | false -> 0;
     write 10
   )
-
-// Resolve forward references before emitting records or selecting tools.
-let validate_linker :=
-  | (b : bytes) (row : u32) : u32 -> match load b (row + 10) with
-    | 0 -> 0
-    | _ -> (
-      let id            := load b (row + 10);
-      let native        := check (is b (load b (row + 12)) "linux_x64") 11 id;
-      let task          := locate b id;
-      let declared_task := check (get (b, task) == 9) 11 id;
-      let action        := task_action b (load b (task + 4));
-      let exec          := check (action == 5) 11 id;
-      let deps          := load b (task + 16);
-      match deps with
-        | 0 -> 0
-        | _ -> (
-          let first := skip b (deps + 1);
-          check (get (b, first) == 93) 11 id
-        )
-    )
 
 let visit :=
   | (b : bytes) (row end : u32) (emit : bool) : u32 -> match row == end with
@@ -385,9 +361,8 @@ let visit :=
         | 10           -> tool_version b (load b (row + 10) + 1) true
         | 9 when emit  -> 0
         | 9            -> validate_task b row
-        | 4 -> match emit with
-          | true  -> emit_row b row
-          | false -> validate_linker b row
+        | 4 when emit  -> emit_row b row
+        | 4            -> 0
         | _ -> (
           let name := match emit with
             | true  -> (let _ := emit_row b row; load b (row + 2))

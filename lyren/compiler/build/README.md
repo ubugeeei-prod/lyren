@@ -241,7 +241,8 @@ manifest's profile with the same fields, such as
 after forbidding simd and threads. The host repeats the steps of the
 reader's [feature policy](../../build/manifest.lr) in the same order, so
 both forms plan and validate alike. Change the two together until the
-first-boot reader retires.
+first-boot reader retires. The row of a `linux_x64` profile with a linker
+ends with that program and its arguments, each after a tab.
 Before writing anything, the host checks every name, path and argument
 (C5) and refuses a name listed twice in one list (C6). The profile of a
 build must be listed under its name with the same value. A task that
@@ -279,7 +280,6 @@ them back without evaluating. Any edit evaluates and plans again.
   written for the one function it applies.
 - The front end reserves `main` and the entry's local name. A module may
   reuse any other name of the library or the host that it does not import.
-- A workspace root's profiles take no linker yet.
 - Discovery evaluates every ordinary module between the working
   directory and the root, and only the root's rows are cached. A command
   issued inside a member directory with an ordinary module evaluates that
