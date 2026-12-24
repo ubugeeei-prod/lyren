@@ -445,6 +445,11 @@ generator refuses is listed with its verdict, as a case is.
 | cell_order | A cell made for a call after an owned argument. | unsupported expression at `cell` |
 | cell_nested | A cell in a cell. | unsupported expression at `cell` |
 | cell_entry | A cell as the value of `main`. | unsupported entry at `main` |
+| sum_model | `checked.add`, `overflowing.add` and `saturating.add` on eight pairs of edge words and eight random ones, of which half overflow. | the lines that Python's integers give |
+| sum_order | Both operands of `checked.add` log once, the left one first. | `log left`, `log right`, then `value none` |
+| sum_partial | `checked.add (u32 1)`, a call with one operand. | unsupported input at `checked.add` |
+| sum_right | `checked.add (u32 1) true`. | rejected type at `true` |
+| sum_hidden | `checked.add` where a parameter is named `checked`. | unsupported expression at `checked.add` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at

@@ -53,6 +53,7 @@ files follow in this order, one LF between files.
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
+| | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -288,6 +289,7 @@ which runs `b` before `a`,
 `u32 e` of a `u32` `e` and so on for each integer type, `a + b`, `a - b`
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
+`checked.add a b`, `overflowing.add a b` and `saturating.add a b` of `u32`s,
 `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
 `a >> 3` by a numeral below 32, `div a 3`, `mod a 3`, `quot a 3` and
 `rem a 3` of a `u32` by a numeral but 0 or by any other `u32`,

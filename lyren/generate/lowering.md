@@ -152,6 +152,12 @@ value. Status 1 means it failed and already dropped what it held.
   `match y with | 0 -> zero_failed m | _ -> (0, x / y)` fails as a refused
   request does, and word 36 of the machine keeps the two apart. The checker
   decides which divisors may fail.
+- **Sums that may overflow.** A sum of two words leaves the range just
+  when the second one is more than `4294967295 - a`, which borrows
+  nothing. `checked.add a b` is an option, whose tag and payload are
+  `match 4294967295 - v1 < v2 with | true -> (0, 0) | false -> (2, v1 + v2)`. `overflowing.add a b` takes the arms `1`
+  and `0`, a bool, and `saturating.add a b` the arms `4294967295` and
+  `v1 + v2`. None of them can fail or request a slot.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`
