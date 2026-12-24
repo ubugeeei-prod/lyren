@@ -35,18 +35,26 @@ let inspect_object :=
     require (word header 12 = 1) "MH_OBJECT"
   )
 
+// What the lowerer writes: a program for this machine, or an object for a
+// Mac that nothing here runs.
+let image_kind := (
+  | elf_program
+  | mach_object
+)
+
 let native_page :=
-  | (dir lower : bytes) (elf : bool) -> (
+  | (dir lower : bytes) (kind : image_kind) -> (
     let actual := append_bytes dir "page";
-    let direct := append_bytes dir "reference";
-    let first  := append_bytes dir "expanded.b0";
-    let second := append_bytes dir "direct.b0";
-    let _      := run dir lower first  actual elf   0;
-    let _      := run dir lower second direct false 0;
-    let _      := identical direct actual;
-    match elf with
-      | false -> inspect_object actual
-      | true  -> (
+    let staged := append_bytes dir "expanded.b0";
+    match kind with
+      | mach_object -> (
+        let _ := run dir lower staged actual false 0;
+        let _ := compare_direct dir lower actual;
+        inspect_object actual
+      )
+      | elf_program -> (
+        let _      := run dir lower staged actual true 0;
+        let _      := compare_direct dir lower actual;
         let _      := inspect actual;
         let empty  := append_bytes dir "empty";
         let _      := save empty (alloc 0);
@@ -56,12 +64,20 @@ let native_page :=
       )
   )
 
+// The page written by hand has the same image as the expanded one.
+let compare_direct :=
+  | (dir lower actual : bytes) : u32 -> (
+    let direct := append_bytes dir "reference";
+    let _      := run dir lower (append_bytes dir "direct.b0") direct false 0;
+    identical direct actual
+  )
+
 // Compare the canonical spelling from expansion with an independent literal
 // written entirely in hex. The compiler decodes both into B0 byte stores.
 let byte_escapes :=
-  | (b hex : bytes) (n : u32) : bytes -> match n = 256 with
-    | true  -> b
-    | false -> (
+  | (b hex : bytes) (n : u32) : bytes -> match n with
+    | 256 -> b
+    | _   -> (
       let at := n * 4;
       let _  := put (b, at, 92);
       let _  := put (b, at + 1, 120);
@@ -125,9 +141,9 @@ let positive :=
   )
 
 let replays :=
-  | (dir tool c0 lower : bytes) (elf : bool) -> (
+  | (dir tool c0 lower : bytes) (kind : image_kind) -> (
     let _ := positive dir tool c0;
-    let _ := native_page dir lower elf;
+    let _ := native_page dir lower kind;
     let _ := call_errors dir tool;
     let _ := mixed_parameters dir tool;
     let _ := selection_errors dir tool;
@@ -142,11 +158,11 @@ let replays :=
 // The largest units take most of an arena, so the replays before them
 // run in a child, whose allocations end with it.
 let verify_macros :=
-  | (dir tool c0 lower : bytes) (elf : bool) -> (
+  | (dir tool c0 lower : bytes) (kind : image_kind) -> (
     let pid := checked (host_fork 0) "macro replays";
     match pid with
       | 0 -> (
-        let _ := replays dir tool c0 lower elf;
+        let _ := replays dir tool c0 lower kind;
         process_exit 0
       )
       | _ -> (
