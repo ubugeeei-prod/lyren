@@ -393,7 +393,7 @@ numerals that share one long span end with limit steps
 
 ## Text verdicts
 
-Then the suite checks three cases next to
+Then the suite checks six cases next to
 [quotation and interpolation](../../../lyren/.x/spec/14-data.md#quotation-and-interpolation)
 without linking anything:
 
@@ -401,6 +401,8 @@ without linking anything:
 a truth value in a hole is unsupported
 a str with holes is unsupported
 an escape after a hole is a literal error
+an octet without two digits or in text is a literal error
+bytes where a slice u8 belongs is unsupported
 ```
 
 In case flag_hole, `"ready=${true}"` checks its hole, but how a truth
@@ -408,7 +410,11 @@ value renders is not specified for this fragment. In case borrowed_hole
 the literal's one hole renders, yet a `str` borrows text that exists,
 and holes make new text each time the literal runs. In case late_escape
 `\q` follows a hole that renders, and the checker still rejects it at
-its backslash, where it once stopped at the first hole.
+its backslash, where it once stopped at the first hole. A `bytes` literal
+has `\xHH`, but `\xfg` of case octet_digits lacks a digit, and the text of
+case octet_text has no such escape. In case octet_slice a `bytes` literal
+stands where `ref (slice u8)` belongs, and no chapter says whether the two
+types are one.
 
 Two more cases read record fields in holes:
 

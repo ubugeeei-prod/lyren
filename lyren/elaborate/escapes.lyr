@@ -14,10 +14,22 @@ let scalar_escape :=
       | _                            -> 0
   )
 
-// The offset after the escape whose backslash is at i, or zero. Text has
-// no \xHH, which names an octet and not a scalar.
+// Whether \xHH is an escape: it names an octet and no scalar, so only a byte
+// literal has it.
+let escapes_scalars := 0
+
+let escapes_bytes   := 1
+
+let octet_escape :=
+  | (b : bytes) (i mode : u32) : u32 -> match true with
+    | _ when mode = escapes_scalars                 -> 0
+    | _ when 15 < hex_value (source_byte b i)       -> 0
+    | _ when 15 < hex_value (source_byte b (i + 1)) -> 0
+    | _                                             -> i + 2
+
+// The offset after the escape whose backslash is at i, or zero.
 let text_escape :=
-  | (b : bytes) (i : u32) : u32 -> match source_byte b (i + 1) with
+  | (b : bytes) (i mode : u32) : u32 -> match source_byte b (i + 1) with
     | 92  -> i + 2
     | 34  -> i + 2
     | 39  -> i + 2
@@ -29,18 +41,19 @@ let text_escape :=
     | 117 -> match source_byte b (i + 2) with
       | 123 -> scalar_escape b (i + 3) 0 0
       | _   -> 0
+    | 120 -> octet_escape b (i + 2) mode
     | _   -> 0
 
 // Check the text of a literal from i to end, between its holes. An
 // invalid escape rejects the literal at its backslash.
 let text_body :=
-  | (b e : bytes) (i end : u32) : bool -> match i < end with
+  | (b e : bytes) (i end mode : u32) : bool -> match i < end with
     | false -> true
     | true  -> match source_byte b i with
       | 92 -> (
-        let next := text_escape b i;
+        let next := text_escape b i mode;
         match next with
           | 0 -> 0 < reject_rule e rule_literal i
-          | _ -> text_body b e next end
+          | _ -> text_body b e next end mode
       )
-      | _  -> text_body b e (i + 1) end
+      | _  -> text_body b e (i + 1) end mode

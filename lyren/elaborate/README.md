@@ -250,7 +250,7 @@ used that way.
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 | `let c_header := layout c header`, `let line := layout (align 64) header` | The record laid out as in C, and aligned to a power of two: see [explicit layouts](layouts.md#explicit-layouts). |
 
-A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
+A type is `bool`, an integer type, a floating type, `str`, `string`, `bytes`, `()`, a
 [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
 `array t n`, `slice t`, `slice t n`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared
@@ -323,6 +323,23 @@ and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Numbers](numbers.md),
 [results](results.md), [products](products.md) and [arrays](arrays.md) have
 rules of their own.
+
+### Bytes
+
+`bytes "..."` is a value of the type `bytes`, which by
+[chapter 14](../.x/spec/14-data.md#text-representations) may hold any octet.
+It borrows the octets of the literal without an allocation. `\xHH` names one
+octet, `\u{H}` the UTF-8 of a scalar, and `bytes raw "..."` keeps each byte.
+`bytes` and `str` are different types, so neither passes for the other. A
+local or declaration named `bytes` hides the word.
+
+The chapters leave these open, and each is unsupported: whether `bytes` is
+the type `slice u8`, which also decides an index, a range and `slice.get` of
+it; whether it copies, so a second use by value is unsupported, while a
+`ref bytes` input reads it any number of times; a hole in a `bytes` literal; a
+string literal without the word where `bytes` is expected; and the projection
+of a text to its octets. `=` and a pattern on `bytes` are missing.
+[TYP.BYTES](../.x/tests/types/text/bytes.lyr) shows each decided case.
 
 ## Verdicts
 
