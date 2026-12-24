@@ -407,56 +407,68 @@ let reference_limit := 4096
 let reference_valid :=
   | (b : bytes) (at label label_end : u32) (want : spelling) (n : u32) : bool -> (
     let spelling (name, width) := want;
-    let sized := match true with
+    match width with
       | _ when n < at         -> false
       | _ when n - at < width -> false
-      | _                     -> label_end - label = width;
-    let named := match sized with
-      | true  -> equal b label b name width
-      | false -> false;
-    match named with
-      | true  -> equal b (270004 + at) b name width
-      | false -> false
+      | _ when label_end - label = width -> match label with
+        | _ when equal b label b name width -> equal b (270004 + at) b name width
+        | _                                 -> false
+      | _                                -> false
   )
 
-let covers :=
-  | (cursor at width : u32) : bool -> match cursor < at with
-    | true  -> false
-    | false -> cursor - at < width
+// What a row is to the wanted name: about another name, or a reference
+// that holds the cursor or lies elsewhere.
+let mention := (
+  | other_name
+  | elsewhere
+  | under_cursor
+)
+
+let mention_of :=
+  | (b : bytes) (at label label_end : u32) (want : spelling) (cursor n : u32)
+    : mention -> match at with
+    | _ when reference_valid b at label label_end want n -> match cursor with
+      | _ when cursor < at -> elsewhere
+      | _ when cursor - at < label_end - label -> under_cursor
+      | _                                      -> elsewhere
+    | _                                                  -> other_name
+
+// Keep the offset of a reference while there is room. Return the new count.
+let keep_reference :=
+  | (b : bytes) (kept at : u32) : u32 -> match kept with
+    | _ when kept = reference_limit -> kept
+    | _ -> (
+      let _ := save b (680000 + kept * 4) at;
+      kept + 1
+    )
 
 // Keep the offsets of references from every row. Return how many were
-// kept and whether one of them covers the cursor.
+// kept and how many rows hold the cursor.
 let collect_rows :=
-  | (b : bytes) (left : u32) (want : spelling) (cursor n kept : u32) (covered : bool)
-    : (u32, bool) -> (
+  | (b : bytes) (left : u32) (want : spelling) (cursor n kept held : u32)
+    : (u32, u32) -> (
     let end := fact_line b 410000 left;
     match end with
-      | 0 -> (kept, covered)
+      | 0 -> (kept, held)
       | _ -> (
-        let spelling (_, width) := want;
         let initial   := find b 410000 end 9;
+        let label     := initial + 1;
         let at        := magnitude b 410000 initial 0;
-        let label_end := find b (initial + 1) end 9;
+        let label_end := find b label end 9;
         let rest      := left - (end - 410000 + 1);
-        let valid     := match initial = end with
-          | true  -> false
-          | false -> reference_valid b at (initial + 1) label_end want n;
-        let stored := match valid with
-          | true  -> kept < reference_limit
-          | false -> false;
-        let _ := match stored with
-          | true  -> save b (680000 + kept * 4) at
-          | false -> 0;
-        let count := match stored with
-          | true  -> kept + 1
-          | false -> kept;
-        let over := match valid with
-          | true  -> covers cursor at width
-          | false -> false;
-        let seen_cursor := match covered with
-          | true  -> true
-          | false -> over;
-        collect_rows b rest want cursor n count seen_cursor
+        let row       := match initial with
+          | _ when initial = end -> other_name
+          | _                    -> mention_of b at label label_end want cursor n;
+        match row with
+          | other_name   -> collect_rows b rest want cursor n kept held
+          | elsewhere    -> (
+            let count := keep_reference b kept at;
+            collect_rows b rest want cursor n count held
+          )
+          | under_cursor -> (
+            let count := keep_reference b kept at;
+            collect_rows b rest want cursor n count (held + 1)
+          )
       )
   )
 
@@ -467,18 +479,24 @@ let place := new (u32, u32, u32)
 let advance_place :=
   | (b : bytes) (from : place) (to : u32) : place -> (
     let place (i, line, col) := from;
-    match i < to with
-      | false -> from
-      | true  -> (
-        let newline := line_break b i to;
-        let x       := get (b, i);
-        let next    := i + stride x;
-        let below   := place (i + newline, line + 1, 0);
-        match true with
-          | _ when 0 < newline -> advance_place b below to
-          | _ when to < next   -> from
-          | _                  -> advance_place b (place (next, line, col + units x)) to
+    match i with
+      | _ when i < to -> (
+        let x := get (b, i);
+        match x with
+          | 10 -> advance_place b (place (i + 1, line + 1, 0)) to
+          | 13 -> (
+            let below := place (i + line_break b i to, line + 1, 0);
+            advance_place b below to
+          )
+          | _ when x < 128 -> advance_place b (place (i + 1, line, col + 1)) to
+          | _ -> (
+            let next := i + stride x;
+            match next with
+              | _ when to < next -> from
+              | _ -> advance_place b (place (next, line, col + units x)) to
+          )
       )
+      | _             -> from
   )
 
 // The keys of a point. A literal takes arena space each time it is
@@ -492,11 +510,13 @@ let point_pieces :=
 // The pieces of one reference reply. Highlights carry no URI.
 let reference_text := new (bytes, bytes, bytes, bytes, point_keys)
 
-let reference_pieces :=
-  | true  -> reference_text (
+let highlight_pieces :=
+  | (_ : u32) : reference_text -> reference_text (
     "", "{\"range\":{\"start\":", ",\"end\":", "},\"kind\":1}", point_pieces 0
   )
-  | false -> reference_text (
+
+let reference_pieces :=
+  | (_ : u32) : reference_text -> reference_text (
     "{\"uri\":", ",\"range\":{\"start\":", ",\"end\":", "}}", point_pieces 0
   )
 
@@ -516,12 +536,12 @@ let text_point :=
 let reference_list := new (u32, u32, u32, u32, u32, reference_text)
 
 let reference_item :=
-  | (b : bytes) (list : reference_list) (start stop : place) (comma : bool) -> (
+  | (b : bytes) (list : reference_list) (start stop : place) (written : u32) -> (
     let reference_list (_, _, _, uri, uri_end, text) := list;
     let reference_text (head, range, end_key, close, keys) := text;
-    let _ := match comma with
-      | true  -> write 44
-      | false -> 0;
+    let _ := match written with
+      | 0 -> 0
+      | _ -> write 44;
     let _ := emit head;
     let _ := send (b, uri, uri_end - uri);
     let _ := emit range;
@@ -534,84 +554,77 @@ let reference_item :=
 // The rows come in source order, so each name starts counting where the
 // previous one ended and the list costs one pass over the source.
 let reference_items :=
-  | (b : bytes) (i : u32) (list : reference_list) (from : place) (written : bool)
+  | (b : bytes) (i : u32) (list : reference_list) (from : place) (written : u32)
     : u32 -> (
     let reference_list (kept, width, skip, _, _, _) := list;
-    match i = kept with
-      | true  -> 0
-      | false -> (
+    match i with
+      | _ when i = kept -> 0
+      | _ -> (
         let at := 270004 + word b (680000 + i * 4);
         let place (last, _, _) := from;
-        let base := match at < last with
-          | true  -> place (270004, 0, 0)
-          | false -> from;
+        let base := match at with
+          | _ when at < last -> place (270004, 0, 0)
+          | _                -> from;
         let start := advance_place b base at;
         let stop  := advance_place b start (at + width);
-        let shown := match at = skip with
-          | true  -> false
-          | false -> (
+        let count := match at with
+          | _ when at = skip -> written
+          | _ -> (
             let _ := reference_item b list start stop written;
-            true
+            written + 1
           );
-        let any := match written with
-          | true  -> true
-          | false -> shown;
-        reference_items b (i + 1) list stop any
+        reference_items b (i + 1) list stop count
+      )
+  )
+
+let list_result :=
+  | (b : bytes) (list : reference_list) : u32 -> (
+    let _ := emit ",\"result\":[";
+    let _ := reference_items b 0 list (place (270004, 0, 0)) 0;
+    emit "]}"
+  )
+
+// Highlights list every place of the name. References need the URI that the
+// router put after the ID and a tab, and leave out the declaration at
+// address declared unless the request includes it.
+let list_reply :=
+  | (b : bytes) (kept width declared context : u32) : u32 -> (
+    let flags := get (b, 0);
+    let end   := 1 + context;
+    let tab   := find b 1 end 9;
+    match query_kind flags with
+      | 3 -> list_result b (
+        reference_list (kept, width, 0, tab, tab, highlight_pieces 0)
+      )
+      | _ when tab = end -> null_result 0
+      | _ -> (
+        let skip := match flags with
+          | _ when 15 < flags -> 0
+          | _                 -> declared;
+        list_result b (
+          reference_list (kept, width, skip, tab + 1, end, reference_pieces 0)
+        )
       )
   )
 
 // Rows of lyren types list every S0 occurrence, and a name spelled like a
-// top-level declaration uses it. For dependent source the renderer kept
-// only the names introduced by the one under the cursor, and it already
-// left out that origin when a reference request asked.
+// top-level declaration uses it. The cursor must be on one of the rows. For
+// dependent source the renderer kept only the names introduced by the one
+// under the cursor, and it already left out that origin when a reference
+// request asked.
 let reference_reply :=
   | (b : bytes) (cursor n left context : u32) : u32 -> (
-    let flags := get (b, 0);
     let start := name_back b (270004 + cursor);
     let stop  := name_forward b (270004 + cursor) (270004 + n);
-    let want  := spelling (start, stop - start);
-    let (kept, covered) := collect_rows b left want cursor n 0 false;
-    let dependent := dependent_source b 270004 (270004 + n);
-    let declared  := match dependent with
-      | true  -> 0
-      | false -> match top_level_let b 270004 (270004 + n) 0 want with
-        | undeclared     -> 0
-        | declared_at at -> at;
-    let highlight := query_kind flags = 3;
-    // References need the URI that the router put after the ID and a tab.
-    let tab       := find b 1 (1 + context) 9;
-    let addressed := match highlight with
-      | true  -> true
-      | false -> tab < 1 + context;
-    // In S0 the cursor must be on one of the rows, of a top-level name.
-    let s0_found := match covered with
-      | true  -> 0 < declared
-      | false -> false;
-    let resolved := match dependent with
-      | true  -> true
-      | false -> s0_found;
-    let found := match true with
-      | _ when kept = 0 -> false
-      | _ when resolved -> addressed
-      | _               -> false;
-    match found with
-      | false -> null_result 0
-      | true  -> (
-        let skip := match true with
-          | _ when dependent  -> 0
-          | _ when highlight  -> 0
-          | _ when 15 < flags -> 0
-          | _                 -> declared;
-        let uri := match highlight with
-          | true  -> tab
-          | false -> tab + 1;
-        let uri_end := match highlight with
-          | true  -> tab
-          | false -> 1 + context;
-        let pieces := reference_pieces highlight;
-        let list   := reference_list (kept, stop - start, skip, uri, uri_end, pieces);
-        let _      := emit ",\"result\":[";
-        let _      := reference_items b 0 list (place (270004, 0, 0)) false;
-        emit "]}"
-      )
+    let width := stop - start;
+    let want  := spelling (start, width);
+    let (kept, held) := collect_rows b left want cursor n 0 0;
+    match kept with
+      | 0 -> null_result 0
+      | _ when dependent_source b 270004 (270004 + n) ->
+        list_reply b kept width 0 context
+      | _ when held = 0 -> null_result 0
+      | _ -> match top_level_let b 270004 (270004 + n) 0 want with
+        | undeclared     -> null_result 0
+        | declared_at at -> list_reply b kept width at context
   )
