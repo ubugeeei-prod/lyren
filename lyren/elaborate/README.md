@@ -238,19 +238,17 @@ used that way.
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
+| `let c_header := layout c header`, `let line := layout (align 64) header` | The record laid out as in C, and aligned to a power of two: see [explicit layouts](layouts.md#explicit-layouts). |
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
 [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
 `array t n`, `slice t`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared
-sum with its argument, `provider`, `fin n`, `layout packed t` for a record `t`
-or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a loan,
-which the effect `state r` may name after it.
-The packed layout is a distinct type whose representation is the
-record's, so `wire_header (magic := 1,)` constructs one, but a `header`
-and a `layout packed header` do not convert. Only the packed modifier is
-read here; `layout c` and `layout (align n)` remain unsupported. A
-function may name the effects of the call that saturates it after its
+sum with its argument, `provider`, `fin n`, `layout packed t`, `layout c t` or
+`layout (align n) t` for a record `t` or a function `a -> b`. `ref {r} t` and
+`mut {r} t` name the region of a loan, which the effect `state r` may name
+after it.
+A function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 `async`, `fail`, `fail e`, `diverge`, `random`, `alloc` and `unsafe`, and a row
 names several, as in `a -> b / log, fail`. The prelude
@@ -287,7 +285,7 @@ that is not zero or by [an input](rules.md), a comparison with
 product `(a, b)` or `(a,)`, a sequence `(a; b)`, a clause value such as
 `(| (h : ref handle) -> true)`, a future `future e`, its postfix await
 `f.await`, the propagation `e?` of a result, a field projection `p.name`, a
-match, a handler scope `with h (e)` or a [layout query](#layout-queries). An
+match, a handler scope `with h (e)` or a [layout query](layouts.md#layout-queries). An
 arm's pattern is a name for what it matches, `_`, `none`, `true`, `false`,
 `some p` with a pattern `p` for the payload, as in `some (some n)` or
 `some none`, `ok p` or `err p` for a result, a numeral such as `0xff` or
@@ -303,52 +301,8 @@ No chapter says yet how a constructor matches through a loan, as chapter 26
 says how a projection reads through one, so `some n` against a
 `ref (option u8)` is unsupported, not a type error.
 
-### Layout queries
-
-`mem.size_of t` and `mem.align_of t` give the size and the alignment of
-the type `t` in bytes, and `mem.offset_of t field` where a field of a
-record starts. The answers are those of `x86_64-linux-none`, the
-[first native profile](../.x/spec/35-abi.md#native). Each has the target's
-index type, as [chapter 24](../.x/spec/24-layout.md#a-checked-domain-per-type)
-asks. The design book names it `usize` and defines it as
-`uint target.index_bits`, so on this target it is `u64` itself. A query where a
-`u32` is expected is a type error, since
-[chapter 14](../.x/spec/14-data.md#literal-elaboration) converts no machine type
-silently.
-`mem` needs no import, as `ptr` needs none, and a declaration of that name
-hides it.
-
-```lyren
-let header      := (magic : u32, version : u16, flags : u8,)
-let wire_header := layout packed header
-
-let main :=
-  | () -> mem.offset_of wire_header flags
-```
-
-The program gives 6. A query answers for `bool`, `u8` to `u64`, `i8` to
-`i64`, `f32`, `f64`, `fin n`, an option of these, a thin `ref`, `mut`,
-`ptr` or `ptr_mut`, `layout packed t`, and `new t` and aliases of any of
-them. `mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
-A name means what it means in the rest of the unit, also under the other
-name that an import gave it. Everything else is `unsupported type` rather
-than a number that could be wrong: a record without `layout`, since
-[chapter 40](../.x/spec/40-reflection.md) leaves the order of its fields to the
-layout, integers of other widths and of 128 bits, a declared sum, text, a
-slice, an owner of storage, a function and a type parameter. A loan has the
-bytes of a pointer whatever is in the option that it lends, so
-`ref (option a)` has 8, while `ref a` is unsupported, since a loan of a
-slice or a text carries a length too. The checker has no word `f16` or
-`f128` yet, so these names are out of scope as everywhere. A field that the
-record lacks and a value in the place of the type are rejected. A query
-without its arguments is `unsupported expression`.
-
-A query is `unsupported type` when its walk nests more than twelve records
-and options or takes more than 40,000 steps, and the queries of a unit
-share 50,000 steps. [layouts.lyr](layouts.lyr) counts one for each node of a
-type and one more for every sixteen bytes of a name. An offset walks the
-whole type first and then its fields up to the one it names, so it takes up
-to twice the steps of a size.
+[Explicit layouts and the layout queries](layouts.md) have a page of their
+own.
 
 ## Rules
 
@@ -405,7 +359,7 @@ or an exhausted limit is never a rejection.
 | `declarations` | 1,024 in 1,024 name buckets |
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes |
-| `steps` | 400,000 in each filter. A step of a [layout query](#layout-queries) takes eight of them |
+| `steps` | 400,000 in each filter. A step of a [layout query](layouts.md#layout-queries) takes eight of them |
 | `depth` | 240 native frames that nested walks take, 48 levels of a type or a parameter summary, and 37 to 74 of an expression in the checker, which starts at 16 |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |

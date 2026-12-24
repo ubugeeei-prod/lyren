@@ -596,7 +596,7 @@ goes to the CLI diagnostics.
 | events | 512 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits and one per step of a [layout query](../elaborate/README.md#layout-queries) |
+| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits and one per step of a [layout query](../elaborate/layouts.md#layout-queries) |
 | depth | 31, less what the deepest declared sum reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 

@@ -309,7 +309,7 @@ and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
 `u32`s and the same forms of `sub` and `mul`, a
-[layout query](../elaborate/README.md#layout-queries) as `mem.size_of t`,
+[layout query](../elaborate/layouts.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
 `~a` of `u32`s, `a << 3` and `a >> 3` by a numeral below 32, `div a 3`, `mod a 3`, `quot a 3` and
 `rem a 3` of a `u32` by a numeral but 0 or by any other `u32`,
