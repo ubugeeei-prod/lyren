@@ -16,20 +16,50 @@
 let link_modules :=
   | (b : bytes) : u32 -> match word b at_headers with
     | 0 -> 0
-    | _ -> (
-      let _ := link_from b token_rows token_rows 0 token_rows 1;
-      clear_links b symbol_rows
-    )
+    | _ -> clear_links b symbol_rows (link_from b token_rows token_rows 0 token_rows 1)
 
+// The names of the open module stay the names of the unit, for tools that
+// look one up by its spelling: +12 leads from the row to the alias.
 let clear_links :=
-  | (b : bytes) (row : u32) : u32 -> match row == symbol_end with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (row open : u32) : u32 -> match row - symbol_end with
+    | 0 -> 0
+    | _ -> (
+      let to := word b (row + 16);
+      let _  := save b (row + 12) (match word b (row + 8) - open with
+        | 0 when is_label to -> to
+        | _                  -> 0);
       let _ := save b (row + 8)  0;
-      let _ := save b (row + 12) 0;
       let _ := save b (row + 16) 0;
       let _ := save b (row + 20) 0;
-      clear_links b (row + 24)
+      clear_links b (row + 24) open
+    )
+
+// The last module is open: its declarations keep their rows, but where a
+// closed module has a local of the same name. The row stays the local's.
+let open_names :=
+  | (b : bytes) (base end module : u32) : u32 -> (
+    let _     := mark_names b token_rows base;
+    let entry := word b at_main;
+    let _     := match entry with
+      | 0 -> 0
+      | _ -> save b (entry + 20) 0;
+    let _ := declare_names b base end module (0, 0);
+    let _ := rename_tokens b base end module;
+    module
+  )
+
+// Mark each row that the closed modules still use, by a path that starts
+// where none can.
+let mark_names :=
+  | (b : bytes) (p end : u32) : u32 -> match end - p with
+    | 0 -> 0
+    | _ -> (
+      let name := word b p;
+      let _    := match true with
+        | _ when name < symbol_rows     -> 0
+        | _ when 0 < word b (name + 20) -> 0
+        | _                             -> save b (name + 20) 1;
+      mark_names b (p + 12) end
     )
 
 // Copy the token at from to its place to. The module starts at base, so it
@@ -42,7 +72,7 @@ let link_from :=
         link_from b (from + 36) (to + 12) depth base module
       )
       | false -> match copy_token b from to module with
-        | 0  -> 0
+        | 0  -> open_names b base to module
         | 40 -> link_from b (from + 12) (to + 12) (depth + 1) base module
         | 41 -> link_from b (from + 12) (to + 12) (depth - 1) base module
         | 128 when depth == 0 -> match word b (from + 24) with
@@ -270,9 +300,10 @@ let declare_names :=
         | 128 -> (
           let public := public_header b (word b (p + 8));
           let _      := declare_name b (p + 12) module path public;
-          match word b (p + 24) * 256 + word b (p + 36) with
-            | 35624 -> declare_variants b (p + 48) end module path public
-            | _     -> declare_names b (after_body b (p + 12) end 0) end module path
+          let _      := save b at_cursor p;
+          match is_sum_decl b with
+            | true  -> declare_variants b (p + 48) end module path public
+            | false -> declare_names b (after_body b (p + 12) end 0) end module path
         )
         | _   -> declare_names b (p + 12) end module path
 
@@ -316,16 +347,18 @@ let {public} public_header :=
   )
 
 // A keyword, an imported name and a second declaration keep their row. The
-// parser rejects each of them where it stands.
+// parser rejects each of them where it stands. The path of the open module
+// starts at zero, and its names keep their row when it has no mark.
 let declare_name :=
   | (b : bytes) (p module : u32) (path : (u32, u32)) (public : bool) : u32 -> (
     let name := word b p;
+    let (start, count) := path;
     match true with
-      | _ when name < symbol_rows          -> 0
-      | _ when 0 < word b (name + 20)      -> 0
-      | _ when word b (name + 8) == module -> 0
+      | _ when name < symbol_rows              -> 0
+      | _ when 1 < word b (name + 20)          -> 0
+      | _ when word b (name + 8) == module     -> 0
+      | _ when word b (name + 20) + start == 0 -> 0
       | _ -> (
-        let (start, count) := path;
         let alias := free_row b name last_probe;
         let _     := save b alias (word b (p + 8));
         let _     := save b (alias + 4) (word b (name + 4));
