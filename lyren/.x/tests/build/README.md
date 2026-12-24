@@ -45,6 +45,12 @@ with the same tools. A failed control or scenario exits 1.
   trap in plain C0. A helper reads HOME or `/dev/urandom`, reads the
   clock, or forks `curl` or a generator. The adjacent valid case declares
   the same helper, but its root never reaches it.
+* **Seeds.** The `seeded` case holds counter32, the test generator of the
+  [services](../../spec/19-services.md), as code and its seed as data. The
+  second word names the source of a library. Two clean roots must give the
+  same plan and the same product bytes. A third root with another seed must
+  name the other source, and none of its products may keep its bytes. The
+  `random` case takes its word from `/dev/urandom` instead and is rejected.
 * **Self-hosting.** The first driver rebuilds `//bootstrap:compiler` in a
   clean root with no cache. No target describes the driver yet, so its
   output cannot repeat the build and the scenario stays unsupported.

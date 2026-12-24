@@ -194,6 +194,11 @@ name the category. Declaring the imports is harmless while the root
 cannot reach them. A clock read in an arm that only x86_64 targets take
 is rejected for every request.
 
+Random input with an explicit seed is ordinary data. The
+[seeded case](../../.x/tests/build/cases/seeded/.config.lyr) of the build
+replay holds a generator and its seed, and the same seed gives the same plan
+and the same product bytes in every clean root.
+
 ## In the workspace driver
 
 `lyren` evaluates every `.config.lyr` this way. Workspace discovery goes up
