@@ -309,6 +309,14 @@ Each case changes one thing next to a row or another case.
 | [box_escape](cases/box_escape.lyr) | box_caller_arena | The arena ends with the call that returns its box: `invalid 5`. The checker accepts it, as MEM.ALLOC.035 records. |
 | [box_escape_cell](cases/box_escape_cell.lyr) | box_escape | A box leaves its arena's scope through a cell: `invalid 5`, MEM.ALLOC.034. |
 | [box_outlived_tree](cases/box_outlived_tree.lyr) | box_escape | A match reads a tree whose arena ended: `invalid 5`. |
+| [box_local_escape](cases/box_local_escape.lyr) | box_caller_arena | Locals end in reverse order, so the arena of the newer local ends while the older one still holds a box of it: `invalid 5`. |
+| [box_match_escape](cases/box_match_escape.lyr) | box_escape | The subject of a match owns its arena, so the box that the arm gives away outlives it: `invalid 5` at the arm. |
+| [box_arm_escape](cases/box_arm_escape.lyr) | box_escape | An arm of a match makes the arena that `build`'s input then owns: `invalid 5`. |
+| [box_result_escape](cases/box_result_escape.lyr) | box_arm_escape | A call makes that arena: `invalid 5`. |
+| [box_scope_escape](cases/box_scope_escape.lyr) | box_escape_cell | The scope's handler makes the arena at the end of a sequence, and the scope still owns it: `invalid 5` where the scope starts. |
+| [box_clause_escape](cases/box_clause_escape.lyr) | box_escape | The input of a constructor clause owns its arena, so the constructed value holds a box that outlives it: `invalid 5`. |
+| [box_held_node](cases/box_held_node.lyr) | box_outlived_tree | main's value is a box of the heap that holds the leaf: `invalid 5`. Its value is not printed. |
+| [box_failed_node](cases/box_failed_node.lyr) | box_held_node | The same leaf as main's failure: `invalid 5` instead of `failed leaf 1`. |
 
 ## Controls
 
@@ -542,6 +550,15 @@ Each of these changes made the replay fail when its cases were added.
 - Ending an arena without asking for the boxes that it still holds. Cases
   box_escape and box_escape_cell then complete.
 - Never marking an arena as ended. Case box_outlived_tree then gives 1.
+- Letting one place no longer own the arena made for its value. Case
+  box_local_escape then completes for a local, box_match_escape for a match,
+  box_clause_escape for a constructor clause, box_scope_escape for a scope,
+  and box_arm_escape and box_result_escape for an input.
+- Ending the arenas of a value that moves. RUN.STORE.047 then ends
+  `invalid 5`.
+- Not looking for a node of an ended arena in a box, or in main's failure.
+  Case box_held_node then gives `box (leaf 1)`, and box_failed_node ends
+  `failed leaf 1`.
 - Consuming the place that the body of an `alloc` scope names, as `attempt`
   does. RUN.STORE.041 and 044 then end `invalid 1`, and 042 and 043
   `invalid 3`.

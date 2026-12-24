@@ -381,7 +381,8 @@ inputs, type parameters, sums, records and overload sets.
   value is followed. A box that leaves by a write to an outer cell, as in
   MEM.ALLOC.034, or in the result of a call that took the arena, as in
   MEM.ALLOC.035, is still accepted, and so is one made under a name that a
-  match binds to a new arena.
+  match binds to a new arena. The [evaluator](../interpret/storage.md)
+  ends such a run as `invalid 5`.
 - **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`
   one that also writes. `ptr.from_ref` derives the first from a `ref`
   origin and `ptr.from_mut` the second from a `mut` origin, as

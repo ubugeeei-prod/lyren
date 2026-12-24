@@ -44,26 +44,31 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
   body gives, since its result is a new value.
 - **Exhaustion.** A request to a full arena raises the failure `oom`. It
   never falls back to the heap. `attempt` catches it, and at main's caller
-  the run ends as `failed oom@315` in case box_full. The slot of a dropped box stays spent,
-  since chapter 25 lets a bump arena keep it and the
+  the run ends as `failed oom@315` in case box_full. The slot of a dropped
+  box stays spent, since chapter 25 lets a bump arena keep it and the
   [generator](../generate/lowering.md) counts the same way.
 - **Recursive sums.** A constructor with a payload of a directly recursive
   sum requests one slot after its payload ran, so `node (leaf 1, leaf 2)`
   takes three. Any other sum holds its payload in line. A node is no
   resource, so its slot shows only when an arena runs out.
-- **Regions.** An arena ends with the binding or the scope that made it,
-  as `let r := arena 3;`, the argument of `build (arena 1)` or
-  `with (alloc (arena 1)) (e)` do, and one that a top-level value holds
-  lasts for the whole run. A box that its arena still holds then has
-  outlived its storage, and so has a request that reaches the arena or a
-  tree node read from it: `invalid 5`. The checker accepts the first in
-  MEM.ALLOC.034 and MEM.ALLOC.035.
+- **Regions.** An arena ends with the first place that holds the value it
+  was made for: a local, an input of a function or of a constructor clause,
+  the subject of a match, or the scope whose handler made it. The arm,
+  sequence, call or record that gives the value to that place owns
+  nothing, so `build (arena 1)` and `build (make 1)` end their arena alike.
+  A value that moves takes its arenas to its next place, and a copy of a
+  provider takes none. One that a top-level value holds lasts for the whole
+  run. A box that its arena still holds then has outlived its storage, and
+  so has a request that reaches the arena or a tree node in the subject of
+  a match, in main's value or in its failure: `invalid 5`. The checker
+  accepts the first in MEM.ALLOC.034 and MEM.ALLOC.035.
 
 Boxes nest at most 16 deep, counted with the sums around them, since a
 drop takes native frames for each level.
 
-Not yet: reading what a box holds, for which no chapter names an
-operation and the checker has none, `vector`, `with unsafe (e)`, and the end
-of an arena that a field, an option or a partial application holds, or
-that a call returned, which this evaluator takes to last until the run
-ends.
+Not yet: reading what a box holds, for which no chapter names an operation
+and the checker has none, `vector`, `with unsafe (e)`, a clause value or a
+future that lends a place through a scope, which is `unsupported 5`, and
+the end of an arena that a clause value, a future or a partial application
+keeps, or that an arm takes out of its subject, which this evaluator takes
+to last until the run ends.
