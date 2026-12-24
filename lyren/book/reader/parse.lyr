@@ -12,9 +12,9 @@ let three_digits :=
 let section_number :=
   | (n : u32) -> (
     let number := n - 320;
-    let width  := match number < 10 with
-      | true  -> 1
-      | false -> 2;
+    let width  := match number / 10 with
+      | 0 -> 1
+      | _ -> 2;
     let value := alloc width;
     let _     := put (value, 0, 48 + number / 10);
     let _     := put (value, width - 1, 48 + number % 10);
@@ -39,41 +39,38 @@ let pages := (
 )
 
 let read_premise :=
-  | (buf : bytes) (pos : u32) -> match matches_at buf "<small>" pos 0 with
-    | false -> (unconditional, pos)
-    | true  -> (
-      let (condition, next) := field_until buf (pos + 7) false "</small>";
+  | (buf : bytes) (pos : u32) -> match pos with
+    | _ when matches_at buf "<small>" pos 0 -> (
+      let (condition, next) := field_until buf (pos + 7) running_text "</small>";
       (given condition, next)
     )
+    | _                                     -> (unconditional, pos)
 
 let read_example :=
   | (buf : bytes) (pos : u32) (digits : bytes) -> (
     let anchor  := consume buf pos "<div class=\"rule\" id=\"R";
     let visible := consume buf (consume buf anchor  digits) "\"><h3><em>R";
     let title   := consume buf (consume buf visible digits) "</em>　";
-    let (name, description) := field_until buf title false "</h3><p>";
-    let (law, details) := field_until buf description false "</p>";
+    let (name, description) := field_until buf title running_text "</h3><p>";
+    let (law, details) := field_until buf description running_text "</p>";
     let (condition, pre) := read_premise buf details;
     let code_start := consume buf pre "<pre>";
-    let (sample, result) := field_until buf code_start true "</pre>";
+    let (sample, result) := field_until buf code_start code_sample "</pre>";
     let outcome := consume buf result "<div class=\"outcome\">";
-    let (answer, next) := field_until buf outcome false "</div></div>";
+    let (answer, next) := field_until buf outcome running_text "</div></div>";
     (rule_example (name, law, condition, sample, answer), next)
   )
 
 let read_examples :=
-  | (buf : bytes) (pos ordinal : u32) : (examples, u32, u32) ->
-    match matches_at buf "</article>" pos 0 with
-      | true  -> (no_examples, pos, ordinal)
-      | false -> (
-        let _ := match 269 < ordinal with
-          | true  -> write 256
-          | false -> 0;
-        let digits := three_digits ordinal;
-        let (body, next) := read_example buf pos digits;
-        let (rest, end, next_id) := read_examples buf next (ordinal + 1);
-        (example (digits, body, rest), end, next_id)
-      )
+  | (buf : bytes) (pos ordinal : u32) : (examples, u32, u32) -> match pos with
+    | _ when matches_at buf "</article>" pos 0 -> (no_examples, pos, ordinal)
+    | _ -> (
+      let _      := require (ordinal < 270);
+      let digits := three_digits ordinal;
+      let (body, next) := read_example buf pos digits;
+      let (rest, end, next_id) := read_examples buf next (ordinal + 1);
+      (example (digits, body, rest), end, next_id)
+    )
 
 let page_start :=
   | (buf : bytes) (pos : u32) (digits section : bytes) -> (
@@ -98,27 +95,20 @@ let page_end :=
     consume buf (consume buf footer digits) "</footer></section>"
   )
 
-let required_count :=
-  | (actual expected : u32) -> match actual = expected with
-    | true  -> 0
-    | false -> write 256
-
 let read_sections :=
   | (buf : bytes) (pos end page ordinal : u32) : pages -> match page with
     | 395 -> (
-      let _ := required_count ordinal 270;
-      let _ := required_count pos     end;
+      let _ := require (ordinal = 270);
+      let _ := require (pos     = end);
       last_page
     )
     | _   -> (
       let digits  := three_digits page;
       let section := section_number page;
       let title   := page_start buf pos digits section;
-      let (label, first) := field_until buf title false "</h2>";
+      let (label, first) := field_until buf title running_text "</h2>";
       let (items, footer, next_id) := read_examples buf first ordinal;
-      let _ := match next_id = ordinal with
-        | true  -> write 256
-        | false -> 0;
+      let _    := require (ordinal < next_id);
       let next := page_end buf footer digits;
       let rest := read_sections buf next end (page + 1) next_id;
       rule_section (digits, section, label, items, rest)

@@ -16,25 +16,22 @@ let anchor_char :=
     | _                  -> x - 48 < 10
 
 let anchor_end :=
-  | (buf : bytes) (i : u32) : u32 -> match anchor_char (get (buf, i)) with
-    | true  -> anchor_end buf (i + 1)
-    | false -> i
+  | (buf : bytes) (i : u32) : u32 -> match i with
+    | _ when anchor_char (get (buf, i)) -> anchor_end buf (i + 1)
+    | _                                 -> i
 
 let page_anchor :=
   | (buf : bytes) -> (
     let start := consume buf 0 "<section id=\"";
     let end   := anchor_end buf start;
-    let _     := match start = end with
-      | true  -> write 256
-      | false -> 0;
-    let next := consume buf end "\"";
-    let _    := match get (buf, next) with
+    let _     := require (start < end);
+    let next  := consume buf end "\"";
+    let _     := match get (buf, next) with
       | 62 -> 0
       | _  -> (
         let ch := consume buf next " data-ch=\"";
-        match get (buf, ch) - 65 < 8 with
-          | true  -> consume buf (ch + 1) "\">"
-          | false -> write 256
+        let _  := require (get (buf, ch) - 65 < 8);
+        consume buf (ch + 1) "\">"
       );
     copy_range buf start end
   )
@@ -49,12 +46,10 @@ let heading_start :=
 // Preserve their original spelling when rendering in text context.
 let page_title :=
   | (buf : bytes) (start : u32) (closing : bytes) -> (
-    let end   := field_end buf start false false;
+    let end   := field_end buf start running_text;
     let _     := consume buf end closing;
     let title := copy_range buf start end;
-    let _     := match doc_content title with
-      | true  -> 0
-      | false -> write 256;
+    let _     := require (doc_content title);
     heading_html title
   )
 
@@ -70,15 +65,14 @@ let check_footer :=
   | (buf : bytes) (end n : u32) -> (
     let prefix := "<footer>";
     let suffix := "</footer></section>";
-    let _      := match end < size prefix + size suffix with
-      | true  -> write 256
-      | false -> 0;
-    let pos   := end - size suffix;
+    let pos    := match end with
+      | _ when end < size prefix + size suffix -> write 256
+      | _                                      -> end - size suffix;
     let _     := consume buf pos suffix;
     let start := footer_start buf pos n;
-    match start < size prefix with
-      | true  -> write 256
-      | false -> consume buf (start - size prefix) prefix
+    match start with
+      | _ when start < size prefix -> write 256
+      | _                          -> consume buf (start - size prefix) prefix
   )
 
 let page_info :=
@@ -94,7 +88,7 @@ let page_info :=
       | _ -> (
         let _     := check_footer buf end n;
         let start := heading_start buf "<h2><em>" 0;
-        let stop  := field_end buf start false false;
+        let stop  := field_end buf start running_text;
         let label := heading_html (copy_range buf start stop);
         let title := consume buf stop "</em>";
         page_entry (id, label, page_title buf title "</h2>")
@@ -106,20 +100,17 @@ let unique_anchor :=
     | end_contents -> 0
     | listed (entry, rest) -> (
       let page_entry (other, _, _) := entry;
-      match true with
-        | _ when size id = size other -> match doc_id_equal id other 0 with
-          | true  -> write 256
-          | false -> unique_anchor id rest
-        | _                           -> unique_anchor id rest
+      match size id - size other with
+        | 0 when doc_id_equal id other 0 -> write 256
+        | _                              -> unique_anchor id rest
     )
 
 // A new or missing section must not silently truncate the directory.
 let expect_boundary :=
-  | (marker : bytes) (i : u32) : u32 -> match i = size marker with
-    | true  -> 0
-    | false -> match read 0 = get (marker, i) with
-      | true  -> expect_boundary marker (i + 1)
-      | false -> write 256
+  | (marker : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size marker          -> 0
+    | _ when read 0 = get (marker, i) -> expect_boundary marker (i + 1)
+    | _                               -> write 256
 
 // The draft has more pages than the bootstrap call stack has frames.
 let reading_order :=
@@ -137,23 +128,26 @@ let section_bytes :=
     match x with
       | 4294967295 -> write 256
       | 0          -> write 256
-      | 62 when 8 < n -> match matches_at buf close (n - 9) 0 with
-        | true  -> n + 1
-        | false -> section_bytes buf close (n + 1)
-      | _             -> section_bytes buf close (n + 1)
+      | 62 when ends_with buf close n -> n + 1
+      | _                             -> section_bytes buf close (n + 1)
   )
 
+// Whether the closing tag ends at byte n.
+let ends_with :=
+  | (buf close : bytes) (n : u32) : bool -> match n with
+    | _ when n < 9 -> false
+    | _            -> matches_at buf close (n - 9) 0
+
 let read_contents :=
-  | (buf close : bytes) (n last : u32) (seen : contents) : contents ->
-    match last < n with
-      | true  -> (
-        let _ := expect_boundary "<script>" 0;
-        reading_order seen end_contents
-      )
-      | false -> (
-        let end   := section_bytes buf close 0;
-        let entry := page_info buf end n;
-        let page_entry (id, _, _) := entry;
-        let _ := unique_anchor id seen;
-        read_contents buf close (n + 1) last (listed (entry, seen))
-      )
+  | (buf close : bytes) (n last : u32) (seen : contents) : contents -> match n with
+    | _ when last < n -> (
+      let _ := expect_boundary "<script>" 0;
+      reading_order seen end_contents
+    )
+    | _ -> (
+      let end   := section_bytes buf close 0;
+      let entry := page_info buf end n;
+      let page_entry (id, _, _) := entry;
+      let _ := unique_anchor id seen;
+      read_contents buf close (n + 1) last (listed (entry, seen))
+    )
