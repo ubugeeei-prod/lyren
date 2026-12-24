@@ -5,6 +5,7 @@ root with a driver packed from this revision.
 
 ## Bootstrap language
 
+The compiler and its tools are written in [S0](../../.x/spec/s0/README.md).
 `lyren exec FILE < /dev/null` runs an example. Both write the letter A.
 
 | Example | What it shows |
