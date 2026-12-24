@@ -1,0 +1,249 @@
+// The scheduler model of lyren/.x/spec/29-concurrency.md, and the rules that
+// its suite breaks.
+let main :=
+  | (_ : u32) : u32 -> (
+    let first := "event act slots lock history scope run ";
+    let last  := "claims listing rows near";
+    let rules := [choices, closings, owners, locks, attempts, reports];
+    replay (model (
+      name    := "concurrency",
+      modules := append_bytes first last,
+      rules   := rules,
+    ))
+  )
+
+// Which event decides at a boundary.
+let choices : [control] := [
+  control (
+    rule  := "the parent before the clock",
+    right := lines ["        | true  -> [act.cancellation]"],
+    wrong := lines [
+      "        | true  -> match late with",
+      "          | []       -> [act.cancellation]",
+      "          | [_, .._] -> late",
+    ],
+  ),
+  control (
+    rule  := "a request before the reports",
+    right := "| [end, .._] -> obey end s",
+    wrong := "| [end, .._] -> judge aim at s |> obey end",
+  ),
+  control (
+    rule  := "a deadline at its instant",
+    right := "instant < at + 1",
+    wrong := "instant < at",
+  ),
+  control (
+    rule  := "the input order of a tie",
+    right := "match child < first with",
+    wrong := "match child < 0 with",
+  ),
+  control (
+    rule  := "a failure that wins a race",
+    right := "match first_of failed < winner with",
+    wrong := "match first_of failed < 0 with",
+  ),
+  control (
+    rule  := "a join that waits for every value",
+    right := lines [
+      "      | []       -> [act.success held]",
+      "      | [_, .._] -> []",
+    ],
+    wrong := lines [
+      "      | []       -> [act.success held]",
+      "      | [_, .._] -> match held with",
+      "        | []       -> []",
+      "        | [_, .._] -> [act.success held]",
+    ],
+  ),
+]
+
+// What a scope does between its decision and its outcome.
+let closings : [control] := [
+  control (
+    rule  := "the mask of a scope that closes",
+    right := "| closing _ -> note (act.remember end) s",
+    wrong := "| closing _ -> decide end s",
+  ),
+  control (
+    rule  := "a stop for each unfinished child",
+    right := "|> stop_all (all slots.running s)",
+    wrong := "|> stop_all []",
+  ),
+  control (
+    rule  := "the wait for a child that has to stop",
+    right := lines [
+      "      |> slots.followed line",
+      "      |> slots.followed (all slots.stopping s)",
+    ],
+    wrong := lines ["      |> slots.followed line"],
+  ),
+  control (
+    rule  := "the wait for a cleanup",
+    right := lines [
+      "    all slots.owing s",
+      "      |> slots.followed line",
+    ],
+    wrong := lines ["    line"],
+  ),
+  control (
+    rule  := "the winner over a loser that fails",
+    right := "|> record history.sibling child",
+    wrong := "|> enter (closing (act.failure child))",
+  ),
+  control (
+    rule  := "a failed cleanup over a success",
+    right := "|> enter (closing (act.unclean child))",
+    wrong := "",
+  ),
+  control (
+    rule  := "the first failure over a failed cleanup",
+    right := "| [] -> record what child s",
+    wrong := "| [] -> enter (closing (act.unclean child)) s",
+  ),
+  control (
+    rule  := "one publication",
+    right := "note (act.publish end) s |> enter closed",
+    wrong := "note (act.publish end) s",
+  ),
+]
+
+// Who releases what, and how often a continuation runs.
+let owners : [control] := [
+  control (
+    rule  := "the release of a value that lost",
+    right := "release_all (all slots.held s |> slots.without (act.delivered end))",
+    wrong := "release_all []",
+  ),
+  control (
+    rule  := "the release of a value that is late",
+    right := "stopping child s |> note (act.release child)",
+    wrong := "stopping child s",
+  ),
+  control (
+    rule  := "an acquisition that is free until it commits",
+    right := "| event.asks     _     -> s",
+    wrong := "| event.asks     child -> mark slots.owing child s",
+  ),
+  control (
+    rule  := "a cleanup from the commit of an acquisition",
+    right := "| event.acquires child -> mark slots.owing child s",
+    wrong := "| event.acquires _     -> s",
+  ),
+  control (
+    rule  := "one resumption",
+    right := "| false -> note (act.reject child) s",
+    wrong := "| false -> note (act.resume child) s",
+  ),
+  control (
+    rule  := "the refusal of a copy with plain data",
+    right := lines [
+      "  | (child : u32) (_ : event.capture) (s : scope) : scope ->",
+      "    note (act.reject child) s",
+    ],
+    wrong := lines [
+      "  | (child : u32) (what : event.capture) (s : scope) : scope ->",
+      "    match what with",
+      "      | event.trivial -> s",
+      "      | event.linear  -> note (act.reject child) s",
+    ],
+  ),
+]
+
+let locks : [control] := [
+  control (
+    rule  := "the undo of a write without a commit",
+    right := "|> lock.undo child",
+    wrong := "",
+  ),
+  control (
+    rule  := "the poison before the unlock",
+    right := "| true  -> poison before |> unlock",
+    wrong := "| true  -> unlock before |> poison",
+  ),
+  control (
+    rule  := "a recovery handle for poisoned data",
+    right := "| poisoned -> act.recovery owner",
+    wrong := "| poisoned -> act.guard    owner",
+  ),
+  control (
+    rule  := "the poison after a check that fails",
+    right := "| event.misses   _     -> s",
+    wrong := "| event.misses   _     -> lock_of s |> lock.repair |> locked s",
+  ),
+]
+
+let attempts : [control] := [
+  control (
+    rule  := "the end of retries at a poisoned lock",
+    right := "| _ when poisoned s                 -> decide (act.failure number) s",
+    wrong := "",
+  ),
+  control (
+    rule  := "the cleanup of an attempt before the next one",
+    right := "| _ when busy s |> slots.has number -> s",
+    wrong := "",
+  ),
+  control (
+    rule  := "the first attempt in the count",
+    right := "| _ when number < attempts ->",
+    wrong := "| _ when number < attempts + 1 ->",
+  ),
+  control (
+    rule  := "a request during a pause",
+    right := "| pausing _ -> decide end s",
+    wrong := "| pausing _ -> s",
+  ),
+  control (
+    rule  := "one deadline for all attempts",
+    right := lines ["    note (act.start number) s"],
+    wrong := lines [
+      "    let scope (_, now, marks, key, events, acts) := s;",
+      "    scope (limited (at + 8), now, marks, key, events, acts)",
+      "      |> note (act.start number)",
+    ],
+  ),
+  control (
+    rule  := "a new time for each attempt",
+    right := "trying (number, later at each)",
+    wrong := "trying (number, each)",
+  ),
+  control (
+    rule  := "the end of an attempt before its value",
+    right := "| _ when past at until -> stop_all",
+    wrong := lines [
+      "| _ when all slots.held s |> slots.has number ->",
+      "        decide (act.success [number]) s",
+      "      | _ when past at until -> stop_all",
+    ],
+  ),
+]
+
+let reports : [control] := [
+  control (
+    rule  := "the other failures of a join",
+    right := "keep_all (all slots.failed s |> slots.without (act.primary end))",
+    wrong := "keep_all []",
+  ),
+  control (
+    rule  := "the latest event in a full history",
+    right := "| _ -> early (room - 1) others [latest]",
+    wrong := "| _ -> early room events []",
+  ),
+  control (
+    rule  := "a history without room",
+    right := lines [
+      "    | [latest, ..others] -> match room with",
+      "      | 0 -> []",
+    ],
+    wrong := lines [
+      "    | [latest, ..others] -> match room with",
+      "      | 0 -> [latest]",
+    ],
+  ),
+  control (
+    rule  := "the link to an event that was omitted",
+    right := "cause branch events",
+    wrong := "0",
+  ),
+]

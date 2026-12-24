@@ -1,0 +1,117 @@
+// The secondary events of a scope. Its outcome is not among them, so a store
+// that is full loses nothing that somebody has to get.
+let env.package.num.digits.(decimal)
+
+let env.package.text.copy.(concat, join)
+
+let {public} kind := (
+  | sibling
+  | cancellation
+  | rollback
+  | cleanup
+  | retry
+)
+
+let {public} event := new (
+  ordinal : u32,
+  parent  : u32,
+  branch  : u32,
+  kind    : kind,
+)
+
+// Events are in a list with the latest one in front, and the ordinals count
+// from 1. The parent of an event is the last one of the same branch, or 0 for
+// the outcome.
+let {public} add :=
+  | (what : kind) (branch : u32) (events : [event]) : [event] -> (
+    let latest := event (
+      ordinal := count events + 1,
+      parent  := cause branch events,
+      branch  := branch,
+      kind    := what,
+    );
+    [latest, ..events]
+  )
+
+let count :=
+  | (events : [event]) : u32 -> match events with
+    | [] -> 0
+    | [event (ordinal := last, ..), .._] -> last
+
+let cause :=
+  | (place : u32) (events : [event]) : u32 -> match events with
+    | [] -> 0
+    | [event (ordinal := number, branch := branch, ..), ..rest] ->
+      match branch = place with
+        | true  -> number
+        | false -> cause place rest
+
+// A store with room for some events has the first ones and the latest.
+let kept :=
+  | (room : u32) (events : [event]) : [event] -> match events with
+    | [] -> []
+    | [latest, ..others] -> match room with
+      | 0 -> []
+      | _ -> early (room - 1) others [latest]
+
+// The events up to an ordinal, in front of a list.
+let early :=
+  | (stop : u32) (events result : [event]) : [event] -> match events with
+    | [] -> result
+    | [first, ..rest] -> match stop < count [first] with
+      | true  -> early stop rest result
+      | false -> early stop rest [first, ..result]
+
+// What such a store says: the ordinals that it has, or its events as the
+// chapter writes them, and how many it omitted.
+let {public} ordinals :=
+  | (room : u32) (events : [event]) : bytes -> (
+    let shown := kept room events;
+    numbers shown |> join "," |> told events shown
+  )
+
+let {public} words :=
+  | (room : u32) (events : [event]) : bytes -> (
+    let shown := kept room events;
+    tuples shown |> join " " |> told events shown
+  )
+
+let told :=
+  | (events shown : [event]) (text : bytes) : bytes -> (
+    let entries := match shown with
+      | []       -> "empty"
+      | [_, .._] -> text;
+    concat [entries, " omitted ", decimal (count events - length shown 0)]
+  )
+
+let length :=
+  | (events : [event]) (sum : u32) : u32 -> match events with
+    | []          -> sum
+    | [_, ..rest] -> length rest (sum + 1)
+
+let numbers :=
+  | ([] : [event]) : [bytes] -> []
+  | [first, ..rest]          -> [count [first] |> decimal, ..numbers rest]
+
+let tuples :=
+  | ([] : [event]) : [bytes] -> []
+  | [first, ..rest]          -> [tuple first, ..tuples rest]
+
+let tuple :=
+  | (from : event) : bytes -> (
+    let event (
+      ordinal := number,
+      parent  := above,
+      branch  := place,
+      kind    := what,
+    ) := from;
+    let parts := [decimal number, decimal above, decimal place, name what];
+    concat ["(", join ", " parts, ")"]
+  )
+
+let name :=
+  | (sibling : kind) : bytes -> "sibling"
+  | cancellation             -> "cancellation"
+  | rollback                 -> "rollback"
+  | cleanup -> "cleanup"
+  | retry   -> "retry"

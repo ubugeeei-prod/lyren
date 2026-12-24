@@ -1,0 +1,220 @@
+// A reference model is a program that replays the rows of a scenario file by
+// the rules of a chapter, and says for each claim of a row whether it holds.
+// Its suite wants every claim to hold. Then it breaks one rule of the model at
+// a time, and each time a claim has to fail. The whole listing is pinned.
+
+// A rule, its text in the model, and what stands there without the rule.
+let control := new (rule : bytes, right : bytes, wrong : bytes)
+
+// The sources of a model are in lyren/.x/runner/NAME/ and its rows in
+// lyren/.x/tests/NAME.jsonl. Its modules come first, in an order that declares
+// a type before another one uses it. Then main.lyr ends the unit. The rules
+// are in groups, since one function has room for a few of them only.
+let model := new (name : bytes, modules : bytes, rules : [[control]])
+
+// Some lines of a source.
+let lines :=
+  | ([] : [bytes]) : bytes -> ""
+  | [first, ..rest]        -> append_bytes first (append_bytes "\n" (lines rest))
+
+// A shared file below lyren/ and the module that it becomes.
+let library_file := new (bytes, bytes)
+
+let library := [
+  library_file ("std/cmp/cmp", "package.cmp"),
+  library_file ("std/num/digits", "package.num.digits"),
+  library_file ("std/text/ascii", "package.text.ascii"),
+  library_file ("std/text/scan", "package.text.scan"),
+  library_file ("std/text/find", "package.text.find"),
+  library_file ("std/text/copy", "package.text.copy"),
+  library_file ("std/text/list", "package.text.list"),
+  library_file ("std/text/split", "package.text.split"),
+  library_file ("std/io/print", "package.io.print"),
+  library_file ("std/io/input", "package.io.input"),
+  library_file (".x/runner/scenarios", "runner.scenarios"),
+  library_file (".x/runner/notes", "runner.notes"),
+]
+
+let replay :=
+  | (from : model) : u32 -> (
+    let model (name := name, modules := modules, rules := rules) := from;
+    let _       := select_output 2;
+    let _       := require (argc 0 = 3) "usage: models LOWER0 DIR";
+    let dir     := append_bytes (path_arg 2) "/";
+    let _       := join_model dir name modules;
+    let listing := append_bytes dir "listing";
+    let fd      := checked (open_file listing 577 384) listing;
+    let _       := in_child dir name fd holds_whole;
+    let count   := each_group dir name fd rules 0;
+    let _       := checked (host_close fd) listing;
+    let pinned  := append_bytes "tests/compiler/models/" (append_bytes name ".txt");
+    let _       := identical pinned listing;
+    let _       := show (append_bytes name " model: every claim holds, and ");
+    let _       := show (digits count);
+    show " broken rules were noticed\n"
+  )
+
+let join_model :=
+  | (dir name modules : bytes) : u32 -> (
+    let unit   := append_bytes dir "model.lyr";
+    let buffer := alloc 32768;
+    let fd     := checked (open_file unit 577 384) unit;
+    let _      := join_library fd buffer library;
+    let _      := join_modules fd buffer name modules 0;
+    let _      := source_part fd buffer (source_of name "main");
+    checked (host_close fd) unit
+  )
+
+let source_of :=
+  | (name leaf : bytes) : bytes ->
+    source_path (append_bytes "lyren/.x/runner/" (append_bytes name "/")) leaf
+
+// End the module of the source joined so far. .x/join.sh takes the name of a
+// module from its package, and lyren/.x is in none.
+let close_module :=
+  | (fd : u32) (name : bytes) : u32 -> (
+    let header := append_bytes "\nlet env.module := env." (append_bytes name "\n");
+    write_part fd header 0 (size header)
+  )
+
+let join_library :=
+  | (fd : u32) (buffer : bytes) (files : [library_file]) : u32 -> match files with
+    | [] -> 0
+    | [library_file (path, name), ..rest] -> (
+      let _ := source_part fd buffer (source_path "lyren/" path);
+      let _ := close_module fd name;
+      join_library fd buffer rest
+    )
+
+let join_modules :=
+  | (fd : u32) (buffer name modules : bytes) (at : u32) : u32 ->
+    match list_entry_at modules at with
+      | no_entry -> 0
+      | one_entry (leaf, next) -> (
+        let path := append_bytes "runner." (append_bytes name ".");
+        let _    := source_part fd buffer (source_of name leaf);
+        let _    := close_module fd (append_bytes path leaf);
+        join_modules fd buffer name modules next
+      )
+
+// What a child of the suite does with the model.
+let task := (
+  | holds_whole
+  | breaks control
+)
+
+// Memory is never given back, so each run of the model has a process of its
+// own. All of them write to the listing.
+let in_child :=
+  | (dir name : bytes) (fd : u32) (use : task) : u32 -> (
+    let step := match use with
+      | holds_whole -> name
+      | breaks what -> rule_of what;
+    let pid := checked (host_fork 0) step;
+    match pid with
+      | 0 -> (
+        let _ := match use with
+          | holds_whole -> show_model dir name fd
+          | breaks what -> show_broken dir name fd what;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 step
+  )
+
+let rule_of :=
+  | (control (rule := rule, ..) : control) : bytes -> rule
+
+let each_group :=
+  | (dir name : bytes) (fd : u32) (rules : [[control]]) (count : u32) : u32 ->
+    match rules with
+      | [] -> count
+      | [first, ..rest] ->
+        each_control dir name fd first count |> each_group dir name fd rest
+
+let each_control :=
+  | (dir name : bytes) (fd : u32) (controls : [control]) (count : u32) : u32 ->
+    match controls with
+      | [] -> count
+      | [first, ..rest] -> (
+        let _ := breaks first |> in_child dir name fd;
+        each_control dir name fd rest (count + 1)
+      )
+
+let show_model :=
+  | (dir name : bytes) (fd : u32) : u32 -> (
+    let text := append_bytes dir "model.lyr" |> listing_of dir name;
+    let _    := write_part fd text 0 (size text);
+    match failures 2 text "" 0 0 with
+      | 0 -> 0
+      | _ -> append_bytes "the model does not hold: " name |> fail
+  )
+
+let show_broken :=
+  | (dir name : bytes) (fd : u32) (use : control) : u32 -> (
+    let control (rule := rule, right := right, wrong := wrong) := use;
+    let head := append_bytes "without " (append_bytes rule "\n");
+    let _    := write_part fd head 0 (size head);
+    let unit := replaced dir right wrong;
+    let text := listing_of dir name unit;
+    match failures fd text "" 0 0 with
+      | 0 -> append_bytes "nothing fails without " rule |> fail
+      | _ -> 0
+  )
+
+// Compile a model and give it its rows.
+let listing_of :=
+  | (dir name unit : bytes) : bytes -> (
+    let rows    := append_bytes "lyren/.x/tests/" (append_bytes name ".jsonl");
+    let program := compile dir unit "model";
+    let output  := append_bytes dir "output";
+    let _       := run dir program rows output false 0;
+    load output
+  )
+
+// The model with one part exchanged. A part that is there twice could be
+// another rule.
+let replaced :=
+  | (dir right wrong : bytes) : bytes -> (
+    let text := append_bytes dir "model.lyr" |> load_within 131072;
+    let _    := match times text right 0 0 with
+      | 0 -> append_bytes "not in the model: " right |> fail
+      | 1 -> 0
+      | _ -> append_bytes "twice in the model: " right |> fail;
+    let unit := append_bytes dir "broken.lyr";
+    let _    := edited text right wrong |> save unit;
+    unit
+  )
+
+// How often a part stands in a text at or after i.
+let times :=
+  | (text wanted : bytes) (i count : u32) : u32 -> match true with
+    | _ when size text < i + size wanted -> count
+    | _ when stands_at text wanted i 0   -> times text wanted (i + 1) (count + 1)
+    | _                                  -> times text wanted (i + 1) count
+
+// Count the claims that fail, and write each one below the first line of its
+// timeline. A line without an indentation starts a timeline.
+let failures :=
+  | (fd : u32) (text head : bytes) (at count : u32) : u32 ->
+    match at < size text with
+      | false -> count
+      | true  -> (
+        let stop := find text 10 at;
+        let next := stop + 1;
+        match true with
+          | _ when stands_at text "  fails " at 0 -> (
+            let _ := write_line fd "  " head;
+            let _ := slice text at stop |> write_line fd "  ";
+            failures fd text "" next (count + 1)
+          )
+          | _ when get (text, at) = 32 -> failures fd text head next count
+          | _ -> failures fd text (slice text at stop) next count
+      )
+
+let write_line :=
+  | (fd : u32) (indent text : bytes) : u32 -> match size text with
+    | 0 -> 0
+    | _ -> (
+      let line := append_bytes indent (append_bytes text "\n");
+      write_part fd line 0 (size line)
+    )
