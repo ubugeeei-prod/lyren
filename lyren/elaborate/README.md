@@ -110,7 +110,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-163,400 bytes and 42,100 tokens, the settling filter 78,100 bytes
+168,800 bytes and 43,600 tokens, the settling filter 78,100 bytes
 and 21,500 tokens, and the parse filter 96,000 bytes and 26,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -164,9 +164,10 @@ compiler, lower it and link it.
 An image holds a header, the source and the node records, which load at
 the addresses they had in the parser's arena. [tree.lyr](tree.lyr) names
 the node kinds that its readers use, and the image carries the parser's
-own codes for its first thirty-five kinds, up to the hole, the last one
-that a reader reads, so a renumbered kind fails the load instead of
-misreading a tree. A malformed image is an unsupported tree.
+own codes for its first thirty-five kinds, up to the hole, so a renumbered
+kind fails the load instead of misreading a tree. The row of several
+effects, the one later kind that a reader reads, travels unchecked. A
+malformed image is an unsupported tree.
 The parse filter also writes facts that need no type into the node
 records, so each is computed once and its code takes no room in the
 readers: the code of the prelude word that a name spells, how many bits
@@ -359,12 +360,12 @@ or an exhausted limit is never a rejection.
 | --- | --- |
 | `declarations` | 1,024 in 1,024 name buckets |
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
-| `types` | 4,096 records of 16 bytes |
+| `types` | 4,096 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable |
 | `steps` | 400,000 in each filter. A step of a [layout query](#layout-queries) takes eight of them |
 | `depth` | 240 native frames that nested walks take, 48 levels of a type or a parameter summary, and 37 to 74 of an expression in the checker, which starts at 16 |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
-| `solutions` | 128 solved effect variables in the calls being checked |
+| `solutions` | 128 rows in the calls being checked: what was found for an effect variable, or what an argument allows it |
 | `resolutions` | 256 `default` calls in a unit |
 | `references` | 8,192 references between declarations, in the group filter |
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |

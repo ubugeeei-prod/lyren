@@ -1,0 +1,662 @@
+// EFF.ROW - chapters 28 and 42: a call solves the effect variables of the
+// function that it uses. Each use has variables of its own, and each solution
+// lies between what the arguments add to it and what they allow.
+
+// Chapter 42 keeps each instantiation separate. Both arguments are run, the
+// first one with a function that logs and the second with a pure one.
+let two_uses := (
+  id := "EFF.ROW.014",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let duo :=
+      | (h : (u32 -> u32 / log) -> u32 -> u32 / log) (k : (u32 -> u32) -> u32 -> u32) ->
+        h noisy 1 + k quiet 2
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let main :=
+      | () -> duo run run
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// Two locals give one function two types.
+let typed_locals := (
+  id := "EFF.ROW.015",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let main :=
+      | () -> (
+        let loud : (u32 -> u32 / log) -> u32 -> u32 / log := run;
+        let calm : (u32 -> u32) -> u32 -> u32 := run;
+        loud noisy 1 + calm quiet 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// A local without a type keeps the variable, and each use of it solves its own.
+let used_twice := (
+  id := "EFF.ROW.016",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let main :=
+      | () -> (
+        let held := run;
+        held noisy 1 + held quiet 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// The use that logs says nothing about the pure one, and the other way around.
+let second_use_logs := (
+  id := "EFF.ROW.017",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let use : u32 -> u32 :=
+      | n -> (
+        let held := run;
+        held quiet n + held noisy n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 13, text := ":"),
+    message := "The second use of held logs, and use is pure.",
+  ),
+)
+
+// The effects of noisy are known, and a later argument still solves b.
+let later_input := (
+  id := "EFF.ROW.018",
+  source := raw """
+    let mix :=
+      | {a : effect} {b : effect} (f : u32 -> u32 / a) (g h : u32 -> u32 / b) (x : u32)
+        : u32 / a -> f x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let use : u32 -> u32 / log :=
+      | n -> (
+        let held := mix noisy quiet;
+        held quiet n
+      )
+
+    let main :=
+      | () -> use 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2", native := pending),
+)
+
+// What the first argument adds is not lost while b is open.
+let later_input_logs := (
+  id := "EFF.ROW.019",
+  source := raw """
+    let mix :=
+      | {a : effect} {b : effect} (f : u32 -> u32 / a) (g h : u32 -> u32 / b) (x : u32)
+        : u32 / a -> f x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let use : u32 -> u32 :=
+      | n -> (
+        let held := mix noisy quiet;
+        held quiet n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 14, text := ":"),
+    message := "The call of held logs, and use is pure.",
+  ),
+)
+
+// A region that an argument solves leaves the variable of a later input open.
+let later_region := (
+  id := "EFF.ROW.020",
+  source := raw """
+    let bump :=
+      | {e : effect} (c : ref {r} (cell u32)) (f g : u32 -> u32 / e) -> (
+        cell.set c 1;
+        f (g 8)
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let use : ref (cell u32) -> u32 / state :=
+      | c -> (
+        let held := bump c quiet;
+        held quiet
+      )
+
+    let main :=
+      | () -> use (cell (u32 0))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "10", native := pending),
+)
+
+// Effects that are known already join those of a later argument.
+let added_later := (
+  id := "EFF.ROW.021",
+  source := raw """
+    let both :=
+      | {e : effect} (f g : u32 -> u32 / e) (x : u32) -> f (g x)
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let use : (u32 -> u32) -> u32 :=
+      | h -> h 1
+
+    let main :=
+      | () -> use (both noisy quiet)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 17, text := "(both"),
+    message := "The function that both gives logs like noisy, and h is pure.",
+  ),
+)
+
+// So the type that waits for the second argument allows more there than the first
+// one adds.
+let joined_later := (
+  id := "EFF.ROW.022",
+  source := raw """
+    let both :=
+      | {e : effect} (f g : u32 -> u32 / e) (x : u32) -> f (g x)
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let main :=
+      | () -> (
+        let held := both noisy;
+        held quiet 1 + held noisy 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "8", native := pending),
+)
+
+// A result whose type is not known yet keeps the effects too.
+let result_logs := (
+  id := "EFF.ROW.023",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let use : (u32 -> u32) -> u32 :=
+      | g -> g 1
+
+    let made :=
+      | () -> run noisy
+
+    let main :=
+      | () -> use (made ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 17, text := "(made"),
+    message := "made gives a function that logs, and g is pure.",
+  ),
+)
+
+// So does the value of a match, whichever arm gives it.
+let arm_logs := (
+  id := "EFF.ROW.024",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let use : (u32 -> u32) -> u32 :=
+      | g -> g 1
+
+    let main :=
+      | () -> (
+        let held := match true with
+          | true  -> none
+          | false -> some (run noisy);
+        match held with
+          | none   -> 1
+          | some f -> use f
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 20, text := "use f"),
+    message := "The function in held logs, and g is pure.",
+  ),
+)
+
+// run may take any function, but only_log no more than one that logs, so the
+// value of the match is no better than the second arm.
+let arm_allows := (
+  id := "EFF.ROW.025",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let only_log : (u32 -> u32 / log) -> u32 -> u32 / log :=
+      | f x -> f x
+
+    let boom :=
+      | (n : u32) : u32 -> fail "no"
+
+    let main :=
+      | () -> (
+        let held := match true with
+          | true  -> run
+          | false -> only_log;
+        held boom 1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 15, text := "boom"),
+    message := "boom fails, and only_log takes a function that logs.",
+  ),
+)
+
+// loud allows e to log and calm does not, so e is pure in both orders.
+let least := (
+  id := "EFF.ROW.026",
+  source := raw """
+    let pick :=
+      | {e : effect} (g : (u32 -> u32 / e) -> u32 / log) (h : (u32 -> u32 / e) -> u32)
+        (f : u32 -> u32 / e) -> g f + h f
+
+    let loud : (u32 -> u32 / log) -> u32 / log :=
+      | g -> (
+        log "a";
+        g 1
+      )
+
+    let calm : (u32 -> u32) -> u32 :=
+      | g -> g 1
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let main :=
+      | () -> pick loud calm quiet
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", native := pending),
+)
+
+// What an argument takes bounds e from above, so no later one adds more.
+let allowed := (
+  id := "EFF.ROW.027",
+  source := raw """
+    let higher :=
+      | {e : effect} (g : (u32 -> u32 / e) -> u32) (f : u32 -> u32 / e) -> g f
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let use : (u32 -> u32) -> u32 :=
+      | g -> g 1
+
+    let main :=
+      | () -> higher use noisy
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 14, text := "noisy"),
+    message := "use takes a pure function, so e is pure.",
+  ),
+)
+
+// The order of the arguments changes nothing.
+let allowed_first := (
+  id := "EFF.ROW.028",
+  source := raw """
+    let after :=
+      | {e : effect} (f : u32 -> u32 / e) (g : (u32 -> u32 / e) -> u32) -> g f
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let use : (u32 -> u32) -> u32 :=
+      | g -> g 1
+
+    let main :=
+      | () -> after noisy use
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 14, text := "use"),
+    message := "noisy logs, and use takes a pure function.",
+  ),
+)
+
+// A function inside an option solves the variable as one alone does.
+let under_option := (
+  id := "EFF.ROW.029",
+  source := raw """
+    let given :=
+      | {e : effect} (o : option (u32 -> u32 / e)) (x : u32) : u32 / e -> match o with
+        | some f -> f x
+        | none   -> x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let use : u32 -> u32 :=
+      | n -> given (some noisy) n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 12, text := ":"),
+    message := "given runs noisy, and use is pure.",
+  ),
+)
+
+// So does one inside a product, and a product keeps the effects.
+let in_product := (
+  id := "EFF.ROW.030",
+  source := raw """
+    let keep :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> (f, x)
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let use : u32 -> u32 :=
+      | n -> match keep noisy n with
+        | (f, x) -> f x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 10, text := ":"),
+    message := "The function in the product logs, and use is pure.",
+  ),
+)
+
+// The payload of a failure goes through a variable as the other effects do.
+let bound_payload := (
+  id := "EFF.ROW.031",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let boom :=
+      | (n : u32) : u32 -> fail (n + 1)
+
+    let main :=
+      | () -> with attempt (run boom 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "err 4", native := pending),
+)
+
+// The a of flip stands for the callback of run, so the effects of noisy reach the
+// variable of flip through it.
+let generic_use := (
+  id := "EFF.ROW.032",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let flip :=
+      | {e : effect} (f : a -> b -> c / e) (x : b) (y : a) -> f y x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let use : u32 -> u32 :=
+      | n -> flip run n noisy
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 13, text := ":"),
+    message := "flip runs noisy through run, and use is pure.",
+  ),
+)
+
+// Two of them held in a local are open in every use of it.
+let generic_held := (
+  id := "EFF.ROW.033",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let flip :=
+      | {e : effect} (f : a -> b -> c / e) (x : b) (y : a) -> f y x
+
+    let noisy :=
+      | (n : u32) -> (
+        log "a";
+        n + 1
+      )
+
+    let quiet :=
+      | (n : u32) -> n + 1
+
+    let use : u32 -> u32 :=
+      | n -> (
+        let held := flip (flip run);
+        held quiet n
+      )
+
+    let main :=
+      | () -> (
+        let held := flip (flip run);
+        held noisy 1 + use 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// The type of each local names that of the one before three times, so v12 holds
+// the variable of run in over half a million places. Each walk over it takes a
+// part once.
+let shared_parts := (
+  id := "EFF.ROW.034",
+  source := raw """
+    let run :=
+      | {e : effect} (f : u32 -> u32 / e) (x : u32) -> f x
+
+    let grow :=
+      | (x : a) (f : a -> a) -> f x
+
+    let main :=
+      | () -> (
+        let v0 := run;
+        let v1 := grow v0;
+        let v2 := grow v1;
+        let v3 := grow v2;
+        let v4 := grow v3;
+        let v5 := grow v4;
+        let v6 := grow v5;
+        let v7 := grow v6;
+        let v8 := grow v7;
+        let v9 := grow v8;
+        let v10 := grow v9;
+        let v11 := grow v10;
+        let v12 := grow v11;
+        v0 (
+          | (n : u32) -> n + 1
+        ) 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3", native := pending),
+)

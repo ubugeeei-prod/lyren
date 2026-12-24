@@ -147,6 +147,7 @@ let bind_local :=
   | (b e : bytes) (binding : u32) : u32 -> (
     let floor     := load_word e 108;
     let raised    := load_word e 112;
+    let rows      := load_word e 60;
     let patterns  := first_child b binding;
     let name      := first_child b patterns;
     let value     := declaration_body b patterns;
@@ -171,6 +172,7 @@ let bind_local :=
       | _ when opposite plain -> unsupported e missing_expression (node_start b binding)
       | _ when signature = 0  -> synth b e value use_consume
       | _ -> checked_as b e value (type_of_tree b e (first_child b signature));
+    let _      := settle_rows e ty rows (node_start b value);
     let _      := settle_loans e 0 ty;
     let newest := swap_loans e kept;
     let later  := match deferred with
@@ -334,7 +336,7 @@ let synth_name :=
       | _ -> (
         let _ := use_binding e (found - 1) how (node_start b node);
         let _ := use_loans e (found - 1) (node_start b node);
-        binding_type e (found - 1)
+        renewed e (binding_type e (found - 1)) (node_start b node)
       )
   )
 
@@ -375,8 +377,8 @@ let lend_input :=
     let lent   := resolve e (synth b e argument how);
     let region := type_second e loan;
     let _      := match true with
-      | _ when opposite (is_region region) -> false
-      | _ when region_bound e region       -> false
+      | _ when opposite (is_region region) -> 0
+      | _ when region_bound e region       -> 0
       | _ -> solve e region (lent_state b e argument lent);
     let kind  := type_kind  e lent;
     let inner := type_first e loan;
@@ -585,11 +587,14 @@ let await_future :=
 // and 3 checks as an octet. The walk follows at most 64 arrows of the
 // callee: an overload set chooses by its arguments, and a result that does
 // not meet the type is a type error where the call is checked, as before.
+// Only the shapes meet, since no argument has given its effects yet, and the
+// callee takes a copy: effect variables in the type belong to a call around
+// this one, which solves them later.
 let meet_result :=
   | (b e : bytes) (callee argument expected left : u32) : bool -> (
     let f := resolve e callee;
     match true with
-      | _ when argument = 0 -> unify e expected f
+      | _ when argument = 0 -> same_shape e (renewed e expected nowhere) f
       | _ when left = 0     -> false
       | _ when type_kind e f = type_arrow ->
         meet_result b e (type_second e f) (next_sibling b argument) expected (left - 1)
@@ -600,7 +605,7 @@ let meet_result :=
 // being called. A nominal type with constructors constructs from its first
 // argument, and the value takes any further ones. The call's solutions of
 // effect variables start above those of the call around it and end with
-// it, once settle_effects has put them into the result. A call checked
+// it, once settle_rows has put them into the result. A call checked
 // against a type meets it first, see meet_result. synth_piped checks a call
 // whose input comes before the rest.
 let synth_apply :=
@@ -645,10 +650,7 @@ let synth_apply :=
         let value := construct b e nominal argument;
         apply_all b e head value (next_sibling b argument)
       );
-    let settled := match top < load_word e 60 with
-      | true  -> settle_effects e result (node_start b node)
-      | false -> result;
-    let _ := store_word e 60 top;
+    let _ := settle_rows e result top (node_start b node);
     let _ := store_word e 64 base;
-    settled
+    result
   )
