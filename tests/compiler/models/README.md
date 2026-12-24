@@ -11,6 +11,7 @@ nobody would miss stops the suite. The whole listing is pinned.
 | Model | Rules | Listing |
 | --- | --- | --- |
 | [Scheduler](../../../lyren/.x/tests/models.md#scheduler-model) | [concurrency.lyr](concurrency.lyr) | [concurrency.txt](concurrency.txt) |
+| [Cache](../../../lyren/.x/tests/models.md#cache-model) | [artifacts.lyr](artifacts.lyr) | [artifacts.txt](artifacts.txt) |
 
 Run a replay alone as the [native replay](../native/README.md) describes, with
 the parts of its row in [suites.lyr](../suites.lyr).
@@ -37,6 +38,10 @@ model starts with. Every other line that starts with a number is an instant,
 with what came until then and what the model did about it. After them stands
 what is left at the end, unless there is nothing to say. Each claim of the
 expectation has a line with `holds` or `fails`.
+
+The cache has no clock, so its lines start with the build that does something.
+In its manifests, `small 10:3 @1` is the entry `small` with the object 10 of 3
+bytes, which generation 1 used last.
 
 The end of the listing has a part for each rule, with the claims that fail
 without it.

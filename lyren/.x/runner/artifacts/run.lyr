@@ -1,0 +1,101 @@
+// A timeline, and what a cache does with it.
+let env.package.text.list.(reversed)
+
+let env.runner.artifacts.act
+
+let env.runner.artifacts.event
+
+let env.runner.artifacts.object
+
+let env.runner.artifacts.product.(entry, objects_of, product)
+
+let env.runner.artifacts.store
+
+// The budget, the manifest at the start, and the events. A timeline beside the
+// rows has its own expectation, in the same words as they.
+let {public} timeline := new (
+  name     : bytes,
+  scenario : bytes,
+  expect   : bytes := "",
+  budget   : u32,
+  entries  : [entry] := [],
+  events   : [event.event],
+)
+
+// What came, and what the cache did about it.
+let {public} turn := new (came : bytes, did : [bytes])
+
+let {public} run  := new ([turn], store.store)
+
+let {public} replay :=
+  | (from : timeline) : run -> (
+    let timeline (budget := budget, entries := entries, events := events, ..) := from;
+    run ([], store.opened entries) |> advance budget events
+  )
+
+let advance :=
+  | (budget : u32) (events : [event.event]) (now : run) : run -> match events with
+    | []              -> ended now
+    | [first, ..rest] -> take_turn budget first now |> advance budget rest
+
+let take_turn :=
+  | (budget : u32) (news : event.event) (run (turns, s) : run) : run -> (
+    let after := store.seen s |> store.step budget news;
+    let acts  := store.acts_of after |> reversed;
+    run ([turn (came := event.words news, did := acts), ..turns], after)
+  )
+
+let ended :=
+  | (run (turns, s) : run) : run -> run (in_order turns [], s)
+
+let in_order :=
+  | (turns done : [turn]) : [turn] -> match turns with
+    | []              -> done
+    | [first, ..rest] -> in_order rest [first, ..done]
+
+// Everything that came and was done, in the order of a timeline.
+let {public} notes :=
+  | (turns : [turn]) : [bytes] -> match turns with
+    | [] -> []
+    | [turn (came := came, did := did), ..rest] ->
+      [came, ..notes rest |> before did]
+
+let before :=
+  | (first rest : [bytes]) : [bytes] -> match first with
+    | []             -> rest
+    | [text, ..more] -> [text, ..before more rest]
+
+// A build and a product that it asks for.
+let query := new (u32, product)
+
+// How the builds of a timeline finish when each one computes its products
+// itself. This knows nothing of a cache.
+let {public} uncached :=
+  | (timeline (events := events, ..) : timeline) : [bytes] -> finishes [] events
+
+let finishes :=
+  | (queries : [query]) (events : [event.event]) : [bytes] -> match events with
+    | [] -> []
+    | [first, ..rest] -> match first with
+      | event.asks (number, what) -> finishes [query (number, what), ..queries] rest
+      | event.commits number      -> [finish number queries, ..finishes queries rest]
+      | event.ends    number      -> [finish number queries, ..finishes queries rest]
+      | event.opens   _           -> finishes queries rest
+      | event.writes  (_, _)      -> finishes queries rest
+      | event.flushes (_, _)      -> finishes queries rest
+      | event.crash               -> finishes queries rest
+
+let finish :=
+  | (number : u32) (queries : [query]) : bytes ->
+    results number queries [] |> act.finish number
+
+let results :=
+  | (number : u32) (queries : [query]) (done : [bytes]) : [bytes] ->
+    match queries with
+      | [] -> done
+      | [query (owner, what), ..rest] -> match owner = number with
+        | true  -> [computed what, ..done] |> results number rest
+        | false -> results number rest done
+
+let computed :=
+  | (what : product) : bytes -> objects_of what |> object.digests |> act.result what

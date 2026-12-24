@@ -86,7 +86,7 @@ Scope — Book pp. 79–84, 129, 297–298, R079–R089
 
 ## [#76](https://github.com/ubugeeei-prod/lyren/issues/76) Define artifact compatibility and cache eviction contracts
 
-[artifacts](34-artifacts.md). Check malformed containers and cache equivalence.
+[artifacts](34-artifacts.md) · [cache model](../tests/models.md#cache-model). Check malformed containers and cache equivalence.
 
 Scope — Book pp. 129, 298–304, tests/edits.jsonl, tests/compat.jsonl
 
