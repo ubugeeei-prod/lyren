@@ -247,6 +247,25 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cell_piped_write | A piped write whose target runs a call: the input would run first. | unsupported expression at `made` |
 | cell_wide | New contents that a `u32` does not hold. | rejected type at `4294967296` |
 | cell_guard | A guard that writes a cell. | unsupported expression at `bump` |
+| generic_same | Instances of `same` at text, bool and word, one calling another. | `log a`, then `value 7` |
+| generic_signed | `same : a -> a` and `first : a -> b -> a` as signatures type them. | `value 3` |
+| generic_unit | A parameter that stands for unit. | `log unit`, then `value ()` |
+| generic_owned | An instance owns the trees it takes and drops the one it does not return. | `r+1 r+2 r+N r+3 r-3 r-N r-2 r-1`, then `value 9` |
+| generic_failure | A failed request inside an instance drops its input last. | `r+1 r+4 r+5 r!N r-5 r-4 r-1`, fail oom |
+| generic_moved | A tree used twice inside an instance. | rejected ownership at `x` |
+| generic_region | An instance's result reaches the arena that its argument reaches. | rejected region at `p` |
+| generic_tail | 100,000 tail calls of an instance to itself. | `value "hi"` |
+| generic_option | `option a` of a signature and its clause, at a word. | `value 3` |
+| generic_names | Names of a unit that look like an instance's. | `value 2` |
+| generic_unused | A generic function that nothing calls. | `value 3` |
+| generic_deep | Thirteen nested calls. | `value 1` |
+| generic_lent | `greet (same "hey")` for a `str` input. | unsupported instance at `same` |
+| generic_none | `unwrap none true`, an option of a bool. | unsupported instance at `true` |
+| generic_result | A parameter that no argument gives a type. | unsupported instance at `a` |
+| generic_field | `tree a` at a bool. | unsupported instance at `tree` |
+| generic_turn | A call of `turn` with its inputs' types exchanged, inside `turn`. | unsupported recursion at `turn` |
+| generic_growth | A call whose type grows each time. | unsupported recursion at `grow` |
+| generic_many | 65 sets of types for one function. | limit 14 |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -350,3 +369,11 @@ these trees, so the events of cell_owned, cell_temporary, cell_failure,
 cell_tail and cell_piped_fails follow from the evaluator's rule that a write
 drops the old contents in the running call, worked out by hand. Nor does it
 read the recursion of cell_cycle.
+
+The checker accepts every generic program but the three that recurse and
+generic_moved and generic_region, which it does not read yet. The evaluator
+gives the values above for generic_same, signed, unit, option, names, unused
+and deep, and values for generic_lent, none, result, field and many, whose
+verdicts are the generator's own. It runs no constructor under `with (alloc
+r)`, so the events of generic_owned and generic_failure come from the rules
+of [lowering](../../../lyren/generate/lowering.md).

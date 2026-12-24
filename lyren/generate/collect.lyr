@@ -345,9 +345,32 @@ let function_signed :=
       | _ when 0 < next_sibling b clause -> false
       | _ -> signature_fits g b ty (first_child b patterns) (next_sibling b patterns);
     match fits with
-      | true  -> declare_meaning g index kind_function 0
+      | true  -> declare_meaning g index (function_kind g b clause) 0
       | false -> lacking g lacking_declaration (node_start b signature)
   )
+
+// A function of one clause whose inputs or result name a type parameter is
+// a template.
+let function_kind :=
+  | (g b : bytes) (clause : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let result   := next_sibling b patterns;
+    let returned := match node_kind b result = tree_result with
+      | true  -> 0 < generic_part g b (without_effect b (child_of b result))
+      | false -> false;
+    match true with
+      | _ when 0 < next_sibling b clause -> kind_function
+      | _ when returned -> kind_template
+      | _ when generic_inputs g b (first_child b patterns) -> kind_template
+      | _                                                  -> kind_function
+  )
+
+let generic_inputs :=
+  | (g b : bytes) (pattern : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ -> match generic_part g b (input_type b pattern) with
+      | 0 -> generic_inputs g b (next_sibling b pattern)
+      | _ -> true
 
 // Whether the arrows of ty, from here on, take the inputs from pattern on
 // at their written types and give a result that the clause's written
@@ -367,13 +390,12 @@ let signature_fits :=
       | false -> false;
     match true with
       | _ when pattern = 0    -> match node_kind b result = tree_result with
-        | true  ->
-          signed_type g b ty = signed_type g b (without_effect b (child_of b result))
+        | true  -> same_signed g b ty (without_effect b (child_of b result))
         | false -> true
       | _ when opposite arrow -> false
       | _ when effects             -> false
       | _ when generation_failed g -> false
-      | _ when opposite (signed_type g b left = input_written g b pattern) -> false
+      | _ when opposite (input_fits g b left pattern) -> false
       | _ -> signature_fits g b right next result
   )
 
@@ -381,15 +403,32 @@ let signature_fits :=
 let signed_type :=
   | (g b : bytes) (node : u32) : u32 -> written_type g b node lacking_declaration
 
-// The type of an input, which a name alone takes from the signature, unit
-// for (), or zero.
-let input_written :=
-  | (g b : bytes) (pattern : u32) : u32 -> (
+// Whether an input has the type that the signature gives it. A name alone
+// takes that type, and () is unit.
+let input_fits :=
+  | (g b : bytes) (signed pattern : u32) : bool -> (
     let ty := input_type b pattern;
     match true with
-      | _ when unit_group b pattern -> type_unit
-      | _ when ty = 0               -> 0
-      | _                           -> signed_type g b ty
+      | _ when unit_group b pattern -> signed_type g b signed = type_unit
+      | _ when ty = 0               -> false
+      | _                           -> same_signed g b signed ty
+  )
+
+// Whether a signature and its clause write one type. The option of a type
+// parameter, which has no type of its own before a call, has the same option
+// of the same letter.
+let same_signed :=
+  | (g b : bytes) (first second : u32) : bool -> (
+    let left   := generic_part g b first;
+    let right  := generic_part g b second;
+    let option := match left with
+      | 0 -> false
+      | _ -> opposite (left = first);
+    match true with
+      | _ when opposite option -> signed_type g b first = signed_type g b second
+      | _ when right = 0       -> false
+      | _ when right = second  -> false
+      | _                      -> same_spelling b left right
   )
 
 // Collect a parsed unit whose tree the generator reads: complete and with
@@ -402,6 +441,7 @@ let collect_unit :=
     | _ -> (
       let _   := collect_declared g b (first_child b root);
       let _   := mark_sums g b 0;
+      let _   := enter_row g environment_open;
       let _   := classify g b 0;
       let out := alloc (generate_text_capacity + 8);
       collect_texts g b out syntax_node_base
@@ -512,6 +552,7 @@ let main :=
     let g := alloc generate_arena_size;
     let _ := clear_registers g 0 generate_declaration_base;
     let _ := clear_registers g generate_bucket_base generate_local_base;
+    let _ := clear_registers g generate_instance_base (row_record 1);
     let _ := collect_unit g b (load_tree b);
     match generation_verdict g with
       | 0 -> write_table g

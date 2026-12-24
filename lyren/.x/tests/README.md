@@ -478,11 +478,12 @@ cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 e=lyren/elaborate
 g=lyren/generate
-cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report}.lyr \
+cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,letters,report}.lyr \
   lyren/syntax/{text,fragments}.lyr "$g/collect.lyr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
-cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.lyr \
-  "$g"/{expressions,applications,handlers,functions,recursion}.lyr \
+cat lyren/syntax/arena.lyr "$e/tree.lyr" \
+  "$g"/{arena,declarations,letters,report,emit}.lyr \
+  "$g"/{expressions,applications,handlers,functions,recursion,instances}.lyr \
   "$g"/{regions,boxes,matches,patterns,decisions,comparisons,bits}.lyr \
   "$g"/{integers,wide,overflow,cells,queries}.lyr \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
