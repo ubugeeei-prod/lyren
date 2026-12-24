@@ -29,7 +29,7 @@ Keep the standalone Darwin lowerer's declarations up to its plain B0
 entry. Append the host module and process entry in that order. The binder
 and driver use the same eight core files as Linux.
 Use the [binder input filter](native/bind_input.lr) only on the private
-driver unit. It keeps the source within C0's 81,919-byte limit.
+driver unit. It keeps the source within C0's 122,879-byte limit.
 
 ```
 set -e
@@ -43,7 +43,7 @@ cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
 cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lr > "$work/arm64.lr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lr" >> "$work/arm64.lr"
 cat "$native/darwin_host.lr" >> "$work/arm64.lr"
-# C0 reads at most 81,919 bytes, so the linker drops its comment lines.
+# C0 reads at most 122,879 bytes, so the linker drops its comment lines.
 cat "$work/arm64.lr" "$native"/{darwin_threads,darwin_process}.lr |
   sed '/^[[:space:]]*\/\//d' > "$work/link.lr"
 cat "$work/core.lr" "$native"/{linux_x64,process}.lr lyren/build/native.lr \
@@ -345,7 +345,7 @@ and workspace driver. Each filter is also a buffered LRP1 process, as on
 Linux, after the [input filter](native/bind_input.lr) keeps it within
 C0's source limit. Plain lowering would read and write one byte per
 system call. `bind_wide` binds the next dialect's filters: it is `bind`
-with the [wide layout](../bootstrap/c0/core/README.md#units-with-more-source).
+with the [wide layout](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 Once the input filter is ready, four workers build independent tools.
 Each has its own record file and writes distinct outputs. The parent

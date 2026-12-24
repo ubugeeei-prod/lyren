@@ -9,7 +9,7 @@ siblings. S0, C0 and the [dependent checker](../compiler/dependent/)
 keep their own parsers.
 
 Join sources in this order with one LF between files. Append [main.lr](main.lr)
-for the filter. Pass units over 81,919 bytes through
+for the filter. Pass units over 122,879 bytes through
 [bind_input.lr](../build/native/bind_input.lr) before compiling with C0.
 
 1. [arena.lr](arena.lr) lays out the arena and reads its source and

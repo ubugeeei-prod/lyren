@@ -5,10 +5,10 @@ Each program of the [syntax tests](README.md) is one C0 unit. The
 sources of [lyren/syntax](../../../lyren/syntax/README.md) in their
 documented order, leaving out the layout or the observation where a row
 below says so, then [checks.lr](checks.lr), the sources listed here and
-the program itself. C0 reads at most 81,919 bytes after trimming, so a
+the program itself. C0 once read at most 81,919 bytes after trimming, so a
 unit carries only what its program uses. Layouts, settled, broken, drawn
-and corpora take more tokens than the 21,998 that C0 reads, so the runner
-builds them with the [wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-source).
+and corpora take more tokens than the 21,998 that C0 once read, so the runner
+builds them with the [wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
 aligned, with 44,880 instructions, fits only the ordinary one.
 
 | Program | Additional sources | Standard input |

@@ -69,7 +69,7 @@ cat "$work/api.lr" .x/{report,corpus,replay,standalone,compare,resources,probes}
 chmod 700 "$work/probes"
 ```
 
-Count the entire source against C0's 81,919-byte limit. The bound unit
+Count the entire source against C0's 122,879-byte limit. The bound unit
 starts with `LRP4`, 20 little-endian import indices and the four-byte B0
 header. Each remaining instruction takes five bytes. C0's 65,536-instruction
 limit applies before it removes unreachable code.
@@ -91,9 +91,9 @@ reads, as counted by [c0_count.lr](c0_count.lr) built from the eight core
 sources. The report fails a unit above 79,871 bytes, 2 KiB below C0's
 limit, and a packaged tool above 64,511 instructions or 21,486 tokens,
 1,024 and 512 below C0's limits. The next dialect's filters go through the
-[wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-source)
+[wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens)
 and keep the same margins from its limits. Harness units are reported against the
-65,536-instruction and 21,998-token limits themselves.
+65,536-instruction and 27,097-token limits themselves.
 The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the offline CLI checks and
 the manifest, linker, native test and WASI suites with this same package.

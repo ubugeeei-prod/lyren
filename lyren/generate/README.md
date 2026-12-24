@@ -592,7 +592,7 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
 The generator's trimmed unit has 78,897 of the 122,879 input bytes and
-21,289 of the 35,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-source)
+21,289 of the 35,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 39,861 bytes and 11,218 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964

@@ -281,6 +281,6 @@ them back without evaluating. Any edit evaluates and plans again.
   module on every run.
 - Until requests carry a product target, the driver names the
   evaluating host as the target.
-- The prelude and the module share C0's limit of 81,919 bytes.
+- The prelude and the module share C0's limit of 122,879 bytes.
 - A generated target declares no inputs, and the planner rejects its row
   as an unknown record until the build graph has generator nodes.

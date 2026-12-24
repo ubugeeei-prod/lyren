@@ -41,7 +41,7 @@ and LF. This detects a silent trap and any facts before or after the error.
 | 22–23 | Local type error and unresolved forward result |
 | 24–27 | Wrong, missing and extra partial arguments, then a shadowed partial |
 | 28–30 | Invalid middle declaration, unknown name at the limit and a valid control for 5–8 |
-| 31–33 | Final occurrence and unknown name at the new 81,919 byte limit, plus rejection of one excess byte |
+| 31–33 | Final occurrence and unknown name at the new 122,879 byte limit, plus rejection of one excess byte |
 | 34 | Labels of a product in declared, inferred and singleton types |
 
 Cases 1–8 cover all five tests in the former type query suite.

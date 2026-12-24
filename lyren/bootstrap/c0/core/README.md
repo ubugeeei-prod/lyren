@@ -64,18 +64,18 @@ demonstrates a shared subtree. [Labels](../../../.x/spec/s0/#labeled-products)
 are part of a product's type and take no space: `components` reads types and
 values alike and interns each labeled field as its label and type. Products are interned by their ordered
 fields (2,048 distinct shapes) and flattened into at most 62 words.
-Primitive names are reserved. Program input is limited to 81,919 source bytes,
-21,998 nonterminal tokens, 8,192 interned names, bounded expression depth
+Primitive names are reserved. Program input is limited to 122,879 source bytes,
+27,097 nonterminal tokens, 4,096 interned names, bounded expression depth
 and 65,536 output instructions. Resource exhaustion can still trap.
 The runtime reserves 64 KiB for its frames and the rest of the seed's
 1 MiB for an invocation arena. Frames do not escape a call.
 
-## Units with more source
+## Units with more tokens
 
 Every limit above comes from the places in layout.lr. The arena leaves no
 room to raise one of them alone, and the seed fixes its size. The file
-[layout_wide.lr](layout_wide.lr) divides it differently: 122,879
-source bytes, 35,998 tokens and 4,096 names against 44,600 instructions.
+[layout_wide.lr](layout_wide.lr) divides it differently: 35,998 tokens
+against 44,600 instructions, with the same source bytes and names.
 The next dialect's filters check much and emit little, so they run out of
 tokens with most of their instructions left. Build that compiler from the
 same core and entry:

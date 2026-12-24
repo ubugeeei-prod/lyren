@@ -71,7 +71,7 @@ darwin_tools() {
     cat "$n"/{darwin_macho,darwin_word,darwin_segment}.lr > "$w/arm64.lr"
     sed '/^let main :/,$d' "$n/darwin_arm64.lr" >> "$w/arm64.lr"
     cat "$n/darwin_host.lr" >> "$w/arm64.lr"
-    # C0 reads at most 81,919 source bytes. Comment lines do not count.
+    # C0 reads at most 122,879 source bytes. Comment lines do not count.
     cat "$w/arm64.lr" "$n"/{darwin_threads,darwin_process}.lr |
         sed '/^[[:space:]]*\/\//d' > "$w/link.lr"
     for tool in bind bind_wide link; do

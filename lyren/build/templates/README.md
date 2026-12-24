@@ -76,7 +76,7 @@ launcher's path and the fixed tools next to it. Keep them stable.
 
 The driver takes one bounded snapshot. For `--check` and signatures it
 runs `macro-stage` before the dialect scanner. The C0 input limit of
-81,919 bytes applies even to a plain dependent unit. The private stage
+122,879 bytes applies even to a plain dependent unit. The private stage
 checks templates but cannot establish that their output is well typed.
 
 In [overload.lr](../../../tests/compiler/macros/overload.lr) the literal
@@ -118,7 +118,7 @@ In this example `status` is declared at byte 4 and called at byte 249.
 Both rows end in `(bool) -> bytes (template at byte 4)`. Only declarations
 and calls produce rows. Comments, strings and ordinary bindings do not.
 An accepted unit without templates produces no rows. The driver accepts
-up to 81,919 bytes of facts. Discard stdout on failure.
+up to 122,879 bytes of facts. Discard stdout on failure.
 
 ## Emit a folded program
 
