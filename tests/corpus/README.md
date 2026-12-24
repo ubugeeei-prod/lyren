@@ -93,10 +93,11 @@ because lyren reads a second argument (E36), not because it checks the
 literal.
 
 `compiler next DIR` checks modules with `DIR/next-parse`,
-`DIR/next-groups`, `DIR/next-check` and `DIR/next-settle`, built as in the
-[literal probe](#next-dialect-literal-probe) and the group filter of the
-[next checker](../../lyren/elaborate/README.md#recursive-groups). The
-parse filter writes the image, the group filter must accept it, the
+`DIR/next-groups`, `DIR/next-check` and `DIR/next-settle`. These are links
+to the filters `lsp_parse`, `next_groups`, `lsp_check` and `lsp_settle` in
+the `workspace-tools` of a
+[boot](../../lyren/elaborate/README.md#run-the-filters-by-hand). The parse
+filter writes the image, the group filter must accept it, the
 checker writes a checked image, and the settling filter gives the verdict. Only `accepted` and `rejected` count. A
 recovered tree, which includes every legacy `let x = e`, a missing
 feature and a limit are unsupported. Expressions are unsupported.
