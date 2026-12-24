@@ -379,7 +379,9 @@ inputs, type parameters, sums, records and overload sets.
   [EFF.HANDLE](../.x/tests/effects/handlers/values.lyr) show.
 - **Ownership.** A nominal value, an option of one, an exclusive loan
   and an unsolved type never copy. A consuming use moves the place, and
-  any later use of it is rejected. A `ref` input lends its argument, a
+  any later use of it is rejected, unless its type was unsolved and turned
+  out to copy. While the type is unsolved, a use that needs a copy is
+  unsupported. A `ref` input lends its argument, a
   `mut` input lends it exclusively and a call lends the function. An
   exclusive loan given to a `ref` input is reborrowed for reading, unless
   the input takes that loan whole, as `ref (mut t)` does, and a shared
