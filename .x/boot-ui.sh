@@ -28,6 +28,7 @@ boot_line() {
         'Reusing workspace tools') boot_step 3; remarks[3]=cached ;;
         'Building workspace tools') boot_step 3 ;;
         'Checking lr tasks') boot_step 4 ;;
+        'Linked lyre') lyre_try; return ;;
         'Building '*)
             if ((current < 3)); then boot_step 2; fi
             active="$active$name  " ;;
@@ -45,10 +46,11 @@ boot_line() {
 }
 
 boot_console() {
-    local status summary
+    local status summary painter=yes
+    if [[ ${LYREN_MOTION-} == reduced ]]; then painter=; fi
     title 'boot, macOS arm64'
     string 'macOS SDK' 'Compiler' 'Native toolchain' 'Workspace tools' 'Self-check'
-    follow boot_line bash .x/boot.sh
+    follow boot_line env LYREN_LYRE=$painter bash .x/boot.sh
     status=$? active=${active%  }
     if ((status)); then
         boot_rest broken "${active:+$active, }exit $status"

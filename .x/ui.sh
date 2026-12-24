@@ -8,6 +8,7 @@ SECONDS=0
 log=.work/x.log
 clear=$'\r\033[J' hide=$'\033[?25l' show=$'\033[?25h'
 source .x/strings.sh
+source .x/lyre.sh
 
 # The last 20 lines that each step wrote, and how many it wrote in all.
 notes=() noted=()
@@ -39,6 +40,21 @@ print_notes() {
     done
 }
 
+# What the user types belongs to the next prompt. Without echo it stays out
+# of the picture until then. A background job must not touch the terminal.
+terminal=
+hush() {
+    if [[ $(ps -o stat= -p $$) != *+* ]]; then return; fi
+    terminal=$(stty -g <&2)
+    stty -echo <&2
+    printf "%s" "$hide" >&2
+}
+
+unhush() {
+    if [[ -n $terminal ]]; then stty "$terminal" <&2; fi
+    printf '%s' "$show" >&2
+}
+
 # Stop a process and all below it. Background jobs ignore Ctrl-C.
 halt() {
     local child children
@@ -54,13 +70,51 @@ interrupt() {
     for ((i = 0; i < ${#names[@]}; i++)); do
         if [[ ${states[i]} == run ]]; then rest "$i" broken interrupted; fi
     done
-    settle
+    settle ''
+    unhush
     print_notes
-    printf '%s\n' "$show" >&2
+    echo >&2
     halt "$job"
     wait "$job" 2>/dev/null
     kill -s "$1" $$
     exit 1
+}
+
+# Stop with the work on Ctrl-Z, and fit the strings to a new window.
+react() {
+    case $1 in
+        TSTP) printf '%s' "$clear" >&2; unhush; kill -STOP $$; hush ;;
+        WINCH) tune ;;
+        *) interrupt "$1" ;;
+    esac
+    shown=
+    if [[ -z $lyre ]]; then printf '%s' "$clear" >&2
+    elif lyre_fits; then lyre_room
+    else lyre_stop; fi
+}
+
+# Set up idle, the pause between two frames. A read that times out needs no
+# process. Bash 3.2 takes whole seconds only, so there it asks a zsh that
+# can wait for less, and starts sleep if there is none.
+clock_start() {
+    local pipe=.work/idle.$$
+    idle() { (trap '' TSTP && exec sleep .06); }
+    mkfifo "$pipe" || return
+    exec 4<> "$pipe"
+    if ((BASH_VERSINFO[0] > 3)); then
+        idle() {
+            if [[ -n $lyre ]]; then read -r -t .025 <&4; else read -r -t .06 <&4; fi
+        }
+    elif [[ -x /bin/zsh ]]; then
+        exec 7> >(trap '' TSTP; exec /bin/zsh -fc 'zmodload zsh/zselect
+            while read -r n; do zselect -t $n; print; done' > "$pipe")
+        idle() {
+            if [[ -n $lyre ]]; then echo 2 >&7; else echo 6 >&7; fi
+            read -r -t 1 <&4
+        }
+        idle
+    fi
+    rm -f "$pipe"
 }
 
 # Run a command and hand each line that it writes to a handler. Return the
@@ -72,33 +126,23 @@ follow() {
     # A new file, because another ./x may still write to the old one.
     rm -f "$log"
     : > "$log" || return
-    trap 'printf "%s" "$clear$show" >&2' EXIT
+    trap 'printf "%s" "$clear" >&2; unhush' EXIT
     "$@" <&0 >> "$log" 2>&1 &
     job=$!
-    for name in HUP INT QUIT TERM; do trap "caught=$name" "$name"; done
-    trap 'printf "%s" "$clear$show" >&2; kill -STOP $$
-        shown=; printf "%s" "$hide" >&2' TSTP
-    trap 'tune; printf "%s" "$clear" >&2' WINCH
+    # The loop acts on a signal, so that no frame is on its way then.
+    for name in HUP INT QUIT TERM TSTP WINCH; do trap "caught=$name" "$name"; done
     exec 3< "$log"
-    # A read that times out makes the pause between frames without a
-    # process. Bash 3.2 takes whole seconds only, so it has to run sleep.
-    # Ctrl-Z must not stop that process, because this shell waits for it.
-    if ((BASH_VERSINFO[0] > 3)) && { [[ -p .work/idle ]] || mkfifo .work/idle; }
-    then
-        exec 4<> .work/idle
-        idle() { read -r -t .06 <&4; }
-    else
-        idle() { (trap '' TSTP && exec sleep .06); }
-    fi
-    printf '%s' "$hide" >&2
+    clock_start
+    hush
+    lyre_try
     while [[ -n $alive ]]; do
         kill -0 "$job" 2>/dev/null || alive=
         while [[ -z $caught ]] && IFS= read -r line <&3; do
             "$handler" "$partial$line"
             partial=
         done
-        if [[ -n $caught ]]; then interrupt "$caught"; fi
         partial=$partial$line
+        if [[ -n $caught ]]; then name=$caught caught=; react "$name"; fi
         if [[ -n $alive ]]; then draw; idle; fi
     done
     if [[ -n $partial ]]; then "$handler" "$partial"; fi
@@ -110,8 +154,9 @@ follow() {
 # the summary.
 finale() {
     if [[ -n $2 && ${LYREN_MOTION-} != reduced ]]; then chord; fi
-    settle
+    settle "$2"
+    unhush
     trap - EXIT
     print_notes
-    printf '%s\n  %s\n\n' "$show" "$1" >&2
+    printf '\n  %s\n\n' "$1" >&2
 }

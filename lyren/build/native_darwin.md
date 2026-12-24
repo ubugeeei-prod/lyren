@@ -364,10 +364,40 @@ path. The log is plain then too.
 drawing never delays it. A signal stops the work and restores the cursor.
 A string swings as a standing wave. Each finished tool sets the swing to its
 maximum and picks another partial. The swing loses 4 % with every frame.
+
 After a change, run a boot in a terminal with Bash 3.2
 (`/bin/bash .x/boot.sh`) and with a later Bash. Try Ctrl-C, Ctrl-Z, a window
 of 40 columns and `LC_ALL=C`, which gives an ASCII form. Look at the raw
 output with `script -q FILE ./x boot`.
+
+### The painter
+
+Once the binder and the linker work, the boot compiles the program in
+[.x/lyre](../../.x/lyre) and keeps it as `.work/lyre` for later runs. It paints
+the strings as a lyre, for the boot and for tasks with three to ten strings.
+[lyre.sh](../../.x/lyre.sh) sends it the state of the strings, one command per
+line, and waits for each frame. The window needs 80 columns and 20 rows. The
+shell draws the plain strings if there is no room, if the locale has no braille
+dots or if the painter ends or gives no answer for three seconds.
+
+Each string is a loop of 96 samples that solves the wave equation. Tools pluck
+it at different places, and the bridge passes a part of the wave on to the
+neighbors. A run of the painter needs [worker threads](#worker-threads), because
+a process has fuel for a few hundred frames only.
+
+[test.lr](../../.x/lyre/test.lr) checks the wave, the output against a small
+terminal and the picture at rest. Use `$native`, `$sdk` and `$work` with the
+binder and the linker from [Build lr](#build-lr).
+
+```
+cat "$native"/{process,host_process,report_process,thread_process}.lr \
+  .x/lyre/{strings,picture,painter,test}.lr |
+  "$work/bind" | "$work/link" > "$work/lyre.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/lyre" "$work/lyre.o"
+"$work/lyre" 3</dev/null 4>/dev/null 5>/dev/null |
+  sed 's/ *$//' | cmp - .x/lyre/still.txt
+```
 
 The private `lr` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.

@@ -1,0 +1,189 @@
+// Tests of the painter. Append them to painter.lr in place of main.lr. They
+// print the picture at rest, which still.txt holds.
+let screen := 40960
+
+let expect :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> (
+      let _ := select_output 2;
+      let _ := say message 0;
+      process_exit 1
+    )
+
+let say :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      say text (i + 1)
+    )
+
+// Obey the commands of a text. Frames come from compose, so no f is there.
+let tell :=
+  | (m text : bytes) : u32 -> (
+    let _ := copy m text 0;
+    let _ := store m known (size text);
+    let _ := store m heard 0;
+    follow m
+  )
+
+let copy :=
+  | (m text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (m, source + i, get (text, i));
+      copy m text (i + 1)
+    )
+
+let follow :=
+  | (m : bytes) : u32 -> match load m known - load m heard with
+    | 0 -> 0
+    | _ -> (
+      let _ := obey m;
+      follow m
+    )
+
+// A terminal that knows what the painter writes. Colors are not checked.
+let parameter :=
+  | (m : bytes) (at n : u32) : (u32, u32) -> (
+    let c := get (m, at);
+    match c - 48 < 10 with
+      | true  -> parameter m (at + 1) (n * 10 + c - 48)
+      | false -> (at, n)
+  )
+
+let skip :=
+  | (m : bytes) (at : u32) : u32 -> match get (m, at) - 48 < 12 with
+    | true  -> skip m (at + 1)
+    | false -> at
+
+// The cursor stays in the last column until the next move.
+let advance :=
+  | (cursor : u32) : u32 -> match cursor % wide with
+    | 79 -> cursor
+    | _  -> cursor + 1
+
+let play :=
+  | (m : bytes) (at end cursor : u32) : u32 -> match end - at with
+    | 0 -> cursor
+    | _ -> match get (m, at) with
+      | 13  -> play m (at + 1) end (cursor / wide * wide)
+      | 27  -> (
+        let (stop, n) := parameter m (at + 2) 0;
+        let last := skip m stop;
+        let next := match get (m, last) with
+          | 65 -> cursor - n * wide
+          | 66 -> cursor + n * wide
+          | 71 -> cursor / wide * wide + n - 1
+          | _  -> cursor;
+        let from := match get (m, last) with
+          | 63 -> skip m (last + 1)
+          | _  -> last;
+        play m (from + 1) end next
+      )
+      | 226 -> (
+        let high := get (m, at + 1) - 160;
+        let low  := get (m, at + 2) - 128;
+        let _    := put (m, screen + cursor, high * 64 + low);
+        play m (at + 3) end (advance cursor)
+      )
+      | _   -> (
+        let _ := put (m, screen + cursor, get (m, at));
+        play m (at + 1) end (advance cursor)
+      )
+
+// Count the cells that show something else than their dots, or than their
+// letter if they have none.
+let wrong :=
+  | (m : bytes) (i n : u32) : u32 -> match i - area with
+    | 0 -> n
+    | _ -> (
+      let want := match get (m, dots + i) with
+        | 0 -> get (m, glyphs + i)
+        | _ -> get (m, dots + i);
+      wrong m (i + 1) (n + least 1 (far want (get (m, screen + i))))
+    )
+
+let watch :=
+  | (m : bytes) (frames : u32) : u32 -> match frames with
+    | 0 -> 0
+    | _ -> (
+      let last := play m sink (compose m) 0;
+      let _    := expect (last == 0) "the cursor is lost\n";
+      let _    := expect (wrong m 0 0 == 0) "a cell is wrong\n";
+      watch m (frames - 1)
+    )
+
+// Move the strings without drawing them.
+let ring_out :=
+  | (m : bytes) (string frames : u32) : u32 -> match frames with
+    | 0 -> 0
+    | _ -> match count m - string with
+      | 0 -> ring_out m 0 (frames - 1)
+      | _ -> (
+        let _ := move m string;
+        ring_out m (string + 1) frames
+      )
+
+// After half a period the wave stands upside down at the other end.
+let mirrored :=
+  | (m : bytes) (time x : u32) : u32 -> match x with
+    | 49 -> 0
+    | _  -> (
+      let now   := sway m 0 time x;
+      let later := sway m 0 (time + 48) (48 - x);
+      let _     := expect (now + later == middle * 2) "the wave is wrong\n";
+      mirrored m time (x + 1)
+    )
+
+let show :=
+  | (m : bytes) (i : u32) : u32 -> match i - area with
+    | 0 -> 0
+    | _ -> (
+      let braille := get (m, dots + i);
+      let _       := match braille with
+        | 0 -> write (get (m, glyphs + i))
+        | _ -> (
+          let _ := write 226;
+          let _ := write (160 + braille / 64);
+          write (128 + braille % 64)
+        );
+      let _ := match i % wide with
+        | 79 -> write 10
+        | _  -> 0;
+      show m (i + 1)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let m := fresh 0;
+    let _ := fill m screen area 32;
+    let _ := tell m "c 20 33 44 5 2\ns 0 d\ns 1 r\ns 2 w\ns 3 w\ns 4 b\n";
+    let _ := tell m "t 0 2 0 First\nt 1 2 0 Second\nt 2 2 1 Third\n";
+
+    // Half of 32 eighths of a dot, in units of 1/1024.
+    let _ := tell m "p 0 24 32\n";
+    let _ := expect (sway m 0 0 24 == middle + 4096) "the pluck is wrong\n";
+    let _ := expect (sway m 0 0 12 == middle + 2048) "the pluck is wrong\n";
+    let _ := mirrored m 0  0;
+    let _ := mirrored m 17 0;
+
+    // The lines turn into the lyre, and a neighbor moves with string 1.
+    let _ := watch m 30;
+    let _ := tell m "p 1 10 40\n";
+    let _ := watch m 20;
+    let _ := expect (0 < loud m 2) "the neighbor is silent\n";
+    let _ := tell m "m 50 5\nm 78 6\nt 1 2 3 A line\nr\n";
+    let _ := expect (2000 < loud m 4) "the mouse strums nothing\n";
+    let _ := watch m 30;
+    let _ := ring_out m 0 400;
+    let _ := expect (sum m 5 0 == 0) "the strings do not fall quiet\n";
+    let _ := watch m 1;
+    show m 0
+  )
+
+let sum :=
+  | (m : bytes) (n total : u32) : u32 -> match n with
+    | 0 -> total
+    | _ -> sum m (n - 1) (total + loud m (n - 1))

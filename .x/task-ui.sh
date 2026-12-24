@@ -27,7 +27,10 @@ task_rest() {
 task_line() {
     local name status seconds
     case $1 in
-        $'\tplan '*) string ${1#* }; current=-1 below='preparing the tools' ;;
+        $'\tplan '*)
+            string ${1#* }
+            current=-1 below='preparing the tools'
+            lyre_try ;;
         $'\ttotal '*) total=${1##* } ;;
         '     Run  parallel · '*)
             task_rest 0
