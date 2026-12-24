@@ -1,0 +1,111 @@
+// VS Code and its forks list installed extensions in extensions.json, one
+// JSON array written as a single value. Setup adds one entry and keeps the
+// rest, and removal takes the entry back.
+let env.deps.driver.native.records.(append, cat, literal, length, slice)
+let env.deps.driver.native.records.(buffer, equal_chunk)
+let env.package.block.(has_text)
+let env.package.verdict.(allow, nothing, refuse, verdict, unchanged, update)
+let env.package.verdict.(malformed_registry, other_extension, oversized_file)
+
+let {package} setup :=
+  | (current entry : u32) : verdict -> (
+    let n := length current;
+    match n with
+      | _ when 262144 < n -> refuse oversized_file
+      | _                 -> merged current (buffer current) n entry
+  )
+
+// The brackets of a file that holds one JSON array.
+let array_place := (
+  | no_array
+  | array_at (u32, u32)
+)
+
+let merged :=
+  | (current : u32) (b : bytes) (n entry : u32) : verdict -> match find_array b n with
+    | no_array -> refuse malformed_registry
+    | array_at (open, close) -> (
+      let ours := "\"relativeLocation\":\"lyren.lyren-0.1.0\"";
+      match current with
+        | _ when has_text b open close ours              -> allow unchanged
+        | _ when has_text b open close "\"lyren.lyren\"" -> refuse other_extension
+        | _ -> allow (update (inserted current b open close entry))
+    )
+
+let find_array :=
+  | (b : bytes) (n : u32) : array_place -> (
+    let open  := first_visible b 0 n;
+    let close := last_visible b n n;
+    match close with
+      | _ when close = n -> no_array
+      | _ -> match get (b, open) with
+        | 91 when get (b, close) = 93 -> array_at (open, close)
+        | _                           -> no_array
+  )
+
+let first_visible :=
+  | (b : bytes) (i n : u32) : u32 -> match true with
+    | _ when i = n -> n
+    | _ when blank_byte (get (b, i)) -> first_visible b (i + 1) n
+    | _                              -> i
+
+let blank_byte : u32 -> bool :=
+  | 9  -> true
+  | 10 -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false
+
+// Scan backward from i. Return n when every byte before i is blank.
+let last_visible :=
+  | (b : bytes) (i n : u32) : u32 -> match true with
+    | _ when i = 0 -> n
+    | _ when blank_byte (get (b, i - 1)) -> last_visible b (i - 1) n
+    | _                                  -> i - 1
+
+// Insert the entry before the closing bracket, after a comma unless the
+// array is empty. Every other byte stays in place.
+let inserted :=
+  | (current : u32) (b : bytes) (open close entry : u32) : u32 -> (
+    let separator := match close - first_visible b (open + 1) close with
+      | 0 -> 0
+      | _ -> literal ",";
+    let head := slice current 0 close;
+    cat head (append separator entry) (slice current close (length current))
+  )
+
+let {package} removal :=
+  | (current entry : u32) : verdict -> (
+    let n := length current;
+    match n with
+      | _ when 262144 < n -> refuse oversized_file
+      | _                 -> unlisted current (buffer current) n entry
+  )
+
+// Only the exact entry setup wrote is setup's to remove. An entry that the
+// editor rewrote or another lyren.lyren stops the run.
+let unlisted :=
+  | (current : u32) (b : bytes) (n entry : u32) : verdict -> (
+    let k     := length entry;
+    let at    := find_bytes b 0 n (buffer entry) k;
+    let named := find_bytes b 0 n "\"lyren.lyren\"" 13;
+    match n with
+      | _ when named = n -> nothing
+      | _ when at = n    -> refuse other_extension
+      | _                -> allow (update (without_entry current b n at k))
+  )
+
+let find_bytes :=
+  | (b : bytes) (i n : u32) (text : bytes) (k : u32) : u32 -> match true with
+    | _ when n - i < k                -> n
+    | _ when equal_chunk b i text 0 k -> i
+    | _                               -> find_bytes b (i + 1) n text k
+
+// Drop the entry with the comma that joined it to its neighbor.
+let without_entry :=
+  | (current : u32) (b : bytes) (n at k : u32) : u32 -> match true with
+    | _ when get (b, at - 1) = 44 ->
+      append (slice current 0 (at - 1)) (slice current (at + k) n)
+    | _ when get (b, at + k) = 44 ->
+      append (slice current 0 at) (slice current (at + k + 1) n)
+    | _ -> append (slice current 0 at) (slice current (at + k) n)

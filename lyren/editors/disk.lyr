@@ -1,0 +1,49 @@
+// Write, replace and remove files with programs of the system.
+let env.deps.compiler.backends.native.host_process.(host_close, host_open)
+let env.deps.driver.native.records.(append, cat, literal, length, slice)
+let env.deps.driver.native.records.(buffer, leaf_start, emit_data, io_result)
+let env.package.stop
+let env.package.system
+
+let {package} make_directory :=
+  | (dir : u32) : u32 -> (
+    let request := append (literal "/bin/mkdir\x00-p\x00--\x00") dir;
+    match system.status request with
+      | 0 -> 0
+      | _ -> stop.at dir " could not be created. No files changed."
+  )
+
+// Write a complete copy beside the target, then rename it into place.
+// O_NOFOLLOW keeps a link at the staging name from redirecting the write.
+let {package} publish :=
+  | (path wanted : u32) : u32 -> (
+    let staging := append path (literal ".lyr-new");
+    let fd      := host_open (133697, 420, buffer staging);
+    let _       := match fd with
+      | _ when fd < 2147483648 -> 0
+      | _                      -> stop.at staging " could not be written.";
+    let _     := emit_data fd wanted;
+    let _     := io_result (host_close fd);
+    let names := cat staging (literal "\x00") path;
+    match system.status (append (literal "/bin/mv\x00-f\x00--\x00") names) with
+      | 0 -> 0
+      | _ -> stop.at path " could not be replaced."
+  )
+
+// The file passed the ownership check when setup planned the removal.
+let {package} discard :=
+  | (path : u32) : u32 -> (
+    let request := append (literal "/bin/rm\x00-f\x00--\x00") path;
+    let _       := match system.status request with
+      | 0 -> 0
+      | _ -> stop.at path " could not be removed.";
+    prune (parent path)
+  )
+
+let {package} prune :=
+  | (dir : u32) : u32 -> match dir with
+    | 0 -> 0
+    | _ -> system.quiet_status (append (literal "/bin/rmdir\x00--\x00") dir)
+
+let {package} parent :=
+  | (path : u32) : u32 -> slice path 0 (leaf_start (buffer path) (length path) - 1)

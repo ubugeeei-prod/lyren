@@ -1,0 +1,105 @@
+// How a target is placed on the disk, what lies there now and what a run does
+// about it.
+let env.deps.compiler.backends.native.host_process.(host_close, host_open, host_read)
+let env.deps.compiler.backends.native.report_process.(host_memfd)
+let env.deps.driver.native.records.(length, same, slice, buffer, line_end)
+let env.deps.driver.native.records.(io_result, read_fd, write_all)
+let env.package.block
+let env.package.registry
+let env.package.verdict.(allow, nothing, refuse, verdict)
+let env.package.verdict.(create, keep, remove, unchanged, update)
+let env.package.verdict.(foreign_file, missing_registry, unreadable_file)
+
+// How setup writes a target: as a file of its own, as a block in a file of
+// the user or as an entry in an editor's extension registry.
+let {package} placement := (
+  | own_file
+  | user_block block.comments
+  | registry_entry
+)
+
+let state := (
+  | absent
+  | present u32
+  | blocked
+)
+
+// Read a target without following a final symbolic link. ENOENT means
+// absent. A link, a directory, a read error or more than 1 MiB blocks it.
+let {package} observed :=
+  | (path : u32) : state -> (
+    let fd := host_open (133120, 0, buffer path);
+    match true with
+      | _ when fd = 4294967294 -> absent
+      | _ when 2147483647 < fd -> blocked
+      | _ -> (
+        let dst   := io_result (host_memfd "target\x00");
+        let total := copy_bounded fd dst (alloc 4096) 0;
+        let _     := host_close fd;
+        match total with
+          | _ when total < 1048577 -> present (read_fd dst)
+          | _ -> (
+            let _ := host_close dst;
+            blocked
+          )
+      )
+  )
+
+// Copy at most 1 MiB and one more read, so the caller can tell a larger
+// file. A read error, such as reading a directory, gives 4294967295.
+let copy_bounded :=
+  | (src dst : u32) (b : bytes) (total : u32) : u32 -> (
+    let n := host_read (src, 0, size b, b);
+    match true with
+      | _ when 2147483647 < n  -> 4294967295
+      | _ when n = 0           -> total
+      | _ when 1048576 < total -> total
+      | _ -> (
+        let _ := write_all dst b 0 n;
+        copy_bounded src dst b (total + n)
+      )
+  )
+
+// Only the editor itself creates its registry.
+let {package} setup :=
+  | (found : state) (wanted : u32) (place : placement) : verdict ->
+    match found with
+      | blocked -> refuse unreadable_file
+      | absent  -> match place with
+        | own_file       -> allow (create wanted)
+        | user_block _   -> allow (create wanted)
+        | registry_entry -> refuse missing_registry
+      | present current -> match place with
+        | own_file         -> owned_setup current wanted
+        | user_block style -> block.setup current wanted style
+        | registry_entry   -> registry.setup current wanted
+
+// Setup owns a file that starts with its line, and only such a file.
+let owned_setup :=
+  | (current wanted : u32) : verdict -> match current with
+    | _ when same current wanted       -> allow unchanged
+    | _ when same_owner current wanted -> allow (update wanted)
+    | _                                -> refuse foreign_file
+
+// Compare the ownership line, including its LF.
+let same_owner :=
+  | (current wanted : u32) : bool -> (
+    let n := line_end (buffer wanted) 0 + 1;
+    match n with
+      | _ when length current < n -> false
+      | _                         -> same (slice current 0 n) (slice wanted 0 n)
+  )
+
+// Removal takes a file of setup's, updates a user's file without setup's
+// part and keeps a file that setup did not write.
+let {package} removal :=
+  | (found : state) (wanted : u32) (place : placement) : verdict ->
+    match found with
+      | absent  -> nothing
+      | blocked -> allow keep
+      | present current -> match place with
+        | user_block style -> block.removal current style
+        | registry_entry   -> registry.removal current wanted
+        | own_file -> match current with
+          | _ when same_owner current wanted -> allow remove
+          | _                                -> allow keep

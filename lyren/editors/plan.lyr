@@ -1,0 +1,129 @@
+// Plan every target of a run, report the conflicts and apply the plan. Setup
+// and removal share these steps.
+let env.deps.driver.native.records.(emit_data)
+let env.package.base.(directories)
+let env.package.disk
+let env.package.placement
+let env.package.selection
+let env.package.selection.(dry_run, real_run, run_mode)
+let env.package.stop
+let env.package.targets
+let env.package.text
+let env.package.verdict.(allow, nothing, refuse, verdict)
+let env.package.verdict.(create, keep, remove, step, unchanged, update)
+let env.package.verdict.(refusal, refusal_text)
+
+// Setup writes its text, and removal takes it back.
+let {package} intent := (
+  | set_up
+  | take_back
+)
+
+// The targets of a run in order. A target has its editor, its path and
+// what to do there, and a conflict its path and the reason.
+let plan := (
+  | target (u32, u32, step, plan)
+  | conflict (u32, refusal, plan)
+  | end_plan
+)
+
+// Look at every file of the selected editors in the order of the list.
+let {package} files :=
+  | (aim : intent) (mask editor index : u32) (places : directories) (driver : u32) :
+    plan -> match editor with
+      | _ when editor = targets.count -> end_plan
+      | _ when index = selected_files mask editor ->
+        files aim mask (editor + 1) 0 places driver
+      | _ -> (
+        let (path, wanted, place) := targets.target editor index places driver;
+        let answer := match aim with
+          | set_up    -> placement.setup   (placement.observed path) wanted place
+          | take_back -> placement.removal (placement.observed path) wanted place;
+        let rest := files aim mask editor (index + 1) places driver;
+        add_target editor path answer rest
+      )
+
+let selected_files :=
+  | (mask editor : u32) : u32 -> match mask with
+    | _ when selection.holds (mask, editor) -> targets.file_count editor
+    | _                                     -> 0
+
+let add_target :=
+  | (editor path : u32) (answer : verdict) (rest : plan) : plan -> match answer with
+    | nothing    -> rest
+    | allow todo -> target (editor, path, todo, rest)
+    | refuse why -> conflict (path, why, rest)
+
+// Report every conflict before stopping, so one run lists them all.
+let {package} stop_on_conflict :=
+  | (steps : plan) (conflicts : u32) : u32 -> match steps with
+    | end_plan -> match conflicts with
+      | 0 -> 0
+      | _ -> stop.because "No files changed."
+    | target (_, _, _, rest)     -> stop_on_conflict rest conflicts
+    | conflict (path, why, rest) -> (
+      let _ := text.part 2 "lyren: ";
+      let _ := emit_data 2 path;
+      let _ := text.line 2 (refusal_text why);
+      stop_on_conflict rest (conflicts + 1)
+    )
+
+// Create every parent before writing any file, so a failure here leaves
+// each target as it was.
+let {package} make_parents :=
+  | (steps : plan) : u32 -> match steps with
+    | end_plan              -> 0
+    | conflict (_, _, rest) -> make_parents rest
+    | target (_, path, todo, rest) -> (
+      let _ := match step_edits todo with
+        | 0 -> 0
+        | _ -> disk.make_directory (disk.parent path);
+      make_parents rest
+    )
+
+// How many files a step changes.
+let step_edits : step -> u32 :=
+  | create _  -> 1
+  | update _  -> 1
+  | remove    -> 1
+  | unchanged -> 0
+  | keep      -> 0
+
+// Print each row once its file is in place. A failure leaves the rows
+// already printed as the complete list of changes. The result is how many
+// files a real run changes.
+let {package} apply :=
+  | (steps : plan) (run : run_mode) (edits : u32) : u32 -> match steps with
+    | end_plan              -> edits
+    | conflict (_, _, rest) -> apply rest run edits
+    | target (editor, path, todo, rest) -> (
+      let _ := match run with
+        | dry_run  -> 0
+        | real_run -> perform path todo;
+      let _ := text.padded (targets.name editor) 10;
+      let _ := text.padded (step_word todo run) 11;
+      let _ := emit_data 1 path;
+      let _ := text.part 1 "\n";
+      apply rest run (edits + step_edits todo)
+    )
+
+let perform :=
+  | (path : u32) (todo : step) : u32 -> match todo with
+    | create wanted -> disk.publish path wanted
+    | update wanted -> disk.publish path wanted
+    | remove        -> disk.discard path
+    | unchanged     -> 0
+    | keep          -> 0
+
+let step_word :=
+  | (todo : step) (run : run_mode) : bytes -> match todo with
+    | create _  -> tense run "create" "created"
+    | update _  -> tense run "update" "updated"
+    | remove    -> tense run "remove" "removed"
+    | keep      -> tense run "keep"   "kept"
+    | unchanged -> "unchanged"
+
+let tense :=
+  | (run : run_mode) (present past : bytes) : bytes -> match run with
+    | dry_run  -> present
+    | real_run -> past
