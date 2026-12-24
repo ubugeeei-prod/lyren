@@ -4,9 +4,9 @@ This package is `//std/num`. Its library `arithmetic` checks sums,
 differences, products and shifts of words. Its library `division` divides
 fixed-width integers by checked evidence.
 
-Two sources are [modules](../../.x/spec/s0/README.md#modules-and-imports)
-with short names, `env.std.num.bits` and `env.std.num.digits`. The package
-has no target for them until `lyren build` closes a source as a module.
+The libraries `bits` and `digits` are
+[modules](../../build/packages.md#modules) with short names,
+`env.std.num.bits` and `env.std.num.digits`.
 
 ## Bits of a word
 

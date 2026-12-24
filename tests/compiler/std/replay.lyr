@@ -1,96 +1,15 @@
-// Suite 53 runs the suites of the modules of lyren/std that no target names
-// yet, and a program that reads and prints with them. A unit holds every
-// module, each closed by its header, and then the source under test.
-
-// The files of the modules, each after the ones that it imports.
-let std_modules :=
-  | (_ : u32) : bytes -> (
-    let words := "cmp/cmp num/bits text/ascii text/scan num/digits ";
-    let texts := "encoding/little encoding/big text/find text/copy text/list ";
-    let codes := "text/split text/utf16 encoding/leb128 encoding/base64 encoding/hex ";
-    let sums  := "checksum/crc32 checksum/adler32 checksum/fnv time/calendar ";
-    let rest  := "fs/path collections/words flags/flags io/print io/input";
-    let first := append_bytes words (append_bytes texts codes);
-    append_bytes first (append_bytes sums rest)
-  )
-
-let std_suites :=
-  | (_ : u32) : bytes -> (
-    let words := "num/spec cmp/spec collections/words_spec text/spec text/scan_spec ";
-    append_bytes words "encoding/spec checksum/spec time/spec fs/spec flags/spec"
-  )
-
-let std_source :=
-  | (name : bytes) : bytes -> source_path "lyren/std/" name
-
-let std_paths :=
-  | (_ : u32) : bytes -> source_paths "lyren/std/" (std_modules 0)
-
-// The modules, the runtime of lyren test and then the suite as its reader
-// writes it. The reader copies the imports of the suite, so they get their
-// paths first. The last line of its input names the file for reports.
-let join_suite :=
-  | (dir name : bytes) : bytes -> (
-    let path    := std_source name;
-    let open    := append_bytes "-- " path;
-    let named   := join_unit dir open (append_bytes dir "std-suite.lyr");
-    let input   := append_bytes dir "std-suite.in";
-    let fd      := checked (open_file input 577 384) input;
-    let _       := source_part fd (alloc 65536) named;
-    let mark    := append_bytes "\n\x01" path;
-    let _       := write_part fd mark 0 (size mark);
-    let _       := checked (host_close fd) input;
-    let lowered := append_bytes dir "std-lowered.lyr";
-    let _       := run dir (append_bytes dir "std-reader") input lowered false 0;
-    let runtime := append_bytes "lyren/test/test_runtime.lyr -- " lowered;
-    let unit    := append_bytes dir "std-unit.lyr";
-    join_unit dir (append_bytes (std_paths 0) runtime) unit
-  )
-
-// Print the cases of a suite, also when one of them fails.
-let run_suite_of :=
-  | (dir name : bytes) : u32 -> (
-    let program := compile dir (join_suite dir name) "std-suite";
-    let empty   := append_bytes dir "std-empty";
-    let _       := save empty "";
-    let output  := append_bytes dir "std-cases";
-    let error   := append_bytes dir "stderr";
-    let pid     := spawn (arg (program, no_args)) empty output error false;
-    let result  := wait_process pid;
-    let _       := source_part 2 (alloc 4096) output;
-    match result with
-      | signaled n -> unexpected name " signal " n
-      | failed n   -> unexpected name " errno "  n
-      | exited n   -> match n with
-        | 0 -> 0
-        | _ -> unexpected name " exit " n
-  )
-
-// Each suite runs in a child, since the arena is never freed.
-let run_suites_of :=
-  | (dir names : bytes) (at : u32) : u32 -> match list_entry_at names at with
-    | no_entry -> 0
-    | one_entry (name, next) -> (
-      let pid := checked (host_fork 0) name;
-      match pid with
-        | 0 -> (
-          let _ := run_suite_of dir name;
-          process_exit 0
-        )
-        | _ -> (
-          let _ := expect_exit pid 0 name;
-          run_suites_of dir names next
-        )
-    )
-
-// lines.lyr shows what it reads. Its input ends after a line or inside one.
+// Suite 53 reads and prints with the modules of lyren/std/io. Their unit holds
+// each module that they need, and then lines.lyr.
 let build_lines :=
   | (dir : bytes) : bytes -> (
-    let paths := append_bytes (std_paths 0) "tests/compiler/std/lines.lyr";
-    let unit  := join_unit dir paths (append_bytes dir "std-unit.lyr");
+    let names   := "text/ascii text/scan num/digits io/print io/input";
+    let modules := source_paths "lyren/std/" names;
+    let paths   := append_bytes modules "tests/compiler/std/lines.lyr";
+    let unit    := join_unit dir paths (append_bytes dir "std-unit.lyr");
     compile dir unit "std-lines"
   )
 
+// lines.lyr shows what it reads. Its input ends after a line or inside one.
 let run_lines :=
   | (dir program name : bytes) : u32 -> (
     let stem   := append_bytes "tests/compiler/std/" name;
@@ -103,10 +22,8 @@ let main :=
   | (_ : u32) : u32 -> (
     let _     := select_output 2;
     let dir   := append_bytes (path_arg 2) "/";
-    let _     := compile dir "lyren/test/suite.lyr" "std-reader";
-    let _     := run_suites_of dir (std_suites 0) 0;
     let lines := build_lines dir;
     let _     := run_lines dir lines "lines";
     let _     := run_lines dir lines "last";
-    show "the modules of lyren/std passed their suites\n"
+    show "the modules of lyren/std/io read and print\n"
   )

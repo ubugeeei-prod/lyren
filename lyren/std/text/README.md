@@ -2,8 +2,8 @@
 
 This package is `//std/text`. Its library `utf8` finds the longest valid
 prefix of a region. Its library `text` borrows and slices checked text.
-The [modules](#modules) below them work on every region of bytes and have
-no target yet.
+The [modules](#modules) work on every region of bytes, and each is a library
+of its own name.
 
 ## Borrowed text
 

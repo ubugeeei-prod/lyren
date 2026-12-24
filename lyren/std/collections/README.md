@@ -9,11 +9,12 @@ Vectors, slices, deques, maps and sets of words. This package is
 | `deque` | A ring that grows and shrinks at both ends |
 | `ordered` | Maps and sets in key order |
 | `hashed` | A map with an explicit hash, which returns the results of `ordered` |
+| `words` | [Words in order](#words-in-order), the module `env.std.collections.words` |
 
 Name each library whose functions or results a target uses, as in
 `external (package := "std/collections", name := "deque")`. Run
-`lyren test //std/collections:spec` to check them. The module for
-[words in order](#words-in-order) has no target yet.
+`lyren test //std/collections:spec` to check the first four. The suite of
+`words` is `//std/collections:words_spec`.
 
 ## Fixed storage
 
