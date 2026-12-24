@@ -13,8 +13,9 @@ preallocated providers and the
 `let _ := with h;`. The generated program requests each payload slot
 from the selected provider, in evaluation order, and undoes what it
 holds on every failure. The [next-dialect checker](../elaborate/)
-reads only a part of this fragment, with no functions that call each other,
-so the generator resolves it itself and refuses everything else.
+reads only a part of this fragment, for one no function that calls itself
+without a written signature, so the generator resolves it itself and refuses
+everything else.
 
 `alloc.in p e` is the earlier stage spelling of `with (alloc p) (e)`.
 [placement.jsonl](../.x/tests/placement.jsonl) still uses it, and it
