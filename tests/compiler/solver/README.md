@@ -1,31 +1,27 @@
 # Solver scenario replay
 
 Suite 33 of the [native replay](../native/) runs [main.lyr](main.lyr) on
-Linux x86-64 as `solver-replay LOWER0 DIR`. Each stage runs in its own
-process and exits zero with empty stderr.
+Linux x86-64 as `solver-replay LOWER0 DIR`. DIR needs the files `c0-wide` and
+`lower3` that suite 0 builds there. They compile and lower every program below,
+and LOWER0 is not used. Each stage runs in its own process and exits zero with
+empty stderr.
 
-1. Lower C0 with the seed.
-2. Build the input filter
-   [bind_input.lyr](../../../lyren/build/native/bind_input.lyr) as
-   `DIR/trim`. The solver and the kernel adapter exceed C0's former 81,919
-   source bytes, so their joined sources pass through it, which drops
-   indentation and whole-line comments.
-3. Build the [solver process](../../../tono/) and the
+1. Build the [solver process](../../../tono/) and the
    [second client](../../solver/) as separate executables. The client
    includes no solver or compiler source.
-4. Build three files of the library with
+2. Build three files of the library with
    [parts.lyr](../../solver/parts.lyr) and run its checks.
-5. Pass the sessions of [wire.lyr](../../solver/wire.lyr), client phase W,
+3. Pass the sessions of [wire.lyr](../../solver/wire.lyr), client phase W,
    through the solver process and let client phase C check the outputs.
-6. Pass client phases A and B through the solver process.
-7. Feed solver.jsonl followed by
+4. Pass client phases A and B through the solver process.
+5. Feed solver.jsonl followed by
    [adjacent.jsonl](../../solver/adjacent.jsonl) to every phase and
    require the phase R report to equal
    [report.txt](../../solver/report.txt) byte for byte.
-8. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lyr)
+6. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lyr)
    from the dependent checker core and run it once per phase B frame.
    The joined lines must equal [kernel.txt](../../solver/kernel.txt).
-9. Run the adapter on the frames of client phase F, which no solver sees.
+7. Run the adapter on the frames of client phase F, which no solver sees.
    The joined lines must equal [forged.txt](../../solver/forged.txt).
 
 The harness streams the frames and outputs of the phases through one

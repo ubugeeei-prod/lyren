@@ -37,27 +37,23 @@ reports it, and a client should replay it again in its own session.
 
 ## Build
 
-On Apple silicon, join the library and the process entry, then compile,
-lower and link as for any C0 unit. M names the directory holding the
-native compiler and lowerer. The joined source is near C0's former 81,919-byte
-limit, so it first passes through `.work/trim`, built the same way from
-[bind_input.lyr](../lyren/build/native/bind_input.lyr), which drops
-indentation and whole-line comments.
+On Apple silicon, join the library and the process entry, then compile, lower
+and link them. The unit is too large for the plain C0 soon, so use the
+[wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens). M
+names the directory that holds it as `c0_wide`, next to the native lowerer.
 
 ```sh
 cat tono/{words,terms,forms,linear,numbers,bounds,replay_rules,replay}.lyr \
-  tono/{search,differences,paths,logic,solve,session,main}.lyr > .work/joined.lyr
-.work/trim < .work/joined.lyr > .work/solver.lyr
-"$M/compiler" < .work/solver.lyr > .work/solver.b0
+  tono/{search,differences,paths,logic,solve,session,main}.lyr > .work/solver.lyr
+"$M/c0_wide" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \
     -lSystem -o .work/solver .work/solver.o
 ```
 
-On Linux x86-64 the [native replay](../tests/compiler/solver/) builds the
-same unit with the seed and drives it through the
-[second client](../tests/solver/).
+On Linux x86-64 the [native replay](../tests/compiler/solver/) builds the same
+unit and drives it through the [second client](../tests/solver/).
 
 ## Package
 
@@ -635,7 +631,7 @@ of the contract lifts several of these limits in [steps](../lyren/.x/spec/13-sol
 the first of which is version 6. The [kernel adapter](#what-the-kernel-lacks)
 rebuilds fewer certificates than replay accepts.
 
-The solver is about 180 KB of source. Like the adapter it passes through
-the workspace's input filter, which leaves about 107 KB and 32,000 of the
-33,097 C0 tokens that a unit may have. A further theory will need a unit of
-its own behind the same wire format.
+The solver is about 180 KB of source with 32,000 tokens. The wide compiler
+reads 655,359 bytes and 163,838 tokens, so a further theory fits in the same
+unit. The driver compiles packages with the limits of the plain C0. It will
+refuse `//tono:solver` when that has more than 33,097 tokens.
