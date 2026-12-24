@@ -1,25 +1,26 @@
 // Read once from stdin. Measure the expected structure independently of
 // the lengths in the stream. Even the largest table needs no module buffer.
 let send :=
-  | (b : bytes) (i : u32) : u32 -> match i = size b with
-    | true  -> i
-    | false -> (
+  | (b : bytes) (i : u32) : u32 -> match size b - i with
+    | 0 -> i
+    | _ -> (
       let _ := write (get (b, i));
       send b (i + 1)
     )
 
 let decimal :=
   | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
+    let high := n / 10;
+    let _    := match high with
+      | 0 -> 0
+      | _ -> decimal high;
     write (48 + n % 10)
   )
 
 let verify :=
-  | (wanted actual : u32) : u32 -> match wanted = actual with
-    | true  -> actual
-    | false -> (
+  | (wanted actual : u32) : u32 -> match actual - wanted with
+    | 0 -> actual
+    | _ -> (
       let _ := send "expected " 0;
       let _ := decimal wanted;
       let _ := send ", got " 0;
@@ -35,9 +36,9 @@ let octet :=
   )
 
 let consume :=
-  | (data : bytes) (i : u32) : u32 -> match i = size data with
-    | true  -> i
-    | false -> (
+  | (data : bytes) (i : u32) : u32 -> match size data - i with
+    | 0 -> i
+    | _ -> (
       let used := octet (get (data, i));
       consume data (i + used)
     )
@@ -86,22 +87,22 @@ let fixed :=
   )
 
 let signatures :=
-  | (wasi : bool) : bytes -> (
+  | (kind : module_kind) : bytes -> (
     let io        := "\x60\x00\x01\x7f\x60\x01\x7f\x00";
     let run_guard := "\x60\x00\x00\x60\x01\x7f\x01\x7f";
     let shared    := append_bytes io run_guard;
-    match wasi with
-      | false -> append_bytes "\x04" shared
-      | true  -> (
+    match kind with
+      | core_module  -> append_bytes "\x04" shared
+      | wasi_command -> (
         let fd := "\x60\x04\x7f\x7f\x7f\x7f\x01\x7f";
         append_bytes "\x05" (append_bytes shared fd)
       )
   )
 
 let imports :=
-  | (wasi : bool) : bytes -> match wasi with
-    | false -> "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01"
-    | true  -> (
+  | (kind : module_kind) : bytes -> match kind with
+    | core_module  -> "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01"
+    | wasi_command -> (
       let input  := "\x02\x16wasi_snapshot_preview1\x07fd_read\x00\x04";
       let output := "\x16wasi_snapshot_preview1\x08fd_write\x00\x04";
       append_bytes input output
@@ -110,23 +111,23 @@ let imports :=
 // The runtime, the two whole calls of the slot helpers and, in a WASI
 // command, its two adapters.
 let helper_count :=
-  | (wasi : bool) : u32 -> match wasi with
-    | false -> 9
-    | true  -> 11
+  | (kind : module_kind) : u32 -> match kind with
+    | core_module  -> 9
+    | wasi_command -> 11
 
 let operation_types :=
-  | (n used : u32) : u32 -> match used = n with
-    | true  -> used
-    | false -> operation_types n (used + octet 2)
+  | (n used : u32) : u32 -> match n - used with
+    | 0 -> used
+    | _ -> operation_types n (used + octet 2)
 
 let functions :=
-  | (n : u32) (wasi : bool) : u32 -> (
+  | (n : u32) (kind : module_kind) : u32 -> (
     let length   := section 3;
-    let count    := field (n + helper_count wasi);
+    let count    := field (n + helper_count kind);
     let common   := exact "\x01\x00\x01\x00\x03\x03\x02\x01\x01";
-    let adapters := match wasi with
-      | true  -> exact "\x00\x01"
-      | false -> 0;
+    let adapters := match kind with
+      | core_module  -> 0
+      | wasi_command -> exact "\x00\x01";
     let ops := operation_types n 0;
     verify (count + common + (adapters + ops)) length
   )
@@ -139,9 +140,9 @@ let table :=
   )
 
 let pages :=
-  | (wasi : bool) : bytes -> match wasi with
-    | false -> "\x01\x01\x11\x11"
-    | true  -> "\x01\x01\x11\x20"
+  | (kind : module_kind) : bytes -> match kind with
+    | core_module  -> "\x01\x01\x11\x11"
+    | wasi_command -> "\x01\x01\x11\x20"
 
 let globals :=
   | (_ : u32) : bytes -> (
@@ -152,9 +153,9 @@ let globals :=
   )
 
 let exports :=
-  | (wasi : bool) : bytes -> match wasi with
-    | false -> "\x01\x03run\x00\x08"
-    | true  -> "\x02\x06_start\x00\x08\x06memory\x02\x00"
+  | (kind : module_kind) : bytes -> match kind with
+    | core_module  -> "\x01\x03run\x00\x08"
+    | wasi_command -> "\x02\x06_start\x00\x08\x06memory\x02\x00"
 
 // Index widths and vector lengths change at different PCs.
 let indices :=
@@ -163,11 +164,11 @@ let indices :=
     | _ -> indices (index + 1) (left - 1) (used + field index)
 
 let elements :=
-  | (n : u32) (wasi : bool) : u32 -> (
+  | (n : u32) (kind : module_kind) : u32 -> (
     let length := section 9;
     let active := exact "\x01\x00\x41\x00\x0b";
     let count  := field n;
-    let start  := 2 + helper_count wasi;
+    let start  := 2 + helper_count kind;
     verify (indices start n (active + count)) length
   )
 
@@ -321,13 +322,12 @@ let redundant :=
     | _   -> false
 
 let signed_end :=
-  | (bits scale x width : u32) : (u32, u32) -> match true with
-    | _ when width = 5 -> match true with
-      | _ when x < 8       -> (bits, 5)
-      | _ when x - 120 < 8 -> (bits, 5)
-      | _                  -> (malformed_leb 0, 0)
-    | _ when x < 64    -> (bits, width)
-    | _                -> (bits - scale * 128, width)
+  | (bits scale x width : u32) : (u32, u32) -> match width with
+    | 5 when x < 8       -> (bits, 5)
+    | 5 when x - 120 < 8 -> (bits, 5)
+    | 5             -> (malformed_leb 0, 0)
+    | _ when x < 64 -> (bits, width)
+    | _             -> (bits - scale * 128, width)
 
 // The bits so far, the next byte's scale, the previous byte's low bits
 // and the width read. A fifth byte's high bits wrap away.
@@ -370,10 +370,10 @@ let binary_op :=
 
 // Read and Write call env.read and env.write, or the WASI adapters.
 let io_body :=
-  | (op : u32) (wasi : bool) : u32 -> (
-    let base := match wasi with
-      | true  -> 11
-      | false -> 0;
+  | (op : u32) (kind : module_kind) : u32 -> (
+    let base := match kind with
+      | core_module  -> 0
+      | wasi_command -> 11;
     match op with
       | 18 -> (
         let guard := exact "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b";
@@ -389,7 +389,7 @@ let io_body :=
 
 // The Halt loop allocates nothing, even at 65,536 records.
 let operation :=
-  | (op n : u32) (wasi : bool) (halt : bytes) : u32 -> match op with
+  | (op n : u32) (kind : module_kind) (halt : bytes) : u32 -> match op with
     | 0 -> exact halt
     | 1 -> with_value "\x00\x41" n "\x10\x02\x0b"
     | 2 -> exact "\x00\x10\x03\x1a\x0b"
@@ -411,19 +411,19 @@ let operation :=
       let value := exact "\x01\x01\x7f\x10\x03\x10\x07\x21\x00";
       value + exact "\x10\x03\x10\x06\x20\x00\x3a\x00\x00\x0b"
     )
-    | _  -> io_body op wasi
+    | _  -> io_body op kind
 
 // Whether the records from offset p on spell the helper of sequences.lyr.
 let spells :=
   | (b : bytes) (p which k length : u32) : bool -> (
     let at := p + 5 * k;
     let (op, n) := helper_record which k;
-    match true with
-      | _ when k = length      -> true
-      | _ when size b < at + 5 -> false
-      | _ when get (b, at) = op -> match operand b at = n with
-        | true  -> spells b p which (k + 1) length
-        | false -> false
+    match length - k with
+      | 0 -> true
+      | _ when size b < at + 5  -> false
+      | _ when get (b, at) = op -> match operand b at - n with
+        | 0 -> spells b p which (k + 1) length
+        | _ -> false
       | _                       -> false
   )
 
@@ -512,9 +512,9 @@ let leave_body :=
 // record, and charges the helper's 31 or 61 records. The index is the
 // shortest unsigned LEB.
 let helper_call_body :=
-  | (target charge : u32) (wasi : bool) : u32 -> (
+  | (target charge : u32) (kind : module_kind) : u32 -> (
     let call    := exact "\x00\x23\x00\x10\x04\x10";
-    let index   := field (target + (2 + helper_count wasi));
+    let index   := field (target + (2 + helper_count kind));
     let charged := octet 65 + (octet charge + exact "\x24\x03\x0b");
     call + index + charged
   )
@@ -553,15 +553,15 @@ let after_plain_const :=
 // The slot helper that the Call at p calls directly, else 0. A plain
 // Const just before it does its whole call, so the Call stays ordinary.
 let called_helper :=
-  | (b : bytes) (p : u32) : u32 -> match after_plain_const b p with
-    | true  -> 0
-    | false -> entered_helper b p
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | _ when after_plain_const b p -> 0
+    | _                            -> entered_helper b p
 
 // Any other record has a whole call where a plain Const comes just before
 // a Call of a slot helper, a direct call from any other such Call,
 // otherwise its own operation.
 let record_body :=
-  | (b : bytes) (p : u32) (wasi : bool) (halt : bytes) : u32 -> (
+  | (b : bytes) (p : u32) (kind : module_kind) (halt : bytes) : u32 -> (
     let op      := get (b, p);
     let n       := operand b p;
     let entered := match op with
@@ -570,17 +570,17 @@ let record_body :=
     let next := match op with
       | 1 -> entered_helper b (p + 5)
       | _ -> 0;
-    match true with
-      | _ when entered = 1 -> helper_call_body n 31 wasi
-      | _ when entered = 2 -> helper_call_body n 61 wasi
-      | _ when next = 0    -> operation op n wasi halt
-      | _                  -> local_call_body n (8 + next)
+    match entered with
+      | 1               -> helper_call_body n 31 kind
+      | 2               -> helper_call_body n 61 kind
+      | _ when next = 0 -> operation op n kind halt
+      | _               -> local_call_body n (8 + next)
   )
 
 let helpers :=
-  | (i count used : u32) : u32 -> match i = count with
-    | true  -> used
-    | false -> (
+  | (i count used : u32) : u32 -> match count - i with
+    | 0 -> used
+    | _ -> (
       let (length, width) := unsigned 0 1 1;
       let body := verify (helper i) length;
       helpers (i + 1) count (used + width + body)
@@ -588,36 +588,36 @@ let helpers :=
 
 // A record that starts a slot helper or a frame step has its whole body.
 let bodies :=
-  | (b : bytes) (p : u32) (wasi : bool) (halt : bytes) (used : u32) : u32 ->
-    match p = size b with
-      | true  -> used
-      | false -> (
+  | (b : bytes) (p : u32) (kind : module_kind) (halt : bytes) (used : u32) : u32 ->
+    match size b - p with
+      | 0 -> used
+      | _ -> (
         let (length, width) := unsigned 0 1 1;
         let bytes_read := match helper_at b p with
           | 1 -> load_helper_body 0
           | 2 -> store_helper_body 0
           | 3 -> enter_body 0
           | 4 -> leave_body 0
-          | _ -> record_body b p wasi halt;
+          | _ -> record_body b p kind halt;
         let body := verify bytes_read length;
-        bodies b (p + 5) wasi halt (used + width + body)
+        bodies b (p + 5) kind halt (used + width + body)
       )
 
 let code :=
-  | (b : bytes) (n : u32) (wasi : bool) : u32 -> (
+  | (b : bytes) (n : u32) (kind : module_kind) : u32 -> (
     let length := section 10;
-    let shared := helper_count wasi;
+    let shared := helper_count kind;
     let count  := field (n + shared);
     let prefix := helpers 0 shared count;
     let halt   := "\x00\x41\x01\x24\x03\x0b";
-    verify (bodies b 4 wasi halt prefix) length
+    verify (bodies b 4 kind halt prefix) length
   )
 
 let finish :=
-  | (wasi : bool) : u32 -> (
-    let data := match wasi with
-      | false -> 0
-      | true  -> (
+  | (kind : module_kind) : u32 -> (
+    let data := match kind with
+      | core_module  -> 0
+      | wasi_command -> (
         let active := "\x01\x00\x41\x80\x80\xc2\x00\x0b\x08";
         let iovec  := "\x0c\x80\x10\x00\x01\x00\x00\x00";
         fixed 11 (append_bytes active iovec)
@@ -628,17 +628,17 @@ let finish :=
 // Call only with independently decoded B0. Each parser consumes a whole
 // section in wire order, including the code vector and the optional data.
 let inspect :=
-  | (b : bytes) (wasi : bool) : u32 -> (
+  | (b : bytes) (kind : module_kind) : u32 -> (
     let n        := (size b - 4) / 5;
     let magic    := exact "\x00asm\x01\x00\x00\x00";
-    let types    := fixed 1 (signatures wasi);
-    let bindings := fixed 2 (imports    wasi);
-    let defined  := functions n wasi;
+    let types    := fixed 1 (signatures kind);
+    let bindings := fixed 2 (imports    kind);
+    let defined  := functions n kind;
     let dispatch := table n;
-    let memory   := fixed 5 (pages   wasi);
+    let memory   := fixed 5 (pages   kind);
     let state    := fixed 6 (globals 0);
-    let visible  := fixed 7 (exports wasi);
-    let entries  := elements n wasi;
-    let text     := code b n wasi;
-    finish wasi
+    let visible  := fixed 7 (exports kind);
+    let entries  := elements n kind;
+    let text     := code b n kind;
+    finish kind
   )

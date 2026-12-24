@@ -34,9 +34,9 @@ let unexpected :=
 
 let check_status :=
   | (result : process_result) (expected : u32) (path : bytes) : u32 -> match result with
-    | exited actual -> match actual = expected with
-      | true  -> 0
-      | false -> unexpected path " exited " actual
+    | exited actual -> match actual - expected with
+      | 0 -> 0
+      | _ -> unexpected path " exited " actual
     | signaled sig  -> unexpected path " signal " sig
     | failed errno  -> unexpected path " errno "  errno
 
@@ -234,16 +234,21 @@ let member_records :=
     module_records dir lower buf path name
   )
 
+// Whether the bytes of a text stand at i. The buffer has to be long enough.
+let stands_at :=
+  | (buf needle : bytes) (i k : u32) : bool -> match size needle - k with
+    | 0 -> true
+    | _ when get (buf, i + k) = get (needle, k) -> stands_at buf needle i (k + 1)
+    | _                                         -> false
+
 // A workspace root publishes its graph rows, an empty line, its tool pins
 // and its tasks. The planner reads the rows before that line.
 let graph_rows :=
-  | (records : bytes) (i : u32) : bytes -> match i + 1 < size records with
-    | false -> records
-    | true  -> match get (records, i) = 10 with
-      | false -> graph_rows records (i + 1)
-      | true  -> match get (records, i + 1) = 10 with
-        | true  -> prefix_copy records (alloc (i + 1)) (i + 1)
-        | false -> graph_rows records (i + 1)
+  | (records : bytes) (i : u32) : bytes -> match i with
+    | _ when size records < i + 2 -> records
+    | _ when stands_at records "\n\n" i 0 ->
+      prefix_copy records (alloc (i + 1)) (i + 1)
+    | _                                   -> graph_rows records (i + 1)
 
 // Discovery would evaluate a root module for the request package.
 let make_graph :=
@@ -306,13 +311,13 @@ let native_result :=
   )
 
 let decimal_text :=
-  | (n : u32) : bytes -> match n < 10 with
-    | true  -> (
+  | (n : u32) : bytes -> match n / 10 with
+    | 0 -> (
       let digit := alloc 1;
       let _     := put (digit, 0, 48 + n);
       digit
     )
-    | false -> append_bytes (decimal_text (n / 10)) (decimal_text (n % 10))
+    | _ -> append_bytes (decimal_text (n / 10)) (decimal_text (n % 10))
 
 // The engine reads the module size in decimal, LF, the module and the
 // guest's input. Stream the module from the read buffer.
@@ -338,17 +343,10 @@ let engine_outcome :=
     require (equal_prefix result expected length) "engine output"
   )
 
-let fuel_here :=
-  | (buf needle : bytes) (i k : u32) : bool -> match k = size needle with
-    | true  -> true
-    | false -> match get (buf, i + k) = get (needle, k) with
-      | true  -> fuel_here buf needle i (k + 1)
-      | false -> false
-
 let fuel_search :=
-  | (buf needle : bytes) (i n : u32) : u32 -> match true with
-    | _ when n < i + 6                -> require false "fuel constant"
-    | _ when fuel_here buf needle i 0 -> i + 1
+  | (buf needle : bytes) (i n : u32) : u32 -> match i with
+    | _ when n < i + 6                -> stop "fuel constant" 1
+    | _ when stands_at buf needle i 0 -> i + 1
     | _                               -> fuel_search buf needle (i + 1) n
 
 // The offset of the five LEB bytes of the run loop's five billion fuel
@@ -366,17 +364,22 @@ let set_fuel :=
     put (buf, at + 4, fuel / 268435456)
   )
 
+// The program in DIR that emits a kind of module.
+let emitter :=
+  | (dir : bytes) (kind : module_kind) : bytes -> match kind with
+    | core_module  -> append_bytes dir "/wasm1"
+    | wasi_command -> append_bytes dir "/wasi1"
+
 // Lower the program to one target and run the module in the engine. A
 // nonzero fuel replaces the run loop's five billion units.
 let engine_result :=
-  | (dir data input expected : bytes) (status fuel : u32) (wasi : bool) : u32 -> (
-    let tool := match wasi with
-      | false -> "/wasm1"
-      | true  -> "/wasi1";
+  | (dir data input expected : bytes)
+    (status fuel : u32)
+    (kind : module_kind) : u32 -> (
     let module  := append_bytes dir "/run.wasm";
     let request := append_bytes dir "/engine.in";
     let reply   := append_bytes dir "/engine.out";
-    let _       := invoke (dir, append_bytes dir tool, data, module, false, 0);
+    let _       := invoke (dir, emitter dir kind, data, module, false, 0);
     let buf     := alloc 98304;
     let n       := core_checked (read_file module buf);
     let _       := match fuel with
@@ -392,8 +395,8 @@ let engine_result :=
 let observe :=
   | (dir lower data input : bytes) (status : u32) (expected : bytes) : u32 -> (
     let native := native_result dir lower data input status expected;
-    let core   := engine_result dir data input expected status 0 false;
-    engine_result dir data input expected status 0 true
+    let core   := engine_result dir data input expected status 0 core_module;
+    engine_result dir data input expected status 0 wasi_command
   )
 
 let check_native :=
@@ -426,11 +429,11 @@ let copy_chunks :=
 // The probe's request: w for the core module or i for the WASI command,
 // the image's length and LF, the image, then the module.
 let reader_request :=
-  | (path b module : bytes) (wasi : bool) : u32 -> (
+  | (path b module : bytes) (kind : module_kind) : u32 -> (
     let fd     := core_checked (open_file path 577 384);
-    let letter := match wasi with
-      | false -> "w"
-      | true  -> "i";
+    let letter := match kind with
+      | core_module  -> "w"
+      | wasi_command -> "i";
     let length := decimal_text (size b);
     let _      := core_write fd letter 0 1;
     let _      := core_write fd length 0 (size length);
@@ -444,29 +447,29 @@ let reader_request :=
 // Emit valid B0 and read the module with the static reader in the probe,
 // which writes nothing when every byte is as expected.
 let emit_checked :=
-  | (dir exe data output b : bytes) (wasi : bool) : u32 -> (
-    let emitted := invoke (dir, exe, data, output, false, 0);
+  | (dir data output b : bytes) (kind : module_kind) : u32 -> (
+    let emitted := invoke (dir, emitter dir kind, data, output, false, 0);
     let request := append_bytes dir "/reader.in";
     let reply   := append_bytes dir "/reader.out";
-    let _       := reader_request request b output wasi;
+    let _       := reader_request request b output kind;
     let _       := invoke (dir, append_bytes dir "/probe", request, reply, false, 0);
     expect_file reply (alloc 0)
   )
 
 let check_target :=
-  | (dir data b : bytes) (id : u32) (wasi : bool) : u32 -> (
-    let (tool, file) := match wasi with
-      | false -> ("/wasm1", "/core.wasm")
-      | true  -> ("/wasi1", "/command.wasm");
-    let exe    := append_bytes dir tool;
+  | (dir data b : bytes) (id : u32) (kind : module_kind) : u32 -> (
+    let exe  := emitter dir kind;
+    let file := match kind with
+      | core_module  -> "/core.wasm"
+      | wasi_command -> "/command.wasm";
     let output := append_bytes dir file;
-    match id < 22 with
-      | false -> (
+    match id with
+      | _ when 21 < id -> (
         let rejected := invoke (dir, exe, data, output, false, 1);
         expect_file output (refusal b)
       )
-      | true  -> (
-        let checked := emit_checked dir exe data output b wasi;
+      | _ -> (
+        let checked := emit_checked dir data output b kind;
         match id with
           | 21 -> repeat_emission dir exe data output
           | _  -> 0
@@ -482,8 +485,8 @@ let check_execution :=
     let _        := save data b0;
     let observed := observe dir lower data input status expected;
     let module   := append_bytes dir "/run.wasm";
-    let core     := emit_checked dir (append_bytes dir "/wasm1") data module b0 false;
-    emit_checked dir (append_bytes dir "/wasi1") data module b0 true
+    let core     := emit_checked dir data module b0 core_module;
+    emit_checked dir data module b0 wasi_command
   )
 
 let check_image :=
@@ -497,8 +500,8 @@ let check_image :=
         input
       );
     let native := check_native dir lower data id;
-    let core   := check_target dir data b id false;
-    check_target dir data b id true
+    let core   := check_target dir data b id core_module;
+    check_target dir data b id wasi_command
   )
 
 // Fuel runs: an execution case in the engine with a few fuel units in
@@ -538,8 +541,8 @@ let check_fuel :=
     let (b0, input, _, _) := execution_case id;
     let data := append_bytes dir "/data.b0";
     let _    := save data b0;
-    let core := engine_result dir data input expected status fuel false;
-    engine_result dir data input expected status fuel true
+    let core := engine_result dir data input expected status fuel core_module;
+    engine_result dir data input expected status fuel wasi_command
   )
 
 // C0's own calling convention: calls.lyr returns a pair and three words,
@@ -556,8 +559,8 @@ let check_calls :=
     let _        := require (accepts b) data;
     let observed := observe dir lower data "" 0 "ABC{DEF?HIJYN@K(";
     let module   := append_bytes dir "/run.wasm";
-    let core     := emit_checked dir (append_bytes dir "/wasm1") data module b false;
-    emit_checked dir (append_bytes dir "/wasi1") data module b true
+    let core     := emit_checked dir data module b core_module;
+    emit_checked dir data module b wasi_command
   )
 
 // Cases 72 to 75 are plans, 76 to 124 the execution cases, 125 to 139 the
@@ -579,9 +582,9 @@ let worker_ok : process_result -> bool :=
     | failed _      -> false
 
 let check_worker :=
-  | (result : process_result) (id : u32) : u32 -> match worker_ok result with
-    | true  -> 0
-    | false -> (
+  | (result : process_result) (id : u32) : u32 -> match id with
+    | _ when worker_ok result -> 0
+    | _ -> (
       let label := say "case ";
       let index := say (decimal_text id);
       check_status result 0 " worker"
