@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # Build only the binder, linker and workspace packer before handing off to Lyren.
 set -euo pipefail
-if [[ -t 2 && ${TERM:-dumb} != dumb && -z ${CI:-} && $(uname -sm) == "Darwin arm64" ]]; then
-    source .x/boot-ui.sh
+# On a terminal, show the plain output of a second run of this script.
+if [[ $(uname -sm) == "Darwin arm64" ]] && source .x/boot-ui.sh; then
     set +e
-    bash .x/boot.sh 2>&1 | boot_console
-    result=("${PIPESTATUS[@]}")
-    if ((result[0])); then exit "${result[0]}"; fi
-    exit "${result[1]}"
+    boot_console
+    exit
 fi
 
 umask 077

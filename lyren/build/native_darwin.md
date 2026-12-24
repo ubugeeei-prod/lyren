@@ -352,10 +352,19 @@ Each has its own record file and writes distinct outputs. The parent
 waits for all four before building `lr-tools`, which embeds the digest
 of `check`. A failed worker prevents publication.
 
-On a terminal, `./x boot` shows the current stage, elapsed time and
-active tools. Several tools can be in flight at once.
-Set `NO_COLOR=1` to disable color or redirect stderr to get a plain log.
-Redirect stdout to capture the absolute path instead of the interactive summary.
+On a terminal, `./x boot` shows the current step of five, the elapsed time
+and the active tools. Several tools can be in flight at once. A finished
+step leaves one line with its time. A failed step names the tools that were
+active and shows the last 20 lines of its diagnostics. `.work/x.log` has
+the full log. Set `NO_COLOR=1` or redirect stderr to get a plain log.
+Redirect stdout to capture the absolute path. The log is plain then too.
+
+[ui.sh](../../.x/ui.sh) draws for `./x boot` and for the tasks. The work
+writes to the log in the background, so drawing never delays it. A signal
+stops the work and restores the cursor. After a change, run a boot in a
+terminal with Bash 3.2 (`/bin/bash .x/boot.sh`) and with a later Bash. Try
+Ctrl-C, Ctrl-Z and a narrow window, and look at the raw output with
+`script -q FILE ./x boot`.
 
 The private `lr` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.
