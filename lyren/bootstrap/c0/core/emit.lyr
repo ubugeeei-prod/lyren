@@ -69,15 +69,57 @@ let unbox_field :=
       unpack_words b 0 n
     )
 
-let entry_point : bytes -> u32 :=
-  | b -> (
-    let entry   := word b at_main;
-    let present := match entry = 0 with
-      | true  -> fail b 22
-      | false -> entry;
-    let arg    := equal_type b (word b (present + 8))  1;
-    let result := equal_type b (word b (present + 12)) 1;
-    entry
+// Keep the row of main for those that look for its instructions.
+let entry_point :=
+  | (b : bytes) : u32 -> (
+    let entry := declared_entry b;
+    match entry with
+      | 0 -> fail b 22
+      | _ -> save b at_main entry
+  )
+
+// The row of main, whose input and result are u32 or (). Zero if the unit
+// declares none, as a library does. Any other main is an error at its name,
+// since the end of the unit says nothing about it.
+let {public} declared_entry :=
+  | (b : bytes) : u32 -> (
+    let id   := word b at_main;
+    let kind := match id with
+      | 0 -> 0
+      | _ -> word b (id + 8);
+    let entry := match kind with
+      | 4294967292 -> domain (b, id + 12, 1, false)
+      | _          -> id;
+    match true with
+      | _ when kind = 0          -> 0
+      | _ when can_start b entry -> entry
+      | _                        -> refuse_entry b id token_rows
+  )
+
+let can_start :=
+  | (b : bytes) (entry : u32) : bool -> match entry with
+    | 0 -> false
+    | _ when plain_type (word b (entry + 8)) -> plain_type (word b (entry + 12))
+    | _                                      -> false
+
+let plain_type :=
+  | 1 : bool         -> true
+  | 5 : bool         -> true
+  | (_ : u32) : bool -> false
+
+// Only a constructor of this name has no let of its own. It starts nothing.
+let refuse_entry :=
+  | (b : bytes) (id p : u32) : u32 -> match word b p with
+    | 0 -> 0
+    | 128 when word b (p + 12) = id -> at_token b (p + 12) 46
+    | _                             -> refuse_entry b id (p + 12)
+
+// Check a unit that needs no main.
+let {public} check_unit :=
+  | (b : bytes) : u32 -> (
+    let count := analyze b false;
+    let entry := declared_entry b;
+    count
   )
 
 let {public} compile_unit : bytes -> u32 :=

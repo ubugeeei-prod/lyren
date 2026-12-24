@@ -6,10 +6,12 @@ It specifies no stable ABI for foreign languages or later editions.
 ## Calls
 
 The entry code initializes the arena cursor at 65536, calls main with
-one zero word, drops the u32 result, then halts. A call evaluates its
-argument once, left to right, before touching the destination frame. The
-operand stack contains the flattened argument in source order, with the
-last word on top. A separate B0 return stack holds continuation addresses.
+one zero word, drops the u32 result, then halts. An input or a result `()`
+has no word. Then a jump to the call stands in place of the push, or a halt
+in place of the drop. A call evaluates its argument once, left to right,
+before touching the destination frame. The operand stack contains the
+flattened argument in source order, with the last word on top. A separate B0
+return stack holds continuation addresses.
 Targets, fixups and branch operands are absolute B0 instruction indices.
 
 On entry a function increments the frame byte and stores argument words

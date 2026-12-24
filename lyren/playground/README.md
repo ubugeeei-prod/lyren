@@ -24,11 +24,11 @@ until you choose Run. There is no sample table and no interpreter.
 The page accepts what C0 accepts: [S0 revision 7](../.x/spec/s0/)
 with ASCII source, u32, bool, bytes and `()`, products, lists, nominal
 sums and wrappers, typed clauses, matches with guards and sequences. Run
-needs `main` of type `u32 -> u32`. Check also accepts declarations
-without `main`: C0 looks for it after it checked everything else, so a
-program whose only error is E22 is a valid fragment. This is not the full
-Lyren language. Modules, the standard library, dependent types and proofs
-are unavailable.
+needs a `main` whose input and result are each `u32` or `()`, and any other
+`main` is E46. Check also accepts declarations without `main`: C0 looks for
+it after it checked everything else, so a program whose only error is E22 is
+a valid fragment. This is not the full Lyren language. Modules, the standard
+library, dependent types and proofs are unavailable.
 
 ## Build the page
 
@@ -166,7 +166,7 @@ would, followed by the title and hint that lyren check shows for that code.
 Lint runs the [source lint](../lint/README.md#source-lint) and lists every
 warning the same way, L1 to L6. L6 needs the `// lint: width=88` first
 line. Like the editor, the page never runs a repository's own lint rules.
-Diagnostic codes, below the limits, lists the 39 codes C0 can report and
+Diagnostic codes, below the limits, lists the 40 codes C0 can report and
 the six lint codes. Go to the location
 selects the name or numeral at the place of a rejection or the first
 warning, or the character there. The offsets refer to the program that was
@@ -240,7 +240,7 @@ Linux in the native job.
   example template match their file and input after unescaping, with no
   raw angle bracket. Every control and the stated limits precede the
   modules.
-* The code list has one row for each of the 39 C0 codes, from E1 to E65,
+* The code list has one row for each of the 40 C0 codes, from E1 to E65,
   then L1 to L6, with the message table's titles and hints escaped as
   text.
 * A page built around one small module decodes, block by block, to that
