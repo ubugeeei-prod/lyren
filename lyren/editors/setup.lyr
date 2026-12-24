@@ -3,42 +3,60 @@
 // one belongs to someone else. It creates directories before any file and
 // replaces each file by renaming a complete copy over it.
 
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let _ := match argc 0 with
+      | _ when arg_is (1, "--ai") ->
+        editor_fail "lyren editor has no JSON output. Omit --ai."
+      | _ -> editor_ensure (arg_is (1, "editor")) "Run this program as lyren editor.";
+    match argc 0 with
+      | _ when help_requested 2 -> text_line 1 (usage_text 0)
+      | 2 -> list_editors (located 0)
+      | _ when arg_is (2, "setup")  -> setup_editors (located 0)
+      | _ when arg_is (2, "remove") -> remove_editors (located 0)
+      | 3 when arg_is (2, "list")   -> list_editors (located 0)
+      | _                           -> editor_fail (usage_text 0)
+  )
+
+let help_requested :=
+  | (i : u32) : bool -> match true with
+    | _ when i = argc 0           -> false
+    | _ when arg_is (i, "--help") -> true
+    | _ when arg_is (i, "-h")     -> true
+    | _                           -> help_requested (i + 1)
+
 let usage_text :=
   | (_ : u32) : bytes ->
     "Usage: lyren editor [list] | lyren editor setup|remove [--dry-run] [EDITOR...]"
 
-// The driver delegates with its own directory in argv[0]. Editors start
-// the packaged lyren beside this program, so neither PATH nor a project can
-// substitute another server.
-let driver_beside :=
-  | (_ : u32) : u32 -> (
-    let program := arg 0;
-    let b       := buffer program;
-    let n       := length program;
-    let _ := editor_ensure (get (b, 0) = 47) "Run lyren editor from the lyren package.";
-    let _ := editor_ensure (plain_path b 0 n) "The lyren path has a control byte.";
-    append (slice program 0 (leaf_start b n)) (literal "lyren")
+let list_editors :=
+  | (places : editor_places) : u32 -> (
+    let _ := text_line 1 "editor    found  setup installs";
+    list_rows (found_mask places 0 0) 0
   )
+
+let list_rows :=
+  | (mask editor : u32) : u32 -> match editor with
+    | _ when editor = editor_count ->
+      text_line 1 "Preview with lyren editor setup --dry-run [EDITOR...]."
+    | _ -> (
+      let found := match mask with
+        | _ when selected (mask, editor) -> "yes"
+        | _                              -> "no";
+      let _ := padded (editor_name editor) 10;
+      let _ := padded found 7;
+      let _ := text_line 1 (editor_offer editor);
+      list_rows mask (editor + 1)
+    )
+
+let selected :=
+  | (mask : u32, editor : u32) : bool -> mask / editor_bit editor % 2 = 1
 
 let editor_bit :=
   | (editor : u32) : u32 -> match editor with
     | 0 -> 1
     | _ -> 2 * editor_bit (editor - 1)
-
-let selected :=
-  | (mask : u32, editor : u32) : bool -> mask / editor_bit editor % 2 = 1
-
-let with_editor :=
-  | (mask editor : u32) : u32 -> match mask with
-    | _ when selected (mask, editor) -> mask
-    | _                              -> mask + editor_bit editor
-
-// Name each editor exactly as lyren editor lists it.
-let editor_index :=
-  | (i editor : u32) : u32 -> match true with
-    | _ when editor = editor_count -> path_fail (arg i) " is not a supported editor."
-    | _ when arg_is (i, editor_name editor) -> editor
-    | _                                     -> editor_index i (editor + 1)
 
 let padded :=
   | (word : bytes) (width : u32) : u32 -> (
@@ -56,25 +74,10 @@ let found_mask :=
       found_mask places (editor + 1) next
     )
 
-let list_rows :=
-  | (mask editor : u32) : u32 -> match editor with
-    | _ when editor = editor_count ->
-      text_line 1 "Preview with lyren editor setup --dry-run [EDITOR...]."
-    | _ -> (
-      let found := match mask with
-        | _ when selected (mask, editor) -> "yes"
-        | _                              -> "no";
-      let _ := padded (editor_name editor) 10;
-      let _ := padded found 7;
-      let _ := text_line 1 (editor_offer editor);
-      list_rows mask (editor + 1)
-    )
-
-let list_editors :=
-  | (places : editor_places) : u32 -> (
-    let _ := text_line 1 "editor    found  setup installs";
-    list_rows (found_mask places 0 0) 0
-  )
+let with_editor :=
+  | (mask editor : u32) : u32 -> match mask with
+    | _ when selected (mask, editor) -> mask
+    | _                              -> mask + editor_bit editor
 
 // Setup writes its text, and removal takes it back.
 let intent := (
@@ -87,162 +90,6 @@ let run_mode := (
   | dry_run
   | real_run
 )
-
-// The targets of a run in order. A target has its editor, its path and
-// what to do there, and a conflict its path and the reason.
-let plan := (
-  | target (u32, u32, step, plan)
-  | conflict (u32, refusal, plan)
-  | end_plan
-)
-
-let add_target :=
-  | (editor path : u32) (answer : verdict) (rest : plan) : plan -> match answer with
-    | nothing    -> rest
-    | allow todo -> target (editor, path, todo, rest)
-    | refuse why -> conflict (path, why, rest)
-
-// Look at every file of the selected editors in the order of the list.
-let plan_files :=
-  | (aim : intent) (mask editor index : u32) (places : editor_places) (driver : u32) :
-    plan -> match editor with
-      | _ when editor = editor_count -> end_plan
-      | _ when index = selected_files mask editor ->
-        plan_files aim mask (editor + 1) 0 places driver
-      | _ -> (
-        let (path, wanted, place) := editor_target editor index places driver;
-        let answer := match aim with
-          | set_up    -> setup_verdict (observed path) wanted place
-          | take_back -> removal_verdict (observed path) wanted place;
-        let rest := plan_files aim mask editor (index + 1) places driver;
-        add_target editor path answer rest
-      )
-
-let selected_files :=
-  | (mask editor : u32) : u32 -> match mask with
-    | _ when selected (mask, editor) -> file_count editor
-    | _                              -> 0
-
-let refusal_text : refusal -> bytes :=
-  | foreign_file    -> " exists and was not written by lyren editor setup."
-  | unreadable_file -> " is a symbolic link, a directory, unreadable or over 1 MiB."
-  | ambiguous_block -> " has an incomplete or repeated lyren editor setup block."
-  | claimed_elsewhere  ->
-    " already configures Lyren outside the lyren editor setup block."
-  | oversized_file     -> " is over 256 KiB, the limit for a file that setup edits."
-  | missing_registry   ->
-    " does not exist. Start the editor once, then run setup again."
-  | other_extension    ->
-    " lists another lyren.lyren. Uninstall it in the editor first."
-  | malformed_registry -> " is not a JSON array, so setup cannot add its extension."
-
-// Report every conflict before stopping, so one run lists them all.
-let stop_on_conflict :=
-  | (steps : plan) (conflicts : u32) : u32 -> match steps with
-    | end_plan -> match conflicts with
-      | 0 -> 0
-      | _ -> editor_fail "No files changed."
-    | target (_, _, _, rest)     -> stop_on_conflict rest conflicts
-    | conflict (path, why, rest) -> (
-      let _ := text_part 2 "lyren: ";
-      let _ := emit_data 2 path;
-      let _ := text_line 2 (refusal_text why);
-      stop_on_conflict rest (conflicts + 1)
-    )
-
-let parent_of :=
-  | (path : u32) : u32 -> slice path 0 (leaf_start (buffer path) (length path) - 1)
-
-let make_directory :=
-  | (dir : u32) : u32 -> (
-    let request := append (literal "/bin/mkdir\x00-p\x00--\x00") dir;
-    match system_status request with
-      | 0 -> 0
-      | _ -> path_fail dir " could not be created. No files changed."
-  )
-
-// Create every parent before writing any file, so a failure here leaves
-// each target as it was.
-let make_parents :=
-  | (steps : plan) : u32 -> match steps with
-    | end_plan              -> 0
-    | conflict (_, _, rest) -> make_parents rest
-    | target (_, path, todo, rest) -> (
-      let _ := match step_edits todo with
-        | 0 -> 0
-        | _ -> make_directory (parent_of path);
-      make_parents rest
-    )
-
-// Write a complete copy beside the target, then rename it into place.
-// O_NOFOLLOW keeps a link at the staging name from redirecting the write.
-let publish :=
-  | (path wanted : u32) : u32 -> (
-    let staging := append path (literal ".lyr-new");
-    let fd      := host_open (133697, 420, buffer staging);
-    let _       := match fd with
-      | _ when fd < 2147483648 -> 0
-      | _                      -> path_fail staging " could not be written.";
-    let _     := emit_data fd wanted;
-    let _     := io_result (host_close fd);
-    let names := cat staging (literal "\x00") path;
-    match system_status (append (literal "/bin/mv\x00-f\x00--\x00") names) with
-      | 0 -> 0
-      | _ -> path_fail path " could not be replaced."
-  )
-
-// How many files a step changes.
-let step_edits : step -> u32 :=
-  | create _  -> 1
-  | update _  -> 1
-  | remove    -> 1
-  | unchanged -> 0
-  | keep      -> 0
-
-let step_word :=
-  | (todo : step) (run : run_mode) : bytes -> match todo with
-    | create _  -> tense run "create" "created"
-    | update _  -> tense run "update" "updated"
-    | remove    -> tense run "remove" "removed"
-    | keep      -> tense run "keep"   "kept"
-    | unchanged -> "unchanged"
-
-let tense :=
-  | (run : run_mode) (present past : bytes) : bytes -> match run with
-    | dry_run  -> present
-    | real_run -> past
-
-let perform :=
-  | (path : u32) (todo : step) : u32 -> match todo with
-    | create text -> publish path text
-    | update text -> publish path text
-    | remove      -> discard path
-    | unchanged   -> 0
-    | keep        -> 0
-
-// Print each row once its file is in place. A failure leaves the rows
-// already printed as the complete list of changes. The result is how many
-// files a real run changes.
-let apply_plan :=
-  | (steps : plan) (run : run_mode) (edits : u32) : u32 -> match steps with
-    | end_plan              -> edits
-    | conflict (_, _, rest) -> apply_plan rest run edits
-    | target (editor, path, todo, rest) -> (
-      let _ := match run with
-        | dry_run  -> 0
-        | real_run -> perform path todo;
-      let _ := padded (editor_name editor) 10;
-      let _ := padded (step_word todo run) 11;
-      let _ := emit_data 1 path;
-      let _ := text_part 1 "\n";
-      apply_plan rest run (edits + step_edits todo)
-    )
-
-let setup_options :=
-  | (i mask : u32) (run : run_mode) : (u32, run_mode) -> match true with
-    | _ when i = argc 0              -> (mask, run)
-    | _ when arg_is (i, "--dry-run") -> setup_options (i + 1) mask dry_run
-    | _ -> setup_options (i + 1) (with_editor mask (editor_index i 0)) run
 
 let setup_editors :=
   | (places : editor_places) : u32 -> (
@@ -270,6 +117,182 @@ let setup_editors :=
       )
   )
 
+let setup_options :=
+  | (i mask : u32) (run : run_mode) : (u32, run_mode) -> match true with
+    | _ when i = argc 0              -> (mask, run)
+    | _ when arg_is (i, "--dry-run") -> setup_options (i + 1) mask dry_run
+    | _ -> setup_options (i + 1) (with_editor mask (editor_index i 0)) run
+
+// Name each editor exactly as lyren editor lists it.
+let editor_index :=
+  | (i editor : u32) : u32 -> match true with
+    | _ when editor = editor_count -> path_fail (arg i) " is not a supported editor."
+    | _ when arg_is (i, editor_name editor) -> editor
+    | _                                     -> editor_index i (editor + 1)
+
+// The driver delegates with its own directory in argv[0]. Editors start
+// the packaged lyren beside this program, so neither PATH nor a project can
+// substitute another server.
+let driver_beside :=
+  | (_ : u32) : u32 -> (
+    let program := arg 0;
+    let b       := buffer program;
+    let n       := length program;
+    let _ := editor_ensure (get (b, 0) = 47) "Run lyren editor from the lyren package.";
+    let _ := editor_ensure (plain_path b 0 n) "The lyren path has a control byte.";
+    append (slice program 0 (leaf_start b n)) (literal "lyren")
+  )
+
+// The targets of a run in order. A target has its editor, its path and
+// what to do there, and a conflict its path and the reason.
+let plan := (
+  | target (u32, u32, step, plan)
+  | conflict (u32, refusal, plan)
+  | end_plan
+)
+
+// Look at every file of the selected editors in the order of the list.
+let plan_files :=
+  | (aim : intent) (mask editor index : u32) (places : editor_places) (driver : u32) :
+    plan -> match editor with
+      | _ when editor = editor_count -> end_plan
+      | _ when index = selected_files mask editor ->
+        plan_files aim mask (editor + 1) 0 places driver
+      | _ -> (
+        let (path, wanted, place) := editor_target editor index places driver;
+        let answer := match aim with
+          | set_up    -> setup_verdict (observed path) wanted place
+          | take_back -> removal_verdict (observed path) wanted place;
+        let rest := plan_files aim mask editor (index + 1) places driver;
+        add_target editor path answer rest
+      )
+
+let selected_files :=
+  | (mask editor : u32) : u32 -> match mask with
+    | _ when selected (mask, editor) -> file_count editor
+    | _                              -> 0
+
+let add_target :=
+  | (editor path : u32) (answer : verdict) (rest : plan) : plan -> match answer with
+    | nothing    -> rest
+    | allow todo -> target (editor, path, todo, rest)
+    | refuse why -> conflict (path, why, rest)
+
+// Report every conflict before stopping, so one run lists them all.
+let stop_on_conflict :=
+  | (steps : plan) (conflicts : u32) : u32 -> match steps with
+    | end_plan -> match conflicts with
+      | 0 -> 0
+      | _ -> editor_fail "No files changed."
+    | target (_, _, _, rest)     -> stop_on_conflict rest conflicts
+    | conflict (path, why, rest) -> (
+      let _ := text_part 2 "lyren: ";
+      let _ := emit_data 2 path;
+      let _ := text_line 2 (refusal_text why);
+      stop_on_conflict rest (conflicts + 1)
+    )
+
+let refusal_text : refusal -> bytes :=
+  | foreign_file    -> " exists and was not written by lyren editor setup."
+  | unreadable_file -> " is a symbolic link, a directory, unreadable or over 1 MiB."
+  | ambiguous_block -> " has an incomplete or repeated lyren editor setup block."
+  | claimed_elsewhere  ->
+    " already configures Lyren outside the lyren editor setup block."
+  | oversized_file     -> " is over 256 KiB, the limit for a file that setup edits."
+  | missing_registry   ->
+    " does not exist. Start the editor once, then run setup again."
+  | other_extension    ->
+    " lists another lyren.lyren. Uninstall it in the editor first."
+  | malformed_registry -> " is not a JSON array, so setup cannot add its extension."
+
+// Create every parent before writing any file, so a failure here leaves
+// each target as it was.
+let make_parents :=
+  | (steps : plan) : u32 -> match steps with
+    | end_plan              -> 0
+    | conflict (_, _, rest) -> make_parents rest
+    | target (_, path, todo, rest) -> (
+      let _ := match step_edits todo with
+        | 0 -> 0
+        | _ -> make_directory (parent_of path);
+      make_parents rest
+    )
+
+// How many files a step changes.
+let step_edits : step -> u32 :=
+  | create _  -> 1
+  | update _  -> 1
+  | remove    -> 1
+  | unchanged -> 0
+  | keep      -> 0
+
+let make_directory :=
+  | (dir : u32) : u32 -> (
+    let request := append (literal "/bin/mkdir\x00-p\x00--\x00") dir;
+    match system_status request with
+      | 0 -> 0
+      | _ -> path_fail dir " could not be created. No files changed."
+  )
+
+let parent_of :=
+  | (path : u32) : u32 -> slice path 0 (leaf_start (buffer path) (length path) - 1)
+
+// Print each row once its file is in place. A failure leaves the rows
+// already printed as the complete list of changes. The result is how many
+// files a real run changes.
+let apply_plan :=
+  | (steps : plan) (run : run_mode) (edits : u32) : u32 -> match steps with
+    | end_plan              -> edits
+    | conflict (_, _, rest) -> apply_plan rest run edits
+    | target (editor, path, todo, rest) -> (
+      let _ := match run with
+        | dry_run  -> 0
+        | real_run -> perform path todo;
+      let _ := padded (editor_name editor) 10;
+      let _ := padded (step_word todo run) 11;
+      let _ := emit_data 1 path;
+      let _ := text_part 1 "\n";
+      apply_plan rest run (edits + step_edits todo)
+    )
+
+let perform :=
+  | (path : u32) (todo : step) : u32 -> match todo with
+    | create text -> publish path text
+    | update text -> publish path text
+    | remove      -> discard path
+    | unchanged   -> 0
+    | keep        -> 0
+
+// Write a complete copy beside the target, then rename it into place.
+// O_NOFOLLOW keeps a link at the staging name from redirecting the write.
+let publish :=
+  | (path wanted : u32) : u32 -> (
+    let staging := append path (literal ".lyr-new");
+    let fd      := host_open (133697, 420, buffer staging);
+    let _       := match fd with
+      | _ when fd < 2147483648 -> 0
+      | _                      -> path_fail staging " could not be written.";
+    let _     := emit_data fd wanted;
+    let _     := io_result (host_close fd);
+    let names := cat staging (literal "\x00") path;
+    match system_status (append (literal "/bin/mv\x00-f\x00--\x00") names) with
+      | 0 -> 0
+      | _ -> path_fail path " could not be replaced."
+  )
+
+let step_word :=
+  | (todo : step) (run : run_mode) : bytes -> match todo with
+    | create _  -> tense run "create" "created"
+    | update _  -> tense run "update" "updated"
+    | remove    -> tense run "remove" "removed"
+    | keep      -> tense run "keep"   "kept"
+    | unchanged -> "unchanged"
+
+let tense :=
+  | (run : run_mode) (present past : bytes) : bytes -> match run with
+    | dry_run  -> present
+    | real_run -> past
+
 // An editor starts the driver of this install by its path. Before a boot
 // removes an install, it looks for that path in the files that this list
 // names, see .x/old_installs.lyr. Only an install of a boot has the lock.
@@ -288,27 +311,4 @@ let server_files :=
     let (helix, _, _)  := editor_target 2 0 places driver;
     let (emacs, _, _)  := editor_target 3 0 places driver;
     cat (append neovim (lf 0)) (append helix (lf 0)) (append emacs (lf 0))
-  )
-
-let help_requested :=
-  | (i : u32) : bool -> match true with
-    | _ when i = argc 0           -> false
-    | _ when arg_is (i, "--help") -> true
-    | _ when arg_is (i, "-h")     -> true
-    | _                           -> help_requested (i + 1)
-
-let main :=
-  | (_ : u32) -> (
-    let _ := initialize_driver 0;
-    let _ := match argc 0 with
-      | _ when arg_is (1, "--ai") ->
-        editor_fail "lyren editor has no JSON output. Omit --ai."
-      | _ -> editor_ensure (arg_is (1, "editor")) "Run this program as lyren editor.";
-    match argc 0 with
-      | _ when help_requested 2 -> text_line 1 (usage_text 0)
-      | 2 -> list_editors (located 0)
-      | _ when arg_is (2, "setup")  -> setup_editors (located 0)
-      | _ when arg_is (2, "remove") -> remove_editors (located 0)
-      | 3 when arg_is (2, "list")   -> list_editors (located 0)
-      | _                           -> editor_fail (usage_text 0)
   )
