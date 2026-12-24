@@ -4,7 +4,9 @@ Compile [lower.lyr](lower.lyr) with the checked-in C0 image. The resulting B0
 program reads one whole B0 image on stdin and writes textual LLVM IR on
 stdout. No LLVM library, compiler or linker is required to produce the text.
 Keep output only on success. Invalid B0 framing, opcodes and operands,
-including unreachable instructions, trap before the first output byte.
+including unreachable instructions, trap before the first output byte. An
+image of more than 65,536 instructions ends with exit 1 after the line
+`image limit`.
 
 The output uses opaque pointers and defines main. Consumers need a 64-bit
 Unix target with read, write and exit from libc. A block corresponds to

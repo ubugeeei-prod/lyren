@@ -85,7 +85,7 @@ the executable so the arena and fuel budget reset between cases.
 
 | Case numbers | Checks |
 | --- | --- |
-| 1–16 | Both validators must exit 1 with empty stdout and stderr. Includes the original ten malformed images, dead records, truncation, 16 MiB of memory, high operands and invalid targets. |
+| 1–16 | Both validators must exit 1 with empty stdout and stderr. Includes the original malformed images, dead records, truncation, 16 MiB of memory, high operands and invalid targets. Case 10 has 65,537 records, which only the emitter refuses. It writes `image limit`. |
 | 17–30 | Original arithmetic, both Zero paths, EOF, last memory byte and nine traps. The final Swap must preserve the preceding A. |
 | 31–46 | Unsigned arithmetic, binary I/O, zeroed memory, invalid stores, remainder and division by zero, final Call, both 4,096-word stack limits, partial output and Halt. |
 | 47–50 | Forward and backward jumps across 65,536 records. Exact five-billion-tick boundary at Halt, then exhaustion before Halt and before Write. |

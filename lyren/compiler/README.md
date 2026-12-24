@@ -105,7 +105,8 @@ stdin. On Apple silicon, compile the nine core sources, LF and
 
 Compile [opt/fold.lyr](opt/fold.lyr) alone with C0. Its input and output are
 [B0](../bootstrap/b0/) images with the same memory. The pass validates all records before emitting a byte. Invalid images
-trap. The pass tracks known words at the top of the stack through Const,
+trap. One of more than 65,536 instructions ends with exit 1 after the line
+`image limit`. The pass tracks known words at the top of the stack through Const,
 Dup and Drop. Combining two known operands writes the result at the first
 push, replaces the second push with Dup and replaces the operator with Drop.
 
