@@ -40,7 +40,7 @@ D=$(mktemp -d)
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
-bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$D/link.lyr"
+bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr > "$D/link.lyr"
 "$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
 "$D/c0" < "$D/link.lyr" > "$D/link.b0"
 "$LOWER0" < "$D/bind.b0" > "$D/bind"

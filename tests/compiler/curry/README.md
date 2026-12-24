@@ -42,7 +42,7 @@ T=tests/compiler/curry
 D=.work/curry
 mkdir -p "$D"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
-bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$D/link.lyr"
+bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr > "$D/link.lyr"
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/boundaries.lyr" "$T/assertions.lyr" > "$D/common.lyr"
 cat "$D/common.lyr" "$T/main.lyr" > "$D/curry.lyr"

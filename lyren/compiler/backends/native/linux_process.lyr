@@ -37,7 +37,7 @@ let linux_literal :=
     let remaining := elf_two 41 248 + elf_guard 115;
     let fits      := elf_two 57 200 + elf_guard 115;
     let ptr       := elf_two 129 199 + elf_word (code_arena b);
-    base + len + limit + (remaining + fits + ptr)
+    base + len + limit + (remaining + fits + ptr) + linux_distance b
   )
 
 let linux_arg_is :=
@@ -64,14 +64,17 @@ let linux_arg_is :=
     head + body + (end + same + (pop + result))
   )
 
-// Retry only EINTR. Linux returns negative errno in rax.
+// Linux returns negative errno in rax.
+let linux_kernel :=
+  | (number : u32) : u32 -> elf_immediate 184 number + elf_two 15 5
+
+// Retry only EINTR.
 let linux_syscall : u32 -> u32 :=
   | number -> (
-    let op          := elf_immediate 184 number;
-    let call        := elf_two 15 5;
+    let call        := linux_kernel number;
     let interrupted := elf_three 131 248 252;
     let retry       := elf_two 116 244;
-    op + call + (interrupted + retry)
+    call + (interrupted + retry)
   )
 
 let linux_open_arg :=
@@ -265,7 +268,7 @@ let linux_slice :=
     let length := linux_access b 139 83  244;
     let left   := elf_two 41 241 + elf_guard 115;
     let fits   := elf_two 57 209 + elf_guard 115;
-    let start  := elf_two 1 254;
+    let start  := elf_three 72 1 254;
     let fd     := linux_access b 139 123 236;
     let call   := linux_syscall op;
     let args   := check + buffer + (offset + length);
@@ -421,29 +424,55 @@ let linux_scratch :=
   )
 
 let linux_fork :=
-  | (b : bytes) : u32 -> elf_require 1 + linux_syscall 57 + linux_replace b
+  | (b : bytes) : u32 -> (
+    let call := elf_require 1 + linux_syscall 57;
+    call + linux_forget b + linux_replace b
+  )
 
-// The bytes of a slot, two blocks.
-let linux_slot := 128
+// The bytes of a slot. With workers a guard stands before the routine.
+let linux_slot :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> 128
+    | _ -> 256
+
+// mov r9,rsp / mov rsp,[saved] and the guard. The first half of a spawn goes on
+// in slot 27, which is past that.
+let linux_enter :=
+  | (b : bytes) (slot : u32) : u32 -> match slot with
+    | 27 -> 0
+    | _  -> (
+      let stack := elf_three 73 137 225 + code_process_stack b;
+      stack + linux_import_guard b slot
+    )
+
+let linux_import_guard :=
+  | (b : bytes) (slot : u32) : u32 -> match get (b, code_threads) with
+    | 0 -> 0
+    | _ -> match slot with
+      | _ when slot < 5 -> linux_guard b (import_rule slot)
+      | _ when slot < 8 -> 0
+      | _               -> linux_guard b (import_rule (slot - 3))
 
 // The slots follow the code of the image at base, one for each routine. Slots
 // 0..4 implement process.lyr, 5 and 6 replace stream operations, slot 7 is the
-// I/O error path, and 8..17 implement host_process.lyr. The report of
-// exhausted fuel takes the slot after the last routine.
+// I/O error path, 8..17 implement host_process.lyr, 18..22 report_process.lyr
+// and 23..27 thread_process.lyr. The report of exhausted fuel takes the slot
+// after the last routine.
 let linux_routines :=
   | (b : bytes) (slot base end : u32) : u32 -> match slot with
     | _ when slot = end -> (
-      let report := base + end * linux_slot;
-      let _      := elf_pad (code_report b report) linux_slot;
+      let report := base + end * linux_slot b;
+      let _      := elf_pad (code_report b report) (linux_slot b);
       elf_fail 0
     )
     | 7 -> (
-      let _ := elf_pad (linux_io_error b (base + 7 * linux_slot)) linux_slot;
+      let _ := elf_pad (linux_io_error b (base + 7 * linux_slot b)) (linux_slot b);
       linux_routines b 8 base end
     )
     | _ -> (
-      let failure := base + 7 * linux_slot;
-      let enter   := elf_three 73 137 225 + code_process_stack b;
+      let room    := linux_slot b;
+      let failure := base + 7 * room;
+      let enter   := linux_enter b slot;
       let code    := match slot with
         | 0              -> linux_argc   b
         | 1              -> linux_arg_is b
@@ -467,14 +496,19 @@ let linux_routines :=
         | 19             -> linux_memfd     b
         | 20             -> linux_seek      b
         | 21             -> linux_scratch   b
-        | _              -> linux_exec b true;
+        | 22             -> linux_exec b true
+        | 23             -> linux_spawn b (base + 27 * room)
+        | 24             -> linux_join     b
+        | 25             -> linux_finish   b
+        | 26             -> linux_identity b
+        | _              -> linux_start b;
       // Restore rsp. The routine at the first block finds the frame of the
       // caller and returns to it.
       let leave   := elf_three 76 137 204;
       let used    := enter + code + leave + 5;
-      let place   := base + slot * linux_slot + used;
+      let place   := base + slot * room + used;
       let back    := elf_immediate 233 (elf_block 0 - place);
-      let padding := elf_pad (used - 5 + back) linux_slot;
+      let padding := elf_pad (used - 5 + back) room;
       linux_routines b (slot + 1) base end
     )
 
@@ -531,7 +565,7 @@ let linux_places :=
     | 0 -> 0
     | _ -> (
       let _ := code_save b p at;
-      linux_places b (p + 4) (at + linux_slot) (left - 1)
+      linux_places b (p + 4) (at + linux_slot b) (left - 1)
     )
 
 let linux_program :=
@@ -540,13 +574,13 @@ let linux_program :=
     let blocks := elf_read_word b code_blocks;
     let base   := elf_block blocks;
     let _      := linux_places b (code_places + 4 * count) base routines;
-    let _      := code_header (get (b, 3)) (blocks + (routines + 1) * linux_slot / 64);
-    let _      := code_exits b (base + routines * linux_slot);
-    let _      := code_frame_routines b;
-    let _      := elf_repeat 256 144;
-    let _      := code_begin b;
-    let _      := elf_repeat 64 144;
-    let _      := code_program b count end;
+    let _ := code_header (get (b, 3)) (blocks + (routines + 1) * linux_slot b / 64);
+    let _ := code_exits b (base + routines * linux_slot b);
+    let _ := code_frame_routines b;
+    let _ := linux_runtime b;
+    let _ := code_begin b;
+    let _ := linux_first b;
+    let _ := code_program b count end;
     linux_routines b 0 base routines
   )
 
@@ -554,19 +588,20 @@ let main : u32 -> u32 :=
   | _ -> (
     let tag   := read_table (alloc 4) 0;
     let slots := process_slots (elf_read_word tag 0);
-    // There are no routines for the workers of LRP5 here yet.
-    let _ := match slots with
-      | 24 -> write 256
-      | _  -> 0;
     let table := read_table (alloc (slots * 4)) 0;
     let image := alloc code_room;
     let len   := elf_read_image image 0;
+    // Only LRP5 has workers. A spawn takes two slots.
+    let (threads, routines) := match slots with
+      | 24 -> (1, 28)
+      | _  -> (0, 3 + slots);
+    let _ := put (image, code_threads, threads);
     match elf_valid image len with
       | true  -> (
         let count := (len - 4) / 5;
         let _     := linux_bind image table count 0;
         let _     := linux_streams image count 0;
-        linux_program image count (3 + slots)
+        linux_program image count routines
       )
       | false -> write 256
   )

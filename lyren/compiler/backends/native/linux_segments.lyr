@@ -377,9 +377,15 @@ let code_program :=
     elf_repeat (elf_block (elf_read_word b code_blocks) - end) 144
   )
 
-// As elf_header, with room for return addresses of eight bytes, the slack
-// and the pages behind the operand stack. The memory of the program starts at
-// 16 MiB, so its code ends below that.
+// The first address of the data and its length. That is the memory and the
+// stacks, which the ordinary emitter arranges in the same order. Here the
+// return addresses take eight bytes, and the slack and two pages follow.
+let code_data :=
+  | 1           -> (16777216, code_pages + 8192 - 16777216)
+  | (mib : u32) -> (17825792, (mib + 1) * 1048576)
+
+// As elf_header, with that data. The memory of the program starts at 16 MiB, so
+// its code ends below that.
 let code_header :=
   | (mib count : u32) : u32 -> (
     let _ := match count < 196603 with
@@ -391,9 +397,8 @@ let code_header :=
     let _     := elf_word 3670080 + elf_half 3 + elf_repeat 6 0;
     let total := 323 + count * 64;
     let _     := elf_segment 1 5 4194304 total total;
-    let _     := match mib with
-      | 1 -> elf_segment 1 6 16777216 0 (code_pages + 8192 - 16777216)
-      | _ -> elf_data mib;
+    let (start, room) := code_data mib;
+    let _ := elf_segment 1 6 start 0 room;
     let _ := elf_segment 1685382481 6 0 0 0;
     elf_repeat 24 0
   )
@@ -448,16 +453,21 @@ let code_begin :=
     let returns  := elf_immediate 188 code_returns;
     let frame    := elf_immediate 189 (code_arena b);
     let trap     := elf_one 65 + elf_immediate 186 code_trap;
-    let high     := mib + (10757 * mib + 61952 * mib / 65536) / 65536;
-    let fuel     := elf_two 73 184 + (elf_word (705032704 * mib) + elf_word high);
-    let empty    := elf_three 69 49 228 + elf_three 69 49 246;
-    let used     := keep + operands + (returns + frame) + (trap + fuel + empty);
+    let empty    := code_fuel mib + elf_three 69 49 228 + elf_three 69 49 246;
+    let used     := keep + operands + (returns + frame) + (trap + empty);
     // The block after the next one holds the code. With workers the next one
     // goes on with the preparations.
     let next := match get (b, code_threads) with
       | 0 -> elf_immediate 233 (128 - used - 5)
       | _ -> 0;
     elf_pad (used + next) 64
+  )
+
+// Five billion records for each MiB, as elf_registers has them.
+let code_fuel :=
+  | (mib : u32) : u32 -> (
+    let high := mib + (10757 * mib + 61952 * mib / 65536) / 65536;
+    elf_two 73 184 + elf_word (705032704 * mib) + elf_word high
   )
 
 // mov rsp,[saved]: the machine stack of the process, with its arguments.

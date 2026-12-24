@@ -60,7 +60,7 @@ cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,cla
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 
 sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
-bash .x/join.sh "$native"/{process_table,linux_{x64,code,records,segments,process}}.lyr > "$work/link.lyr"
+bash .x/join.sh "$native"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr > "$work/link.lyr"
 cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/driver.lyr"
 "$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
@@ -234,5 +234,6 @@ retain normal stdin/stdout and receive no process imports.
 
 For configurations, package resolution, caching and tasks, build the
 [native workspace CLI](../../.x/checks.md). Its driver uses
-LRP4 process bindings and stores records in a private seekable file.
+LRP4 process bindings and stores records in a private seekable file. LRP5
+adds [workers](../compiler/backends/native/workers.md) on threads of their own.
 The standalone driver here keeps C0 and the ELF emitter in one unit.

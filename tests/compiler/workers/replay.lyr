@@ -1,0 +1,191 @@
+// Suite 60 runs workers.lyr, which has a mode for each rule about the workers
+// of an LRP5 program. The same file runs on both systems. Only the errno of a
+// full table differs, and only Linux can limit the address space.
+let main :=
+  | (_ : u32) : u32 -> (
+    let _   := select_output 2;
+    let dir := append_bytes (path_arg 2) "/";
+    let _   := save (append_bytes dir "empty") "";
+    let _   := check_size dir 15 "7830528";
+    let _   := check_size dir 4  "2063360";
+    let _   := check_size dir 1  "490496";
+    let exe := append_bytes dir "workers1";
+    let _   := check_modes dir exe 0;
+    let _   := check_files dir exe 0;
+    let _   := match system_of exe with
+      | on_linux -> check_linux dir exe
+      | on_macos -> check_macos dir exe;
+    let _ := check_table dir "LRP5" 95;
+    let _ := check_table dir "LRP5" 96;
+    let _ := check_table dir "LRP6" 100;
+    show "the workers of LRP5 programs kept their rules\n"
+  )
+
+// Link the program with this much memory. Two arrays of the length take all
+// of it but one or two KiB. Each size has its own file, since macOS stops a
+// program whose file was written again.
+let check_size :=
+  | (dir : bytes) (mib : u32) (length : bytes) : u32 -> (
+    let exe  := link_workers dir mib;
+    let _    := check_mode dir exe "reuse" 0 "" "";
+    let args := arg (exe, arg ("memory", arg (length, no_args)));
+    run_mode dir args "memory" 0 "" ""
+  )
+
+let link_workers :=
+  | (dir : bytes) (mib : u32) : bytes -> (
+    let unit   := append_bytes dir "workers.lyr";
+    let table  := append_bytes dir "workers.lrp";
+    let exe    := append_bytes dir (append_bytes "workers" (digits mib));
+    let header := append_bytes "let env.memory := " (append_bytes (digits mib) "\n\n");
+    let native := "lyren/compiler/backends/native/";
+    let names  := "process host_process report_process thread_process";
+    let buffer := alloc 4096;
+    let fd     := checked (open_file unit 577 384) unit;
+    let _      := write_part fd header 0 (size header);
+    let _      := source_parts fd buffer native names 0;
+    let _      := source_part fd buffer "lyren/build/native/host.lyr";
+    let _      := source_part fd buffer "tests/compiler/workers/workers.lyr";
+    let _      := checked (host_close fd) unit;
+    let _      := run dir "./bind" unit table false 0;
+    let _      := build dir "./link" table exe;
+    exe
+  )
+
+// A mode, its exit code and what it writes to both streams.
+let mode_at :=
+  | 0 -> ("", 0, "3304990752 1568170625 4126317794 2389497667\n", "")
+  | 1 -> ("repeat", 0, "", "")
+  | 2 -> ("fail",   0, "", "")
+  | 3 -> ("stream", 0, "", "lyren: IO error\nlyren: IO error\n")
+  | 4 -> ("spent", 0, "", "workers1: Out of fuel\n")
+  | 5 -> ("join",     0, "", "")
+  | 6 -> ("refuse",   0, "", "")
+  | 7 -> ("private",  0, "", "")
+  | 8 -> ("truncate", 0, "", "")
+  | 9 -> ("fork",     0, "", "")
+  | _ -> ("exec",     5, "", "")
+
+let check_modes :=
+  | (dir exe : bytes) (row : u32) : u32 -> match row with
+    | 11 -> 0
+    | _  -> (
+      let (mode, code, output, error) := mode_at row;
+      let _ := check_mode dir exe mode code output error;
+      check_modes dir exe (row + 1)
+    )
+
+let check_mode :=
+  | (dir exe mode : bytes) (code : u32) (output error : bytes) : u32 -> (
+    let rest := match size mode with
+      | 0 -> no_args
+      | _ -> arg (mode, no_args);
+    run_mode dir (arg (exe, rest)) mode code output error
+  )
+
+// The modes whose worker writes a file: its exit code and the file. In the
+// last three nobody joins the worker.
+let file_at :=
+  | 0 -> ("own",    0, "abc")
+  | 1 -> ("return", 0, "ok\n")
+  | 2 -> ("exit",   5, "ok\n")
+  | _ -> ("trap",   1, "ok\n")
+
+let check_files :=
+  | (dir exe : bytes) (row : u32) : u32 -> match row with
+    | 4 -> 0
+    | _ -> (
+      let (mode, code, text) := file_at row;
+      let file := append_bytes dir "file";
+      let _    := save file "";
+      let args := arg (exe, arg (mode, arg (file, no_args)));
+      let _    := run_mode dir args mode code "" "";
+      let _    := expect mode file text;
+      check_files dir exe (row + 1)
+    )
+
+let check_macos :=
+  | (dir exe : bytes) : u32 -> (
+    let _ := check_mode dir exe "bound" 0 "16 35\n" "";
+    check_mode dir exe "unread" 0 "" ""
+  )
+
+// A worker of a program with 1 MiB takes 1,084 KiB of address space, and the
+// program itself about 1,310. So seven workers fit into the first limit, and
+// seven once more after the spawn that fails. The second limit has room for
+// eight workers and not for nine. The program starts 1,600 there, eight at a
+// time, so a join has to give all of a worker back. A program inherits what
+// SIGPIPE does, and the shell adds 128 to a signal.
+let check_linux :=
+  | (dir exe : bytes) : u32 -> (
+    let _    := check_mode dir exe "bound" 0 "16 11\n" "";
+    let _    := check_shell dir exe "ulimit -v 9440 && exec \"$0\" bound"   0 "7 12\n";
+    let _    := check_shell dir exe "ulimit -v 10520 && exec \"$0\" repeat" 0 "";
+    let _    := check_shell dir exe "trap '' PIPE && exec \"$0\" unread"    0 "";
+    let kill := "/usr/bin/env --default-signal=PIPE \"$0\" unread; exit $?";
+    check_shell dir exe kill 141 ""
+  )
+
+let check_shell :=
+  | (dir exe script : bytes) (code : u32) (output : bytes) : u32 -> (
+    let args := arg ("/bin/sh", arg ("-c", arg (script, arg (exe, no_args))));
+    run_mode dir args script code output ""
+  )
+
+// A table that is cut off, that no image follows or that has an unknown tag.
+// The linker rejects it before it writes a byte.
+let check_table :=
+  | (dir tag : bytes) (zeros : u32) : u32 -> (
+    let table := append_bytes dir "bad.lrp";
+    let exe   := append_bytes dir "bad";
+    let _     := save table (append_bytes tag (alloc zeros));
+    let _     := run dir "./link" table exe false 1;
+    expect table exe ""
+  )
+
+let system := (
+  | on_linux
+  | on_macos
+)
+
+let system_of :=
+  | (exe : bytes) : system -> (
+    let magic := alloc 4;
+    let fd    := checked (open_file exe 0 0) exe;
+    let _     := require (transfer true fd magic 0 = 4) exe;
+    let _     := checked (host_close fd) exe;
+    match word magic 0 with
+      | 1179403647 -> on_linux
+      | _          -> on_macos
+  )
+
+// The streams of a program that reads nothing. A failed check of workers.lyr
+// says why on stderr, so show that before its exit code.
+let run_mode :=
+  | (dir : bytes) (args : argv) (mode : bytes) (code : u32)
+    (output error : bytes) : u32 -> (
+    let from := append_bytes dir "empty";
+    let out  := append_bytes dir "stdout";
+    let err  := append_bytes dir "stderr";
+    let pid  := spawn args from out err false;
+    let name := append_bytes "workers " mode;
+    let _    := match wait_process pid with
+      | failed n   -> unexpected name " errno "  n
+      | signaled n -> unexpected name " signal " n
+      | exited n   -> match n - code with
+        | 0 -> 0
+        | _ -> (
+          let _ := show_file err;
+          unexpected name " exit " n
+        );
+    let _ := expect name out output;
+    expect name err error
+  )
+
+let show_file :=
+  | (path : bytes) : u32 -> (
+    let text := alloc 256;
+    let fd   := checked (open_file path 0 0) path;
+    let n    := checked (transfer true fd text 0) path;
+    show (slice text 0 n)
+  )
