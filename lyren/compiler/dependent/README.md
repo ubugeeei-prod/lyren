@@ -31,7 +31,7 @@ in this order. Each file shares the same arena.
    rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker. Its rules for
    declared sums are in [kernel_sums.lr](kernel_sums.lr), the next file.
-5. [paths.lr](paths.lr) types the prelude's [path and elim](paths.md).
+5. [paths.lr](paths.lr) reads `x = y` and types [path and elim](paths.md).
 6. [pairs.lr](pairs.lr) types [dependent pairs](pairs.md) and projections,
    then [sums.lr](sums.lr) declares [sums](sums.md) and types induction.
 7. [check.lr](check.lr) selects clauses, checks arguments, usage and
