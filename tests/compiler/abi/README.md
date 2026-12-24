@@ -261,13 +261,16 @@ page is only inside once it has grown. The core module cannot grow.
 The adjacent handles follow the
 [Canonical ABI](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md)
 on a table with two slots. A borrow that is dropped lets its call return,
-and it never holds up another call. It cannot be given away, and dropping it
-twice is refused. An own handle stays after a call and can be given away or
-dropped once. While it is lent it can be neither, so the same handle cannot
-be borrowed and given away in one call. A borrow can be lent on, a handle to
-another type of resource is refused by each request, and so are index 0, an
-index with no handle and indices past the table. A third handle is refused
-as full. Of two freed indices the last one comes back first.
+and one that is left holds up its own call only, at whichever index it is.
+It cannot be given away, and dropping it twice is refused. An own handle
+stays after a call and can be given away or dropped once. While it is lent
+it can be neither, so the same handle cannot be borrowed and given away in
+one call. A borrow can be lent on, and a loan ends once. A handle to another
+type of resource is refused by each request, and so are index 0, an index
+with no handle and indices past the table. Index 0 is tried beside a handle,
+since its slot holds what the table counts and could pass for one. A third
+handle is refused as full. Of two freed indices the last one comes back
+first.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
