@@ -153,26 +153,9 @@ let check_snapshot :=
           | _ -> (fragment_result mode result, 0)
   )
 
-// The two notations of a .config.lyr.
-let notation := (
-  | first_boot_manifest
-  | ordinary_module
-)
-
-// A first-boot manifest begins with the projection, after the length and
-// version words of its snapshot.
-let notation_of :=
-  | (snapshot : u32) (projection : bytes) : notation -> match snapshot with
-    | _ when length snapshot - 4 < size projection -> ordinary_module
-    | _ -> (
-      let _ := position_fd (data_fd 0) (snapshot + 8);
-      match snapshot with
-        | _ when equal_literal projection 0 -> first_boot_manifest
-        | _                                 -> ordinary_module
-    )
-
 // The front end reads the packaged prelude, env.std.build and its comptime
 // host, and then the module. Return that unit and the module's offset in it.
+// The text of a snapshot follows its length and version words.
 let module_unit :=
   | (label prelude : bytes) (snapshot : u32) : (u32, u32) -> (
     let unit  := io_result (host_memfd label);
@@ -224,23 +207,17 @@ let relocated :=
       )
   )
 
-// A manifest goes to the first-boot reader. Any other .config.lyr is a
-// module: the configuration front end checks it after the prelude and runs
-// nothing, so the editor reports what lyren check reports.
+// The front end checks the module in a .config.lyr and runs nothing in it,
+// so the editor reports what lyren check reports.
 let configuration_error :=
   | (label prefix : bytes) (snapshot : u32) (config : configuration) : u32 ->
     match config with
-      | configuration_tools (reader, front_end, prelude, projection) ->
-        match notation_of snapshot projection with
-          | first_boot_manifest -> match analyze_source reader label snapshot with
-            | accepted _      -> 0
-            | rejected result -> diagnostic prefix result
-          | ordinary_module     -> (
-            let (unit, start) := module_unit label prelude snapshot;
-            match invoke (front_end, label, unit) with
-              | accepted _      -> 0
-              | rejected result -> diagnostic prefix (relocated result start)
-          )
+      | configuration_tools (front_end, prelude) -> (
+        let (unit, start) := module_unit label prelude snapshot;
+        match invoke (front_end, label, unit) with
+          | accepted _      -> 0
+          | rejected result -> diagnostic prefix (relocated result start)
+      )
 
 let diagnostics :=
   | (op uri slot snapshot : u32) (server label : bytes) (tools : analyzers) -> (
