@@ -34,47 +34,40 @@ let read_input :=
   )
 
 let line_end :=
-  | (input : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> n
-    | true  -> match get (input, i) with
-      | 10 -> i
-      | _  -> line_end input (i + 1) n
+  | (input : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n               -> n
+    | _ when get (input, i) = 10 -> i
+    | _                          -> line_end input (i + 1) n
 
 // A fixture opens with the seven bytes "// row ".
 let opens_fixture :=
-  | (input : bytes) (i n : u32) : bool -> match i + 7 < n with
-    | false -> false
-    | true  -> match load_word input i = packed 47 47 32 114 with
-      | true  -> load_word input (i + 4) % 16777216 = packed 111 119 32 0
-      | false -> false
+  | (input : bytes) (i n : u32) : bool -> match i with
+    | _ when n < i + 8 -> false
+    | _ when load_word input i = packed 47 47 32 114 ->
+      load_word input (i + 4) % 16777216 = packed 111 119 32 0
+    | _                                              -> false
 
 let first_fixture :=
-  | (input : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> n
-    | true  -> match opens_fixture input i n with
-      | true  -> i
-      | false -> first_fixture input (line_end input i n + 1) n
+  | (input : bytes) (i n : u32) : u32 -> match i with
+    | _ when opens_fixture input i n -> i
+    | _ when i < n -> first_fixture input (line_end input i n + 1) n
+    | _            -> n
 
+// Where the fixture that holds i ends: at the next one, or at n.
 let fixture_end :=
-  | (input : bytes) (i n : u32) : u32 -> (
-    let later := line_end input i n + 1;
-    match later < n with
-      | false -> n
-      | true  -> match opens_fixture input later n with
-        | true  -> later
-        | false -> fixture_end input later n
-  )
+  | (input : bytes) (i n : u32) : u32 ->
+    first_fixture input (line_end input i n + 1) n
 
 let count_fixtures :=
-  | (input : bytes) (i n count : u32) : u32 -> match i < n with
-    | false -> count
-    | true  -> count_fixtures input (fixture_end input i n) n (count + 1)
+  | (input : bytes) (i n count : u32) : u32 -> match i with
+    | _ when i = n -> count
+    | _            -> count_fixtures input (fixture_end input i n) n (count + 1)
 
 // An id ends at a colon, a space or the end of its line.
 let name_end :=
-  | (input : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> n
-    | true  -> match get (input, i) with
+  | (input : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n -> n
+    | _ -> match get (input, i) with
       | 58 -> i
       | 32 -> i
       | 10 -> i
@@ -82,109 +75,98 @@ let name_end :=
 
 let same_spans :=
   | (input : bytes) (left left_end right right_end : u32) : bool ->
-    match left_end - left = right_end - right with
-      | false -> false
-      | true  -> match left = left_end with
-        | true  -> true
-        | false -> match get (input, left) = get (input, right) with
-          | true  -> same_spans input (left + 1) left_end (right + 1) right_end
-          | false -> false
+    match left_end - left - (right_end - right) with
+      | 0 when left = left_end -> true
+      | 0 when get (input, left) = get (input, right) ->
+        same_spans input (left + 1) left_end (right + 1) right_end
+      | _                                             -> false
 
 // The fixture whose id spells [id, id_stop), or n.
 let find_fixture :=
-  | (input : bytes) (i n id id_stop : u32) : u32 -> match i < n with
-    | false -> n
-    | true  -> (
-      let start := i + 7;
-      match same_spans input start (name_end input start n) id id_stop with
-        | true  -> i
-        | false -> find_fixture input (fixture_end input i n) n id id_stop
-    )
+  | (input : bytes) (i n id id_stop : u32) : u32 -> match i with
+    | _ when i = n -> n
+    | _ when same_spans input (i + 7) (name_end input (i + 7) n) id id_stop -> i
+    | _ -> find_fixture input (fixture_end input i n) n id id_stop
 
 let spells :=
-  | (input text : bytes) (i k : u32) : bool -> match k = size text with
-    | true  -> true
-    | false -> match get (input, i + k) = get (text, k) with
-      | true  -> spells input text i (k + 1)
-      | false -> false
+  | (input text : bytes) (i k : u32) : bool -> match k with
+    | _ when k = size text -> true
+    | _ when get (input, i + k) = get (text, k) -> spells input text i (k + 1)
+    | _                                         -> false
 
 let same_text :=
   | (input : bytes) (start stop : u32) (text : bytes) : bool ->
-    match stop - start = size text with
-      | true  -> spells input text start 0
-      | false -> false
+    match stop - start - size text with
+      | 0 -> spells input text start 0
+      | _ -> false
 
 let skip_spaces :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match get (input, i) with
-      | 32 -> skip_spaces input (i + 1) stop
-      | _  -> i
+  | (input : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i = stop            -> stop
+    | _ when get (input, i) = 32 -> skip_spaces input (i + 1) stop
+    | _                          -> i
 
 // A key is a quoted word followed by a colon. The same word as a value,
 // as in "status": "limit", is not the key "limit".
 let keyed :=
-  | (input key : bytes) (i stop : u32) : bool -> match spells input key i 0 with
-    | false -> false
-    | true  -> (
-      let after := skip_spaces input (i + size key) stop;
-      get (input, after) = 58
-    )
+  | (input key : bytes) (i stop : u32) : bool -> match i with
+    | _ when spells input key i 0 ->
+      get (input, skip_spaces input (i + size key) stop) = 58
+    | _                           -> false
 
 let find_key :=
-  | (input key : bytes) (i stop : u32) : u32 -> match i + size key < stop + 1 with
-    | false -> stop
-    | true  -> match keyed input key i stop with
-      | true  -> i
-      | false -> find_key input key (i + 1) stop
+  | (input key : bytes) (i stop : u32) : u32 -> match i with
+    | _ when stop < i + size key    -> stop
+    | _ when keyed input key i stop -> i
+    | _                             -> find_key input key (i + 1) stop
 
 let quote_end :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> fail_replay "rows" "unterminated string"
-    | true  -> match get (input, i) with
+  | (input : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i < stop -> match get (input, i) with
       | 34 -> i
       | 92 -> fail_replay "rows" "escapes are not used in guard rows"
       | _  -> quote_end input (i + 1) stop
+    | _               -> fail_replay "rows" "unterminated string"
 
 // The string value of "key" in the row [start, stop) as a span. A missing
 // key gives the empty span at stop.
 let text_field :=
   | (input key : bytes) (start stop : u32) : (u32, u32) -> (
     let found := find_key input key start stop;
-    match found = stop with
-      | true  -> (stop, stop)
-      | false -> (
+    match found with
+      | _ when found = stop -> (stop, stop)
+      | _ -> (
         let colon := skip_spaces input (found + size key) stop;
         let quote := skip_spaces input (colon + 1) stop;
-        let _     := match get (input, colon) = 58 with
-          | true  -> 0
-          | false -> fail_replay "rows" "expected a colon";
-        let _ := match get (input, quote) = 34 with
-          | true  -> 0
-          | false -> fail_replay "rows" "expected a string";
+        let _     := match get (input, colon) with
+          | 58 -> 0
+          | _  -> fail_replay "rows" "expected a colon";
+        let _ := match get (input, quote) with
+          | 34 -> 0
+          | _  -> fail_replay "rows" "expected a string";
         (quote + 1, quote_end input (quote + 1) stop)
       )
   )
 
 let print_span :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> 0
-    | true  -> (
+  | (input : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i < stop -> (
       let _ := write (get (input, i));
       print_span input (i + 1) stop
     )
+    | _               -> 0
 
 // Copy one fixture into the syntax arena and parse it there.
 let copy_fixture :=
-  | (b input : bytes) (i start stop : u32) : u32 -> match start + i < stop with
-    | false -> i
-    | true  -> (
+  | (b input : bytes) (i start stop : u32) : u32 -> match i with
+    | _ when start + i = stop -> i
+    | _ -> (
       let _ := put (b, syntax_source_base + i, get (input, start + i));
       copy_fixture b input (i + 1) start stop
     )
 
 let parse_fixture :=
-  | (b input : bytes) (start stop : u32) : u32 ->
-    match syntax_source_limit < stop - start with
-      | true  -> fail_replay "fixture" "longer than the syntax limit"
-      | false -> syntax_parse b (copy_fixture b input 0 start stop)
+  | (b input : bytes) (start stop : u32) : u32 -> match stop - start with
+    | _ when syntax_source_limit < stop - start ->
+      fail_replay "fixture" "longer than the syntax limit"
+    | _ -> syntax_parse b (copy_fixture b input 0 start stop)
