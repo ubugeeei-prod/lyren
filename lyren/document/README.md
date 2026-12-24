@@ -53,17 +53,15 @@ scratch slot for the next revision. This example keeps the broken text in
 ```lyren
 let main :=
   | (_ : u32) -> (
-    let old    := new_snapshot (128, 8);
-    let next   := new_snapshot (128, 8);
+    let old    := new_snapshot 128 8;
+    let next   := new_snapshot 128 8;
     let opened := document (old, "let x=(1+\r\nlet y=2", 0);
-    match opened = accepted with
-      | true  -> (
-        let repaired := edit (old, next, 0, 9, 9, "2)");
-        match repaired = accepted with
-          | true  -> write (48 + (version next))
-          | false -> write 256
-      )
-      | false -> write 256
+    let status := match opened with
+      | _ when opened = accepted -> edit old next 0 9 9 "2)"
+      | _                        -> opened;
+    match status with
+      | _ when status = accepted -> write (48 + (version next))
+      | _                        -> write 256
   )
 ```
 
@@ -72,13 +70,13 @@ Use the status names in [snapshot.lyr](snapshot.lyr) to distinguish failures.
 
 * `document (dst, text, number)` validates and copies UTF-8 into a fresh
   lineage. Pass zero for the default version.
-* `reload (old, dst, text, number)` does the same with the previous line
+* `reload old dst text number` does the same with the previous line
   index as a reuse source. The caller chooses the version, as for the
   prototype's optional previous document. The bytes between the longest
   shared prefix and suffix count as the replaced range. That range can
   split a CRLF, as when `a\r\n` becomes `a\n`, which no edit can address.
   The line whose break changed gets a fresh ID.
-* `edit (old, dst, number, start, end, replacement)` checks the base version
+* `edit old dst number start end replacement` checks the base version
   and both absolute UTF-16 offsets. It replaces the half-open range and
   increments the version once, including on a no-op. A stale version, reversed
   range, invalid endpoint, malformed replacement, capacity failure, aliased
@@ -99,7 +97,7 @@ Use the status names in [snapshot.lyr](snapshot.lyr) to distinguish failures.
   that stops on either limit leaves it so, never as new rows under an old
   line count.
 
-Use only slots created by `new_snapshot (byte_capacity, line_capacity)`.
+Use only slots created by `new_snapshot byte_capacity line_capacity`.
 Treat their buffers as read-only while published. Never pass a destination
 buffer as input. Keep counters and coordinates in the u32 domain. Check
 negative, fractional and out-of-domain protocol numbers before conversion.
@@ -111,7 +109,7 @@ negative, fractional and out-of-domain protocol numbers before conversion.
   A binary search finds the line and a scalar scan maps its UTF-16 column
   to a UTF-8 byte offset. Surrogate interiors and the gap inside CRLF are
   invalid. A trailing newline puts EOF at column zero on the next editor line.
-* `offset_at (doc, line, character)` returns `(status, offset)`, the absolute
+* `offset_at doc line character` returns `(status, offset)`, the absolute
   UTF-16 offset that `edit` takes for an editor line and character. A line's
   content excludes its terminator. The character may reach the end of that
   content but not pass it, so the CRLF gap has no address. Past the content
@@ -121,13 +119,13 @@ negative, fractional and out-of-domain protocol numbers before conversion.
   occupied prefix. `text_copy doc` returns that exact prefix. The raw
   `source doc` buffer also contains unused capacity.
 * Visit lines from zero up to, excluding, `line_count doc`. Each raw span
-  runs from `byte_start (doc, line)` to `byte_start (doc, line + 1)` and
+  runs from `byte_start doc line` to `byte_start doc (line + 1)` and
   includes its original terminator. The final offset pair denotes EOF.
   There is no empty node after a final LF, CR or CRLF.
-* Starting at the first byte of a line, walk `token_end (doc, at, end)`
+* Starting at the first byte of a line, walk `token_end doc at end`
   until the line ends. At each start, `get (marks doc, at)` gives the token
   kind. Interior bytes have a zero mark. Trivia and unknown scalars survive.
-* `facts (doc, line)` returns `(at, name_length, hole_count)`. Read that
+* `facts doc line` returns `(at, name_length, hole_count)`. Read that
   many bytes starting at `at` in `bindings doc` and `holes doc` respectively.
   Skip empty names. Each hole occupies one byte of metadata, zero bytes of
   source. `hole_label` maps it to the expected text. Preserve the line
