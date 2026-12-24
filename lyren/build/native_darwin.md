@@ -326,7 +326,7 @@ package=$(mktemp -d)
 cp "$work"/{bind,link,arm64.lyr} "$package/"
 cat "$native"/{process,host_process,report_process}.lyr \
   lyren/build/native/records.lyr .x/native_host.lyr > "$package/api.lyr"
-cat "$package/api.lyr" .x/{workspace,darwin_sources,darwin_pack}.lyr \
+cat "$package/api.lyr" .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr \
   > "$package/pack.lyr"
 "$package/bind" < "$package/pack.lyr" > "$package/pack.lrp"
 "$package/link" < "$package/pack.lrp" > "$package/pack.o"
