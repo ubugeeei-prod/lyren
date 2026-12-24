@@ -1,0 +1,66 @@
+// Replay the proofs of lyren/std/path.lr through the CLI filter. The
+// fragment has no imports, so the library precedes every source of
+// tests/dependent/path. The helpers come from binders.lr.
+
+// A rejection names its code and the text at the reported offset. A line
+// break after a name tells the last argument from an earlier use of it.
+let proof_verdict := (
+  | proved
+  | refuted (bytes, bytes)
+)
+
+let proof_case :=
+  | 0 -> ("carry", proved)
+  | 1 -> ("backward", refuted ("E37@", "w\n"))
+  | 2 -> ("order",    refuted ("E37@", "h\n"))
+  | 3 -> ("erased",   refuted ("E49@", "p @ 0"))
+  | _ -> ("assumed",  refuted ("E38@", "refl\n"))
+
+let proof_unit :=
+  | (name : bytes) : bytes -> (
+    let library := read_text "lyren/std/path.lr";
+    let path    := append_bytes "tests/dependent/path/" (append_bytes name ".lr");
+    append_bytes library (append_bytes "\n" (read_text path))
+  )
+
+let proof_cases :=
+  | (dir cli : bytes) (i : u32) : u32 -> match i with
+    | 5 -> 0
+    | _ -> (
+      let (name, verdict) := proof_case i;
+      let source := proof_unit name;
+      let status := cli_status dir cli "D" source;
+      let _      := match verdict with
+        | proved -> require_row name (status == 0)
+        | refuted (code, place) -> (
+          let _      := rejected_as dir name status code;
+          let offset := decimal_at (read_text (append_bytes dir "stdout")) 4 0;
+          require_row name (matches_at source offset place 0)
+        );
+      proof_cases dir cli (i + 1)
+    )
+
+// An LF requests executable specialization. Every proof in the program is
+// refl, so only the exchanged value is left.
+let proof_program :=
+  | (dir cli : bytes) : u32 -> (
+    let status := cli_status dir cli "\n" (proof_unit "carry");
+    let _      := require (status == 0) "carry is not specialized";
+    let golden := read_text "tests/dependent/path/carry_s0.lr";
+    let body   := read_text (append_bytes dir "stdout");
+    require (same_text body golden) "a proof reaches the S0 of carry"
+  )
+
+// Fork like the binder replay so the later rows keep their arena.
+let verify_library :=
+  | (dir : bytes) : u32 -> (
+    let pid := checked (host_fork 0) "library fork";
+    match pid with
+      | 0 -> (
+        let cli := append_bytes dir "evidence-cli";
+        let _   := proof_cases dir cli 0;
+        let _   := proof_program dir cli;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "path proofs"
+  )
