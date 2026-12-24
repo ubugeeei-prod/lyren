@@ -25,23 +25,39 @@ let numeral_ten :=
     | 0 -> 1
     | _ -> 10 * numeral_ten (k - 1)
 
+let lesser :=
+  | (m n : u32) : u32 -> match m with
+    | _ when m < n -> m
+    | _            -> n
+
+let greater :=
+  | (m n : u32) : u32 -> match m with
+    | _ when m < n -> n
+    | _            -> m
+
+// What m has more than n, or zero.
+let excess :=
+  | (m n : u32) : u32 -> match m with
+    | _ when n < m -> m - n
+    | _            -> 0
+
 let numeral_clear :=
-  | (x : bytes) (i top : u32) : u32 -> match i < top with
-    | false -> i
-    | true  -> (
+  | (x : bytes) (i top : u32) : u32 -> match i with
+    | _ when i < top -> (
       let _ := put (x, i, 0);
       numeral_clear x (i + 1) top
     )
+    | _              -> i
 
 // x := x * m + carry. Return the carry left past the top byte.
 let numeral_scale :=
-  | (x : bytes) (i m carry top : u32) : u32 -> match i < top with
-    | false -> carry
-    | true  -> (
+  | (x : bytes) (i m carry top : u32) : u32 -> match i with
+    | _ when i < top -> (
       let v := get (x, i) * m + carry;
       let _ := put (x, i, v % 256);
       numeral_scale x (i + 1) m (v / 256) top
     )
+    | _              -> carry
 
 let numeral_byte_length :=
   | (v count : u32) : u32 -> match v with
@@ -59,20 +75,24 @@ let numeral_length :=
         | _ -> (i - 1) * 8 + numeral_byte_length v 0
     )
 
-// Set bit j, which must be clear, or clear it, which must be set.
-let numeral_flip :=
-  | (x : bytes) (j : u32) (on : bool) : u32 -> (
-    let v   := get (x, j / 8);
-    let bit := numeral_pow2 (j % 8);
-    match on with
-      | true  -> put (x, j / 8, v + bit)
-      | false -> put (x, j / 8, v - bit)
+// Set bit j, which must be clear.
+let numeral_set :=
+  | (x : bytes) (j : u32) : u32 -> (
+    let v := get (x, j / 8);
+    put (x, j / 8, v + numeral_pow2 (j % 8))
+  )
+
+// Clear bit j, which must be set.
+let numeral_unset :=
+  | (x : bytes) (j : u32) : u32 -> (
+    let v := get (x, j / 8);
+    put (x, j / 8, v - numeral_pow2 (j % 8))
   )
 
 // Whether bit j, which must be set, is the only one in x. It clears it.
 let numeral_single :=
   | (x : bytes) (j top : u32) : bool -> (
-    let _ := numeral_flip x j false;
+    let _ := numeral_unset x j;
     numeral_length x top = 0
   )
 
@@ -89,15 +109,15 @@ let numeral_figure :=
 // million it stays as it is, so it never wraps: a source has 65,535 bytes,
 // whose digits an exponent that large always outweighs.
 let numeral_digits :=
-  | (b : bytes) (i end value : u32) : (u32, u32) -> match i < end with
-    | false -> (i, value)
-    | true  -> (
+  | (b : bytes) (i end value : u32) : (u32, u32) -> match i with
+    | _ when i < end -> (
       let digit := source_byte b i - 48;
-      match true with
+      match digit with
         | _ when 9 < digit       -> (i, value)
         | _ when 1000000 < value -> numeral_digits b (i + 1) end value
         | _                      -> numeral_digits b (i + 1) end (value * 10 + digit)
     )
+    | _              -> (i, value)
 
 // The sign of a numeral, which a zero keeps as well.
 let numeral_sign := (
@@ -111,35 +131,47 @@ let numeral_sign_at :=
     | 45 -> (negative, start + 1)
     | _  -> (positive, start)
 
-// An exponent at i after e or E, or in hex after p or P: an optional sign
-// and at least one decimal digit. Return where it stops and how many
-// places it moves the value up and down. Without one, return i itself and
-// no move.
+// The radix of the numeral from start to end, and where its digits start:
+// after 0x in radix 16.
+let numeral_radix :=
+  | (b : bytes) (start end : u32) : (u32, u32) -> match source_byte b start with
+    | 48 when start + 2 < end -> match source_byte b (start + 1) with
+      | 120 -> (16, start + 2)
+      | _   -> (10, start)
+    | _                       -> (10, start)
+
+// An exponent at i after e or E, or in radix 16 after p or P. Return where
+// it stops and how many places it moves the value up and down. Without
+// one, return i itself and no move.
 let numeral_exponent :=
-  | (b : bytes) (i end : u32) (hex : bool) : (u32, u32, u32) -> (
-    let c    := source_byte b i;
-    let sign := match i + 1 < end with
-      | true  -> source_byte b (i + 1)
-      | false -> 0;
-    let mark := match hex with
-      | true  -> 112
-      | false -> 101;
-    let marked := match true with
-      | _ when c = mark      -> i < end
-      | _ when c = mark - 32 -> i < end
-      | _                    -> false;
+  | (b : bytes) (i end radix : u32) : (u32, u32, u32) -> (
+    let mark := match radix with
+      | 16 -> 112
+      | _  -> 101;
+    let c := source_byte b i;
+    match c with
+      | _ when c = mark      -> numeral_moves b i end
+      | _ when c = mark - 32 -> numeral_moves b i end
+      | _                    -> (i, 0, 0)
+  )
+
+// The exponent whose mark is at i: an optional sign and at least one
+// decimal digit.
+let numeral_moves :=
+  | (b : bytes) (i end : u32) : (u32, u32, u32) -> (
+    let next := i + 1;
+    let sign := match next with
+      | _ when next < end -> source_byte b next
+      | _                 -> 0;
     let first := match sign with
       | 43 -> i + 2
       | 45 -> i + 2
-      | _  -> i + 1;
+      | _  -> next;
     let (stop, value) := numeral_digits b first end 0;
-    let taken := match marked with
-      | true  -> first < stop
-      | false -> false;
     match sign with
-      | 45 when taken -> (stop, 0,     value)
-      | _ when taken  -> (stop, value, 0)
-      | _             -> (i,    0,     0)
+      | _ when stop = first -> (i,    0,     0)
+      | 45 -> (stop, 0,     value)
+      | _  -> (stop, value, 0)
   )
 
 // What a numeral is: an integer whose bits are counted, at most 65535, a
@@ -186,12 +218,12 @@ let numeral_extent :=
 
 // The first digit from i to stop that is not zero, or stop.
 let numeral_leading :=
-  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match source_byte b i with
+  | (b : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i < stop -> match source_byte b i with
       | 46 -> numeral_leading b (i + 1) stop
       | 48 -> numeral_leading b (i + 1) stop
       | _  -> i
+    | _               -> stop
 
 // The offset after the last digit before stop that is not zero, which
 // there must be.
@@ -221,12 +253,12 @@ let numeral_gather :=
       numeral_scale x 0 (numeral_ten count) part (numeral_digit_bytes digits)
     | _ -> (
       let digit := source_byte b i - 48;
-      match digit < 10 with
-        | false -> numeral_gather b x (i + 1) stop part count digits
-        | true  -> (
+      match digit with
+        | _ when digit < 10 -> (
           let next := part * 10 + digit;
           numeral_gather b x (i + 1) stop next (count + 1) (digits + 1)
         )
+        | _                 -> numeral_gather b x (i + 1) stop part count digits
     )
 
 // 5^k for k up to 10, the largest power whose product with a byte and a
@@ -242,12 +274,10 @@ let numeral_raise :=
   | (x : bytes) (k top : u32) : u32 -> match k with
     | 0 -> top
     | _ -> (
-      let chunk := match k < 10 with
-        | true  -> k
-        | false -> 10;
-      let more := top + (chunk * 7 + 23) / 24;
-      let _    := numeral_clear x top more;
-      let _    := numeral_scale x 0 (numeral_five chunk) 0 more;
+      let chunk := lesser k 10;
+      let more  := top + (chunk * 7 + 23) / 24;
+      let _     := numeral_clear x top more;
+      let _     := numeral_scale x 0 (numeral_five chunk) 0 more;
       numeral_raise x (k - chunk) more
     )
 
@@ -271,9 +301,9 @@ let numeral_decimal_size :=
   )
 
 let numeral_sized :=
-  | (bits : u32) (single : bool) : (u32, u32, bool) -> match 65535 < bits with
-    | true  -> (numeral_out_of_range, 0, false)
-    | false -> (numeral_in_range, bits, single)
+  | (bits : u32) (single : bool) : (u32, u32, bool) -> match bits with
+    | _ when 65535 < bits -> (numeral_out_of_range, 0, false)
+    | _                   -> (numeral_in_range, bits, single)
 
 // The zero bits below the lowest one of a hex digit, which is not zero.
 let numeral_low_zeros :=
@@ -286,19 +316,14 @@ let numeral_low_zeros :=
 // highest one, none for zero, and whether that is its only one.
 let numeral_size :=
   | (b x : bytes) (start end : u32) : (u32, u32, bool) -> (
-    let hex := match source_byte b start with
-      | 48 when start + 2 < end -> source_byte b (start + 1) = 120
-      | _                       -> false;
-    let (radix, digit, each) := match hex with
-      | true  -> (16, start + 2, 4)
-      | false -> (10, start, 1);
+    let (radix, digit) := numeral_radix b start end;
+    let each := match radix with
+      | 16 -> 4
+      | _  -> 1;
     let (stop, point) := numeral_extent b digit end radix end;
-    let (close, up, moved) := numeral_exponent b stop end hex;
-    let first  := numeral_leading b digit stop;
-    let places := match point < stop with
-      | true  -> stop - point - 1
-      | false -> 0;
-    let down := places * each + moved;
+    let (close, up, moved) := numeral_exponent b stop end radix;
+    let first := numeral_leading b digit stop;
+    let down  := excess stop (point + 1) * each + moved;
     match true with
       | _ when close < end -> (numeral_unread,   0, false)
       | _ when numeral_count digit stop point = 0 -> (numeral_unread,   0, false)
@@ -307,18 +332,18 @@ let numeral_size :=
         let last  := numeral_trailing b stop;
         let count := numeral_count first last point;
         let zeros := numeral_count last  stop point;
-        let low   := match hex with
-          | true  -> numeral_low_zeros (numeral_figure (source_byte b (last - 1)) 16)
-          | false -> 0;
+        let low   := match radix with
+          | 16 -> numeral_low_zeros (numeral_figure (source_byte b (last - 1)) 16)
+          | _  -> 0;
         let raised := zeros * each + low + up;
-        match true with
+        match radix with
           | _ when raised < down -> (numeral_fractional, 0, false)
-          | _ when hex -> (
+          | 16 -> (
             let high := numeral_byte_length (numeral_figure (source_byte b first) 16) 0;
             let own  := (count - 1) * 4 + high - low;
             numeral_sized (own + (raised - down)) (own = 1)
           )
-          | _          -> numeral_decimal_size b x first last count (raised - down)
+          | _  -> numeral_decimal_size b x first last count (raised - down)
       )
   )
 
