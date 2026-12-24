@@ -342,6 +342,8 @@ have the rules for [guards and patterns](guards.md) and for
   contents agree both ways when cell types unify. Every thread shares a
   top-level value, so one that holds a cell would need `sync`, which is
   unsupported.
+- **Atomic cells.** `atomic t`, its operations and their memory orders have
+  [rules of their own](atomics.md).
 - **Regions.** A loan of `ref {r} t` or `mut {r} t` names its region, and
   a write through it has the effect `state r`. The coarse `state` is that
   of any region: it covers `state r`, which does not cover it, and a

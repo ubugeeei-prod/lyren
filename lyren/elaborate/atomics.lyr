@@ -1,0 +1,233 @@
+// Check atomic cells, the operations of chapter 22 that name one and the memory
+// order that each of them takes. An atomic cell holds an integer of 8, 16, 32 or
+// 64 bits. It has one owner and never copies, and a shared loan is enough to
+// operate on it. Every operation has the effect sync, whatever its order.
+
+// Whether the head of a call or a value is a member of the prelude's atomic,
+// which a local or a declaration of its name hides.
+let names_atomic :=
+  | (b e : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
+    | true  -> prelude_head b e (first_child b head) word_atomic
+    | false -> false
+
+// The type atomic t. Only an integer type with a cell is read here, and
+// an unsupported one is no error, since chapter 22 leaves it to the target.
+let atomic_type_of :=
+  | (b e : bytes) (argument at : u32) : u32 -> (
+    let held := match argument with
+      | 0 -> unsupported e missing_type_form at
+      | _ -> resolve e (type_of_tree b e argument);
+    match true with
+      | _ when elaborate_failed e          -> 0
+      | _ when 0 < next_sibling b argument -> unsupported e missing_type_form at
+      | _ when atomic_width e held         -> new_type e type_atomic held 0 0 at
+      | _ -> unsupported e missing_type_form (node_start b argument)
+  )
+
+// Check a call of a member of atomic.
+let synth_atomic :=
+  | (b e : bytes) (head argument : u32) : u32 -> (
+    let at   := node_start b head;
+    let call := atomic_member b (next_sibling b (first_child b head));
+    match call with
+      | makes_atomic     -> make_atomic b e argument at
+      | loads_atomic     -> operate_atomic b e head call argument
+      | stores_atomic    -> operate_atomic b e head call argument
+      | updates_atomic _ -> operate_atomic b e head call argument
+      | compares_atomic  -> compare_atomic b e head argument
+      | fences_memory    -> fence_atomic b e head argument
+      | no_atomic        -> unsupported e missing_expression at
+  )
+
+// The last argument of an operation is the order, which is no value: the ones
+// before it follow the rules of any call, so a loan of the cell lasts until the
+// last of them has run. A call with fewer or more arguments is unsupported,
+// since an order cannot come later.
+let operate_atomic :=
+  | (b e : bytes) (head : u32) (call : atomic_call) (argument : u32) : u32 -> (
+    let at    := node_start b head;
+    let order := sibling_after b argument (atomic_operands call);
+    let whole := match order with
+      | 0 -> false
+      | _ -> next_sibling b order = 0;
+    match whole with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let callee := atomic_callee e call at;
+        let (result, lent) := apply_arguments b e head callee argument order 0 1;
+        let ended := end_loans e lent result;
+        let _     := check_order b e call order;
+        ended
+      )
+  )
+
+// atomic.fence takes an order alone, touches no cell and gives unit.
+let fence_atomic :=
+  | (b e : bytes) (head argument : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument = 0;
+    match single with
+      | false -> unsupported e missing_expression (node_start b head)
+      | true  -> (
+        let _ := add_effect_word e effect_sync;
+        let _ := check_order b e fences_memory argument;
+        prim type_unit
+      )
+  )
+
+// compare_exchange and its weak form take the cell, the expected and the desired
+// number and the orders of success and of failure. Chapter 22 gives the old number
+// tagged success or failure and names neither the type nor its constructors, so a
+// call that its rules admit is unsupported. A pair of orders that they refuse is
+// an error whatever the result is.
+let compare_atomic :=
+  | (b e : bytes) (head argument : u32) : u32 -> (
+    let at      := node_start b head;
+    let success := sibling_after b argument (atomic_operands compares_atomic);
+    let failure := sibling_after b argument (atomic_operands compares_atomic + 1);
+    let whole   := match failure with
+      | 0 -> false
+      | _ -> next_sibling b failure = 0;
+    match whole with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let callee := atomic_callee e compares_atomic at;
+        let (_, lent) := apply_arguments b e head callee argument success 0 1;
+        let _ := end_loans e lent 0;
+        let _ := check_order b e compares_atomic success;
+        let _ := check_failure_order b e success failure;
+        unsupported e missing_expression at
+      )
+  )
+
+// atomic.new e makes a cell that holds the value of e. No other thread sees a
+// new cell, so this has no effect. The settling filter reads the finished type
+// of e. A numeral that nothing gives a width is an exact integer in full Lyren,
+// which no cell holds, so its type has to come from another use.
+let make_atomic :=
+  | (b e : bytes) (argument at : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument = 0;
+    let held := match single with
+      | true  -> resolve e (synth b e argument use_consume)
+      | false -> unsupported e missing_expression at;
+    let _ := match true with
+      | _ when elaborate_failed e -> 0
+      | _ when is_open e held     -> (
+        let _ := ask_open e held asks_integer;
+        ask_open e held asks_width
+      )
+      | _                         -> 0;
+    let _ := defer b e (fills_atomic argument) held;
+    new_type e type_atomic held 0 0 at
+  )
+
+// What an operation takes before its order, as the type of a function.
+//
+// load      : ref (atomic t) -> t / sync
+// store     : ref (atomic t) -> t -> () / sync
+// swap      : ref (atomic t) -> t -> t / sync
+// fetch_add : ref (atomic t) -> t -> t / sync, and so its siblings
+//
+// What a comparison gives has no type here, see compare_atomic, so the last arrow
+// of its three only checks the operands.
+let atomic_callee :=
+  | (e : bytes) (call : atomic_call) (at : u32) : u32 -> (
+    let held := fresh_meta e at;
+    let cell := new_type e type_atomic held 0 0 at;
+    let lent := new_type e type_ref    cell 0 0 at;
+    match atomic_operands call with
+      | 1 -> new_type e type_arrow lent held effect_sync at
+      | _ -> (
+        let given := match call with
+          | makes_atomic     -> held
+          | loads_atomic     -> held
+          | stores_atomic    -> prim type_unit
+          | updates_atomic _ -> held
+          | compares_atomic  -> new_type e type_arrow held held effect_sync at
+          | fences_memory    -> held
+          | no_atomic        -> held;
+        let stored := new_type e type_arrow held given effect_sync at;
+        new_type e type_arrow lent stored 0 at
+      )
+  )
+
+// The order of an operation is the name of one, since chapter 22 has no
+// dispatch on an order at run time. One that the operation may not have is a
+// type error. A local or a declaration that takes the name of an order hides it,
+// and any other value there could be an order that only compile time knows, so
+// both are unsupported, but a number, a truth value, a text or unit is none.
+let check_order :=
+  | (b e : bytes) (call : atomic_call) (order : u32) : u32 -> (
+    let at    := node_start b order;
+    let named := order_named b e order;
+    match true with
+      | _ when elaborate_failed e    -> 0
+      | _ when named = 0             -> refuse_order b e order
+      | _ when order_fits call named -> 0
+      | _                            -> reject_rule e rule_type at
+  )
+
+// A failed comparison only reads, and its order may ask for no more than that of
+// success does.
+let check_failure_order :=
+  | (b e : bytes) (success failure : u32) : u32 -> (
+    let named := order_named b e failure;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when named = 0          -> refuse_order b e failure
+      | _ when failure_fits (order_named b e success) named -> 0
+      | _ -> reject_rule e rule_type (node_start b failure)
+  )
+
+let failure_fits :=
+  | (success failure : u32) : bool -> match failure with
+    | 1 -> true
+    | 2 -> match success with
+      | 1 -> false
+      | 3 -> false
+      | _ -> true
+    | 5 -> success = order_seq_cst
+    | _ -> false
+
+// A load only reads and a store only writes, so neither may have the half of an
+// order that belongs to the other. An update does both and may have any order,
+// and so does a comparison that succeeds. A relaxed fence would order nothing.
+let order_fits :=
+  | (call : atomic_call) (order : u32) : bool -> match call with
+    | makes_atomic     -> false
+    | loads_atomic     -> match order with
+      | 3 -> false
+      | 4 -> false
+      | _ -> true
+    | stores_atomic    -> match order with
+      | 2 -> false
+      | 4 -> false
+      | _ -> true
+    | updates_atomic _ -> true
+    | compares_atomic  -> true
+    | fences_memory    -> 1 < order
+    | no_atomic -> false
+
+// The order that an argument names, or zero.
+let order_named :=
+  | (b e : bytes) (order : u32) : u32 -> (
+    let name  := unwrapped b order;
+    let named := memory_order b name;
+    match named with
+      | 0 -> 0
+      | _ when 0 < find_local b e name       -> 0
+      | _ when 0 < find_declaration b e name -> 0
+      | _                                    -> named
+  )
+
+let refuse_order :=
+  | (b e : bytes) (order : u32) : u32 -> (
+    let at := node_start b order;
+    let ty := resolve e (synth b e order use_consume);
+    match plain_value e ty with
+      | true  -> reject_rule e rule_type at
+      | false -> unsupported e missing_expression at
+  )

@@ -398,6 +398,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | foreign_value | The imported function as an argument. | unsupported expression at `twice` |
 | attempt_moved | An owned local moves into `attempt` before a request that an arena refuses. | `heap+5 heap+6 r!1 heap-5 heap-6`, then `value 6` |
 | attempt_owner | One would move after such a request. | unsupported expression at the protected call |
+| atomic_cell | A local atomic cell and a load. | unsupported input at `u32`, the result with its effect |
+| atomic_input | An input that borrows an atomic cell. | unsupported input at `u32` |
+| atomic_fence | A fence without a signature around it. | unsupported expression at `atomic.fence` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -571,3 +574,6 @@ same value and log.
 The checker accepts attempt_moved and attempt_owner. The evaluator gives 6 and 3,
 and the events come from the rules of
 [lowering](../../../lyren/generate/lowering.md).
+
+The checker accepts atomic_cell, atomic_input and atomic_fence, whose runs give
+7, 1 and 1.

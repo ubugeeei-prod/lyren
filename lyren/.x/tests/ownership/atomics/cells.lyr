@@ -1,0 +1,240 @@
+// MEM.ATOMIC - 22, Operations and Authority and targets: atomic.new makes a cell
+// of an integer of 8, 16, 32 or 64 bits, atomic.load reads it and atomic.store
+// writes it. A shared loan is enough for both, and both have the effect sync.
+// These runs have one thread, so they show no more than the values that one
+// thread reads back.
+
+// Each write replaces the number that the next read gives.
+let store_then_load := (
+  id := "MEM.ATOMIC.001",
+  source := raw """
+    let main :=
+      | () : u8 / sync -> (
+        let c   := atomic.new (u8 7);
+        let old := atomic.load c relaxed;
+        atomic.store c 9 release;
+        atomic.load c acquire - old
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "2"),
+)
+
+// The four unsigned widths at the ends of their ranges.
+let unsigned_widths := (
+  id := "MEM.ATOMIC.002",
+  source := raw """
+    let main :=
+      | () : (u8, u16, u32, u64) / sync -> (
+        let a : atomic u8  := atomic.new 255;
+        let b : atomic u16 := atomic.new 65535;
+        let c : atomic u32 := atomic.new 4294967295;
+        let d : atomic u64 := atomic.new 18446744073709551615;
+        (
+          atomic.load a relaxed,
+          atomic.load b relaxed,
+          atomic.load c relaxed,
+          atomic.load d relaxed,
+        )
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value  := "(255, 65535, 4294967295, 18446744073709551615)",
+  ),
+)
+
+// The four signed widths at the lower ends of theirs.
+let signed_widths := (
+  id := "MEM.ATOMIC.012",
+  source := raw """
+    let main :=
+      | () : (i8, i16, i32, i64) / sync -> (
+        let a : atomic i8  := atomic.new (-128);
+        let b : atomic i16 := atomic.new (-32768);
+        let c : atomic i32 := atomic.new (-2147483648);
+        let d : atomic i64 := atomic.new (-9223372036854775808);
+        (
+          atomic.load a relaxed,
+          atomic.load b relaxed,
+          atomic.load c relaxed,
+          atomic.load d relaxed,
+        )
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value  := "(-128, -32768, -2147483648, -9223372036854775808)",
+  ),
+)
+
+// A shared loan writes, and the owner reads what it wrote.
+let shared_loan := (
+  id := "MEM.ATOMIC.003",
+  source := raw """
+    let publish : ref (atomic u16) -> u16 -> () / sync :=
+      | a n -> atomic.store a n release
+
+    let observe : ref (atomic u16) -> u16 / sync :=
+      | a -> atomic.load a acquire
+
+    let main :=
+      | () : u16 / sync -> (
+        let c := atomic.new 1;
+        publish c 65535;
+        observe c
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "65535"),
+)
+
+// An exclusive loan is reborrowed for the operation.
+let exclusive_loan := (
+  id := "MEM.ATOMIC.004",
+  source := raw """
+    let reset :=
+      | (a : mut (atomic i64)) : () / sync -> atomic.store a (-5) seq_cst
+
+    let main :=
+      | () : i64 / sync -> (
+        let c := atomic.new 1;
+        reset c;
+        atomic.load c seq_cst
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "-5"),
+)
+
+// A read is an effect, whatever its order, so a pure signature refuses it.
+let pure_signature := (
+  id := "MEM.ATOMIC.005",
+  source := raw """
+    let peek : ref (atomic u32) -> u32 := | a -> atomic.load a relaxed
+
+    let main :=
+      | () -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "A relaxed load has the effect sync.",
+  ),
+)
+
+// No guard may read a live atomic cell.
+let guarded_load := (
+  id := "MEM.ATOMIC.006",
+  source := raw """
+    let ready :=
+      | (a : ref (atomic u8)) -> match 0 with
+        | _ when atomic.load a acquire > 0 -> true
+        | _ -> false
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := "atomic.load"),
+    message := "A guard has no effect, and a load has sync.",
+  ),
+)
+
+// The state effect does not stand for sync.
+let state_only := (
+  id := "MEM.ATOMIC.007",
+  source := raw """
+    let clear :=
+      | (a : ref (atomic u8)) : () / state -> atomic.store a 0 relaxed
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "atomic.store"),
+    message := "A store has the effect sync, which state does not name.",
+  ),
+)
+
+// A cell has one owner: a copy would split it.
+let copied_cell := (
+  id := "MEM.ATOMIC.008",
+  source := raw """
+    let twice :=
+      | (a : atomic u32) -> (a, a)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 2, text := "a)"),
+    message := "The first component has moved the cell.",
+  ),
+)
+
+// The loan of the cell lasts until the operand has run, so nothing may take the
+// cell for itself in between.
+let overlapping_loan := (
+  id := "MEM.ATOMIC.009",
+  source := raw """
+    let own :=
+      | (a : mut (atomic u8)) : u8 -> 3
+
+    let main :=
+      | () -> (
+        let c := atomic.new (u8 5);
+        atomic.store c (own c) relaxed
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "c) relaxed"),
+    message := "The store has lent the cell shared.",
+  ),
+)
+
+// A value of another type than the cell's converts no more than elsewhere.
+let wider_operand := (
+  id := "MEM.ATOMIC.010",
+  source := raw """
+    let put :=
+      | (a : ref (atomic u8)) (n : u16) -> atomic.store a n relaxed
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "n relaxed"),
+    message := "The cell holds a u8 and no u16.",
+  ),
+)
+
+// An ordinary place is no atomic cell.
+let ordinary_place := (
+  id := "MEM.ATOMIC.011",
+  source := raw """
+    let peek :=
+      | (n : ref u32) -> atomic.load n relaxed
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "n relaxed"),
+    message := "The place holds a u32 and no atomic cell.",
+  ),
+)

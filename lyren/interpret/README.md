@@ -75,15 +75,16 @@ these files in this order.
     and `race`.
 26. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
-27. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+27. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
+28. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
-28. [extents.lyr](../compiler/layout/extents.lyr) and
+29. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-29. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-30. [main.lyr](main.lyr) is the run filter.
+30. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+31. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -221,6 +222,9 @@ frame ends, in reverse order of acquisition, and a view never does.
   `cell.set` lends the cell, replaces the contents in place, so every
   loan sees the write, and drops the old contents in the running call. A
   cell made for the write alone is dropped after it.
+- An atomic cell moves in the same way. The evaluator runs one thread, so each
+  operation of [chapter 22](../.x/spec/22-memory.md) acts at once and the next one
+  sees it, whatever their orders. A run shows sequential results only.
 - A value of a declared sum is no resource of its own. It owns its
   payload, so it moves when the payload holds a resource. A match takes
   the bound payloads out of its subject and drops the others.

@@ -77,7 +77,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `services` | Effects for the host, as `fs.read`, and providers that a target supplies | a signature may name `io` and `fs.read`, but `fs.write` is `unsupported effects`, and `io.write_all` is `rejected scope`, see [question 19](#open-questions) | [#74](https://github.com/ubugeeei-prod/lyren/issues/74) |
 | `foreign` | Calls to system libraries from the next dialect | S0 only, [C boundary](../../tests/compiler/abi/README.md) | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
 | `tasks` | A task in an option, a record or a function, a function that forks for its caller, written future types, and the `send` and `sync` obligations | `future`, `.await`, `join`, `race`, `with scope` and `fork` run in eval, `future` and `.await` in gen, which gives `unsupported name` at `join` and `race` and `unsupported handler` at `with scope` | [#73](https://github.com/ubugeeei-prod/lyren/issues/73) |
-| `pointers` | Raw pointers in eval and gen, and atomic cells | gen `unsupported name` | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
+| `pointers` | Raw pointers in eval and gen, and [atomic cells](../elaborate/atomics.md) in gen | gen `unsupported name` | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
 | `comptime` | Code made from the [description of a type](../.x/spec/40-reflection.md) | nothing runs it | [#336](https://github.com/ubugeeei-prod/lyren/issues/336) |
 | `lanes` | SIMD lane types | nothing runs them | none |
 
@@ -197,7 +197,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `task` | `aio.h`, `poll.h`, `sys/select.h`, Go `context` | Prelude: [`future`, `.await`](../elaborate/README.md#fragment) | `tasks`, `parameters` | async | large |
 | `thread` | `threads.h`, `pthread.h`, `sched.h` | Library: [jobs on workers](thread/README.md) | `tasks`, `services`, `closures` | thread | large |
 | `sync` | locks of `threads.h` and `pthread.h`, `semaphore.h`, Go `sync` | Library: [word channel](sync/README.md#word-channels) | `tasks`, `pointers`, `destructors` | sync | large |
-| `sync.atomic` | `stdatomic.h`, Go `sync/atomic` | Library: [order rules, dependent checker](sync/README.md#atomic-orders) | `pointers`, `integers` | sync | medium |
+| `sync.atomic` | `stdatomic.h`, Go `sync/atomic` | Library: [order rules, dependent checker](sync/README.md#atomic-orders). Prelude: [`atomic`](../elaborate/atomics.md) in the checker and eval | `pointers`, `integers` | sync | medium |
 
 ### Networking
 
