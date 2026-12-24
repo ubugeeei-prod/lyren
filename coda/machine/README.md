@@ -2,9 +2,8 @@
 
 This directory lowers [Wire v1](../graph/README.md) to the instructions of a
 processor, one function at a time. It chooses where each value lives on arm64,
-a witness checks the choice, and then the code is written into memory. The
-object file [comes next](#the-rest-of-the-path). No tool of Lyren uses any of
-this yet.
+and a witness checks the choice. Then it writes the code as an
+[object file](#object-file) for macOS. No tool of Lyren uses any of this yet.
 
 ## Where values live
 
@@ -155,15 +154,59 @@ An exported function has an [entry](entry.lyr) with the type
 The entry keeps x29 on its own frame. So a trap can leave from any depth by
 moving x29 to the stack pointer.
 
+## Object file
+
+[object.lyr](object.lyr) puts the header of a Mach-O file in front of the code
+and a symbol for each export behind it. A linker for macOS 13 or later takes
+it, and a C program can call the exports.
+
+[lower_main.lyr](lower_main.lyr) is the program that reads a module and writes
+the file. On a Mac with Apple silicon, get `c0` and `lower` as the
+[Darwin page](../../lyren/compiler/backends/native/darwin_arm64.md#build-and-run-on-apple-silicon)
+shows and put them into a directory `$work`. The program is too long for C0
+with its comments and spaces, so `sed` takes them out.
+
+```sh
+for part in machine/memory graph/{places,cells,words,text,names,reader,code} \
+  graph/{dominators,flow,work,check} machine/{registers,operands,tables} \
+  machine/{constants,forms,needs,lasts,wishes,spots,witness,arm64,jumps} \
+  machine/{frame,moves,compute,lower,entry,whole,object,lower_main}
+do
+  cat "coda/$part.lyr"
+done | sed 's/^ *//; /^\/\//d' > "$work/machine.lyr"
+"$work/c0" < "$work/machine.lyr" > "$work/machine.b0"
+"$work/lower" < "$work/machine.b0" > "$work/machine.o"
+cc "$work/machine.o" -o "$work/machine"
+```
+
+Then lower a module and call it.
+
+```sh
+"$work/machine" < coda/examples/sum.json > "$work/sum.o"
+cat > "$work/main.c" <<'END'
+#include <stdint.h>
+#include <stdio.h>
+
+uint32_t sum(const uint64_t *inputs, uint64_t *results);
+
+int main(void) {
+  uint64_t inputs[] = {100}, results[1];
+  uint32_t end = sum(inputs, results);
+  printf("%u %llu\n", end, results[0]);
+}
+END
+cc "$work/main.c" "$work/sum.o" -o "$work/sum" && "$work/sum"
+```
+
+This prints `0 5050`. The answers of the tool are those for the
+[spots](#print-the-spots), with an object file in the place of the lines.
+`unsupported number of inputs` means that a function has more than 15 inputs or
+results. The file is written last, so a refused module leaves no part of one.
+
 ## The rest of the path
 
 This is the design for the steps that follow. Each is its own change with its
 own tests.
-
-### Object file
-
-The code gets the header of an object file, with a symbol for each export.
-Then a C program can call it on macOS and Linux.
 
 ### x86-64
 
@@ -192,7 +235,8 @@ with that one function replaced, in alternating runs with equal output.
 
 ## Files
 
-Each file but `memory` and `spots_main` is a module `env.coda.machine.NAME`.
+Each file but `memory`, `spots_main` and `lower_main` is a module
+`env.coda.machine.NAME`.
 They follow the files of the verifier in this order. The encoder only needs
 `places`, `cells`, `words` and `text` of these.
 
@@ -218,3 +262,5 @@ They follow the files of the verifier in this order. The encoder only needs
 | [lower.lyr](lower.lyr) | One function: its blocks, calls and edges |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [whole.lyr](whole.lyr) | All functions and entries of a module |
+| [object.lyr](object.lyr) | The object file for macOS |
+| [lower_main.lyr](lower_main.lyr) | The program that lowers a module |

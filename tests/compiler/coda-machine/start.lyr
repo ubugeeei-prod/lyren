@@ -1,0 +1,160 @@
+// Start an export of an object file on the model of the processor. The line
+// `NAME COUNT HALF...` stands in front of the file. It has the number of
+// results and both halves of each input. The answer is what the entry
+// returned, and after a 0 both halves of each result.
+//
+// The file is read as its format says and shares nothing with the writer.
+// It may only have what a linker needs for code without references.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.text
+
+let env.coda.machine.processor
+
+let name       := 0
+
+let code_at    := 128
+
+let code_size  := 132
+
+let symbols_at := 136
+
+let names_at   := 140
+
+let file       := 1024
+
+let most_steps := 500000
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc places.extent;
+    let m := processor.fresh 0;
+    let _ := letters b (read 0) 0;
+    let (count, end) := number (read 0) 0;
+    let _        := inputs m end processor.inputs;
+    let stop     := load_file b (read 0) file;
+    let _        := need (word b 0) 4277009103 "not an object file";
+    let _        := need (word b 4) 16777228   "not for arm64";
+    let _        := need (word b 12) 1 "not for a linker";
+    let last     := word b 16 |> commands b 32;
+    let _        := need last (32 + word b 20) "a wrong size of the commands";
+    let table    := cells.load4 b symbols_at;
+    let first    := cells.load4 b names_at;
+    let _        := need (first + word b (table + 20)) (stop - file) "a wrong end";
+    let from     := file + cells.load4 b code_at;
+    let after    := from + cells.load4 b code_size;
+    let code_end := cells.copy b from after places.other_code;
+    let place    := find b (word b (table + 8)) (word b (table + 12)) first;
+    processor.run b m (places.other_code + place) code_end most_steps
+      |> report m count
+  )
+
+let need :=
+  | (found wanted : u32) (reason : bytes) : u32 -> match found = wanted with
+    | true  -> 0
+    | false -> text.stop reason
+
+let letters :=
+  | (b : bytes) (x n : u32) : u32 -> match x with
+    | 32 -> put (b, name + n, 0)
+    | _  -> (
+      let _ := put (b, name + n, x);
+      letters b (read 0) (n + 1)
+    )
+
+let number :=
+  | (x n : u32) : (u32, u32) -> match x - 48 < 10 with
+    | true  -> number (read 0) (10 * n + x - 48)
+    | false -> (n, x)
+
+let inputs :=
+  | (m : bytes) (end at : u32) : u32 -> match end with
+    | 10 -> 0
+    | _  -> (
+      let (n, next) := number (read 0) 0;
+      let _ := cells.store4 m at n;
+      inputs m next (at + 4)
+    )
+
+let load_file :=
+  | (b : bytes) (x at : u32) : u32 -> match x with
+    | 4294967295 -> at
+    | _ -> (
+      let _ := put (b, at, x);
+      load_file b (read 0) (at + 1)
+    )
+
+let word :=
+  | (b : bytes) (at : u32) : u32 -> cells.load4 b (file + at)
+
+let commands :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _ := match word b at with
+        | 25 -> segment b at
+        | 2  -> symbols b at
+        | 11 -> 0
+        | 50 -> 0
+        | _  -> text.stop "unknown command";
+      commands b (at + word b (at + 4)) (left - 1)
+    )
+
+// The only section is described behind the segment. It starts at address 0,
+// fills the segment and has no relocations.
+let segment :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let section := at + 72;
+    let place   := word b (section + 48);
+    let length  := word b (section + 40);
+    let _       := need (word b (at      + 64)) 1      "more than one section";
+    let _       := need (word b (at      + 40)) place  "two places for the code";
+    let _       := need (word b (at      + 32)) length "two sizes in memory";
+    let _       := need (word b (at      + 48)) length "two sizes in the file";
+    let _       := need (word b (section + 32)) 0      "a section with an address";
+    let _       := need (word b (section + 60)) 0 "a relocation";
+    let _       := cells.store4 b code_at place;
+    cells.store4 b code_size length
+  )
+
+let symbols :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := cells.store4 b symbols_at at;
+    cells.store4 b names_at (word b (at + 16))
+  )
+
+// The address of the symbol for the name, which has an underscore in front.
+// Every symbol is defined in section 1 and visible from outside.
+let find :=
+  | (b : bytes) (at left spellings : u32) : u32 -> match left with
+    | 0 -> text.stop "no such symbol"
+    | _ -> (
+      let spelling := file + spellings + word b at;
+      let _        := need (word b (at + 4)) 271 "another kind of symbol";
+      let _        := need (get (b, spelling)) 95 "a name without an underscore";
+      match cells.is_same b (spelling + 1) name with
+        | true  -> word b (at + 8)
+        | false -> find b (at + 16) (left - 1) spellings
+    )
+
+let report :=
+  | (m : bytes) (count : u32) (it : processor.end) : u32 -> match it with
+    | processor.exhausted  -> text.stop "no answer"
+    | processor.answered k -> (
+      let _ := text.decimal k;
+      let _ := match k with
+        | 0 -> halves m processor.results (2 * count)
+        | _ -> 0;
+      write 10
+    )
+
+let halves :=
+  | (m : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 32;
+      let _ := cells.load4 m at |> text.decimal;
+      halves m (at + 4) (left - 1)
+    )
