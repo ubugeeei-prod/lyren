@@ -104,13 +104,21 @@ changes once the evaluator can run it.
 | [plus_truth](cases/plus_truth.lr) | judgments_bad_add | `u8 1 + true` is a type error at `true`: a truth value cannot be added on either side. |
 | [plus_widths](cases/plus_widths.lr) | judgments_bad_add | `u8 1 + u32 2` is a type error at `u32`: both operands have one type. |
 | [plus_numerals](cases/plus_numerals.lr) | judgments_bad_add | `4294967295 + 1` is unsupported: full Lyren keeps the exact sum, so it never wraps as a `u32` here. |
-| [plus_numeral_first](cases/plus_numeral_first.lr) | judgments_bad_add | `1 + u8 2` is unsupported: the left operand gives the type, and a numeral has none yet. |
-| [difference](cases/difference.lr) | judgments_bad_add | `u8 2 - u8 1` is unsupported: no operator other than `+` is read yet. |
+| [plus_numeral_first](cases/plus_numeral_first.lr) | judgments_bad_add | In `1 + u8 255` the numeral takes the type of the right operand, and the octet sum wraps to 0. |
+| [difference](cases/difference.lr) | judgments_bad_add | `u8 2 - u8 1` runs to 1. |
 | [holed](cases/holed.lr) | judgments_bad_add | The expression in a hole of a string is checked like any other: `"sum=${true + 2}"` is a type error at `true`. |
 | [plus_effects](cases/plus_effects.lr) | judgments_bad_add | The effects of an operand join the addition: a top-level `u8` that adds a logging call is an effect error at the call. |
 | [plus_numeral](cases/plus_numeral.lr) | judgments_wrap | `let wrapped : u8 := u8 255 + 1` checks, the numeral as an octet, and the run wraps to 0. |
 | [plus_range](cases/plus_range.lr) | judgments_wrap | `u8 255 + 256` is a type error at the numeral: no octet holds 256. |
 | [plus_word](cases/plus_word.lr) | judgments_wrap | A `u32` input adds a numeral as a `u32`: the run of 4294967295 + 1 wraps to 0. |
+| [less](cases/less.lr) | judgments_bad_add | `u8 2 < u8 1` is a truth value and runs to `false`. |
+| [less_truth](cases/less_truth.lr) | less | An octet is not compared with a truth value: a type error at `true`. |
+| [less_equal](cases/less_equal.lr) | less | The next dialect has no default `==`, so `u8 2 == u8 2` is unsupported. |
+| [minus_truth](cases/minus_truth.lr) | judgments_bad_add | No arithmetic takes a truth value: a type error at `true`. |
+| [minus_truth_right](cases/minus_truth_right.lr) | minus_truth | So on the right of a numeral. |
+| [both](cases/both.lr) | judgments_select | `false && (log "right"; true)` gives `false` and logs nothing. |
+| [both_number](cases/both_number.lr) | both | After a truth value the right operand of `&&` must be one too. |
+| [not_number](cases/not_number.lr) | both | `!` takes no octet. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |

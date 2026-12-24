@@ -1,0 +1,80 @@
+// Check the operators on integers and truth values, whose nodes words.lr
+// sorts by what they do. No chapter gives the next dialect a default ==
+// or !=, so those, the bit operations, the shifts, division, ^^ and a
+// chain of comparisons, a node of its own, stay unsupported.
+
+let synth_infix :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let left := first_child b node;
+    match operator_kind (node_detail b node) with
+      | 1 -> synth_operands b e left true
+      | 2 -> match synth_operands b e left false with
+        | 0 -> 0
+        | _ -> prim type_bool
+      | 3 -> synth_logical b e left
+      | _ -> unsupported e missing_expression (node_start b node)
+  )
+
+// The one integer type of both operands, any of u8 to u128, i8 to i128 and
+// the other widths, which a sum, a difference and a product have too: u8
+// 255 + 1 is an octet. The left operand, checked first as it runs first,
+// gives the type and the right one is checked against it. A numeral on the
+// left takes the type of the right operand instead. It uses no place and
+// requests nothing, so checking it last changes neither ownership nor
+// effects. Two numerals, whose type and exact value full Lyren solves from
+// what surrounds them, are unsupported, and so is an operand of another
+// type, except that no arithmetic takes a truth value: true + 2 is a type
+// error.
+let synth_operands :=
+  | (b e : bytes) (left : u32) (arithmetic : bool) : u32 -> (
+    let right := next_sibling b left;
+    let (typing, other) := match numeral_node b (unwrapped b left) with
+      | true  -> (right, left)
+      | false -> (left, right);
+    let open := numeral_node b (unwrapped b typing);
+    let at   := match open with
+      | true  -> node_start b left
+      | false -> node_start b typing;
+    let ty := match open with
+      | true  -> 0
+      | false -> resolve e (synth b e typing use_consume);
+    let truth := match arithmetic with
+      | true  -> ty == prim type_bool
+      | false -> false;
+    match true with
+      | _ when elaborate_failed e           -> 0
+      | _ when truth                        -> reject_rule e rule_type at
+      | _ when open                         -> unsupported e missing_expression at
+      | _ when opposite (integer_type e ty) -> unsupported e missing_expression at
+      | _                                   -> checked_as b e other ty
+  )
+
+// && and || take two truth values. The right operand may not run, and it
+// is checked from the places that the left one leaves, so afterwards a
+// place counts as moved if either operand moved it, as after a match whose
+// one arm moved it. For the same reason the effects of the right operand
+// count whether or not it runs, and a guard cannot hide one behind &&.
+let synth_logical :=
+  | (b e : bytes) (left : u32) : u32 -> match truth_operand b e left with
+    | 0 -> 0
+    | _ -> checked_as b e (next_sibling b left) (prim type_bool)
+
+// The type bool of the operand that selects the Boolean reading of &&, ||
+// or !. On propositions the same operators form propositions, which this
+// fragment lacks, so only an operand that is surely neither, a number, a
+// text or unit, is a type error. Any other one is unsupported.
+let truth_operand :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let at    := node_start b node;
+    let ty    := resolve e (synth b e node use_consume);
+    let plain := match true with
+      | _ when integer_type e ty -> true
+      | _ when float_type e ty   -> true
+      | _ when type_kind e ty == type_str -> true
+      | _                        -> type_kind e ty < type_nominal;
+    match true with
+      | _ when elaborate_failed e   -> 0
+      | _ when ty == prim type_bool -> ty
+      | _ when plain                -> reject_rule e rule_type at
+      | _                           -> unsupported e missing_expression at
+  )

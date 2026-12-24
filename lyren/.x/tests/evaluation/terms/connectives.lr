@@ -1,0 +1,295 @@
+// RUN.EVAL - 21, Effects and handlers, and 12, Logical elaboration: on
+// bool, && ignores its right operand after false and || after true, and !
+// is the complement. The checker counts the moves and effects of an operand
+// that may not run. Each source is a whole unit with main.
+
+// false decides the conjunction, so nothing is logged.
+let and_skips := (
+  id := "RUN.EVAL.040",
+  source := raw """
+    let main :=
+      | () -> false && (log "right"; true)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ()),
+)
+
+// true leaves the decision to the right operand.
+let and_runs := (
+  id := "RUN.EVAL.041",
+  source := raw """
+    let main :=
+      | () -> (log "left"; true) && (log "right"; true)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("left", "right")),
+)
+
+// true decides the disjunction.
+let or_skips := (
+  id := "RUN.EVAL.042",
+  source := raw """
+    let main :=
+      | () -> true || (log "right"; true)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ()),
+)
+
+// false leaves the decision to the right operand.
+let or_runs := (
+  id := "RUN.EVAL.043",
+  source := raw """
+    let main :=
+      | () -> false || (log "right"; true)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("right",)),
+)
+
+// && binds tighter than ||: true || (false && false) is true, and (true ||
+// false) && false would be false.
+let and_first := (
+  id := "RUN.EVAL.044",
+  source := raw """
+    let main :=
+      | () -> true || false && false
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "true", native := pending),
+)
+
+// ! applies to the operand after it alone: (!true) || true.
+let complement := (
+  id := "RUN.EVAL.045",
+  source := raw """
+    let main :=
+      | () -> !true || true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "true", native := pending),
+)
+
+// The failure of an operand that does not run never happens.
+let skipped_failure := (
+  id := "RUN.EVAL.046",
+  source := raw """
+    let main :=
+      | () -> false && fail "never"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "false", native := pending),
+)
+
+// The skipped operand would have consumed h, so h stays with its owner, and
+// the frame of finish drops it once.
+let kept_owner := (
+  id := "RUN.EVAL.047",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) : bool / log -> (log "close"; true)
+
+    let finish :=
+      | (h : handle) (now : bool) : bool / log -> now && close h
+
+    let main :=
+      | () -> finish (handle 1) false
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "false",
+    drops := ("finish",),
+    native := pending,
+  ),
+)
+
+// When the right operand runs, close owns h and drops it.
+let given_owner := (
+  id := "RUN.EVAL.048",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) : bool / log -> (log "close"; true)
+
+    let finish :=
+      | (h : handle) (now : bool) : bool / log -> now && close h
+
+    let main :=
+      | () -> finish (handle 1) true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "true",
+    drops := ("close",),
+    native := pending,
+  ),
+)
+
+// A future that keeps h and skips its use drops h as its run ends.
+let kept_capture := (
+  id := "RUN.EVAL.049",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) : bool / log -> (log "close"; true)
+
+    let finish :=
+      | () -> match handle 1 with
+        | h -> match future (false && close h) with
+          | pending -> pending.await
+
+    let main :=
+      | () -> finish ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "false",
+    drops := ("finish",),
+    native := pending,
+  ),
+)
+
+// close h may have run, so h counts as moved after the conjunction, as
+// after a match whose one arm moved it.
+let maybe_moved := (
+  id := "RUN.EVAL.050",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) : bool / log -> (log "close"; true)
+
+    let finish :=
+      | (h : handle) (now : bool) : bool / log -> (
+        let first := now && close h;
+        close h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 9, text := "h"),
+    message := "close h may have moved h before this use.",
+  ),
+)
+
+// The right operand may log, and a pure result hides no effect, whether or
+// not the operand runs.
+let hidden_effect := (
+  id := "RUN.EVAL.051",
+  source := raw """
+    let quiet : bool -> bool :=
+      | (b : bool) -> b && noisy ()
+
+    let noisy :=
+      | () : bool / log -> (log "noisy"; true)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "noisy may log, but quiet is pure.",
+  ),
+)
+
+// A number is neither a truth value nor a proposition.
+let left_number := (
+  id := "RUN.EVAL.052",
+  source := raw """
+    let main :=
+      | () -> u32 1 && true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "u32"),
+    message := "&& takes a bool, not a u32.",
+  ),
+)
+
+// The left operand fixes the Boolean reading for both.
+let right_number := (
+  id := "RUN.EVAL.053",
+  source := raw """
+    let main :=
+      | () -> true || u32 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "u32"),
+    message := "|| takes a bool on the right too, not a u32.",
+  ),
+)
+
+// fail gives any type, so nothing selects the Boolean reading over the
+// reading as propositions.
+let unresolved := (
+  id := "RUN.EVAL.054",
+  source := raw """
+    let main :=
+      | () -> fail "stop" && true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := unsupported,
+    rule := expression,
+    at := (line := 2, text := "fail"),
+  ),
+)
