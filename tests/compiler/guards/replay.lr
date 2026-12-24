@@ -29,97 +29,6 @@ let guard_cases :=
     append_bytes checks later
   )
 
-let syntax_part :=
-  | (leaf : bytes) : bytes -> append_bytes "lyren/syntax/" leaf
-
-let checker_part :=
-  | (leaf : bytes) : bytes -> append_bytes "lyren/elaborate/" leaf
-
-let evaluator_part :=
-  | (leaf : bytes) : bytes -> append_bytes "lyren/interpret/" leaf
-
-// join reads each part whole into the 64 KiB buffer, so the parser, the
-// shared words and output, the checker and the evaluator are joined
-// separately before each unit.
-let parser_part :=
-  | (dir buffer : bytes) : bytes -> (
-    let arena       := append_bytes dir "guards-arena.lr";
-    let tokens      := syntax_part "tokens.lr";
-    let _           := join buffer arena (syntax_part "arena.lr") "" tokens;
-    let reader      := append_bytes dir "guards-reader.lr";
-    let lexer       := syntax_part "lexer.lr";
-    let expressions := syntax_part "expressions.lr";
-    let _           := join buffer reader arena lexer expressions;
-    let parser      := append_bytes dir "guards-parser.lr";
-    let groups      := syntax_part "groups.lr";
-    let _           := join buffer parser reader groups (syntax_part "clauses.lr");
-    parser
-  )
-
-let shared_part :=
-  | (dir buffer : bytes) : bytes -> (
-    let shared := append_bytes dir "guards-shared.lr";
-    let words  := checker_part "words.lr";
-    let _      := join buffer shared words "" (checker_part "print.lr");
-    shared
-  )
-
-// The parser's arena and the tree image loader, which stand in for the
-// parser in both tools.
-let loader_part :=
-  | (dir buffer shared : bytes) : bytes -> (
-    let loader := append_bytes dir "guards-loader.lr";
-    let tree   := checker_part "tree.lr";
-    let _      := join buffer loader (syntax_part "arena.lr") tree shared;
-    loader
-  )
-
-// The loader, the evaluator and its run filter.
-let evaluator_unit :=
-  | (dir buffer loader : bytes) : bytes -> (
-    let values    := append_bytes dir "guards-values.lr";
-    let arena     := evaluator_part "arena.lr";
-    let _         := join buffer values loader arena (evaluator_part "values.lr");
-    let evaluator := append_bytes dir "guards-evaluator.lr";
-    let evaluate  := evaluator_part "evaluate.lr";
-    let _         := join buffer evaluator values evaluate (evaluator_part "guards.lr");
-    let entry     := append_bytes dir "guards-entry.lr";
-    let handlers  := evaluator_part "handlers.lr";
-    let runs      := evaluator_part "run.lr";
-    let numerals  := evaluator_part "numerals.lr";
-    let scopes    := append_bytes dir "guards-scopes.lr";
-    let _         := join buffer scopes numerals "" handlers;
-    let _         := join buffer entry scopes runs (evaluator_part "main.lr");
-    let full      := append_bytes dir "guards-evaluator-full.lr";
-    let records   := evaluator_part "records.lr";
-    let _         := join buffer full evaluator records entry;
-    full
-  )
-
-// The loader, the evaluator's arena, the text decoder of lyren/syntax, its
-// report and the observer filter, which prints what the run filter wrote.
-let observer_unit :=
-  | (dir buffer loader : bytes) : bytes -> (
-    let decoder   := append_bytes dir "guards-decoder.lr";
-    let arena     := evaluator_part "arena.lr";
-    let _         := join buffer decoder loader arena (syntax_part "text.lr");
-    let report    := append_bytes dir "guards-report.lr";
-    let fragments := syntax_part "fragments.lr";
-    let _         := join buffer report decoder fragments (evaluator_part "observe.lr");
-    let full      := append_bytes dir "guards-observer-full.lr";
-    let _         := join buffer full report "" (evaluator_part "report.lr");
-    full
-  )
-
-// The parser and the parse filter.
-let parse_unit :=
-  | (dir buffer parser : bytes) : bytes -> (
-    let full    := append_bytes dir "guards-parse-full.lr";
-    let counted := syntax_part "integers.lr";
-    let _       := join buffer full parser counted (checker_part "parse.lr");
-    full
-  )
-
 // The parser, the shared part and the comparison.
 let comparator_unit :=
   | (dir buffer parser shared : bytes) : bytes -> (
@@ -292,13 +201,13 @@ let main :=
     let _          := require (argc 0 == 3) "usage: guards LOWER0 DIR";
     let dir        := append_bytes (path_arg 2) "/";
     let buffer     := alloc 65536;
-    let parser     := parser_part dir buffer;
-    let shared     := shared_part dir buffer;
-    let loader     := loader_part dir buffer shared;
-    let parse      := parse_unit dir buffer parser;
-    let checker    := next_checker_unit dir buffer loader;
-    let evaluator  := evaluator_unit dir buffer loader;
-    let observer   := observer_unit dir buffer loader;
+    let parser     := next_parser dir buffer;
+    let shared     := next_shared dir buffer;
+    let loader     := next_loader dir buffer;
+    let parse      := next_parse_unit     dir buffer parser;
+    let checker    := next_checker_unit   dir buffer loader;
+    let evaluator  := next_evaluator_unit dir buffer loader;
+    let observer   := next_observer_unit  dir buffer loader;
     let comparator := comparator_unit dir buffer parser shared;
     let _          := build_tools dir parse checker evaluator observer comparator;
     let input      := guard_input dir buffer;

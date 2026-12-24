@@ -1,28 +1,95 @@
-// The unit of the next-dialect checker for the suites that replay it: a
-// loader, which ends with words.lr and print.lr, then the files of
-// lyren/elaborate in the order of its README.
-let checker_append :=
-  | (fd : u32) (buffer leaf : bytes) : u32 ->
-    source_part fd buffer (append_bytes "lyren/elaborate/" leaf)
+// The next-dialect units of the suites that replay the checker. Every list
+// names files below lyren, without their extension, in binding order. The
+// order of the checker and the evaluator is the one of their READMEs.
+let listed_end :=
+  | (names : bytes) (i : u32) : u32 -> match true with
+    | _ when i == size names      -> i
+    | _ when get (names, i) == 32 -> i
+    | _                           -> listed_end names (i + 1)
+
+let listed_files :=
+  | (fd : u32) (buffer names : bytes) (i : u32) : u32 -> match i < size names with
+    | false -> 0
+    | true  -> (
+      let end  := listed_end names i;
+      let leaf := append_bytes (listed_name names (alloc (end - i)) i 0) ".lr";
+      let _    := source_part fd buffer (append_bytes "lyren/" leaf);
+      listed_files fd buffer names (end + 1)
+    )
+
+let listed_name :=
+  | (names leaf : bytes) (start i : u32) : bytes -> match i == size leaf with
+    | true  -> leaf
+    | false -> (
+      let _ := put (leaf, i, get (names, start + i));
+      listed_name names leaf start (i + 1)
+    )
+
+// Write the unit dir/leaf: the file first, unless it is empty, and then the
+// listed files.
+let next_unit :=
+  | (dir buffer leaf first names : bytes) : bytes -> (
+    let unit := append_bytes dir leaf;
+    let fd   := checked (open_file unit 577 384) unit;
+    let _    := match size first with
+      | 0 -> 0
+      | _ -> source_part fd buffer first;
+    let _ := listed_files fd buffer names 0;
+    let _ := checked (host_close fd) unit;
+    unit
+  )
+
+let next_parser :=
+  | (dir buffer : bytes) : bytes -> (
+    let base := "syntax/arena syntax/tokens syntax/lexer ";
+    let tree := "syntax/expressions syntax/groups syntax/clauses";
+    next_unit dir buffer "next-parser.lr" "" (append_bytes base tree)
+  )
+
+// The parser and the parse filter, which writes the tree image.
+let next_parse_unit :=
+  | (dir buffer parser : bytes) : bytes ->
+    next_unit dir buffer "next-parse.lr" parser "syntax/integers elaborate/parse"
+
+// The checker's name words and printing, which the comparators share.
+let next_shared :=
+  | (dir buffer : bytes) : bytes ->
+    next_unit dir buffer "next-shared.lr" "" "elaborate/words elaborate/print"
+
+// The parser's arena and the tree image loader stand in for the parser in
+// the filters of the checker and the evaluator.
+let next_loader :=
+  | (dir buffer : bytes) : bytes -> (
+    let tree := "syntax/arena elaborate/tree elaborate/words elaborate/print";
+    next_unit dir buffer "next-loader.lr" "" tree
+  )
 
 let next_checker_unit :=
   | (dir buffer loader : bytes) : bytes -> (
-    let unit := append_bytes dir "next-checker.lr";
-    let fd   := checked (open_file unit 577 384) unit;
-    let _    := source_part fd buffer loader;
-    let _    := checker_append fd buffer "arena.lr";
-    let _    := checker_append fd buffer "types.lr";
-    let _    := checker_append fd buffer "literals.lr";
-    let _    := checker_append fd buffer "scope.lr";
-    let _    := checker_append fd buffer "ownership.lr";
-    let _    := checker_append fd buffer "effects.lr";
-    let _    := checker_append fd buffer "expressions.lr";
-    let _    := checker_append fd buffer "guards.lr";
-    let _    := checker_append fd buffer "forms.lr";
-    let _    := checker_append fd buffer "declarations.lr";
-    let _    := checker_append fd buffer "report.lr";
-    let _    := checker_append fd buffer "records.lr";
-    let _    := checker_append fd buffer "main.lr";
-    let _    := checked (host_close fd) unit;
-    unit
+    let state := "elaborate/arena elaborate/types elaborate/literals ";
+    let rules := "elaborate/scope elaborate/ownership elaborate/effects ";
+    let forms := "elaborate/expressions elaborate/guards elaborate/forms ";
+    let names := "elaborate/declarations elaborate/report ";
+    let ends  := "elaborate/records elaborate/main";
+    let files := append_bytes (append_bytes state rules) forms;
+    next_unit dir buffer "next-checker.lr" loader
+      (append_bytes files (append_bytes names ends))
+  )
+
+let next_evaluator_unit :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let state := "interpret/arena interpret/values interpret/evaluate ";
+    let terms := "interpret/guards interpret/numerals interpret/records ";
+    let ends  := "interpret/handlers interpret/run interpret/main";
+    let files := append_bytes state (append_bytes terms ends);
+    next_unit dir buffer "next-evaluator.lr" loader files
+  )
+
+// The evaluator's arena, the text decoder of lyren/syntax and the observer
+// filter, which prints what the run filter wrote.
+let next_observer_unit :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let decoder := "interpret/arena syntax/text syntax/fragments ";
+    let files   := append_bytes decoder "interpret/observe interpret/report";
+    next_unit dir buffer "next-observer.lr" loader files
   )
