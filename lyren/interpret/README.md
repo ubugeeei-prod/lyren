@@ -569,7 +569,7 @@ goes to the CLI diagnostics.
 | depth | 31, less what the deepest declared sum reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 104,520 bytes beside the syntax arena. A value is never
+The arena takes 104,528 bytes beside the syntax arena. A value is never
 freed during a run. Unit, the Booleans, none and each prelude word have
 one shared value, and a function, a constructor or a top-level value is
 made at its first use and shared by every later one, so a call or a

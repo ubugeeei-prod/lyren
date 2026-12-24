@@ -21,9 +21,20 @@ let made_storage :=
         0
       )
       | true  -> fill_box v value (load_word v 72) at
-    | 48 when value_kind v value = value_u32 ->
-      plain_value v value_provider (value_first v value) at
+    | 48 when value_kind v value = value_u32 -> make_arena v (value_first v value) at
     | _                                      -> lacking v lacking_call at
+
+// A new arena waits for its owner, see claim.
+let make_arena :=
+  | (v : bytes) (slots at : u32) : u32 -> (
+    let arena := new_value v value_provider slots 0 (load_word v 76) at;
+    match arena with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word v 76 arena;
+        arena
+      )
+  )
 
 // A box is a resource that owns its payload and one slot. The provider
 // counts the boxes it holds, so that it finds one that outlives it. A drop
@@ -131,9 +142,10 @@ let with_storage :=
     let handler  := first_child b scope;
     let at       := node_start b scope;
     let previous := load_word v 72;
+    let before   := load_word v 76;
     let made     := evaluate b v handler take_loan;
+    let arenas   := claim v before;
     let selects  := value_kind v made = value_handler;
-    let arena    := owned_arena b v handler made;
     let _        := match selects with
       | true  -> store_word v 72 (value_first v made)
       | false -> lacking v lacking_expression at;
@@ -141,61 +153,98 @@ let with_storage :=
       | true  -> evaluate b v (next_sibling b handler) how
       | false -> 0;
     let _ := store_word v 72 previous;
-    let _ := close_arena v arena at;
+    let _ := end_arenas v arenas at;
     result
   )
 
-// The arena that a binding or a scope owns because node makes it there, as
-// arena 3 and alloc (arena 3) do, or zero. An arena that anything else
-// gave, as a field or a call, is taken to last until the run ends.
-let owned_arena :=
-  | (b v : bytes) (node value : u32) : u32 -> (
-    let place    := inside_parentheses b node;
-    let head     := first_child b place;
-    let callee   := inside_parentheses b head;
-    let provider := match value_kind v value with
-      | 30 -> value
-      | 31 -> value_first v value
-      | _  -> 0;
+// An arena ends with the first place that holds the value it was made for:
+// a local, an input, the subject of a match or the scope of its handler.
+// Until a place owns it, it waits on a chain, newest first, that starts in
+// register 76 and goes on in its third word. An owner takes the arenas that
+// were made since its expression began, when before was the newest. A value
+// that moves takes its arenas to the next place. One that a clause value, a
+// future or a partial application keeps, or that an arm takes out of its
+// subject, leaves them to the run, as a top-level value does.
+//
+// Take those arenas off the chain, as a chain of their own, or zero. The
+// payload of a failure on its way out may hold one, so they wait then.
+let claim :=
+  | (v : bytes) (before : u32) : u32 -> (
+    let newest := load_word v 76;
     match true with
-      | _ when provider = 0 -> 0
-      | _ when opposite (node_kind b place = tree_apply) -> 0
-      | _ when opposite (node_kind b callee = tree_name) -> 0
-      | _ when local_place b v callee            -> 0
-      | _ when 0 < lookup_declaration b v callee -> 0
-      | _ when word_code b callee = word_arena   -> provider
-      | _ when word_code b callee = word_alloc ->
-        owned_arena b v (next_sibling b head) provider
-      | _                                      -> 0
+      | _ when newest = before -> 0
+      | _ when run_halted v    -> 0
+      | _ -> (
+        let _ := store_word v (oldest_since v newest before + 12) 0;
+        let _ := store_word v 76 before;
+        newest
+      )
   )
 
-// Leave the arena that node made to the newest binding, which holds value.
-let keep_arena :=
-  | (b v : bytes) (node value : u32) : u32 -> (
-    let provider := owned_arena b v node value;
-    let index    := run_binding_count v - 1;
-    match true with
-      | _ when provider = 0 -> 0
-      | _ when run_halted v -> 0
-      | _                   -> store_word v (run_binding_row index + 12) provider
+// The arena of a chain, from arena on, that before follows.
+let oldest_since :=
+  | (v : bytes) (arena before : u32) : u32 -> match value_third v arena = before with
+    | true  -> arena
+    | false -> oldest_since v (value_third v arena) before
+
+// The arenas that end with the binding at index.
+let held_arenas :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_binding_row index + 12)
+
+let hold_arenas :=
+  | (v : bytes) (index arenas : u32) : u32 ->
+    store_word v (run_binding_row index + 12) arenas
+
+// The newest binding owns the arenas made since before, for its value.
+let keep_arenas :=
+  | (v : bytes) (before : u32) : u32 -> (
+    let arenas := claim v before;
+    match arenas with
+      | 0 -> 0
+      | _ -> hold_arenas v (run_binding_count v - 1) arenas
   )
 
-// An arena ends with its owner. A box that it still holds then outlived
-// its storage: invalid 5. The third word marks a closed arena, and
-// mark_closed a run that closed one.
-let close_arena :=
-  | (v : bytes) (provider at : u32) : u32 -> match provider with
+// The value of the binding at index moves on, and its arenas wait for the
+// place that takes it.
+let give_up :=
+  | (v : bytes) (index : u32) : u32 -> (
+    let arenas := held_arenas v index;
+    let _      := match arenas with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word v (oldest_since v arenas 0 + 12) (load_word v 76);
+        let _ := hold_arenas v index 0;
+        store_word v 76 arenas
+      );
+    set_held v index held_moved
+  )
+
+// The binding at next takes the value of the one at index and its arenas.
+let hand_over :=
+  | (v : bytes) (index next : u32) : u32 -> (
+    let _ := hold_arenas v next (held_arenas v index);
+    let _ := hold_arenas v index 0;
+    set_held v index held_moved
+  )
+
+// The arenas of a chain end with their owner. A box that one still holds
+// then outlived its storage: invalid 5. The third word marks an arena that
+// ended, and mark_closed a run that ended one.
+let end_arenas :=
+  | (v : bytes) (arena at : u32) : u32 -> match arena with
     | 0 -> 0
     | _ -> (
-      let _ := store_word v (provider + 12) 1;
-      let _ := mark_run v mark_closed;
-      match value_second v provider with
+      let next := value_third v arena;
+      let _    := store_word v (arena + 12) 1;
+      let _    := mark_run v mark_closed;
+      let _    := match value_second v arena with
         | 0 -> 0
-        | _ -> broken v broken_dangling at
+        | _ -> broken v broken_dangling at;
+      end_arenas v next at
     )
 
 let arena_closed :=
-  | (v : bytes) (provider : u32) : bool -> 0 < value_third v provider
+  | (v : bytes) (provider : u32) : bool -> value_third v provider = 1
 
 // The payload of a directly recursive sum takes a slot, and any other sum
 // holds its payload in line. The bytes 2 and 3 of the value's first word
@@ -247,14 +296,41 @@ let node_closed :=
       | _ -> arena_closed v (shared_value number)
   )
 
-// The value, unless it lies in an arena that is gone: invalid 5. Only a run
-// that closed an arena walks it.
+// The value, unless a node in it lies in an arena that is gone: invalid 5.
+// Only a run that ended an arena walks it.
 let still_stored :=
   | (v : bytes) (value at : u32) : u32 -> match run_marked v mark_closed with
     | false -> value
-    | true  -> match dropped_resource v value with
-      | true  -> broken v broken_dangling at
-      | false -> value
+    | true  -> match lost_node v value with
+      | 0 -> value
+      | _ -> broken v broken_dangling at
+
+// The first node of the value in an arena that is gone, or zero. Each value
+// that it looks at takes a step. An array is not walked, since the checker
+// admits no value of a recursive sum in one yet.
+let lost_node :=
+  | (v : bytes) (value : u32) : u32 -> (
+    let _ := take_steps v 1;
+    match value_kind v value with
+      | 5  -> lost_node v (value_second v value)
+      | 7  -> lost_node v (value_first  v value)
+      | 13 -> lost_node v (value_first  v value)
+      | 14 -> lost_part v (value_first  v value)
+      | 22 when node_closed v value -> value
+      | 22 -> lost_node v (value_second v value)
+      | 23 -> lost_part v value
+      | 29 -> lost_node v (value_first v value)
+      | _  -> 0
+  )
+
+// The same for the field of a record or the component of a product at part
+// and the ones after it.
+let lost_part :=
+  | (v : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> match lost_node v (value_first v part) with
+      | 0 -> lost_part v (value_second v part)
+      | _ -> part
 
 // Each value of a nominal type and each box is a resource with one state
 // byte: live once made and dropped once destroyed.
