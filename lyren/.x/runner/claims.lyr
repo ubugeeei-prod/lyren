@@ -401,11 +401,47 @@ let read_environment :=
     | omitted -> ""
     | follows -> name_field r "environment"
 
-// A case: its ID, the ID of an older suite that it replaces or empty
-// text, the dialect of its source, the environment that the source needs
-// or empty text, the source, its claims and its model or empty text.
-// Every function that takes a whole case holds it in its frame, so the
-// editor's location is checked as it is read and its status alone stays.
+let digits_end :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | _ when byte_is text i 48 57 -> digits_end text (i + 1)
+    | _                           -> i
+
+// The rules of lyren/.x/spec/index.json are named as R and three digits.
+let names_rule :=
+  | (law : bytes) : bool -> match size law with
+    | 4 when byte_is law 0 82 82 -> digits_end law 1 = 4
+    | _                          -> false
+
+// law := "R130" names the rule that decides the case. It reads as that
+// name or empty text.
+let read_law :=
+  | (r : case_reader) : bytes -> match ahead r "law" with
+    | omitted -> ""
+    | follows -> (
+      let law := text_field r "law";
+      let _   := reader_require r (names_rule law) "law is not RNNN";
+      law
+    )
+
+let labeled :=
+  | (label text : bytes) : bytes -> match size text with
+    | 0 -> ""
+    | _ -> check_join label text
+
+// What a list says of a case between its ID and its claims: the ID of an
+// older suite that the case replaces, then the law that decides it, as in
+// legacy P05a law R042, or empty text.
+let read_origin :=
+  | (r : case_reader) : bytes -> (
+    let older := labeled " legacy " (optional_text r "legacy");
+    check_join older (labeled " law " (read_law r))
+  )
+
+// A case: its ID, its origin or empty text, the dialect of its source, the
+// environment that the source needs or empty text, the source, its claims
+// and its model or empty text. Every function that takes a whole case holds
+// it in its frame, so the editor's location is checked as it is read and
+// its status alone stays.
 let fixture :=
   new (
     bytes,
@@ -427,7 +463,7 @@ let read_case :=
     let _           := expect_text r ":=";
     let _           := expect_text r "(";
     let id          := text_field r "id";
-    let legacy      := optional_text r "legacy";
+    let origin      := read_origin      r;
     let dialect     := read_dialect     r;
     let environment := read_environment r;
     let source      := text_field r "source";
@@ -438,7 +474,7 @@ let read_case :=
     let model       := read_model r;
     let _           := expect_text r ")";
     fixture (
-      id, legacy, dialect, environment, source, parsed, checked, ran, edited, model
+      id, origin, dialect, environment, source, parsed, checked, ran, edited, model
     )
   )
 

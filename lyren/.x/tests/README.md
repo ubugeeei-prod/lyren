@@ -155,6 +155,13 @@ source, and the shard's comments define it, as for INF.USE. No adapter
 supplies an environment, so no checker sees that source either, but the
 replay still parses it.
 
+A case that shows a rule of [index.json](../spec/index.json) names it
+after its ID and `legacy`, as `law := "R131"` in RUN.NUM.711 and 721. An
+accepted case names the rule without which its source would be refused or
+give another result, and a rejected case the rule that it breaks. Read the
+text of the rule first. Leave the field out where the rule is in doubt, or
+where only a pending claim would show it. A case names one rule.
+
 ```lyren
 let output := (
   id     := "INF.APP.010",
