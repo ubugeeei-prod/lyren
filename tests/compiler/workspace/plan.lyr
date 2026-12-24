@@ -35,52 +35,42 @@ let child_rows :=
 // The arena of a process never frees. A child reads each package and leaves
 // only its rows, so a group can visit every member of the workspace.
 let member_rows :=
-  | (dir config name path : bytes) : bytes -> (
+  | (dir name path : bytes) : bytes -> (
     let output := append_bytes dir "member.rows";
     let pid    := checked (host_fork 0) "member fork";
     let _      := match pid with
       | 0 -> (
-        let _ := save output (selected_rows dir config name path);
+        let _ := save output (evaluated_rows dir name path);
         process_exit 0
       )
       | _ -> expect_exit pid 0 name;
     fixture output
   )
 
-// Mirror the driver selection. Never retry an invalid module as a manifest.
-let selected_rows :=
-  | (dir config name path : bytes) : bytes -> (
-    let unit     := fixture path;
-    let prefix   := "let env.workspace.schema.";
-    let manifest := match size unit < size prefix with
-      | true  -> false
-      | false -> has_at unit prefix 0 0;
-    match manifest with
-      | true  -> tool_result dir config unit
-      | false -> (
-        let program := evaluation_program dir unit;
-        let request := append_bytes name "\tx86_64\tx86_64\n";
-        pinned_run dir program request 0
-      )
+// The driver evaluates a member for the request NAME, HOST, HOST.
+let evaluated_rows :=
+  | (dir name path : bytes) : bytes -> (
+    let program := evaluation_program dir (fixture path);
+    pinned_run dir program (append_bytes name "\tx86_64\tx86_64\n") 0
   )
 
 let packages :=
-  | (dir config graph : bytes) (at i : u32) : bytes ->
+  | (dir graph : bytes) (at i : u32) : bytes ->
     match i with
       | 10 -> (
         let _ := require (has_at graph "profile\t" at 0) "member count";
-        concat graph (nested_members nested) (nested_packages dir config nested)
+        concat graph (nested_members nested) (nested_packages dir nested)
       )
       | _  -> (
         let (name, path, edition) := member i;
         let key     := concat "member\t" name "\t";
         let line    := concat key path "\n";
         let _       := require (has_at graph line at 0) path;
-        let records := member_rows dir config name (append_bytes path "/.config.lyr");
+        let records := member_rows dir name (append_bytes path "/.config.lyr");
         let header  := concat "package\t" name edition;
         let _       := require (has_at records header 0 0) path;
         let next    := append_bytes graph (declared records i);
-        packages dir config next (at + size line) (i + 1)
+        packages dir next (at + size line) (i + 1)
       )
 
 // The child rows of std end its rows. The driver lists a member row for
@@ -107,14 +97,14 @@ let nested_members :=
 // Each package adds its rows in front of those of the packages after it. To
 // copy the whole graph for each of them would take most of the arena.
 let nested_packages :=
-  | (dir config : bytes) (names : [bytes]) : bytes -> match names with
+  | (dir : bytes) (names : [bytes]) : bytes -> match names with
     | [] -> ""
     | [leaf, ..rest] -> (
       let name    := append_bytes "std/" leaf;
-      let records := member_rows dir config name (concat "lyren/" name "/.config.lyr");
+      let records := member_rows dir name (concat "lyren/" name "/.config.lyr");
       let header  := concat "package\t" name "\ts0_7\n";
       let _       := require (has_at records header 0 0) name;
-      append_bytes records (nested_packages dir config rest)
+      append_bytes records (nested_packages dir rest)
     )
 
 // The root is an ordinary module whose value is a workspace. The driver
@@ -125,29 +115,15 @@ let root_rows :=
     pinned_run dir program "package\tx86_64\tx86_64\n" 0
   )
 
-// After its bare workspace row the root lists the reader's rows for the
-// first-boot manifest that it replaced: the same members and profiles in
-// the same order.
-let replaced_rows :=
-  | (dir config root : bytes) (start : u32) : u32 -> (
-    let manifest := tool_result dir config (case_data "root");
-    let listed   := field (alloc (size root - start)) root start 0;
-    let after    := locate_bytes manifest "\n" 0 + 1;
-    let _        := require (size manifest - after = size listed) "replaced rows";
-    require (has_at manifest listed after 0) "replaced rows"
-  )
-
-// The graph rows end at the first empty line. The task rows, which the
-// driver gives the task reader in place of a manifest, start there with
-// the tool pins.
+// The graph rows end at the first empty line. The section that the driver
+// gives the task reader starts there with the tool pins.
 let graph_end :=
   | (rows : bytes) : u32 -> locate_bytes rows "\n\n" 0 + 1
 
-// The typed root plans check with the steps of the manifest that it
-// replaced and the suite of the compiler. One test of each suite of std
-// stands in place of std_tests. lyren
-// tasks lists check before its steps and the tasks of std after them.
-let replaced_tasks :=
+// The task check of the root waits for its steps and for one test of each
+// suite of std. lyren tasks lists check before its steps and the tasks of std
+// after them.
+let root_tasks :=
   | (dir rows : bytes) : u32 -> (
     let tasks  := append_bytes dir "tasks";
     let start  := graph_end rows;
@@ -160,13 +136,11 @@ let replaced_tasks :=
 
 let root_graph :=
   | (dir rows : bytes) : bytes -> (
-    let config := append_bytes dir "config";
-    let root   := field (alloc (graph_end rows)) rows 0 0;
-    let head   := "workspace\n";
-    let _      := require (has_at root head 0 0) "root";
-    let _      := replaced_rows dir config root (size head);
-    let graph  := packages dir config root (size head) 0;
-    let _      := locate_bytes graph "depends\tcompiler\t//bootstrap:core\n" 0;
+    let root  := field (alloc (graph_end rows)) rows 0 0;
+    let head  := "workspace\n";
+    let _     := require (has_at root head 0 0) "root";
+    let graph := packages dir root (size head) 0;
+    let _     := locate_bytes graph "depends\tcompiler\t//bootstrap:core\n" 0;
 
     let _            := locate_bytes graph "binary\tfmt\tfmt.lyr\n" 0;
     let profile_pair := "profile\tdev\tb0\nprofile\trelease\tlinux_x64\n";
@@ -295,7 +269,7 @@ let profiles :=
   | (dir : bytes) : u32 -> (
     let plan  := append_bytes dir "plan";
     let rows  := root_rows dir;
-    let _     := replaced_tasks dir rows;
+    let _     := root_tasks dir rows;
     let graph := root_graph dir rows;
     let _     := dependency_order dir plan graph 0;
     let bad   := append_bytes "//formatter:fmt\tunknown\n" graph;
