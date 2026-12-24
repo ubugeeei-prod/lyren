@@ -5,8 +5,13 @@ and `(x : comptime t)`, beside the [other rules](rules.md).
 
 `comptime e` is evaluated before the program runs, as
 [Stages](../.x/spec/09-types.md#stages) asks, and the program holds its
-value. An input `(x : comptime t)` takes a value that is known then. `e`
-is an application's argument, so a call goes in parentheses.
+value. An input `(x : comptime t)` takes a value that is known then.
+`comptime` takes the whole application after it, as
+[R040](../.x/tests/effects/staging/comptime.lyr) writes it: `comptime f x`
+is `comptime (f x)`, and `comptime f x + 1` adds 1 to that value. As an
+argument it needs parentheses, `g (comptime f x)`: application associates
+left, so `g comptime x` gives `g` two arguments. The rule is one for types
+too, so `(o : comptime option u32)` needs none.
 
 ```lyren
 let scale :=
@@ -57,7 +62,8 @@ the type of an index.
 - An effect of `e` other than `fail`, `log` and `random`, as the `alloc` of
   a recursive constructor, is `unsupported effects`: no chapter says which
   ones a build admits.
-- `comptime f x` with several arguments is `unsupported type`.
+- A `comptime` that applies to nothing, as in `g comptime x`, is
+  `unsupported type`, and so is then every other use in the unit.
 
 [An array](arrays.md) is such a value too: `let table := comptime [1, f 2, 3]`
 evaluates its elements once, and `table[1]` reads one of them. `lyren build
