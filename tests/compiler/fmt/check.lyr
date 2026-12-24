@@ -8,7 +8,8 @@
 // which keeps its value. The same holds for a recovered unit, with every
 // missing and error node, and each declaration that holds one keeps its
 // bytes and those before it. A recovered expression must come back byte for
-// byte. Print "laid out", "recovered" or "kept", or else the path and the
+// byte. A complete layout has no aligned line past 88 columns.
+// Print "laid out", "recovered" or "kept", or else the path and the
 // failed check, then trap. Build it after the syntax library, whose layout
 // it never calls.
 //
@@ -379,8 +380,58 @@ let check_laid_out :=
     let _        := check_layout b input root path_end source_end output_end;
     let complete := syntax_complete b;
     let _        := check_require input path_end complete "formatted text recovered";
+    let narrow   := check_lines b 0 0 0 false;
+    let _        := check_require input path_end narrow "alignment passes 88 columns";
     check_line "laid out"
   )
+
+// Two spaces between two tokens of a line are the work of the alignment, which
+// takes no line past 88 columns. Read the lines of the last parse from token i
+// on, where line is the start of the line, previous the end of the token before
+// and padded whether the line has such a gap.
+let check_lines :=
+  | (b : bytes) (i line previous : u32) (padded : bool) : bool -> (
+    let start := token_start b i;
+    let end   := token_end   b i;
+    let feed  := check_line_start b previous start line;
+    let gap   := match true with
+      | _ when line < feed          -> false
+      | _ when previous + 1 < start -> true
+      | _                           -> padded;
+    let stop := lex_line_end b start end;
+    let next := check_line_start b start end feed;
+    let more := match feed < next with
+      | true  -> false
+      | false -> gap;
+    match token_kind b i with
+      | 0 -> true
+      | _ when gap -> match check_narrow b feed stop with
+        | true  -> check_lines b (i + 1) next end more
+        | false -> false
+      | _          -> check_lines b (i + 1) next end more
+  )
+
+// Where the line that end is in starts, or line if none starts from i on.
+let check_line_start :=
+  | (b : bytes) (i end line : u32) : u32 -> (
+    let feed := lex_line_end b i end;
+    match feed < end with
+      | true  -> check_line_start b (feed + 1) end (feed + 1)
+      | false -> line
+  )
+
+// Whether the bytes from i to end take 88 columns at most. A character outside
+// ASCII takes fewer columns than bytes, so this counts none of its line.
+let check_narrow :=
+  | (b : bytes) (i end : u32) : bool -> match end - i < 89 with
+    | true  -> true
+    | false -> opposite (check_ascii b i end)
+
+let check_ascii :=
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end               -> true
+    | _ when source_byte b i < 128 -> check_ascii b (i + 1) end
+    | _                            -> false
 
 // Whether a node, or any node below it, is missing or an error.
 let check_repaired :=
