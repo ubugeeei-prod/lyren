@@ -224,8 +224,9 @@ answers `null`, since such a literal has no contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
 `lyren fmt --next`. A source gets its [layout](../syntax/README.md#layout)
-as one edit of the whole text, so `let b :=` and `| x -> x` on the next
-line become `let b :=` and an indented `  | x -> x`. A declaration that
+with [related lines aligned](../fmt/README.md#alignment) as one edit of the
+whole text, so `let b :=` and `| x -> x` on the next line become `let b :=`
+and an indented `  | x -> x`. A declaration that
 did not parse keeps its bytes in that edit, and a source with no other
 declaration gets none, since an uncertain region is never rewritten. A
 parse limit

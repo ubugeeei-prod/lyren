@@ -36,9 +36,16 @@ let {package} push :=
       | _                         -> write x
   )
 
-// Align the buffered text and write it.
+// How many bytes a text may gain from alignment.
+let {package} growth := (
+  | unlimited
+  | at_most u32
+)
+
+// Align the buffered text and write it, or write it as it is when it would
+// grow by more than that.
 let {package} flush :=
-  | (text : bytes) : u32 -> (
+  | (text : bytes) (gain : growth) : u32 -> (
     let n := little.load text text_limit;
     match n = text_limit with
       | true  -> 0
@@ -50,10 +57,16 @@ let {package} flush :=
           | _ -> (
             let headers := table.new_columns 0;
             let values  := table.new_columns 0;
-            let _ := table.find (text, rows, headers, count, 0, table.header_table);
-            let _ := align_lines (text, rows, count, 0);
-            let _ := table.find (text, rows, values, count, 0, table.value_table);
-            write_lines (text, rows, headers, values, count, 0)
+            let _    := table.find (text, rows, headers, count, 0, table.header_table);
+            let _    := align_lines (text, rows, count, 0);
+            let _    := table.find (text, rows, values, count, 0, table.value_table);
+            let fits := match gain with
+              | unlimited     -> true
+              | at_most spare ->
+                added_spaces (text, rows, values, count, 0, 0) < spare + 1;
+            match fits with
+              | true  -> write_lines (text, rows, headers, values, count, 0)
+              | false -> write_text text 0 n
           )
       )
   )
@@ -76,7 +89,7 @@ let read_lines :=
         let _ := set_cell rows row 1 first;
         let (kind, header, sign) := match rest with
           | true  -> (literal_row, 0, 0)
-          | false -> line_header text first depth;
+          | false -> line_header text first (depth + (first - p));
         let _   := set_cell rows row table.row_kind kind;
         let _   := set_cell rows row 2 header;
         let _   := set_cell rows row 3 sign;
@@ -106,10 +119,11 @@ let value_row         := 6
 let type_row          := 7
 
 // The kind of the line whose code starts at i, the end of its header and
-// its operator. read_line finds the arrow of an arm. A binding outside
-// parentheses is a declaration.
+// its operator. read_line finds the arrow of an arm. A binding is a
+// declaration if it stands at the margin outside parentheses, where inside is
+// zero.
 let line_header :=
-  | (text : bytes) (i depth : u32) : (u32, u32, u32) -> (
+  | (text : bytes) (i inside : u32) : (u32, u32, u32) -> (
     let pair  := get (text, i) * 256 + get (text, i + 1);
     let end   := after_name text i;
     let named := scan.past 32 text end;
@@ -125,7 +139,7 @@ let line_header :=
         let sign := scan.past 32 text last;
         match true with
           | _ when last = named -> (other_line, 0, 0)
-          | _ when declares_block text sign depth -> (other_line, 0, 0)
+          | _ when declares_block text sign inside -> (other_line, 0, 0)
           | _ when get (text, sign) * 256 + get (text, sign + 1) = 14909 ->
             (let_row, last, sign)
           | _ when get (text, sign) = 61 -> (old_let_row, last, sign)
@@ -162,7 +176,7 @@ let after_brace :=
 
 // A declaration whose value starts on the next line has nothing to align.
 let declares_block :=
-  | (text : bytes) (sign depth : u32) : bool -> match depth with
+  | (text : bytes) (sign inside : u32) : bool -> match inside with
     | 0 -> line_ends text (sign + 2)
     | _ -> false
 
@@ -336,7 +350,7 @@ let row_shape :=
     let header := header_width text rows row;
     let rest   := rest_width text rows row;
     match cell rows row table.row_kind = arm_row with
-      | false -> match declares_more rows row with
+      | false -> match declares_more text rows row with
         | true  -> run_shape (header, header, rest, block_room)
         | false -> run_shape (header, header, rest, table_room)
       | true  -> match body_follows text rows count row with
@@ -358,12 +372,22 @@ let table_room := 16
 
 let block_room := 4
 
-// Whether a line outside parentheses opens a value of more lines.
+// Whether a declaration opens a value of more lines.
 let declares_more :=
-  | (rows : bytes) (row : u32) : bool -> match true with
-    | _ when 0 < cell rows row table.depth -> false
-    | _ when literal_follows rows row      -> true
-    | _                                    -> 0 < cell rows row table.depth_after
+  | (text rows : bytes) (row : u32) : bool -> match true with
+    | _ when is_local text rows row   -> false
+    | _ when literal_follows rows row -> true
+    | _                               -> 0 < cell rows row table.depth_after
+
+// Whether a line is no declaration. It stands in parentheses, or it stands
+// further in than the margin, as the bindings of a block do, which the next
+// dialect writes without parentheses. The clauses of a declaration count as
+// part of it.
+let is_local :=
+  | (text rows : bytes) (row : u32) : bool -> match true with
+    | _ when 0 < cell rows row table.depth          -> true
+    | _ when cell rows row table.row_kind = arm_row -> false
+    | _                                             -> 0 < line_indent text rows row
 
 let {package} body_follows :=
   | (text rows : bytes) (count row : u32) : bool -> match true with
@@ -464,14 +488,13 @@ let line_member :=
   )
 
 let {package} blank_between :=
-  | (text rows : bytes) (first row : u32) : bool ->
-    match true with
-      | _ when 0 < cell rows first table.depth            -> false
-      | _ when cell rows row table.row_kind = literal_row -> false
-      | _ -> match get (text, scan.past 32 text (cell rows row 0)) with
-        | 10 -> true
-        | 13 -> true
-        | _  -> false
+  | (text rows : bytes) (first row : u32) : bool -> match true with
+    | _ when is_local text rows first -> false
+    | _ when cell rows row table.row_kind = literal_row -> false
+    | _ -> match get (text, scan.past 32 text (cell rows row 0)) with
+      | 10 -> true
+      | 13 -> true
+      | _  -> false
 
 // The bars at one depth and indentation, whatever the bodies between them
 // hold. A line that closes the parentheses around the list ends it.
@@ -491,6 +514,28 @@ let arm_member :=
       | _ when kind = arm_row     -> list_item
       | _                         -> list_over
   )
+
+// The spaces that alignment adds to the lines from row on, and the n before
+// them, in a text with one space between the words of its code.
+let added_spaces :=
+  | (
+    text  : bytes, rows : bytes, values : bytes,
+    count : u32, row : u32, n : u32
+  ) : u32 -> match row = count with
+    | true  -> n
+    | false -> (
+      let width := cell rows row table.padded;
+      let added := match width with
+        | 0 -> 0
+        | _ -> (
+          let _      := table.load_columns text rows values count row table.value_table;
+          let indent := line_indent text rows row;
+          let first  := cell rows row 0 + indent;
+          let header := table.spaced_width text first (cell rows row 2) indent;
+          width - header + table.part_spaces text rows values row table.value_table
+        );
+      added_spaces (text, rows, values, count, row + 1, n + added)
+    )
 
 // Write each line, with the operator of a run one space past its width and
 // the words of a table in their columns.

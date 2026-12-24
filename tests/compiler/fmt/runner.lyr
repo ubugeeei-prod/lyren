@@ -129,14 +129,18 @@ let fmt_attached :=
   )
 
 // The source lays out as want, and want to itself.
-let fmt_recovers :=
-  | (lyren work : u32) (text want : bytes) : u32 -> (
-    let path := under work "fmt-kept.lyr";
-    let _    := save path (literal text);
-    let _    := fmt_expect (fmt_next lyren path) (literal want);
-    let _    := save path (literal want);
-    fmt_expect (fmt_next lyren path) (literal want)
+let fmt_lays_out :=
+  | (lyren work source want : u32) : u32 -> (
+    let path := under work "fmt-laid.lyr";
+    let _    := save path source;
+    let _    := fmt_expect (fmt_next lyren path) want;
+    let _    := save path want;
+    fmt_expect (fmt_next lyren path) want
   )
+
+let fmt_recovers :=
+  | (lyren work : u32) (text want : bytes) : u32 ->
+    fmt_lays_out lyren work (literal text) (literal want)
 
 let fmt_kept :=
   | (lyren work : u32) (text : bytes) : u32 -> fmt_recovers lyren work text text
@@ -272,6 +276,39 @@ let fmt_moved_limit :=
     let _       := save path (fmt_marginal 16380);
     let over    := append (literal "\tfmt\t--next\t") path;
     fmt_refuse lyren over "lyren: Next-dialect layout exceeds 65535 bytes\n"
+  )
+
+// The text, then part count times.
+let fmt_followed :=
+  | (text part : bytes) (count : u32) : u32 -> (
+    let target := alloc (size text + size part * count);
+    let start  := fmt_put_text target text 0     0;
+    let _      := fmt_repeat   target part start count;
+    literal target
+  )
+
+// Alignment may not take a layout past 65,535 bytes. The longest comment that
+// leaves room for its two spaces lets the lines align, and a longer one gives
+// the layout without them. So do 8,192 lines, a zero byte in a comment and a
+// byte 255 in a declaration that did not parse.
+let fmt_aligned_limits :=
+  | (lyren work : u32) : u32 -> (
+    let plain   := "let a := 1\n\nlet bcd := 2\n//";
+    let aligned := "let a   := 1\n\nlet bcd := 2\n//";
+    let line    := lf 0;
+    let source  := append (fmt_followed plain   "x" 65505) line;
+    let largest := append (fmt_followed aligned "x" 65505) line;
+    let _       := ensure (length largest = 65535) "Wrong largest aligned layout.\n";
+    let _       := fmt_lays_out lyren work source largest;
+    let over    := append (fmt_followed plain "x" 65506) line;
+    let _       := fmt_lays_out lyren work over over;
+    let fewer   := append (fmt_followed plain   "\n//" 8187) line;
+    let most    := append (fmt_followed aligned "\n//" 8187) line;
+    let _       := fmt_lays_out lyren work fewer most;
+    let many    := append (fmt_followed plain "\n//" 8188) line;
+    let _       := fmt_lays_out lyren work many many;
+    let _       := fmt_kept lyren work "let a := 1 // \x00\n\nlet bcd := 2\n";
+    fmt_kept lyren work "let a := 1\n\nlet bcd := 2\nlet c := \xff"
   )
 
 // These short groups on one line are two tokens below the limit and make each
@@ -494,6 +531,7 @@ let fmt_next_fixtures :=
     let _ := fmt_fixture lyren work "expressions";
     let _ := fmt_fixture lyren work "symbols";
     let _ := fmt_fixture lyren work "imports";
+    let _ := fmt_fixture lyren work "aligned";
     fmt_tabbed lyren work
   )
 
@@ -505,11 +543,12 @@ let main :=
     let lyren    := under tools "lyren";
     let _        := fmt_next_fixtures lyren work;
     let _        := fmt_attached lyren;
-    let _        := fmt_recovered    lyren work;
-    let _        := fmt_limits       lyren work;
-    let _        := fmt_layout_limit lyren work;
-    let _        := fmt_moved_limit  lyren work;
-    let _        := fmt_crowded      lyren work;
+    let _        := fmt_recovered      lyren work;
+    let _        := fmt_limits         lyren work;
+    let _        := fmt_layout_limit   lyren work;
+    let _        := fmt_moved_limit    lyren work;
+    let _        := fmt_aligned_limits lyren work;
+    let _        := fmt_crowded        lyren work;
     let _        := fmt_dialects lyren;
     let _        := fmt_missing lyren work;
     let _        := fmt_legacy  lyren 0;
@@ -518,7 +557,7 @@ let main :=
     let fixtures := literal "fmt: sample, width, records, locals, columns, ";
     let later    := literal "constructors, inputs, strings, expressions, symbols, ";
     let laid     := append fixtures later;
-    let checked  := append laid (literal "attachment, recovery, limits, ");
+    let checked  := append laid (literal "alignment, attachment, recovery, limits, ");
     let rest    := literal "dialects, missing files, S0 layouts, bodies and comments\n";
     let _       := out (append checked rest);
     let syntax  := next_syntax_inputs 0;
