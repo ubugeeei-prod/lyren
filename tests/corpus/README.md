@@ -58,7 +58,7 @@ chmod 700 "$work/runner"
 
 C0 reads at most 122,879 bytes, so the
 [input filter](../../lyren/build/native/bind_input.lyr) first drops the
-unit's indentation and whole-line comments. Every line break stays, so
+unit's comments and needless blanks. Every line break stays, so
 C0's diagnostics still name the right lines.
 
 Every run first writes `$work/rows`: the manifest, then the rows of the
