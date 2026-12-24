@@ -1,143 +1,24 @@
 // Linux LRP2. Standard error is selected once before forking. Child
 // programs get separate files for stdout and stderr, even for failures.
-let fail :=
-  | (message : bytes) : u32 -> (
-    let sent    := transfer false 2 message 0;
-    let newline := write 10;
-    process_exit 1
+
+let main :=
+  | (_ : u32) -> (
+    let stderr := select_output 2;
+    match argc 0 with
+      | 3 -> replay (path_arg 1) (append_bytes (path_arg 2) "/")
+      | _ -> fail "usage: curry-replay LOWER0 DIR"
   )
 
-let checked :=
-  | (path : bytes) (n : u32) -> match n with
-    | _ when host_error n -> fail (join path " errno " (digits (0 - n)))
-    | _                   -> n
-
-let path_arg :=
-  | (index : u32) -> (
-    let (n, path) := argument index;
-    let valid := match checked "argv" n with
-      | 0 -> fail "empty path"
-      | _ when n = size path -> 0
-      | _                    -> fail "short argv";
-    path
-  )
-
-let save :=
-  | (path data : bytes) -> (
-    let written := checked path (write_file path data);
-    match size data - written with
+let replay :=
+  | (seed dir : bytes) : u32 -> (
+    let compiler := append_bytes dir "c0";
+    let reporter := append_bytes dir "types";
+    let done     := stages dir seed compiler reporter 0;
+    let message  := "curry replay passed\n";
+    match size message - transfer false 1 message 0 with
       | 0 -> 0
-      | _ -> fail (append_bytes "short write " path)
+      | _ -> fail "cannot write stdout"
   )
-
-// Wait for a program and require its exit code and an empty stderr.
-// read_file probes EOF even at capacity zero.
-let expect_quiet :=
-  | (exe error : bytes) (pid code : u32) -> (
-    let status := expect_exit exe (wait_process pid) code;
-    let n      := read_file error (alloc 0);
-    match 0 - n with
-      | 27 -> fail (append_bytes exe " wrote to stderr")
-      | _  -> checked error n
-  )
-
-let run :=
-  | (dir exe input output : bytes) (code : u32) -> (
-    let error := append_bytes dir "stderr";
-    expect_quiet exe error (spawn (arg (exe, no_args)) input output error false) code
-  )
-
-// The output of a lowerer is a program, so its file can run.
-let lower :=
-  | (dir seed image exe : bytes) -> (
-    let error := append_bytes dir "stderr";
-    expect_quiet seed error (spawn (arg (seed, no_args)) image exe error true) 0
-  )
-
-let observe :=
-  | (dir exe input : bytes) (code : u32) (answer : bytes) -> (
-    let output := append_bytes dir "stdout";
-    let done   := run dir exe input output code;
-    let buf    := alloc (size answer);
-    let n      := read_file output buf;
-    match 0 - n with
-      | 27 -> fail (append_bytes exe " wrote excess stdout")
-      | _  -> expect_bytes buf answer (checked output n)
-  )
-
-let copy_part :=
-  | (dst src : bytes) (n : u32) : bytes -> match n with
-    | 0 -> dst
-    | _ -> (
-      let saved := put (dst, n - 1, get (src, n - 1));
-      copy_part dst src (n - 1)
-    )
-
-let source_file :=
-  | (path : bytes) -> (
-    let buf := alloc 122880;
-    let n   := checked path (read_file path buf);
-    copy_part (alloc n) buf n
-  )
-
-// Reproduce the types entry's compiler unit with one extra LF.
-let prepare :=
-  | (dir seed compiler reporter : bytes) -> (
-    let core     := source_file (core_path dir);
-    let entry    := source_file "lyren/compiler/types.lyr";
-    let source   := append_bytes dir "types.lyr";
-    let image    := append_bytes dir "types.b0";
-    let initial  := "lyren/bootstrap/c0/core/compiler.b0";
-    let saved    := save source (join core "\n" entry);
-    let lowered  := lower dir seed initial compiler;
-    let compiled := run dir compiler source image 0;
-    lower dir seed image reporter
-  )
-
-// Case 00 retains its image. Compare both alternate declarations before
-// lowering them, so a matching runtime byte cannot hide a codegen change.
-let case_image :=
-  | (dir : bytes) (id : u32) -> match id with
-    | 0 -> append_bytes dir "shared.b0"
-    | _ -> append_bytes dir "case.b0"
-
-let compare_call :=
-  | (dir image : bytes) (id : u32) -> match id with
-    | _ when id - 1 < 2 -> (
-      match checked image (compare_files (case_image dir 0) image) with
-        | 0 -> 0
-        | _ -> fail "B0 differs from shared inputs"
-    )
-    | _                 -> 0
-
-let native :=
-  | (dir seed compiler source : bytes) (id : u32)
-      (input : bytes) (code : u32) (answer : bytes) -> (
-    let image    := case_image dir id;
-    let exe      := append_bytes dir "case";
-    let data     := append_bytes dir "stdin";
-    let compiled := run dir compiler source image 0;
-    let compared := compare_call dir image id;
-    let lowered  := lower dir seed image exe;
-    let saved    := save data input;
-    observe dir exe data code answer
-  )
-
-let exercise :=
-  | (dir seed compiler reporter : bytes) (id : u32) -> (
-    let (text, kind, answer) := sample id;
-    let source := append_bytes dir "case.lyr";
-    let saved  := save source text;
-    match kind with
-      | execute (data, code) -> native dir seed compiler source id data code answer
-      | reject               -> observe dir compiler source 1    answer
-      | query code           -> observe dir reporter source code answer
-  )
-
-let step_name :=
-  | (step : u32) -> match step with
-    | 0 -> "building c0 and types"
-    | _ -> append_bytes "curry case " (digits (step - 1))
 
 // Each worker has a private arena. Reap it before reusing scratch paths.
 let stages :=
@@ -155,21 +36,141 @@ let stages :=
         )
     )
 
-let replay :=
-  | (seed dir : bytes) -> (
-    let compiler := append_bytes dir "c0";
-    let reporter := append_bytes dir "types";
-    let done     := stages dir seed compiler reporter 0;
-    let message  := "curry replay passed\n";
-    match size message - transfer false 1 message 0 with
-      | 0 -> 0
-      | _ -> fail "cannot write stdout"
+// Reproduce the types entry's compiler unit with one extra LF.
+let prepare :=
+  | (dir seed compiler reporter : bytes) : u32 -> (
+    let core     := source_file (core_path dir);
+    let entry    := source_file "lyren/compiler/types.lyr";
+    let source   := append_bytes dir "types.lyr";
+    let image    := append_bytes dir "types.b0";
+    let initial  := "lyren/bootstrap/c0/core/compiler.b0";
+    let saved    := save source (join core "\n" entry);
+    let lowered  := lower dir seed initial compiler;
+    let compiled := run dir compiler source image 0;
+    lower dir seed image reporter
   )
 
-let main :=
-  | (_ : u32) -> (
-    let stderr := select_output 2;
-    match argc 0 with
-      | 3 -> replay (path_arg 1) (append_bytes (path_arg 2) "/")
-      | _ -> fail "usage: curry-replay LOWER0 DIR"
+let source_file :=
+  | (path : bytes) : bytes -> (
+    let buf := alloc 122880;
+    let n   := checked path (read_file path buf);
+    copy_part (alloc n) buf n
+  )
+
+let checked :=
+  | (path : bytes) (n : u32) : u32 -> match n with
+    | _ when host_error n -> fail (join path " errno " (digits (0 - n)))
+    | _                   -> n
+
+let fail :=
+  | (message : bytes) : u32 -> (
+    let sent    := transfer false 2 message 0;
+    let newline := write 10;
+    process_exit 1
+  )
+
+let copy_part :=
+  | (dst src : bytes) (n : u32) : bytes -> match n with
+    | 0 -> dst
+    | _ -> (
+      let saved := put (dst, n - 1, get (src, n - 1));
+      copy_part dst src (n - 1)
+    )
+
+let save :=
+  | (path data : bytes) : u32 -> (
+    let written := checked path (write_file path data);
+    match size data - written with
+      | 0 -> 0
+      | _ -> fail (append_bytes "short write " path)
+  )
+
+// The output of a lowerer is a program, so its file can run.
+let lower :=
+  | (dir seed image exe : bytes) : u32 -> (
+    let error := append_bytes dir "stderr";
+    expect_quiet seed error (spawn (arg (seed, no_args)) image exe error true) 0
+  )
+
+// Wait for a program and require its exit code and an empty stderr.
+// read_file probes EOF even at capacity zero.
+let expect_quiet :=
+  | (exe error : bytes) (pid code : u32) : u32 -> (
+    let status := expect_exit exe (wait_process pid) code;
+    let n      := read_file error (alloc 0);
+    match 0 - n with
+      | 27 -> fail (append_bytes exe " wrote to stderr")
+      | _  -> checked error n
+  )
+
+let run :=
+  | (dir exe input output : bytes) (code : u32) : u32 -> (
+    let error := append_bytes dir "stderr";
+    expect_quiet exe error (spawn (arg (exe, no_args)) input output error false) code
+  )
+
+let exercise :=
+  | (dir seed compiler reporter : bytes) (id : u32) : u32 -> (
+    let (text, kind, answer) := sample id;
+    let source := append_bytes dir "case.lyr";
+    let saved  := save source text;
+    match kind with
+      | execute (data, code) -> native dir seed compiler source id data code answer
+      | reject               -> observe dir compiler source 1    answer
+      | query code           -> observe dir reporter source code answer
+  )
+
+let native :=
+  | (dir seed compiler source : bytes) (id : u32)
+      (input : bytes) (code : u32) (answer : bytes) : u32 -> (
+    let image    := case_image dir id;
+    let exe      := append_bytes dir "case";
+    let data     := append_bytes dir "stdin";
+    let compiled := run dir compiler source image 0;
+    let compared := compare_call dir image id;
+    let lowered  := lower dir seed image exe;
+    let saved    := save data input;
+    observe dir exe data code answer
+  )
+
+// Case 00 retains its image. Compare both alternate declarations before
+// lowering them, so a matching runtime byte cannot hide a codegen change.
+let case_image :=
+  | (dir : bytes) (id : u32) : bytes -> match id with
+    | 0 -> append_bytes dir "shared.b0"
+    | _ -> append_bytes dir "case.b0"
+
+let compare_call :=
+  | (dir image : bytes) (id : u32) : u32 -> match id with
+    | _ when id - 1 < 2 -> (
+      match checked image (compare_files (case_image dir 0) image) with
+        | 0 -> 0
+        | _ -> fail "B0 differs from shared inputs"
+    )
+    | _                 -> 0
+
+let observe :=
+  | (dir exe input : bytes) (code : u32) (answer : bytes) : u32 -> (
+    let output := append_bytes dir "stdout";
+    let done   := run dir exe input output code;
+    let buf    := alloc (size answer);
+    let n      := read_file output buf;
+    match 0 - n with
+      | 27 -> fail (append_bytes exe " wrote excess stdout")
+      | _  -> expect_bytes buf answer (checked output n)
+  )
+
+let step_name :=
+  | (step : u32) : bytes -> match step with
+    | 0 -> "building c0 and types"
+    | _ -> append_bytes "curry case " (digits (step - 1))
+
+let path_arg :=
+  | (index : u32) : bytes -> (
+    let (n, path) := argument index;
+    let valid := match checked "argv" n with
+      | 0 -> fail "empty path"
+      | _ when n = size path -> 0
+      | _                    -> fail "short argv";
+    path
   )

@@ -2,21 +2,6 @@
 // lyren/compiler/inspect on escaped output, recursion and C0 itself, and
 // the report at its run limit.
 
-// The report's input from files, eight KiB at a time, so a compiler image
-// never sits in the suite's arena.
-let report_file :=
-  | (dir request sidecar image written : bytes) : bytes -> (
-    let path  := scratch dir "report-file.in";
-    let fd    := checked (open_file path 577 384) path;
-    let chunk := alloc 8192;
-    let _     := write_text fd request;
-    let _     := append_file fd sidecar chunk;
-    let _     := append_file fd image   chunk;
-    let _     := append_file fd written chunk;
-    let _     := checked (host_close fd) path;
-    path
-  )
-
 // escape.lyr writes 127, 128, 200, 255 and LF from emit, function 0. Each
 // call first enters emit with 128, the first byte 129 enters main, and
 // the three high bytes come out as 255 and byte - 128.
@@ -54,35 +39,6 @@ let fib_case :=
     require (contains answer "\nhot 1 of 179 count_down\n") "profile: tail"
   )
 
-// The sum of the halfwords from k up to stop.
-let halfwords :=
-  | (counts : bytes) (k stop total : u32) : u32 -> match k = stop with
-    | true  -> total
-    | false -> halfwords counts (k + 1) stop (total + halfword counts k)
-
-// The instrumented C0, its sidecar and the run of it that compiles
-// scale.lyr, as files.
-let traced_compiler :=
-  | (dir origins profile : bytes) : (bytes, bytes, bytes) -> (
-    let checked_in  := "lyren/bootstrap/c0/core/compiler.b0";
-    let source      := scratch dir "c0-source.lyr";
-    let entry       := "lyren/bootstrap/c0/core/b0_entry.lyr";
-    let _           := join (alloc 32768) source (core_path dir) (alloc 0) entry;
-    let sidecar     := scratch dir "c0.sidecar";
-    let _           := run dir origins source sidecar 0;
-    let image       := scratch dir "c0-traced.b0";
-    let for_image   := inline_file dir "i" sidecar checked_in;
-    let _           := run dir profile for_image image 0;
-    let summary     := scratch dir "c0-traced.sidecar";
-    let for_sidecar := inline_file dir "s" sidecar checked_in;
-    let _           := run dir profile for_sidecar summary 0;
-    let compiler    := scratch dir "c0-traced";
-    let _           := build dir (append_bytes dir "lower3") image compiler;
-    let written     := scratch dir "c0-traced.run";
-    let _           := run dir compiler (fixture "scale.lyr") written 0;
-    (summary, image, written)
-  )
-
 // C0 traced while it compiles scale.lyr. Its functions after the first 127
 // have long entry codes, and its own output is an image full of bytes from
 // 128 up, which the report must give back exactly. The listing keeps the
@@ -112,17 +68,49 @@ let workload_case :=
     write_text fd (append_bytes hot "exit 0\n")
   )
 
-// A run of the own byte A in eight KiB chunks and extra bytes more.
-let long_run :=
-  | (dir : bytes) (chunks extra : u32) : bytes -> (
-    let path  := scratch dir "long.run";
+// The instrumented C0, its sidecar and the run of it that compiles
+// scale.lyr, as files.
+let traced_compiler :=
+  | (dir origins profile : bytes) : (bytes, bytes, bytes) -> (
+    let checked_in  := "lyren/bootstrap/c0/core/compiler.b0";
+    let source      := scratch dir "c0-source.lyr";
+    let entry       := "lyren/bootstrap/c0/core/b0_entry.lyr";
+    let _           := join (alloc 32768) source (core_path dir) (alloc 0) entry;
+    let sidecar     := scratch dir "c0.sidecar";
+    let _           := run dir origins source sidecar 0;
+    let image       := scratch dir "c0-traced.b0";
+    let for_image   := inline_file dir "i" sidecar checked_in;
+    let _           := run dir profile for_image image 0;
+    let summary     := scratch dir "c0-traced.sidecar";
+    let for_sidecar := inline_file dir "s" sidecar checked_in;
+    let _           := run dir profile for_sidecar summary 0;
+    let compiler    := scratch dir "c0-traced";
+    let _           := build dir (append_bytes dir "lower3") image compiler;
+    let written     := scratch dir "c0-traced.run";
+    let _           := run dir compiler (fixture "scale.lyr") written 0;
+    (summary, image, written)
+  )
+
+// The report's input from files, eight KiB at a time, so a compiler image
+// never sits in the suite's arena.
+let report_file :=
+  | (dir request sidecar image written : bytes) : bytes -> (
+    let path  := scratch dir "report-file.in";
     let fd    := checked (open_file path 577 384) path;
-    let chunk := fill (alloc 8192) 0 65;
-    let _     := write_chunks fd chunk chunks;
-    let _     := write_part fd chunk 0 extra;
+    let chunk := alloc 8192;
+    let _     := write_text fd request;
+    let _     := append_file fd sidecar chunk;
+    let _     := append_file fd image   chunk;
+    let _     := append_file fd written chunk;
     let _     := checked (host_close fd) path;
     path
   )
+
+// The sum of the halfwords from k up to stop.
+let halfwords :=
+  | (counts : bytes) (k stop total : u32) : u32 -> match k = stop with
+    | true  -> total
+    | false -> halfwords counts (k + 1) stop (total + halfword counts k)
 
 // A run of 4 MiB is the longest the report reads. One byte more is
 // refused.
@@ -138,4 +126,16 @@ let limit_cases :=
     let _       := require (contains answer "\nown 4194304\n") "profile: full run";
     let over    := report_file dir "p" sidecar image (long_run dir 512 1);
     profile_refused place report "report_limit" over "run limit"
+  )
+
+// A run of the own byte A in eight KiB chunks and extra bytes more.
+let long_run :=
+  | (dir : bytes) (chunks extra : u32) : bytes -> (
+    let path  := scratch dir "long.run";
+    let fd    := checked (open_file path 577 384) path;
+    let chunk := fill (alloc 8192) 0 65;
+    let _     := write_chunks fd chunk chunks;
+    let _     := write_part fd chunk 0 extra;
+    let _     := checked (host_close fd) path;
+    path
   )
