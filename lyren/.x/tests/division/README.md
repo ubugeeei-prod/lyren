@@ -28,6 +28,7 @@ and prints decimals.
 | | [pure_reject.lyr](pure_reject.lyr) | | `lyren check` E11 |
 | `guard` | [guard.lyr](guard.lyr) | byte 3, byte 0 | `B`, `Z` |
 | | | | `lyren types`: `quot` is `integer -> u32 -> divisor -> u32` |
+| migration | [decimal.lyr](decimal.lyr) | a decimal numeral, or other text | the bytes of the [old emitter](../../../../tests/bootstrap/c0/decimal.lyr) |
 
 ## S0 rows
 
@@ -123,6 +124,28 @@ The suite also runs `//compiler:cost` on the library before guard.lyr.
 report no effect, no allocation request and no arena bytes. The
 library traps on an impossible width or word by a zero division, since
 `write 256` would add a write to every operation.
+
+## Migrated emitter
+
+[decimal.lyr](decimal.lyr) is the
+[decimal emitter](../../../../tests/bootstrap/c0/decimal.lyr) of the early C0
+fixtures with `quot` and `rem` in place of `/` and `%`, as the
+[bootstrap transition](../../spec/16-division.md#bootstrap-transition) asks.
+It writes the same bytes in the same order and divides only by a checked word.
+The other arm of the check keeps the trap of the old operators.
+
+The suite builds the old emitter too and takes its output as the expected
+one. It compares
+
+* 14 numbers around each byte, around the overflow check and at both ends
+  of u32, in all three variants.
+* Six texts that are no numeral of a word, in all three variants. Both forms
+  write nothing for them.
+* 256 drawn numbers of every width up to 32 bits, in the release product.
+
+The drawn sequence is fixed, so a failure names the same input on every
+host. The suite also spells the image for 42, so a mistake that both forms
+share cannot pass.
 
 ## Remaining rows
 
