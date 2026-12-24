@@ -122,6 +122,13 @@ beside concurrency_tie: race failure at index 0, ready at 1 in the same batch
   1: ready 1, fails 0 -> decide failure 0, release 1, publish failure 0
   holds failure 0
   holds release losers before publication
+beside concurrency_tie: race failure at index 2, then ready at 0 in the next batch
+  race of 3
+  1: fails 2 -> decide failure 2, stop 0, stop 1
+  2: ready 0, closes 1 -> release 0, publish failure 2
+  history (1, 0, 0, cancellation) (2, 0, 1, cancellation) omitted 0
+  holds failure 2
+  holds release losers before publication
 beside concurrency_tie: race loser fails while it closes
   race of 2
   1: ready 0 -> decide success 0, stop 1
@@ -190,6 +197,25 @@ beside concurrency_acquire: acquisition commits after the cancellation
   history (1, 0, 0, cancellation) omitted 0
   holds parent cancellation
   holds one release
+beside concurrency_acquire: cancel while a child waits for the lock
+  join of 2
+  1: takes 0, writes 0, takes 1 -> guard 0
+  2: cancel -> decide parent cancellation, stop 0, stop 1
+  3: closes 1
+  4: closes 0 -> undo 0, unlock 0, publish parent cancellation
+  history (1, 0, 0, cancellation) (2, 0, 1, cancellation) omitted 0
+  holds undo 0
+  holds parent cancellation
+beside concurrency_acquired: cancel after three acquisitions, then one cleanup fails
+  join of 1
+  1: acquires 0, acquires 0, acquires 0
+  2: cancel -> decide parent cancellation, stop 0
+  3: breaks 0
+  4: closes 0 -> release 0, release 0, publish parent cancellation
+  history (1, 0, 0, cancellation) (2, 1, 0, cleanup) omitted 0
+  holds two releases
+  holds parent cancellation
+  holds 1,2 omitted 0
 beside concurrency_rollback: primary failure then rollback succeeds
   retry 3, pause 0
   0: nothing -> start 1
@@ -232,6 +258,14 @@ beside concurrency_poison: abnormal exit without a write
   history (1, 0, 1, cancellation) omitted 0
   holds no poison
   holds guard 1
+beside concurrency_poison: abnormal exit after a write that is committed
+  join of 2
+  1: takes 0, writes 0, commits 0, takes 1 -> guard 0
+  2: dies 0 -> unlock 0, guard 1, decide failure 0, stop 1
+  3: closes 1 -> unlock 1, publish failure 0
+  history (1, 0, 1, cancellation) omitted 0
+  holds no poison
+  holds guard 1
 beside concurrency_poison: abnormal exit of attempt 1 of 3 after dirty write
   retry 3, pause 0
   0: nothing -> start 1
@@ -248,6 +282,13 @@ beside concurrency_repair: repair check succeeds
   holds recovery 0
   holds clear
   holds guard 1
+beside concurrency_repair: a write is committed without a repair
+  join of 2, poisoned lock
+  1: takes 0, writes 0, commits 0, leaves 0 -> recovery 0, unlock 0
+  2: takes 1 -> recovery 1
+  lock poisoned
+  holds remain poisoned
+  holds recovery 1
 beside concurrency_retry: retry 3 under one deadline, deadline during attempt 3
   retry 3, pause 2, deadline 10
   0: nothing -> start 1
@@ -330,6 +371,13 @@ without a deadline at its instant
     fails release 1
     fails start 2
     fails success 2
+without the instant before a deadline
+  beside concurrency_timeout: ready result one instant before the deadline
+    fails success 0
+  beside concurrency_retry: retry 3 under one deadline, deadline during attempt 3
+    fails start 3
+  beside concurrency_retry: retry 2 with a deadline of its own for each attempt
+    fails success 2
 without the input order of a tie
   concurrency_tie: race ready indices 2,0,1 same batch
     fails 0 wins
@@ -340,6 +388,10 @@ without the input order of a tie
 without a failure that wins a race
   beside concurrency_tie: race failure at index 0, ready at 1 in the same batch
     fails failure 0
+without a failure that ends a race alone
+  beside concurrency_tie: race failure at index 2, then ready at 0 in the next batch
+    fails failure 2
+    fails release losers before publication
 without a join that waits for every value
   beside concurrency_timeout: join holds a value when the deadline comes
     fails deadline
@@ -357,15 +409,21 @@ without a stop for each unfinished child
     fails cancel unfinished
   beside concurrency_tie: race ready at index 2, then at 0 in the next batch
     fails release losers before publication
+  beside concurrency_tie: race failure at index 2, then ready at 0 in the next batch
+    fails release losers before publication
   beside concurrency_tie: race loser fails while it closes
     fails 1,2 omitted 0
   beside concurrency_deadline: cleanup fails after failure committed, capacity 1
     fails 2 omitted 1
     fails link 2 to 1
+  beside concurrency_acquired: cancel after three acquisitions, then one cleanup fails
+    fails 1,2 omitted 0
 without the wait for a child that has to stop
   concurrency_sibling: join failures at indices 1,0 together
     fails cancel unfinished
   beside concurrency_tie: race ready at index 2, then at 0 in the next batch
+    fails release losers before publication
+  beside concurrency_tie: race failure at index 2, then ready at 0 in the next batch
     fails release losers before publication
   beside concurrency_retry: retry 2 with a deadline of its own for each attempt
     fails success 2
@@ -399,6 +457,9 @@ without the first failure over a failed cleanup
     fails retain original failure
     fails 2 omitted 1
     fails link 2 to 1
+  beside concurrency_acquired: cancel after three acquisitions, then one cleanup fails
+    fails parent cancellation
+    fails 1,2 omitted 0
   beside concurrency_rollback: rollback fails and another cleanup is left
     fails preserve causal pair
   beside concurrency_rollback: primary failure then a cleanup fails that is no rollback
@@ -420,6 +481,8 @@ without the release of a value that lost
 without the release of a value that is late
   beside concurrency_tie: race ready at index 2, then at 0 in the next batch
     fails release losers before publication
+  beside concurrency_tie: race failure at index 2, then ready at 0 in the next batch
+    fails release losers before publication
 without an acquisition that is free until it commits
   concurrency_late: cancel during mandatory cleanup after success committed
     fails complete cleanup and preserve success
@@ -440,10 +503,16 @@ without a cleanup from the commit of an acquisition
     fails finish cleanup
   beside concurrency_acquire: acquisition commits after the cancellation
     fails one release
+  beside concurrency_acquired: cancel after three acquisitions, then one cleanup fails
+    fails two releases
   beside concurrency_rollback: rollback fails and another cleanup is left
     fails one release
   beside concurrency_rollback: primary failure then a cleanup fails that is no rollback
     fails success 2
+without a release for each resource
+  beside concurrency_acquired: cancel after three acquisitions, then one cleanup fails
+    fails two releases
+    fails parent cancellation
 without the cleanup that is left after a failed rollback
   beside concurrency_rollback: rollback fails and another cleanup is left
     fails one release
@@ -455,10 +524,33 @@ without the refusal of a copy with plain data
   concurrency_clone: copy a captured continuation with trivial data
     fails reject
 without the undo of a write without a commit
+  beside concurrency_acquire: cancel while a child waits for the lock
+    fails undo 0
   beside concurrency_rollback: primary failure then rollback succeeds
     fails no poison
     fails retry after rollback
     fails success 2
+without the commit that ends a transaction
+  beside concurrency_poison: abnormal exit after a write that is committed
+    fails no poison
+    fails guard 1
+without the poison that a commit leaves
+  beside concurrency_repair: a write is committed without a repair
+    fails remain poisoned
+    fails recovery 1
+without an exit that has nothing to poison
+  beside concurrency_rollback: primary failure then rollback succeeds
+    fails no poison
+    fails retry after rollback
+    fails success 2
+  beside concurrency_poison: abnormal exit without a write
+    fails no poison
+    fails guard 1
+  beside concurrency_poison: abnormal exit after a write that is committed
+    fails no poison
+    fails guard 1
+  beside concurrency_repair: repair check succeeds
+    fails guard 1
 without the poison before the unlock
   concurrency_poison: abnormal exit after dirty write
     fails poison before unlock
@@ -467,9 +559,17 @@ without the poison before the unlock
 without a recovery handle for poisoned data
   beside concurrency_repair: repair check succeeds
     fails recovery 0
+  beside concurrency_repair: a write is committed without a repair
+    fails recovery 1
 without the poison after a check that fails
   concurrency_repair: repair check fails
     fails remain poisoned
+without the guard after a repair
+  beside concurrency_repair: repair check succeeds
+    fails guard 1
+without the way out of the line for a child that waits
+  beside concurrency_acquire: cancel while a child waits for the lock
+    fails parent cancellation
 without the end of retries at a poisoned lock
   concurrency_rollback: primary failure then rollback fails
     fails preserve causal pair
@@ -529,6 +629,11 @@ without the other failures of a join
     fails empty omitted 3
   beside concurrency_history: events 1,2,3 with capacity 3
     fails 1,2,3 omitted 0
+without a rollback as a kind of its own
+  concurrency_rollback: primary failure then rollback fails
+    fails preserve causal pair
+  beside concurrency_rollback: rollback fails and another cleanup is left
+    fails preserve causal pair
 without the latest event in a full history
   concurrency_history: events 1,2,3,4 with capacity 3
     fails 1,2,4 omitted 1

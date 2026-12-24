@@ -15,6 +15,9 @@ nobody would miss stops the suite. The whole listing is pinned.
 Run a replay alone as the [native replay](../native/README.md) describes, with
 the parts of its row in [suites.lyr](../suites.lyr).
 
+[reader.lyr](reader.lyr) and [extra.jsonl](extra.jsonl) are for another suite,
+[native/models.lyr](../native/models.lyr).
+
 ## Read a listing
 
 ```text
@@ -58,3 +61,5 @@ without the mask of a scope that closes
 4. Run the replay. It leaves the new listing as `listing` in its directory.
    Read each difference against the chapter before the file replaces the pinned
    one.
+5. C0 stops with `E6` when a unit has too many instructions. The scheduler
+   model is close to that, and its timelines are the largest part of it.

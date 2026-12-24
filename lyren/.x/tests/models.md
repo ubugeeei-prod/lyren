@@ -168,6 +168,8 @@ The chapter leaves some points open, and the model has to choose.
 * The failure policy selects a timeout inside an attempt, so the next attempt
   follows.
 * A failed cleanup that is no rollback does not stop a retry either.
+* A retry comes into the history when its attempt has failed and is cleaned
+  up. A request during the pause leaves it there.
 * A cleanup that fails before the decision comes into the history at once. It
   stays there when it takes the place of a success later.
 
