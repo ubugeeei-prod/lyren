@@ -52,6 +52,7 @@ files follow in this order, one LF between files.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
+| | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -274,7 +275,8 @@ which runs `b` before `a`,
 `u32 e` of a `u32` `e` and so on for each integer type, `a + b`, `a - b`
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
-`a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
+`checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
+`u32`s, `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
 `a >> 3` by a numeral below 32,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
@@ -492,8 +494,8 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 125,700 of the 655,359 input bytes and
-about 33,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+The generator's trimmed unit has 127,700 of the 655,359 input bytes and
+about 34,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 44,000 bytes and about 12,100 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
@@ -520,7 +522,8 @@ a value, an arm that moves an owned value from outside the match, reading a
 handle field through a loan without consuming the value, division,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
-on anything but integers and the other operators,
+on anything but integers and the other operators, `checked.add` and its
+siblings on another integer than a `u32`,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and

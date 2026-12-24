@@ -87,6 +87,11 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bit_width | `u32 1 << 32`. | rejected type at `32` |
 | bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
 | bit_right | `u32 1 & true`. | rejected type at `true` |
+| sum_model | `checked.add`, `overflowing.add` and `saturating.add` on eight pairs of edge words and eight random ones, of which half overflow. | the lines that Python's integers give |
+| sum_order | Both operands of `checked.add` log once, the left one first. | `log left`, `log right`, then `value none` |
+| sum_partial | `checked.add (u32 1)`, a call with one operand. | unsupported input at `checked.add` |
+| sum_right | `checked.add (u32 1) true`. | rejected type at `true` |
+| sum_hidden | `checked.add` where a parameter is named `checked`. | unsupported expression at `checked.add` |
 | int_wrap | `+`, `-` and `*` at each width, through inputs and results. | eight logs from `log 44` to `log 2147483647`, then `value -128` |
 | int_order | Signed and unsigned orders of the same bits, with a numeral on either side. | `value true` |
 | int_match | Negative numeral patterns and a final name of an `i8`. | `log 127`, `log 0`, `log -100`, then `value 97` |
@@ -227,6 +232,9 @@ its `match`. int_two and int_twice are unsupported there too, and so are
 int_guessed, int_outside, int_below, int_masked and int_count, already at
 their `let`. It accepts int_bits, int_not, int_shift, int_width and
 int_parameter, whose runs give 1, -6, 10, 3 and `true`.
+It accepts sum_model and sum_order, whose runs give the same values and
+logs. It rejects sum_right at the same offset and sum_hidden for type at
+`add`, since a `u32` has no such field, and leaves sum_partial unsupported.
 It accepts wide_wrap, wide_order and
 wide_match, whose runs give the same values, and wide_option, wide_box,
 wide_more, wide_field, wide_bits, wide_inputs and wide_beyond, does not read
