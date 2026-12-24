@@ -30,7 +30,7 @@ let continuation :=
   | (b : bytes) (p x : u32) : u32 -> put (b, p, 128 + x % 64)
 
 let encode :=
-  | (b : bytes) (p x : u32) : u32 -> match true with
+  | (b : bytes) (p x : u32) : u32 -> match x with
     | _ when x < 128   -> (let a := put (b, p, x); p + 1)
     | _ when x < 2048  -> (
       let a := put (b, p, 192 + x / 64);
@@ -66,9 +66,8 @@ let escape_byte : u32 -> u32 :=
 let unicode :=
   | (b : bytes) (p dst : u32) : (u32, u32) -> (
     let hi := hex_word b p;
-    match hi - 55296 < 2048 with
-      | false -> (p + 4, encode b dst hi)
-      | true  -> (
+    match hi with
+      | _ when hi - 55296 < 2048 -> (
         let leader     := require (hi < 56320);
         let slash      := require (get (b, p + 4) = 92);
         let u          := require (get (b, p + 5) = 117);
@@ -77,6 +76,7 @@ let unicode :=
         let code_point := 65536 + (hi - 55296) * 1024 + (lo - 56320);
         (p + 10, encode b dst code_point)
       )
+      | _                        -> (p + 4, encode b dst hi)
   )
 
 let string_bytes : (bytes, u32, u32) -> (u32, u32) :=
@@ -99,9 +99,9 @@ let string_bytes : (bytes, u32, u32) -> (u32, u32) :=
   )
 
 let end_digits :=
-  | (b : bytes) (p : u32) : u32 -> match get (b, p) - 48 < 10 with
-    | true  -> end_digits b (p + 1)
-    | false -> p
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | _ when get (b, p) - 48 < 10 -> end_digits b (p + 1)
+    | _                           -> p
 
 let digits :=
   | (b : bytes) (p : u32) : u32 -> (
@@ -176,17 +176,17 @@ let decode_string :=
 let same_key :=
   | (b : bytes) (left right : u32) : bool -> (
     let n := length b left;
-    match n = length b right with
-      | true  -> equal b (start_at b left + 1) b (start_at b right + 1) n
-      | false -> false
+    match n with
+      | _ when n = length b right ->
+        equal b (start_at b left + 1) b (start_at b right + 1) n
+      | _                         -> false
   )
 
 let unique :=
-  | (b : bytes) (first key : u32) : u32 -> match first = key with
-    | true  -> 0
-    | false -> match same_key b first key with
-      | true  -> write 256
-      | false -> unique b (following b (first + 12)) key
+  | (b : bytes) (first key : u32) : u32 -> match first with
+    | _ when first = key          -> 0
+    | _ when same_key b first key -> write 256
+    | _                           -> unique b (following b (first + 12)) key
 
 let member : (bytes, u32, u32, u32, u32) -> u32 :=
   | (b, group, item, p, depth) -> (
@@ -201,12 +201,12 @@ let member : (bytes, u32, u32, u32, u32) -> u32 :=
 
 let children :=
   | (b : bytes) (group item p depth closing : u32) : u32 ->
-    match get (b, p) = closing with
-    | true  -> (
+    match closing with
+    | _ when get (b, p) = closing -> (
       let empty := require (group + 12 = item);
       finish b group item (p + 1) 0
     )
-    | false -> (
+    | _ -> (
       let end := match closing with
         | 125 -> member (b, group, item, p, depth)
         | _   -> parse b item p depth;
@@ -215,9 +215,9 @@ let children :=
         | _   -> item;
       let next := following b last;
       let sep  := spaces b end;
-      match get (b, sep) = closing with
-        | true  -> finish b group next (sep + 1) 0
-        | false -> (
+      match closing with
+        | _ when get (b, sep) = closing -> finish b group next (sep + 1) 0
+        | _ -> (
           let comma := require (get (b, sep) = 44);
           children b group next (spaces b (sep + 1)) depth closing
         )
@@ -251,17 +251,14 @@ let json :=
 
 let matches :=
   | (b : bytes) (item : u32) (s : bytes) : bool -> match kind (b, item) with
-    | 34 -> match length b item = size s with
-      | true  -> equal b (start_at b item + 1) s 0 (size s)
-      | false -> false
-    | _  -> false
+    | 34 when length b item = size s -> equal b (start_at b item + 1) s 0 (size s)
+    | _                              -> false
 
 let lookup :=
-  | (b : bytes) (i end : u32) (s : bytes) : u32 -> match i = end with
-    | true  -> 0
-    | false -> match matches b i s with
-      | true  -> i + 12
-      | false -> lookup b (following b (i + 12)) end s
+  | (b : bytes) (i end : u32) (s : bytes) : u32 -> match i with
+    | _ when i = end       -> 0
+    | _ when matches b i s -> i + 12
+    | _                    -> lookup b (following b (i + 12)) end s
 
 let field :=
   | (b : bytes) (item : u32) (s : bytes) : u32 -> match kind (b, item) with
@@ -269,12 +266,12 @@ let field :=
     | _   -> 0
 
 let unsigned :=
-  | (b : bytes) (item : u32) : u32 -> match kind (b, item) - 48 < 10 with
-    | false -> 4294967295
-    | true  -> (
+  | (b : bytes) (item : u32) : u32 -> match item with
+    | _ when kind (b, item) - 48 < 10 -> (
       let p := start_at b item;
       magnitude b p (p + length b item) 0
     )
+    | _                               -> 4294967295
 
 let integer :=
   | (b : bytes) (item : u32) : u32 -> match kind (b, item) with
