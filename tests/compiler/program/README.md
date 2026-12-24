@@ -1,0 +1,33 @@
+# Programs of a user
+
+The bootstrap job of CI runs [replay.lyr](replay.lyr) after the
+[document suite](../document/), whose filters it uses. For each line `$ NAME`
+of [transcript.txt](transcript.txt) it writes the tree image of `NAME.lyr` and
+the table of its declarations, asks the
+[generator](../../../lyren/generate/README.md#the-program-of-a-user) for the
+program with request `P`, binds it with the runtime of a user, links it and
+runs it. The lines up to the next one are its standard output, its standard
+error and its exit status. An output of 4,096 bytes or more shows its length.
+
+| Program | Shows |
+| --- | --- |
+| [tree](tree.lyr) | A value of a program that completed. |
+| [logs](logs.lyr) | Log entries, spelled as values of text are, before the value. |
+| [reuse](reuse.lyr) | Slots that serve again after a fold and after a drop. |
+| [output](output.lyr) | An output that is longer than the buffer. |
+| [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
+| [full](full.lyr) | A heap without a slot left, which fails with the same word. |
+| [nested](nested.lyr) | More nested calls than B0 has frames, which no message names. |
+| [texts](texts.lyr) | A limit of the program, with status 3. |
+
+The suite does not ask the checker, which accepts all of them. The
+[placement replay](../placement/README.md#value-programs) and the
+[conformance shards](../../../lyren/.x/tests/) run programs of a test, whose
+events show what happened to each slot.
+
+Each of these changes makes the suite fail:
+
+- A drop that forgets the slot: reuse prints `main failed with oom`.
+- A slot from the list that drops nothing: reuse prints the same.
+- A buffer that starts over when it is full: output prints its last 9 bytes.
+- An entry that waits for the end: nested prints no `before`.
