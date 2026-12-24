@@ -14,6 +14,7 @@ say why.
 | [kind_settled](cases/kind_settled.lyr) | kind_row | `noisy` gives `k` a type `f (u32 -> u32 / log)`. It keeps the `log` until `some quiet` tells `f`, so no function that has to be pure fits: a type error. |
 | [kind_named](cases/kind_named.lyr) | kind_order | A binder takes the name of a declaration: unsupported, since the later stages read the names in types without their scope. |
 | [kind_slash](cases/kind_slash.lyr) | kind_named | `{log : type}` makes `log` a type, so it is no effect after a slash: a type error. |
+| [kind_whole](cases/kind_whole.lyr) | kind_open | `let small := option u32` names a whole type: unsupported, never an unbound name, since `let maybe := option` works. |
 | [kind_escape](cases/kind_escape.lyr) | kind_open | `f` stands for `box` in the region of the scope, so `keep (box 1)` gives a box that outlives its arena: a region error. |
 | [kind_region](cases/kind_region.lyr) | kind_escape | `f` is one constructor, so `pick older later` has the region of the box whose arena ends first, as with a letter `a` for the boxes: an older cell may not take it, a region error. |
 | [kind_held](cases/kind_held.lyr) | kind_region | A sum notes the arena that its value may keep, and so does `f a` for it: an older cell is unsupported. |
