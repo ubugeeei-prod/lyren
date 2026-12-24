@@ -1,0 +1,325 @@
+// The words in which a row of lyren/.x/tests/layout.jsonl spells what the
+// layout engine observes, and the text helpers under them. probes.lyr says
+// which observation answers which row.
+
+let copy_into :=
+  | (part b : bytes) (start i : u32) : bytes ->
+    match i = size part with
+      | true  -> part
+      | false -> (
+        let _ := put (part, i, get (b, start + i));
+        copy_into part b start (i + 1)
+      )
+
+let copy_out :=
+  | (b : bytes) (start stop : u32) : bytes ->
+    copy_into (alloc (stop - start)) b start 0
+
+let place :=
+  | (whole : bytes, part : bytes, at : u32, i : u32) : bytes ->
+    match i = size part with
+      | true  -> whole
+      | false -> (
+        let _ := put (whole, at + i, get (part, i));
+        place (whole, part, at, i + 1)
+      )
+
+let joined :=
+  | (x y : bytes) : bytes -> (
+    let whole := place (alloc (size x + size y), x, 0, 0);
+    place (whole, y, size x, 0)
+  )
+
+let decimal :=
+  | (n : u32) : bytes -> (
+    let last := alloc 1;
+    let _    := put (last, 0, 48 + n % 10);
+    match n < 10 with
+      | true  -> last
+      | false -> joined (decimal (n / 10)) last
+  )
+
+let print :=
+  | (text : bytes) (i : u32) : u32 -> match i = size text with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      print text (i + 1)
+    )
+
+let same_at :=
+  | (b : bytes) (i : u32) (key : bytes) (j : u32) : bool -> match j = size key with
+    | true  -> true
+    | false -> match get (b, i + j) = get (key, j) with
+      | true  -> same_at b i key (j + 1)
+      | false -> false
+
+let same :=
+  | (x y : bytes) : bool -> match size x = size y with
+    | true  -> same_at x 0 y 0
+    | false -> false
+
+let line_end :=
+  | (b : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size b      -> i
+    | _ when get (b, i) = 10 -> i
+    | _                      -> line_end b (i + 1)
+
+// The rows quote no character inside a string.
+let quote_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) = 34 with
+    | true  -> i
+    | false -> quote_end b (i + 1)
+
+// The string after key within the row [i, stop). A missing key traps.
+let string_field :=
+  | (b : bytes) (i stop : u32) (key : bytes) : bytes -> match true with
+    | _ when stop < i + size key -> (
+      let _ := write 256;
+      alloc 0
+    )
+    | _ when same_at b i key 0   -> (
+      let start := i + size key;
+      copy_out b start (quote_end b start)
+    )
+    | _                          -> string_field b (i + 1) stop key
+
+let extent_of :=
+  | (r : representation) : u32 -> (
+    let layout (extent, _, _, _, _, _) := layout_of sysv64 r;
+    extent
+  )
+
+let byte_words :=
+  | (n : u32) : bytes -> match n with
+    | 0 -> "zero bytes"
+    | 1 -> "one byte"
+    | 2 -> "two bytes"
+    | _ -> joined (decimal n) " bytes"
+
+let shape_words :=
+  | (t : target) (r : representation) : bytes -> (
+    let layout (extent, align, _, _, _, _) := layout_of t r;
+    let sized := joined "size " (decimal extent);
+    joined sized (joined " alignment " (decimal align))
+  )
+
+let code_words :=
+  | (code : u32) : bytes -> match code with
+    | 0 -> "zero"
+    | _ -> decimal code
+
+// Where none of an option over payload lives.
+let codec_words :=
+  | (t : target) (payload : representation) : bytes -> (
+    let (codec, code) := option_codec t payload;
+    match codec with
+      | 0 -> "sole none"
+      | 1 -> joined (code_words code) " means none"
+      | _ -> "explicit tag"
+  )
+
+let zero_is_none :=
+  | (t : target) (payload : representation) : bool -> (
+    let (codec, code) := option_codec t payload;
+    match codec with
+      | 1 -> code = 0
+      | _ -> false
+  )
+
+let payload_niche :=
+  | (t : target) (payload : representation) : bool -> (
+    let (codec, _) := option_codec t payload;
+    codec = 1
+  )
+
+let spelled :=
+  | (core : bytes) (somes : u32) : bytes -> match somes with
+    | 0 -> core
+    | 1 -> joined "some " core
+    | _ -> joined "some (" (joined (spelled core (somes - 1)) ")")
+
+// Decode one foreign byte. A rejected byte never becomes a typed value.
+// Spell a reading as the specification does, a boolean as false or true.
+let spelled_reading :=
+  | (reading : (u32, u32, u32)) (truth : bool) : bytes -> (
+    let (kind, somes, value) := reading;
+    let core := match truth with
+      | false -> decimal value
+      | true  -> match value with
+        | 0 -> "false"
+        | _ -> "true";
+    match kind with
+      | 0 -> "reject before typed construction"
+      | 1 -> spelled "none" somes
+      | 2 -> spelled core   somes
+      | 4 -> "reads uninitialized storage"
+      | _ -> "no reader"
+  )
+
+let reading_words :=
+  | (r : representation) (code : u32) : bytes -> (
+    let b := alloc 1;
+    let _ := put (b, 0, code);
+    spelled_reading (read_value sysv64 r b) false
+  )
+
+let listed :=
+  | (first : bytes, second : bytes) : bytes ->
+    joined first (joined ", " second)
+
+let two_layers :=
+  | (code : u32) : bytes -> reading_words (option (option (fin 254))) code
+
+// Size and alignment of option over payload, then where its none lives.
+let option_words :=
+  | (t : target) (payload : representation) : bytes ->
+    listed (shape_words t (option payload), codec_words t payload)
+
+let wasm_zero :=
+  | (_ : u32) : bytes -> match zero_is_none wasm32 reference with
+    | true  -> "implicit null niche"
+    | false -> "no implicit null niche"
+
+let raw_zero :=
+  | (_ : u32) : bytes -> match zero_is_none sysv64 pointer with
+    | true  -> "zero means none"
+    | false -> "cannot use zero for none"
+
+let uninit_niche :=
+  | (_ : u32) : bytes -> match payload_niche sysv64 (uninit (fin 254)) with
+    | true  -> "payload niche"
+    | false -> "no payload niche"
+
+// A declared witness that code at a scalar of r is never live, so that an
+// enclosing option could use it.
+let codec_verdict :=
+  | (r : representation) (at width code : u32) : bytes ->
+    match witness_verdict sysv64 r at width code with
+      | 0 -> "accept codec"
+      | _ -> "reject codec"
+
+let reason_words :=
+  | (verdict : u32) : bytes -> match verdict with
+    | 0 -> "accept"
+    | 1 -> "reject, a live value"
+    | 2 -> "reject, atomic cell"
+    | 3 -> "reject, padding or inactive storage"
+    | 4 -> "reject, uninitialized storage"
+    | _ -> "reject, no whole scalar"
+
+// The cell's byte would be the tag of an enclosing option.
+let atomic_tag :=
+  | (_ : u32) : bytes -> codec_verdict (atomic (fin 254)) 0 1 254
+
+// Byte 1 lies between the tag and the eight-byte payload.
+let padding_tag :=
+  | (_ : u32) : bytes -> codec_verdict (option (uint 64)) 1 1 0
+
+// The quiet NaN 0x7fc00000 is a value of float 32.
+let nan_none :=
+  | (_ : u32) : bytes -> codec_verdict (float 32) 0 4 2143289344
+
+let boundary_words :=
+  | (t : target) (r : representation) : bytes -> match c_verdict t r with
+    | 0 -> "crosses directly"
+    | 1 -> "needs a foreign codec"
+    | 2 -> "needs a declared protocol"
+    | _ -> "no C profile for the target"
+
+// The native option codec has no C type, so it never crosses alone.
+let option_to_c :=
+  | (_ : u32) : bytes -> match c_verdict sysv64 (option (fin 254)) with
+    | 0 -> "accept"
+    | _ -> "reject"
+
+// Size and alignment, then whether the representation crosses to C.
+let c_line :=
+  | (t : target) (r : representation) : bytes ->
+    listed (shape_words t r, boundary_words t r)
+
+let c_record :=
+  | (_ : u32) : representation -> pair (uint 8, uint 32)
+
+let c_mixed :=
+  | (_ : u32) : representation -> pair (uint 32, option (fin 254))
+
+// A fin field lends code 254 over a box: sixteen bytes on sysv64, padding
+// from byte 1 and the box word at byte 8.
+let fin_box :=
+  | (_ : u32) : representation -> pair (fin 254, box (uint 64))
+
+let fin_and_box :=
+  | (_ : u32) : representation -> option (fin_box 0)
+
+let bytes_with :=
+  | (n at value : u32) : bytes -> (
+    let b := alloc n;
+    let _ := put (b, at, value);
+    b
+  )
+
+let drop_words :=
+  | (r : representation) (b mask : bytes) : bytes -> (
+    let (status, boxes) := drop_value sysv64 r b mask;
+    match status with
+      | 0 -> joined "boxes released: " (decimal boxes)
+      | 1 -> "reject the bytes"
+      | _ -> "reads uninitialized storage"
+  )
+
+// Drop none whose only initialized byte is the carrier. Selecting the
+// alternative may read nothing else, and none releases nothing.
+let inactive_none :=
+  | (_ : u32) : bytes -> (
+    let r    := fin_and_box 0;
+    let b    := bytes_with 16 0 254;
+    let mask := bytes_with 16 0 1;
+    let (kind, _, _) := read_masked sysv64 r b mask;
+    let (status, boxes) := drop_value sysv64 r b mask;
+    match true with
+      | _ when kind = 4   -> "reads uninitialized storage"
+      | _ when status = 4 -> "reads uninitialized storage"
+      | _ when 0 < boxes  -> joined (decimal boxes) " payload drops"
+      | _ when kind = 1   -> "no payload reads or drops"
+      | _                 -> "not none"
+  )
+
+// Witnesses next to the rows, each at an offset, a width and a code.
+let witness_case :=
+  | (i : u32) : (bytes, target, representation, (u32, u32, u32)) -> match i with
+    | 0  -> ("code 254 of fin 254", sysv64, fin 254, (0, 1, 254))
+    | 1  -> ("code 255 of option (fin 254)",   sysv64, option (fin  254), (0, 1, 255))
+    | 2  -> ("code 254 of option (fin 254)",   sysv64, option (fin  254), (0, 1, 254))
+    | 3  -> ("tag code 2 of option (uint 64)", sysv64, option (uint 64),  (0, 1, 2))
+    | 4  -> ("payload of option (uint 64)",    sysv64, option (uint 64),  (8, 8, 0))
+    | 5  -> ("code 254 of uninit (fin 254)",   sysv64, uninit (fin  254), (0, 1, 254))
+    | 6  -> ("zero of reference on sysv64", sysv64, reference, (0, 8, 0))
+    | 7  -> ("zero of reference on wasm32", wasm32, reference, (0, 4, 0))
+    | 8  -> ("low half of option reference",     sysv64, option  reference, (0, 4, 0))
+    | 9  -> ("byte 1 of the fin and box pair",   sysv64, fin_box 0,         (1, 1, 0))
+    | 10 -> ("box word of the fin and box pair", sysv64, fin_box 0,         (8, 8, 0))
+    | 11 -> (
+      "byte 1 of packed (uint 8, uint 32)",
+      sysv64,
+      packed (uint 8, uint 32),
+      (1, 4, 0)
+    )
+    | _  -> ("", sysv64, boolean, (0, 0, 0))
+
+let witness_rows :=
+  | (i : u32) : u32 -> (
+    let (label, t, r, site) := witness_case i;
+    let (at, width, code) := site;
+    match size label with
+      | 0 -> 0
+      | _ -> (
+        let reason := reason_words (witness_verdict t r at width code);
+        let _      := print "witness\t" 0;
+        let _      := print label       0;
+        let _      := print "\t"        0;
+        let _      := print reason      0;
+        let _      := write 10;
+        witness_rows (i + 1)
+      )
+  )
