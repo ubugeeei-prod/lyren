@@ -212,8 +212,7 @@ let walk_node :=
     let returned := place_of g node;
     match node_kind b node with
       | 1  -> refer b e g node
-      | 6  -> walk_pipeline b e g node returned
-      | 7  -> walk_apply    b e g node returned
+      | 7  -> walk_apply b e g node returned
       | 8  -> (
         let _ := carry_place g (first_child b node) returned;
         walk_children b e g (first_child b node)
@@ -245,8 +244,8 @@ let walk_children :=
 
 // Application takes one argument after another, so (f m) n calls f with
 // m and n, and ((f m) n) k with m, n and k. Parentheses around the callee,
-// as in (f) m n, change nothing. A constructor in the place returned
-// delays its lazy fields.
+// as in (f) m n, change nothing. A pipeline x |> f m is the call f m x. A
+// constructor in the place returned delays its lazy fields.
 let walk_apply :=
   | (b e g : bytes) (node returned : u32) : u32 -> (
     let head        := first_child b node;
@@ -255,34 +254,20 @@ let walk_apply :=
       | 0 -> 0
       | _ -> delaying_constructor b e g head;
     match constructor with
-      | 0 -> walk_call b e g node node name returned 0
+      | 0 -> walk_call b e g node name returned
       | _ -> walk_constructed b e g (constructor - 1) head returned
-  )
-
-// x |> f a applies f a to x, the left value last, so a pipeline into a
-// member is one call of it with x after the arguments of f a.
-let walk_pipeline :=
-  | (b e g : bytes) (node returned : u32) : u32 -> (
-    let left  := first_child b node;
-    let right := alone b (next_sibling b left);
-    match true with
-      | _ when opposite (node_detail b node = 12) -> walk_children b e g left
-      | _ when node_kind b right = tree_apply     ->
-        walk_call b e g node right (first_child b (held_call b right)) returned left
-      | _ -> walk_call b e g node 0 right returned left
   )
 
 // A call of a member of the group whose calls are read records its graph,
 // unless a lazy field delays it, and its arguments are walked as usual.
 let walk_call :=
-  | (b e g : bytes) (node call name returned last : u32) : u32 -> (
+  | (b e g : bytes) (node name returned : u32) : u32 -> (
     let callee := member_named b e g name;
     match callee with
       | 0 -> walk_children b e g (first_child b node)
       | _ -> (
-        let _ := record_call b e g node call name (callee - 1) returned last;
-        let _ := walk b e g last;
-        walk_levels b e g call
+        let _ := record_call b e g node name (callee - 1) returned;
+        walk_levels b e g node
       )
   )
 
@@ -317,16 +302,11 @@ let walk_sequence :=
       let _ := match node_kind b element = tree_binding with
         | true  -> (
           let _ := walk_children b e g (next_sibling b patterns);
-          bind_arm b e g (first_child b patterns) (last_child b patterns)
+          bind_arm b e g (first_child b patterns) (last_sibling b patterns)
         )
         | false -> walk b e g element;
       walk_sequence b e g next mark returned
     )
-
-let last_child :=
-  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
-    | 0 -> node
-    | _ -> last_child b (next_sibling b node)
 
 // The type of a typed input, which may name an earlier input.
 let walk_input_type :=
@@ -421,7 +401,7 @@ let walk_arms :=
     | _ -> (
       let mark     := binding_count e;
       let patterns := first_child b arm;
-      let _        := carry_place g (last_child b patterns) returned;
+      let _        := carry_place g (last_sibling b patterns) returned;
       let _        := bind_arm b e g (first_child b patterns) subject;
       let _        := walk_children b e g (next_sibling b patterns);
       let _        := pop_bindings e mark;

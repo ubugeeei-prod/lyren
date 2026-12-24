@@ -174,3 +174,76 @@ let pattern_spells :=
       | _ when run_step_limit < load_word v 24 -> false
       | _                                      -> pattern_spells b v node name (at + 20)
   )
+
+// A default call that the checker resolved runs the same construction as
+// applying its target type to (), with no dictionary in between.
+// checked.add and its siblings take exactly two operands, as the checker
+// accepts them. The input of a pipeline runs first, see run_input.
+let evaluate_apply :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let head     := first_child b node;
+    let argument := next_sibling b head;
+    let at       := node_start b node;
+    let base     := run_binding_count v;
+    let outer    := run_input b v (early_input b node);
+    let resolved := resolved_declaration v node 0;
+    let sum      := sum_word b v head;
+    let result   := match resolved with
+      | _ when run_halted v -> 0
+      | 0 when 0 < sum      -> evaluate_sum b v sum argument at
+      | 0 -> call_value b v head argument at
+      | _ -> construct b v (resolved - 1) argument at;
+    let _ := store_word v 68 outer;
+    let _ := release v base at;
+    result
+  )
+
+// The input x of a pipeline x |> f a when it must run before f and a, as
+// chapter 02 asks, or zero. A place runs nothing: the call lends or takes
+// it in its turn. A stage that only names a function runs nothing before
+// its input either, and that name may be a type that reads a record field
+// by field, or future, which delays its input.
+let early_input :=
+  | (b : bytes) (call : u32) : u32 -> (
+    let input := piped_input b call;
+    let head  := first_child b call;
+    match true with
+      | _ when input = 0        -> 0
+      | _ when in_place b input -> 0
+      | _ when opposite (next_sibling b head = input)              -> input
+      | _ when node_kind b (inside_parentheses b head) = tree_name -> 0
+      | _                                                          -> input
+  )
+
+// Run the input of a pipeline, or none for zero. Its value waits as a
+// hidden owner, which evaluate gives to the call in its turn, and which
+// drops with the call's bindings when the stage fails first. The same
+// pipeline may run again inside the stage, so the call puts back the input
+// that waited before, which this gives.
+let run_input :=
+  | (b v : bytes) (input : u32) : u32 -> (
+    let outer := load_word v 68;
+    let _     := store_word v 68 0;
+    let value := match input with
+      | 0 -> 0
+      | _ -> evaluate b v input take_consume;
+    let _ := match input with
+      | _ when run_halted v -> 0
+      | 0 -> 0
+      | _ -> (
+        let holder := bind_value v 0 value held_owner (node_start b input);
+        store_word v 68 (input * run_binding_limit + holder)
+      );
+    outer
+  )
+
+let waiting_input :=
+  | (v : bytes) : u32 -> load_word v 68 / run_binding_limit
+
+let take_input :=
+  | (v : bytes) : u32 -> (
+    let holder := load_word v 68 % run_binding_limit;
+    let _      := store_word v 68 0;
+    let _      := set_held v holder held_moved;
+    run_binding_value v holder
+  )

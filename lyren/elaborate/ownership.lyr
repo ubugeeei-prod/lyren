@@ -224,11 +224,15 @@ let word_fail := 15
 // cell of functions can be read. A loan of a loan input may outlive the
 // handler or not, which needs regions, so it passes unchecked. The head is
 // compared with the prelude words last, only for an arrow that fails
-// applied to such a payload.
+// applied to such a payload. input is what a pipeline checks before the
+// rest, or zero.
 let apply_call :=
-  | (b e : bytes) (head callee payload : u32) : u32 -> (
-    let kept   := swap_loans e 0;
-    let result := apply_arguments b e callee payload 0;
+  | (b e : bytes) (head callee payload input : u32) : u32 -> (
+    let kept := swap_loans e 0;
+    let (made, lent) := match input with
+      | 0 -> apply_arguments b e head callee payload 0 0
+      | _ -> apply_input b e head callee payload input;
+    let result := end_loans e lent made;
     let newest := swap_loans e kept;
     let _      := keep_loan e newest;
     let _      := settle_loans e kept result;
@@ -241,6 +245,97 @@ let apply_call :=
         let _ := raise_loans e newest (node_start b payload);
         result
       )
+  )
+
+// The input of a pipeline x |> f a runs before f and a, so what it moves or
+// borrows comes before their uses. Which names either side has tells when
+// that matters: with a local on both sides the input is checked first,
+// against the input that f takes after a. Otherwise the call f a x is
+// checked as it is written, which lets a fix the type of a numeral in x.
+// Give the input in the first case, or zero. The parser makes a node after
+// those below it, so the stage's nodes follow those of the input.
+let earlier_input :=
+  | (b e : bytes) (call : u32) : u32 -> (
+    let input := piped_input b call;
+    let stage := node_start b (first_child b call);
+    let given := unwrapped b input;
+    let chain := match node_kind b given = tree_apply with
+      | true  -> 0 < piped_input b given
+      | false -> false;
+    match true with
+      | _ when input = 0 -> 0
+      | _ when nameless b e (call - 20) stage -> 0
+      | _ when chain -> input
+      | _ when nameless b e input (node_start b input) -> 0
+      | _                                              -> input
+  )
+
+// Whether no node from this one back to the offset first names a local.
+let nameless :=
+  | (b e : bytes) (node first : u32) : bool -> match true with
+    | _ when node < syntax_node_base           -> true
+    | _ when node_start b node < first         -> true
+    | _ when opposite (elaborate_step e first) -> false
+    | _ when opposite (node_kind b node = tree_name) ->
+      nameless b e (node - 20) first
+    | _ when 0 < find_local b e node -> false
+    | _                              -> nameless b e (node - 20) first
+
+// A pipeline whose input is checked first needs a stage whose type is known
+// before any use, a name, perhaps with arguments. Any other is unsupported.
+let synth_piped :=
+  | (b e : bytes) (call input expected : u32) : u32 -> (
+    let head     := first_child b call;
+    let argument := next_sibling b head;
+    let local    := find_local b e head;
+    let callee   := match true with
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ when names_default b e head            -> 0
+      | _ when prelude_head b e head word_future -> 0
+      | _ when 0 < constructing_type b e head    -> 0
+      | _ when local = 0 -> synth b e head use_shared
+      | _                -> binding_type e (local - 1);
+    let _ := store_word e 64 (load_word e 60);
+    let _ := match expected with
+      | 0 -> false
+      | _ -> meet_result b e callee argument expected 64;
+    match callee with
+      | 0 -> unsupported e missing_expression (node_start b head)
+      | _ -> apply_call b e head callee argument input
+  )
+
+// Check the input against the last input that the callee takes, then the
+// uses of the callee and of its written arguments, which come before the
+// input in the call.
+let apply_input :=
+  | (b e : bytes) (head callee argument input : u32) : (u32, u32) -> (
+    let arrow := resolve e (type_after b e callee argument input);
+    let at    := node_start b head;
+    let _     := match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e arrow = type_arrow)    ->
+        unsupported e missing_expression at
+      | _ when pass_argument b e (type_first e arrow) input -> 0
+      | _ -> reject_rule e rule_type at;
+    let lent := lend_argument b e arrow input 0;
+    let _    := match find_local b e head with
+      | 0 -> 0
+      | _ -> synth b e head use_shared;
+    let (_, all) := apply_arguments b e head callee argument input lent;
+    match elaborate_failed e with
+      | true  -> (0, all)
+      | false -> (pass_arrow e arrow, all)
+  )
+
+// The type of a callee after the arguments up to stop, which its arrows
+// tell, or zero where they do not.
+let type_after :=
+  | (b e : bytes) (callee argument stop : u32) : u32 -> (
+    let f := resolve e callee;
+    match true with
+      | _ when argument = stop -> f
+      | _ when opposite (type_kind e f = type_arrow) -> 0
+      | _ -> type_after b e (type_second e f) (next_sibling b argument) stop
   )
 
 // A declared value is shared by every use. A noncopyable one can be

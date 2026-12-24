@@ -246,6 +246,33 @@ let type_name :=
     store_word b (name + 12) ty
   )
 
+// x |> f a supplies x to f after a, so the pipeline becomes the call f a x
+// and x |> f the call f x. Its detail tells that x runs first, see
+// piped_input in lyren/syntax/arena.lyr. x |> (f a) calls what f a gives.
+let call_stages :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 6 when node_detail b node = token_pipe -> call_stage b node
+        | _                                      -> 0;
+      call_stages b (node + 20) last
+    )
+
+let call_stage :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let input := first_child b node;
+    let stage := next_sibling b input;
+    let head  := match node_kind b stage = tree_apply with
+      | true  -> first_child b stage
+      | false -> stage;
+    let _ := store_word b (last_sibling b head + 16) input;
+    let _ := store_word b (input + 16) 0;
+    let _ := store_word b (node  + 12) head;
+    let _ := put (b, node, tree_apply);
+    put (b, node + 1, call_piped)
+  )
+
 // A signature gives the clauses of its value the types that they leave out.
 // In let same : a -> a := | x -> x the name x, a leaf before, takes its type
 // as its child, see input_type in lyren/syntax/arena.lyr, and the clause gets
@@ -271,22 +298,17 @@ let type_value :=
       | _ when value = 0 -> 0
       | _ when ty = 0    -> 0
       | 8                -> type_value b inner ty
-      | 10               -> type_value b (last_part b inner) ty
+      | 10               -> type_value b (last_sibling b inner) ty
       | 12               -> type_clauses b inner ty
       | 17               -> type_arms b (first_child b (next_sibling b inner)) ty
       | _                -> 0
   )
 
-let last_part :=
-  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
-    | 0 -> node
-    | _ -> last_part b (next_sibling b node)
-
 let type_arms :=
   | (b : bytes) (arm ty : u32) : u32 -> match arm with
     | 0 -> 0
     | _ -> (
-      let _ := type_value b (last_part b (first_child b arm)) ty;
+      let _ := type_value b (last_sibling b (first_child b arm)) ty;
       type_arms b (next_sibling b arm) ty
     )
 
@@ -297,7 +319,7 @@ let type_clauses :=
       let patterns := first_child b clause;
       let given    := type_inputs b (first_child b patterns) ty;
       let result   := give_result b patterns given;
-      let _        := type_value b (last_part b patterns) result;
+      let _        := type_value b (last_sibling b patterns) result;
       type_clauses b (next_sibling b clause) ty
     )
 
@@ -376,6 +398,7 @@ let write_image :=
     let _      := match repairs b with
       | 0 -> (
         let _ := split_groups b syntax_node_base parsed;
+        let _ := call_stages b syntax_node_base parsed;
         type_signatures b syntax_node_base parsed
       )
       | _ -> 0;

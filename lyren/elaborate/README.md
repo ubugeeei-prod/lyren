@@ -95,8 +95,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-125,300 bytes and 32,400 tokens, the settling filter 51,200 bytes
-and 14,000 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
+128,600 bytes and 33,300 tokens, the settling filter 51,500 bytes
+and 14,100 tokens, and the parse filter 80,900 bytes and 22,600 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -157,7 +157,10 @@ out: a name alone in place of an input gets the type of that input as its
 child, and a clause without a result gets a result node with an empty
 span. Both point at the types in the signature, so `input_type` of
 arena.lyr and the slot after the inputs answer as if the clause had written
-them, and only the checker asks `writes_result` of tree.lyr.
+them, and only the checker asks `writes_result` of tree.lyr. A pipeline
+`x |> f a` becomes the call `f a x` there, so no reader needs a rule for it
+but the order: its detail says that `x` runs first, and `piped_input` of
+arena.lyr gives that input.
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with
@@ -230,8 +233,8 @@ An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
 result `: b / e`. The variable takes no argument.
 
-An expression is a name, a number, a string, an application, a sum,
-difference or product `a + b`, `a - b` or `a * b`, a bit operation
+An expression is a name, a number, a string, an application, a pipeline
+`x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a bit operation
 `a & b`, `(a | b)`, `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a
 numeral, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
 a disjunction `a ∨ b`, a negation `¬a`, `()`, a parenthesized expression,
@@ -279,7 +282,7 @@ or an exhausted limit is never a rejection.
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes |
 | `steps` | 400,000 in each filter |
-| `depth` | 48 nested checks of expressions, unifications, type expressions and parameter summaries |
+| `depth` | 48 nested checks of expressions, unifications, type expressions and parameter summaries, a stage of a pipeline counted twice |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
 | `solutions` | 128 solved effect variables in the calls being checked |

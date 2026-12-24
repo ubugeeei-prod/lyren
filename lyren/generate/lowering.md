@@ -43,7 +43,10 @@ value. Status 1 means it failed and already dropped what it held.
   call reads them in order from the top. From the call on the callee owns
   them: their entries leave before the failure arm, and the callee drops
   an owned input on every exit where it still holds it, the last input
-  first. A declared provider used as a value is its number.
+  first. A declared provider used as a value is its number. The input of a
+  pipeline runs before the other arguments, and its operand and its type
+  wait below them in two entries until the call takes it as the last one, so
+  a failure of the stage drops it.
 - **Unit.** `()` holds nothing, so its operand is zero, a unit input
   takes no parameter of the generated function and a unit argument
   passes none: `five ()` for `| () : u32 -> 5` calls `lr_five m`. A

@@ -392,6 +392,17 @@ inputs, type parameters, sums, records and overload sets.
   conflicts with it, as in `append stream stream` for a `mut` and a
   `ref` input. A reader inside an argument's own call has ended by then,
   so `reserve stream (size stream)` is accepted, and so is a copy.
+- **Pipelines.** `x |> f a` is the call `f a x`, as
+  [chapter 02](../.x/spec/02-language.md#checking-and-evaluation) says, and
+  `x |> (f a)` calls what `f a` gives. The input runs first, so if both
+  sides name a local, the input is checked before the stage: what it moves is
+  gone for the stage, as in `h |> keep (read h)`, and a loan that ends with it
+  does not stop the stage from moving the place, as in `read h |> keep h`.
+  Such a stage has to call a function by its name: a group, an overload set or
+  a type there is unsupported. In every other pipeline the order shows in no
+  verdict, so the call is checked as `f a x`, where the arguments of a generic
+  stage give a numeral its type. A mismatch of the input is reported at the
+  stage. [INF.PIPE](../.x/tests/inference/pipelines/order.lyr) shows these.
 - **Failure payloads.** `fail x` raises `x` past every frame up to its
   handler, and each of them drops what it owns as the failure leaves. So
   the payload may keep no loan of it, as the boundaries of
