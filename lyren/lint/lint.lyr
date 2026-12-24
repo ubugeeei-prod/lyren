@@ -1,16 +1,14 @@
 // Read a single source. Diagnostics use one-based line and byte columns.
-let number :=
-  | (n : u32) : u32 -> (
-    let high := match n < 10 with
-      | true  -> 0
-      | false -> number (n / 10);
-    write (48 + n % 10)
-  )
+let env.std.encoding.little
+let env.std.io.input
+let env.std.io.print
+let env.std.text.ascii
+let env.std.text.scan
 
 let field :=
   | (prefix value : u32) -> (
     let mark := write prefix;
-    number value
+    print.decimal value
   )
 
 let warn :=
@@ -21,21 +19,6 @@ let warn :=
     write 10
   )
 
-let name_part :=
-  | (x : u32) -> match x with
-    | 95                 -> true
-    | _ when x - 97 < 26 -> true
-    | _ when x - 65 < 26 -> true
-    | _                  -> x - 48 < 10
-
-let end_name :=
-  | (b : bytes) (i : u32) : u32 -> match name_part (get (b, i)) with
-    | true  -> end_name b (i + 1)
-    | false -> i
-
-let pair :=
-  | (b : bytes, i : u32) -> get (b, i) * 256 + get (b, i + 1)
-
 // The two keywords that the rules follow. Every other name, such as leh
 // or matct, is no keyword.
 let keyword := (
@@ -44,30 +27,24 @@ let keyword := (
   | no_keyword
 )
 
-// Compare the name in [i, end) as packed pairs: "le" and "t", or "ma",
-// "tc" and "h".
+// The letters of let, of matc and of env. as little.load packs them. A
+// literal to compare with would take space in the arena at every name.
+let let_word  := 7628140
+
+let matc_word := 1668571501
+
+let env_word  := 779513445
+
 let keyword_at :=
   | (b : bytes) (i end : u32) : keyword -> match end - i with
-    | 3 when pair (b, i) = 27749 -> match get (b, i + 2) with
-      | 116 -> let_keyword
+    | 3 when little.load b i % 16777216 = let_word -> let_keyword
+    | 5 when little.load b i = matc_word -> match get (b, i + 4) with
+      | 104 -> match_keyword
       | _   -> no_keyword
-    | 5 when pair (b, i) = 28001 -> match pair (b, i + 2) with
-      | 29795 when get (b, i + 4) = 104 -> match_keyword
-      | _                               -> no_keyword
-    | _                          -> no_keyword
+    | _                                  -> no_keyword
 
-let space :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 9  -> space b (i + 1)
-    | 32 -> space b (i + 1)
-    | _  -> i
-
-let newline :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 10 -> i
-    | 13 -> i
-    | _  -> newline b (i + 1)
+// The end of a line, or of the text at its zero sentinel.
+let line_stop := scan.until_any 0 10 13
 
 let quoted :=
   | (b : bytes) (i quote : u32) (escaped : bool) : u32 ->
@@ -84,7 +61,7 @@ let next_code :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> i
     | 47 -> match get (b, i + 1) with
-      | 47 -> next_code b (newline b i)
+      | 47 -> next_code b (line_stop b i)
       | _  -> i
     | _ when get (b, i) < 33 -> next_code b (i + 1)
     | _                      -> i
@@ -92,7 +69,7 @@ let next_code :=
 let block :=
   | (b : bytes) (p : u32) -> (
     let i := next_code b p;
-    match keyword_at b i (end_name b i) with
+    match keyword_at b i (scan.past_name b i) with
       | let_keyword   -> true
       | match_keyword -> false
       | no_keyword    -> false
@@ -194,16 +171,11 @@ let check_bar :=
       | _                           -> warn 3 line col
   )
 
-let quotes_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 34 -> quotes_end b (i + 1)
-    | _  -> i
-
 // A run of three or more quotes before a line break opens a multiline
 // string, as lyren/syntax/lexer.lyr reads it. Give the run's width, or 0.
 let text_run :=
   | (b : bytes) (i : u32) : u32 -> (
-    let run := quotes_end b i;
+    let run := scan.past 34 b i;
     match run - i < 3 with
       | true  -> 0
       | false -> match get (b, run) with
@@ -218,9 +190,9 @@ let text_run :=
 // the text runs to the end of the source.
 let text_end :=
   | (b : bytes) (s delimiter line : u32) : (u32, u32, u32, u32) -> (
-    let indent := space b s;
-    let run    := quotes_end b indent;
-    let stop   := newline b s;
+    let indent := scan.past_blanks b s;
+    let run    := scan.past 34 b indent;
+    let stop   := line_stop b s;
     match true with
       | _ when run - indent = delimiter -> (line, s, indent, run)
       | _ when get (b, stop) = 0        -> (line, s, stop,   stop)
@@ -230,11 +202,9 @@ let text_end :=
 // Whether the line from i imports, as let env.std.build.(tool) does. A
 // binding of a path, let env.NAME := VALUE, has its colon after the path.
 let starts_import :=
-  | (b : bytes) (i : u32) : bool -> match pair (b, i + 4) with
-    | 25966 -> match pair (b, i + 6) with
-      | 30254 -> ends_import (get (b, path_end b (i + 8)))
-      | _     -> false
-    | _     -> false
+  | (b : bytes) (i : u32) : bool -> match little.load b (i + 4) = env_word with
+    | true  -> ends_import (get (b, path_end b (i + 8)))
+    | false -> false
 
 let ends_import :=
   | (40 : u32) : bool -> true
@@ -243,7 +213,7 @@ let ends_import :=
 let path_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := get (b, i);
-    match name_part x with
+    match ascii.name x with
       | true  -> path_end b (i + 1)
       | false -> match x with
         | 46 -> path_end b (i + 1)
@@ -254,7 +224,7 @@ let path_end :=
 // indented or start with a closing parenthesis.
 let declaration_start :=
   | (b : bytes) (i : u32) : u32 -> (
-    let start := line_before b (i - 1);
+    let start := scan.back_until 10 b (i - 1);
     match start with
       | 0 -> 0
       | _ -> match get (b, start) with
@@ -262,12 +232,6 @@ let declaration_start :=
         | 41 -> declaration_start b start
         | _  -> start
   )
-
-let line_before :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ when get (b, i - 1) = 10 -> i
-    | _                          -> line_before b (i - 1)
 
 // A declaration on the line after another. Imports may form a group.
 let close_declaration :=
@@ -278,7 +242,7 @@ let close_declaration :=
     | false -> warn 4 line col
 
 // Enter at the next token or line ending. Skip indentation only once.
-let scan :=
+let walk :=
   | (
     b : bytes,
     i : u32,
@@ -293,24 +257,25 @@ let scan :=
       | 47 when get (b, i + 1) = 47 -> (
         let here   := margin (line, base, first, mode);
         let groups := nesting (raw, depth, active);
-        scan (b, newline b i, here, groups, gap, prev)
+        walk (b, line_stop b i, here, groups, gap, prev)
       )
       | _ when x - 10 < 4 -> (
         let start := line_start b i x;
-        let left  := space b start;
+        let left  := scan.past_blanks b start;
         let next  := margin (line + 1, start, left, next_width mode);
         let count := match first = i with
           | true  -> 0
           | false -> gap;
-        scan (b, left, next, nesting (raw, depth, active), count, prev)
+        walk (b, left, next, nesting (raw, depth, active), count, prev)
       )
       | 34 when 0 < text_run b i -> (
         let delimiter := text_run b i;
-        let opening   := newline b i;
+        let opening   := line_stop b i;
         let body      := line_start b opening (get (b, opening));
         let (closing, start, quotes, after) := text_end b body delimiter (line + 1);
-        let here := margin (closing, start, quotes, next_width mode);
-        scan (b, space b after, here, nesting (raw, depth, active), 1, x)
+        let here   := margin (closing, start, quotes, next_width mode);
+        let groups := nesting (raw, depth, active);
+        walk (b, scan.past_blanks b after, here, groups, 1, x)
       )
       | _ -> (
         let col     := i - base + 1;
@@ -319,10 +284,10 @@ let scan :=
           | true  -> pop_matches b active indent
           | false -> active;
         let end := match x with
-          | 34                 -> quoted b (i + 1) x false
-          | 39                 -> quoted b (i + 1) x false
-          | _ when name_part x -> end_name b (i + 1)
-          | _                  -> i + 1;
+          | 34 -> quoted b (i + 1) x false
+          | 39 -> quoted b (i + 1) x false
+          | _ when ascii.name x -> scan.past_name b (i + 1)
+          | _                   -> i + 1;
         let word := match x with
           | 108 -> keyword_at b i end
           | 109 -> keyword_at b i end
@@ -356,32 +321,24 @@ let scan :=
             | true  -> width (x, line, col)
             | false -> checking;
         let current := margin (line, base, first, checked);
-        scan (b, space b end, current, next, 1, x)
+        walk (b, scan.past_blanks b end, current, next, 1, x)
       )
   )
 
 let lint :=
   | (b : bytes) -> (
-    let mode := directive b (bytes "// lint: width=88") 0;
-
-    let left  := space b 0;
+    let mode  := directive b "// lint: width=88" 0;
+    let left  := scan.past_blanks b 0;
     let first := margin (1, 0, left, mode);
-    scan (b, left, first, nesting (0, 0, 0), 0, 0)
+    walk (b, left, first, nesting (0, 0, 0), 0, 0)
   )
 
 // A source over 65535 bytes gets L5 alone. File length is a repository
 // rule, so the linter reads no further.
-let ingest :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295       -> lint b
-      | _ when i = 65535 -> warn 5 1 1
-      | _ -> (
-        let stored := put (b, i, x);
-        ingest b (i + 1)
-      )
-  )
-
 let main :=
-  | (_ : u32) -> ingest (alloc 196610) 0
+  | (_ : u32) -> (
+    let b := alloc 196610;
+    match input.fill_part b 0 65535 with
+      | input.all  _ -> lint b
+      | input.more _ -> warn 5 1 1
+  )

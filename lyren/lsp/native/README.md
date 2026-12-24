@@ -35,7 +35,7 @@ in the order of its README. The builders compile these filters with the
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
-| `lint` | `lint/lint.lyr` |
+| `lint` | `lint/lint.lyr` and the modules of `std` that it imports |
 | `fmt` | `fmt/table.lyr`, `fmt/align.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
