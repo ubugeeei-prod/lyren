@@ -42,8 +42,8 @@ From the repository root, with the client and solver built in `.work`:
 ```
 
 Build the client from `json`, `formula`, `logic`, `paths`, `problem`,
-`phases`, `forged`, `judge`, `wire_bounds`, `wire_split`, `wire` and `main` in
-that order, as described for the solver.
+`phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`, `wire`
+and `main` in that order, as described for the solver.
 
 ## Observations
 
@@ -160,10 +160,10 @@ goal of `chain_tight` leaves no room, so its inner node must state `j + 1 < n`,
 which the adapter does not rebuild (U4). `chain_strict` has room, and its inner
 node states only `j <= n`. The rows with `or` are valid but refused, because the
 adapter states no disjunction (U6). `join_escaped` has popped that fact, and
-rule 12 is unknown there (U3). On the Linux seed `chain_three` needs 4.5 and
-`chain_strict` 4.9 of the 5 billion fuel units of a process. If a change makes
-the adapter dearer, they may end without a line. The input is one little-endian
-frame index followed by the phase B frames.
+rule 12 is unknown there (U3). `chain_three` needs 4.4 and `chain_strict` 4.9 of
+the 5 billion fuel units of a process. If a change makes the adapter dearer, they
+may end without a line. The input is one little-endian frame index followed by the
+phase B frames.
 
 [forged.txt](forged.txt) holds the lines for the frames of
 [forged.lyr](forged.lyr), which only the adapter reads. In frame 0 the first
@@ -201,6 +201,13 @@ session replays an instance whose law has left with its scope.
 For chains they fix every word of a proof from three facts under version 6,
 stop the same search one step earlier and see that version 5 still finds no
 proof. A mismatch traps after the name of the case and the words that came.
+
+[wire_checks.lyr](wire_checks.lyr) has a session for each check of a replay that
+no other session needs. Its forgeries pass all checks but one. Four of them would
+prove a false goal. They bind the variable of a law to an element of another
+sort, use an induction without any case on a carrier without constructors, use
+one on a carrier that may be empty, and take a variable of the problem for the
+input of a case, about which there is a fact.
 
 [wire_bounds.lyr](wire_bounds.lyr) replays one certificate with a product under
 version 7, the bound `i * w + j < h * w` of an index into a grid. Seven others
