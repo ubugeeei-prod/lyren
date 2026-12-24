@@ -172,24 +172,25 @@ the same arena gives the tokens of the clean parse again.
 
 ## Random sources
 
-Last, 2,000 sources of 1 to 63 bytes are drawn from bytes that open and close
-literals, holes, comments, numbers and UTF-8 sequences, with the raw prefix,
-`e` and `-`, U+202E, a combining acute, a byte order mark and `ff` among them.
-A fixed ZX81 generator draws them, so every run lexes the same sources. The
-oracle is the shape of the table, not a second lexer: each token starts where
-the last one ended or after spaces, tabs, line breaks, line comments or a
-leading byte order mark, every token but the end spans at least one byte, and
-the end token closes the table at the source length. Every string token and
-every comment between two tokens must be well-formed UTF-8, checked by the
-table of well-formed sequences in the Unicode standard rather than the lexer's
-arithmetic; since the draw picks single bytes, most multibyte sequences arrive
-cut. None may reach a limit. The main lexer, which left malformed bytes in
-comments, fails the comment check. A lexer that took `$` for trivia fails the
-oracle too, and so would one that looped on an empty token or overran the
-source. The well-formedness check found that an escape took the byte after a
-backslash unchecked, so `"\<ff>"` stayed a string. The loop writes its
-messages only when a check fails, because every string literal allocates when
-it is evaluated and 775 rounds of three messages used up the native arena.
+Last, [tokens_random.lyr](tokens_random.lyr) draws 2,000 sources of 1 to 63
+bytes from bytes that open and close literals, holes, comments, numbers and
+UTF-8 sequences, with the raw prefix, `e` and `-`, U+202E, a combining acute,
+a byte order mark and `ff` among them. A fixed ZX81 generator draws them, so
+every run lexes the same sources. The oracle is the shape of the table, not a
+second lexer: each token starts where the last one ended or after spaces,
+tabs, line breaks, line comments or a leading byte order mark, every token but
+the end spans at least one byte, and the end token closes the table at the
+source length. Every string token and every comment between two tokens must be
+well-formed UTF-8, checked by the table of well-formed sequences in the
+Unicode standard rather than the lexer's arithmetic; since the draw picks
+single bytes, most multibyte sequences arrive cut. None may reach a limit. The
+main lexer, which left malformed bytes in comments, fails the comment check. A
+lexer that took `$` for trivia fails the oracle too, and so would one that
+looped on an empty token or overran the source. The well-formedness check
+found that an escape took the byte after a backslash unchecked, so `"\<ff>"`
+stayed a string. The loop writes its messages only when a check fails, because
+every string literal allocates when it is evaluated and 775 rounds of three
+messages used up the native arena.
 
 ## Replay
 
