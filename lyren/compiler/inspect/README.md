@@ -439,7 +439,7 @@ a failure: [trap.lyr](../../../tests/compiler/inspection/trap.lyr) writes `A`
 before it divides by zero, and its profile ends with `exit 1`. A step
 that fails stops the session with exit 1 before OUTPUT or the profile is
 written. Its standard error names the step and shows what it wrote, such
-as `session: c0 failed` and `E19@37` for a source with an unknown name.
+as `session: c0 failed` and `E19@29` for a source with an unknown name.
 The run limit of the report applies.
 
 Build each tool once, as the [Build](#build) table lists for the three

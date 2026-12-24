@@ -166,13 +166,11 @@ would, followed by the title and hint that lyren check shows for that code.
 Lint runs the [source lint](../lint/README.md#source-lint) and lists every
 warning the same way, L1 to L6. L6 needs the `// lint: width=88` first
 line. Like the editor, the page never runs a repository's own lint rules.
-Diagnostic codes, below the limits, lists the 34 codes C0 can report and
+Diagnostic codes, below the limits, lists the 39 codes C0 can report and
 the six lint codes. Go to the location
 selects the name or numeral at the place of a rejection or the first
-warning, or the character there. For E19 C0 reports the token after the
-unknown name, so the locator points at the name itself, like the lyren
-check renderer. The offsets refer to the program that was checked, so
-the button appears only while the editor still holds that text and
+warning, or the character there. The offsets refer to the program that was
+checked, so the button appears only while the editor still holds that text and
 disappears on the first edit. A trap without a diagnostic is reported
 as a failure, never as a location.
 
