@@ -82,13 +82,15 @@ chmod 700 "$work/lower"
 cmp ../../bootstrap/c0/core/compiler.b0 "$work/compiler.b0"
 "$work/c0" < "$work/lower.lr" > "$work/lower.b0"
 cmp "$work/seed-lower.b0" "$work/lower.b0"
+"$work/c0" < ../../build/native/bind_input.lr | "$work/lower" > "$work/trim"
+chmod 700 "$work/trim"
 {
   cat ../../bootstrap/c0/core/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr
   echo
   cat "$native/linux_x64.lr"
   echo
   cat "$native/compile_entry.lr"
-} > "$work/lyrenc.lr"
+} | "$work/trim" > "$work/lyrenc.lr"
 "$work/c0" < "$work/lyrenc.lr" > "$work/lyrenc.b0"
 mkdir "$work/bin"
 "$work/lower" < "$work/lyrenc.b0" > "$work/bin/lyrenc"
