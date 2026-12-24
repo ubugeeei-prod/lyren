@@ -204,12 +204,12 @@ Status, output and messages must be the same and as expected. This covers the
 arguments, a child, the descriptors, the environment, the streams, traps, exit
 codes and the name in the report about fuel. Programs without host calls also
 run with the buffers of the loader. Their input and output have sizes around
-those of the buffers, and one ends with a trap after it has written. Others
-lose the reader of their output, which must end them with status 1. Then
-`vmmap` looks at a program that has written one byte and waits for the next. No
-memory may be writable and executable, and SIGTERM must end the program. Another
-one writes into its own code. At last the loader has to refuse damaged objects.
-Use the package from the
+those of the buffers, and one ends with a trap after it has written. Others lose
+the reader of their output, which must end them with status 1, or write more
+than their file may hold. Then `vmmap` looks at a program that has written one
+byte and waits for the next. No memory may be writable and executable, and
+SIGTERM must end the program. Another one writes into its own code. At last the
+loader has to refuse damaged objects. Use the package from the
 [workspace build](../../../lyren/build/native_darwin.md#workspace-integration)
 and the linked `host` and `report` with their objects in `work`.
 
