@@ -98,6 +98,25 @@ values above 255 on output or store, overflowing allocation sizes and arena
 exhaustion before modifying storage. Propagate I/O failures. There is no
 pointer arithmetic, resizing, explicit free or persistent state.
 
+### Nested calls
+
+Each call that has not returned holds a frame. A program has 255 frames,
+one of them for `main`, and a call that finds none left stops it. A direct
+call of a function to itself in tail position takes over the frame of its
+caller. So a loop in this form runs for any number of rounds, and every loop
+over data needs it, with the result so far as an input.
+
+~~~lyren
+let sum :=
+  | (data : bytes) (at total : u32) : u32 -> match at = size data with
+    | true  -> total
+    | false -> sum data (at + 1) (total + get (data, at))
+~~~
+
+The last arm could also add `get (data, at)` to the result of `sum`. Then each
+byte keeps a frame, and a text of 254 bytes already stops the program. Calls
+between two functions, also in tail position, hold a frame each.
+
 ## Examples for the complete S0 compiler
 
 Each row adds a function body or expression to the definitions in
@@ -110,7 +129,7 @@ Each row adds a function body or expression to the definitions in
 | first (7, 8) | 7 | first 7 (missing pair) |
 | unwrap (value 5) | 5 | value false (payload type) |
 | unwrap empty | 0 | (match empty with \| empty -> 0) (missing value arm) |
-| (let x = 3; inc x) | 4 | (let x = x; x) (unbound initializer) |
+| (let x := 3; inc x) | 4 | (let x := x; x) (unbound initializer) |
 | roundtrip 255 | 255 | roundtrip 256 (byte trap) |
 | size (alloc 0) | 0 | get (alloc 0, 0) (bounds trap) |
 | (match true with \| true -> 1 \| false -> (1 / 0)) | 1 | 1 / 0 (division trap) |
