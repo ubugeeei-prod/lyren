@@ -1,0 +1,222 @@
+// A program must not notice that lyren-run calls it from memory. Run the same
+// objects from their files and from memory, and compare the exit status, the
+// output and the messages with each other and with what is expected. The
+// arguments are the workspace tools, the directory with the linked host and
+// report fixtures beside their objects, and a fresh directory, all absolute.
+
+// The digest that lyren-run checks: byte + 257 x and byte + 65599 y.
+let digest :=
+  | (b : bytes) (i end x y : u32) : (u32, u32) -> match i = end with
+    | true  -> (x, y)
+    | false -> (
+      let c := get (b, i);
+      digest b (i + 1) end (x * 257 + c) (y * 65599 + c)
+    )
+
+// What lyren-run reads: the length and the digest, then the object.
+let request :=
+  | (object : u32) : u32 -> (
+    let n := length object;
+    let (x, y) := digest (buffer object) 0 n (257 + n) (65599 + n);
+    let words := alloc 12;
+    let _     := store_word words 0 n;
+    let _     := store_word words 4 x;
+    let _     := store_word words 8 y;
+    append (literal words) object
+  )
+
+let under :=
+  | (dir : u32) (name : bytes) : u32 ->
+    cat dir (literal "/") (literal name)
+
+let replaced :=
+  | (h at : u32) (part : bytes) : u32 ->
+    cat (slice h 0 at) (literal part) (slice h (at + size part) (length h))
+
+// Run argv and join its status, its output and its messages.
+let observed :=
+  | (argv input dir : u32) : u32 -> (
+    let status := capture_in argv input dir;
+    let shown  := append (stream 1) (lf 0);
+    cat (digits status) (append (lf 0) shown) (stream 2)
+  )
+
+let expect :=
+  | (actual expected : u32) (name : bytes) : u32 ->
+    match same actual expected with
+      | true  -> 0
+      | false -> (
+        let _ := log (cat (literal name) (literal ":\n") actual);
+        fail "Unexpected behavior."
+      )
+
+// The shell opens the request as descriptor 3 and becomes the loader.
+let from_memory :=
+  | (tools asked path : u32) : u32 -> (
+    let shell := literal "/bin/sh\t-c\texec 3< \"$0\" && exec \"$@\"\t";
+    let start := cat (literal "\t") tools (literal "/lyren-run\t");
+    cat shell asked (append start path)
+  )
+
+let place := new (u32, u32, u32)
+
+// Run the program at path from its file and from the object beside it, with
+// the same arguments and input and each in a directory of its own. The
+// environment holds only LYREN_MARK.
+let both :=
+  | (place (tools, _, dir) : place) (path input : u32) (args expected : bytes) -> (
+    let mark   := literal "-i\tLYREN_MARK=ok\t";
+    let asked  := under dir "request";
+    let _      := save asked (request (file (append path (literal ".o"))));
+    let wanted := literal expected;
+    let more   := literal args;
+    let linked := cat mark path more;
+    let loaded := cat mark (from_memory tools asked path) more;
+    let _      := expect (observed linked input (under dir "linked")) wanted args;
+    expect (observed loaded input (under dir "loaded")) wanted args
+  )
+
+// The host starts itself as a child, waits for it and checks its status,
+// its arguments, its descriptors and its streams. It finds descriptor 3 free.
+// The report checks that a command inherits the environment. The other runs
+// end with a trap or with a status of their own.
+let processes :=
+  | (at : place) -> (
+    let place (_, fixtures, _) := at;
+    let host := under fixtures "host";
+    let _    := both at host 0 "\tparent" "0\n<>\n";
+    let _    := both at host 0 "\toffset" "1\n\n";
+    let _    := both at host 0 "\tcount"  "1\n\n";
+    let _    := both at host 0 "\tlarge"  "1\n\n";
+    let _    := both at host 0 ""         "2\n\n";
+    both at (under fixtures "report") 0 "" "0\n\n"
+  )
+
+// A small program that repeats its input and shows where it ended.
+let echo :=
+  | (_ : u32) : u32 -> (
+    let entry  := "let main :=\n  | (_ : u32) -> echo (read 0)\n\n";
+    let repeat := "let echo :=\n  | (c : u32) : u32 -> match c with\n";
+    let ended  := "    | 4294967295 -> write 33\n";
+    let shown  := "    | _ -> (\n      let _ := write c;\n      echo (read 0)\n    )\n";
+    cat (literal entry) (literal repeat) (append (literal ended) (literal shown))
+  )
+
+let filtered :=
+  | (at : place) (tool : bytes) (input : u32) : u32 -> (
+    let place (tools, _, dir) := at;
+    let path   := under dir "input";
+    let _      := save path input;
+    let status := capture_in (under tools tool) path 0;
+    let _      := ensure (status = 0) "A tool failed.\n";
+    stream 1
+  )
+
+// Operation 45 of the tool helper links PROGRAM.o to PROGRAM. It reports a
+// failure on descriptor 3.
+let published :=
+  | (place (tools, _, dir) : place) (name : bytes) (object : u32) : u32 -> (
+    let path  := under dir name;
+    let _     := save (append path (literal ".o")) object;
+    let shell := literal "/bin/sh\t-c\texec \"$0\" 45 \"$1\" 3>&2\t";
+    let _     := command 0 (cat shell (under tools "lyren-tools\t") path);
+    path
+  )
+
+// Put four instructions at the start of the text: adr x0, . and
+// str w0, [x0], then return 0. The first one that writes ends the program.
+let writes_code :=
+  | (object : u32) : u32 -> (
+    let text := load_word (buffer object) 152;
+    let code := "\x00\x00\x00\x10\x00\x00\x00\xb9\x00\x00\x80\x52\xc0\x03\x5f\xd6";
+    replaced object text code
+  )
+
+// Run a shell script on the linked and on the loaded program.
+let signaled :=
+  | (at : place) (path script : u32) (linked loaded : bytes) : u32 -> (
+    let place (tools, _, dir) := at;
+    let asked  := under dir "request";
+    let _      := save asked (request (file (append path (literal ".o"))));
+    let shell  := cat (literal "/bin/sh\t-c\t") script (literal "\t");
+    let start  := cat shell asked (literal "\t");
+    let loader := append (under tools "lyren-run") (literal "\t");
+    let first  := command (under dir "linked") (append start path);
+    let _      := expect first (literal linked) "a linked program and a signal";
+    let second := command (under dir "loaded") (cat start loader path);
+    expect second (literal loaded) "a loaded program and a signal"
+  )
+
+// The program repeats one byte, so it is running, and waits for the next one.
+// Count the regions of its memory that are writable and executable, then the
+// ones with code but without a file. End it with SIGTERM and print the status.
+let waiting :=
+  | (_ : u32) : u32 -> (
+    let started := "mkfifo p q && { \"$@\" < p > q 3< \"$0\" & exec 9> p 8< q; ";
+    let running := "printf a >&9; head -c 1 <&8; /usr/bin/vmmap $! > map; ";
+    let looked  := "grep -c \" rwx/\" map; grep -c \" r-x/rwx SM=PRV\" map; ";
+    let ended   := "kill -TERM $!; wait $!; echo $?; } 2> /dev/null";
+    let start   := append (literal started) (literal running);
+    cat start (literal looked) (literal ended)
+  )
+
+// Only the loaded program has code without a file. SIGTERM gives the status
+// 143, and SIGBUS after a write into the code 138.
+let signals :=
+  | (at : place) (path object : u32) : u32 -> (
+    let _      := signaled at path (waiting 0) "a0\n0\n143\n" "a0\n1\n143\n";
+    let patch  := published at "patch" (writes_code object);
+    let status := literal "\"$@\" 3< \"$0\" 2> /dev/null; echo $?";
+    signaled at patch status "138\n" "138\n"
+  )
+
+// Nothing of a damaged program may run, so the output stays empty.
+let refused :=
+  | (at : place) (path asked : u32) (reason name : bytes) : u32 -> (
+    let place (tools, _, dir) := at;
+    let file_path := under dir "request";
+    let _         := save file_path asked;
+    let input     := under dir "input";
+    let actual    := observed (from_memory tools file_path path) input 0;
+    let wanted    := cat (literal "126\n\nlyren-run: ") (literal reason) (lf 0);
+    expect actual wanted name
+  )
+
+let refusals :=
+  | (at : place) (path object : u32) : u32 -> (
+    let good    := request object;
+    let b       := buffer object;
+    let text    := load_word b 152;
+    let names   := load_word b 224;
+    let changed := replaced good (12 + text + 20) "\xff";
+    let short   := slice good 0 (length good - 1);
+    let program := request (replaced object 12 "\x02");
+    let unknown := request (replaced object (names + 36) "q");
+    let damaged := "The program is damaged.";
+    let _       := refused at path changed damaged "a changed instruction";
+    let _       := refused at path short   damaged "a missing byte";
+    let _       := refused at path (lf 0) damaged "no object";
+    let _       := refused at path program damaged "an executable";
+    refused at path unknown "Cannot load the program." "an unknown library call"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _     := initialize_driver 0;
+    let _     := ensure (argc 0 = 4) "Expected TOOLS FIXTURES DIRECTORY.\n";
+    let dir   := arg 3;
+    let at    := place (arg 1, arg 2, dir);
+    let _     := command dir (literal "mkdir\tlinked\tloaded");
+    let _     := command dir (literal "ln\t-s\tin\tlinked/alias");
+    let _     := command dir (literal "ln\t-s\tin\tloaded/alias");
+    let _     := processes at;
+    let image := filtered at "c0" (echo 0);
+    let code  := filtered at "darwin_arm64" image;
+    let path  := published at "echo" code;
+    let input := under dir "input";
+    let _     := save input (literal "a\x00\xffz");
+    let _     := both at path input "" "0\na\x00\xffz!\n";
+    let _     := refusals at path code;
+    let _     := signals at path code;
+    out (literal "Loaded programs passed.\n")
+  )

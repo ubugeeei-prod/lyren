@@ -17,17 +17,54 @@ let executable_path :=
     slice (literal path) 0 n
   )
 
-// The tool helper links the lowered object in a private directory, runs
-// it on input and removes the directory again. The object's length frames
-// it from the input. A failing program returns its stdout flagged.
-let run_generated :=
-  | (image input : u32) -> (
-    let lower  := sibling_path (literal "darwin_arm64");
-    let object := require_filter (buffer lower) image;
-    let count  := alloc 4;
-    let _      := store_word count 0 (length object);
-    call_tools 46 0 0 (cat (literal count) object input)
+let lower_image :=
+  | (image : u32) : u32 -> (
+    let lower := sibling_path (literal "darwin_arm64");
+    require_filter (buffer lower) image
   )
+
+// macOS scans a new program file before its first start, which takes longer
+// than most of these programs run. lyren-run loads the object into its own
+// memory instead. It reads the object on descriptor 3, so the program has
+// its input to itself. A failing program returns its stdout flagged.
+let run_generated :=
+  | (image input : u32) : u32 -> (
+    let object := lower_image image;
+    let digest := object_digest (length object) (hash_start object);
+    let loader := sibling_path (literal "lyren-run\x00program");
+    let src    := input_fd input;
+    let code   := input_fd (append digest object);
+    let dst    := io_result (host_memfd "output\x00");
+    let pid    := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (code, 3));
+        exec_filter (buffer loader) src dst
+      )
+      | _ -> (
+        let _ := io_result (host_close code);
+        filter_reply pid src dst
+      )
+  )
+
+// The loader refuses an object of another length or digest.
+let object_digest :=
+  | (n : u32) ((x, y) : (u32, u32)) : u32 -> (
+    let b := alloc 12;
+    let _ := store_word b 0 n;
+    let _ := store_word b 4 x;
+    let _ := store_word b 8 y;
+    literal b
+  )
+
+// What becomes of an image depends on the lowerer, the loader and the
+// symbol that it calls.
+let runner_key :=
+  | (_ : u32) : u32 ->
+    cache_key (tool "darwin_arm64") (tool "lyren-run") (literal "_main")
+
+let publish_program :=
+  | (image path : u32) : u32 -> link_darwin path (lower_image image)
 
 // Write the object beside path, then let the tool helper link it for the
 // active SDK. It checks both Mach-O files before it replaces path, so a
