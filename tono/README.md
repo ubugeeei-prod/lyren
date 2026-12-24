@@ -4,7 +4,7 @@
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
 network, libc or global allocator. Every word of state lives in regions
-the caller owns: an arena of at least 46,808 bytes, the command stream
+the caller owns: an arena of at least 127,456 bytes, the command stream
 and the output region. Exhaustion is reported as a failure code. The
 library itself never allocates.
 
@@ -21,6 +21,8 @@ library itself never allocates.
 | [certificates.lyr](certificates.lyr) | Key of a goal with its facts, and the writer of certificates |
 | [search.lyr](search.lyr) | Candidates of at most two facts, budgets and countermodels |
 | [differences.lyr](differences.lyr) | Chains of any number of natural facts |
+| [pivots.lyr](pivots.lyr) | The simplex method on rows of exact integers |
+| [simplex.lyr](simplex.lyr) | Bounds with division, contradictory facts and products |
 | [cases.lyr](cases.lyr) | Proofs by cases on a disjunction among the facts |
 | [paths.lyr](paths.lyr) | Points, congruence closure and the proofs of paths |
 | [logic.lyr](logic.lyr) | Constructive propositions and Kripke countermodels |
@@ -42,14 +44,15 @@ reports it, and a client should replay it again in its own session.
 ## Build
 
 On Apple silicon, join the library and the process entry, then compile, lower
-and link them. The unit is too large for the plain C0 soon, so use the
+and link them. The unit is too large for the plain C0, so use the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens). M
 names the directory that holds it as `c0_wide`, next to the native lowerer.
 
 ```sh
 bash .x/join.sh tono/{words,terms,forms,linear,numbers,bounds}.lyr \
-  tono/{replay_rules,replay,certificates,search,differences,cases}.lyr \
-  tono/{paths,logic,solve,session,main}.lyr > .work/solver.lyr
+  tono/{replay_rules,replay,certificates,search,differences}.lyr \
+  tono/{pivots,simplex,cases,paths,logic,solve,session}.lyr \
+  tono/main.lyr > .work/solver.lyr
 "$M/c0_wide" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -83,8 +86,9 @@ and `imported ("tono", "words")`. Any other name of the library, such as
 ## Calling Tono from a checker
 
 A checker sends one obligation as one session, reads the answer and
-replays it in a second session. It needs the three public functions and
-no other knowledge of the solver:
+replays it in a second session. [Goals of a program](goals.md) lists what gets an
+answer and how long it takes. The checker needs the three public functions and no
+other knowledge of the solver:
 
 | Function | Use |
 | --- | --- |
@@ -92,7 +96,7 @@ no other knowledge of the solver:
 | `run_session arena input output` | Run the commands, return the number of output words or 0 when the output region is too small |
 | `word_at region i` | Read output word i |
 
-`arena` has at least 46,808 bytes, and more room keeps more proofs in the
+`arena` has at least 127,456 bytes, and more room keeps more proofs in the
 cache. `input` holds exactly the command words. `output` takes at most
 2,052 words per solve, 2 per replay and 3 at the end. The regions must not
 overlap. Their old contents do not matter, and nothing is kept between
@@ -236,13 +240,17 @@ when it is ready for other costs.
 Version 7 takes natural constants up to 4,294,967,295. A larger number is a
 product or a sum of them, and [numbers](#numbers) of 176 bits hold its value.
 The version also adds [rule 11](#bounds-with-products) with bit 2,048 of the
-mask, so mask 4,094 permits every rule. A host can send such a certificate, but
-search does not find one yet and reads no constant of 2^28 or more.
+mask, so mask 4,094 permits every rule. Versions 7 and 8 only replay such a
+certificate. Their search does not find one and reads no constant of 2^28 or more.
 
 Version 8 adds rule 12 with bit 4,096, so mask 8,190 permits every rule. A fact
 of a natural goal can then be a disjunction of comparisons, which search
 [splits](#cases) if the mask permits rules 1, 2, 9 and 12, mask 4,614. In
 earlier versions search makes no use of such a fact.
+
+Version 9 adds no command, sort or rule. With it search finds
+[bounds](#bounds) of rule 11, if the mask permits rules 1 and 11, mask 2,050, and
+reads every constant. A new host should send this version.
 
 ## Sorts and functions
 
@@ -390,26 +398,56 @@ one fact, or of `0 <= v` for one variable, costs one step.
 
 If the goal does not follow, the search repeats its passes with the negated
 goal. They end with values for every variable, which refute the goal unless a
-fact of another shape fails or a value reaches 2^28. Then the assignments below
-go on as in the earlier versions. Contradictory facts have no countermodel, and
-a goal such as `n < m` needs the rule for falsity, which is a later step. So
-search stops there with reason 3. It leaves `1 <= 0` open as well, although
-rule 2 can prove that goal from the same facts.
+fact of another shape fails or a value reaches 2^28. Then the search for
+[bounds](#bounds) goes on, or before version 9 the assignments below.
+Contradictory facts have no countermodel. Before version 9 search stops there with
+reason 3, because no rule of these versions proves every goal from them.
+
+### Bounds
+
+Under version 9 a natural goal that neither the candidates nor the chains prove
+goes to [simplex.lyr](simplex.lyr). This search divides, proves goals from
+contradictory facts and multiplies facts. The goal and the facts can have any
+shape and any constant. It looks for one node of [rule 11](#bounds-with-products):
+
+1. The negated goal and each fact that is a comparison become a row, an
+   expression that is not negative.
+2. Products join them. A product is a row times a variable that occurs in a
+   product, or two rows. Neither row has a product itself. The first round takes
+   only products whose monomials all occur in earlier rows. The second one also
+   takes each product that shares a product of two variables with an earlier row,
+   and repeats this until it finds no more.
+3. The [pivots](pivots.lyr) of the simplex method look for values that satisfy
+   every row. If there are none, one row shows it, and its numbers are the weights
+   of the proof. No number is ever rounded.
+4. The values that satisfy every row can be fractions. Search tries them rounded
+   down and then rounded up. If they refute the goal and keep every fact, they are
+   the countermodel. If not, the second round follows, and after it the assignments
+   below.
+
+A round costs one step and one more for each fact. Each product costs one, taken
+or not. So does each pivot and each row that a pivot changes. A row costs another
+step for each 16 limbs of 16 bits that its products have beyond two for each number.
+Every choice takes the least label, so the pivots end and the answer never varies.
+
+The pivots prove what follows for fractions. Rule 11 then rounds the goal, but
+nothing in between. [Some goals](goals.md#what-stays-open) need more.
 
 ### Cases
 
-Under version 8 a natural goal that is still open goes to
+From version 8 on a natural goal that is still open goes to
 [cases.lyr](cases.lyr), step 4 of the linear arithmetic. The first fact that is
 a disjunction of natural comparisons is replaced by its left side and the goal is
 searched again, then the same with its right side. A case costs one step for the
 new side alone, one for each pair of it with another fact, and then the steps of
-the differences. The [contract](../lyren/.x/spec/13-solver.md#cases) says when
+the differences and of the bounds. With these a side that contradicts the facts
+proves its case. The [contract](../lyren/.x/spec/13-solver.md#cases) says when
 the right case is left out and which answer counts.
 
 | Goal | Facts | Cost | Nodes |
 | --- | --- | --- | --- |
-| `m < n` | `m <= a or m <= b`, `a < n`, `b < n` | 19 | 8 |
-| `i < n` | `i < n or n < i`, `i <= n` | 15 | 7 |
+| `m < n` | `m <= a or m <= b`, `a < n`, `b < n` | 27 | 8 |
+| `i < n` | `i < n or n < i`, `i <= n` | 18 | 7 |
 
 A search assumes at most 64 sides at the same time and stops with reason 4 when
 it needs more. The certificate is a tighter limit for most proofs. The side of a
@@ -428,14 +466,15 @@ several variables only as many as give at most 256 assignments. Each
 assignment costs one step, so a later answer costs at most 256 steps more
 than it would without this pass.
 
-Then natural search assigns each variable from 0 up to the largest
-constant plus one, in stable order. That enumeration can only find a
-countermodel. A goal about at most two eight-bit variables has 256 or
-65,536 assignments, and each one costs a step. If the budget covers them
-all, search writes the rule 3 certificate at once, because its replay
-tries every assignment anyway. Only when the replay refuses it does search
-go through the assignments itself, to name the first one that refutes the
-goal. Neither verdict ever proves a negation.
+Then natural search assigns each variable from 0 up to the largest constant plus
+one, in stable order. From version 9 on it stops after at most 256 assignments,
+because the search for bounds has tried better values before. That enumeration can
+only find a countermodel. A goal about at most two eight-bit variables has 256 or
+65,536 assignments, and each one costs a step. If the budget covers them all,
+search writes the rule 3 certificate at once, because its replay tries every
+assignment anyway. Only when the replay refuses it does search go through the
+assignments itself, to name the first one that refutes the goal. Neither verdict
+ever proves a negation.
 
 ### Cached proofs
 
@@ -571,16 +610,21 @@ original goal. It accepts fewer certificates than replay does.
 
 The arena holds 16 variable slots, 256 terms, 64 facts, 16 scopes and 64
 certificate nodes. The cache key with the goal and every fact in scope fits in
-1,536 words. A combination of more than two facts needs version 6 and uses each
-fact once. The first multiplier of a pair stays below 9. In the worst case 64
-facts and 16 variables take 2,081 steps for the candidates, 1,360 for the
-differences and 1,377 for their countermodel, so a proof fits in 4,096 steps and
-a countermodel may not. Such a search takes about 0.5 of the 5 billion fuel
-units of a process. Cases need more steps, since each one searches again. None
-of 1,435 random problems with 20 to 63 facts, 1 to 63 of them disjunctions, used
-up a process within 4,096 steps, and none of the 12 slowest did within 16,384.
-Products need a constant factor. The eight-bit enumeration stops at two
-variables, which take 0.6 to 1.0 of the 5 billion fuel units of a process.
+1,536 words. A combination of more than two facts needs version 6. The first
+multiplier of a pair stays below 9. In the worst case 64 facts and 16 variables
+take 2,081 steps for the candidates, 1,360 for the differences and 1,377 for their
+countermodel, so a proof by differences fits in 4,096 steps. A search for bounds
+has at most 96 rows and 32 columns, one for the constant, each variable and each
+product of two. Rows and products beyond that are left out. A countermodel has one
+word for each value.
+
+[main.lyr](main.lyr) asks for 4 MiB, which gives the process 20 billion fuel units
+for all of its frames. The costliest of 2,614 random problems with up to 60 facts
+took 5.3 of them within 4,096 steps, about 0.14 s. One of these problems used up
+the process within 16,384 steps. A process that ends in this way exits with 1 and
+does not answer the frame. The eight-bit enumeration stops at two variables, which
+take 0.6 to 1.0 billion.
+
 Propositions have countermodels of at most three worlds and no proofs. Functions
 take and return elements, not naturals, words or proofs, so a path and a
 comparison share no term. A term has at most 64 levels, and a certificate form
@@ -588,13 +632,13 @@ with more is malformed. A session has 16 constructors and a certificate 16
 variables of its own. Rational and polynomial theories are not implemented. The
 [linear arithmetic](../lyren/.x/spec/13-solver.md#linear-arithmetic) of the
 contract lifts several of these limits in
-[steps](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic), of which
-version 6 has the first and version 8 the fourth. The
+[steps](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic). Integers below
+zero are the one that is left. The
 [kernel adapter](kernel.md#what-the-kernel-lacks) rebuilds fewer certificates
 than replay accepts.
 
-The solver is about 189 KB of source with 33,048 tokens. The wide compiler
+The solver is about 230 KB of source with 41,200 tokens. The wide compiler
 reads 655,359 bytes and 163,838 tokens, so a further theory fits in the same
 unit. [lyren build](../lyren/build/README.md#limits-of-a-target) has the same
 limits and runs an image of at most 65,536 instructions. The one of the solver
-has about 37,200.
+has about 42,500.

@@ -36,12 +36,13 @@ premise that several nodes share is written once per use. The kernel's
 depth guard of 40 limits numerals to 24 and nested path rules to about as
 many. A chain of ten facts passes, since it nests four rules deep. Each
 run checks one selected frame, so one obligation never uses the fuel of
-another. The costliest frame of the scenarios takes 4.9 of the 5 billion fuel
-units, which is less than 0.2 s on Apple silicon. Propositions have no
+another. The costliest frame of the scenarios takes 5.4 of the 10 billion fuel
+units of the adapter, which is less than 0.2 s on Apple silicon. Propositions have no
 reconstruction: their connectives become terms every printer refuses, so a
 replay that states one is refused with reason 6. That includes a disjunction of
 comparisons among the facts, so no proof by [cases](README.md#cases) reaches the
-kernel yet.
+kernel yet. Neither does one with [bounds](README.md#bounds), since rule 11 has no
+reconstruction (reason 3).
 
 ## Induction in the kernel
 
@@ -99,7 +100,8 @@ cause of each gap.
 
 | Certificate | Refusal | Cause |
 | --- | --- | --- |
-| A chain of four or more natural facts | E39 | Capacity, as for the weights below. A chain of three needs 4.3 to 5.3 of the 5 billion fuel units. `chain_three` and `chain_strict` pass, but `i < n` from `i < j`, `j < k` and `k < n` ends the process without a verdict. More facts in scope or larger numerals can also fill the arena. |
+| A chain of four or more natural facts | E39 | Capacity, as for the weights below. A chain of three passes and needs 4.3 to 5.4 billion fuel units, for which the adapter asks for 2 MiB. More facts in scope or larger numerals can also fill the arena. |
+| A node of bounds, rule 11 | U3 | Arithmetic on naturals: sums and products with their laws, their order, and that a comparison holds or fails. The adapter would need a proof that the terms add up to less than zero. |
 | A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n`, or the inner node `j + 1 < n` of `chain_tight` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
 | Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |
 | Constant above 24 | U7 | Arithmetic on `nat` literals. The kernel holds a literal of any size but has no successor, sum or order on it. Its depth guard of 40 counts each successor of a numeral. |
@@ -110,8 +112,8 @@ The gap of weights is not a missing rule. Two bounds add up without an axiom
 once each variable comes with its own induction principle, the usual
 definition of a natural. The proof has to move one summand past another:
 
-- The lemmas before that step use 3.6 of the 5 billion fuel units of a
-  process, 1.6 of them for the prelude that the adapter prints today.
+- The lemmas before that step use 3.6 billion fuel units, 1.6 of them for the
+  prelude that the adapter prints today.
 - The step itself fills the arena of 960,000 bytes (E39), even when every
   lemma it uses is assumed.
 

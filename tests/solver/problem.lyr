@@ -2,8 +2,9 @@
 // with the client's own evaluator. Facts receive stable identities
 // 1, 2, ... in order. Rows of another sort are unsupported here.
 let env.package.solver.formula.(
-  declared, digits_value, emit, find_name, load_word, parse_comparisons, row_sort,
-  store_word, undeclared, undefined, unsupported, unsupported_row,
+  clear_value, declared, emit, find_name, load_word, no_word, parse_comparisons,
+  read_decimal, row_sort, set_value, store_word, undeclared, undefined, unsupported,
+  unsupported_row, word,
 )
 let env.package.solver.json
 let env.package.solver.json.(member, string_span)
@@ -108,7 +109,7 @@ let {super} emit_preamble :=
     let _ := emit ctx commands 1;
     let _ := emit ctx commands 1;
     let _ := match sort_id with
-      | 1 -> emit ctx commands 8
+      | 1 -> emit ctx commands (natural_version text row end)
       | 3 -> emit ctx commands 2
       | 4 -> emit ctx commands (abstract_version symbols builders)
       | _ -> emit ctx commands 1;
@@ -120,10 +121,20 @@ let {super} emit_preamble :=
     formula_at text ctx commands goal end
   )
 
-// Naturals use version 8, whose search chains any number of facts and splits a
-// disjunction, and words version 1. Paths need version 3, symbols version 4 and
-// constructors or laws version 5. A row with laws lists its constructors, even
-// when it has none.
+// Naturals use version 9, whose search chains any number of facts, finds bounds and
+// splits a disjunction. A row can ask for an older version.
+let natural_version :=
+  | (text : bytes) (row end : u32) : u32 -> (
+    let own := member text row end "version";
+    match own with
+      | 0 -> 9
+      | _ -> match read_decimal text own (json.scalar_end text own end) 0 with
+        | word n  -> n
+        | no_word -> 0
+  )
+
+// Words use version 1. Paths need version 3, symbols version 4 and constructors or
+// laws version 5. A row with laws lists its constructors, even when it has none.
 let abstract_version :=
   | (symbols builders : u32) : u32 -> match builders with
     | 0 -> match symbols with
@@ -281,7 +292,7 @@ let {super} clear_values :=
   | (ctx : bytes) (i : u32) : u32 -> match i with
     | _ when i = load_word ctx 3 -> 0
     | _ -> (
-      let _ := store_word ctx ((16 + (i * 4)) + 3) 4294967295;
+      let _ := clear_value ctx i;
       clear_values ctx (i + 1)
     )
 
@@ -294,7 +305,7 @@ let {super} load_model :=
       let slot := load_word results at;
       let _    := match slot with
         | _ when slot < (load_word ctx 3) ->
-          store_word ctx ((16 + (slot * 4)) + 3) (load_word results (at + 1))
+          set_value ctx slot (load_word results (at + 1))
         | _                               -> undefined ctx;
       load_model ctx results (at + 2) (count - 1)
     )
@@ -304,13 +315,11 @@ let model_member :=
     let key_stop    := json.string_end text (p + 1) end;
     let value       := json.member_value text p     end;
     let digits_stop := json.scalar_end   text value end;
-    let n           := digits_value text value digits_stop 0;
     let _           := match find_name text ctx (p + 1) ((key_stop - p) - 2) 0 with
-      | declared i -> store_word ctx ((16 + (i * 4)) + 3) n
+      | declared i -> match read_decimal text value digits_stop 0 with
+        | word n  -> set_value ctx i n
+        | no_word -> undefined ctx
       | undeclared -> undefined ctx;
-    let _ := match n with
-      | _ when n < 268435456 -> 0
-      | _                    -> undefined ctx;
     value
   )
 

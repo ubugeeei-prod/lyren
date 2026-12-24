@@ -1,32 +1,87 @@
-// Proofs by cases on a disjunction among the facts, and the dispatch of natural
-// goals. A disjunction of comparisons gives no row. If the facts as they stand
+// The dispatch of natural goals and the proofs by cases on a disjunction among the
+// facts. A disjunction of comparisons gives no row. If the facts as they stand
 // do not prove the goal, the search takes the first disjunction and proves the
 // goal twice, once from each side.
 //
 // While a side is assumed, the form of the fact stands there, so the facts keep
 // their number and order. A side can be a disjunction again.
 let env.package.certificates
-let env.package.certificates.(goal_finish, goal_start)
-let env.package.differences.(no_proof, prove_open, refute_open)
+let env.package.certificates.(goal_finish, goal_start, permits)
+let env.package.differences.(no_proof, prove_route, refute_route, served_ends)
 let env.package.forms
-let env.package.linear.(copy_row, proposition_row)
-let env.package.search.(keep_row, keep_rows)
-let env.package.terms.(splits)
+let env.package.search
+let env.package.simplex
+let env.package.terms.(seeks_bounds, splits)
+let env.package.words
 let env.package.words.(assumption_count, instance_base, seen_base, set_word, word_at)
 
-let natural_form :=
-  | (arena : bytes) (at : u32) : bool -> match word_at arena at with
-    | 12 -> match natural_form arena (at + 1) with
-      | true  -> natural_form arena (forms.end arena (at + 1))
-      | false -> false
-    | _  -> forms.compared_sort arena at = 1
+// Search a proof from the facts as they stand. If side is a fact, a search before
+// failed with another form of it alone.
+//
+// Status 0 is a proof and its node, status 2 a countermodel and status 3 an open
+// problem and its reason, 1 for a spent budget and 3 for facts that contradict each
+// other, of which no goal follows before version 9. Any other end is no_proof.
+let prove_open :=
+  | (arena : bytes) (budget order spent side : u32) : (u32, u32, u32) -> (
+    let (status, detail, after) := prove_linear arena budget order spent side;
+    let open := match status with
+      | 3 -> detail = 3
+      | _ -> status = no_proof;
+    let more := match open with
+      | true  -> simplex.serves arena
+      | false -> false;
+    match more with
+      | true  -> simplex.prove arena budget after
+      | false -> (status, detail, after)
+  )
+
+// The candidates are the empty premise, each fact, then each pair of facts, and a
+// chain comes last. Only the candidates with the fact side are new.
+let prove_linear :=
+  | (arena : bytes) (budget order spent side : u32) : (u32, u32, u32) -> (
+    let count := match permits arena 2 with
+      | true  -> assumption_count arena
+      | false -> 0;
+    let candidates := match true with
+      | _ when search.goal_missing arena -> 0
+      | _ when permits arena 4 -> match side < count with
+        | true  -> count
+        | false -> count + 1 + count * (count - 1) / 2
+      | _                      -> 0;
+    let limit := words.smaller (budget - spent) candidates;
+    let (chosen, first, second) := match order with
+      | 0 -> search.forward_success arena 0 limit count side
+      | _ -> search.reverse_success arena limit count side (limit, 0, 0);
+    let (source, target) := served_ends arena;
+    match true with
+      | _ when chosen < limit     -> (
+        let node := search.emit_linear arena chosen count side first second;
+        (0, node, spent + chosen + 1)
+      )
+      | _ when limit < candidates -> (3, 1, budget)
+      | _ when source = 17 -> (no_proof, 0, spent + candidates)
+      | _ -> prove_route arena source target budget (spent + candidates)
+  )
+
+// Search a countermodel after prove_open has found no proof.
+let refute_open :=
+  | (arena : bytes) (budget spent : u32) : (u32, u32, u32) -> (
+    let (source, target) := served_ends arena;
+    match true with
+      | _ when simplex.serves arena ->
+        search.natural_countermodel arena (budget - spent) spent
+      | _ when source = 17 -> search.natural_countermodel arena (budget - spent) spent
+      | _ when search.facts_of_sort arena 1 0 ->
+        refute_route arena source target budget spent
+      | _                                     -> (3, 2, spent)
+  )
 
 // The first fact from fact j on that a case can split, or the number of facts.
 let next_split :=
   | (arena : bytes) (j : u32) : u32 -> match true with
     | _ when j = assumption_count arena -> j
     | _ when forms.compared_sort arena (certificates.fact_form arena j) = 0 ->
-      match natural_form arena (certificates.fact_form arena j) with
+      match search.natural_form arena (certificates.fact_form arena j) with
         | true  -> j
         | false -> next_split arena (j + 1)
     | _ -> next_split arena (j + 1)
@@ -45,20 +100,20 @@ let case_node :=
       )
   )
 
-// Let fact j stand in this form from now on, with the row of it. The node is the word of the table
-// that cite_form keeps, 0 for a form that no node states yet.
+// Let fact j stand in this form from now on, with the row of it. The node is the
+// word of the table that cite_form keeps, 0 for a form that no node states yet.
 let set_fact :=
   | (arena : bytes) (j form node : u32) : u32 -> (
     let _ := set_word arena (instance_base + j) form;
     let _ := set_word arena (seen_base     + j) node;
-    keep_row arena j
+    search.keep_row arena j
   )
 
 // The fact to split now, or the number of facts. Rules 1, 2, 9 and 12, mask
 // 4,614, are needed to split.
 let split_choice :=
   | (arena : bytes) : u32 -> match splits arena with
-    | true  -> match certificates.permits arena 4614 with
+    | true  -> match permits arena 4614 with
       | true  -> next_split arena 0
       | false -> assumption_count arena
     | false -> assumption_count arena
@@ -109,17 +164,20 @@ let prove_or_split :=
       )
   )
 
+// Before version 9 only a goal with a row of its own is searched.
 let {package} solve_natural :=
-  | (arena : bytes) (budget order : u32) : (u32, u32, u32) ->
-    match proposition_row arena goal_start 0 with
-      | 0 -> (3, 2, 0)
-      | _ -> (
-        let count := assumption_count arena;
-        let _     := copy_row arena 44 0;
-        let _     := keep_rows arena 0;
-        let _     := certificates.open_proof arena;
-        let (status, detail, cost) := prove_or_split arena budget order 0 count 64;
-        match status with
-          | 0 -> certificates.close_proof arena cost
-          | _ -> (status, detail, cost)
-      )
+  | (arena : bytes) (budget order : u32) : (u32, u32, u32) -> (
+    let count  := assumption_count arena;
+    let _      := search.keep_goal arena;
+    let _      := search.keep_rows arena 0;
+    let _      := certificates.open_proof arena;
+    let served := match search.goal_missing arena with
+      | true  -> seeks_bounds arena
+      | false -> true;
+    let (status, detail, cost) := match served with
+      | true  -> prove_or_split arena budget order 0 count 64
+      | false -> (3, 2, 0);
+    match status with
+      | 0 -> certificates.close_proof arena cost
+      | _ -> (status, detail, cost)
+  )

@@ -11,49 +11,63 @@ let env.package.numbers.(limb_count, put_number)
 let env.package.words
 let env.package.words.(node_field, word_at)
 
-let zero_cell := 4 * words.factor_base
+let {package} zero_cell := 4 * words.factor_base
 
-let one_cell  := zero_cell + 24
+let {package} one_cell  := zero_cell + 24
 
-let cell_at :=
+let {package} cell_at :=
   | (r k : u32) -> 4 * words.table_base + 768 * r + 24 * k
 
-let column_count :=
+let {package} column_count :=
   | (arena : bytes) -> word_at arena (words.number_base + 1)
 
-let monomial :=
+let {package} monomial :=
   | (arena : bytes) (k : u32) -> word_at arena (words.column_base + k)
 
 // Keep no column but the first one, which holds the constants.
-let open_numbers :=
+let {package} open_numbers :=
   | (arena : bytes) : u32 -> (
     let _ := words.clear arena words.number_base 4;
-    let _ := put_number arena zero_cell 0 0;
-    let _ := put_number arena one_cell  0 1;
-    column_of arena 0 0
+    let _ := open_cells arena;
+    column_of arena 0
   )
 
-// The column of a monomial, which is column k or a later one. A new monomial
-// takes the next free column.
-let column_of :=
+// Write zero and one, and forget that a number had no room.
+let {package} open_cells :=
+  | (arena : bytes) : u32 -> (
+    let _ := words.set_word arena words.number_base 0;
+    let _ := put_number arena zero_cell 0 0;
+    put_number arena one_cell 0 1
+  )
+
+// The column of a monomial from column k on, or the count of the columns.
+let {package} place_of :=
   | (arena : bytes) (code k : u32) : u32 -> match true with
-    | _ when k < column_count arena -> match monomial arena k = code with
-      | true  -> k
-      | false -> column_of arena code (k + 1)
-    | _ when k = words.column_limit -> numbers.spoil arena
-    | _ -> (
-      let _ := words.set_word arena (words.column_base + k) code;
-      words.set_word arena (words.number_base + 1) (k + 1) - 1
-    )
+    | _ when k = column_count arena  -> k
+    | _ when monomial arena k = code -> k
+    | _                              -> place_of arena code (k + 1)
+
+// The column of a monomial. A new monomial takes the next free one.
+let column_of :=
+  | (arena : bytes) (code : u32) : u32 -> (
+    let k := place_of arena code 0;
+    match true with
+      | _ when k < column_count arena -> k
+      | _ when k = words.column_limit -> numbers.spoil arena
+      | _ -> (
+        let _ := words.set_word arena (words.column_base + k) code;
+        words.set_word arena (words.number_base + 1) (k + 1) - 1
+      )
+  )
 
 // The code of a product of two monomials, which has at most two factors.
-let product_code :=
+let {package} product_code :=
   | (arena : bytes) (x y : u32) : u32 -> match true with
     | _ when words.smaller x y = 0 -> words.larger x y
     | _ when words.larger x y < 32 -> words.larger x y + 32 * words.smaller x y
     | _                            -> numbers.spoil arena
 
-let clear_numbers :=
+let {package} clear_numbers :=
   | (arena : bytes) (r k : u32) : u32 -> match k = words.column_limit with
     | true  -> r
     | false -> (
@@ -61,7 +75,7 @@ let clear_numbers :=
       clear_numbers arena r (k + 1)
     )
 
-let negate_numbers :=
+let {package} negate_numbers :=
   | (arena : bytes) (r k : u32) : u32 -> match k = column_count arena with
     | true  -> r
     | false -> (
@@ -80,14 +94,16 @@ let add_monomial :=
 // Add the product of two numbers times a monomial to row r.
 let add_number :=
   | (arena : bytes) (r code x y : u32) : u32 -> (
-    let p := cell_at r (column_of arena code 0);
+    let p := cell_at r (column_of arena code);
     numbers.fuse arena p p one_cell x y one_cell
   )
 
-// Add the product of the rows x and y, from column j of x on, to row r.
-let add_product :=
+// Add the product of the rows x and y, from column j of x on, to row r. Nothing
+// counts any more once a number or a column has no room.
+let {package} add_product :=
   | (arena : bytes) (r x y j : u32) : u32 -> match true with
     | _ when j = column_count arena             -> r
+    | _ when numbers.spoiled arena              -> r
     | _ when limb_count arena (cell_at x j) = 0 -> add_product arena r x y (j + 1)
     | _ -> (
       let _ := add_multiple arena r (cell_at x j) (monomial arena j) y 0;
@@ -95,7 +111,7 @@ let add_product :=
     )
 
 // Add row y, from its column k on, times a number and a monomial to row r.
-let add_multiple :=
+let {package} add_multiple :=
   | (arena : bytes) (r factor code y k : u32) : u32 -> match true with
     | _ when k = column_count arena -> r
     | _ when limb_count arena (cell_at y k) = 0 ->
@@ -157,7 +173,7 @@ let add_scaled :=
 
 // Write the value of a term to a cell and return its end. A variable has its
 // value in the model. Each level of the term takes one more cell behind.
-let value_of :=
+let {package} value_of :=
   | (arena : bytes) (at p : u32) : u32 -> (
     let kind    := word_at arena at;
     let operand := word_at arena (at + 2);
@@ -199,7 +215,7 @@ let comparison_row :=
 // negation of the conclusion and from 18 on for a premise. The negation of
 // 0 <= E is 0 <= -E - 1. No factor is negative where every premise holds and
 // the conclusion fails.
-let factor_row :=
+let {package} factor_row :=
   | (arena : bytes) (code at r : u32) : u32 -> match code < 17 with
     | true  -> (
       let _ := clear_numbers arena r 0;

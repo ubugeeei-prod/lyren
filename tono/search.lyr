@@ -8,15 +8,19 @@
 // with reason 1 budget, 2 unsupported, 3 no derivation within the bounded
 // search, 4 capacity, 5 a certificate that failed its own replay or 6 no
 // countermodel in a theory that proves nothing yet.
+let env.package.bounds
 let env.package.certificates
 let env.package.certificates.(goal_finish, goal_start, permits, room_for)
+let env.package.forms
 let env.package.forms.(compared_sort, operand_start)
 let env.package.linear
 let env.package.linear.(row_entry)
+let env.package.numbers
+let env.package.terms.(seeks_bounds)
 let env.package.words
 let env.package.words.(
   assumption_count, certificate_base, exact_limit, magnitude, negative, row_width,
-  set_word, smaller, table_base,
+  set_word, smaller,
 )
 
 let {package} facts_of_sort :=
@@ -25,6 +29,21 @@ let {package} facts_of_sort :=
     | _ when compared_sort arena (certificates.fact_form arena j) = sort_id ->
       facts_of_sort arena sort_id (j + 1)
     | _                                                                     -> false
+
+// Whether a form compares naturals or joins such comparisons by `or`.
+let {package} natural_form :=
+  | (arena : bytes) (at : u32) : bool -> match words.word_at arena at with
+    | 12 -> match natural_form arena (at + 1) with
+      | true  -> natural_form arena (forms.end arena (at + 1))
+      | false -> false
+    | _  -> compared_sort arena at = 1
+
+let {package} facts_natural :=
+  | (arena : bytes) (j : u32) : bool -> match true with
+    | _ when j = assumption_count arena -> true
+    | _ when natural_form arena (certificates.fact_form arena j) ->
+      facts_natural arena (j + 1)
+    | _                                                          -> false
 
 let fact_mask :=
   | (arena : bytes) (i at mask : u32) : u32 -> match i = assumption_count arena with
@@ -61,17 +80,54 @@ let fact_bound :=
       fact_bound arena (i + 1) (certificates.next_fact arena at) wider
     )
 
+// 1 when a comparison or a disjunction holds under the current assignment, 0 when
+// it fails and 2 when a number has no room. From version 9 on, wide numbers follow
+// where the exact range ends.
+let truth_at :=
+  | (arena : bytes) (at : u32) : u32 -> match linear.low_byte arena at with
+    | 12 -> (
+      let left  := truth_at arena (at + 1);
+      let right := truth_at arena (forms.end arena (at + 1));
+      match smaller left right with
+        | 0 -> words.larger left right
+        | _ -> smaller left right
+    )
+    | _  -> (
+      let truth := linear.holds arena at;
+      match truth with
+        | 2 when seeks_bounds arena -> holds_widely arena at
+        | _                         -> truth
+    )
+
+// The rows and columns of a table stay as they are.
+let holds_widely :=
+  | (arena : bytes) (at : u32) : u32 -> (
+    let p      := bounds.one_cell + 24;
+    let next   := p + 24;
+    let _      := bounds.open_cells arena;
+    let middle := bounds.value_of arena (at + 1) p;
+    let _      := numbers.negate arena p;
+    let _      := bounds.value_of arena middle next;
+    let one    := bounds.one_cell;
+    let _      := numbers.fuse arena p p one next one one;
+    let below  := get (arena, p);
+    match true with
+      | _ when numbers.spoiled arena      -> 2
+      | _ when words.word_at arena at = 7 -> 1 - below
+      | _ -> smaller (numbers.limb_count arena p) (1 - below)
+  )
+
 // Whether the facts from fact j on hold under the current assignment.
 let facts_hold :=
   | (arena : bytes) (j count : u32) : bool -> match j = count with
     | true  -> true
-    | false -> match linear.holds arena (certificates.fact_form arena j) with
+    | false -> match truth_at arena (certificates.fact_form arena j) with
       | 1 -> facts_hold arena (j + 1) count
       | _ -> false
 
 // Whether the assignment refutes the goal and keeps every fact.
 let {package} refutes_goal :=
-  | (arena : bytes) : bool -> match linear.holds arena goal_start with
+  | (arena : bytes) : bool -> match truth_at arena goal_start with
     | 0 -> facts_hold arena 0 (assumption_count arena)
     | _ -> false
 
@@ -114,9 +170,9 @@ let any_weight :=
   | (arena : bytes) (goal premise : u32) : u32 ->
     linear_weight arena goal premise 0 1 (exact_limit - 1)
 
-// The row of fact j is row kept_rows + j. These rows lie in the region of the
-// wide rows, which is free until a replay.
-let {package} kept_rows := (table_base - words.row_base + row_width - 1) / row_width
+// The row of fact j is row kept_rows + j, in the numbering from row_base on.
+let {package} kept_rows :=
+  (words.kept_base - words.row_base + row_width - 1) / row_width
 
 // Read the present form of fact j once, so that no pair has to. A fact of another
 // sort or with a number out of range becomes 0 <= 2^28, which is true and proves
@@ -141,6 +197,20 @@ let {package} keep_rows :=
       let _ := keep_row arena j;
       keep_rows arena (j + 1)
     )
+
+// Read the goal into row 44. A goal with a product or a large number has no such
+// row. Then a constant beyond every exact one stands there.
+let {package} keep_goal :=
+  | (arena : bytes) : u32 -> (
+    let stop := linear.proposition_row arena goal_start 0;
+    let _    := linear.copy_row arena 44 0;
+    match stop with
+      | 0 -> set_word arena (linear.row_at 44) 2147483648
+      | _ -> 0
+  )
+
+let {package} goal_missing :=
+  | (arena : bytes) : bool -> row_entry arena 44 0 = 2147483648
 
 // Pair p of n facts in the stable order (0, 1), (0, 2), ..., (1, 2), ...
 let pair_of :=
@@ -294,56 +364,56 @@ let corner_place :=
     | _ when corner arena i = x     -> i
     | _                             -> corner_place arena x (i + 1)
 
-// Add a value below the radix, unless it is known or 16 are.
+// Add a value that is not above the last one, unless it is known or 16 are.
 let add_corner :=
-  | (arena : bytes) (radix x : u32) : u32 -> (
+  | (arena : bytes) (last x : u32) : u32 -> (
     let n := corner_count arena;
     match true with
       | _ when n = 16 -> n
       | _ when corner_place arena x 0 < n -> n
-      | _ when x < radix -> (
+      | _ when last < x -> n
+      | _ -> (
         let _ := set_word arena (certificate_base + 1 + n) x;
         set_word arena certificate_base (n + 1)
       )
-      | _                -> n
   )
 
 // Add the constants of a comparison or a numeric term. Return its end.
 let add_constants :=
-  | (arena : bytes) (radix at : u32) : u32 -> (
+  | (arena : bytes) (last at : u32) : u32 -> (
     let kind := words.word_at arena at;
     match kind with
       | 1 -> at + 3
       | 2 -> (
         let c := words.word_at arena (at + 2);
-        let _ := add_corner arena radix c;
-        let _ := add_corner arena radix (c + 1);
-        let _ := add_corner arena radix (c - 1);
+        let _ := add_corner arena last c;
+        let _ := add_corner arena last (c + 1);
+        let _ := add_corner arena last (c - 1);
         at + 3
       )
       | _ -> (
-        let middle := add_constants arena radix (operand_start kind at);
-        add_constants arena radix middle
+        let middle := add_constants arena last (operand_start kind at);
+        add_constants arena last middle
       )
   )
 
 let add_fact_constants :=
-  | (arena : bytes) (radix left at : u32) : u32 -> match left with
+  | (arena : bytes) (last left at : u32) : u32 -> match left with
     | 0 -> at
     | _ -> (
-      let _ := add_constants arena radix (at + 2);
-      add_fact_constants arena radix (left - 1) (certificates.next_fact arena at)
+      let _ := add_constants arena last (at + 2);
+      add_fact_constants arena last (left - 1) (certificates.next_fact arena at)
     )
 
 let find_corners :=
-  | (arena : bytes) (radix : u32) : u32 -> (
+  | (arena : bytes) (last : u32) : u32 -> (
     let _     := set_word arena certificate_base 0;
-    let _     := add_corner arena radix 0;
-    let _     := add_corner arena radix 1;
-    let _     := add_corner arena radix (radix - 1);
-    let _     := add_constants arena radix goal_start;
+    let _     := add_corner arena last 0;
+    let _     := add_corner arena last 1;
+    let _     := add_corner arena last last;
+    let _     := add_constants arena last goal_start;
     let count := assumption_count arena;
-    let _     := add_fact_constants arena radix count (certificates.facts_start arena);
+    let _     := add_fact_constants arena last count (certificates.facts_start arena);
     corner_count arena
   )
 
@@ -375,14 +445,14 @@ let assign_corners :=
 // no model was found. Without slots, or if the corners are all values there
 // are, nothing is gained and the pass is left out.
 let try_corners :=
-  | (arena : bytes) (budget mask radix : u32) : (u32, u32) -> (
+  | (arena : bytes) (budget mask last : u32) : (u32, u32) -> (
     let slots := linear.bit_count mask;
-    let width := corner_width (find_corners arena radix) slots;
+    let width := corner_width (find_corners arena last) slots;
     match true with
-      | _ when slots = 0     -> (2, 0)
-      | _ when width = radix -> (2, 0)
-      | _ when width < 2     -> (2, 0)
-      | _                    -> corner_assignments arena budget mask width 0
+      | _ when slots = 0        -> (2, 0)
+      | _ when width = last + 1 -> (2, 0)
+      | _ when width < 2        -> (2, 0)
+      | _                       -> corner_assignments arena budget mask width 0
   )
 
 let corner_assignments :=
@@ -405,16 +475,40 @@ let natural_assignments :=
         | _ -> natural_assignments arena budget spent mask radix (k + 1)
       | _ -> (3, 3, spent + k)
 
-// Bounds are read only after every fact is known to compare naturals.
+// The last value that a search for a countermodel tries: one above the constants
+// of the problem. Version 9 tries every word if a constant is as large as the exact
+// range, and otherwise at least 3.
+let last_value :=
+  | (arena : bytes) : u32 -> (
+    let (_, own) := constant_bound arena goal_start 0;
+    let highest := fact_bound arena 0 (certificates.facts_start arena) own;
+    match true with
+      | _ when highest < exact_limit -> match seeks_bounds arena with
+        | true  -> words.larger 3 (highest + 1)
+        | false -> highest + 1
+      | _ when seeks_bounds arena    -> 4294967295
+      | _                            -> highest + smaller 1 (4294967295 - highest)
+  )
+
+// How many values, from zero on, the enumeration behind the corners gives each
+// slot. Version 9 stops at 256 assignments. The versions before it go on, but no
+// problem with a constant of the last word has a model there.
+let value_count :=
+  | (arena : bytes) (last slots : u32) : u32 -> match true with
+    | _ when seeks_bounds arena -> corner_width (smaller 255 last + 1) slots
+    | _ when last = 4294967295  -> 1
+    | _                         -> last + 1
+
+// Constants are read only after every fact is known to compare naturals.
 let {package} natural_countermodel :=
   | (arena : bytes) (budget spent : u32) : (u32, u32, u32) ->
     match facts_of_sort arena 1 0 with
       | false -> (3, 2, spent)
       | true  -> (
-        let (_, own) := constant_bound arena goal_start 0;
-        let radix := 2 + fact_bound arena 0 (certificates.facts_start arena) own;
+        let last  := last_value arena;
         let mask  := key_mask arena;
-        let (outcome, tried) := try_corners arena budget mask radix;
+        let radix := value_count arena last (linear.bit_count mask);
+        let (outcome, tried) := try_corners arena budget mask last;
         let after := spent + tried;
         match outcome with
           | 0 -> emit_countermodel arena mask after
@@ -463,7 +557,7 @@ let {package} solve_wrapping :=
 
 let solve_bytes :=
   | (arena : bytes) (budget mask : u32) : (u32, u32, u32) -> (
-    let (outcome, tried) := try_corners arena budget mask 256;
+    let (outcome, tried) := try_corners arena budget mask 255;
     let cost := tried + byte_assignments (linear.bit_count mask);
     match true with
       | _ when outcome = 0   -> emit_countermodel arena mask tried
