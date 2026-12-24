@@ -1,8 +1,9 @@
 # Workspace visibility fixtures
 
-Build the interface filter from `lyren/build/interfaces/input.lyr`, a blank
-line, then `lyren/build/interfaces.lyr`. The input helper can also be a library
-dependency of the interfaces binary. Build `fixtures.lyr` on its own.
+These cases hold for a unit without imports. The files `input.lyr`,
+`scan.lyr` and `modules.lyr` in `lyren/build/interfaces/` and then
+`lyren/build/interfaces.lyr` form the interface filter, as in the package of
+`lyren/build`. Build `fixtures.lyr` on its own.
 
 Keep the mode byte and pass the plan rows in dependency order. After
 removing the workspace filename, each row starts with the unit ID and
@@ -26,7 +27,7 @@ From the repository root, set `T` to the native tool directory and `D` to
 a private temporary directory. Prepare the two inputs.
 
 ```sh
-{ cat lyren/build/interfaces/input.lyr; printf '\n'; cat lyren/build/interfaces.lyr; } \
+cat lyren/build/interfaces/{input,scan,modules}.lyr lyren/build/interfaces.lyr \
   > "$D/interfaces.lyr"
 cat tests/compiler/visibility/link/fixtures.lyr > "$D/fixtures.lyr"
 ```

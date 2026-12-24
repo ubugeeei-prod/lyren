@@ -1,0 +1,136 @@
+// What both forms of a unit read and print alike.
+let {super} initial :=
+  | 95 : bool -> true
+  | x : bool  -> x - 97 < 26
+
+let {super} part :=
+  | (x : u32) : bool -> match initial x with
+    | true  -> true
+    | false -> x - 48 < 10
+
+let {super} finish :=
+  | (b : bytes) (i : u32) : u32 -> match part (get (b, i)) with
+    | false -> i
+    | true  -> finish b (i + 1)
+
+let {super} equal :=
+  | (b : bytes) (i j : u32) : bool -> (
+    let x := get (b, i);
+    let y := get (b, j);
+    match part x with
+      | false -> match part y with
+        | true  -> false
+        | false -> true
+      | true  -> match x = y with
+        | true  -> equal b (i + 1) (j + 1)
+        | false -> false
+  )
+
+let comment :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i + 1
+    | _  -> comment b (i + 1)
+
+let {super} quoted :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 34 -> i + 1
+    | 92 -> match get (b, i + 1) with
+      | 0 -> i + 1
+      | _ -> quoted b (i + 2)
+    | _  -> quoted b (i + 1)
+
+let {super} skip :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 47 -> match get (b, i + 1) with
+      | 47 -> skip b (comment b (i + 2))
+      | _  -> i
+    | _ when get (b, i) < 33 -> skip b (i + 1)
+    | _                      -> i
+
+let {super} common_prefix :=
+  | (b : bytes) (i j n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when get (b, i) = get (b, j) ->
+      common_prefix b (i + 1) (j + 1) (n - 1)
+    | _                              -> false
+
+let {super} starts :=
+  | (b : bytes) (i : u32) (text : bytes) (j : u32) : bool -> match true with
+    | _ when j = size text -> true
+    | _ when get (b, i) = get (text, j) ->
+      starts b (i + 1) text (j + 1)
+    | _                                 -> false
+
+let {super} hash :=
+  | (b : bytes) (i h : u32) : u32 -> match part (get (b, i)) with
+    | true  -> hash b (i + 1) (h * 31 + get (b, i))
+    | false -> h
+
+// ASCII "let" encoded in the same little-endian order used by load.
+let {super} is_let :=
+  | (b : bytes) (i end : u32) : bool -> match true with
+    | _ when end - i = 3 -> load b i = 7628140
+    | _                  -> false
+
+let {super} emit_name :=
+  | (b : bytes) (i : u32) : u32 -> emit b i (finish b i)
+
+// Refuse the name at i of the source p. The driver reads the node of the
+// source and, after a tab, the place CODE@OFFSET there.
+let {super} refuse :=
+  | (b : bytes) (p : u32) (code : bytes) (i : u32) : u32 -> (
+    let node := p + 24;
+    let _    := emit b node (stop b node);
+    let _    := write 9;
+    let _    := emit code 0 (size code);
+    let _    := write 64;
+    let _    := decimal (i - load b (p + 9));
+    let _    := write 10;
+    write 256
+  )
+
+let {super} hidden :=
+  | (b : bytes) (p i : u32) : u32 -> refuse b p "E26" i
+
+let {super} accept :=
+  | (b : bytes) (p i : u32) (valid : bool) : u32 -> match valid with
+    | true  -> 0
+    | false -> hidden b p i
+
+let {super} verbatim :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (let _ := write (get (b, i)); verbatim b (i + 1))
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
+let {super} feeds :=
+  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
+    | 0  -> n
+    | 10 -> feeds b (i + 1) (n + 1)
+    | _  -> feeds b (i + 1) n
+
+// A suite reports the place of each expectation in its own source, the
+// root. After the units, mark that file with its package-relative path, the
+// output line on which it starts and the one on which its module starts.
+// The suite translator reads the mark and removes it.
+let {super} mark_suite :=
+  | (b : bytes) (root start module : u32) : u32 -> (
+    let path := load b (root + 12);
+    let _    := emit "\n\x01" 0 2;
+    let _    := emit b path (stop b path);
+    let _    := write 9;
+    let _    := decimal start;
+    let _    := write 9;
+    let _    := decimal module;
+    write 10
+  )

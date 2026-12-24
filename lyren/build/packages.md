@@ -62,6 +62,56 @@ lyren pkg lock
 lyren pkg verify
 ```
 
+## Modules
+
+A file is a module. It sees its own names, the built-in ones and what it
+imports by name at its top, before every declaration. So two files can
+declare the same name, and a local never meets a name of another file. This
+holds for every file of a build in which one of them has an import. A build
+without imports keeps the [older rules](#library-exports-and-aliases) until
+all packages of this repository import by name.
+
+The path of a module follows from its package and its file.
+
+| Package | File | Module |
+| --- | --- | --- |
+| `std` | `num/bits.lyr` | `env.std.num.bits` |
+| `kit` | `shapes/round.lyr` | `env.deps.kit.shapes.round` |
+| `kit` | `kit.lyr` | `env.deps.kit` |
+| `kit` | `text/text.lyr` | `env.deps.kit.text` |
+
+`env.package` stands for the package of the importing file, which is
+`env.deps.kit` in `kit`. In a nested package it is the outermost one, so the
+files of `std/num` also write `env.package.num.bits`.
+
+```lyren
+let env.std.num.bits
+
+let env.package.shapes.round.(next)
+
+let {public} env.package.shapes.edge.(after, before)
+```
+
+The first line imports a module, whose names then follow a dot, as in
+`bits.count`. The second one imports a name to write alone. The third one also
+passes its names on, so that another file imports them from this module. A
+library offers the names of its root file, passed on or declared.
+
+An import must meet these conditions.
+
+- The plan contains the file. A dependency in the configuration puts it
+  there, and a file of another package needs a direct one.
+- The [scope](#library-exports-and-aliases) of the name reaches the importing
+  file. A name without a scope stays in its own file, and `{super}` reaches the
+  module around it and everything below that one.
+- A name that is passed on reaches no further than its own scope.
+
+The linker checks this before C0 and reports `E26` at the name in its file.
+Then it closes each file but the last one with a header that names its
+module, as [S0](../.x/spec/s0/README.md#modules-and-imports) says, and C0
+resolves the names. A suite imports in the same way. The code that is
+generated for it imports from the module `env.deps.test.test_runtime`.
+
 ## Library exports and aliases
 
 Put the scope after `let` on a top-level function, value, sum or `new` type.

@@ -37,8 +37,10 @@ let {public} project := package (
 ```
 
 For a larger example, [this package](.config.lyr) builds the manifest
-readers against one decoder. Its interfaces binary has a direct dependency
-on [its input reader](interfaces/input.lyr). The reader uses `{super}` for
+readers against one decoder. Its interfaces binary depends on the
+[two forms of a unit](interfaces/modules.lyr) and, through
+[what both read alike](interfaces/scan.lyr), on
+[its input reader](interfaces/input.lyr). The reader uses `{super}` for
 functions used by the parent module. Its unmarked helpers stay private to
 the child module. A dependency orders the sources, and [binding scopes](packages.md#library-exports-and-aliases)
 control which names the consumer can use.

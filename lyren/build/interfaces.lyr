@@ -1,65 +1,9 @@
-// The planner supplies dependency order and direct edges. This pass links
-// public spellings to implementation names before the ordinary C0 checks.
-let initial :=
-  | 95 : bool -> true
-  | x : bool  -> x - 97 < 26
-
-let part :=
-  | (x : u32) : bool -> match initial x with
-    | true  -> true
-    | false -> x - 48 < 10
-
-let finish :=
-  | (b : bytes) (i : u32) : u32 -> match part (get (b, i)) with
-    | false -> i
-    | true  -> finish b (i + 1)
-
-let equal :=
-  | (b : bytes) (i j : u32) : bool -> (
-    let x := get (b, i);
-    let y := get (b, j);
-    match part x with
-      | false -> match part y with
-        | true  -> false
-        | false -> true
-      | true  -> match x = y with
-        | true  -> equal b (i + 1) (j + 1)
-        | false -> false
-  )
-
-let comment :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 10 -> i + 1
-    | _  -> comment b (i + 1)
-
-let quoted :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 34 -> i + 1
-    | 92 -> match get (b, i + 1) with
-      | 0 -> i + 1
-      | _ -> quoted b (i + 2)
-    | _  -> quoted b (i + 1)
-
-let skip :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 47 -> match get (b, i + 1) with
-      | 47 -> skip b (comment b (i + 2))
-      | _  -> i
-    | _ when get (b, i) < 33 -> skip b (i + 1)
-    | _                      -> i
-
+// The planner supplies dependency order and direct edges. A unit whose files
+// import by name goes through interfaces/modules.lyr. In the older form,
+// this pass links public spellings to implementation names before the
+// ordinary C0 checks.
 let package_flag :=
   | (b : bytes) (p : u32) -> 515000 + load b (p + 3)
-
-let common_prefix :=
-  | (b : bytes) (i j n : u32) : bool -> match n with
-    | 0 -> true
-    | _ when get (b, i) = get (b, j) ->
-      common_prefix b (i + 1) (j + 1) (n - 1)
-    | _                              -> false
 
 // Visibility is zero for unmarked declarations, one for {public},
 // or two plus the directory prefix length for a restricted declaration.
@@ -80,13 +24,6 @@ let visible :=
         | _ when length < scope - 2 -> false
         | _                         -> common_prefix b from to (scope - 2)
     )
-
-let starts :=
-  | (b : bytes) (i : u32) (text : bytes) (j : u32) : bool -> match true with
-    | _ when j = size text -> true
-    | _ when get (b, i) = get (text, j) ->
-      starts b (i + 1) text (j + 1)
-    | _                                 -> false
 
 let parent_length :=
   | (b : bytes) (path n : u32) : u32 -> match n with
@@ -140,11 +77,6 @@ let scoped_name :=
     let _     := accept b p start (get (b, close) = 125);
     (scope, skip b (close + 1))
   )
-
-let hash :=
-  | (b : bytes) (i h : u32) : u32 -> match part (get (b, i)) with
-    | true  -> hash b (i + 1) (h * 31 + get (b, i))
-    | false -> h
 
 // Each symbol stores spelling, defining record, function flag, visibility,
 // next bare export and a flag for names already listed in the manifest.
@@ -224,12 +156,6 @@ let constructor :=
     let _ := define b p name 0;
     store b (symbol b name + 7) scope
   )
-
-// ASCII "let" encoded in the same little-endian order used by load.
-let is_let :=
-  | (b : bytes) (i end : u32) : bool -> match true with
-    | _ when end - i = 3 -> load b i = 7628140
-    | _                  -> false
 
 // Scan a unit for top-level lets. depth counts open brackets. nominal is
 // one more than the scope of the sum whose header came last, so each name
@@ -350,31 +276,6 @@ let resolve :=
       | _              -> direct
   )
 
-let emit_name :=
-  | (b : bytes) (i : u32) : u32 -> emit b i (finish b i)
-
-// Refuse the name at i of the source p. The driver reads the node of the
-// source and, after a tab, the place CODE@OFFSET there.
-let refuse :=
-  | (b : bytes) (p : u32) (code : bytes) (i : u32) : u32 -> (
-    let node := p + 24;
-    let _    := emit b node (stop b node);
-    let _    := write 9;
-    let _    := emit code 0 (size code);
-    let _    := write 64;
-    let _    := decimal (i - load b (p + 9));
-    let _    := write 10;
-    write 256
-  )
-
-let hidden :=
-  | (b : bytes) (p i : u32) : u32 -> refuse b p "E26" i
-
-let accept :=
-  | (b : bytes) (p i : u32) (valid : bool) : u32 -> match valid with
-    | true  -> 0
-    | false -> hidden b p i
-
 // The configuration names what a library exports. No source spells it there,
 // so the place of a wrong name is the start of the library's file.
 let accept_export :=
@@ -475,25 +376,6 @@ let rewrite :=
       | _                -> rewrite b p (i + 1) previous
   )
 
-let verbatim :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0 -> 0
-    | _ -> (let _ := write (get (b, i)); verbatim b (i + 1))
-
-let decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
-    write (48 + n % 10)
-  )
-
-let feeds :=
-  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
-    | 0  -> n
-    | 10 -> feeds b (i + 1) (n + 1)
-    | _  -> feeds b (i + 1) n
-
 // The LFs printed before root's source: one before each unit and those
 // inside every earlier unit. Rewriting a name never adds or removes one.
 let lines_before :=
@@ -503,20 +385,6 @@ let lines_before :=
       let unit_lines := 1 + feeds b (load b (p + 9)) 0;
       lines_before b (load b p) root (n + unit_lines)
     )
-
-// A suite reports the place of each expectation in its own source, the
-// root. After the units, mark that file with its package-relative path
-// and the output line on which it starts. The suite translator reads the
-// mark and removes it.
-let suite_mark :=
-  | (b : bytes) (root : u32) : u32 -> (
-    let _    := emit "\n\x01" 0 2;
-    let path := load b (root + 12);
-    let _    := emit b path (stop b path);
-    let _    := write 9;
-    let _    := decimal (2 + lines_before b 12 root 0);
-    write 10
-  )
 
 // Print each unit after an LF, unchanged when no alias needs rewriting.
 let units :=
@@ -539,8 +407,15 @@ let main :=
     let mode := read 0;
     let root := ingest b 12 0;
     let _    := require (0 < root);
-    let _    := declarations b 12;
-    let _    := match check_exports b 12 with
+    match modular b 12 with
+      | true  -> join_modules b mode root
+      | false -> link_names b mode root
+  )
+
+let link_names :=
+  | (b : bytes) (mode root : u32) : u32 -> (
+    let _ := declarations b 12;
+    let _ := match check_exports b 12 with
       | true  -> 0
       | false -> verify_units b 12;
     let _ := match mode with
@@ -557,7 +432,7 @@ let main :=
       | _  -> 0;
     let _ := units b 12 (get (b, 399996) = 0);
     match mode with
-      | 84 -> suite_mark b root
+      | 84 -> mark_suite b root (2 + lines_before b 12 root 0) 1
       | _  -> 0
   )
 

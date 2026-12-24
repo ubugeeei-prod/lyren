@@ -1,0 +1,90 @@
+// Check sources that are modules through lyren, joined after copies.lyr. Each
+// file of the fixture lyren/build/tests/modules imports by name what it
+// uses of another file, so base, kit and app can each have a step.
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lyren";
+    let work   := arg 2;
+    let _      := build_cases driver work;
+    let _      := refusal_cases driver (copy_fixture work "modules" "module names") 0;
+    out (literal "Module checks passed.\n")
+  )
+
+// The program, the library and the suite. A failed expectation names its line
+// in the file of the suite, whatever is joined before it.
+let build_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir     := copy_fixture work "modules" "module builds";
+    let _       := prints driver dir "\ttest\t//app:run"  "A";
+    let _       := prints driver dir "\tbuild\t//kit:kit" "";
+    let library := file (under dir ".work/dev/kit/kit.b0lib");
+    let _       := reports library "lyren-library\t1\nnext\nlast\n\n";
+    let _       := prints driver dir "\tlint" "";
+    let (suite, _) := answered driver dir "\ttest\t//app:spec" 0;
+    let _ := reports suite "2 passed\n";
+    let _ := edit dir "app/spec.lyr" "(next 5) to_be 61" "(next 5) to_be 60";
+    let (failed, _) := answered driver dir "\ttest\t//app:spec" 1;
+    reports failed "  spec.lyr:9:7  expected 60, actual 61\n"
+  )
+
+// An edit of one file, and the place of the name that is not visible then.
+let refusal :=
+  // No module has this path, and none of its names is this one.
+  | 0 -> ("app/run.lyr", "kit.(last)", "kat.(last)",  "app/run.lyr:3:14")
+  | 1 -> ("app/run.lyr", "kit.(last)", "kit.(least)", "app/run.lyr:3:19")
+
+  // A name without a scope stays in its file, imported or qualified.
+  | 2 -> ("app/run.lyr", "deps.base", "deps.base.(step)", "app/run.lyr:1:20")
+  | 3 -> ("app/run.lyr", "base.tens", "base.step", "app/run.lyr:7:46")
+
+  // A name of the package kit, and one that only the modules of shapes see.
+  | 4 -> ("kit/kit.lyr", "{public} last", "{package} last", "app/run.lyr:3:19")
+  | 5 -> ("kit/kit.lyr", "(next)", "(next, step)", "kit/kit.lyr:2:46")
+
+  // An import passes a name on to no more files than its own scope reaches.
+  | 6 -> (
+    "kit/shapes/edge.lyr", "let env.package.shapes.round\n",
+    "let {package} env.package.shapes.round.(step)\n", "kit/shapes/edge.lyr:1:41"
+  )
+
+  // A scope names a module around the file.
+  | 7 -> (
+    "kit/shapes/round.lyr", "{super}", "{env.package.edge}",
+    "kit/shapes/round.lyr:7:6"
+  )
+
+  // Another package needs a direct dependency.
+  | _ -> ("app/.config.lyr", "[base, kit]", "[kit]", "app/run.lyr:1:14")
+
+let refusal_cases :=
+  | (driver dir : u32) (i : u32) : u32 -> match i with
+    | 9 -> prints driver dir "\ttest\t//app:run" "A"
+    | _ -> (
+      let (leaf, old, new, place) := refusal i;
+      let path     := under dir leaf;
+      let original := file path;
+      let _        := edit dir leaf old new;
+      let reason   := append_text place "  error[E26] Name not visible here";
+      let _        := refuses driver dir "\tbuild\t//app:run" reason;
+      let _        := save path original;
+      refusal_cases driver dir (i + 1)
+    )
+
+let append_text :=
+  | (first second : bytes) : bytes -> (
+    let joined := alloc (size first + size second);
+    let _      := copy_text joined 0 first 0;
+    let _      := copy_text joined (size first) second 0;
+    joined
+  )
+
+let copy_text :=
+  | (to : bytes) (at : u32) (from : bytes) (i : u32) : u32 ->
+    match i = size from with
+      | true  -> 0
+      | false -> (
+        let _ := put (to, at + i, get (from, i));
+        copy_text to at from (i + 1)
+      )
