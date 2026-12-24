@@ -428,12 +428,15 @@ Follow the [library workflow](../../.agents/skills/lyren-stdlib/SKILL.md).
 This page decides none of these. The last column says what the tables
 assume until there is an answer.
 
+Question 4 has one: the growing array is `vector`, as in
+[chapter 43](../.x/spec/43-operations.md#collection-storage), and the
+checker reads `vector u8`.
+
 | # | Question | Where it shows | Assumed here |
 | --- | --- | --- | --- |
 | 1 | Which paths are final? Chapters name `default`, `function`, `iter`, `io`, `random`, `slice`, `vector`, `deque`, `map`, `set`, `text`, `mem`, `net`, `sync`, `simd`, `math`, `proof`, `option`, `num`, `ptr`, `reflect`, `syntax`, and the index of chapter 20 adds `cmp`, `error`, `fmt`, `hash`, `process`, `os`, `task`. None names the others, not even `result`. | [17](../.x/spec/17-library.md#discovery-and-scope), [20](../.x/spec/20-std-crosswalk.md), [43](../.x/spec/43-operations.md) | the names in the tables |
 | 2 | What is the module for file paths? `path` is already the type of equality proofs in `env.core`, and `env.std` re-exports it. | [17](../.x/spec/17-library.md#discovery-and-scope) | `fs.path` |
 | 3 | Is text one module or two? Chapters 14 and 43 say `text`, the index says `str` and `string`. | [14](../.x/spec/14-data.md#text-operations), [20](../.x/spec/20-std-crosswalk.md) | `text` |
-| 4 | Is the growing array `vector` or `vec`? Chapter 43 writes `vector u8`, the checker knows `vec u8`. | [43](../.x/spec/43-operations.md#collection-storage), [checker](../elaborate/README.md#fragment) | `vector` |
 | 5 | Is `map` hashed or sorted, or do both exist under two names? How does a hashed map resist chosen keys when entropy is never implicit? | [43](../.x/spec/43-operations.md#storage-text-and-services) | one `map` with an explicit policy |
 | 6 | Do tests import `env.test` or a module of `env.std`? The runner has `env.test`, chapter 19 makes `env.std` the root. | [tests](../test/README.md), [19](../.x/spec/19-services.md) | `testing` |
 | 7 | What are the names of the host effects? The chapters use `fs.read`, `io`, `random` and `sync`. Nothing names clock, network, process, environment or thread. | [21](../.x/spec/21-resources.md#effects-and-handlers) | `fs`, `net`, `clock`, `process`, `thread`, `host` |

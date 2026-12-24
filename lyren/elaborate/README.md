@@ -214,7 +214,7 @@ used that way.
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
 `option t`, `result t e`, `never`, which has no value, `ref t`, `mut t`,
-`cell t`, `array t n`, `slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum
+`cell t`, `array t n`, `slice t`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared sum
 with its argument, `provider`, `fin n`, `layout packed t` for a
 record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
 loan, which the effect `state r` may name after it.
@@ -542,7 +542,7 @@ type alone, see [kept loans](loans.md). A use of a function that a call
 gave after its possible owner changed, and one of a loan whose temporary
 owner a call dropped, are unsupported. A clause value that owns a future
 and never runs still ends that future's loan unchecked. The checker never
-runs a program. No unit can construct a slice or a vec yet, and the
+runs a program. No unit can construct a slice or a vector yet, and the
 evaluator cannot run a pointer operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
