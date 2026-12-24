@@ -5,7 +5,8 @@ framed replies directly to standard output. Diagnostics about the transport
 go to standard error. Start it by absolute path with no arguments for
 ordinary checks. Use a trusted, private workspace tool directory. A
 session needs only the fixed sibling executables below, and the five
-next-dialect filters only after a client chooses that dialect.
+next-dialect filters only after a client chooses that dialect. A snapshot
+[that imports](../README.md#imports) also needs the driver `lyren` beside them.
 
 ## Stage the tools
 
@@ -123,6 +124,13 @@ together passed C0's instruction limit. Append `client.lyr`, `documents.lyr`,
 prefix. It covers string, byte and numeral hover, the counts of bytes and
 scalars, IEEE bits, fixed integer widths and the kept tree of a snapshot
 across compaction and closing.
+
+For `lsp_import_tests`, append `client.lyr`, `documents.lyr` and
+[imports.lyr](../../../tests/compiler/lsp/imports.lyr) to another copy of the
+prefix. Its second argument is the absolute path of a copy of
+[the workspace of modules.lyr](../../build/tests/modules/). It edits a program
+there without saving it, breaks and repairs a file that the program imports, and
+opens a new file and a document without a file.
 
 `lsp_warm_tests` compares a server that has followed edits with a fresh one
 that opens the last text. Append `client.lyr`, `documents.lyr`,

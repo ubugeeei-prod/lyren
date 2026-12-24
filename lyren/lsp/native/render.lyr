@@ -135,6 +135,24 @@ let outline_input :=
     fd
   )
 
+// The driver reads the URI and the text. The text of a snapshot follows its
+// length and version words.
+let ask_driver :=
+  | (server label : bytes) (tool uri snapshot : u32) : outcome -> (
+    let src := io_result (host_memfd label);
+    let _   := packet src uri;
+    let _   := transfer (data_fd 0) (snapshot + 8) src 0 (length snapshot - 4);
+    invoke_next server label tool src
+  )
+
+let import_error :=
+  | (server label : bytes) (uri snapshot : u32) : u32 ->
+    match ask_driver server label driver_check_tool uri snapshot with
+      | accepted _ -> 0
+      | rejected result -> match length result with
+        | 0 -> diagnostic "lyren lsp check stopped early" result
+        | _ -> diagnostic (alloc 0) result
+
 let check_snapshot :=
   | (op : u32) (label : bytes) (snapshot : u32) (tools : analyzers) -> (
     let analyzers (check, _, _, _, _, prefix, fragment, _) := tools;
@@ -224,8 +242,9 @@ let diagnostics :=
     let analyzers (_, config, lint, _, _, prefix, _, _) := tools;
     let (mode, error) := match op with
       | 7  -> (7, configuration_error label prefix snapshot config)
-      | 15 -> (15, next_items server label slot snapshot)
-      | 18 -> (18, next_items server label slot snapshot)
+      | 15 -> (15, next_items   server label slot snapshot)
+      | 18 -> (18, next_items   server label slot snapshot)
+      | 20 -> (6,  import_error server label uri  snapshot)
       | _  -> check_snapshot op label snapshot tools;
     let warnings := required (analyze_source lint label snapshot);
     let fd       := io_result (host_memfd label);
