@@ -14,9 +14,9 @@ let env.compiler.backends.native.abi.x64.exports
 
 // xor of a register with itself clears all of its 64 bits.
 let clear :=
-  | (out : bytes) (at core : u32) : u32 -> match core < 8 with
-    | true  -> x64.two out at 49 (192 + 9 * core)
-    | false -> x64.three out at 69 49 (192 + 9 * (core - 8))
+  | (out : bytes) (at core : u32) : u32 -> match x64.register core with
+    | x64.low  n -> x64.two out at 49 (192 + 9 * n)
+    | x64.high n -> x64.three out at 69 49 (192 + 9 * n)
 
 // rdi, rsi, rdx, rcx, r8 and r9.
 let {public} clear_arguments :=
@@ -25,11 +25,11 @@ let {public} clear_arguments :=
     clear out (clear out (clear out low 1) 8) 9
   )
 
-// or the core register, r11, with REX.B for r8 and above.
+// or the core register, r11.
 let or_r11 :=
-  | (out : bytes) (at core : u32) : u32 -> match core < 8 with
-    | true  -> x64.three out at 76 9 (216 + core)
-    | false -> x64.three out at 77 9 (216 + (core - 8))
+  | (out : bytes) (at core : u32) : u32 -> match x64.register core with
+    | x64.low  n -> x64.three out at 76 9 (216 + n)
+    | x64.high n -> x64.three out at 77 9 (216 + n)
 
 // Store the low width bytes of r11 at rsp + displacement, with REX.R for
 // r11, the operand size prefix for a half, REX.W for eight bytes, and SIB
@@ -70,21 +70,16 @@ let xmm_from_r11 :=
 // register, stored in the outgoing stack area at rsp, or moved into a
 // floating register.
 let place_word :=
-  | (out : bytes) (at : u32) (home : calls.home) (from offset width : u32)
-    : (bool, u32) ->
+  | (out : bytes) (at : u32) (home : calls.home) (inside width : u32) : u32 ->
     match home with
     | calls.core core     -> (
-      let shift   := 8 * (offset - from);
-      let shifted := match shift with
+      let shifted := match inside with
         | 0 -> at
-        | _ -> x64.byte out (x64.three out at 73 193 227) shift;
-      (true, or_r11 out shifted core)
+        | _ -> x64.byte out (x64.three out at 73 193 227) (8 * inside);
+      or_r11 out shifted core
     )
-    | calls.stack_at slot -> (
-      let displacement := slot + (offset - from);
-      (true, store_stack out at displacement width)
-    )
-    | calls.float_register n -> (true, xmm_from_r11 out at n (offset - from) width)
+    | calls.stack_at slot -> store_stack out at (slot + inside) width
+    | calls.float_register n -> xmm_from_r11 out at n inside width
 
 // r11 from the words of an argument member at displacement from the
 // operand stack's top: one word in r11d, checked against the member, or
@@ -109,31 +104,29 @@ let {public} argument_r11 :=
 // of all words, words - k below the operand stack's top.
 let place_members :=
   | (out : bytes) (at : u32) (fields : abi.members) (laid : abi.layout)
-    (pieces : calls.pieces) (k words i : u32) : (bool, u32) -> match fields with
-    | abi.no_members -> (true, at)
+    (pieces : calls.pieces) (k words i : u32) : u32 -> match fields with
+    | abi.no_members -> at
     | abi.member (_, ty, later) -> (
       let offset := abi.offset laid i;
       let (from, home) := x64.piece pieces offset;
-      let width := abi.scalar_size abi.linux ty;
-      let held  := argument_r11 out at ty width (256 - 4 * (words - k));
-      let (fine, placed) := place_word out held home from offset width;
-      let next := exports.next_word k width;
-      match fine with
-        | true  -> place_members out placed later laid pieces next words (i + 1)
-        | false -> (false, placed)
+      let width  := abi.scalar_size abi.linux ty;
+      let held   := argument_r11 out at ty width (256 - 4 * (words - k));
+      let placed := place_word out held home (offset - from) width;
+      let next   := exports.next_word k width;
+      place_members out placed later laid pieces next words (i + 1)
     )
 
-// One argument's words, and how many there were.
+// One argument's words, and the word after them.
 let place_argument :=
   | (out : bytes) (at : u32) (value : calls.shape) (pieces : calls.pieces)
-    (first words : u32) : (bool, u32, u32) -> (
+    (first words : u32) : (x64.emitted, u32) -> (
     let fields := calls.members_of value;
-    let here   := x64.member_words fields 0;
+    let next   := x64.member_words fields first;
     match abi.lay_out abi.linux fields with
-      | abi.refused  _    -> (false, at, here)
+      | abi.refused  _    -> (x64.refused, next)
       | abi.laid_out laid -> (
-        let (fine, packed) := place_members out at fields laid pieces first words 0;
-        (fine, packed, here)
+        let placed := place_members out at fields laid pieces first words 0;
+        (x64.upto placed, next)
       )
   )
 
@@ -143,19 +136,16 @@ let place_argument :=
 // C0 code, a literal included, is a region of its arena, which the data
 // holds, so neither word is checked.
 let place_span :=
-  | (out : bytes) (at : u32) (pieces : calls.pieces) (k words : u32) : (bool, u32) -> (
+  | (out : bytes) (at : u32) (pieces : calls.pieces) (k words : u32) : u32 -> (
     let displacement := 256 - 4 * (words - k);
-    let (address_from, address_home) := x64.piece pieces 0;
+    let (_, address_home) := x64.piece pieces 0;
     let (length_from, length_home) := x64.piece pieces 8;
-    let offset := x64.byte out (x64.three out at 68 139 91) displacement;
-    let based  := x64.word out (x64.three out offset 73 129 195) x64.data_base;
-    let (addressed, placed) :=
-      place_word out based address_home address_from 0 8;
+    let offset  := x64.byte out (x64.three out at 68 139 91) displacement;
+    let based   := x64.word out (x64.three out offset 73 129 195) x64.data_base;
+    let placed  := place_word out based address_home 0 8;
     let length  := x64.three out placed 68 139 91;
     let counted := x64.byte out length (displacement + 4);
-    match addressed with
-      | true  -> place_word out counted length_home length_from 8 8
-      | false -> (false, counted)
+    place_word out counted length_home (8 - length_from) 8
   )
 
 // Trap unless a zero byte lies among the first bytes of the bytes value at
@@ -183,14 +173,13 @@ let scan_string :=
 // terminator. The callee reads up to that zero byte, so it never reads past
 // the bytes value or the declared length.
 let place_string :=
-  | (out : bytes) (at length : u32) (pieces : calls.pieces) (k words : u32)
-    : (bool, u32) -> (
+  | (out : bytes) (at length : u32) (pieces : calls.pieces) (k words : u32) : u32 -> (
     let displacement := 256 - 4 * (words - k);
-    let (address_from, address_home) := x64.piece pieces 0;
+    let (_, home) := x64.piece pieces 0;
     let scanned := scan_string out at length displacement;
     let offset  := x64.byte out (x64.three out scanned 68 139 91) displacement;
     let based   := x64.word out (x64.three out offset 73 129 195) x64.data_base;
-    place_word out based address_home address_from 0 8
+    place_word out based home 0 8
   )
 
 // A C string whose declaration lets a null address stand for no string: the
@@ -199,72 +188,64 @@ let place_string :=
 // places r11, still 0, and jmps past the other. Both jumps are written once
 // their targets are known; neither path is longer than 127 bytes.
 let place_optional :=
-  | (out : bytes) (at length : u32) (pieces : calls.pieces) (k words : u32)
-    : (bool, u32) -> (
+  | (out : bytes) (at length : u32) (pieces : calls.pieces) (k words : u32) : u32 -> (
     let displacement := 256 - 4 * (words - k);
-    let (address_from, address_home) := x64.piece pieces 0;
+    let (_, home) := x64.piece pieces 0;
     let sized    := x64.byte out (x64.three out at 68 139 91) (displacement + 4);
     let tested   := x64.three out sized 69 133 219;
     let branched := x64.two out tested 117 0;
-    let (empty, nulled) :=
-      place_word out branched address_home address_from 0 8;
-    let jumped := x64.two out nulled 235 0;
-    let _      := put (out, tested + 1, jumped - branched);
-    let (fine, packed) := place_string out jumped length pieces k words;
-    let _ := put (out, nulled + 1, packed - jumped);
-    match empty with
-      | true  -> (fine,  packed)
-      | false -> (false, packed)
+    let nulled   := place_word out branched home 0 8;
+    let jumped   := x64.two out nulled 235 0;
+    let _        := put (out, tested + 1, jumped - branched);
+    let placed   := place_string out jumped length pieces k words;
+    let _        := put (out, nulled + 1, placed - jumped);
+    placed
   )
 
-// Place every argument from word first on. A callback goes to C as Lyren
-// code holds it, the code pointer and the context that C code gave it,
-// neither checked nor changed. So does an owned span that C code gave:
-// Lyren code passes it on as the ten words it received, the copy's two,
-// which stay behind, then the original address, length, context and
-// release function, which cross. Lyren code has no release function of its
-// own, so it has no owned span of its own to give. A C string goes to C as
-// the address of a bytes value that holds its terminator, or, where its
-// declaration allows it, the empty value as a null address.
+// Place the first parameter from word first on, for the word after its own
+// and the parameters after it. A callback goes to C as Lyren code holds it,
+// the code pointer and the context that C code gave it, neither checked nor
+// changed. So does an owned span that C code gave: Lyren code passes it on
+// as the ten words it received, the copy's two, which stay behind, then the
+// original address, length, context and release function, which cross. Lyren
+// code has no release function of its own, so it has no owned span of its
+// own to give. A C string goes to C as the address of a bytes value that
+// holds its terminator, or, where its declaration allows it, the empty
+// value as a null address.
+let place_parameter :=
+  | (out : bytes) (at : u32) (params : calls.params) (pieces : calls.pieces)
+    (first words : u32) : (x64.emitted, u32, calls.params) -> match params with
+    | calls.no_params -> (x64.refused, first, params)
+    | calls.param (value, rest) -> (
+      let (placed, next) := place_argument out at value pieces first words;
+      (placed, next, rest)
+    )
+    | calls.bytes_param rest    ->
+      (x64.upto (place_span out at pieces first words), first + 2, rest)
+    | calls.owned_param rest    -> (
+      let owner := x64.owner 0;
+      let (placed, next) := place_argument out at owner pieces (first + 2) words;
+      (placed, next, rest)
+    )
+    | calls.callback_param (_, _, _, rest)    -> (
+      let callback := x64.callback 0;
+      let (placed, next) := place_argument out at callback pieces first words;
+      (placed, next, rest)
+    )
+    | calls.string_param (_, n, policy, rest) -> (
+      let placed := match policy with
+        | calls.never_null -> place_string out at n pieces first words
+        | calls.nullable   -> place_optional out at n pieces first words;
+      (x64.upto placed, first + 2, rest)
+    )
+
 let {public} place_arguments :=
   | (out : bytes) (at : u32) (params : calls.params) (passed : calls.arguments)
-    (first words : u32) : (bool, u32) -> match passed with
-    | calls.no_arguments -> (true, at)
-    | calls.argument (pieces, later) -> match params with
-      | calls.no_params -> (false, at)
-      | calls.param (value, rest) -> (
-        let (fine, packed, here) :=
-          place_argument out at value pieces first words;
-        match fine with
-          | true  -> place_arguments out packed rest later (first + here) words
-          | false -> (false, packed)
-      )
-      | calls.bytes_param rest    -> (
-        let (fine, packed) := place_span out at pieces first words;
-        match fine with
-          | true  -> place_arguments out packed rest later (first + 2) words
-          | false -> (false, packed)
-      )
-      | calls.owned_param rest    -> (
-        let parts := first + 2;
-        let (fine, packed, here) :=
-          place_argument out at (x64.owner 0) pieces parts words;
-        match fine with
-          | true  -> place_arguments out packed rest later (parts + here) words
-          | false -> (false, packed)
-      )
-      | calls.callback_param (_, _, _, rest)    -> (
-        let (fine, packed, here) :=
-          place_argument out at (x64.callback 0) pieces first words;
-        match fine with
-          | true  -> place_arguments out packed rest later (first + here) words
-          | false -> (false, packed)
-      )
-      | calls.string_param (_, n, policy, rest) -> (
-        let (fine, packed) := match policy with
-          | calls.never_null -> place_string out at n pieces first words
-          | calls.nullable   -> place_optional out at n pieces first words;
-        match fine with
-          | true  -> place_arguments out packed rest later (first + 2) words
-          | false -> (false, packed)
-      )
+    (first words : u32) : x64.emitted -> match passed with
+    | calls.no_arguments -> x64.upto at
+    | calls.argument (pieces, later) -> (
+      let (placed, next, rest) := place_parameter out at params pieces first words;
+      match placed with
+        | x64.upto packed -> place_arguments out packed rest later next words
+        | x64.refused     -> x64.refused
+    )

@@ -48,38 +48,34 @@ let narrow_r11 :=
 
 // r11 from a result home: mov r11, rax or rdx, or movq r11, xmmN.
 let result_r11 :=
-  | (out : bytes) (at : u32) (home : calls.home) : (bool, u32) -> match home with
-    | calls.core core -> (
-      let returning := match core with
-        | 0 -> true
-        | 2 -> true
-        | _ -> false;
-      (returning, x64.three out at 73 137 (195 + 8 * core))
-    )
+  | (out : bytes) (at : u32) (home : calls.home) : x64.emitted -> match home with
+    | calls.core core -> match core with
+      | 0 -> x64.upto (x64.three out at 73 137 195)
+      | 2 -> x64.upto (x64.three out at 73 137 211)
+      | _ -> x64.refused
     | calls.float_register n -> (
       let prefixed := x64.two out at 102 73;
-      (true, x64.byte out (x64.two out prefixed 15 126) (195 + 8 * n))
+      x64.upto (x64.byte out (x64.two out prefixed 15 126) (195 + 8 * n))
     )
-    | calls.stack_at _ -> (false, at)
+    | calls.stack_at _ -> x64.refused
 
 // Push each result member from its bits of rax, rdx or a floating
 // register. An eight-byte member fills its register.
 let unpack :=
   | (out : bytes) (at : u32) (fields : abi.members) (laid : abi.layout)
-    (pieces : calls.pieces) (i : u32) : (bool, u32) -> match fields with
-    | abi.no_members -> (true, at)
+    (pieces : calls.pieces) (i : u32) : x64.emitted -> match fields with
+    | abi.no_members -> x64.upto at
     | abi.member (_, ty, later) -> (
       let offset := abi.offset laid i;
       let (from, home) := x64.piece pieces offset;
-      let width := abi.scalar_size abi.linux ty;
-      let shift := 8 * (offset - from);
-      let (readable, in_r11) := result_r11 out at home;
-      match readable with
-        | false -> (false, at)
-        | true  -> (
-          let shifted := match shift with
-            | 0 -> in_r11
-            | _ -> x64.byte out (x64.three out in_r11 73 193 235) shift;
+      match result_r11 out at home with
+        | x64.refused   -> x64.refused
+        | x64.upto held -> (
+          let inside  := offset - from;
+          let width   := abi.scalar_size abi.linux ty;
+          let shifted := match inside with
+            | 0 -> held
+            | _ -> x64.byte out (x64.three out held 73 193 235) (8 * inside);
           let pushed := match width with
             | 8 -> push_wide_r11 out shifted
             | _ -> push_r11 out (narrow_r11 out shifted width) ty;
@@ -104,8 +100,8 @@ let load_r11 :=
 // the callee filled. Padding is not read.
 let unpack_area :=
   | (out : bytes) (at : u32) (fields : abi.members) (laid : abi.layout) (i : u32)
-    : (bool, u32) -> match fields with
-    | abi.no_members -> (true, at)
+    : u32 -> match fields with
+    | abi.no_members -> at
     | abi.member (_, ty, later) -> (
       let width  := abi.scalar_size abi.linux ty;
       let loaded := load_r11 out at (abi.offset laid i) width;
@@ -121,22 +117,22 @@ let unpack_area :=
 // code runs again, so that it never sees C's storage.
 let unpack_result :=
   | (out : bytes) (at : u32) (result : calls.result) (returned : calls.result_home)
-    : (bool, u32) -> match result with
+    : x64.emitted -> match result with
     | calls.void -> (
       let zero := x64.word out (x64.two out at 199 3) 0;
-      (true, x64.three out zero 131 195 4)
+      x64.upto (x64.three out zero 131 195 4)
     )
     | calls.returning value -> (
       let fields := calls.members_of value;
       match abi.lay_out abi.linux fields with
-        | abi.refused  _    -> (false, at)
+        | abi.refused  _    -> x64.refused
         | abi.laid_out laid -> match returned with
           | calls.returns_in pieces -> unpack out at fields laid pieces 0
-          | calls.returns_through _ -> unpack_area out at fields laid 0
-          | calls.returns_nothing   -> (false, at)
+          | calls.returns_through _ -> x64.upto (unpack_area out at fields laid 0)
+          | calls.returns_nothing   -> x64.refused
     )
     | calls.returning_string (_, n, policy) ->
-      (true, exports.copy_string out at n policy)
+      x64.upto (exports.copy_string out at n policy)
 
 // Make room for the result's words below the return stack and push them,
 // from rax and rdx or from the result area, which is then released. Then
@@ -147,11 +143,9 @@ let finish :=
     let limit    := x64.return_base - 4 * x64.result_words result;
     let compared := x64.word out (x64.two out at 129 251) limit;
     let roomy    := x64.guard out compared 118;
-    let (fine, unpacked) := unpack_result out roomy result returned;
-    let pushed := adjust_rsp out unpacked 196 kept;
-    match fine with
-      | true  -> x64.code (b0_return out pushed)
-      | false -> x64.unsupported
+    match unpack_result out roomy result returned with
+      | x64.upto pushed -> x64.code (b0_return out (adjust_rsp out pushed 196 kept))
+      | x64.refused     -> x64.unsupported
   )
 
 // Return as a B0 return does: require an entry on the return stack, then
@@ -317,21 +311,27 @@ let body :=
     let saved    := x64.two out (x64.two out room 65 80) 65 82;
     let cleared  := pack.clear_arguments out (keep_state out saved);
     let reserved := adjust_rsp out cleared 236 area;
-    let (fine, packed) := pack.place_arguments out reserved params passed first words;
-    let pointed  := point_rdi out packed kept (area + 32);
-    let targeted := target out pointed callee words;
-    let popped   := match words < 32 with
-      | true  -> x64.three out targeted 131 235 (4 * words)
-      | false -> x64.word out (x64.two out targeted 129 235) (4 * words);
-    let called   := call_foreign out (publish_state out popped) callee;
-    let released := adjust_rsp out called 196 area;
-    let unkept   := restore_state out released;
-    let restored := x64.two out (x64.two out unkept 65 90) 65 88;
-    match true with
-      | _ when 32 < words -> x64.unsupported
-      | _ when fine       -> finish out restored result returned kept
-      | _                 -> x64.unsupported
+    let limited  := match true with
+      | _ when 32 < words -> x64.refused
+      | _ -> pack.place_arguments out reserved params passed first words;
+    match limited with
+      | x64.refused     -> x64.unsupported
+      | x64.upto packed -> (
+        let pointed  := point_rdi out packed kept (area + 32);
+        let popped   := pop_words out (target out pointed callee words) words;
+        let called   := call_foreign out (publish_state out popped) callee;
+        let released := adjust_rsp out called 196 area;
+        let unkept   := restore_state out released;
+        let restored := x64.two out (x64.two out unkept 65 90) 65 88;
+        finish out restored result returned kept
+      )
   )
+
+// sub ebx, 4 words, with an 8-bit immediate below 128.
+let pop_words :=
+  | (out : bytes) (at words : u32) : u32 -> match true with
+    | _ when words < 32 -> x64.three out at 131 235 (4 * words)
+    | _                 -> x64.word out (x64.two out at 129 235) (4 * words)
 
 // The import adapter for a foreign function at callee: its length, or why
 // none exists, as for exports. Out needs about 25 bytes per member and 70
