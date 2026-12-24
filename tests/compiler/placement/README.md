@@ -493,6 +493,11 @@ Each of these changes made the replay fail when it was tried.
 - A function value of two words leaves a function: C0 refuses closure_wide.
 - A function's name keeps no module: C0 refuses closure_module, which has two
   `lr_square`.
+- Only a body that is itself a call or a match gives its value on as it is:
+  tail_steps traps in the native frames and tail_typed is unsupported
+  `expression` at its last `other`.
+- A match that a binding names leaves its function's result to the matches in
+  its arms: tail_typed is rejected for type at `log size`.
 
 ## Run on Apple silicon
 

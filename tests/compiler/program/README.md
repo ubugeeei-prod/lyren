@@ -15,6 +15,7 @@ error and its exit status. An output of 4,096 bytes or more shows its length.
 | [reuse](reuse.lyr) | Slots that serve again after a fold and after a drop. |
 | [deep](deep.lyr) | The drop of a list with far more cells than B0 has frames. |
 | [output](output.lyr) | An output that is longer than the buffer. |
+| [lines](lines.lyr) | 10,000 rounds of a loop that logs before it calls itself. |
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
 | [full](full.lyr) | A heap without a slot left, which fails with the same word. |
 | [divide](divide.lyr) | A zero divisor after a refused request that was handled. |
@@ -35,3 +36,5 @@ Each of these changes makes the suite fail:
 - A buffer that starts over when it is full: output prints its last 9 bytes.
 - An entry that waits for the end: texts prints no `before`.
 - Functions that leave room for 10 calls instead of 20: nested completes.
+- A call that ends a sequence but gives no tail call: lines ends with status 3
+  after 233 lines.
