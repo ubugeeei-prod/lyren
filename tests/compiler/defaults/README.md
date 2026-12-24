@@ -189,4 +189,4 @@ cat lyren/syntax/{arena,tokens,lexer,names,blocks,kinds}.lyr \
   tests/compiler/defaults/check.lyr > compare.lyr
 ```
 
-The trimmed comparator takes about 69,000 bytes.
+The trimmed comparator takes about 71,000 bytes.
