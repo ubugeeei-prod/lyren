@@ -11,7 +11,8 @@ The libraries `bits` and `digits` are
 ## Bits of a word
 
 [bits.lyr](bits.lyr) has the operations of C's `stdbit.h` and Go's `math/bits`
-that need one word. A module imports it and writes `bits.count`.
+that need one word. The next dialect has its [own module](../next/README.md#bits-of-a-word)
+of this name. A module imports it and writes `bits.count`.
 
 ```lyren
 let env.std.num.bits
