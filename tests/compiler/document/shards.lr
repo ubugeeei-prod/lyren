@@ -47,13 +47,17 @@ let conformance_cases :=
   | (cases request shard : u32) ->
     run_filter cases (append request (file shard))
 
-// The exit status of a filter that ran on an input, and what it wrote.
+// The exit status of a filter that ran on an input, and what it wrote. The
+// input goes through a file in memory, as in run_filter. A file by name
+// would copy its path into this program's arena for every run, and the
+// thousands of runs of the shards would fill it.
 let conformance_output :=
-  | (tools filter input : u32) : (u32, u32) -> (
-    let path := under tools "case-input";
-    let _ := save path input;
-    let code := capture_in filter path 0;
-    let _ := stream 2;
+  | (filter input : u32) : (u32, u32) -> (
+    let fd := io_result (host_memfd "input\x00");
+    let _  := emit_data fd input;
+    let _  := position_fd fd 0;
+    let code := capture_fd filter fd 0;
+    let _    := stream 2;
     (code, stream 1)
   )
 
@@ -63,8 +67,8 @@ let exit_line :=
 // The line that a filter of lyren/elaborate prints for an input, or its
 // exit status when it fails, which is no verdict.
 let conformance_line :=
-  | (tools filter input : u32) : u32 -> (
-    let (code, line) := conformance_output tools filter input;
+  | (filter input : u32) : u32 -> (
+    let (code, line) := conformance_output filter input;
     match code with
       | 0 -> line
       | _ -> exit_line code
@@ -105,8 +109,8 @@ let one_line :=
 // What a filter prints for an input on one observation line, or its exit
 // status when it fails, which is no observation.
 let conformance_joined :=
-  | (tools filter input : u32) : u32 -> (
-    let (code, output) := conformance_output tools filter input;
+  | (filter input : u32) : u32 -> (
+    let (code, output) := conformance_output filter input;
     match code with
       | 0 -> one_line code output
       | _ -> exit_line code
@@ -125,9 +129,9 @@ let conformance_run :=
       | false -> literal "unchecked\n"
       | true  -> (
         let input := append (literal "D") image;
-        let (code, trace) := conformance_output tools evaluate input;
+        let (code, trace) := conformance_output evaluate input;
         match code with
-          | 0 -> conformance_joined tools (under tools "case-observer") trace
+          | 0 -> conformance_joined (under tools "case-observer") trace
           | _ -> exit_line code
       )
 
@@ -181,7 +185,7 @@ let conformance_compiled :=
   | (tools generated : u32) : u32 -> (
     let runtime := file (literal "lyren/generate/runtime.lr");
     let source  := c0_source tools (append runtime generated);
-    let (built, image) := conformance_output tools (under tools "c0") source;
+    let (built, image) := conformance_output (under tools "c0") source;
     match built with
       | 0 -> conformance_executed tools image
       | _ -> compile_line built image
@@ -192,7 +196,7 @@ let conformance_compiled :=
 let conformance_generated :=
   | (tools generate image table : u32) : u32 -> (
     let input := append (literal "V") (append image table);
-    let (code, generated) := conformance_output tools generate input;
+    let (code, generated) := conformance_output generate input;
     match code with
       | 0 -> conformance_compiled tools generated
       | _ -> one_line code generated
@@ -209,7 +213,7 @@ let conformance_native :=
       | false -> literal "unchecked\n"
       | true  -> (
         let collect := under tools "case-collect";
-        let (code, table) := conformance_output tools collect image;
+        let (code, table) := conformance_output collect image;
         match code with
           | 0 -> conformance_generated tools generate image table
           | _ -> one_line code table
@@ -229,8 +233,8 @@ let conformance_checks :=
       | _ -> (
         let (parse, groups, check, evaluate, generate) := stages;
         let image   := run_filter parse (append (literal "I") source);
-        let grouped := conformance_line tools groups (append (literal "G") image);
-        let checked := conformance_line tools check (append (literal "C") image);
+        let grouped := conformance_line groups (append (literal "G") image);
+        let checked := conformance_line check (append (literal "C") image);
         let ran     := conformance_run tools evaluate image checked;
         let native  := conformance_native tools generate image checked;
         let lines   := cat (cat seen grouped checked) ran native;
@@ -243,20 +247,18 @@ let conformance_checks :=
 // line each. Request W gives the source, and request D takes the exit
 // status and LF, then the reply and an empty line.
 let conformance_dependent :=
-  | (tools cases dependent shard case : u32) : u32 -> (
+  | (cases dependent shard case : u32) : u32 -> (
     let number := cat (literal "W") (digits case) (lf 0);
     let source := conformance_cases cases number shard;
     match length source with
       | 0 -> 0
       | _ -> (
-        let path := under tools "case-input";
-        let _ := save path (append (literal "X") source);
-        let code := capture_in dependent path 0;
-        let _ := stream 2;
-        let reply   := cat (digits code) (lf 0) (stream 1);
+        let input := append (literal "X") source;
+        let (code, output) := conformance_output dependent input;
+        let reply   := cat (digits code) (lf 0) output;
         let request := cat (cat (literal "D") (digits case) (lf 0)) reply (lf 0);
         let _ := out (conformance_cases cases request shard);
-        conformance_dependent tools cases dependent shard (case + 1)
+        conformance_dependent cases dependent shard (case + 1)
       )
   )
 
@@ -282,7 +284,7 @@ let conformance_shards :=
         let seen     := conformance_checks tools cases stages shard 0 (literal "");
         let observed := append (literal "O") seen;
         let _ := out (conformance_cases cases (append observed (lf 0)) shard);
-        let _ := conformance_dependent tools cases dependent shard 0;
+        let _ := conformance_dependent cases dependent shard 0;
         let more := append lists listed;
         let next := line_end text at + 1;
         conformance_shards tools cases checkers replay shards next more
