@@ -35,11 +35,13 @@ with the prelude's words, whatever the unit declares. It consumes `x`, has
 the type that `ok` carries and requests `fail e`, or nothing when `e` is
 `never`. It takes the whole application before it, and each mark of `x??`
 removes one layer. A value that is no result, as an option, is a type
-error at it. An error that keeps a loan of what the failure drops is an
-ownership error, as in `fail x`. An `e` that is not `never` but holds one,
-as `option never`, is unsupported `effects`, since whether it has a value is
-left to coverage. [EFF.FAIL](../.x/tests/effects/failure/postfix.lyr) shows
-each rule.
+error at it, and a loan is unsupported `pattern`, as in that match. An error
+that keeps a loan of what the failure drops is an ownership error, as in
+`fail x`. An `e` that is not `never` but holds one, as `option never`, is
+unsupported `effects`, since whether it has a value is left to coverage.
+[Chapter 02](../.x/spec/02-language.md#stage-boundaries-and-partial-application)
+says which operand a mark in a pipeline takes.
+[EFF.FAIL](../.x/tests/effects/failure/postfix.lyr) shows each rule.
 
 ## Kept scopes
 

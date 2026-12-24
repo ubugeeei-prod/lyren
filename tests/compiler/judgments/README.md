@@ -190,6 +190,7 @@ changes once the evaluator can run it.
 | [taken](cases/taken.lyr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
 | [sum_unreached](cases/sum_unreached.lyr) | judgments_sort | An arm on a sum that earlier arms cover is unsupported: no chapter says whether it is an error. |
 | [sum_loan](cases/sum_loan.lyr) | judgments_sort | A constructor pattern against a loan of a sum is unsupported, as for an option. |
+| [result_loan](cases/result_loan.lyr) | judgments_sort | The mark `r?` on a loan of a result is unsupported, as the match that it stands for. |
 | [sum_pair_name](cases/sum_pair_name.lyr) | judgments_sort | One name for a whole pair payload is unsupported, since a pair is no type here. |
 | [sum_name_twice](cases/sum_name_twice.lyr) | judgments_sort | One name bound twice in a pattern is unsupported. |
 | [sum_copy](cases/sum_copy.lyr) | judgments_sort | A second use of a sum that owns nothing is unsupported: whether it copies is open. |
