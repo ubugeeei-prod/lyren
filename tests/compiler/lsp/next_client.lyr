@@ -2,24 +2,6 @@
 // dialect in initializationOptions, so the server never guesses it from a
 // source. Join the four-file process prefix, client.lyr, documents.lyr,
 // this file and next.lyr, and pass the absolute tool directory.
-let next_session_with :=
-  | (c : client) (capabilities options : bytes) -> (
-    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
-    let caps :=
-      append (literal ",\"params\":{\"capabilities\":") (literal capabilities);
-    let params := append caps (literal ",\"initializationOptions\":");
-    let _      := submit c (cat head params (append (literal options) (literal "}}")));
-    receive c
-  )
-
-// The session of a client that accepts related information in its
-// diagnostics, as editors declare it.
-let next_initialize :=
-  | (c : client) (options : bytes) -> (
-    let published := literal "{\"publishDiagnostics\":{\"relatedInformation\":true}}";
-    let capabilities := cat (literal "{\"textDocument\":") published (literal "}");
-    next_session_with c (next_bytes capabilities) options
-  )
 
 let next_client :=
   | (path : bytes) -> (
@@ -29,25 +11,33 @@ let next_client :=
     c
   )
 
-// One item of a next-dialect source over a range, with its severity.
-let next_graded :=
-  | (range : u32) (severity code message : bytes) -> (
-    let source := literal ",\"source\":\"lyren\",\"severity\":";
-    let fields := cat source (literal severity) (literal ",\"code\":\"N");
-    let head   := cat (literal "{\"range\":") range fields;
-    let tail   := cat (literal code) (literal "\",\"message\":\"") (literal message);
-    cat head tail (literal "\"}")
+// The session of a client that accepts related information in its
+// diagnostics, as editors declare it.
+let next_initialize :=
+  | (c : client) (options : bytes) : u32 -> (
+    let published := literal "{\"publishDiagnostics\":{\"relatedInformation\":true}}";
+    let capabilities := cat (literal "{\"textDocument\":") published (literal "}");
+    next_session_with c (next_bytes capabilities) options
   )
 
-// One error item of a next-dialect source over a range.
-let next_spanned :=
-  | (range : u32) (code message : bytes) ->
-    next_graded range "1" code message
+let next_session_with :=
+  | (c : client) (capabilities options : bytes) : u32 -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
+    let caps :=
+      append (literal ",\"params\":{\"capabilities\":") (literal capabilities);
+    let params := append caps (literal ",\"initializationOptions\":");
+    let _      := submit c (cat head params (append (literal options) (literal "}}")));
+    receive c
+  )
 
-// One error item within a line.
-let next_item :=
-  | (line start end : u32) (code message : bytes) ->
-    next_spanned (span (point (line, start), point (line, end))) code message
+// The bytes of a record. buffer adds a NUL for paths, which a search key
+// must not have.
+let next_bytes :=
+  | (h : u32) : bytes -> (
+    let b := alloc (length h);
+    let _ := read_all (data_fd 0) b 0 (size b);
+    b
+  )
 
 // The item of a checker verdict within a line: N30 with severity 1 for a
 // rejection, N31 with 4 for an unsupported unit, N32 and N33 with 2 for a
@@ -55,6 +45,16 @@ let next_item :=
 let next_verdict :=
   | (line start end : u32) (severity code message : bytes) ->
     next_graded (span (point (line, start), point (line, end))) severity code message
+
+// One item of a next-dialect source over a range, with its severity.
+let next_graded :=
+  | (range : u32) (severity code message : bytes) : u32 -> (
+    let source := literal ",\"source\":\"lyren\",\"severity\":";
+    let fields := cat source (literal severity) (literal ",\"code\":\"N");
+    let head   := cat (literal "{\"range\":") range fields;
+    let tail   := cat (literal code) (literal "\",\"message\":\"") (literal message);
+    cat head tail (literal "\"}")
+  )
 
 // The error of a run of three quotes that no line break follows.
 let next_run_message :=
@@ -78,18 +78,28 @@ let next_unclosed :=
     cat (append head related) place note
   )
 
-let next_arrow :=
-  | (line at : u32) ->
-    next_item line at at "2" "Expected -> after the clause header"
+// One error item within a line.
+let next_item :=
+  | (line start end : u32) (code message : bytes) : u32 ->
+    next_spanned (span (point (line, start), point (line, end))) code message
 
-let next_body :=
-  | (line at : u32) ->
-    next_item line at at "3" "Expected a clause body after ->"
+// One error item of a next-dialect source over a range.
+let next_spanned :=
+  | (range : u32) (code message : bytes) : u32 ->
+    next_graded range "1" code message
 
 // A header without an arrow keeps a missing arrow and a missing body.
 let next_clause_end :=
   | (line at : u32) ->
     cat (next_arrow line at) (literal ",") (next_body line at)
+
+let next_arrow :=
+  | (line at : u32) : u32 ->
+    next_item line at at "2" "Expected -> after the clause header"
+
+let next_body :=
+  | (line at : u32) : u32 ->
+    next_item line at at "3" "Expected a clause body after ->"
 
 let next_published :=
   | (uri : bytes) (version items : u32) -> (
@@ -101,27 +111,6 @@ let next_published :=
     cat head params (append list (literal "]}}"))
   )
 
-let next_matches :=
-  | (b key : bytes) (i j : u32) : bool -> match j with
-    | _ when j = size key -> true
-    | _ when get (b, i + j) = get (key, j) -> next_matches b key i (j + 1)
-    | _                                    -> false
-
-let next_occurrences :=
-  | (b key : bytes) (i n : u32) : u32 -> match i with
-    | _ when size b < i + size key  -> n
-    | _ when next_matches b key i 0 -> next_occurrences b key (i + 1) (n + 1)
-    | _                             -> next_occurrences b key (i + 1) n
-
-// The bytes of a record. buffer adds a NUL for paths, which a search key
-// must not have.
-let next_bytes :=
-  | (h : u32) : bytes -> (
-    let b := alloc (length h);
-    let _ := read_all (data_fd 0) b 0 (size b);
-    b
-  )
-
 // The syntax items lead the list. Lint warnings may follow with severity
 // 2, so the count of errors pins the items down.
 let next_errors :=
@@ -130,6 +119,18 @@ let next_errors :=
     let errors := next_occurrences (buffer reply) "\"severity\":1" 0 0;
     io_ensure (errors = count) "Wrong number of next-dialect errors.\n"
   )
+
+let next_occurrences :=
+  | (b key : bytes) (i n : u32) : u32 -> match i with
+    | _ when size b < i + size key  -> n
+    | _ when next_matches b key i 0 -> next_occurrences b key (i + 1) (n + 1)
+    | _                             -> next_occurrences b key (i + 1) n
+
+let next_matches :=
+  | (b key : bytes) (i j : u32) : bool -> match j with
+    | _ when j = size key -> true
+    | _ when get (b, i + j) = get (key, j) -> next_matches b key i (j + 1)
+    | _                                    -> false
 
 let next_open :=
   | (c : client) (uri text : bytes) -> (

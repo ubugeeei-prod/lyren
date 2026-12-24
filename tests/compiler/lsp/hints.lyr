@@ -1,78 +1,20 @@
 // Inlay hints are opt-in. A client that sets inlayHints in its
 // initializationOptions gets the type of each name that a let declares
 // without one, right after the name.
-let hint_client :=
-  | (path : bytes) (caps : u32) -> (
-    let c       := launch path;
-    let init    := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",";
-    let options := literal ",\"initializationOptions\":{\"inlayHints\":true}}}";
-    let _       := submit c (cat init caps options);
-    let _       := contains (receive c) "\"inlayHintProvider\":true";
-    c
-  )
 
-let plain_caps :=
-  | (_ : u32) -> literal "\"params\":{\"capabilities\":{}"
-
-let markdown_caps :=
-  | (_ : u32) -> (
-    let caps := literal "\"params\":{\"capabilities\":{\"textDocument\":";
-    append caps (literal "{\"hover\":{\"contentFormat\":[\"markdown\"]}}}")
-  )
-
-let hint_json :=
-  | (uri : bytes) (first last : u32) -> (
-    let head  := document ("inlayHint", uri, "\"id\":\"i\",");
-    let range := span (point (first, 0), point (last, 0));
-    cat head (literal "},\"range\":") (append range (literal "}}"))
-  )
-
-let ask_hints :=
-  | (c : client) (first last : u32) -> (
-    let _ := submit c (hint_json "x" first last);
-    receive c
-  )
-
-let hints_reply :=
-  | (items : u32) -> (
-    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"i\",\"result\":";
-    cat head items (literal "}")
-  )
-
-// One hint: the type after the name, as Lyren spells an annotation.
-let labeled :=
-  | (line : u32, col : u32, label : u32) -> (
-    let place := append (literal "{\"position\":") (point (line, col));
-    let head  := append place (literal ",\"label\":\": ");
-    cat head label (literal "\",\"kind\":1,\"paddingLeft\":true}")
-  )
-
-let hint :=
-  | (line : u32, col : u32, label : bytes) -> labeled (line, col, literal label)
-
-let lacks :=
-  | (h : u32) (key : bytes) -> match h with
-    | _ when located (buffer h) key 0 0 -> io_fail "Unexpected response field.\n"
-    | _                                 -> 0
-
-// Lines 7, 9 and 11 declare total, wide and made without a type. The
-// clauses of twice and main spell their types, and a pattern, a typed
-// let or a parameter gets no hint.
-let s0_hinted :=
-  | (_ : u32) -> (
-    let top     := literal "let limit := 4096\\n\\nlet twice :=\\n";
-    let clause  := literal "  | (x : u32) : u32 -> x + x\\n\\nlet main :=\\n";
-    let body    := literal "  | (_ : u32) -> (\\n    let total := twice limit;\\n";
-    let pattern := literal "    let (a, b) := (total, true);\\n";
-    let doubled := literal "    let wide := total * 2;\\n";
-    let typed   := literal "    let annotated : u32 := wide;\\n";
-    let paired  := literal "    let made := (annotated, b);\\n    a\\n  )";
-    let head    := cat top clause body;
-    append head (cat pattern doubled (append typed paired))
+// Sessions through the host, then rows sent directly to the router.
+let inlay_hints :=
+  | (dir : u32) (path : bytes) -> (
+    let server := tool (dir, "lsp_server");
+    let _      := s0_hints path;
+    let _      := dependent_hints path;
+    let _      := hints_without_opt_in path;
+    let _      := hint_rows_checked server;
+    hint_limit_rows server
   )
 
 let s0_hints :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c    := hint_client path (plain_caps 0);
     let _    := open_document c "x" "1" (s0_hinted 0);
     let _    := contains (receive c) "\"diagnostics\":[]";
@@ -117,12 +59,71 @@ let s0_hints :=
     finish c 0
   )
 
+let hint_client :=
+  | (path : bytes) (caps : u32) : client -> (
+    let c       := launch path;
+    let init    := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",";
+    let options := literal ",\"initializationOptions\":{\"inlayHints\":true}}}";
+    let _       := submit c (cat init caps options);
+    let _       := contains (receive c) "\"inlayHintProvider\":true";
+    c
+  )
+
+let plain_caps :=
+  | (_ : u32) : u32 -> literal "\"params\":{\"capabilities\":{}"
+
+// Lines 7, 9 and 11 declare total, wide and made without a type. The
+// clauses of twice and main spell their types, and a pattern, a typed
+// let or a parameter gets no hint.
+let s0_hinted :=
+  | (_ : u32) : u32 -> (
+    let top     := literal "let limit := 4096\\n\\nlet twice :=\\n";
+    let clause  := literal "  | (x : u32) : u32 -> x + x\\n\\nlet main :=\\n";
+    let body    := literal "  | (_ : u32) -> (\\n    let total := twice limit;\\n";
+    let pattern := literal "    let (a, b) := (total, true);\\n";
+    let doubled := literal "    let wide := total * 2;\\n";
+    let typed   := literal "    let annotated : u32 := wide;\\n";
+    let paired  := literal "    let made := (annotated, b);\\n    a\\n  )";
+    let head    := cat top clause body;
+    append head (cat pattern doubled (append typed paired))
+  )
+
+let hint :=
+  | (line : u32, col : u32, label : bytes) : u32 -> labeled (line, col, literal label)
+
+// One hint: the type after the name, as Lyren spells an annotation.
+let labeled :=
+  | (line : u32, col : u32, label : u32) : u32 -> (
+    let place := append (literal "{\"position\":") (point (line, col));
+    let head  := append place (literal ",\"label\":\": ");
+    cat head label (literal "\",\"kind\":1,\"paddingLeft\":true}")
+  )
+
+let ask_hints :=
+  | (c : client) (first last : u32) : u32 -> (
+    let _ := submit c (hint_json "x" first last);
+    receive c
+  )
+
+let hint_json :=
+  | (uri : bytes) (first last : u32) : u32 -> (
+    let head  := document ("inlayHint", uri, "\"id\":\"i\",");
+    let range := span (point (first, 0), point (last, 0));
+    cat head (literal "},\"range\":") (append range (literal "}}"))
+  )
+
+let hints_reply :=
+  | (items : u32) : u32 -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"i\",\"result\":";
+    cat head items (literal "}")
+  )
+
 // Dependent rows come from the renderer. A type longer than 40 bytes is
 // cut there with an ellipsis, here before a quantifier whose symbol crosses
 // that limit. Markdown hover and the opt-in both survive
 // an ordinary error reply.
 let dependent_hints :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c         := hint_client path (markdown_caps 0);
     let alias     := literal "let word : type 0 := u32\\n\\nlet id :=\\n";
     let inputs    := literal "  | (a : type 0) (item : a) (other : a)";
@@ -147,9 +148,15 @@ let dependent_hints :=
     finish c 0
   )
 
+let markdown_caps :=
+  | (_ : u32) : u32 -> (
+    let caps := literal "\"params\":{\"capabilities\":{\"textDocument\":";
+    append caps (literal "{\"hover\":{\"contentFormat\":[\"markdown\"]}}}")
+  )
+
 // Without the option the server advertises no hints and has no method.
 let hints_without_opt_in :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c    := launch path;
     let init := "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}";
     let _    := lacks (request (c, init)) "inlayHint";
@@ -159,26 +166,15 @@ let hints_without_opt_in :=
     finish c 0
   )
 
-// Operation 12 asks the router for the hints on lines 0 to 9. The
-// fourth byte of the cursor word sets bit 20, the query kind 4.
-let hint_route :=
-  | (server : bytes) (snapshot rows expected : u32) -> (
-    let c := launch server;
-    let _ := raw (c, "\x0c\x00\x00\x10\x00");
-    let _ := send_packet (c, literal "\"i\"\t0\t9");
-    let _ := send_packet (c, snapshot);
-    let _ := send_packet (c, rows);
-    expect_raw c expected
-  )
-
-let typed_row :=
-  | (server : bytes) (snapshot : u32) (row : bytes) (expected : u32) ->
-    hint_route server snapshot (literal row) expected
+let lacks :=
+  | (h : u32) (key : bytes) : u32 -> match h with
+    | _ when located (buffer h) key 0 0 -> io_fail "Unexpected response field.\n"
+    | _                                 -> 0
 
 // The router checks each row against the snapshot, escapes its type and
 // never moves back to a row before the previous hint.
 let hint_rows_checked :=
-  | (server : bytes) -> (
+  | (server : bytes) : u32 -> (
     let snapshot := literal "\x01\x00\x00\x00let a := 1\nlet b := 2";
     let a        := hint (0, 5, "u32");
     let b        := hint (1, 5, "u32");
@@ -212,54 +208,26 @@ let hint_rows_checked :=
     hint_route server snapshot accented split
   )
 
-// Each line of the snapshot declares a, so row i names offset 11i + 4.
-let repeated_lets :=
-  | (0 : u32) : u32 -> 0
-  | (n : u32) : u32 -> (
-    let half := repeated_lets (n / 2);
-    let pair := append half half;
-    match n % 2 with
-      | 0 -> pair
-      | _ -> append pair (literal "let a := 1\n")
-  )
+let typed_row :=
+  | (server : bytes) (snapshot : u32) (row : bytes) (expected : u32) : u32 ->
+    hint_route server snapshot (literal row) expected
 
-let digits_into :=
-  | (b : bytes) (at n : u32) : u32 -> (
-    let end := match n / 10 with
-      | 0 -> at
-      | _ -> digits_into b at (n / 10);
-    let _ := put (b, end, 48 + n % 10);
-    end + 1
-  )
-
-let bytes_into :=
-  | (b : bytes) (at : u32) (text : bytes) (i : u32) : u32 -> match size text - i with
-    | 0 -> at + i
-    | _ -> (
-      let _ := put (b, at + i, get (text, i));
-      bytes_into b at text (i + 1)
-    )
-
-let numbered_rows :=
-  | (b : bytes) (i count at : u32) : u32 -> match count - i with
-    | 0 -> at
-    | _ -> (
-      let end := digits_into b at (11 * i + 4);
-      numbered_rows b (i + 1) count (bytes_into b end "\ta\tu32\n" 0)
-    )
-
-let drained :=
-  | (fd : u32) (b : bytes) (total : u32) : u32 -> (
-    let n := io_result (host_read (fd, 0, 4096, b));
-    match n with
-      | 0 -> total
-      | _ -> drained fd b (total + n)
+// Operation 12 asks the router for the hints on lines 0 to 9. The
+// fourth byte of the cursor word sets bit 20, the query kind 4.
+let hint_route :=
+  | (server : bytes) (snapshot rows expected : u32) : u32 -> (
+    let c := launch server;
+    let _ := raw (c, "\x0c\x00\x00\x10\x00");
+    let _ := send_packet (c, literal "\"i\"\t0\t9");
+    let _ := send_packet (c, snapshot);
+    let _ := send_packet (c, rows);
+    expect_raw c expected
   )
 
 // A reply stops after 4,096 hints. Of 4,097 declarations it shows lines
 // 0 to 4,095, whose numbers take 15,274 digits, so its size is exact.
 let hint_limit_rows :=
-  | (server : bytes) -> (
+  | (server : bytes) : u32 -> (
     let b    := alloc 65536;
     let n    := numbered_rows b 0 4097 0;
     let rows := reserve n;
@@ -279,13 +247,46 @@ let hint_limit_rows :=
     exact (await_exit (c, 0)) 0
   )
 
-// Sessions through the host, then rows sent directly to the router.
-let inlay_hints :=
-  | (dir : u32) (path : bytes) -> (
-    let server := tool (dir, "lsp_server");
-    let _      := s0_hints path;
-    let _      := dependent_hints path;
-    let _      := hints_without_opt_in path;
-    let _      := hint_rows_checked server;
-    hint_limit_rows server
+let numbered_rows :=
+  | (b : bytes) (i count at : u32) : u32 -> match count - i with
+    | 0 -> at
+    | _ -> (
+      let end := digits_into b at (11 * i + 4);
+      numbered_rows b (i + 1) count (bytes_into b end "\ta\tu32\n" 0)
+    )
+
+let digits_into :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let end := match n / 10 with
+      | 0 -> at
+      | _ -> digits_into b at (n / 10);
+    let _ := put (b, end, 48 + n % 10);
+    end + 1
+  )
+
+let bytes_into :=
+  | (b : bytes) (at : u32) (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> at + i
+    | _ -> (
+      let _ := put (b, at + i, get (text, i));
+      bytes_into b at text (i + 1)
+    )
+
+// Each line of the snapshot declares a, so row i names offset 11i + 4.
+let repeated_lets :=
+  | (0 : u32) : u32 -> 0
+  | (n : u32) : u32 -> (
+    let half := repeated_lets (n / 2);
+    let pair := append half half;
+    match n % 2 with
+      | 0 -> pair
+      | _ -> append pair (literal "let a := 1\n")
+  )
+
+let drained :=
+  | (fd : u32) (b : bytes) (total : u32) : u32 -> (
+    let n := io_result (host_read (fd, 0, 4096, b));
+    match n with
+      | 0 -> total
+      | _ -> drained fd b (total + n)
   )

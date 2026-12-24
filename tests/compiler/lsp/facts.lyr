@@ -1,41 +1,5 @@
 // C0 rejects non-ASCII input. Inject a checked row into the real renderer
 // to test byte offsets and UTF-16 ranges independently of that restriction.
-let unicode_route :=
-  | (server : bytes) (snapshot col expected : u32) -> (
-    let c := launch server;
-    let _ := raw (c, "\x01\x01");
-    let _ := send_packet (c, hover_json (point (1, col)));
-    let _ := send_packet (c, snapshot);
-    expect_raw c expected
-  )
-
-// Operation 12 with a cursor word, request ID, snapshot and rows.
-let row_reply :=
-  | (server cursor_word : bytes) (snapshot rows expected : u32) -> (
-    let c := launch server;
-    let _ := raw (c, "\x0c");
-    let _ := raw (c, cursor_word);
-    let _ := send_packet (c, literal "\"h\\\"\"");
-    let _ := send_packet (c, snapshot);
-    let _ := send_packet (c, rows);
-    expect_raw c expected
-  )
-
-let fact_row :=
-  | (server : bytes) (snapshot : u32) (facts : bytes) (expected : u32) ->
-    row_reply server "\x0c\x00\x00\x00" snapshot (literal facts) expected
-
-let formatter_failure :=
-  | (server : bytes) (snapshot : u32) -> (
-    let c     := launch server;
-    let _     := raw (c, "\x0b");
-    let _     := send_packet (c, literal "7");
-    let _     := send_packet (c, snapshot);
-    let _     := send_packet (c, literal "bad \"token\"\n");
-    let head  := literal "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{";
-    let error := literal "\"code\":-32603,\"message\":\"bad \\\"token\\\"\\n\"}}";
-    expect_raw c (append head error)
-  )
 
 let fact_boundaries :=
   | (dir : u32) -> (
@@ -62,26 +26,41 @@ let fact_boundaries :=
     fact_row server snapshot "4294967307\titem\tbool\n" miss
   )
 
-// A long block stops after 4,096 bytes of text with an ellipsis. The cut
-// never splits a UTF-8 scalar: here the 4,096th byte starts U+00E9.
-let long_documentation :=
-  | (server : bytes) -> (
-    let text     := literal (fill (alloc 4100) 4100 120);
-    let source   := literal "\nlet item := 1";
-    let snapshot := cat (literal "\x01\x00\x00\x00/// ") text source;
-    let shown    := literal (fill (alloc 4096) 4096 120);
-    let value    := cat (literal "item : u32\\n\\n") shown (literal "\\u2026");
-    let expected := hover_reply "plaintext" value 1 4 8;
-    let row      := literal "4109\titem\tu32\t4109\t0\n";
-    let _        := row_reply server "\x0e\x10\x00\x00" snapshot row expected;
+let formatter_failure :=
+  | (server : bytes) (snapshot : u32) : u32 -> (
+    let c     := launch server;
+    let _     := raw (c, "\x0b");
+    let _     := send_packet (c, literal "7");
+    let _     := send_packet (c, snapshot);
+    let _     := send_packet (c, literal "bad \"token\"\n");
+    let head  := literal "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{";
+    let error := literal "\"code\":-32603,\"message\":\"bad \\\"token\\\"\\n\"}}";
+    expect_raw c (append head error)
+  )
 
-    let whole     := literal (fill (alloc 4095) 4095 120);
-    let accented  := cat whole (literal "\xc3\xa9") source;
-    let split     := append (literal "\x01\x00\x00\x00/// ") accented;
-    let cut       := cat (literal "item : u32\\n\\n") whole (literal "\\u2026");
-    let shortened := hover_reply "plaintext" cut 1 4 8;
-    let after     := literal "4106\titem\tu32\t4106\t0\n";
-    row_reply server "\x0b\x10\x00\x00" split after shortened
+let unicode_route :=
+  | (server : bytes) (snapshot col expected : u32) : u32 -> (
+    let c := launch server;
+    let _ := raw (c, "\x01\x01");
+    let _ := send_packet (c, hover_json (point (1, col)));
+    let _ := send_packet (c, snapshot);
+    expect_raw c expected
+  )
+
+let fact_row :=
+  | (server : bytes) (snapshot : u32) (facts : bytes) (expected : u32) : u32 ->
+    row_reply server "\x0c\x00\x00\x00" snapshot (literal facts) expected
+
+// Operation 12 with a cursor word, request ID, snapshot and rows.
+let row_reply :=
+  | (server cursor_word : bytes) (snapshot rows expected : u32) : u32 -> (
+    let c := launch server;
+    let _ := raw (c, "\x0c");
+    let _ := raw (c, cursor_word);
+    let _ := send_packet (c, literal "\"h\\\"\"");
+    let _ := send_packet (c, snapshot);
+    let _ := send_packet (c, rows);
+    expect_raw c expected
   )
 
 // The renderer adds the offset of the declaration a name declares or
@@ -113,4 +92,26 @@ let binding_columns :=
     let second := literal "11\titem\tu32\t11\t2\n";
     let _      := row_reply server rich snapshot second (markdown_value note 1 4 8);
     long_documentation server
+  )
+
+// A long block stops after 4,096 bytes of text with an ellipsis. The cut
+// never splits a UTF-8 scalar: here the 4,096th byte starts U+00E9.
+let long_documentation :=
+  | (server : bytes) : u32 -> (
+    let text     := literal (fill (alloc 4100) 4100 120);
+    let source   := literal "\nlet item := 1";
+    let snapshot := cat (literal "\x01\x00\x00\x00/// ") text source;
+    let shown    := literal (fill (alloc 4096) 4096 120);
+    let value    := cat (literal "item : u32\\n\\n") shown (literal "\\u2026");
+    let expected := hover_reply "plaintext" value 1 4 8;
+    let row      := literal "4109\titem\tu32\t4109\t0\n";
+    let _        := row_reply server "\x0e\x10\x00\x00" snapshot row expected;
+
+    let whole     := literal (fill (alloc 4095) 4095 120);
+    let accented  := cat whole (literal "\xc3\xa9") source;
+    let split     := append (literal "\x01\x00\x00\x00/// ") accented;
+    let cut       := cat (literal "item : u32\\n\\n") whole (literal "\\u2026");
+    let shortened := hover_reply "plaintext" cut 1 4 8;
+    let after     := literal "4106\titem\tu32\t4106\t0\n";
+    row_reply server "\x0b\x10\x00\x00" split after shortened
   )

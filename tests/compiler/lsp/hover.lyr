@@ -1,53 +1,3 @@
-let hover_json :=
-  | (position : u32) -> (
-    let head   := document ("hover", "x", "\"id\":\"h\\\"\",");
-    let params := append head (literal "},\"position\":");
-    cat params position (literal "}}")
-  )
-
-let ask_hover :=
-  | (c : client) (line col : u32) -> (
-    let _ := submit c (hover_json (point (line, col)));
-    receive c
-  )
-
-let no_hover :=
-  | (_ : u32) -> literal "{\"jsonrpc\":\"2.0\",\"id\":\"h\\\"\",\"result\":null}"
-
-// The reply to hover request h" with a value and a range on one line.
-let hover_reply :=
-  | (markup : bytes) (value line start end : u32) -> (
-    let head    := literal "{\"jsonrpc\":\"2.0\",\"id\":\"h\\\"\",\"result\":{";
-    let open    := literal "\"contents\":{\"kind\":\"";
-    let content := cat open (literal markup) (literal "\",\"value\":\"");
-    let result  := cat head content value;
-    let range   := span (point (line, start), point (line, end));
-    let tail    := cat (literal "\"},\"range\":") range (literal "}}");
-    append result tail
-  )
-
-let hover_value :=
-  | (value : bytes) (line start end : u32) ->
-    hover_reply "plaintext" (literal value) line start end
-
-let markdown_value :=
-  | (value : bytes) (line start end : u32) ->
-    hover_reply "markdown" (literal value) line start end
-
-let expect_hover :=
-  | (c : client) (line col : u32) (value : bytes) (start end : u32) -> (
-    let reply := ask_hover c line col;
-    exact reply (hover_value value line start end)
-  )
-
-let open_clean :=
-  | (path : bytes) (text : u32) -> (
-    let c := initialized path;
-    let _ := open_document c "x" "1" text;
-    let _ := contains (receive c) "\"diagnostics\":[]";
-    c
-  )
-
 let latest_snapshot :=
   | (path : bytes) -> (
     let head   := literal "let pick : u32 -> u32 :=\\r\\n  | seed -> (\\r\\n";
@@ -70,12 +20,35 @@ let latest_snapshot :=
     finish c 0
   )
 
-let rejected_fragment :=
-  | (c : client) (version : u32) (text : bytes) -> (
-    let _ := change c "x" version (replacement text);
-    let _ := contains (receive c) "\"severity\":1";
-    exact (ask_hover c 0 5) (no_hover 0)
+let open_clean :=
+  | (path : bytes) (text : u32) : client -> (
+    let c := initialized path;
+    let _ := open_document c "x" "1" text;
+    let _ := contains (receive c) "\"diagnostics\":[]";
+    c
   )
+
+let expect_hover :=
+  | (c : client) (line col : u32) (value : bytes) (start end : u32) : u32 -> (
+    let reply := ask_hover c line col;
+    exact reply (hover_value value line start end)
+  )
+
+let ask_hover :=
+  | (c : client) (line col : u32) : u32 -> (
+    let _ := submit c (hover_json (point (line, col)));
+    receive c
+  )
+
+let hover_json :=
+  | (position : u32) : u32 -> (
+    let head   := document ("hover", "x", "\"id\":\"h\\\"\",");
+    let params := append head (literal "},\"position\":");
+    cat params position (literal "}}")
+  )
+
+let no_hover :=
+  | (_ : u32) : u32 -> literal "{\"jsonrpc\":\"2.0\",\"id\":\"h\\\"\",\"result\":null}"
 
 let recovered_facts :=
   | (path : bytes) -> (
@@ -94,6 +67,13 @@ let recovered_facts :=
     finish c 0
   )
 
+let rejected_fragment :=
+  | (c : client) (version : u32) (text : bytes) : u32 -> (
+    let _ := change c "x" version (replacement text);
+    let _ := contains (receive c) "\"severity\":1";
+    exact (ask_hover c 0 5) (no_hover 0)
+  )
+
 let repeated_names :=
   | (path : bytes) -> (
     let first  := literal "let first : u32 -> u32 :=\\n  | item -> item\\n\\n";
@@ -103,12 +83,6 @@ let repeated_names :=
     let _      := expect_hover c 4 13 "item : bool" 12 16;
     let _      := exact (ask_hover c 4 20) (no_hover 0);
     finish c 0
-  )
-
-let invalid_position :=
-  | (c : client) (position : bytes) -> (
-    let _ := submit c (hover_json (literal position));
-    contains (receive c) "-32602"
   )
 
 let hover_positions :=
@@ -126,6 +100,12 @@ let hover_positions :=
     let _    := exact (ask_hover c 0 0)  (no_hover 0);
     let _    := expect_hover c 0 4 "id : u32 -> u32" 4 6;
     finish c 0
+  )
+
+let invalid_position :=
+  | (c : client) (position : bytes) : u32 -> (
+    let _ := submit c (hover_json (literal position));
+    contains (receive c) "-32602"
   )
 
 let clause_hover :=
@@ -205,18 +185,6 @@ let switch_grammar :=
     finish c 0
   )
 
-// A client that lists Markdown first among its hover formats.
-let markdown_client :=
-  | (path : bytes) -> (
-    let c    := launch path;
-    let init := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",";
-    let caps := literal "\"params\":{\"capabilities\":{\"textDocument\":{";
-    let pref := literal "\"hover\":{\"contentFormat\":[\"markdown\"]}}}}}";
-    let _    := submit c (cat init caps pref);
-    let _    := contains (receive c) "\"completionProvider\"";
-    c
-  )
-
 let math_and_markup :=
   | (path : bytes) -> (
     let c     := markdown_client path;
@@ -239,29 +207,36 @@ let math_and_markup :=
     finish c 0
   )
 
-// One documented declaration with two clauses. The use in main selects
-// the first clause and the call in flag the second. Inside flag the
-// binder word hides the declaration word, but not in its own annotation.
-let documented_pick :=
-  | (_ : u32) -> (
-    let alias   := literal "let word : type 0 := u32\\n\\n/// Pick a word.\\n";
-    let head    := literal "let pick :=\\n  | (x : word) (y : word) -> x\\n";
-    let clauses := append head (literal "  | (x : word) (b : bool) -> 0\\n\\n");
-    let call    := literal "let main : u32 -> u32 := pick 4294967295\\n\\n";
-    let flag    := literal "let flag :=\\n  | (word : word) -> pick word false";
-    cat (append alias clauses) call flag
+// A client that lists Markdown first among its hover formats.
+let markdown_client :=
+  | (path : bytes) : client -> (
+    let c    := launch path;
+    let init := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",";
+    let caps := literal "\"params\":{\"capabilities\":{\"textDocument\":{";
+    let pref := literal "\"hover\":{\"contentFormat\":[\"markdown\"]}}}}}";
+    let _    := submit c (cat init caps pref);
+    let _    := contains (receive c) "\"completionProvider\"";
+    c
   )
 
-let first_clause :=
-  | (_ : u32) -> literal "\xe2\x88\x80 (x : u32) -> \xe2\x88\x80 (y : u32) -> u32"
+let hover_value :=
+  | (value : bytes) (line start end : u32) : u32 ->
+    hover_reply "plaintext" (literal value) line start end
 
-let second_clause :=
-  | (_ : u32) -> literal "\xe2\x88\x80 (x : u32) -> \xe2\x88\x80 (b : bool) -> u32"
+let markdown_value :=
+  | (value : bytes) (line start end : u32) : u32 ->
+    hover_reply "markdown" (literal value) line start end
 
-let open_pick :=
-  | (c : client) -> (
-    let _ := open_document c "x" "1" (documented_pick 0);
-    contains (receive c) "\"diagnostics\":[]"
+// The reply to hover request h" with a value and a range on one line.
+let hover_reply :=
+  | (markup : bytes) (value line start end : u32) : u32 -> (
+    let head    := literal "{\"jsonrpc\":\"2.0\",\"id\":\"h\\\"\",\"result\":{";
+    let open    := literal "\"contents\":{\"kind\":\"";
+    let content := cat open (literal markup) (literal "\",\"value\":\"");
+    let result  := cat head content value;
+    let range   := span (point (line, start), point (line, end));
+    let tail    := cat (literal "\"},\"range\":") range (literal "}}");
+    append result tail
   )
 
 // Markdown keeps each clause on its own line at the declaration and
@@ -293,6 +268,31 @@ let markdown_documentation :=
     finish c 0
   )
 
+let open_pick :=
+  | (c : client) : u32 -> (
+    let _ := open_document c "x" "1" (documented_pick 0);
+    contains (receive c) "\"diagnostics\":[]"
+  )
+
+// One documented declaration with two clauses. The use in main selects
+// the first clause and the call in flag the second. Inside flag the
+// binder word hides the declaration word, but not in its own annotation.
+let documented_pick :=
+  | (_ : u32) : u32 -> (
+    let alias   := literal "let word : type 0 := u32\\n\\n/// Pick a word.\\n";
+    let head    := literal "let pick :=\\n  | (x : word) (y : word) -> x\\n";
+    let clauses := append head (literal "  | (x : word) (b : bool) -> 0\\n\\n");
+    let call    := literal "let main : u32 -> u32 := pick 4294967295\\n\\n";
+    let flag    := literal "let flag :=\\n  | (word : word) -> pick word false";
+    cat (append alias clauses) call flag
+  )
+
+let first_clause :=
+  | (_ : u32) : u32 -> literal "\xe2\x88\x80 (x : u32) -> \xe2\x88\x80 (y : u32) -> u32"
+
+let second_clause :=
+  | (_ : u32) : u32 -> literal "\xe2\x88\x80 (x : u32) -> \xe2\x88\x80 (b : bool) -> u32"
+
 // Plain text keeps the single line of lyren types and the comment as written.
 let plain_documentation :=
   | (path : bytes) -> (
@@ -308,33 +308,6 @@ let plain_documentation :=
     let _              := exact (ask_hover c 7 26) at_call;
     finish c 0
   )
-
-let identity_text :=
-  | (_ : u32) -> literal "let id :=\\n  | (a : type 0) (x : a) : a -> x"
-
-let identity_type :=
-  | (_ : u32) -> literal "\xe2\x88\x80 (a : type 0) -> \xe2\x88\x80 (x : a) -> a"
-
-// Hover on id at (line, col), with documentation text when doc is nonempty.
-let expect_identity :=
-  | (c : client) (line col : u32) (doc : bytes) -> (
-    let signature := append (literal "id : ") (identity_type 0);
-    let value     := match size doc with
-      | 0 -> signature
-      | _ -> cat signature (literal "\\n\\n") (literal doc);
-    let expected := hover_reply "plaintext" value line col (col + 2);
-    exact (ask_hover c line col) expected
-  )
-
-let clean_edit :=
-  | (c : client) (version update : u32) -> (
-    let _ := change c "x" version update;
-    contains (receive c) "\"diagnostics\":[]"
-  )
-
-// Replace the whole document with JSON-escaped text.
-let replaced :=
-  | (text : u32) -> cat (literal "{\"text\":\"") text (literal "\"}")
 
 // Each hover reads the block above id in the snapshot it checks. A stale
 // version changes nothing. A blank line, an ordinary comment or a fourth
@@ -366,6 +339,33 @@ let documentation_edits :=
     finish c 0
   )
 
+// Hover on id at (line, col), with documentation text when doc is nonempty.
+let expect_identity :=
+  | (c : client) (line col : u32) (doc : bytes) : u32 -> (
+    let signature := append (literal "id : ") (identity_type 0);
+    let value     := match size doc with
+      | 0 -> signature
+      | _ -> cat signature (literal "\\n\\n") (literal doc);
+    let expected := hover_reply "plaintext" value line col (col + 2);
+    exact (ask_hover c line col) expected
+  )
+
+let identity_text :=
+  | (_ : u32) : u32 -> literal "let id :=\\n  | (a : type 0) (x : a) : a -> x"
+
+let identity_type :=
+  | (_ : u32) : u32 -> literal "\xe2\x88\x80 (a : type 0) -> \xe2\x88\x80 (x : a) -> a"
+
+let clean_edit :=
+  | (c : client) (version update : u32) : u32 -> (
+    let _ := change c "x" version update;
+    contains (receive c) "\"diagnostics\":[]"
+  )
+
+// Replace the whole document with JSON-escaped text.
+let replaced :=
+  | (text : u32) : u32 -> cat (literal "{\"text\":\"") text (literal "\"}")
+
 // Documentation is untrusted text. Markdown shows each punctuation byte
 // as itself, so no tag, link, image, code, emphasis or heading forms.
 // Plain text needs only JSON escapes. Control bytes become U+FFFD.
@@ -395,21 +395,6 @@ let plain_escapes :=
     finish c 0
   )
 
-// S0 rows name no declaration. A name spelled like a top-level let uses
-// it, because C0 rejects a local that reuses that name. Only a let outside
-// parentheses is top-level, whatever its column, comments and quotes say.
-let s0_documented :=
-  | (_ : u32) -> (
-    let picked := literal "/// Pick the seed.\\nlet pick : u32 -> u32 :=\\n";
-    let seed   := literal "  | seed -> seed\\n\\nlet quote : u32 -> bytes :=\\n";
-    let quoted := literal "  | n -> bytes \\\"((\\\" // (\\n\\n";
-    let called := literal "/// Ignore a word.\\nlet call : u32 -> u32 :=\\n";
-    // Line 11 is a local let in column one, inside the parentheses.
-    let inner := literal "/// Not a top-level comment.\\nlet local := pick x;\\n";
-    let body  := cat (literal "  | x -> (\\n") inner (literal "    local\\n  )");
-    cat (cat picked seed quoted) called body
-  )
-
 let s0_documentation :=
   | (path : bytes) -> (
     let c      := open_clean path (s0_documented 0);
@@ -422,6 +407,21 @@ let s0_documentation :=
     finish c 0
   )
 
+// S0 rows name no declaration. A name spelled like a top-level let uses
+// it, because C0 rejects a local that reuses that name. Only a let outside
+// parentheses is top-level, whatever its column, comments and quotes say.
+let s0_documented :=
+  | (_ : u32) : u32 -> (
+    let picked := literal "/// Pick the seed.\\nlet pick : u32 -> u32 :=\\n";
+    let seed   := literal "  | seed -> seed\\n\\nlet quote : u32 -> bytes :=\\n";
+    let quoted := literal "  | n -> bytes \\\"((\\\" // (\\n\\n";
+    let called := literal "/// Ignore a word.\\nlet call : u32 -> u32 :=\\n";
+    // Line 11 is a local let in column one, inside the parentheses.
+    let inner := literal "/// Not a top-level comment.\\nlet local := pick x;\\n";
+    let body  := cat (literal "  | x -> (\\n") inner (literal "    local\\n  )");
+    cat (cat picked seed quoted) called body
+  )
+
 let s0_markdown :=
   | (path : bytes) -> (
     let c     := markdown_client path;
@@ -431,34 +431,6 @@ let s0_markdown :=
     let _     := exact (ask_hover c 11 13) (markdown_value value 11 13 17);
     finish c 0
   )
-
-let definition_json :=
-  | (position : u32) -> (
-    let head   := document ("definition", "x", "\"id\":\"d\",");
-    let params := append head (literal "},\"position\":");
-    cat params position (literal "}}")
-  )
-
-let ask_definition :=
-  | (c : client) (line col : u32) -> (
-    let _ := submit c (definition_json (point (line, col)));
-    receive c
-  )
-
-let no_definition :=
-  | (_ : u32) -> literal "{\"jsonrpc\":\"2.0\",\"id\":\"d\",\"result\":null}"
-
-// The declaration's own name, in document x, is the definition.
-let expect_definition :=
-  | (c : client) (line col target : u32) -> (
-    let head     := literal "{\"jsonrpc\":\"2.0\",\"id\":\"d\",\"result\":";
-    let location := cat (literal "{\"uri\":\"x\",\"range\":") target (literal "}}");
-    exact (ask_definition c line col) (append head location)
-  )
-
-let name_span :=
-  | (line start end : u32) ->
-    span (point (line, start), point (line, end))
 
 // Every use of pick goes to its declaration, whichever clause it selects.
 // The parameter word goes to its binder, the annotation word to the alias.
@@ -475,6 +447,34 @@ let dependent_definitions :=
     let _    := exact (ask_definition c 6 0) (no_definition 0);
     finish c 0
   )
+
+let name_span :=
+  | (line start end : u32) : u32 ->
+    span (point (line, start), point (line, end))
+
+// The declaration's own name, in document x, is the definition.
+let expect_definition :=
+  | (c : client) (line col target : u32) : u32 -> (
+    let head     := literal "{\"jsonrpc\":\"2.0\",\"id\":\"d\",\"result\":";
+    let location := cat (literal "{\"uri\":\"x\",\"range\":") target (literal "}}");
+    exact (ask_definition c line col) (append head location)
+  )
+
+let ask_definition :=
+  | (c : client) (line col : u32) : u32 -> (
+    let _ := submit c (definition_json (point (line, col)));
+    receive c
+  )
+
+let definition_json :=
+  | (position : u32) : u32 -> (
+    let head   := document ("definition", "x", "\"id\":\"d\",");
+    let params := append head (literal "},\"position\":");
+    cat params position (literal "}}")
+  )
+
+let no_definition :=
+  | (_ : u32) : u32 -> literal "{\"jsonrpc\":\"2.0\",\"id\":\"d\",\"result\":null}"
 
 // S0 resolves the same way, including a call before its declaration.
 let s0_definitions :=
@@ -493,41 +493,6 @@ let s0_definitions :=
     let _     := contains (ask_definition c 1 18) "-32602";
     finish c 0
   )
-
-// Ask for references or highlights. Highlights ignore the context.
-let reference_json :=
-  | (method : bytes) (position : u32) (include : bytes) -> (
-    let head   := document (method, "x", "\"id\":\"r\",");
-    let params := append head (literal "},\"position\":");
-    let option := literal ",\"context\":{\"includeDeclaration\":";
-    cat params position (cat option (literal include) (literal "}}}"))
-  )
-
-let ask_references :=
-  | (c : client) (method : bytes) (line col : u32) (include : bytes) -> (
-    let _ := submit c (reference_json method (point (line, col)) include);
-    receive c
-  )
-
-let reference_reply :=
-  | (items : u32) -> (
-    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"r\",\"result\":";
-    cat head items (literal "}")
-  )
-
-let found_at :=
-  | (line start end : u32) ->
-    cat (literal "{\"uri\":\"x\",\"range\":") (name_span line start end) (literal "}")
-
-let lit :=
-  | (line start end : u32) ->
-    cat (literal "{\"range\":") (name_span line start end) (literal ",\"kind\":1}")
-
-let listed :=
-  | (a : u32, b : u32) -> cat a (literal ",") b
-
-let bracketed :=
-  | (items : u32) -> cat (literal "[") items (literal "]")
 
 // Every name introduced by the same declaration or binder, in source
 // order. The parameter word and the alias word stay apart.
@@ -555,6 +520,41 @@ let dependent_references :=
     let _      := exact (ask_references c refs 6 0 "true") none;
     finish c 0
   )
+
+let listed :=
+  | (a : u32, b : u32) : u32 -> cat a (literal ",") b
+
+let found_at :=
+  | (line start end : u32) : u32 ->
+    cat (literal "{\"uri\":\"x\",\"range\":") (name_span line start end) (literal "}")
+
+let bracketed :=
+  | (items : u32) : u32 -> cat (literal "[") items (literal "]")
+
+let ask_references :=
+  | (c : client) (method : bytes) (line col : u32) (include : bytes) : u32 -> (
+    let _ := submit c (reference_json method (point (line, col)) include);
+    receive c
+  )
+
+// Ask for references or highlights. Highlights ignore the context.
+let reference_json :=
+  | (method : bytes) (position : u32) (include : bytes) : u32 -> (
+    let head   := document (method, "x", "\"id\":\"r\",");
+    let params := append head (literal "},\"position\":");
+    let option := literal ",\"context\":{\"includeDeclaration\":";
+    cat params position (cat option (literal include) (literal "}}}"))
+  )
+
+let reference_reply :=
+  | (items : u32) : u32 -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"r\",\"result\":";
+    cat head items (literal "}")
+  )
+
+let lit :=
+  | (line start end : u32) : u32 ->
+    cat (literal "{\"range\":") (name_span line start end) (literal ",\"kind\":1}")
 
 // S0 references come from lyren types rows. A name spelled like a top-level
 // declaration uses it. A local has no S0 references yet.
