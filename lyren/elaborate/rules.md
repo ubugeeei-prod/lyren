@@ -178,18 +178,17 @@ inputs, type parameters, sums, records and overload sets.
   a width that is no power of two a count close to it is read only when
   it is spelled in decimal digits.
 - **Other operators.** Division, `%` and `**` are unsupported.
-- **Checked sums.** `checked.add x y`, `overflowing.add x y` and
+- **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take their operands by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a
   result, the second for an overflow flag and the third to clamp. For
-  operands of type `t` this fragment gives them the types `option t`,
-  `bool` and `t`. A call needs both operands, so `checked.add x` is
-  unsupported. The [reference evaluator](../interpret/operators.md#results-that-may-overflow)
-  runs them at up to 64 bits. `sub` and `mul` in the place of `add` give the
-  same three forms of a difference and a product. No chapter spells these:
-  they follow `checked.add`, as `checked_sub` and `checked_mul` follow
-  `checked_add` in the [library](../std/README.md). The three members are no
-  prelude words, so `sub` and `mul` stay free as names.
+  operands of type `t` they have the types `option t`, `bool` and `t`.
+  `sub` and `mul` in the place of `add` give the same three forms of a
+  difference and a product. A call needs both operands, so `checked.add x`
+  is unsupported. The [reference evaluator](../interpret/operators.md#results-that-may-overflow)
+  runs them at up to 64 bits. A member counts by its own spelling, so an
+  import that renames `sub` does not change `checked.sub`. `sub` and `mul`
+  are no prelude words and stay free as names.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
