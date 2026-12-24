@@ -1,9 +1,10 @@
 // Suite 57 compares what two generations of the toolchain do with the same
 // sources. The seed translated the first compiler, and it translates what
-// that compiler makes. The second generation is the last one of suite 0,
-// which the backend of this checkout translated. Suite 0 shows that every
-// generation from the backend has the same bytes, so only this pair can
-// differ. It does once the backend emits other code than the seed.
+// that compiler makes. The last generation is c3 of suite 0 with the lowerer
+// that c3 and lower3 build for the tools of the workspace. The seed gives
+// each instruction a block of 64 bytes and moves one byte per system call.
+// The other lowerer packs the instructions and buffers both streams, so no
+// program has the same code in both.
 
 // A compiler, the lowerer of its images and a mark for what they make.
 let maker := new (compiler : bytes, lowerer : bytes, mark : bytes)
@@ -18,8 +19,17 @@ let first_maker :=
 let last_maker :=
   | (dir : bytes) : maker -> maker (
     compiler := append_bytes dir "c3",
-    lowerer  := append_bytes dir "lower3",
+    lowerer  := append_bytes dir "compact",
     mark     := "-last",
+  )
+
+let compact_lowerer :=
+  | (dir : bytes) : bytes -> (
+    let unit  := append_bytes dir "compact.lyr";
+    let linux := "lyren/compiler/backends/native/linux_x64.lyr";
+    let entry := "lyren/compiler/backends/native/filter_entry.lyr";
+    let _     := join (alloc 32768) unit linux (alloc 0) entry;
+    compile dir unit "compact"
   )
 
 let make :=
@@ -36,13 +46,16 @@ let make :=
 // One program as each generation makes it.
 let twins := new (first : bytes, last : bytes)
 
-// The compilers have to write the same image. The lowerers need not write
-// the same machine code.
+// The compilers have to write the same image, and the lowerers different
+// machine code. Two equal programs would agree on a wrong answer too.
 let make_twins :=
   | (dir unit name : bytes) : twins -> (
     let first := make dir unit name (first_maker dir);
     let last  := make dir unit name (last_maker  dir);
     let _     := identical (append_bytes first ".b0") (append_bytes last ".b0");
+    let _     := inspect last;
+    let same  := checked (compare_files first last) last;
+    let _     := require (0 < same) "one program for two generations";
     twins (first := first, last := last)
   )
 
@@ -78,18 +91,16 @@ let same_types :=
       same_types dir printers rest
     )
 
-// facts.txt shows that the printers do print types. The result is the pair
-// of printers.
+// facts.txt shows that the printers do print types.
 let public_types :=
-  | (dir : bytes) : twins -> (
+  | (dir : bytes) : u32 -> (
     let unit     := append_bytes dir "types.lyr";
     let core     := core_path dir;
     let _        := join (alloc 32768) unit core "" "lyren/compiler/types.lyr";
     let printers := make_twins dir unit "types";
     let facts    := agree dir printers "tests/compiler/clauses/dispatch.lyr" 0;
     let _        := identical "tests/compiler/clauses/facts.txt" facts;
-    let _        := same_types dir printers (typed_sources dir);
-    printers
+    same_types dir printers (typed_sources dir)
   )
 
 // Suites with the status of their reports. The second one has an
@@ -135,19 +146,12 @@ let suite_outcomes :=
     same_reports dir readers empty test_suites
   )
 
-// Whether this run compared programs with different machine code.
-let code_of :=
-  | (twins (first := first, last := last) : twins) : bytes ->
-    match checked (compare_files first last) last with
-      | 0 -> "same machine code\n"
-      | _ -> "different machine code\n"
-
 let main :=
   | (_ : u32) : u32 -> (
-    let _        := select_output 2;
-    let dir      := append_bytes (path_arg 2) "/";
-    let printers := public_types dir;
-    let _        := suite_outcomes dir;
-    let _        := show "two generations agree on public types and suites, ";
-    show (code_of printers)
+    let _   := select_output 2;
+    let dir := append_bytes (path_arg 2) "/";
+    let _   := compact_lowerer dir;
+    let _   := public_types dir;
+    let _   := suite_outcomes dir;
+    show "two generations agree on public types and suites\n"
   )

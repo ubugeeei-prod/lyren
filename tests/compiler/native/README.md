@@ -127,7 +127,13 @@ with the same sources. It needs the files of suite 0 in DIR.
 | Generation | Compiler | Lowerer |
 | --- | --- | --- |
 | First | `c0`, which the seed translated | LOWER0, the seed |
-| Last | `c3` | `lower3`, the backend of this checkout |
+| Last | `c3` | [filter_entry.lyr][filter], built by `c3` and `lower3` |
+
+The seed gives each instruction a block of 64 bytes and moves one byte per
+system call. The last lowerer is the one of the [workspace tools][filters]. It
+packs the instructions, branches directly and buffers both streams. So the
+programs of the two generations have different machine code, and the suite
+fails if they are the same.
 
 Each generation builds the printer of public types, the reader of test suites
 and three suites. Both images of a program must be equal. Then both programs
@@ -139,12 +145,12 @@ read the same input and must end with the same status and the same bytes.
 * The reader translates three suites and rejects a broken one. Two of the
   suites pass. The third has a wrong expectation and exits 1.
 
-The last line of the output says whether the two generations differ in their
-machine code. The seed is frozen. While the backend emits the same code as the
-seed, both programs are the same and the suite only checks their status, the
-images and facts.txt. It compares two programs from the first change of the
-code that the backend emits.
+The seed rejects a program that asks for more than one MiB of memory. So the
+printer, the reader and the three suites have to do with that.
 
 Both generations start from `compiler.b0`. Their agreement says nothing about
 where that image or the seed came from. That needs the
 [independent review](../../../lyren/bootstrap/b0/native/README.md#verify-the-mac-object).
+
+[filter]: ../../../lyren/compiler/backends/native/filter_entry.lyr
+[filters]: ../../../lyren/compiler/backends/native/README.md#file-filters-on-linux-x86-64
