@@ -250,6 +250,9 @@ Each of these changes made the replay fail when it was tried.
 
 - Request `V` prints no value: value program add_call prints `heap 0`
   and `success` alone, shorter than its `.out` file.
+- A name or `_` that takes every value selects an arm by the subject's own
+  head although another arm follows: bool_spare prints `log 2 5 4` and
+  `value 10`, the values of the arms that nothing reaches.
 - A unit argument passes a word as other arguments do: unit_input calls
   `lr_five m 0`, which takes no parameter, and C0 refuses the program.
 - `none` takes the tag 1 of a failed group: option_empty's `main` gives

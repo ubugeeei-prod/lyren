@@ -63,6 +63,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bool_tail | 100,001 tail calls that pass a bool. | `value false` |
 | bool_cover | No arm for `false`. | rejected coverage at `match` |
 | bool_foreign | `none` in a match on a bool. | rejected type at `none` |
+| bool_spare | A last arm after a name or `_` that takes every bool or option. | logs `1 3 4`, then `value 9` |
 | bool_pattern | `true` in a match on a word. | rejected type at `true` |
 | bool_left | `3 ∧ true`. | rejected type at `3` |
 | bool_right | `true ∨ 3`: the skipped operand is still checked. | rejected type at `3` |
@@ -239,10 +240,10 @@ give the same values, and signed_effects, whose effects the generator
 does not read, and rejects signed_input and signed_result for type at
 the signature, where the generator leaves the first unsupported and
 rejects the second at its body. It rejects bool_cover, bool_foreign and
-bool_pattern at the same offsets, and accepts bool_option, whose run gives
-`value some true`. It does not read comparisons, `∧`, `∨`, `¬` and
-constructors yet, so the `.out` files of the other bool programs come from
-the rules, worked out by hand.
+bool_pattern at the same offsets, and accepts bool_spare, whose run gives
+the same values, and bool_option, whose run gives `value some true`. It does
+not read comparisons, `∧`, `∨`, `¬` and constructors yet, so the `.out` files
+of the other bool programs come from the rules, worked out by hand.
 The checker accepts equal_words, equal_guards, equal_options and
 equal_joined, whose runs give the same values, and equal_sum. It rejects
 equal_mixed, equal_number, equal_ready and equal_cover_bool at the same
