@@ -1,21 +1,15 @@
-# Suites of the library modules
+# Input and output of the library modules
 
-Suite 53 runs what checks the
-[modules](../../../lyren/std/README.md#modules) of `lyren/std`. No target of a
-`.config.lyr` names them yet, so neither `lyren test` nor `lyren run check`
-reaches them.
-
-[replay.lyr](replay.lyr) lists the modules and their suites. It joins every
-module, the [test runtime](../../../lyren/test/README.md) and then one suite as
-its reader writes it, with [join.sh](../../../.x/join.sh). The compiler of this
-checkout builds the unit, and the program prints its cases.
-
-[lines.lyr](lines.lyr) is a program with `io.input` and `io.print`. It reads
+Suite 53 runs [lines.lyr](lines.lyr), a program with the modules `io.input` and
+`io.print` of [lyren/std](../../../lyren/std/README.md#modules). It reads
 [lines.txt](lines.txt) and [last.txt](last.txt) and has to print
-[lines.out](lines.out) and [last.out](last.out).
+[lines.out](lines.out) and [last.out](last.out). A suite cannot check this, since
+it has no input of its own.
 
-Do not add a module here. Declare its library and its suite in the
-`.config.lyr` of the package, and take those of this list out as they move there.
+[replay.lyr](replay.lyr) joins the program with its modules by
+[join.sh](../../../.x/join.sh), and the compiler of this checkout builds it. The
+other modules have suites in the `.config.lyr` of their package, which
+`./x std_tests` runs.
 
 Run the suite alone as the [native replay](../native/README.md) describes, with
 the parts of row 53 of [suites.lyr](../suites.lyr).

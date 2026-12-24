@@ -4,7 +4,7 @@ The library is split by subject. Each directory below has its own guide. The
 ones that the [configuration](.config.lyr) of `std` lists are
 [nested packages](build/README.md#nested-packages), so `//std/num:division` is
 a library that any package can name. The others hold sources that a program
-joins before its own code, and [modules](#modules).
+joins before its own code.
 
 | Directory | Holds |
 | --- | --- |
@@ -33,9 +33,9 @@ joins before its own code, and [modules](#modules).
 
 Only the `{public}` names of a library reach the package that depends on
 it. Run `./x std_tests` to check every package. `//std:spec` links the five
-libraries of the table below and evaluates its named cases. The other packages
-have suites of their own, such as `//std/io:spec`. The workspace check task
-runs all of them.
+libraries of the [last table](#joined-libraries) and evaluates its named cases.
+The other packages have suites of their own, such as `//std/io:spec`. The
+workspace check task runs all of them.
 
 The [plan of the standard library](surface.md) lists every module that the
 library will provide, what exists today and the order of work. The
@@ -48,12 +48,11 @@ which copies of a small function.
 ## Modules
 
 The sources with short names are
-[modules](../.x/spec/s0/README.md#modules-and-imports), the next form of the
-whole library. A program imports `env.std.text.find` and writes
-`find.first`. A target can name them as any other source, see
-[modules](../build/packages.md#modules). Those that no package names yet run
-their suites in [suite 53](../../tests/compiler/std/README.md). They keep three
-rules.
+[modules](../build/packages.md#modules), the next form of the whole library.
+The library `//std/text:find` is the module `env.std.text.find`. A target that
+depends on it can import it and write `find.first`. The suite of a package
+checks its modules, and [suite 53](../../tests/compiler/std/README.md) reads and
+prints with those of io. They keep three rules.
 
 - A function has an answer for every input, or a sum names what can go
   wrong. Only an index past the end of a region stops the program, as it

@@ -1,9 +1,9 @@
 # Input and output
 
 Transfers over a reader or a writer that the caller supplies. This
-package is `//std/io` and has one library, `io`. Run `lyren test
-//std/io:spec` to check it. The modules for
-[printing and reading](#printing-and-reading) have no target yet.
+package is `//std/io`. Run `lyren test //std/io:spec` to check its library
+`io`. The libraries `print` and `input` are modules for
+[printing and reading](#printing-and-reading).
 
 ## Exact transfers
 
