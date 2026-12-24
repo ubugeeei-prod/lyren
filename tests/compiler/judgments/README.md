@@ -226,6 +226,13 @@ changes once the evaluator can run it.
 | [sum_unfinished](cases/sum_unfinished.lyr) | judgments_sort | A payload names a function that builds the same sum before it has all its constructors: unsupported. |
 | [layout_budget](cases/layout_budget.lyr) | judgments_max | The offset of a field after 8^4 bytes takes more steps than a layout query has: unsupported, and never the number of a walk that was cut short. |
 | [layout_queries](cases/layout_queries.lyr) | layout_budget | 64 queries of a nested record take more steps than those of a unit have together: `limit steps`, where the checker used to run out of native fuel and print nothing. |
+| [later_element](cases/later_element.lyr) | untyped_beyond | In `[some 3, some (u8 4)]` the second element would type the numeral 3 in full Lyren. The `u32` that this fragment takes there is a guess, so 3 is unsupported and nothing is a type error. |
+| [later_argument](cases/later_argument.lyr) | later_element | So is the 3 of `same 3 (u8 4)`, whose two arguments share one type parameter. |
+| [later_sign](cases/later_sign.lyr) | later_argument | So is the 3 of `same 3 (-1)`, since no `u32` holds -1. |
+| [later_arm](cases/later_arm.lyr) | later_element | So is the 3 of a first branch before one of `u8 4`. |
+| [later_use](cases/later_use.lyr) | later_element | So is the 3 of `let three := 3` that a `u8` takes. |
+| [later_selection](cases/later_selection.lyr) | later_element | So is the 3 of `describe (same 3)`, where `describe` takes a `u8` or a `bool`. |
+| [later_word](cases/later_word.lyr) | later_argument | A later `u32` agrees with the guess: `same 3 (u32 4)` checks and runs to 3. |
 | [array_slice](cases/array_slice.lyr) | argument | An array at a `ref (slice u8)` input is unsupported at the argument: chapter 10 lends its elements by a view that this fragment lacks. |
 | [array_slice_loan](cases/array_slice_loan.lyr) | array_slice | So is an exclusive loan of an array at a `mut (slice u8)` input. |
 | [array_slice_set](cases/array_slice_set.lyr) | array_slice | A loan selects the candidate that takes a loan first, and the view is missing after that. |

@@ -79,7 +79,11 @@ inputs, type parameters, sums, records and overload sets.
   zeros, as `2.0`, `1e2` and `1.5e1`. Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
-  and this fragment has no such type. A minus before anything else, as
+  and this fragment has no such type. That `u32` is a guess, since
+  [chapter 14](../.x/spec/14-data.md) solves every constraint before it
+  defaults a numeral. Where a number of another type meets it, as in
+  `same 3 (u8 4)` or `[some 3, some (u8 4)]`, the numeral is unsupported
+  and nothing is a type error. A minus before anything else, as
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.

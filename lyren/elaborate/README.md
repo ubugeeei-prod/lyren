@@ -350,7 +350,8 @@ as the shape of [chapter 21](../.x/spec/21-resources.md#placement-and-costs)
 is. Two lengths make two types. The length is a decimal numeral that fits a
 word. A literal checked against the type must have that many elements, each
 checked against `t`; without one the first element gives `t`, so a numeral
-first, as in `[7, 5]`, is unsupported. Elements must copy, and no array is an
+first, as in `[7, 5]`, is unsupported. So is the 3 of `[some 3, some (u8 4)]`,
+whose type a later element gives. Elements must copy, and no array is an
 element of another yet.
 
 `xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
@@ -606,7 +607,8 @@ inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
 missing, although the parser reads several of them. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
-defaults the literal. Nor do arms join their types: after an arm of a
+defaults the literal, so a number of another type that meets it makes it
+unsupported. Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
