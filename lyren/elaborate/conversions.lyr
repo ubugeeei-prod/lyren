@@ -99,20 +99,32 @@ let bits_under :=
     | _ when plain_word b numeral -> bits_of (digits_of b numeral - 1) 0
     | _                           -> number_size b numeral
 
+// The greatest number up to a numeral or, where under is 1, below it. Nothing
+// unsigned lies below 0, which bits_under takes for 0 too. Only a word in
+// decimal digits has a value here, so any other numeral gives side_open.
+let value_of :=
+  | (b : bytes) (numeral under : u32) : u32 -> (
+    let value := digits_of b numeral;
+    match true with
+      | _ when opposite (plain_word b numeral) -> side_open
+      | _ when value < under -> 0
+      | _                    -> value - under
+  )
+
 // What the guards around the checker say of the locals that they compare with
-// numerals, as a stack of rows of three words: the binding, counted from one,
-// and the bits that a type needs for the least and the greatest value that the
-// comparison allows, or side_open where it sets no bound. A body runs only
-// after its guard gave true, and only an exclusive loan lets a local change, so
-// a row holds to the end of the body. A guard is read once and not again for
-// each conversion in its body.
+// numerals, as a stack of rows of four words: the binding, counted from one,
+// the bits that a type needs for the least and the greatest value that the
+// comparison allows, and that greatest value, or side_open where it sets no
+// bound. A body runs only after its guard gave true, and only an exclusive loan
+// lets a local change, so a row holds to the end of the body. A guard is read
+// once and not again for each conversion or index in its body.
 let side_open := 4294967295
 
 let evidence_count :=
   | (e : bytes) : u32 -> load_word e elaborate_evidence
 
 let evidence_row :=
-  | (index : u32) : u32 -> elaborate_evidence + 4 + index * 12
+  | (index : u32) : u32 -> elaborate_evidence + 4 + index * 16
 
 // Add what a condition that holds says: a comparison of a local with a
 // numeral, and both operands of an &&.
@@ -168,13 +180,19 @@ let add_bound :=
       | 62 -> (bits_below b numeral, side_open)
       | 16 -> (bits_below b numeral, side_open)
       | _  -> (side_open, side_open);
+    let most := match operator with
+      | 61 -> value_of b numeral 0
+      | 15 -> value_of b numeral 0
+      | 60 -> value_of b numeral 1
+      | _  -> side_open;
     match true with
       | _ when found = 0 -> 0
       | _ when index = elaborate_evidence_limit -> 0
       | _ -> (
         let _ := store_word e row found;
-        let _ := store_word e (row + 4) least;
-        let _ := store_word e (row + 8) greatest;
+        let _ := store_word e (row + 4)  least;
+        let _ := store_word e (row + 8)  greatest;
+        let _ := store_word e (row + 12) most;
         store_word e elaborate_evidence (index + 1)
       )
   )
@@ -192,8 +210,8 @@ let evidence_fits :=
       | _ -> (
         let found := steady_local b e whole;
         let rows  := evidence_count e;
-        let below := fewest_bits e found 4 least rows;
-        bits_fit e target below (fewest_bits e found 8 greatest rows)
+        let below := tightest e found 4 least rows;
+        bits_fit e target below (tightest e found 8 greatest rows)
       )
   )
 
@@ -222,18 +240,18 @@ let steady_local :=
       )
   )
 
-// The fewest bits that a type needs on a side of a local: those of its own type
-// or the word at side of one of the first count rows.
-let fewest_bits :=
-  | (e : bytes) (found side bits count : u32) : u32 -> (
+// The least word that the first count rows give a local in the column at side,
+// or known, what its own type says, if that is less.
+let tightest :=
+  | (e : bytes) (found side known count : u32) : u32 -> (
     let row := evidence_row (count - 1);
     match count with
-      | 0 -> bits
+      | 0 -> known
       | _ when opposite (load_word e row = found) ->
-        fewest_bits e found side bits (count - 1)
-      | _ when load_word e (row + side) < bits    ->
-        fewest_bits e found side (load_word e (row + side)) (count - 1)
-      | _ -> fewest_bits e found side bits (count - 1)
+        tightest e found side known (count - 1)
+      | _ when load_word e (row + side) < known   ->
+        tightest e found side (load_word e (row + side)) (count - 1)
+      | _ -> tightest e found side known (count - 1)
   )
 
 // Whether the operator that gives a number leaves too few bits to pass the
@@ -241,15 +259,39 @@ let fewest_bits :=
 // unsigned 32-bit x has at most eight bits.
 let masked :=
   | (b e : bytes) (whole source target : u32) : bool -> (
-    let left  := unwrapped b (first_child b whole);
     let right := unwrapped b (next_sibling b (first_child b whole));
-    let mask  := match numeral_node b left with
-      | true  -> left
-      | false -> right;
+    let mask  := mask_of b whole;
     match node_detail b whole with
+      | _ when 0 < mask -> numeral_fits b e mask target
       | _ when opposite (node_kind b whole = tree_infix) -> false
-      | 38 when node_kind b mask = tree_number           -> numeral_fits b e mask target
       | 21 when plain_word b right ->
         value_bits e source < value_bits e target + digits_of b right + 1
       | _                          -> false
+  )
+
+// The number c of x & c or c & x, or zero for any other expression.
+let mask_of :=
+  | (b : bytes) (whole : u32) : u32 -> (
+    let left  := unwrapped b (first_child b whole);
+    let right := unwrapped b (next_sibling b (first_child b whole));
+    match true with
+      | _ when opposite (node_with b whole tree_infix 38) -> 0
+      | _ when node_kind b left = tree_number             -> left
+      | _ when node_kind b right = tree_number            -> right
+      | _                                                 -> 0
+  )
+
+// The greatest value of an integer that is never negative, as far as the
+// guards around a local or a mask say it, or side_open. An index needs it, as
+// a type has the same bits for 3 as for 2.
+let greatest_value :=
+  | (b e : bytes) (whole source : u32) : u32 -> (
+    let mask  := mask_of b whole;
+    let found := steady_local b e whole;
+    let rows  := evidence_count e;
+    let least := tightest e found 4 (least_bits e source) rows;
+    match true with
+      | _ when 0 < mask  -> value_of b mask 0
+      | _ when 0 < least -> side_open
+      | _                -> tightest e found 12 side_open rows
   )
