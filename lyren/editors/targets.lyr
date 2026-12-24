@@ -2,17 +2,9 @@
 // below the user's home or XDG directories. Setup reads the environment
 // once and never reads or runs anything from the current project.
 
-let editor_fail :=
-  | (message : bytes) : u32 -> (
-    let _ := text_part 2 "lyren: ";
-    let _ := text_line 2 message;
-    process_exit 1
-  )
+let editor_places := new (u32, u32, u32)
 
-let editor_ensure :=
-  | (ok : bool) (message : bytes) : u32 -> match ok with
-    | true  -> 0
-    | false -> editor_fail message
+let editor_count  := 10
 
 let path_fail :=
   | (path : u32) (reason : bytes) : u32 -> (
@@ -22,18 +14,21 @@ let path_fail :=
     process_exit 1
   )
 
-// Fixed system programs run with an empty environment. Their own error
-// messages reach the user on the inherited stderr.
-let system_status :=
-  | (args : u32) : u32 -> (
-    let request := buffer args;
-    let pid     := io_result (host_fork 0);
-    match pid with
-      | 0 -> (
-        let _ := host_exec request;
-        process_exit 127
-      )
-      | _ -> io_result (host_wait pid)
+let located :=
+  | (_ : u32) : editor_places -> (
+    let home   := home_directory 0;
+    let config := xdg_directory "XDG_CONFIG_HOME" home ".config";
+    let data   := xdg_directory "XDG_DATA_HOME"   home ".local/share";
+    editor_places (home, config, data)
+  )
+
+let home_directory :=
+  | (_ : u32) : u32 -> (
+    let value   := inherited_value "HOME";
+    let _       := editor_ensure (0 < value) "HOME is not set.";
+    let message := "HOME must be an absolute path without control bytes.";
+    let _       := editor_ensure (usable_directory value) message;
+    without_slashes value
   )
 
 // printenv writes one inherited value and LF, or exits 1 when the
@@ -60,14 +55,17 @@ let inherited_value :=
       )
   )
 
-// Generated files quote paths in Vim script, Lua and other formats. A path
-// without control bytes needs at most quote and backslash escapes.
-let plain_path :=
-  | (b : bytes) (i n : u32) : bool -> match true with
-    | _ when i = n            -> true
-    | _ when get (b, i) < 32  -> false
-    | _ when get (b, i) = 127 -> false
-    | _                       -> plain_path b (i + 1) n
+let editor_fail :=
+  | (message : bytes) : u32 -> (
+    let _ := text_part 2 "lyren: ";
+    let _ := text_line 2 message;
+    process_exit 1
+  )
+
+let editor_ensure :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> editor_fail message
 
 // Keep joined paths within the host's 4095-byte limit.
 let usable_directory :=
@@ -84,26 +82,23 @@ let usable_directory :=
       )
   )
 
+// Generated files quote paths in Vim script, Lua and other formats. A path
+// without control bytes needs at most quote and backslash escapes.
+let plain_path :=
+  | (b : bytes) (i n : u32) : bool -> match true with
+    | _ when i = n            -> true
+    | _ when get (b, i) < 32  -> false
+    | _ when get (b, i) = 127 -> false
+    | _                       -> plain_path b (i + 1) n
+
+let without_slashes :=
+  | (value : u32) : u32 -> slice value 0 (trimmed_end (buffer value) (length value))
+
 let trimmed_end :=
   | (b : bytes) (n : u32) : u32 -> match true with
     | _ when n < 2               -> n
     | _ when get (b, n - 1) = 47 -> trimmed_end b (n - 1)
     | _                          -> n
-
-let without_slashes :=
-  | (value : u32) : u32 -> slice value 0 (trimmed_end (buffer value) (length value))
-
-let home_directory :=
-  | (_ : u32) : u32 -> (
-    let value   := inherited_value "HOME";
-    let _       := editor_ensure (0 < value) "HOME is not set.";
-    let message := "HOME must be an absolute path without control bytes.";
-    let _       := editor_ensure (usable_directory value) message;
-    without_slashes value
-  )
-
-let below :=
-  | (dir : u32) (leaf : bytes) : u32 -> cat dir (literal "/") (literal leaf)
 
 // The XDG base directory specification ignores unset, empty and relative
 // values. Setup ignores values with control bytes the same way.
@@ -115,34 +110,8 @@ let xdg_directory :=
       | _                             -> below home fallback
   )
 
-let editor_places := new (u32, u32, u32)
-
-let located :=
-  | (_ : u32) : editor_places -> (
-    let home   := home_directory 0;
-    let config := xdg_directory "XDG_CONFIG_HOME" home ".config";
-    let data   := xdg_directory "XDG_DATA_HOME"   home ".local/share";
-    editor_places (home, config, data)
-  )
-
-// test follows symbolic links, so a configuration kept elsewhere and
-// linked into place still counts. macOS has no /usr/bin/test.
-let path_exists :=
-  | (path : u32) : bool -> (
-    let status := system_status (append (literal "/bin/test\x00-e\x00") path);
-    let _      := match status with
-      | 0   -> 0
-      | 256 -> 0
-      | _   -> editor_fail "Cannot run /bin/test to find editors.";
-    status = 0
-  )
-
-let either_exists :=
-  | (primary secondary : u32) : bool -> match true with
-    | _ when path_exists primary -> true
-    | _                          -> path_exists secondary
-
-let editor_count := 10
+let below :=
+  | (dir : u32) (leaf : bytes) : u32 -> cat dir (literal "/") (literal leaf)
 
 let editor_name :=
   | 0 -> "neovim"
@@ -165,6 +134,58 @@ let editor_offer :=
   | 9 -> "TextMate bundle to add in Settings; no lyren lsp"
   | _ -> "language, syntax, brackets, comments; no lyren lsp"
 
+// An editor's own directories or init files show that someone uses it.
+let editor_found :=
+  | (editor : u32) (places : editor_places) : bool -> (
+    let editor_places (home, config, data) := places;
+    match editor with
+      | 0 -> either_exists (below config "nvim") (below data "nvim")
+      | 1 -> match true with
+        | _ when either_exists (below home ".vim") (below home ".vimrc") -> true
+        | _ -> path_exists (below config "vim/vimrc")
+      | 2 -> path_exists (below config "helix")
+      | 3 -> emacs_found home config
+      | 8 -> path_exists (application_dir places "Sublime Text" "sublime-text")
+      | 9 -> path_exists (application_dir places "JetBrains"    "JetBrains")
+      | _ -> path_exists (below home (vscode_home editor))
+  )
+
+let either_exists :=
+  | (primary secondary : u32) : bool -> match true with
+    | _ when path_exists primary -> true
+    | _                          -> path_exists secondary
+
+// test follows symbolic links, so a configuration kept elsewhere and
+// linked into place still counts. macOS has no /usr/bin/test.
+let path_exists :=
+  | (path : u32) : bool -> (
+    let status := system_status (append (literal "/bin/test\x00-e\x00") path);
+    let _      := match status with
+      | 0   -> 0
+      | 256 -> 0
+      | _   -> editor_fail "Cannot run /bin/test to find editors.";
+    status = 0
+  )
+
+// Fixed system programs run with an empty environment. Their own error
+// messages reach the user on the inherited stderr.
+let system_status :=
+  | (args : u32) : u32 -> (
+    let request := buffer args;
+    let pid     := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := host_exec request;
+        process_exit 127
+      )
+      | _ -> io_result (host_wait pid)
+  )
+
+let emacs_found :=
+  | (home config : u32) : bool -> match true with
+    | _ when either_exists (below home ".emacs.d") (below config "emacs") -> true
+    | _ -> either_exists (below home ".emacs") (below home ".emacs.el")
+
 // macOS keeps application data below ~/Library/Application Support, which
 // every Mac home has. Other hosts use $XDG_CONFIG_HOME.
 let application_dir :=
@@ -177,24 +198,57 @@ let application_dir :=
   )
 
 // VS Code and its forks keep user extensions below one dot directory.
-let vscode_home :=
+let vscode_home : u32 -> bytes :=
   | 4 -> ".vscode/extensions"
   | 5 -> ".vscode-oss/extensions"
   | 6 -> ".cursor/extensions"
   | _ -> ".windsurf/extensions"
 
-// Vim 9.1 reads $XDG_CONFIG_HOME/vim only when neither ~/.vimrc nor
-// ~/.vim/vimrc exists. Install where this Vim looks.
-let vim_root :=
-  | (places : editor_places) : u32 -> (
-    let editor_places (home, config, _) := places;
-    let classic := below home   ".vim";
-    let xdg     := below config "vim";
-    match true with
-      | _ when either_exists (below home ".vimrc") (below classic "vimrc") -> classic
-      | _ when path_exists (below xdg "vimrc") -> xdg
-      | _                                      -> classic
-  )
+let file_count :=
+  | 0 -> 5
+  | 1 -> 3
+  | 2 -> 1
+  | 3 -> 2
+  | 8 -> 3
+  | 9 -> 3
+  | _ -> 4
+
+// The comments that mark a block in a file that belongs to the user.
+let block_style := (
+  | toml_block
+  | lisp_block
+)
+
+// How setup writes a target: as a file of its own, as a block in a file of
+// the user or as an entry in an editor's extension registry.
+let placement := (
+  | own_file
+  | user_block block_style
+  | registry_entry
+)
+
+// A target is a path, the text setup writes and how it is placed there.
+let editor_target :=
+  | (editor index : u32) (places : editor_places) (driver : u32) :
+    (u32, u32, placement) -> match editor with
+      | 2 -> (
+        let editor_places (_, config, _) := places;
+        let languages := below config "helix/languages.toml";
+        (languages, helix_block driver, user_block toml_block)
+      )
+      | 3 -> (
+        let mode := below (emacs_root places) "lyren/lyren-mode.el";
+        match index with
+          | 0 -> (mode, emacs_mode driver, own_file)
+          | _ -> (emacs_init places, emacs_block mode, user_block lisp_block)
+      )
+      | 8 -> sublime_target index places
+      | 9 -> jetbrains_target index places
+      | _ when 3 < editor -> vscode_target editor index places
+      | _ -> (
+        let (leaf, wanted) := editor_file index driver;
+        (below (package_dir editor places) leaf, wanted, own_file)
+      )
 
 // Emacs keeps ~/.emacs.d when it, ~/.emacs or ~/.emacs.el exists, and
 // otherwise uses $XDG_CONFIG_HOME/emacs once that exists.
@@ -222,83 +276,6 @@ let emacs_init :=
       | _                        -> below (emacs_root places) "init.el"
   )
 
-let emacs_found :=
-  | (home config : u32) : bool -> match true with
-    | _ when either_exists (below home ".emacs.d") (below config "emacs") -> true
-    | _ -> either_exists (below home ".emacs") (below home ".emacs.el")
-
-// An editor's own directories or init files show that someone uses it.
-let editor_found :=
-  | (editor : u32) (places : editor_places) : bool -> (
-    let editor_places (home, config, data) := places;
-    match editor with
-      | 0 -> either_exists (below config "nvim") (below data "nvim")
-      | 1 -> match true with
-        | _ when either_exists (below home ".vim") (below home ".vimrc") -> true
-        | _ -> path_exists (below config "vim/vimrc")
-      | 2 -> path_exists (below config "helix")
-      | 3 -> emacs_found home config
-      | 8 -> path_exists (application_dir places "Sublime Text" "sublime-text")
-      | 9 -> path_exists (application_dir places "JetBrains"    "JetBrains")
-      | _ -> path_exists (below home (vscode_home editor))
-  )
-
-// Both Vim editors load start packages from their own package directory.
-let package_dir :=
-  | (editor : u32) (places : editor_places) : u32 -> (
-    let editor_places (_, _, data) := places;
-    let root := match editor with
-      | 0 -> below data "nvim/site"
-      | _ -> vim_root places;
-    below root "pack/lyren/start/lyren"
-  )
-
-let file_count :=
-  | 0 -> 5
-  | 1 -> 3
-  | 2 -> 1
-  | 3 -> 2
-  | 8 -> 3
-  | 9 -> 3
-  | _ -> 4
-
-// Vim shares the first three files. Only Neovim starts lyren lsp.
-let editor_file :=
-  | (index driver : u32) : (bytes, u32) -> match index with
-    | 0 -> ("ftdetect/lyren.vim", vim_detect 0)
-    | 1 -> ("ftplugin/lyren.vim", vim_plugin 0)
-    | 2 -> ("syntax/lyren.vim",   vim_syntax 0)
-    | 3 -> ("lsp/lyren.lua", neovim_server driver)
-    | _ -> ("plugin/lyren.lua", neovim_start 0)
-
-// The comments that mark a block in a file that belongs to the user.
-let block_style := (
-  | toml_block
-  | lisp_block
-)
-
-// How setup writes a target: as a file of its own, as a block in a file of
-// the user or as an entry in an editor's extension registry.
-let placement := (
-  | own_file
-  | user_block block_style
-  | registry_entry
-)
-
-// The extension files come before the registry entry, so an editor that
-// watches the registry finds a complete folder.
-let vscode_target :=
-  | (editor index : u32) (places : editor_places) : (u32, u32, placement) -> (
-    let editor_places (home, _, _) := places;
-    let extensions := below home (vscode_home editor);
-    let folder     := below extensions (vscode_folder 0);
-    match index with
-      | 0 -> (below folder "package.json", vscode_manifest 0, own_file)
-      | 1 -> (below folder "language-configuration.json", vscode_language 0, own_file)
-      | 2 -> (below folder "syntaxes/lyren.tmLanguage.json", vscode_grammar 0, own_file)
-      | _ -> (below extensions "extensions.json", vscode_entry folder, registry_entry)
-  )
-
 let sublime_target :=
   | (index : u32) (places : editor_places) : (u32, u32, placement) -> (
     let root   := application_dir places "Sublime Text" "sublime-text";
@@ -322,49 +299,57 @@ let jetbrains_target :=
       | _ -> (below bundle "syntaxes/lyren.tmLanguage.json", vscode_grammar 0, own_file)
   )
 
-// A target is a path, the text setup writes and how it is placed there.
-let editor_target :=
-  | (editor index : u32) (places : editor_places) (driver : u32) :
-    (u32, u32, placement) -> match editor with
-      | 2 -> (
-        let editor_places (_, config, _) := places;
-        let languages := below config "helix/languages.toml";
-        (languages, helix_block driver, user_block toml_block)
-      )
-      | 3 -> (
-        let mode := below (emacs_root places) "lyren/lyren-mode.el";
-        match index with
-          | 0 -> (mode, emacs_mode driver, own_file)
-          | _ -> (emacs_init places, emacs_block mode, user_block lisp_block)
-      )
-      | 8 -> sublime_target index places
-      | 9 -> jetbrains_target index places
-      | _ when 3 < editor -> vscode_target editor index places
-      | _ -> (
-        let (leaf, wanted) := editor_file index driver;
-        (below (package_dir editor places) leaf, wanted, own_file)
-      )
+// The extension files come before the registry entry, so an editor that
+// watches the registry finds a complete folder.
+let vscode_target :=
+  | (editor index : u32) (places : editor_places) : (u32, u32, placement) -> (
+    let editor_places (home, _, _) := places;
+    let extensions := below home (vscode_home editor);
+    let folder     := below extensions (vscode_folder 0);
+    match index with
+      | 0 -> (below folder "package.json", vscode_manifest 0, own_file)
+      | 1 -> (below folder "language-configuration.json", vscode_language 0, own_file)
+      | 2 -> (below folder "syntaxes/lyren.tmLanguage.json", vscode_grammar 0, own_file)
+      | _ -> (below extensions "extensions.json", vscode_entry folder, registry_entry)
+  )
+
+// Vim shares the first three files. Only Neovim starts lyren lsp.
+let editor_file :=
+  | (index driver : u32) : (bytes, u32) -> match index with
+    | 0 -> ("ftdetect/lyren.vim", vim_detect 0)
+    | 1 -> ("ftplugin/lyren.vim", vim_plugin 0)
+    | 2 -> ("syntax/lyren.vim",   vim_syntax 0)
+    | 3 -> ("lsp/lyren.lua", neovim_server driver)
+    | _ -> ("plugin/lyren.lua", neovim_start 0)
+
+// Both Vim editors load start packages from their own package directory.
+let package_dir :=
+  | (editor : u32) (places : editor_places) : u32 -> (
+    let editor_places (_, _, data) := places;
+    let root := match editor with
+      | 0 -> below data "nvim/site"
+      | _ -> vim_root places;
+    below root "pack/lyren/start/lyren"
+  )
+
+// Vim 9.1 reads $XDG_CONFIG_HOME/vim only when neither ~/.vimrc nor
+// ~/.vim/vimrc exists. Install where this Vim looks.
+let vim_root :=
+  | (places : editor_places) : u32 -> (
+    let editor_places (home, config, _) := places;
+    let classic := below home   ".vim";
+    let xdg     := below config "vim";
+    match true with
+      | _ when either_exists (below home ".vimrc") (below classic "vimrc") -> classic
+      | _ when path_exists (below xdg "vimrc") -> xdg
+      | _                                      -> classic
+  )
 
 let target_state := (
   | absent_target
   | present_target u32
   | blocked_target
 )
-
-// Copy at most 1 MiB and one more read, so the caller can tell a larger
-// file. A read error, such as reading a directory, gives 4294967295.
-let copy_bounded :=
-  | (src dst : u32) (b : bytes) (total : u32) : u32 -> (
-    let n := host_read (src, 0, size b, b);
-    match true with
-      | _ when 2147483647 < n  -> 4294967295
-      | _ when n = 0           -> total
-      | _ when 1048576 < total -> total
-      | _ -> (
-        let _ := write_all dst b 0 n;
-        copy_bounded src dst b (total + n)
-      )
-  )
 
 // Read a target without following a final symbolic link. ENOENT means
 // absent. A link, a directory, a read error or more than 1 MiB blocks it.
@@ -387,13 +372,19 @@ let observed :=
       )
   )
 
-// Compare the ownership line, including its LF.
-let same_owner :=
-  | (current wanted : u32) : bool -> (
-    let n := line_end (buffer wanted) 0 + 1;
-    match n with
-      | _ when length current < n -> false
-      | _                         -> same (slice current 0 n) (slice wanted 0 n)
+// Copy at most 1 MiB and one more read, so the caller can tell a larger
+// file. A read error, such as reading a directory, gives 4294967295.
+let copy_bounded :=
+  | (src dst : u32) (b : bytes) (total : u32) : u32 -> (
+    let n := host_read (src, 0, size b, b);
+    match true with
+      | _ when 2147483647 < n  -> 4294967295
+      | _ when n = 0           -> total
+      | _ when 1048576 < total -> total
+      | _ -> (
+        let _ := write_all dst b 0 n;
+        copy_bounded src dst b (total + n)
+      )
   )
 
 // What a run does with a target. The contents are those of the whole file.
@@ -432,3 +423,12 @@ let owned_setup :=
     | _ when same current wanted       -> allow unchanged
     | _ when same_owner current wanted -> allow (update wanted)
     | _                                -> refuse foreign_file
+
+// Compare the ownership line, including its LF.
+let same_owner :=
+  | (current wanted : u32) : bool -> (
+    let n := line_end (buffer wanted) 0 + 1;
+    match n with
+      | _ when length current < n -> false
+      | _                         -> same (slice current 0 n) (slice wanted 0 n)
+  )
