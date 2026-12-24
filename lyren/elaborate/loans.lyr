@@ -38,10 +38,17 @@ let loan_owing     := 4
 
 let loan_distant   := 8
 
-// Three places that no binding names: a temporary owner that a call will
-// drop, one that a call has dropped and one that a value read out of it has
-// no loan of.
+let loan_since     := 16
+
+// Four places that no binding names: a temporary owner that a call will
+// drop, a temporary that may be copied, as a number, one that a value read
+// out of it has no loan of and an owner that a call has dropped. Only a
+// failure asks for a loan of a temporary that may be copied. It ends at the
+// latest with the first name that holds the loan, and the flags from
+// loan_since on count that name from one.
 let place_temporary := 0
+
+let place_copied    := 65533
 
 let place_unused    := 65534
 
@@ -62,6 +69,15 @@ let loan_holder :=
 let loan_flags :=
   | (e : bytes) (i : u32) : u32 -> load_word e (loan_row i + 4)
 
+// The flags of a loan once a holder has it: the first name to hold one of a
+// temporary that may be copied is noted.
+let since_holder :=
+  | (place holder flags : u32) : u32 -> match true with
+    | _ when opposite (place = place_copied)         -> flags
+    | _ when opposite (flags < loan_since)           -> flags
+    | _ when opposite (holder - 1 < held_by_arm - 1) -> flags
+    | _                                              -> flags + holder * loan_since
+
 let write_loan :=
   | (e : bytes) (i place holder flags : u32) : u32 -> (
     let row := loan_row i;
@@ -76,7 +92,7 @@ let add_loan :=
     match i with
       | 1024 -> exhausted e limit_loans 0
       | _    -> (
-        let _ := write_loan e i place holder flags;
+        let _ := write_loan e i place holder (since_holder place holder flags);
         store_word e 52 (i + 1)
       )
   )
@@ -139,11 +155,11 @@ let gather_loans :=
       | true  -> (
         let place := loan_place  e i;
         let held  := loan_holder e i;
-        let flags := loan_flags  e i;
         let after := match held with
           | 0 -> holder
           | _ when held = held_by_arm -> holder
           | _                         -> held;
+        let flags := since_holder place after (loan_flags e i);
         let bound := binding_count e;
         let stays := match true with
           | _ when held = held_by_capture      -> true
@@ -151,6 +167,7 @@ let gather_loans :=
           | _ when held - 1 < held_by_arm - 1  -> held < bound + 1
           | _ when mask_has flags loan_distant -> false
           | _ when place = place_dropped       -> keep
+          | _ when place = place_copied        -> keep
           | _ when bound < place               -> false
           | _                                  -> keep;
         let next := match true with
@@ -179,14 +196,19 @@ let flag_loans :=
     )
 
 // A call that has run dropped the temporaries lent to it. Give each of them
-// from row i on the place that says what became of it.
+// from row i on the place that says what became of it. One that may be
+// copied keeps its place, unless a value read out of it has no loan of it.
 let drop_temporaries :=
   | (e : bytes) (i place : u32) : u32 -> match i < loan_count e with
     | false -> 0
     | true  -> (
-      let _ := match loan_place e i + loan_holder e i with
-        | 0 -> store_half e (loan_row i) place
-        | _ -> 0;
+      let found := loan_place e i;
+      let _     := match true with
+        | _ when 0 < loan_holder e i     -> 0
+        | _ when found = place_temporary -> store_half e (loan_row i) place
+        | _ when place = place_dropped   -> 0
+        | _ when found = place_copied    -> store_half e (loan_row i) place
+        | _                              -> 0;
       drop_temporaries e (i + 1) place
     )
 
@@ -412,6 +434,7 @@ let leave_from :=
       let kind  := match true with
         | _ when 0 < loan_holder e i   -> 0
         | _ when place = place_dropped -> 0
+        | _ when place = place_copied  -> 0
         | _ when place < mark + 1      -> 0
         | _ ->
           type_kind e (resolve e (binding_type e (place - 1)));
@@ -500,11 +523,21 @@ let free_payloads :=
 
 // Whether a type itself shows that its value may hold a loan: a ref, a mut,
 // a str or a slice in it, also in what a function gives, or in a field of
-// a record.
+// a record, itself or in an option, up to six records deep.
 let shows_loan :=
-  | (e : bytes) (ty : u32) : bool -> match names_loan e ty with
-    | true  -> true
-    | false -> field_shows e (fields_of e (resolve e ty))
+  | (e : bytes) (ty : u32) : bool -> shows_within e ty 6
+
+let shows_within :=
+  | (e : bytes) (ty depth : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when names_loan e t -> true
+      | _ when depth = 0      -> false
+      | _ when opposite (elaborate_step e 0) -> false
+      | _ when type_kind e t = type_option   ->
+        shows_within e (type_first e t) (depth - 1)
+      | _ -> field_shows e (fields_of e t) (depth - 1)
+  )
 
 let names_loan :=
   | (e : bytes) (ty : u32) : bool -> match holds_loan e ty with
@@ -514,11 +547,11 @@ let names_loan :=
       | false -> holds_kind e ty type_slice
 
 let field_shows :=
-  | (e : bytes) (field : u32) : bool -> match field with
+  | (e : bytes) (field depth : u32) : bool -> match field with
     | 0 -> false
-    | _ -> match names_loan e (field_type e field) with
+    | _ -> match shows_within e (field_type e field) depth with
       | true  -> true
-      | false -> field_shows e (next_field e field)
+      | false -> field_shows e (next_field e field) depth
 
 // An owner that no place holds lives until the call that borrows it ends.
 // A projection lends a part of its receiver, for which project_field asks.
@@ -531,7 +564,7 @@ let lend_temporary :=
       | 8  -> 0
       | 9  -> 0
       | 11 -> 0
-      | _ when copyable e lent -> 0
+      | _ when copyable e lent -> add_loan e place_copied    held_by_value 0
       | _                      -> add_loan e place_temporary held_by_value 0
   )
 

@@ -471,15 +471,21 @@ inputs, type parameters, sums, records and overload sets.
   function back from a cell.
 
   A number read from a field carries no loan of the record, but a loan of
-  the field does. A payload that borrows a temporary owner is unsupported.
-  Four loans pass unchecked: that of a loan input, that of a temporary
-  number, one in a field of a record that is itself the payload, and one in
-  a future or among the captures of a clause value that is itself the
-  payload.
+  the field does. A payload may hold a loan wherever its type leaves room
+  for one: in a field of a record, however it is nested, and among the
+  captures of a clause value too. A payload that borrows a temporary, as in
+  `fail (same_count (size r))`, is an ownership error, since the failure
+  drops what the payload computed. A local that holds such a loan is taken
+  to lose it at the end of its own scope at the latest, so the failure is
+  accepted while the scope that handles it leaves the local in place. If the
+  temporary cannot be copied the payload is unsupported.
+  Two loans pass unchecked: that of a loan input and one that only the
+  callee knows of, as when a call gives a function or a sum whose type shows
+  no loan.
   [Ownership](../.x/tests/effects/failure/ownership.lyr),
   [discards](../.x/tests/effects/failure/discards.lyr) and
   [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold
-  these cases, the temporary and the record pending.
+  these cases.
 - **Guards.** Every guard is checked in every arm and clause, whatever
   the subject. It starts with no effects and must end with none. Each
   place bound before the guard is external to it: the candidate payload,

@@ -220,10 +220,16 @@ let newer :=
     | true  -> right
     | false -> left
 
+let temporary_owner :=
+  | (e : bytes) (since : u32) : u32 -> match since with
+    | 0 -> binding_count e + 1
+    | _ -> since
+
 // What drops one binding, the end of a scope or a failure, drops every newer
 // one too, so of the owners that the loans from row i on borrow from the
-// newest, counted from one, stands for all. A loan input owns no place, and
-// a doubtful loan is no reason to reject.
+// newest, counted from one, stands for all. A temporary ends with the first
+// name that holds a loan of it, or is newer than all if none does. A loan
+// input owns no place, and a doubtful loan is no reason to reject.
 let newest_owner :=
   | (e : bytes) (i newest : u32) : u32 -> match i < loan_count e with
     | false -> newest
@@ -232,6 +238,7 @@ let newest_owner :=
       let owner := match true with
         | _ when 0 < loan_holder e i -> 0
         | _ when mask_has (loan_flags e i) loan_doubtful -> 0
+        | _ when place = place_copied -> temporary_owner e (loan_flags e i / loan_since)
         | _ when place - 1 < binding_count e ->
           match type_kind e (resolve e (binding_type e (place - 1))) with
             | 8 -> 0
@@ -307,9 +314,9 @@ let apply_call :=
       | _ when opposite (effect_bits (type_effects e callee) = effect_fail) -> result
       | _ when opposite (prelude_head b e head word_fail)     -> result
       | _ -> (
-        let _ := match holds_loan e (type_first e callee) with
-          | false -> 0
-          | true  -> raise_loans e newest (node_start b payload);
+        let _ := match loan_free e (type_first e callee) with
+          | true  -> 0
+          | false -> raise_loans e newest (node_start b payload);
         let _ := end_value e base held_by_value false;
         result
       )
