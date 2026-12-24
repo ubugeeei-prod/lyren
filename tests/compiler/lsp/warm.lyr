@@ -6,14 +6,16 @@
 // from an earlier text, from a tree that the host kept for one or from
 // another document.
 //
-// traces.txt holds the recorded traces, which the suites of the syntax
-// library and of this directory replay. A line with # and a dialect starts
-// one and a line with # alone starts its next version. An edit replaces the
+// traces.txt holds the recorded traces. Most follow a test of the syntax
+// library or of this directory, which the header names, with some of its
+// texts shortened or changed. A line with # and a dialect starts a trace
+// and a line with # alone starts its next version. An edit replaces the
 // smallest range that leads to that version. After each recorded trace a
-// drawn one scribbles over the same text in a second document, which breaks
-// it. Most of them then restore the text below a comment with characters
-// outside ASCII, half of them with CRLF. Both documents are compared after
-// the edits of both.
+// drawn one scribbles over the same text in a second document, which
+// breaks it. Most of them then restore the text below a comment with
+// characters outside ASCII, half of them with CRLF. Both documents are
+// compared after the edits of both. Last, the warm server formats each and
+// takes its own answer as an edit, which must leave nothing to format.
 //
 // The word stale in a header marks a control. Its edit repeats a version,
 // so the server ignores it and every question must show the difference.
@@ -384,6 +386,45 @@ let counted :=
   | (tally (traces, edits, answers, some, lost) : tally) (steps : u32) : tally ->
     tally (traces + 1, edits + steps, answers, some, lost)
 
+// Formatting is one edit of the whole text. The warm server takes its own
+// answer as a change and must then have nothing left to format.
+let settled :=
+  | (m : mirror) : u32 -> (
+    let mirror (warm, uri, text, version, _, sent) := m;
+    let b     := buffer text;
+    let asked := asking uri b 10 0;
+    let _     := submit warm asked;
+    let reply := receive warm;
+    match worth reply with
+      | unanswered -> 0
+      | unequal    -> 0
+      | answered   -> (
+        let layout := layout_change b reply;
+        let _      := change warm uri (version + 1) layout;
+        let _      := receive warm;
+        let _      := submit warm asked;
+        let again  := receive warm;
+        match again with
+          | _ when is again "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}" -> 0
+          | _ -> (
+            let _ := log_trace (cat sent (lf 0) layout);
+            io_fail "The warm server formats its own layout again.\n"
+          )
+      )
+  )
+
+// The change that the answer to a request for formatting asks for.
+let layout_change :=
+  | (b : bytes) (reply : u32) : u32 -> (
+    let range := span (point (0, 0), position_of b (size b - 1));
+    let start := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[{\"range\":";
+    let head  := cat start range (literal ",\"newText\":");
+    let n     := length head;
+    let _     := exact (slice reply 0 n) head;
+    let text  := append (slice reply n (length reply - 3)) (literal "}");
+    cat (literal "{\"range\":") range (append (literal ",\"text\":") text)
+  )
+
 // Both servers of a dialect get the same options: related information and
 // inlay hints.
 let session :=
@@ -463,9 +504,12 @@ let play_pair :=
     let first := recorded agreement b warm i k;
     let mirror (_, _, text, _, _, _) := first;
     let second := drawn_document warm (k + 1) text (seed + 257 * k);
-    t
+    let done   := t
       |> compare path d agreement second
-      |> compare path d agreement first
+      |> compare path d agreement first;
+    let _ := settled second;
+    let _ := settled first;
+    done
   )
 
 let drawn_document :=

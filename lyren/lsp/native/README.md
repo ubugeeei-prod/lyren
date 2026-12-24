@@ -136,8 +136,10 @@ characters outside ASCII, and leave broken text in the middle. Then both
 servers must publish the same diagnostics and send the same replies to every
 request that the dialect knows, byte for byte. A text of at most 22 bytes gets
 every question at every place, and a longer one gets one of them at every other
-place. As a control one edit repeats its version. The server ignores it, and
-every kind of request must show the old text.
+place. Last, the warm server formats each text and takes its own answer as an
+edit, which must leave nothing to format. As a control one edit repeats its
+version. The server ignores it, and every kind of request must show the old
+text.
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
