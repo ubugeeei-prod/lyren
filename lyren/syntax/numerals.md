@@ -88,16 +88,17 @@ the bounds above has `no_coefficient`.
 
 ## Fixed integers
 
-`numeral_integer b x start end width signed` in [integers.lyr](integers.lyr)
-checks a literal at a fixed integer width the way [the data chapter](../.x/spec/14-data.md)
-does: the sign counts before the range and nothing is truncated. It
-returns `numeral_in_range` or `numeral_out_of_range`, so R192's -128 is
-in range at a signed width of 8 while 128 is not, and a signed width of 1
-holds only -1 and 0. A value with a fraction is `numeral_fractional`,
-while 2.0 is an integer. `numeral_size` finds the bits, for the
-[parse filter](../elaborate/parse.lyr) too, without a division: exactly in
-hex, and in decimal for up to 380 digits, 77 of them from the exponent. A
-larger integer has over 256 bits, so past that width it is
-`numeral_unread`, as the [numeric profile](../.x/spec/15-numeric.md) has
-a literal past a compiler budget be inconclusive, and so are a malformed
-numeral and a width outside 1 to 65535.
+`numeral_integer b x start end width form` in [integers.lyr](integers.lyr)
+checks a literal at a `signed` or `unsigned` integer width the way
+[the data chapter](../.x/spec/14-data.md) does: the sign counts before the
+range and nothing is truncated. It returns `numeral_in_range` or
+`numeral_out_of_range`, so R192's -128 is in range at a signed width of 8
+while 128 is not, and a signed width of 1 holds only -1 and 0. A value
+with a fraction is `numeral_fractional`, while 2.0 is an integer.
+`numeral_size` finds the bits, for the [parse filter](../elaborate/parse.lyr)
+too, without a division: exactly in hex, and in decimal for up to 380
+digits, 77 of them from the exponent. A larger integer has over 256 bits,
+so past that width it is `numeral_unread`, as the
+[numeric profile](../.x/spec/15-numeric.md) has a literal past a compiler
+budget be inconclusive, and so are a malformed numeral and a width outside
+1 to 65535.
