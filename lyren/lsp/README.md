@@ -7,8 +7,8 @@ Positions use zero-based lines and UTF-16 character offsets.
 The server keeps unsaved buffers by URI. Full replacements and incremental
 ranges are accepted. Ranges within a notification apply in sequence. A
 character past the end of a line means the end of that line. A stale document
-version or malformed range discards the entire notification, and so does a
-line that the document does not have.
+version discards the entire notification, and so does a malformed range, a line
+that the document does not have or a character inside a surrogate pair.
 Closing a document releases the buffer and clears published diagnostics.
 An invalid Lyren program remains editable.
 
@@ -286,9 +286,12 @@ one notification. A snapshot holds at most 128 KiB of UTF-8 text. An edit
 batch exceeding that bound leaves the snapshot unchanged. These limits
 keep the parser and two edit buffers in 1 MiB.
 
-An edit costs its distance from the one before it and not the whole text,
-so a batch from the top down or from the bottom up also fits the
-instruction budget of the process.
+An edit costs the lines between it and the one before it and the text from
+the start of its line to its end, but not the whole text. So the largest
+batch from the top down or from the bottom up fits the instruction budget of
+the process if no line is longer than 500 bytes. A hundred edits in no order,
+or all in one long line, may exceed it. That also leaves the snapshot
+unchanged.
 
 The two S0 filters are modules, and [join.sh](../../.x/join.sh) makes a unit of
 the files of each. They share the UTF-16 coordinates, hover ranges and snapshot
