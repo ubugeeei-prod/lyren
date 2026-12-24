@@ -56,13 +56,25 @@ let reject :=
 let source :=
   | (b : bytes) (i : u32) -> get (b, 64 + i)
 
+// The token of a mathematical symbol that starts at byte i, else zero.
+// Each has the token of its ASCII spelling: forall (21) and -> (23).
+let symbol_at :=
+  | (b : bytes) (i : u32) -> match load32 b (64 + i) % 16777216 with
+    | 8423650 -> 21
+    | 9602786 -> 23
+    | _       -> 0
+
 // Inspect the same bounded prefix as the editor before imposing the
-// smaller parser limit. An invalid byte cannot hide a later marker.
+// smaller parser limit. An invalid byte cannot hide a later marker. A
+// symbol has three bytes, so it can end past either limit.
 let validate_source :=
-  | (b : bytes) (i n : u32) : u32 -> match true with
-    | _ when i == n               -> put (b, 64 + i, 0)
-    | _ when i == 65535           -> reject b 39 i
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when 65535 < i -> reject b 39 65535
+    | _ when i == n    -> put (b, 64 + i, 0)
+    | 65535            -> reject b 39 i
     | _ when source b i - 1 < 127 -> validate_source b (i + 1) n
+    | _ when n < i + 3            -> reject b 30 i
+    | _ when 0 < symbol_at b i    -> validate_source b (i + 3) n
     | _                           -> reject b 30 i
 
 let token :=
@@ -320,6 +332,7 @@ let scan :=
     | 123 -> c
     | 124 -> c
     | 125 -> c
+    | 226 -> (let end := store32 b 12 (i + 3); symbol_at b i)
     | _ when c - 48 < 10   -> read_decimal b i i
     | _ when letter c < 37 -> identifier b i 1
     | _                    -> reject b 30 i
@@ -439,6 +452,16 @@ let arrow_allowed :=
     | true  -> token b == 23
     | false -> false
 
+// An equality x = y (44) binds more tightly than an arrow. It takes one
+// application on each side, so a second = is a syntax error.
+let equality :=
+  | (b : bytes) (left : u32) -> match token b with
+    | 61 -> (
+      let equals := advance b;
+      node b 44 (at_pos b left) left (application b (atom b)) 0
+    )
+    | _  -> left
+
 let expression :=
   | (b : bytes) (arrows : bool) : u32 -> (
     let depth  := enter b;
@@ -451,7 +474,7 @@ let expression :=
         restart b (group b 11 (opening b) 0 arrows) start
       )
       | _  -> (
-        let head := application b (atom b);
+        let head := equality b (application b (atom b));
         match token b with
           | 43 -> (
             let next   := advance b;
