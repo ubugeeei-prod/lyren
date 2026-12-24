@@ -134,7 +134,16 @@ inputs, type parameters, sums, records and overload sets.
   [chapter 2](../.x/spec/02-language.md#operators-and-extension-scopes).
 - **Equality.** `x = y` is the type of the paths from `x` to `y`, by
   [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality).
-  This fragment reads it only as the condition of a guard, see Guards.
+  This fragment reads it as the condition of a guard, see Guards, and in
+  `decide_bool (x = y)`, which gives the `bool` of its decision and takes
+  the same propositions, joined ones too. No conversion applies
+  elsewhere: `x = y` where a `bool` is expected is a type error, and so is
+  `decide_bool ready` for a truth value, a number, a text or unit. An
+  argument of `decide_bool` that moves a place or has an effect is
+  unsupported, since a decision is total and pure and a proposition
+  consumes nothing. So are an order such as `a < b`, which chapter 10
+  states propositions with and this fragment reads as a truth value,
+  `decide`, whose value holds a witness, and `x = y` as any other value.
   `==` and `!=` belong to the first dialect: they are operator errors at
   the operator, in a guard and anywhere else.
 - **Truth values.** `a ∧ b`, `a ∨ b` and `¬a` take and give a `bool`.

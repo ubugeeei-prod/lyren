@@ -3,8 +3,9 @@
 // program reads each result into a word at once.
 //
 // The lexer's codes of the operators: && is 17 and || is 11, <= is 15 and
-// >= is 16, and <, > and the prefix ! are their bytes. == and != stay
-// unsupported: chapter 10 gives this dialect no default == operator.
+// >= is 16, and <, >, = and the prefix ! are their bytes. == and != belong
+// to the first dialect, which the checker rejects. x = y is a proposition,
+// which a guard or decide_bool decides.
 let operator_and      := 17
 
 let operator_or       := 11
@@ -21,7 +22,7 @@ let compares :=
     | 16 -> true
     | _  -> false
 
-let decides :=
+let connects :=
   | (operator : u32) : bool -> match operator = operator_and with
     | true  -> true
     | false -> operator = operator_or
@@ -70,20 +71,163 @@ let compared :=
     result
   )
 
+// The decision of the equality at node, of two words or two bools, whose
+// operands run left to right. S0 compares either as words. An equality of
+// another type is not read yet.
+let lower_equality :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let left  := first_child b node;
+    let right := sibling_of b left;
+    let at    := node_start b node;
+    let (left_type, first) := lower g b left;
+    let (right_type, second) := lower g b right;
+    match true with
+      | _ when generation_failed g   -> (0, 0)
+      | _ when left_type = type_word -> match right_type = type_word with
+        | true  -> (type_statement, equated g b first second at)
+        | false -> mistyped g b right
+      | _ when left_type = type_bool -> match right_type = type_bool with
+        | true  -> (type_statement, equated g b first second at)
+        | false -> mistyped g b right
+      | _                            -> not_lowered g at
+  )
+
+let equated :=
+  | (g b : bytes) (first second at : u32) : u32 -> (
+    let result := fresh_variable g at;
+    let _      := emit_binding g result;
+    let _      := emit_text    g "match ";
+    let _      := emit_operand g b first;
+    let _      := emit_text g " = ";
+    let _      := emit_operand g b second;
+    let _      := emit_text g " with | true -> 1 | false -> 0;";
+    result
+  )
+
+// What a condition states: an equality, a connective of statements or of
+// bools, or a bool of any other form. A statement is a word like the bool
+// of its decision, of the type type_statement, which no other place reads.
+let lower_statement :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let inner    := unwrapped b node;
+    let operator := node_detail b inner;
+    match true with
+      | _ when 0 < equality_node b inner                 -> lower_equality g b inner
+      | _ when node_kind b inner = tree_prefix           -> lower_prefix g b inner true
+      | _ when opposite (node_kind b inner = tree_infix) -> lower g b node
+      | _ when connects operator -> lower_logical g b inner true
+      | _                        -> lower g b node
+  )
+
+// The word of a condition that must be total and pure, and its type. One
+// that may have an effect, see note_effect, or that moves an owned local is
+// unsupported.
+let lower_condition :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let outer  := live_entries g (unwind_count g) 0;
+    let before := get (g, 126);
+    let _      := put (g, 126, 0);
+    let (ty, operand) := lower_statement g b node;
+    let pure := get (g, 126) = 0;
+    let kept := outer = live_entries g (unwind_count g) 0;
+    let _    := match pure with
+      | true  -> put (g, 126, before)
+      | false -> 0;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when opposite pure       -> not_lowered g (node_start b node)
+      | _ when opposite kept       -> not_lowered g (node_start b node)
+      | _                          -> (ty, operand)
+  )
+
+// decide_bool p is the bool of the decision of p, a statement. Whether an
+// order is one is open, so a bool is not read here.
+let lower_decision :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let (ty, operand) := lower_condition g b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty = type_statement -> (type_bool, operand)
+      | _                          -> not_lowered g (node_start b argument)
+  )
+
+// The guard slot of an arm, or zero, and the arm's body after it.
+let arm_guard :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let slot := sibling_of b (child_of b clause);
+    match node_kind b slot = tree_guard with
+      | true  -> slot
+      | false -> 0
+  )
+
+let arm_body :=
+  | (b : bytes) (clause : u32) : u32 -> match arm_guard b clause with
+    | 0 -> sibling_of b (child_of  b clause)
+    | _ -> sibling_of b (arm_guard b clause)
+
+// A guard is total and pure, so running every guard of a match before S0
+// selects an arm shows no difference, and each one runs once. A guard sees
+// what its pattern binds of a subject of type ty, which are variables that
+// already hold their values: some's payload is a word even under none. The
+// result of the guard at offset N is the word gN.
+let lower_guards :=
+  | (g b : bytes) (ty operand clause : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let slot := arm_guard b clause;
+      let _    := match slot with
+        | 0 -> 0
+        | _ -> lower_guard g b ty operand (child_of b (child_of b clause)) slot;
+      match generation_failed g with
+        | true  -> 0
+        | false -> lower_guards g b ty operand (sibling_of b clause)
+    )
+
+let lower_guard :=
+  | (g b : bytes) (ty operand pattern slot : u32) : u32 -> (
+    let mark := local_count g;
+    let _    := match ty = type_word with
+      | true  -> bind_pattern g b pattern ty operand
+      | false -> bind_option g b pattern ty operand;
+    let condition := first_child b slot;
+    let (kind, holds) := lower_condition g b condition;
+    let _ := match true with
+      | _ when generation_failed g   -> 0
+      | _ when kind = type_bool      -> 0
+      | _ when kind = type_statement -> 0
+      | _                            -> refuse g violated_type (node_start b condition);
+    let _ := store_word g 20 mark;
+    let _ := reserve_wildcard g (node_start b slot);
+    let _ := emit_on_line g 0 "let g";
+    let _ := emit_decimal g (node_start b slot);
+    let _ := emit_text g " := ";
+    let _ := emit_operand g b holds;
+    emit_byte g 59
+  )
+
+let emit_guard :=
+  | (g b : bytes) (clause : u32) : u32 -> match arm_guard b clause with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text g " when g";
+      let _ := emit_decimal g (node_start b (arm_guard b clause));
+      emit_text g " = 1"
+    )
+
 // a && b and a || b evaluate a, then b only when a leaves the result open.
 // b runs in a group of its own whose floor is the unwind stack as a left
 // it, like a match arm: a failure inside b undoes what b acquired, and then
 // the whole expression fails and undoes the rest. The other arm runs none
 // of it. b may not move an owned value from outside, which the other arm
-// would still hold.
+// would still hold. In a condition both may be statements instead of bools.
 let lower_logical :=
-  | (g b : bytes) (node : u32) : (u32, u32) -> (
+  | (g b : bytes) (node : u32) (stated : bool) : (u32, u32) -> (
     let left := first_child b node;
     let at   := node_start b node;
-    let (ty, operand) := lower g b left;
+    let (ty, operand) := lower_side g b left stated;
     match true with
-      | _ when generation_failed g       -> (0, 0)
-      | _ when opposite (ty = type_bool) -> mistyped g b left
+      | _ when generation_failed g    -> (0, 0)
+      | _ when opposite (joinable ty) -> mistyped g b left
       | _ -> (
         let decided := match node_detail b node = operator_and with
           | true  -> 48
@@ -97,22 +241,33 @@ let lower_logical :=
         let _ := emit_text g " -> (0, ";
         let _ := emit_byte g decided;
         let _ := emit_byte g 41;
-        let _ := lower_open g b (sibling_of b left);
+        let _ := lower_open g b (sibling_of b left) ty;
         let _ := end_step g status at;
-        (type_bool, value)
+        (ty, value)
       )
   )
 
-// The arm that evaluates the right operand and gives its value.
+let lower_side :=
+  | (g b : bytes) (node : u32) (stated : bool) : (u32, u32) -> match stated with
+    | true  -> lower_statement g b node
+    | false -> lower g b node
+
+let joinable :=
+  | (ty : u32) : bool -> match ty = type_bool with
+    | true  -> true
+    | false -> ty = type_statement
+
+// The arm that evaluates the right operand, of the left one's type wanted,
+// and gives its value.
 let lower_open :=
-  | (g b : bytes) (node : u32) : u32 -> (
+  | (g b : bytes) (node wanted : u32) : u32 -> (
     let floor  := unwind_floor g;
     let groups := load_word g 40;
     let outer  := live_entries g (unwind_count g) 0;
     let _      := emit_on_line g 2 "| _ -> (";
     let _      := store_word g 32 (unwind_count g);
     let _      := store_word g 40 (groups + 1);
-    let (ty, operand) := lower g b node;
+    let (ty, operand) := lower_side g b node (wanted = type_statement);
     let _    := finish_group g b ty operand (groups + 1);
     let _    := store_word g 40 groups;
     let _    := store_word g 32 floor;
@@ -120,31 +275,32 @@ let lower_open :=
     let _    := emit_byte g 41;
     let kept := outer = live_entries g (unwind_count g) 0;
     match true with
-      | _ when generation_failed g       -> 0
-      | _ when opposite (ty = type_bool) -> refuse g violated_type (node_start b node)
+      | _ when generation_failed g    -> 0
+      | _ when opposite (ty = wanted) -> refuse g violated_type (node_start b node)
       | _ when opposite kept ->
         lacking g lacking_expression (node_start b node)
       | _                    -> 0
   )
 
-// !a of a bool is the other bool, and ~a flips the bits of a word. A minus
-// is not read yet.
+// !a of a bool is the other bool, and so of a statement in a condition, and
+// ~a flips the bits of a word. A minus is not read yet.
 let lower_prefix :=
-  | (g b : bytes) (node : u32) : (u32, u32) -> match node_detail b node with
-    | 126 -> lower_complement g b node
-    | 33  -> (
-      let argument := first_child b node;
-      let (ty, operand) := lower g b argument;
-      match true with
-        | _ when generation_failed g       -> (0, 0)
-        | _ when opposite (ty = type_bool) -> mistyped g b argument
-        | _ -> (
-          let result := fresh_variable g (node_start b node);
-          let _      := emit_binding g result;
-          let _      := emit_text    g "1 - ";
-          let _      := emit_operand g b operand;
-          let _      := emit_byte g 59;
-          (type_bool, result)
-        )
-    )
-    | _   -> not_lowered g (node_start b node)
+  | (g b : bytes) (node : u32) (stated : bool) : (u32, u32) ->
+    match node_detail b node with
+      | 126 -> lower_complement g b node
+      | 33  -> (
+        let argument := first_child b node;
+        let (ty, operand) := lower_side g b argument stated;
+        match true with
+          | _ when generation_failed g    -> (0, 0)
+          | _ when opposite (joinable ty) -> mistyped g b argument
+          | _ -> (
+            let result := fresh_variable g (node_start b node);
+            let _      := emit_binding g result;
+            let _      := emit_text    g "1 - ";
+            let _      := emit_operand g b operand;
+            let _      := emit_byte g 59;
+            (ty, result)
+          )
+      )
+      | _   -> not_lowered g (node_start b node)
