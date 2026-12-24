@@ -270,13 +270,15 @@ The other 21 rows stay pending.
 
 [The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
 takes a single raw byte. Compile the core followed by the probe's cases and the
-probe. The module `cases` has three variants:
+probe. The module `cases` has four variants:
 [cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
 imports `pairs.lyr` and has the bytes below 122,
 [cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
-imports `sums.lyr`, `groups.lyr` and `functions.lyr` for the others, and
+imports `sums.lyr`, `groups.lyr` and `functions.lyr` for the others,
 [cases.records.lyr](../../../lyren/compiler/dependent/tests/cases.records.lyr)
-has the evidence that no source leads to. First the source must elaborate and pass
+has the evidence that no source leads to and
+[cases.paths.lyr](../../../lyren/compiler/dependent/tests/cases.paths.lyr) that of
+paths between functions. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -523,6 +525,20 @@ the first declaration, at offset 0. A limb counts modulo a billion. Otherwise th
 sum of two could wrap around, which case 3 needs for its small type. A rule that
 takes a value and its type from a record asks whether it is an entry. Each case
 from 3 on gives K without the one check that it is for.
+
+Another filter holds [a path between two functions](../../../lyren/compiler/dependent/tests/cases.paths.lyr).
+It leads from f to the clause `| (n : nat) -> f n`.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0 | The path as it is | 0, K |
+| 1 | Let the clause call another variable g | 1, E38@4 and LF |
+| 2 | Let it call f at 0 | 1, E38@4 and LF |
+| 3 | Let it take a `u32` | 1, E38@4 and LF |
+
+Case 1 gives K if a clause converts to every function, case 2 if both are
+compared at 0 instead of a fresh input and case 3 without the check of the
+declared type, since conversion does not look at the domain of the clause.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

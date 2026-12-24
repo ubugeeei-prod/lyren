@@ -61,10 +61,8 @@ constant.
   `refl` here. `| i -> x` does not convert to it. Otherwise every transport along
   a constant line would be the identity, which CCHM had to give up (section 9.1).
   `elim` alone proves that both are equal, once step 2 is in.
-- **Eta.** The body of `fun_ext` is `| x -> f x` at 0, and that must convert to
-  f. So functions get their eta rule in step 1: `| x -> t` converts to g if t
-  converts to `g x`, in either order and also for an implicit input. Two neutral
-  functions still compare as they do now. Paths and pairs get no such rule.
+- **Eta.** The body of `fun_ext` is `| x -> f x` at 0, and that converts to f by
+  the [rule for functions](../../.x/spec/12-kernel.md#eta-for-functions).
 
 ## Transport and composition
 
