@@ -6,12 +6,21 @@ let fuzz_usage :=
   | (_ : u32) : bytes ->
     "Expected lyren fuzz lsp_parse|lsp_check|fmt_next [--seed N] [--runs M]."
 
+// The filter that the runs try. The checker reads what the parser accepts.
+let fuzz_subject := (
+  | parsing
+  | checking
+  | formatting
+)
+
 let fuzz_target :=
-  | (target : u32) : u32 -> match true with
-    | _ when matches target "lsp_parse" -> 1
-    | _ when matches target "lsp_check" -> 2
-    | _ when matches target "fmt_next"  -> 3
-    | _                                 -> fail (fuzz_usage 0)
+  | (target : u32) : fuzz_subject -> match target with
+    | _ when matches target "lsp_parse" -> parsing
+    | _ when matches target "lsp_check" -> checking
+    | _ -> (
+      let _ := ensure (matches target "fmt_next") (fuzz_usage 0);
+      formatting
+    )
 
 // At most nine digits, so every seed and count fits u32 with room.
 let fuzz_decimal :=
@@ -57,78 +66,66 @@ let fuzz_line :=
       | _              -> fuzz_line h (i + 1)
   )
 
-// A failed filter stopped at a documented limit, 1, when it wrote one
-// line that starts with the limit's prefix. Otherwise the run failed, 2.
-let fuzz_limit :=
-  | (result : u32) (prefix : bytes) : u32 -> (
-    let text  := result - 2147483648;
-    let named := match starts text prefix with
-      | true  -> fuzz_line text 0
-      | false -> false;
-    match named with
-      | true  -> 1
-      | false -> 2
-  )
+// How a run ends. A documented limit may stop a filter early.
+let fuzz_end := (
+  | passed
+  | limited
+  | failed
+)
 
-// 0 passed, 1 stopped at a documented limit, 2 failed. The parse filter
-// writes a tree image or one L<reason>@<offset> line before it traps.
+let fuzz_run :=
+  | (subject : fuzz_subject) (source : u32) : fuzz_end -> match subject with
+    | parsing    -> fuzz_parsed  (ask "lsp_parse" "I" source)
+    | checking   -> fuzz_checked (ask "lsp_parse" "I" source)
+    | formatting -> fuzz_layout source
+
+// The parse filter writes a tree image or one L<reason>@<offset> line before
+// it traps.
 let fuzz_parsed :=
-  | (result : u32) : u32 -> match 2147483647 < result with
-    | false -> match starts result "LTI4" with
-      | true  -> 0
-      | false -> 2
-    | true  -> fuzz_limit result "L"
+  | (parsed : filter_end) : fuzz_end -> match parsed with
+    | stopped text   -> fuzz_limit text "L"
+    | finished image -> match image with
+      | _ when starts image "LTI4" -> passed
+      | _                          -> failed
 
-let fuzz_parse :=
-  | (source : u32) : u32 -> run_image (tool "lsp_parse") (append (literal "I") source)
+// A filter that stops at a documented limit writes one line, which starts
+// with the prefix of the limit.
+let fuzz_limit :=
+  | (text : u32) (prefix : bytes) : fuzz_end -> match text with
+    | _ when starts text prefix -> fuzz_answer text limited
+    | _                         -> failed
+
+// What an answer of exactly one line means. Any other one is a failure.
+let fuzz_answer :=
+  | (text : u32) (meaning : fuzz_end) : fuzz_end -> match text with
+    | _ when fuzz_line text 0 -> meaning
+    | _                       -> failed
 
 // The checker and its settling filter print one verdict line for every
 // image the parser writes.
-let fuzz_verdict :=
-  | (image : u32) : u32 -> (
-    let known := run_image (tool "lsp_check") (append (literal "C") image);
-    match known / 2147483648 with
-      | 0 -> run_image (tool "lsp_settle") (cat (literal "C") known image)
-      | _ -> known
-  )
+let fuzz_checked :=
+  | (parsed : filter_end) : fuzz_end -> match parsed with
+    | stopped _ -> fuzz_parsed parsed
+    | finished image -> match image with
+      | _ when starts image "LTI4" -> fuzz_verdict image
+      | _                          -> failed
 
-let fuzz_check :=
-  | (source : u32) : u32 -> (
-    let image  := fuzz_parse source;
-    let parsed := fuzz_parsed image;
-    match parsed with
-      | 0 -> (
-        let verdict := fuzz_verdict image;
-        match 2147483647 < verdict with
-          | true  -> 2
-          | false -> match fuzz_line verdict 0 with
-            | true  -> 0
-            | false -> 2
-      )
-      | _ -> parsed
-  )
+let fuzz_verdict :=
+  | (image : u32) : fuzz_end -> match ask "lsp_check" "C" image with
+    | stopped _ -> failed
+    | finished known -> match ask "lsp_settle" "C" (append known image) with
+      | stopped _        -> failed
+      | finished verdict -> fuzz_answer verdict passed
 
 // A layout lays out to itself. A limit writes one line that names it.
 let fuzz_layout :=
-  | (source : u32) : u32 -> (
-    let laid := run_image (tool "fmt_next") source;
-    match 2147483647 < laid with
-      | false -> (
-        let again := run_image (tool "fmt_next") laid;
-        match 2147483647 < again with
-          | true  -> 2
-          | false -> match same laid again with
-            | true  -> 0
-            | false -> 2
-      )
-      | true  -> fuzz_limit laid "Next-dialect "
-  )
-
-let fuzz_run :=
-  | (kind source : u32) : u32 -> match kind with
-    | 1 -> fuzz_parsed (fuzz_parse source)
-    | 2 -> fuzz_check  source
-    | _ -> fuzz_layout source
+  | (source : u32) : fuzz_end -> match end_of (run_image (tool "fmt_next") source) with
+    | stopped text  -> fuzz_limit text "Next-dialect "
+    | finished laid -> match end_of (run_image (tool "fmt_next") laid) with
+      | stopped _ -> failed
+      | finished again -> match again with
+        | _ when same laid again -> passed
+        | _                      -> failed
 
 // The drawn expression becomes the body of one declaration.
 let fuzz_source :=
@@ -151,13 +148,12 @@ let fuzz_stop :=
 // stopped at a limit. A failed run saves and names its source and exits
 // with 255.
 let fuzz_once :=
-  | (kind target seed : u32) : u32 -> (
-    let source  := fuzz_source seed;
-    let verdict := fuzz_run kind source;
-    let _       := match verdict with
-      | 2 -> fuzz_stop target seed source
-      | _ -> 0;
-    process_exit (2 + verdict)
+  | (subject : fuzz_subject) (target seed : u32) : u32 -> (
+    let source := fuzz_source seed;
+    match fuzz_run subject source with
+      | passed  -> process_exit 2
+      | limited -> process_exit 3
+      | failed  -> fuzz_stop target seed source
   )
 
 // Each run leaves its buffers in the arena, and one process ran out after
@@ -166,35 +162,33 @@ let fuzz_once :=
 // included, means that the run stopped without a verdict. Every pending
 // run is a tail call, so a long run takes no stack.
 let fuzz_loop :=
-  | (kind target seed left passed : u32) : u32 -> match left with
-    | 0 -> passed
+  | (subject : fuzz_subject) (target seed left good : u32) : u32 -> match left with
+    | 0 -> good
     | _ -> (
       let pid := host_fork 0;
       let _   := match pid with
-        | 0 -> fuzz_once kind target seed
+        | 0 -> fuzz_once subject target seed
         | _ -> 0;
       match host_wait pid with
-        | 512   -> fuzz_loop kind target (seed + 1) (left - 1) (passed + 1)
-        | 768   -> fuzz_loop kind target (seed + 1) (left - 1) passed
+        | 512   -> fuzz_loop subject target (seed + 1) (left - 1) (good + 1)
+        | 768   -> fuzz_loop subject target (seed + 1) (left - 1) good
         | 65280 -> process_exit 1
         | _     -> fail "A fuzz run stopped without a verdict."
     )
 
 let fuzz_command :=
   | (target : u32) : u32 -> (
-    let kind  := fuzz_target target;
-    let known := match fuzz_flag (option 3) with
-      | true  -> fuzz_flag (option 5)
-      | false -> false;
-    let _       := ensure known (fuzz_usage 0);
+    let subject := fuzz_target target;
+    let _       := ensure (fuzz_flag (option 3)) (fuzz_usage 0);
+    let _       := ensure (fuzz_flag (option 5)) (fuzz_usage 0);
     let _       := ensure (option 7 = 0) (fuzz_usage 0);
     let seed    := fuzz_option "--seed" 0;
     let runs    := fuzz_option "--runs" 100;
-    let passed  := fuzz_loop kind target seed runs 0;
+    let good    := fuzz_loop subject target seed runs 0;
     let head    := cat (literal "fuzz ") target (literal ": ");
     let count   := append (digits runs) (literal " runs from seed ");
-    let from    := append (digits seed)   (literal ", ");
-    let pass    := append (digits passed) (literal " passed, ");
-    let limited := append (digits (runs - passed)) (literal " stopped at a limit\n");
-    out (cat head count (cat from pass limited))
+    let from    := append (digits seed) (literal ", ");
+    let pass    := append (digits good) (literal " passed, ");
+    let rest    := append (digits (runs - good)) (literal " stopped at a limit\n");
+    out (cat head count (cat from pass rest))
   )
