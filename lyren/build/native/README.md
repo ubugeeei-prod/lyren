@@ -117,6 +117,9 @@ import bodies intact. Only bind trusted sources and link trusted images.
 This interface grants filesystem and process access with the caller's
 permissions. It provides no isolation or timeout.
 
+Call `select_output` before the first `write`. Without it a program writes to
+descriptor 0 on Linux and to 1 on macOS.
+
 - `argument i` returns a count and bytes. Index zero names the executable.
 - `write_file (path, data)` truncates and writes. `read_file (path, buffer)`
   returns the number read or negative EFBIG if the complete file cannot fit.

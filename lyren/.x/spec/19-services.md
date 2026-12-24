@@ -28,6 +28,8 @@ comptime specialization needs target services. Check availability before
 lowering using the pinned target. Both arms of an ordinary runtime branch
 must be supported. A checked dispatch wrapper may isolate a feature-gated
 body and establish its precondition before entry.
+[Three programs](../tests/services/README.md#services-of-a-target) show both
+rules in S0 with process services, which WASI does not have.
 
 - no_std permits freestanding core operations through the same facade.
   OS-backed IO, clocks, entropy and networking require explicit providers.

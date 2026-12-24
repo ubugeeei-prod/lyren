@@ -1,0 +1,87 @@
+// services_target and services_runtime of lyren/.x/tests/services.jsonl. The
+// package in services/ does its work in a child process on Linux and in place
+// for WASI. The process linker of this host serves a program that starts a
+// process. The emitter for WASI has no such service, so it refuses that program
+// before it writes a byte.
+let target_services :=
+  | (dir : bytes) : u32 -> (
+    let graph := service_graph dir;
+    let wasi  := wasi_emitter dir;
+    let _     := unselected_service dir graph wasi;
+    let _     := missing_service dir graph wasi "linux" "main";
+    missing_service dir graph wasi "optional" "optional"
+  )
+
+// The program for WASI does not select the source for Linux. Its plan names no
+// process service, and the emitter writes its module.
+let unselected_service :=
+  | (dir graph wasi : bytes) : u32 -> (
+    let unit   := service_unit dir graph "wasi" (service_paths "inline" "main");
+    let exe    := compile dir unit "services-inline";
+    let _      := observe dir exe "" 0 "A";
+    let output := append_bytes dir "services.wasm";
+    let _      := run dir wasi (append_bytes dir "program.b0") output false 0;
+    let module := alloc 32768;
+    let _      := checked (read_file output module) output;
+    require (has_at module "\x00asm" 0 0) "services_target module"
+  )
+
+// A program with the source for Linux needs the process services, also when it
+// starts a process only for some inputs. The binder writes the table of them.
+let missing_service :=
+  | (dir graph wasi name entry : bytes) : u32 -> (
+    let expected := append_bytes process_paths (service_paths "child" entry);
+    let unit     := service_unit dir graph name expected;
+    let table    := append_bytes dir "services.lrp";
+    let _        := run dir "./bind" unit table false 0;
+    let exe      := append_bytes dir (append_bytes "services-" name);
+    let _        := build dir "./link" table exe;
+    let _        := observe dir exe "c" 0 "A";
+    let _        := observe dir exe ""  0 "A";
+    observe_file dir wasi table 1 ""
+  )
+
+// Plan one program, require its sources and join them in this order.
+let service_unit :=
+  | (dir graph name expected : bytes) : bytes -> (
+    let request := concat "//demo:" name graph;
+    let paths   := tool_result dir (append_bytes dir "plan") request;
+    let _       := same_rows paths expected name;
+    join_unit paths (append_bytes dir (append_bytes name ".lyr"))
+  )
+
+// The rows of the package after those of another one, which holds the process
+// services of the native backend.
+let service_graph :=
+  | (dir : bytes) : bytes -> (
+    let module  := fixture (append_bytes service_folder ".config.lyr");
+    let members := concat
+      "\nworkspace\nmember\tnative\tlyren/compiler/backends/native\n"
+      "member\tdemo\ttests/compiler/build/services\n"
+      "package\tnative\nlibrary\tprocess\tprocess.lyr\n";
+    let services := append_bytes
+      "library\thost_process\thost_process.lyr\n"
+      "depends\thost_process\t//native:process\n";
+    concat members services (evaluated_rows dir module)
+  )
+
+let process_paths : bytes := append_bytes
+  "lyren/compiler/backends/native/process.lyr\n"
+  "lyren/compiler/backends/native/host_process.lyr\n"
+
+// The sources of a program: the work, how it is isolated, then the entry.
+let service_paths :=
+  | (isolation entry : bytes) : bytes ->
+    concat (service_path "work") (service_path isolation) (service_path entry)
+
+let service_path :=
+  | (name : bytes) : bytes -> concat service_folder name ".lyr\n"
+
+let service_folder : bytes := "tests/compiler/build/services/"
+
+let wasi_emitter :=
+  | (dir : bytes) : bytes -> (
+    let parts := source_paths "lyren/compiler/backends/wasm/" "templates lower wasi1";
+    let unit  := join_unit parts (append_bytes dir "services-wasi.lyr");
+    compile dir unit "services-wasi"
+  )
