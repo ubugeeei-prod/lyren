@@ -155,19 +155,22 @@ them with a [package](../../../../tests/compiler/build/services/.config.lyr) of
 three programs. A program does its work in a child process on Linux and in
 place for WASI, which has no processes. S0 has no comptime branch inside a
 program. So the configuration makes the choice, in a function from a system to
-the library that isolates the work.
+the library that isolates the work. The program optional chooses while it runs.
+It starts a process only for the input `c`, but it holds both arms.
 
 | Program | Row | Observed |
 | --- | --- | --- |
 | wasi | services_target | Its plan names no process service, C0 compiles it alone and the emitter for WASI writes the module |
 | linux | the other arm of the same function | It runs with the process linker of the host, and the emitter for WASI refuses it |
-| optional | services_runtime | It starts a process only for the input `c`, but it holds both arms and is refused like linux |
+| optional | services_runtime | It runs on the host with the input `c` and with none, and the emitter refuses it like linux |
 
 A refusal has exit status 1 and no output, so there is no module to run. The
-binder writes the table of the services that a unit declares, and the emitter
-takes only an image without one. `lyren build` does not use the binder. Plain
-C0 leaves a process service as a trap, so the driver does not refuse a missing
-one yet.
+binder writes the table of the services that a unit declares, called or not,
+and the emitter takes only an image without one. Both arms of optional print
+the same, so the suite does not show which one ran.
+
+`lyren build` compiles with C0 alone, without the binder. C0 leaves a process
+service as a trap, so the driver does not refuse a missing one yet.
 
 ## Replay
 
