@@ -11,10 +11,10 @@
 // status. A failed step stops the session with exit 1 before either.
 
 let say_error :=
-  | (text : bytes) : u32 -> transfer (false, 2, text, 0)
+  | (text : bytes) : u32 -> transfer false 2 text 0
 
 let step_path :=
-  | (tools leaf : bytes) : bytes -> append_bytes (tools, append_bytes ("/", leaf))
+  | (tools leaf : bytes) : bytes -> append_bytes tools (append_bytes "/" leaf)
 
 let copy_prefix :=
   | (copy text : bytes) (i : u32) : bytes -> match i == size copy with
@@ -27,11 +27,11 @@ let copy_prefix :=
 // The first n bytes of a file, fewer when it is shorter or unreadable.
 let file_head :=
   | (path : bytes) (n : u32) : bytes -> (
-    let fd := open_file (path, 0, 0);
+    let fd := open_file path 0 0;
     let chunk := alloc n;
     let got := match host_error fd with
       | true  -> 0
-      | false -> close_file (fd, transfer (true, fd, chunk, 0));
+      | false -> close_file fd (transfer true fd chunk 0);
     match host_error got with
       | true  -> alloc 0
       | false -> copy_prefix (alloc got) chunk 0
@@ -40,7 +40,7 @@ let file_head :=
 // Name the failed step, show the start of what it wrote, and stop.
 let step_failed :=
   | (name output : bytes) : u32 -> (
-    let heading := append_bytes ("session: ", append_bytes (name, " failed\n"));
+    let heading := append_bytes "session: " (append_bytes name " failed\n");
     let _ := say_error heading;
     let _ := say_error (file_head output 4096);
     process_exit 1
@@ -58,7 +58,7 @@ let status_of :=
 let session_step :=
   | (tools name : bytes) (args : argv) (input output : bytes) (mode : bool) : u32 -> (
     let error := step_path tools "session.err";
-    let pid := spawn (args, input, output, error, mode);
+    let pid := spawn args input output error mode;
     match status_of (wait_process pid) with
       | 0 -> 0
       | _ -> step_failed name output
@@ -73,36 +73,36 @@ let tool_step :=
 // Copy the rest of source to fd. A short read is the end of the file.
 let copy_rest :=
   | (fd source : u32) (chunk : bytes) : u32 -> (
-    let n := transfer (true, source, chunk, 0);
+    let n := transfer true source chunk 0;
     match true with
       | _ when host_error n     -> n
       | _ when n < size chunk -> (
         let last := copy_prefix (alloc n) chunk 0;
-        transfer (false, fd, last, 0)
+        transfer false fd last 0
       )
       | _                       -> (
-        let _ := transfer (false, fd, chunk, 0);
+        let _ := transfer false fd chunk 0;
         copy_rest fd source chunk
       )
   )
 
 let append_path :=
   | (fd : u32) (path : bytes) : u32 -> (
-    let source := open_file (path, 0, 0);
+    let source := open_file path 0 0;
     match host_error source with
       | true  -> source
-      | false -> close_file (source, copy_rest fd source (alloc 8192))
+      | false -> close_file source (copy_rest fd source (alloc 8192))
   )
 
 // A request byte and then whole files, as the pass and the report read
 // them. A missing part leaves the request short, which the tool refuses.
 let request_file :=
   | (path request first second third : bytes) : bytes -> (
-    let fd := open_file (path, 577, 384);
+    let fd := open_file path 577 384;
     let _ := match host_error fd with
       | true  -> step_failed "writing a request" path
       | false -> 0;
-    let _ := transfer (false, fd, request, 0);
+    let _ := transfer false fd request 0;
     let _ := append_path fd first;
     let _ := append_path fd second;
     let _ := match size third with
@@ -162,7 +162,7 @@ let lowered_program :=
 let traced_run :=
   | (tools program written : bytes) : u32 -> (
     let error := step_path tools "session.program.err";
-    let pid := spawn (arg (program, no_args), "/dev/stdin", written, error, false);
+    let pid := spawn (arg (program, no_args)) "/dev/stdin" written error false;
     status_of (wait_process pid)
   )
 
@@ -173,7 +173,7 @@ let say_status :=
       | true  -> 0
       | false -> say_status (code / 10);
     let _ := put (digit, 0, 48 + code % 10);
-    transfer (false, 1, digit, 0)
+    transfer false 1 digit 0
   )
 
 // The pass's answer to request i or s about an image, into output.
@@ -216,9 +216,9 @@ let profile_session :=
     let _ := report_step tools "p" summary traced written counts;
     let _ := report_step tools "o" summary traced written output;
     let _ := append_path 1 counts;
-    let _ := transfer (false, 1, "exit ", 0);
+    let _ := transfer false 1 "exit " 0;
     let _ := say_status status;
-    transfer (false, 1, "\n", 0)
+    transfer false 1 "\n" 0
   )
 
 let session_arg :=

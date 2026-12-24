@@ -12,21 +12,21 @@ let pin_found := (
 )
 
 let pin_stop :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | 9 -> i
     | 10 -> i
-    | _ -> pin_stop (b, i + 1)
+    | _ -> pin_stop b (i + 1)
 
 let pin_path :=
-  | (dir : u32, part : u32) : u32 -> cat (dir, literal "/", part)
+  | (dir part : u32) : u32 -> cat dir (literal "/") part
 
 let pin_clean :=
-  | (b : bytes, i : u32) : bool -> match get (b, i) with
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
     | 0 -> true
     | 58 -> false
     | _ when get (b, i) < 32 -> false
-    | _ -> pin_clean (b, i + 1)
+    | _ -> pin_clean b (i + 1)
 
 // A missing store is fine until a workspace needs a tool outside the
 // packed image. Check each component without following links.
@@ -34,10 +34,9 @@ let pin_directory :=
   | (path : u32) : u32 -> match path_kind path with
     | 0 -> 0
     | 1 -> path
-    | _ -> failure (append (
-      literal "Expected a user-owned directory without shared write access: ",
-      path
-    ))
+    | _ -> failure (append
+      (literal "Expected a user-owned directory without shared write access: ")
+      path)
 
 let pin_store :=
   | (_ : u32) : u32 -> (
@@ -49,55 +48,55 @@ let pin_store :=
         let unicode := "environment variable was not valid unicode";
         let _ := match utf8_valid_prefix b == size b with
           | true  -> 0
-          | false -> invalid (literal "LR_HOME", unicode);
+          | false -> invalid (literal "LR_HOME") unicode;
         let _ := match get (b, 0) == 47 with
           | true  -> 0
           | false -> failure (literal "LR_HOME must be an absolute directory.");
         let control := "Invalid PATH separator or control character in LR_HOME.";
-        let _ := match pin_clean (b, 0) with
+        let _ := match pin_clean b 0 with
           | true  -> 0
           | false -> failure (literal control);
         match pin_directory home with
           | 0 -> 0
-          | _ -> pin_directory (join (home, literal "tools"))
+          | _ -> pin_directory (join home (literal "tools"))
       )
   )
 
 let pin_executable :=
-  | (bin : u32, id : u32) : pin_found -> (
-    let exe := pin_path (bin, id);
+  | (bin id : u32) : pin_found -> (
+    let exe := pin_path bin id;
     match path_kind exe with
       | 2 -> pin_installed (bin, exe)
       | _ -> pin_unusable
   )
 
 let pin_release :=
-  | (dir : u32, id : u32) : pin_found -> match path_kind dir with
+  | (dir id : u32) : pin_found -> match path_kind dir with
     | 0 -> pin_missing
     | 1 -> (
-      let bin := pin_path (dir, literal "bin");
+      let bin := pin_path dir (literal "bin");
       match path_kind bin with
-        | 1 -> pin_executable (bin, id)
+        | 1 -> pin_executable bin id
         | _ -> pin_unusable
     )
     | _ -> pin_unusable
 
 // The packed compiler image provides exactly this release of lr.
 let pin_resolve :=
-  | (store : u32, id : u32, release : u32) : pin_found -> (
+  | (store id release : u32) : pin_found -> (
     let local := match store with
       | 0 -> pin_missing
       | _ -> (
-        let dir := pin_path (store, id);
+        let dir := pin_path store id;
         match path_kind dir with
           | 0 -> pin_missing
-          | 1 -> pin_release (pin_path (dir, release), id)
+          | 1 -> pin_release (pin_path dir release) id
           | _ -> pin_unusable
       );
     match local with
-      | pin_missing -> match is (id, "lr") with
+      | pin_missing -> match is id "lr" with
         | false -> pin_missing
-        | true -> match is (release, "s0_7") with
+        | true -> match is release "s0_7" with
           | true  -> pin_bundled
           | false -> pin_missing
       | pin_installed _ -> local
@@ -106,64 +105,64 @@ let pin_resolve :=
   )
 
 let pin_row :=
-  | (id : u32, release : u32, status : u32) : u32 -> (
+  | (id release status : u32) : u32 -> (
     let tab := literal "\t";
-    let row := cat (id, tab, release);
-    out (append (cat (row, tab, status), literal "\n"))
+    let row := cat id tab release;
+    out (append (cat row tab status) (literal "\n"))
   )
 
 let pin_describe :=
-  | (id : u32, release : u32, found : pin_found) : u32 -> match found with
-    | pin_bundled -> pin_row (id, release, literal "bundled")
-    | pin_installed (_, exe) -> pin_row (id, release, exe)
-    | pin_missing -> pin_row (id, release, literal "missing")
-    | pin_unusable -> pin_row (id, release, literal "unusable")
+  | (id release : u32) (found : pin_found) : u32 -> match found with
+    | pin_bundled -> pin_row id release (literal "bundled")
+    | pin_installed (_, exe) -> pin_row id release exe
+    | pin_missing -> pin_row id release (literal "missing")
+    | pin_unusable -> pin_row id release (literal "unusable")
 
 let pin_unavailable :=
-  | (reason : bytes, id : u32, release : u32) : u32 -> (
-    let prefix := cat (literal reason, id, literal " ");
-    let path := cat (literal " at LR_HOME/tools/", id, literal "/");
-    let suffix := cat (release, literal "/bin/", id);
-    failure (cat (prefix, release, append (path, suffix)))
+  | (reason : bytes) (id release : u32) : u32 -> (
+    let prefix := cat (literal reason) id (literal " ");
+    let path := cat (literal " at LR_HOME/tools/") id (literal "/");
+    let suffix := cat release (literal "/bin/") id;
+    failure (cat prefix release (append path suffix))
   )
 
 let pin_require :=
-  | (id : u32, release : u32, found : pin_found) : u32 -> match found with
-    | pin_missing -> pin_unavailable ("Missing pinned tool ", id, release)
-    | pin_unusable -> pin_unavailable ("Unusable pinned tool ", id, release)
+  | (id release : u32) (found : pin_found) : u32 -> match found with
+    | pin_missing -> pin_unavailable "Missing pinned tool " id release
+    | pin_unusable -> pin_unavailable "Unusable pinned tool " id release
     | pin_installed _ -> 0
     | pin_bundled -> 0
 
 let pin_bind :=
-  | (id : u32, found : pin_found) : u32 -> match found with
-    | pin_installed (bin, exe) -> pin_row (id, exe, bin)
-    | pin_bundled -> pin_row (id, literal "", literal "")
+  | (id : u32) (found : pin_found) : u32 -> match found with
+    | pin_installed (bin, exe) -> pin_row id exe bin
+    | pin_bundled -> pin_row id (literal "") (literal "")
     | pin_missing -> 0
     | pin_unusable -> 0
 
 let pin_rows :=
-  | (b : bytes, rows : u32, i : u32, store : u32, mode : u32) : u32 ->
+  | (b : bytes) (rows i store mode : u32) : u32 ->
     match get (b, i) with
       | 0 -> 0
       | _ -> (
-        let first := pin_stop (b, i) + 1;
-        let after := pin_stop (b, first);
-        let id := slice (rows, first, after);
-        let release := slice (rows, after + 1, pin_stop (b, after + 1));
-        let found := pin_resolve (store, id, release);
-        let _ := match is (mode, "0") with
-          | true  -> pin_describe (id, release, found)
-          | false -> pin_require (id, release, found);
-        let _ := match is (mode, "2") with
-          | true  -> pin_bind (id, found)
+        let first := pin_stop b i + 1;
+        let after := pin_stop b first;
+        let id := slice rows first after;
+        let release := slice rows (after + 1) (pin_stop b (after + 1));
+        let found := pin_resolve store id release;
+        let _ := match is mode "0" with
+          | true  -> pin_describe id release found
+          | false -> pin_require id release found;
+        let _ := match is mode "2" with
+          | true  -> pin_bind id found
           | false -> 0;
-        pin_rows (b, rows, line_end (b, i) + 1, store, mode)
+        pin_rows b rows (line_end b i + 1) store mode
       )
 
 let select_pins :=
   | (mode : u32) : u32 -> (
     let store := pin_store 0;
-    match is (mode, "3") with
+    match is mode "3" with
       | true -> (
         let _ := out (literal "lr\ts0_7\tbundled\n");
         match store with
@@ -172,6 +171,6 @@ let select_pins :=
       )
       | false -> (
         let rows := read_fd 0;
-        pin_rows (buffer rows, rows, 0, store, mode)
+        pin_rows (buffer rows) rows 0 store mode
       )
   )

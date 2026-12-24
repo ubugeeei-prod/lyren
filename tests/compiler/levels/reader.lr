@@ -11,7 +11,7 @@
 let level_reader := new (bytes, bytes, bytes)
 
 let level_at :=
-  | (level_reader (path, text, cursor) : level_reader) : u32 -> half (cursor, 0)
+  | (level_reader (path, text, cursor) : level_reader) : u32 -> half cursor 0
 
 let level_move :=
   | (level_reader (path, text, cursor) : level_reader) (i : u32) : u32 -> (
@@ -48,7 +48,7 @@ let level_require :=
 let level_has :=
   | (text : bytes) (i : u32) (key : bytes) : bool ->
     match i + size key < size text + 1 with
-      | true  -> matches_at (text, i, key, 0)
+      | true  -> matches_at text i key 0
       | false -> false
 
 let level_comment :=
@@ -64,7 +64,7 @@ let level_blank :=
     | _ when i == size text      -> i
     | _ when get (text, i) == 32 -> level_blank text (i + 1)
     | _ when get (text, i) == 10 -> level_blank text (i + 1)
-    | _ when level_comment text i  -> level_blank text (row_end (text, i))
+    | _ when level_comment text i  -> level_blank text (row_end text i)
     | _                            -> i
 
 // A name in a program: lower-case letters, digits and underscores.
@@ -100,7 +100,7 @@ let level_take :=
         | true  -> level_word_end text i == stop;
     match found with
       | true  -> level_move r stop
-      | false -> level_refuse r i (append_bytes ("expected ", key))
+      | false -> level_refuse r i (append_bytes "expected " key)
   )
 
 // Whether key comes next. Taking it still checks where a name ends.
@@ -142,7 +142,7 @@ let level_string :=
     let _ := match closed with
       | true  -> level_move r (stop + 1)
       | false -> level_refuse r stop "a plain string has no escape, hole or line break";
-    slice_of (text, quote + 1, stop)
+    slice_of text (quote + 1) stop
   )
 
 let level_word :=
@@ -153,7 +153,7 @@ let level_word :=
     let _ := match start < stop with
       | true  -> level_move r stop
       | false -> level_refuse r start "expected a name";
-    slice_of (text, start, stop)
+    slice_of text start stop
   )
 
 // Take a field's key and :=.
@@ -185,9 +185,9 @@ let level_name :=
 let level_fixed :=
   | (r : level_reader) (key wanted : bytes) : u32 -> (
     let value := level_name r key;
-    match same_text (value, wanted) with
+    match same_text value wanted with
       | true  -> 0
-      | false -> level_refuse r (level_at r) (append_bytes (key, " has another value"))
+      | false -> level_refuse r (level_at r) (append_bytes key " has another value")
   )
 
 // The end of a product, where a comma may follow the last field.
@@ -210,7 +210,7 @@ let level_indent :=
 // at whose text after its spaces starts with three quotes.
 let level_close :=
   | (text : bytes) (at : u32) : u32 -> (
-    let lf := row_end (text, at);
+    let lf := row_end text at;
     let closing := level_has text (level_indent text at) "\"\"\"";
     match true with
       | _ when closing           -> at
@@ -257,7 +257,7 @@ let level_block_lines :=
       | false -> n
       | true  -> (
         let level_reader (path, text, cursor) := r;
-        let lf := row_end (text, at);
+        let lf := row_end text at;
         let start := match level_indent text at == lf with
           | true  -> lf
           | false -> at + width;
@@ -289,7 +289,7 @@ let level_block :=
     let n := level_block_lines r out first close (quotes - close) 0;
     match n with
       | 0 -> out
-      | _ -> slice_of (out, 0, n - 1)
+      | _ -> slice_of out 0 (n - 1)
   )
 
 // A case's source: a raw multiline string, or an empty plain string while
@@ -320,7 +320,7 @@ let level_serial :=
         | _ when 9 < hundreds -> 0
         | _ when 9 < tens     -> 0
         | _ when 9 < ones     -> 0
-        | _ when matches_at (id, 0, "TYP.LEVEL.", 0) ->
+        | _ when matches_at id 0 "TYP.LEVEL." 0 ->
           100 * hundreds + (10 * tens + ones)
         | _ -> 0
     )
@@ -359,7 +359,7 @@ let level_role :=
 // The offset in text just after the last key, or found if none follows i.
 let level_last_end :=
   | (text key : bytes) (i found : u32) : u32 -> (
-    let next := key_end (text, i, size text, key);
+    let next := key_end text i (size text) key;
     match next with
       | 0 -> found
       | _ -> level_last_end text key next next
@@ -369,7 +369,7 @@ let level_last_end :=
 // last let that starts a line.
 let level_last_name :=
   | (program : bytes) : u32 ->
-    level_last_end (append_bytes ("\n", program)) "\nlet " 0 0 - 1
+    level_last_end (append_bytes "\n" program) "\nlet " 0 0 - 1
 
 // The type that the program's last declaration is written with, between
 // its name and := on that line, or nothing for a clause.
@@ -380,10 +380,10 @@ let level_declared :=
       | false -> alloc 0
       | true  -> (
         let from := after + 3;
-        let stop := key_end (program, from, row_end (program, from), " :=");
+        let stop := key_end program from (row_end program from) " :=";
         match stop with
           | 0 -> alloc 0
-          | _ -> slice_of (program, from, stop - 3)
+          | _ -> slice_of program from (stop - 3)
       )
   )
 
@@ -492,15 +492,15 @@ let level_check :=
     let context := level_text r "context";
     let _ := level_key r "verdict";
     let verdict := level_word r;
-    let refuses := match same_text (verdict, "reject") with
+    let refuses := match same_text verdict "reject" with
       | true  -> true
-      | false -> same_text (verdict, "blocked");
-    let known := match same_text (verdict, "accept") with
+      | false -> same_text verdict "blocked";
+    let known := match same_text verdict "accept" with
       | true  -> true
       | false -> refuses;
     let _ := level_require r known "a verdict is accept, reject or blocked";
     match true with
-      | _ when same_text (status, "pending") ->
+      | _ when same_text status "pending" ->
         level_unstated r status context verdict
       | _ when refuses -> level_refused r status context verdict
       | _              -> level_accepted r status context verdict
@@ -513,13 +513,13 @@ let level_consistent :=
   | (r : level_reader) (source : bytes) (wanted : level_expected) : u32 -> (
     let level_expected (status, context, found) := wanted;
     let phase := match size source with
-      | 0 -> same_text (status, "pending")
-      | _ -> same_text (status, "pass");
+      | 0 -> same_text status "pending"
+      | _ -> same_text status "pass";
     let _ := level_require r phase "a case passes with a source or is pending without";
     let declared := match size source with
       | 0 -> alloc 0
       | _ -> level_declared source;
-    let fits := same_text (context, declared);
+    let fits := same_text context declared;
     level_require r fits "context is the type of the last declaration"
   )
 

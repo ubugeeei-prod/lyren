@@ -9,7 +9,7 @@ let seek :=
 let after_token :=
   | (b : bytes) (p token : u32) -> (
     let at = seek b p token;
-    spaces (b, at + 1)
+    spaces b (at + 1)
   )
 
 let spelling_hash :=
@@ -21,19 +21,19 @@ let spelling_hash :=
   )
 
 let lookup :=
-  | (b : bytes) (name : u32) -> intern (b, name, spelling_hash b name 0)
+  | (b : bytes) (name : u32) -> intern b name (spelling_hash b name 0)
 
 // Reuse the verifier's eight-byte slot. Preserve the arity at +3.
 // After indexing, +4 holds a body pointer and +7 holds reachability.
 // Point every spelling at its declaration before overwriting any call.
 let spelling :=
-  | (b : bytes) (slot : u32) -> value_at (b, slot)
+  | (b : bytes) (slot : u32) -> value_at b slot
 
 let parameters :=
   | (b : bytes) (slot : u32) -> get (b, slot + 3) - 1
 
 let block_start :=
-  | (b : bytes) (slot : u32) -> value_at (b, slot + 4)
+  | (b : bytes) (slot : u32) -> value_at b (slot + 4)
 
 // Both "name":" and "body":[ have at least six expendable bytes
 // immediately before their contents, independent of field order.
@@ -41,24 +41,24 @@ let block_start :=
 // instruction length and function index. The body stores the return
 // value number and instruction count.
 let function_index :=
-  | (b : bytes) (slot : u32) -> value_at (b, spelling b slot - 3)
+  | (b : bytes) (slot : u32) -> value_at b (spelling b slot - 3)
 
 let bind_definition :=
   | (b : bytes) (name start result : u32) -> (
     let slot = lookup b name;
     let exported = get (b, slot + 5);
-    let _ = store (b, slot, name);
+    let _ = store b slot name;
     let _ = put (b, slot + 7, exported);
-    let _ = store (b, slot + 4, start);
-    let _ = store (b, start - 6, result);
+    let _ = store b (slot + 4) start;
+    let _ = store b (start - 6) result;
     slot
   )
 
 // An array of instructions contains no other nested arrays.
 let block_end :=
   | (b : bytes) (p : u32) : u32 -> match get (b, p) with
-    | 93 -> spaces (b, p + 1)
-    | 44 -> block_end b (spaces (b, p + 1))
+    | 93 -> spaces b (p + 1)
+    | 44 -> block_end b (spaces b (p + 1))
     | _  -> block_end b (after_token b p 93)
 
 let seek_separator :=
@@ -76,26 +76,26 @@ let definition :=
     let (stop, id, code, ret) = match get (b, p + 1) with
       | 110 -> (seek_separator b value, value + 1, start, result)
       | 98  -> (
-        let first = spaces (b, value + 1);
+        let first = spaces b (value + 1);
         (block_end b first, name, first, result)
       )
       | 114 -> (
-        let (next, index) = number (b, value);
+        let (next, index) = number b value;
         (next, name, start, index)
       )
       | _   -> (seek_separator b value, name, start, result);
     match get (b, stop) with
-      | 44 -> definition b (spaces (b, stop + 1)) id code ret
+      | 44 -> definition b (spaces b (stop + 1)) id code ret
       | _  -> (stop + 1, bind_definition b id code ret)
   )
 
 // A queue of live slot pointers follows the reader's symbol table.
 // Flag 0 is unseen, 1 exported, 2 reachable through a call only.
 let live_slot :=
-  | (b : bytes) (i : u32) -> value_at (b, queue_start 0 + 3 * i)
+  | (b : bytes) (i : u32) -> value_at b (queue_start 0 + 3 * i)
 
 let set_live_slot :=
-  | (b : bytes) (i slot : u32) -> store (b, queue_start 0 + 3 * i, slot)
+  | (b : bytes) (i slot : u32) -> store b (queue_start 0 + 3 * i) slot
 
 let enqueue :=
   | (b : bytes) (n slot : u32) -> (
@@ -130,10 +130,10 @@ let visit_target :=
 let discover_calls :=
   | (b : bytes) (p n count : u32) : (u32, u32) -> match get (b, p) with
     | 93 -> (n, count)
-    | 44 -> discover_calls b (spaces (b, p + 1)) n count
+    | 44 -> discover_calls b (spaces b (p + 1)) n count
     | _  -> (
-      let op = spaces (b, p + 1);
-      let total = match same (b, op + 1, 820040) with
+      let op = spaces b (p + 1);
+      let total = match same b (op + 1) 820040 with
         | true  -> visit_target b op n
         | false -> n;
       discover_calls b (after_token b op 93) total (count + 1)
@@ -146,6 +146,6 @@ let reachable :=
     | false -> (
       let start = block_start b (live_slot b i);
       let (total, count) = discover_calls b start n 0;
-      let _ = store (b, start - 3, count);
+      let _ = store b (start - 3) count;
       reachable b (i + 1) total
     )

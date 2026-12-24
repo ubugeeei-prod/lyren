@@ -27,22 +27,22 @@ let exits_words :=
 let position_words :=
   | (position : u32) : bytes -> match position with
     | 0 -> "the result"
-    | _ -> joined ("parameter ", decimal position)
+    | _ -> joined "parameter " (decimal position)
 
 let peer_refusal_words :=
   | (refusal : c_peer_refusal) : bytes -> match refusal with
     | c_not_c_calls                -> "refused, not C calls"
-    | c_escapes exits              -> joined ("refused, ", exits_words exits)
+    | c_escapes exits              -> joined "refused, " (exits_words exits)
     | c_too_many_peer_params       -> "refused, too many parameters"
     | c_no_c_layout (position, ty) -> (
       let place := position_words position;
-      joined ("refused, ", spaced (place, joined ("is ", native_words ty)))
+      joined "refused, " (spaced place (joined "is " (native_words ty)))
     )
 
 let count_words :=
   | (n : u32) : bytes -> match n with
     | 1 -> "1 parameter"
-    | _ -> joined (decimal n, " parameters")
+    | _ -> joined (decimal n) " parameters"
 
 let lowering_words :=
   | (call : c_call) : bytes -> match call with
@@ -53,9 +53,9 @@ let lowering_words :=
 let verdict_words :=
   | (verdict : c_peer_verdict) : bytes -> match verdict with
     | c_peer_binds (result, params) -> (
-      let counted := count_words (c_param_count (params, 0));
-      let lowered := lowering_words (c_lower (linux_sysv64, result, params));
-      joined ("binds, ", listed (counted, lowered))
+      let counted := count_words (c_param_count params 0);
+      let lowered := lowering_words (c_lower linux_sysv64 result params);
+      joined "binds, " (listed (counted, lowered))
     )
     | c_peer_refused refusal        -> peer_refusal_words refusal
 
@@ -78,12 +78,12 @@ let declared :=
 
 // A declaration with C calls, returning a u32.
 let extern_c :=
-  | (exits : c_exits, params : c_peer_params) : c_peer_function ->
+  | (exits : c_exits) (params : c_peer_params) : c_peer_function ->
     declared (c_c_calls, exits, params)
 
 // One that only returns, as C functions do.
 let plain_c :=
-  | (params : c_peer_params) : c_peer_function -> extern_c (c_returns_only, params)
+  | (params : c_peer_params) : c_peer_function -> extern_c c_returns_only params
 
 // A declaration with C calls that returns a native type and takes a u32.
 let returning_native :=
@@ -94,18 +94,18 @@ let returning_native :=
 
 // n u32 parameters before tail.
 let words_before :=
-  | (n : u32, tail : c_peer_params) : c_peer_params -> match n with
+  | (n : u32) (tail : c_peer_params) : c_peer_params -> match n with
     | 0 -> tail
-    | _ -> words_before (n - 1, c_peer_param (word 0, tail))
+    | _ -> words_before (n - 1) (c_peer_param (word 0, tail))
 
 let u32s :=
-  | (n : u32) : c_peer_params -> words_before (n, c_peer_params_end)
+  | (n : u32) : c_peer_params -> words_before n c_peer_params_end
 
 // A row's word stands for one verdict only, the words given.
 let row_verdict :=
-  | (declaration : c_peer_function, wanted : bytes, row_word : bytes) : bytes -> (
+  | (declaration : c_peer_function) (wanted row_word : bytes) : bytes -> (
     let seen := verdict_words (c_check_peer declaration);
-    match same_text (seen, wanted) with
+    match same_text seen wanted with
       | true  -> row_word
       | false -> seen
   )
@@ -113,36 +113,36 @@ let row_verdict :=
 // abi_throw: a C++ function that lets an exception escape, with no wrapper.
 let throw_row :=
   | (_ : u32) : bytes ->
-    row_verdict (extern_c (c_throws, alone (word 0)), "refused, throws", "reject")
+    row_verdict (extern_c c_throws (alone (word 0))) "refused, throws" "reject"
 
 // abi_panic: a Rust function whose panic unwinds, so it would cross.
 let panic_row :=
   | (_ : u32) : bytes -> (
-    let panicker := extern_c (c_panics_unwind, alone (word 0));
-    row_verdict (panicker, "refused, panics, unwinding", "invalid")
+    let panicker := extern_c c_panics_unwind (alone (word 0));
+    row_verdict panicker "refused, panics, unwinding" "invalid"
   )
 
 // abi_zig: a Zig slice as the parameter, not translated to a span.
 let zig_row :=
   | (_ : u32) : bytes -> (
-    let sliced := extern_c (c_returns_only, native_alone c_zig_slice);
-    row_verdict (sliced, "refused, parameter 1 is a Zig slice", "reject")
+    let sliced := extern_c c_returns_only (native_alone c_zig_slice);
+    row_verdict sliced "refused, parameter 1 is a Zig slice" "reject"
   )
 
 // abi_cpp: a std::string passed by value.
 let cpp_row :=
   | (_ : u32) : bytes -> (
-    let strung := extern_c (c_returns_only, native_alone c_cpp_container);
+    let strung := extern_c c_returns_only (native_alone c_cpp_container);
     let wanted := "refused, parameter 1 is a C++ standard-library container";
-    row_verdict (strung, wanted, "reject")
+    row_verdict strung wanted "reject"
   )
 
 let probe :=
   | (id : bytes, _ : bytes) : bytes -> match true with
-    | _ when same_text (id, "abi_throw") -> throw_row 0
-    | _ when same_text (id, "abi_panic") -> panic_row 0
-    | _ when same_text (id, "abi_zig")   -> zig_row 0
-    | _ when same_text (id, "abi_cpp")   -> cpp_row 0
+    | _ when same_text id "abi_throw" -> throw_row 0
+    | _ when same_text id "abi_panic" -> panic_row 0
+    | _ when same_text id "abi_zig"   -> zig_row 0
+    | _ when same_text id "abi_cpp"   -> cpp_row 0
     | _                                  -> ""
 
 let header :=
@@ -156,7 +156,7 @@ let language_case :=
   | (k : u32) : (bytes, c_peer_function) -> (
     let plain := alone (word 0);
     match k with
-      | 0 -> ("C++ exception caught in a wrapper", extern_c (c_throws_caught, plain))
+      | 0 -> ("C++ exception caught in a wrapper", extern_c c_throws_caught plain)
       | 1 -> ("C++ linkage", declared (c_native_calls, c_returns_only, plain))
       | 2 -> (
         let linked_throwing := declared (c_native_calls, c_throws, plain);
@@ -164,7 +164,7 @@ let language_case :=
       )
       | 3 -> ("C++ class by value", plain_c (native_alone c_cpp_class))
       | 4 -> ("standard-layout header by value", plain_c (alone (header 0)))
-      | 5 -> ("Rust panic that aborts", extern_c (c_panics_abort, plain))
+      | 5 -> ("Rust panic that aborts", extern_c c_panics_abort plain)
       | 6 -> ("Rust Vec", plain_c (native_alone c_rust_vec))
       | 7 -> ("Rust reference", plain_c (native_alone c_rust_reference))
       | 8 -> ("Rust enum without repr", plain_c (native_alone c_rust_enum))
@@ -177,7 +177,7 @@ let shape_case :=
   | (k : u32) : (bytes, c_peer_function) -> match k with
     | 0 -> ("Zig error union as the result", returning_native c_zig_error_union)
     | 1 -> ("Zig default layout", plain_c (native_alone c_zig_layout))
-    | 2 -> ("an exception and a slice", extern_c (c_throws, native_alone c_zig_slice))
+    | 2 -> ("an exception and a slice", extern_c c_throws (native_alone c_zig_slice))
     | 3 -> (
       let later := c_peer_param (word 0, native_alone c_zig_slice);
       ("a slice after a u32", plain_c later)
@@ -194,14 +194,14 @@ let shape_case :=
 let binding_cases := 17
 
 let adjacent_rows :=
-  | (_ : u32, k : u32, extra : bytes) : u32 -> match k < binding_cases with
+  | (_ k : u32) (extra : bytes) : u32 -> match k < binding_cases with
     | false -> 0
     | true  -> (
       let (label, declaration) := match k < 10 with
         | true  -> language_case k
         | false -> shape_case (k - 10);
-      let _ := adjacent_line (label, verdict_words (c_check_peer declaration));
-      adjacent_rows (0, k + 1, extra)
+      let _ := adjacent_line label (verdict_words (c_check_peer declaration));
+      adjacent_rows 0 (k + 1) extra
     )
 
 let main :=

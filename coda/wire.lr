@@ -12,29 +12,29 @@ let {package} decimal : u32 -> u32 =
   )
 
 let {package} emit :=
-  | (b : bytes, i : u32) : u32 -> match i == size b with
+  | (b : bytes) (i : u32) : u32 -> match i == size b with
     | true  -> 0
     | false -> (
       let _ := write (get (b, i));
-      emit (b, i + 1)
+      emit b (i + 1)
     )
 
 // Both the symbol table and the postfix stack use 24-bit cells.
 let {package} value_at :=
-  | (b : bytes, i : u32) -> (
+  | (b : bytes) (i : u32) -> (
     let low := get (b, i) + get (b, i + 1) * 256;
     low + get (b, i + 2) * 65536
   )
 
 let {package} store :=
-  | (b : bytes, i : u32, n : u32) -> (
+  | (b : bytes) (i n : u32) -> (
     let _ := put (b, i, n % 256);
     let _ := put (b, i + 1, n / 256 % 256);
     put (b, i + 2, n / 65536)
   )
 
-let {package} reject : (u32, u32) -> u32 =
-  | (code, p) -> (
+let {package} reject :=
+  | (code p : u32) : u32 -> (
     let mark = write 80;
     let reason = decimal code;
     let at = write 64;
@@ -43,120 +43,120 @@ let {package} reject : (u32, u32) -> u32 =
     write 256
   )
 
-let {package} check : (bool, u32, u32) -> u32 =
-  | (ok, code, p) -> match ok with
+let {package} check :=
+  | (ok : bool) (code p : u32) : u32 -> match ok with
     | true -> 0
-    | false -> reject (code, p)
+    | false -> reject code p
 
-let {package} ingest : (bytes, u32) -> u32 =
-  | (b, i) -> (
+let {package} ingest :=
+  | (b : bytes) (i : u32) : u32 -> (
     let x = read 0;
     match x with
       | 4294967295 -> i
-      | _ when i == 819200 -> reject (1, i)
-      | _ -> (let saved = put (b, i, x); ingest (b, i + 1))
+      | _ when i == 819200 -> reject 1 i
+      | _ -> (let saved = put (b, i, x); ingest b (i + 1))
   )
 
-let {package} spaces : (bytes, u32) -> u32 =
-  | (b, p) -> match get (b, p) with
-    | 9 -> spaces (b, p + 1)
-    | 10 -> spaces (b, p + 1)
-    | 13 -> spaces (b, p + 1)
-    | 32 -> spaces (b, p + 1)
+let {package} spaces :=
+  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
+    | 9 -> spaces b (p + 1)
+    | 10 -> spaces b (p + 1)
+    | 13 -> spaces b (p + 1)
+    | 32 -> spaces b (p + 1)
     | _ -> p
 
-let {package} valid_name : (u32, u32) -> bool =
-  | (x, n) -> match true with
+let {package} valid_name :=
+  | (x n : u32) : bool -> match true with
     | _ when x - 97 < 26 -> true
     | _ when n == 0 -> false
     | _ when x == 95 -> true
     | _ -> x - 48 < 10
 
-let {package} same : (bytes, u32, u32) -> bool =
-  | (b, p, q) -> (
+let {package} same :=
+  | (b : bytes) (p q : u32) : bool -> (
     let x = get (b, p);
     match x == get (b, q) with
       | false -> false
       | true -> match x with
         | 0 -> true
-        | _ -> same (b, p + 1, q + 1)
+        | _ -> same b (p + 1) (q + 1)
   )
 
 // Accumulate the significant digits without rounding. Defer trailing
 // zeros until the decimal exponent is known, so 120e-1 is exactly 12.
-let {package} scale : (u32, u32, u32) -> u32 =
-  | (value, zeros, p) -> match zeros with
+let {package} scale :=
+  | (value zeros p : u32) : u32 -> match zeros with
     | 0 -> value
-    | _ when 214748364 < value -> reject (3, p)
-    | _ -> scale (value * 10, zeros - 1, p)
+    | _ when 214748364 < value -> reject 3 p
+    | _ -> scale (value * 10) (zeros - 1) p
 
-let {package} digits : (bytes, u32, u32, u32) -> (u32, u32, u32) =
-  | (b, p, value, zeros) -> (
+let {package} digits :=
+  | (b : bytes) (p value zeros : u32) : (u32, u32, u32) -> (
     let d = get (b, p) - 48;
     match d with
-      | 0 -> digits (b, p + 1, value, zeros + 1)
+      | 0 -> digits b (p + 1) value (zeros + 1)
       | _ when 9 < d -> (p, value, zeros)
       | _ -> (
         let next = match value with
           | 0 -> d
-          | _ -> scale (value, zeros + 1, p) + d;
-        let fits = check (next < 2147483649, 3, p);
-        digits (b, p + 1, next, 0)
+          | _ -> scale value (zeros + 1) p + d;
+        let fits = check (next < 2147483649) 3 p;
+        digits b (p + 1) next 0
       )
   )
 
-let {package} magnitude : (bytes, u32, u32) -> (u32, u32) =
-  | (b, p, n) -> (
+let {package} magnitude :=
+  | (b : bytes) (p n : u32) : (u32, u32) -> (
     let d = get (b, p) - 48;
     match true with
       | _ when 9 < d -> (p, n)
-      | _ when n < 1000000 -> magnitude (b, p + 1, n * 10 + d)
-      | _ -> magnitude (b, p + 1, n)
+      | _ when n < 1000000 -> magnitude b (p + 1) (n * 10 + d)
+      | _ -> magnitude b (p + 1) n
   )
 
-let exponent : (bytes, u32) -> (u32, u32, u32) =
-  | (b, p) -> (
+let exponent :=
+  | (b : bytes) (p : u32) : (u32, u32, u32) -> (
     let sign = get (b, p);
     let start = match sign with
       | 43 -> p + 1
       | 45 -> p + 1
       | _ -> p;
-    let (end, amount) = magnitude (b, start, 0);
-    let valid = check (start < end, 1, start);
+    let (end, amount) = magnitude b start 0;
+    let valid = check (start < end) 1 start;
     match sign with
       | 45 -> (end, 0, amount)
       | _ -> (end, amount, 0)
   )
 
-let {package} number : (bytes, u32) -> (u32, u32) =
-  | (b, p) -> (
+let {package} number :=
+  | (b : bytes) (p : u32) : (u32, u32) -> (
     let negative = get (b, p) == 45;
     let start = match negative with
       | true -> p + 1
       | false -> p;
     let (i, whole, trailing) = match get (b, start) with
       | 48 -> (start + 1, 0, 0)
-      | _ -> digits (b, start, 0, 0);
-    let present = check (start < i, 1, start);
+      | _ -> digits b start 0 0;
+    let present = check (start < i) 1 start;
     let (j, value, zeros, fraction) = match get (b, i) with
       | 46 -> (
-        let (end, mantissa, pad) = digits (b, i + 1, whole, trailing);
-        let nonempty = check (i + 1 < end, 1, i);
+        let (end, mantissa, pad) = digits b (i + 1) whole trailing;
+        let nonempty = check (i + 1 < end) 1 i;
         (end, mantissa, pad, end - i - 1)
       )
       | _ -> (i, whole, trailing, 0);
     let (k, plus, minus) = match get (b, j) with
-      | 101 -> exponent (b, j + 1)
-      | 69 -> exponent (b, j + 1)
+      | 101 -> exponent b (j + 1)
+      | 69 -> exponent b (j + 1)
       | _ -> (j, 0, 0);
     let scaled = match value with
       | 0 -> 0
       | _ -> (
-        let exact = check (minus + fraction < plus + zeros + 1, 3, p);
-        scale (value, plus + zeros - (minus + fraction), p)
+        let exact = check (minus + fraction < plus + zeros + 1) 3 p;
+        scale value (plus + zeros - (minus + fraction)) p
       );
     let result = match negative with
       | true -> 0 - scaled
-      | false -> (let fits = check (scaled < 2147483648, 3, p); scaled);
-    (spaces (b, k), result)
+      | false -> (let fits = check (scaled < 2147483648) 3 p; scaled);
+    (spaces b k, result)
   )

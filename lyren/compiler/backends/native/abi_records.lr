@@ -32,51 +32,51 @@ let c_check := (
 
 // Count claims, stopping one past the limit.
 let c_claim_count :=
-  | (claims : c_claims, n : u32, limit : u32) : u32 -> match claims with
+  | (claims : c_claims) (n limit : u32) : u32 -> match claims with
     | c_claims_end         -> n
     | c_claim (_, _, rest) -> match n == limit with
       | true  -> n + 1
-      | false -> c_claim_count (rest, n + 1, limit)
+      | false -> c_claim_count rest (n + 1) limit
 
 // How many claims name the member, and the offset in the last of them.
 let c_claimed :=
-  | (claims : c_claims, name : bytes, seen : u32, at : u32) : (u32, u32) ->
+  | (claims : c_claims) (name : bytes) (seen at : u32) : (u32, u32) ->
     match claims with
       | c_claims_end                  -> (seen, at)
-      | c_claim (label, offset, rest) -> match c_same_name (label, name) with
-        | true  -> c_claimed (rest, name, seen + 1, offset)
-        | false -> c_claimed (rest, name, seen, at)
+      | c_claim (label, offset, rest) -> match c_same_name label name with
+        | true  -> c_claimed rest name (seen + 1) offset
+        | false -> c_claimed rest name seen at
 
 let c_names_member :=
-  | (members : c_members, label : bytes) : bool -> match members with
+  | (members : c_members) (label : bytes) : bool -> match members with
     | c_members_end            -> false
-    | c_member (name, _, rest) -> match c_same_name (name, label) with
+    | c_member (name, _, rest) -> match c_same_name name label with
       | true  -> true
-      | false -> c_names_member (rest, label)
+      | false -> c_names_member rest label
 
 let c_check_labels :=
-  | (members : c_members, claims : c_claims) : c_check -> match claims with
+  | (members : c_members) (claims : c_claims) : c_check -> match claims with
     | c_claims_end             -> c_holds
-    | c_claim (label, _, rest) -> match c_names_member (members, label) with
-      | true  -> c_check_labels (members, rest)
+    | c_claim (label, _, rest) -> match c_names_member members label with
+      | true  -> c_check_labels members rest
       | false -> c_breaks (c_unknown_member, label)
 
 let c_check_members :=
-  | (members : c_members, claims : c_claims, laid : c_layout, i : u32)
-    : c_check -> match members with
+  | (members : c_members) (claims : c_claims) (laid : c_layout) (i : u32) : c_check ->
+    match members with
     | c_members_end            -> c_holds
     | c_member (name, _, rest) -> (
-      let (seen, at) := c_claimed (claims, name, 0, 0);
-      let placed := c_member_offset (laid, i);
+      let (seen, at) := c_claimed claims name 0 0;
+      let placed := c_member_offset laid i;
       match true with
         | _ when seen == 0    -> c_breaks (c_unclaimed_member, name)
         | _ when 1 < seen     -> c_breaks (c_repeated_member, name)
-        | _ when at == placed -> c_check_members (rest, claims, laid, i + 1)
+        | _ when at == placed -> c_check_members rest claims laid (i + 1)
         | _                   -> c_breaks (c_moved_member, name)
     )
 
 let c_check_totals :=
-  | (laid : c_layout, alignment : u32, whole : u32) : c_check -> (
+  | (laid : c_layout) (alignment whole : u32) : c_check -> (
     let c_layout (extent, align, _) := laid;
     match true with
       | _ when alignment == align -> match whole == extent with
@@ -89,18 +89,18 @@ let c_check_totals :=
 // before the totals, so a breach names the first member at fault. Each
 // check scans at most c_member_limit claims per member.
 let c_check_contract :=
-  | (members : c_members, laid : c_layout, claimed : c_contract) : c_check -> (
+  | (members : c_members) (laid : c_layout) (claimed : c_contract) : c_check -> (
     let c_contract (claims, alignment, whole) := claimed;
     let c_layout (_, _, offsets) := laid;
     let count := size offsets / 4;
-    let labels := match count < c_claim_count (claims, 0, count) with
+    let labels := match count < c_claim_count claims 0 count with
       | true  -> c_breaks (c_excess_claims, alloc 0)
-      | false -> c_check_labels (members, claims);
+      | false -> c_check_labels members claims;
     let placed := match labels with
-      | c_holds        -> c_check_members (members, claims, laid, 0)
+      | c_holds        -> c_check_members members claims laid 0
       | c_breaks found -> c_breaks found;
     match placed with
-      | c_holds        -> c_check_totals (laid, alignment, whole)
+      | c_holds        -> c_check_totals laid alignment whole
       | c_breaks found -> c_breaks found
   )
 
@@ -131,13 +131,13 @@ let c_reading := (
 
 // Little-endian bytes [at, at + count) of the image as a word.
 let c_little :=
-  | (image : bytes, at : u32, count : u32) : u32 -> match count with
+  | (image : bytes) (at count : u32) : u32 -> match count with
     | 0 -> 0
-    | _ -> get (image, at) + 256 * c_little (image, at + 1, count - 1)
+    | _ -> get (image, at) + 256 * c_little image (at + 1) (count - 1)
 
 // Only a Boolean member restricts its bits.
 let c_valid_bits :=
-  | (ty : c_type, low : u32) : bool -> match ty with
+  | (ty : c_type) (low : u32) : bool -> match ty with
     | c_boolean    -> match c_lift_boolean low with
       | c_truth_value _  -> true
       | c_truth_rejected -> false
@@ -147,24 +147,24 @@ let c_valid_bits :=
     | c_address    -> true
 
 let c_read_members :=
-  | (t : c_target, members : c_members, laid : c_layout, image : bytes,
-     values : bytes, i : u32) : c_reading -> match members with
+  | (t : c_target) (members : c_members) (laid : c_layout) (image values : bytes)
+    (i : u32) : c_reading -> match members with
     | c_members_end          -> c_values values
     | c_member (_, ty, rest) -> (
-      let at := c_member_offset (laid, i);
-      let width := c_type_size (t, ty);
+      let at := c_member_offset laid i;
+      let width := c_type_size t ty;
       let low := match width with
-        | 8 -> c_little (image, at, 4)
-        | _ -> c_little (image, at, width);
+        | 8 -> c_little image at 4
+        | _ -> c_little image at width;
       let high := match width with
-        | 8 -> c_little (image, at + 4, 4)
+        | 8 -> c_little image (at + 4) 4
         | _ -> 0;
-      match c_valid_bits (ty, low) with
+      match c_valid_bits ty low with
         | false -> c_unreadable (c_not_boolean, i)
         | true  -> (
-          let _ := c_put_word (values, i * 8, low);
-          let _ := c_put_word (values, i * 8 + 4, high);
-          c_read_members (t, rest, laid, image, values, i + 1)
+          let _ := c_put_word values (i * 8) low;
+          let _ := c_put_word values (i * 8 + 4) high;
+          c_read_members t rest laid image values (i + 1)
         )
     )
 
@@ -172,13 +172,13 @@ let c_read_members :=
 // of the same members on the same target. Padding is never read, so its
 // bytes never matter.
 let c_read_image :=
-  | (t : c_target, members : c_members, laid : c_layout, image : bytes)
+  | (t : c_target) (members : c_members) (laid : c_layout) (image : bytes)
     : c_reading -> (
     let c_layout (extent, _, offsets) := laid;
     let count := size offsets / 4;
     match size image == extent with
       | false -> c_unreadable (c_wrong_length, 0)
-      | true  -> c_read_members (t, members, laid, image, alloc (count * 8), 0)
+      | true  -> c_read_members t members laid image (alloc (count * 8)) 0
   )
 
 // Why values do not encode: the image is not exactly one record long, the
@@ -200,7 +200,7 @@ let c_written := (
 
 // Whether a value of two words fits a member of width bytes.
 let c_fits_member :=
-  | (width : u32, low : u32, high : u32) : bool -> match width with
+  | (width low high : u32) : bool -> match width with
     | 8 -> true
     | 4 -> high == 0
     | 2 -> match high == 0 with
@@ -213,44 +213,44 @@ let c_fits_member :=
 // Check every value before writing any, so that a refusal leaves the
 // image as it was.
 let c_check_values :=
-  | (t : c_target, members : c_members, values : bytes, i : u32) : c_written ->
+  | (t : c_target) (members : c_members) (values : bytes) (i : u32) : c_written ->
     match members with
       | c_members_end          -> c_written_image
       | c_member (_, ty, rest) -> (
-        let low := c_word (values, i * 8);
-        let high := c_word (values, i * 8 + 4);
-        let fits := c_fits_member (c_type_size (t, ty), low, high);
+        let low := c_word values (i * 8);
+        let high := c_word values (i * 8 + 4);
+        let fits := c_fits_member (c_type_size t ty) low high;
         match fits with
           | false -> c_unwritable (c_value_beyond_width, i)
-          | true  -> match c_valid_bits (ty, low) with
-            | true  -> c_check_values (t, rest, values, i + 1)
+          | true  -> match c_valid_bits ty low with
+            | true  -> c_check_values t rest values (i + 1)
             | false -> c_unwritable (c_truth_out_of_range, i)
       )
 
 // Write count little-endian bytes of word n from at.
 let c_put_little :=
-  | (image : bytes, at : u32, count : u32, n : u32) : u32 -> match count with
+  | (image : bytes) (at count n : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
       let _ := put (image, at, n % 256);
-      c_put_little (image, at + 1, count - 1, n / 256)
+      c_put_little image (at + 1) (count - 1) (n / 256)
     )
 
 let c_write_members :=
-  | (t : c_target, members : c_members, laid : c_layout, values : bytes,
-     image : bytes, i : u32) : c_written -> match members with
+  | (t : c_target) (members : c_members) (laid : c_layout) (values image : bytes)
+    (i : u32) : c_written -> match members with
     | c_members_end          -> c_written_image
     | c_member (_, ty, rest) -> (
-      let at := c_member_offset (laid, i);
-      let width := c_type_size (t, ty);
-      let low := c_word (values, i * 8);
+      let at := c_member_offset laid i;
+      let width := c_type_size t ty;
+      let low := c_word values (i * 8);
       let _ := match width with
         | 8 -> (
-          let _ := c_put_little (image, at, 4, low);
-          c_put_little (image, at + 4, 4, c_word (values, i * 8 + 4))
+          let _ := c_put_little image at 4 low;
+          c_put_little image (at + 4) 4 (c_word values (i * 8 + 4))
         )
-        | _ -> c_put_little (image, at, width, low);
-      c_write_members (t, rest, laid, values, image, i + 1)
+        | _ -> c_put_little image at width low;
+      c_write_members t rest laid values image (i + 1)
     )
 
 // Encode values, two words per member as c_read_image returns them, into
@@ -258,15 +258,15 @@ let c_write_members :=
 // members. Only member bytes are written: padding keeps whatever the image
 // held. Zero it before exporting a serialized image.
 let c_write_image :=
-  | (t : c_target, members : c_members, laid : c_layout, values : bytes,
-     image : bytes) : c_written -> (
+  | (t : c_target) (members : c_members) (laid : c_layout) (values image : bytes)
+    : c_written -> (
     let c_layout (extent, _, offsets) := laid;
     let counted := size values == 2 * size offsets;
     match size image == extent with
       | false -> c_unwritable (c_slot_length, 0)
       | true  -> match counted with
         | false -> c_unwritable (c_value_count, 0)
-        | true  -> match c_check_values (t, members, values, 0) with
-          | c_written_image     -> c_write_members (t, members, laid, values, image, 0)
+        | true  -> match c_check_values t members values 0 with
+          | c_written_image     -> c_write_members t members laid values image 0
           | c_unwritable reason -> c_unwritable reason
   )

@@ -3,24 +3,24 @@
 // same filter: ten more rejections and the interface of the usage
 // fixture. The other evidence suites share the row helpers here.
 let matches_at :=
-  | (b : bytes, i : u32, key : bytes, j : u32) : bool -> match j == size key with
+  | (b : bytes) (i : u32) (key : bytes) (j : u32) : bool -> match j == size key with
     | true  -> true
     | false -> match get (b, i + j) == get (key, j) with
-      | true  -> matches_at (b, i, key, j + 1)
+      | true  -> matches_at b i key (j + 1)
       | false -> false
 
 // Offset just after the first key in row [i, end), or zero if absent.
 let key_end :=
-  | (b : bytes, i : u32, end : u32, key : bytes) : u32 -> match true with
+  | (b : bytes) (i end : u32) (key : bytes) : u32 -> match true with
     | _ when end < i + size key -> 0
-    | _ when matches_at (b, i, key, 0) -> i + size key
-    | _ -> key_end (b, i + 1, end, key)
+    | _ when matches_at b i key 0 -> i + size key
+    | _ -> key_end b (i + 1) end key
 
 let row_end :=
-  | (b : bytes, i : u32) : u32 -> match true with
+  | (b : bytes) (i : u32) : u32 -> match true with
     | _ when i == size b     -> i
     | _ when get (b, i) == 10 -> i
-    | _                        -> row_end (b, i + 1)
+    | _                        -> row_end b (i + 1)
 
 // The decimal number at i, after n so far.
 let decimal_at :=
@@ -40,12 +40,12 @@ let copy_range :=
     )
 
 let slice_of :=
-  | (b : bytes, start : u32, end : u32) : bytes ->
+  | (b : bytes) (start end : u32) : bytes ->
     copy_range (alloc (end - start)) b start 0
 
 // The rows escape only newlines, quotes and backslashes.
 let unescape :=
-  | (b : bytes, i : u32, text : bytes, n : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) (text : bytes) (n : u32) : u32 -> match get (b, i) with
     | 34 -> n
     | 92 -> (
       let escaped := match get (b, i + 1) with
@@ -54,19 +54,19 @@ let unescape :=
         | 92  -> 92
         | _   -> fail "unexpected JSON escape";
       let _ := put (text, n, escaped);
-      unescape (b, i + 2, text, n + 1)
+      unescape b (i + 2) text (n + 1)
     )
     | _  -> (
       let _ := put (text, n, get (b, i));
-      unescape (b, i + 1, text, n + 1)
+      unescape b (i + 1) text (n + 1)
     )
 
 let field :=
-  | (b : bytes, i : u32, end : u32, key : bytes) : bytes -> (
-    let start := key_end (b, i, end, key);
-    let _ := require (0 < start, "missing JSONL field");
+  | (b : bytes) (i end : u32) (key : bytes) : bytes -> (
+    let start := key_end b i end key;
+    let _ := require (0 < start) "missing JSONL field";
     let text := alloc (end - start);
-    slice_of (text, 0, unescape (b, start, text, 0))
+    slice_of text 0 (unescape b start text 0)
   )
 
 // The invocation arena keeps every buffer. Rows, fixtures and checker
@@ -74,27 +74,27 @@ let field :=
 let read_text :=
   | (path : bytes) : bytes -> (
     let buf := alloc 8192;
-    let n := checked (read_file (path, buf), path);
-    slice_of (buf, 0, n)
+    let n := checked (read_file path buf) path;
+    slice_of buf 0 n
   )
 
 // Run the CLI filter on a request byte and a source. Keep stdout in
 // dir/stdout and return the exit status.
 let cli_status :=
   | (dir cli request source : bytes) : u32 -> (
-    let input := append_bytes (dir, "stdin");
-    let _ := save (input, append_bytes (request, source));
-    let output := append_bytes (dir, "stdout");
-    let error := append_bytes (dir, "stderr");
-    let pid := checked (spawn (arg (cli, no_args), input, output, error, false), cli);
+    let input := append_bytes dir "stdin";
+    let _ := save input (append_bytes request source);
+    let output := append_bytes dir "stdout";
+    let error := append_bytes dir "stderr";
+    let pid := checked (spawn (arg (cli, no_args)) input output error false) cli;
     match wait_process pid with
       | exited n   -> n
-      | failed n   -> unexpected (cli, " errno ", n)
-      | signaled n -> unexpected (cli, " signal ", n)
+      | failed n   -> unexpected cli " errno " n
+      | signaled n -> unexpected cli " signal " n
   )
 
 let require_row :=
-  | (id : bytes, ok : bool) : u32 -> match ok with
+  | (id : bytes) (ok : bool) : u32 -> match ok with
     | true  -> 0
     | false -> (
       let _ := show id;
@@ -104,14 +104,14 @@ let require_row :=
 // Require the exact phase code at the start of the only diagnostic.
 let rejected_as :=
   | (dir id : bytes) (status : u32) (code : bytes) : u32 -> (
-    let _ := require_row (id, status == 1);
-    let output := read_text (append_bytes (dir, "stdout"));
-    require_row (id, matches_at (output, 0, code, 0))
+    let _ := require_row id (status == 1);
+    let output := read_text (append_bytes dir "stdout");
+    require_row id (matches_at output 0 code 0)
   )
 
 let same_text :=
-  | (x : bytes, y : bytes) : bool -> match size x == size y with
-    | true  -> equal_prefix (x, y, size x)
+  | (x y : bytes) : bool -> match size x == size y with
+    | true  -> equal_prefix x y (size x)
     | false -> false
 
 // A type query (T, or X for the expanded preview) starts with its success
@@ -120,11 +120,11 @@ let same_text :=
 let query_type :=
   | (dir cli request source label : bytes) : bytes -> (
     let status := cli_status dir cli request source;
-    let _ := require (status == 0, "types query failed");
-    let output := read_text (append_bytes (dir, "stdout"));
-    let start := key_end (output, 0, size output, label);
-    let _ := require (0 < start, "missing type fact");
-    slice_of (output, start, row_end (output, start))
+    let _ := require (status == 0) "types query failed";
+    let output := read_text (append_bytes dir "stdout");
+    let start := key_end output 0 (size output) label;
+    let _ := require (0 < start) "missing type fact";
+    slice_of output start (row_end output start)
   )
 
 let fact_type :=
@@ -137,13 +137,13 @@ let usage_rejection :=
   | 1 -> ("let t := | (f : nat -> nat -> nat) (k @ 1 : nat) -> f k k", "E49@")
   | 2 -> (
     let input := "let t := | {q : usage} (f : forall (v @ q : nat) -> nat) ";
-    (append_bytes (input, "(x @ 1 : nat) -> f x"), "E49@")
+    (append_bytes input "(x @ 1 : nat) -> f x", "E49@")
   )
   | 3 -> ("let t := | (x @ 1 : u32) -> 0 | (b : bool) -> 1", "E49@")
   | 4 -> (
     let apply := "let e := forall (v @ 0 : nat) -> u32\nlet z := | (f : e) ";
     let call := "(n : nat) -> f n\nlet t := z (| (v : nat) -> 7)";
-    (append_bytes (apply, call), "E37@")
+    (append_bytes apply call, "E37@")
   )
   | 5 -> ("let i := | {n : u32} -> n\nlet t := i 7", "E36@")
   | 6 -> ("let t := | {x : u32} -> x | {b : bool} -> 1", "E41@")
@@ -168,20 +168,20 @@ let usage_rejections :=
 let usage_facts :=
   | (dir cli : bytes) : u32 -> (
     let source := read_text "tests/dependent/usage.lr";
-    let _ := require (cli_status dir cli "D" source == 0, "usage fixture failed");
+    let _ := require (cli_status dir cli "D" source == 0) "usage fixture failed";
     let domain := "forall (f : forall (v @ q : nat) -> nat) -> ";
-    let tail := append_bytes (domain, "forall (x @ q : nat) -> nat");
-    let shared := append_bytes ("forall {q : usage} -> ", tail);
+    let tail := append_bytes domain "forall (x @ q : nat) -> nat";
+    let shared := append_bytes "forall {q : usage} -> " tail;
     let actual := fact_type dir cli source "\tshared\t";
-    let _ := require (same_text (actual, shared), "wrong usage interface");
+    let _ := require (same_text actual shared) "wrong usage interface";
     let implicit := "forall {x : nat} -> forall (y @ 0 : u32) -> nat";
     let visible := fact_type dir cli source "\tvisible\t";
-    require (same_text (visible, implicit), "wrong implicit interface")
+    require (same_text visible implicit) "wrong implicit interface"
   )
 
 let binder_replay :=
   | (dir : bytes) : u32 -> (
-    let cli := append_bytes (dir, "evidence-cli");
+    let cli := append_bytes dir "evidence-cli";
     let _ := usage_rejections dir cli 0;
     usage_facts dir cli
   )
@@ -190,11 +190,11 @@ let binder_replay :=
 // inherit. The largest case needs most of it.
 let verify_binders :=
   | (dir : bytes) : u32 -> (
-    let pid := checked (host_fork 0, "binder fork");
+    let pid := checked (host_fork 0) "binder fork";
     match pid with
       | 0 -> (
         let _ := binder_replay dir;
         process_exit 0
       )
-      | _ -> expect_exit (pid, 0, "binder rows")
+      | _ -> expect_exit pid 0 "binder rows"
   )

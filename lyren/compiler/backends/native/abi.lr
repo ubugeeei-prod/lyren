@@ -64,7 +64,7 @@ let c_member_limit := 1023
 // target's profile: the board has neither 64-bit integers nor floating
 // point, and only widths of 8, 16, 32 and 64 bits exist.
 let c_integer_size :=
-  | (t : c_target, bits : u32) : u32 -> match bits with
+  | (t : c_target) (bits : u32) : u32 -> match bits with
     | 8  -> 1
     | 16 -> 2
     | 32 -> 4
@@ -74,7 +74,7 @@ let c_integer_size :=
     | _  -> 0
 
 let c_float_size :=
-  | (t : c_target, bits : u32) : u32 -> match t with
+  | (t : c_target) (bits : u32) : u32 -> match t with
     | board_aapcs32 -> 0
     | linux_sysv64  -> match bits with
       | 32 -> 4
@@ -87,31 +87,31 @@ let c_address_size :=
     | board_aapcs32 -> 4
 
 let c_type_size :=
-  | (t : c_target, ty : c_type) : u32 -> match ty with
-    | c_unsigned bits -> c_integer_size (t, bits)
-    | c_signed bits   -> c_integer_size (t, bits)
-    | c_float bits    -> c_float_size (t, bits)
+  | (t : c_target) (ty : c_type) : u32 -> match ty with
+    | c_unsigned bits -> c_integer_size t bits
+    | c_signed bits   -> c_integer_size t bits
+    | c_float bits    -> c_float_size t bits
     | c_address       -> c_address_size t
     | c_boolean       -> 1
 
 // Count members, stopping one past the limit so that a long list costs no
 // more than a full record.
 let c_count :=
-  | (members : c_members, n : u32) : u32 -> match members with
+  | (members : c_members) (n : u32) : u32 -> match members with
     | c_members_end         -> n
     | c_member (_, _, rest) -> match n == c_member_limit with
       | true  -> n + 1
-      | false -> c_count (rest, n + 1)
+      | false -> c_count rest (n + 1)
 
 let c_word :=
-  | (b : bytes, at : u32) : u32 -> (
+  | (b : bytes) (at : u32) : u32 -> (
     let low := get (b, at) + get (b, at + 1) * 256;
     let high := get (b, at + 2) + get (b, at + 3) * 256;
     low + high * 65536
   )
 
 let c_put_word :=
-  | (b : bytes, at : u32, n : u32) : u32 -> (
+  | (b : bytes) (at n : u32) : u32 -> (
     let _ := put (b, at, n % 256);
     let _ := put (b, at + 1, n / 256 % 256);
     let _ := put (b, at + 2, n / 65536 % 256);
@@ -119,23 +119,23 @@ let c_put_word :=
   )
 
 let c_same_from :=
-  | (x : bytes, y : bytes, i : u32) : bool -> match i == size x with
+  | (x y : bytes) (i : u32) : bool -> match i == size x with
     | true  -> true
     | false -> match get (x, i) == get (y, i) with
-      | true  -> c_same_from (x, y, i + 1)
+      | true  -> c_same_from x y (i + 1)
       | false -> false
 
 // Whether two names, member names or symbols, are the same bytes.
 let c_same_name :=
-  | (x : bytes, y : bytes) : bool -> match size x == size y with
-    | true  -> c_same_from (x, y, 0)
+  | (x y : bytes) : bool -> match size x == size y with
+    | true  -> c_same_from x y 0
     | false -> false
 
 let c_round_up :=
-  | (n : u32, align : u32) : u32 -> (n + (align - 1)) / align * align
+  | (n align : u32) : u32 -> (n + (align - 1)) / align * align
 
 let c_wider :=
-  | (x : u32, y : u32) : u32 -> match x < y with
+  | (x y : u32) : u32 -> match x < y with
     | true  -> y
     | false -> x
 
@@ -143,38 +143,38 @@ let c_wider :=
 // the previous one. The record aligns to its widest member, and its size
 // rounds up to that alignment.
 let c_place :=
-  | (t : c_target, members : c_members, offsets : bytes, i : u32, used : u32,
-     align : u32) : c_record -> match members with
+  | (t : c_target) (members : c_members) (offsets : bytes) (i used align : u32)
+    : c_record -> match members with
     | c_members_end          -> (
-      let whole := c_round_up (used, align);
+      let whole := c_round_up used align;
       c_laid_out (c_layout (whole, align, offsets))
     )
     | c_member (_, ty, rest) -> (
-      let width := c_type_size (t, ty);
+      let width := c_type_size t ty;
       match width with
         | 0 -> c_refused (c_outside_profile, i)
         | _ -> (
-          let at := c_round_up (used, width);
-          let _ := c_put_word (offsets, i * 4, at);
-          c_place (t, rest, offsets, i + 1, at + width, c_wider (align, width))
+          let at := c_round_up used width;
+          let _ := c_put_word offsets (i * 4) at;
+          c_place t rest offsets (i + 1) (at + width) (c_wider align width)
         )
     )
 
 // Lay out a nonempty record of at most c_member_limit members.
 let c_lay_out :=
-  | (t : c_target, members : c_members) : c_record -> (
-    let count := c_count (members, 0);
+  | (t : c_target) (members : c_members) : c_record -> (
+    let count := c_count members 0;
     match true with
       | _ when count == 0             -> c_refused (c_no_members, 0)
       | _ when c_member_limit < count -> c_refused (c_too_many_members, count - 1)
       | _                             -> (
         let offsets := alloc (count * 4);
-        c_place (t, members, offsets, 0, 0, 1)
+        c_place t members offsets 0 0 1
       )
   )
 
 let c_member_offset :=
-  | (laid : c_layout, i : u32) : u32 -> (
+  | (laid : c_layout) (i : u32) : u32 -> (
     let c_layout (_, _, offsets) := laid;
-    c_word (offsets, i * 4)
+    c_word offsets (i * 4)
   )

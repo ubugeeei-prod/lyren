@@ -1,30 +1,30 @@
 // A phase-zero request contains the lifecycle byte, phase and JSON packet.
 // Reuse the original buffer for phase one, appending the selected snapshot.
 let route :=
-  | (server : bytes, label : bytes, b : bytes, n : u32, phase : u32, doc : u32) -> (
+  | (server label b : bytes) (n phase doc : u32) -> (
     let _ := put (b, 1, phase);
     let count := match phase with
       | 255                   -> 2
       | _ when json_limit < n -> 6
       | _                     -> n + 6;
     let fd := io_result (host_memfd label);
-    let _ := write_all (fd, b, 0, count);
+    let _ := write_all fd b 0 count;
     let _ := match phase with
-      | 1 -> packet (fd, doc)
+      | 1 -> packet fd doc
       | _ -> 0;
     match phase with
-      | 0 when n < json_limit + 1 -> invoke_checked (server, label, fd, b, n)
+      | 0 when n < json_limit + 1 -> invoke_checked server label fd b n
       | _                           -> invoke (server, label, fd)
   )
 
 let start_request :=
   | (service (server, _, label, _) : service, b : bytes, n : u32, valid : bool) -> (
     let (ok, action) := match valid with
-      | true  -> route (server, label, b, n, 0, 0)
+      | true  -> route server label b n 0 0
       | false -> (false, 0);
     match ok with
       | true  -> action
-      | false -> required (route (server, label, b, n, 255, 0))
+      | false -> required (route server label b n 255 0)
   )
 
 let snapshot_operation :=
@@ -40,12 +40,12 @@ let snapshot_operation :=
 // Mutate the index only after the router has accepted the complete batch.
 // Operation 17 formats like 10 and replies the same way.
 let render_input :=
-  | (op : u32, data : u32, uri : u32, slot : u32, doc : u32, host : service) -> (
+  | (op data uri slot doc : u32) (host : service) -> (
     let service (server, _, label, tools) := host;
     match op with
       | 9 -> (
-        let _ := forget (slot, doc);
-        (op, clear_diagnostics (uri, label))
+        let _ := forget slot doc;
+        (op, clear_diagnostics uri label)
       )
       | 10 when 0 < doc -> (op, formatting op data doc server label tools)
       | 17 when 0 < doc -> (10, formatting op data doc server label tools)
@@ -58,7 +58,7 @@ let render_input :=
       | _ when snapshot_operation op -> match length data < 4 with
         | true -> (op, io_fail "Short LSP snapshot.\n")
         | false -> (
-          let _ := remember (slot, uri, doc, data);
+          let _ := remember slot uri doc data;
           (op, diagnostics op uri slot data server label tools)
         )
       | _ -> (op, io_fail "Invalid LSP host operation.\n")
@@ -91,7 +91,7 @@ let render_reply :=
 // stays apart from the replay.
 let perform :=
   | (op data uri slot doc : u32) (host : service) : u32 -> (
-    let (mode, fd) := render_input (op, data, uri, slot, doc, host);
+    let (mode, fd) := render_input op data uri slot doc host;
     render_reply mode fd host
   )
 
@@ -102,33 +102,33 @@ let answer :=
     | 0 -> 0
     | _ -> (
       let op := first_byte action;
-      let data := consume (action, 1);
+      let data := consume action 1;
       match op with
         | 1 -> data
         | _ -> perform op data uri slot doc host
     )
 
 let resume :=
-  | (host : service, b : bytes, n : u32, uri : u32) -> (
+  | (host : service) (b : bytes) (n uri : u32) -> (
     let service (server, _, label, _) := host;
     let (slot, doc) := lookup uri;
-    let (ok, action) := route (server, label, b, n, 1, doc);
+    let (ok, action) := route server label b n 1 doc;
     match ok with
       | false -> 0
       | true  -> answer action uri slot doc host
   )
 
 let dispatch :=
-  | (host : service, b : bytes, n : u32, state : u32, action : u32) ->
+  | (host : service) (b : bytes) (n state action : u32) ->
     match length action with
       | 0 -> (state, 0)
       | _ -> (
         let op := first_byte action;
-        let data := consume (action, 1);
+        let data := consume action 1;
         match op with
           | 3 -> (process_exit 0, 0)
           | 4 -> (io_fail "exit before shutdown\n", 0)
-          | 5 -> (state, resume (host, b, n, data))
+          | 5 -> (state, resume host b n data)
           // Preserve the session flags that initialize set (16 to 31): the
           // hover format, inlay hints, the dialect and related information.
           | _ when op - 16 < 16 -> (op, data)
@@ -145,45 +145,45 @@ let send :=
   | (wire (_, prefix, suffix) : wire, reply : u32) -> match reply with
     | 0 -> 0
     | _ -> (
-      let start := decimal_start (suffix, 10, length reply);
-      let _ := write_all (1, prefix, 0, size prefix);
-      let _ := write_all (1, suffix, start, 14 - start);
+      let start := decimal_start suffix 10 (length reply);
+      let _ := write_all 1 prefix 0 (size prefix);
+      let _ := write_all 1 suffix start (14 - start);
       out reply
     )
 
 let read_body :=
-  | (b : bytes, i : u32, left : u32) : u32 -> match left with
+  | (b : bytes) (i left : u32) : u32 -> match left with
     | 0 -> 0
     | _ -> (
       let n := io_result (host_read (0, i, left, b));
       match n with
         | 0 -> io_fail "Truncated LSP body.\n"
-        | _ -> read_body (b, i + n, left - n)
+        | _ -> read_body b (i + n) (left - n)
     )
 
 let read_frame :=
-  | (b : bytes, n : u32) -> match json_limit < n with
-    | true  -> payload (b, n, 0)
+  | (b : bytes) (n : u32) -> match json_limit < n with
+    | true  -> payload b n 0
     | false -> (
-      let _ := read_body (b, 6, n);
+      let _ := read_body b 6 n;
       true
     )
 
 let session :=
-  | (host : service, stream : wire, b : bytes, state : u32) : u32 -> (
+  | (host : service) (stream : wire) (b : bytes) (state : u32) : u32 -> (
     let wire (key, _, _) := stream;
-    let n := frame_size (b, key, header_limit, 4294967295);
+    let n := frame_size b key header_limit 4294967295;
     match n with
       | 4294967295 -> 0
       | _ -> (
-        let valid := read_frame (b, n);
+        let valid := read_frame b n;
         let _ := put (b, 0, state);
-        let _ := store_word (b, 2, n);
+        let _ := store_word b 2 n;
         let action := start_request (host, b, n, valid);
-        let (next, reply) := dispatch (host, b, n, state, action);
+        let (next, reply) := dispatch host b n state action;
         let _ := send (stream, reply);
         let _ := reclaim_records host;
-        session (host, stream, b, next)
+        session host stream b next
       )
   )
 
@@ -196,5 +196,5 @@ let main :=
     let host := staged_tools (tool_directory 0);
     let stream := wire ("content-length", "Content-Length: ", "          \r\n\r\n");
     let b := alloc (json_limit + 6);
-    session (host, stream, b, 0)
+    session host stream b 0
   )

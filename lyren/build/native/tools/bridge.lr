@@ -4,71 +4,71 @@
 let binding_head := 32784
 
 let bind_child :=
-  | (key : u32, value : u32) -> (
+  | (key value : u32) -> (
     let b := scratch 0;
     let row := alloc 12;
-    let _ := store_word (row, 0, load_word (b, binding_head));
-    let _ := store_word (row, 4, key);
-    let _ := store_word (row, 8, value);
-    store_word (b, binding_head, literal row)
+    let _ := store_word row 0 (load_word b binding_head);
+    let _ := store_word row 4 key;
+    let _ := store_word row 8 value;
+    store_word b binding_head (literal row)
   )
 
 let lookup_child :=
-  | (key : u32, h : u32) : u32 -> match h with
+  | (key h : u32) : u32 -> match h with
     | 0 -> 0
     | _ -> (
       let row := buffer h;
-      match same (key, load_word (row, 4)) with
-        | true  -> load_word (row, 8)
-        | false -> lookup_child (key, load_word (row, 0))
+      match same key (load_word row 4) with
+        | true  -> load_word row 8
+        | false -> lookup_child key (load_word row 0)
     )
 
 let binding :=
-  | (key : u32) -> lookup_child (key, load_word (scratch 0, binding_head))
+  | (key : u32) -> lookup_child key (load_word (scratch 0) binding_head)
 
 // Convert separators only in a task record, before substituting argv[0].
 // An executable path or delegated CLI argument can itself contain tabs.
 let task_args :=
   | (argv : u32) -> (
     let b := alloc (length argv);
-    let _ := read_all (data_fd 0, b, 0, size b);
-    let end := task_fields (b, 0, size b);
-    let _ := ensure (0 < end, "Invalid command argument.");
+    let _ := read_all (data_fd 0) b 0 (size b);
+    let end := task_fields b 0 (size b);
+    let _ := ensure (0 < end) "Invalid command argument.";
     let fields := literal b;
-    let exe := binding (slice (fields, 0, end));
+    let exe := binding (slice fields 0 end);
     match exe with
       | 0 -> fields
-      | _ -> append (exe, slice (fields, end, size b))
+      | _ -> append exe (slice fields end (size b))
   )
 
 let tool_request :=
-  | (op : u32, a : u32, b : u32) -> (
+  | (op a b : u32) -> (
     let helper := sibling_path (literal "lr-tools");
-    let head := separate (helper, digits op);
+    let head := separate helper (digits op);
     match op with
       | 30 -> (
-        let prefix := separate (literal ".", binding (literal "PATH"));
-        separate (head, separate (prefix, original_args (1, a)))
+        let prefix := separate (literal ".") (binding (literal "PATH"));
+        separate head (separate prefix (original_args 1 a))
       )
-      | 43 -> separate (head, a)
-      | 45 -> separate (head, a)
-      | 49 -> separate (head, original_args (1, a))
-      | 50 -> separate (head, a)
+      | 43 -> separate head a
+      | 45 -> separate head a
+      | 49 -> separate head (original_args 1 a)
+      | 50 -> separate head a
       | _ when 45 < op -> head
-      | _ when op - 26 < 6 -> separate (head, a)
+      | _ when op - 26 < 6 -> separate head a
       | _ -> (
-        let prefix := separate (a, binding (literal "PATH"));
+        let prefix := separate a (binding (literal "PATH"));
         let args := match op with
           | 36 -> b
           | _  -> task_args b;
-        separate (head, separate (prefix, args))
+        separate head (separate prefix args)
       )
   )
 
 // The helper writes a diagnostic to fd 3 only on failure. In particular
 // a delegated driver can return any exit code without being reclassified.
 let tool_child :=
-  | (args : bytes, src : u32, dst : u32, err : u32) -> (
+  | (args : bytes) (src dst err : u32) -> (
     let _ := io_result (host_dup (src, 0));
     let _ := io_result (host_dup (dst, 1));
     let _ := io_result (host_dup (err, 3));
@@ -77,12 +77,12 @@ let tool_child :=
   )
 
 let tool_reply :=
-  | (op : u32, data : u32) -> match op with
+  | (op data : u32) -> match op with
     | 26 -> match length data with
       | 0 -> 0
-      | _ -> slice (data, 1, length data)
-    | 27 -> record_byte (data, 0)
-    | 28 -> match same (data, driver_path 0) with
+      | _ -> slice data 1 (length data)
+    | 27 -> record_byte data 0
+    | 28 -> match same data (driver_path 0) with
       | true  -> 1
       | false -> 0
     | _ -> data
@@ -91,19 +91,19 @@ let tool_reply :=
 // results for the caller, like a filter's. Operation 47 reports every
 // failure on fd 3. Any other exit without a diagnostic is a failure.
 let tool_status :=
-  | (op : u32, status : u32, err : u32, data : u32) -> match true with
-    | _ when 0 < length err -> fatal (0, 0, err)
+  | (op status err data : u32) -> match true with
+    | _ when 0 < length err -> fatal 0 0 err
     | _ when op == 30         -> match status % 128 with
       | 0 -> process_exit (status / 256)
       | _ -> process_exit (128 + status % 128)
-    | _ when status == 0      -> tool_reply (op, data)
+    | _ when status == 0      -> tool_reply op data
     | _ when op - 46 < 3    -> 2147483648 + data
     | _ -> fail "Workspace tool helper failed."
 
 let call_tools :=
-  | (op : u32, a : u32, b : u32, c : u32) -> (
-    let request := tool_request (op, a, b);
-    let _ := ensure (length request < 32768, "Argument list too long (os error 7)");
+  | (op a b c : u32) -> (
+    let request := tool_request op a b;
+    let _ := ensure (length request < 32768) "Argument list too long (os error 7)";
     let direct := match op with
       | 12 -> true
       | 30 -> true
@@ -119,7 +119,7 @@ let call_tools :=
     let err := io_result (host_memfd "error\x00");
     let pid := io_result (host_fork 0);
     match pid with
-      | 0 -> tool_child (buffer request, src, dst, err)
+      | 0 -> tool_child (buffer request) src dst err
       | _ -> (
         let status := io_result (host_wait pid);
         let data := match direct with
@@ -128,40 +128,40 @@ let call_tools :=
             let _ := io_result (host_close src);
             read_fd dst
           );
-        tool_status (op, status, read_fd err, data)
+        tool_status op status (read_fd err) data
       )
   )
 
 // Keep wire tags at the helper boundary. Directory and driver bindings
 // are process-local and never require a request.
 let run_task :=
-  | (dir : u32, argv : u32) -> call_tools (12, dir, argv, 0)
+  | (dir argv : u32) -> call_tools 12 dir argv 0
 
 let filter_task :=
-  | (dir : u32, argv : u32, input : u32) -> call_tools (24, dir, argv, input)
+  | (dir argv input : u32) -> call_tools 24 dir argv input
 
 let link_task :=
-  | (dir : u32, argv : u32, input : u32) -> call_tools (25, dir, argv, input)
+  | (dir argv input : u32) -> call_tools 25 dir argv input
 
 let read_env :=
-  | (key : u32) -> call_tools (26, key, 0, 0)
+  | (key : u32) -> call_tools 26 key 0 0
 
 let entry_kind :=
-  | (path : u32) -> call_tools (27, path, 0, 0)
+  | (path : u32) -> call_tools 27 path 0 0
 
 let current_driver :=
-  | (path : u32) -> call_tools (28, path, 0, 0) == 1
+  | (path : u32) -> call_tools 28 path 0 0 == 1
 
 let delegate :=
-  | (path : u32) -> call_tools (30, path, 0, 0)
+  | (path : u32) -> call_tools 30 path 0 0
 
 let run_suite :=
-  | (dir : u32, path : u32) -> call_tools (36, dir, path, 0)
+  | (dir path : u32) -> call_tools 36 dir path 0
 
 let check_program :=
-  | (path : u32, source : u32) -> call_tools (43, path, 0, source)
+  | (path source : u32) -> call_tools 43 path 0 source
 
 // Operations 45 and 46 link Darwin programs. darwin.lr requests them, and
 // new.lr requests operation 49 for lr new and lr init.
 let module_program :=
-  | (source : u32) -> call_tools (48, 0, 0, source)
+  | (source : u32) -> call_tools 48 0 0 source

@@ -43,13 +43,13 @@ let same_range :=
   | (b : bytes) (p q n : u32) -> same_between b p b q n
 
 let session_limit :=
-  | (b : bytes) -> value_at (b, 818000)
+  | (b : bytes) -> value_at b 818000
 
 let session_cached :=
-  | (b : bytes) -> value_at (b, 818003)
+  | (b : bytes) -> value_at b 818003
 
 let cache_end :=
-  | (b : bytes) -> value_at (b, 818006)
+  | (b : bytes) -> value_at b 818006
 
 // A settled cache holds every live fragment of the published module.
 // Hits never reorder the FIFO, so rebuilding the same source would hit
@@ -90,16 +90,16 @@ let key_name :=
 
 let key_operands :=
   | (b : bytes) (at p : u32) : (u32, u32) -> match get (b, p) with
-    | 93 -> (at, spaces (b, p + 1))
+    | 93 -> (at, spaces b (p + 1))
     | _  -> (
-      let (tail, ref) = number (b, spaces (b, p + 1));
+      let (tail, ref) = number b (spaces b (p + 1));
       let next = key_index b at ref;
       key_operands b next tail
     )
 
 let key_call :=
   | (b : bytes) (at comma : u32) -> (
-    let name = spaces (b, comma + 1) + 1;
+    let name = spaces b (comma + 1) + 1;
     let target = lookup b name;
     let next = key_name b at name;
     let args = key_index b next (function_index b target);
@@ -109,26 +109,26 @@ let key_call :=
 
 let key_constant :=
   | (b : bytes) (at comma : u32) -> (
-    let (end, value) = number (b, spaces (b, comma + 1));
+    let (end, value) = number b (spaces b (comma + 1));
     let high = key_index b at (value % 65536);
     let next = key_index b high (value / 65536);
-    (next, spaces (b, end + 1))
+    (next, spaces b (end + 1))
   )
 
 // A single Wasm opcode distinguishes const and call, which both
 // start with c in Wire. Only the key uses fixed-width operands.
 let key_opcode :=
   | (b : bytes) (op : u32) -> match true with
-    | _ when same (b, op, 820030) -> 65
-    | _ when same (b, op, 820040) -> 16
+    | _ when same b op 820030 -> 65
+    | _ when same b op 820040 -> 16
     | _ -> arithmetic_opcode (get (b, op))
 
 let key_body :=
   | (b : bytes) (at p : u32) : u32 -> match get (b, p) with
     | 93 -> at
-    | 44 -> key_body b at (spaces (b, p + 1))
+    | 44 -> key_body b at (spaces b (p + 1))
     | _  -> (
-      let op = spaces (b, p + 1) + 1;
+      let op = spaces b (p + 1) + 1;
       let comma = seek b op 44;
       let tag = key_opcode b op;
       let _ = put (b, at, tag);
@@ -144,7 +144,7 @@ let fragment_key :=
     let start = block_start b slot;
     let args = key_name b at (spelling b slot);
     let _ = put (b, args, parameters b slot);
-    let body = key_index b (args + 1) (value_at (b, start - 6));
+    let body = key_index b (args + 1) (value_at b (start - 6));
     key_body b body start
   )
 
@@ -157,10 +157,10 @@ let bucket_for :=
     | false -> bucket_for b (p + 1) end (hash * 37 + get (b, p))
 
 let key_size :=
-  | (b : bytes) (entry : u32) -> value_at (b, entry + 6)
+  | (b : bytes) (entry : u32) -> value_at b (entry + 6)
 
 let fragment_size :=
-  | (b : bytes) (entry : u32) -> value_at (b, entry + 9)
+  | (b : bytes) (entry : u32) -> value_at b (entry + 9)
 
 let fragment_start :=
   | (b : bytes) (entry : u32) -> entry + 12 + key_size b entry
@@ -177,7 +177,7 @@ let find_fragment :=
         | false -> false;
       match equal with
         | true  -> entry
-        | false -> find_fragment b (value_at (b, entry)) key width
+        | false -> find_fragment b (value_at b entry) key width
     )
 
 let restore_fragment :=
@@ -185,7 +185,7 @@ let restore_fragment :=
     let start = block_start b slot;
     let length = fragment_size b entry;
     let _ = copy_range b start b (fragment_start b entry) length;
-    let _ = store (b, spelling b slot - 6, length);
+    let _ = store b (spelling b slot - 6) length;
     body_length b slot
   )
 
@@ -197,15 +197,15 @@ let prepare_fragment :=
     let key = pending + 12;
     let end = fragment_key b key slot;
     let bucket = bucket_for b key end 0;
-    let hit = find_fragment b (value_at (b, bucket)) key (end - key);
+    let hit = find_fragment b (value_at b bucket) key (end - key);
     match hit with
       | 0 -> (
         let length = encode_function b slot;
-        let code = value_at (b, spelling b slot - 6);
-        let _ = store (b, pending, block_start b slot);
-        let _ = store (b, pending + 3, bucket);
-        let _ = store (b, pending + 6, end - key);
-        let _ = store (b, pending + 9, code);
+        let code = value_at b (spelling b slot - 6);
+        let _ = store b pending (block_start b slot);
+        let _ = store b (pending + 3) bucket;
+        let _ = store b (pending + 6) (end - key);
+        let _ = store b (pending + 9) code;
         (length, end, code, 1)
       )
       | _ -> (restore_fragment b slot hit, pending, 0, 0)
@@ -213,16 +213,16 @@ let prepare_fragment :=
 
 let link_fragment :=
   | (b : bytes) (entry : u32) -> (
-    let bucket = value_at (b, entry + 3);
-    let _ = store (b, entry, value_at (b, bucket));
-    store (b, bucket, entry)
+    let bucket = value_at b (entry + 3);
+    let _ = store b entry (value_at b bucket);
+    store b bucket entry
   )
 
 let unlink_entries :=
   | (b : bytes) (p end : u32) : u32 -> match p == end with
     | true  -> 0
     | false -> (
-      let _ = store (b, value_at (b, p + 3), 0);
+      let _ = store b (value_at b (p + 3)) 0;
       unlink_entries b (following b p) end
     )
 
@@ -231,10 +231,10 @@ let reset_cache :=
     let _ = match session_cached b with
       | 0 -> 0
       | _ -> unlink_entries b (cache_start 0) (cache_end b);
-    let _ = store (b, 818000, limit);
-    let _ = store (b, 818003, 0);
+    let _ = store b 818000 limit;
+    let _ = store b 818003 0;
     let _ = settle b false;
-    store (b, 818006, cache_start 0)
+    store b 818006 (cache_start 0)
   )
 
 let relink_entries :=
@@ -278,7 +278,7 @@ let append_pending :=
       match skip with
         | 0 -> (
           let code = copy_range b at b p (next - p);
-          let source = value_at (b, p);
+          let source = value_at b p;
           let tail = copy_range b code b source (fragment_size b p);
           let _ = link_fragment b at;
           append_pending b next end tail 0
@@ -308,6 +308,6 @@ let commit_fragments :=
         | 0 -> first == cache_start 0
         | _ -> false;
       let _ = settle b kept;
-      let _ = store (b, 818003, count - skip);
-      store (b, 818006, tail)
+      let _ = store b 818003 (count - skip);
+      store b 818006 tail
     )
