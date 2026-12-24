@@ -307,6 +307,14 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   Unsupported are another order, a name that stands for effects, a level above
   zero, a constructor that inference leaves open as well, and braces after
   anything but the name of such a function.
+- **Aliases.** A declaration whose value names a constructor is an alias of
+  it: `let maybe := option`, `let parsed := result u32`, or the name of a sum
+  with a parameter or of another alias. `maybe u8` is `option u8` and
+  `{f := maybe}` is `{f := option}`. Alone it is no type, so `(x : maybe)` is a
+  type error, and as a value it is unsupported. `cell` and `box` alone are the
+  functions that make a cell and a box, so `let kept := cell` is no alias.
+  Unsupported are `ref`, `mut`, `future`, `fin` and `result` alone and a clause
+  such as `| a -> option a`.
 - **Order.** The type expected of a call and its arguments are read from left
   to right, and a later one may tell `f`, as in
   `choose (keep (fail 3)) (some 3)`. Two uses that both leave their

@@ -86,7 +86,9 @@ positively.
   a labeled part is one by its type, so `(tree, tree)`,
   `| (a : type) -> (a, a)` and `| (a : type) -> (first : a, second : a)`
   are aliases. A bare parameter may be a value, so `| x -> (x, tree)`
-  stays a function.
+  stays a function. An alias of a constructor, as `let maybe := option` or
+  `let parsed := result u32`, stands for it, so `maybe tree` holds what
+  `option tree` does.
 - **Summaries.** A type applied to an argument that names the group
   must keep that parameter strictly positive. The filter checks the
   parameter at the type's own declaration: `list a` with `cons (a, list

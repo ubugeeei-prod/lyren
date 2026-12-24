@@ -181,9 +181,9 @@ let give :=
       give e (type_effects e list) at
     )
 
-// A constructor as a source writes it in {f := option}: a name, result t
-// without its error or a clause from a type to a type. Any other type has
-// the wrong kind.
+// A constructor as a source writes it, for {f := option} and for an alias
+// such as let maybe := option: a name, result t without its error or a
+// clause from a type to a type. Any other type has the wrong kind.
 let constructor_of_tree :=
   | (b e : bytes) (written : u32) : u32 -> (
     let node := unwrapped b written;
@@ -291,14 +291,64 @@ let type_input :=
       | _                                              -> 0
   )
 
-// The constructor that a declaration stands for, a sum with a parameter, or
-// zero.
+// Whether a declaration's value names a constructor, as option, result t or
+// a sum with a parameter, so that the declaration is an alias of it.
+let aliases_constructor :=
+  | (b e : bytes) (value : u32) : bool -> match node_kind b value with
+    | 1 -> stands_for_types b e value
+    | 7 -> partial_result b e value
+    | _ -> false
+
+// cell and box alone are the functions that make a cell and a box.
+let stands_for_types :=
+  | (b e : bytes) (name : u32) : bool -> (
+    let found := find_declaration b e name;
+    let code  := word_code b name;
+    let kind  := applied_kind code;
+    match true with
+      | _ when 0 < found          -> 0 < stands_for b e (found - 1)
+      | _ when kind = type_cell   -> false
+      | _ when kind = type_box    -> false
+      | _ when code = word_result -> true
+      | _ when code = word_future -> true
+      | _                         -> 0 < kind
+  )
+
+// The type function that an alias stands for. result alone takes two types,
+// which no parameter of a function takes yet.
+let alias_function :=
+  | (b e : bytes) (value : u32) : u32 -> match word_code b value = word_result with
+    | true  -> unsupported e missing_generic (node_start b value)
+    | false -> constructor_of_tree b e value
+
+// The constructor that a declaration stands for: an alias of one or a sum
+// with a parameter, or zero.
 let stands_for :=
   | (b e : bytes) (index : u32) : u32 -> (
     let ty := check_declaration b e index;
     let at := node_start b (declaration_name e index);
     match declaration_kind e index with
-      | _ when elaborate_failed e  -> 0
+      | _ when elaborate_failed e -> 0
+      | 8 -> ty
       | 6 when 0 < type_first e ty -> constructor_around e type_sum 0 index 0 at
       | _                          -> 0
+  )
+
+// An alias of a constructor, applied to a type. One of a sum is read as the
+// sum itself, which keeps its shape.
+let alias_applied :=
+  | (b e : bytes) (node index : u32) : u32 -> (
+    let argument := next_sibling b (first_child b node);
+    let at       := node_start b node;
+    let function := match node_kind b (declaration_value e index) with
+      | 1 -> stands_for b e index
+      | 7 -> stands_for b e index
+      | _ -> 0;
+    let made := type_second e function;
+    match true with
+      | _ when function = 0 -> unsupported e missing_type_form at
+      | _ when type_kind e made = type_sum ->
+        applied_sum b e (type_second e made) argument at
+      | _ when 0 < next_sibling b argument -> unsupported e missing_type_form at
+      | _ -> apply_type e function (type_of_tree b e argument) at
   )
