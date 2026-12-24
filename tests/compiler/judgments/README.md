@@ -166,6 +166,9 @@ changes once the evaluator can run it.
 | [convert_lent](cases/convert_lent.lyr) | convert_dynamic | A call that takes `n` as `mut` may change it, and [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) lets a proof about one read authorize no other. |
 | [convert_lent_before](cases/convert_lent_before.lyr) | convert_lent | The guard comes after the loan. A pointer that `set` kept may still write between the guard and the conversion. |
 | [convert_copied](cases/convert_copied.lyr) | convert_lent | The arm's name is a copy, which the loan of `n` does not reach: 7. |
+| [convert_rerun](cases/convert_rerun.lyr) | convert_lent | A clause value may run again, and its first run lends `n` after `u8 n`. What the guard around it proves has to hold for every run, so that loan is unsupported. Before: the checker accepted it. |
+| [convert_captured](cases/convert_captured.lyr) | convert_rerun | Without the loan the guard holds for both runs: 7. |
+| [convert_widened](cases/convert_widened.lyr) | convert_rerun | A `u32` holds every `u8`, so the clause value relies on no guard and the loan is fine: 3. |
 | [convert_selected](cases/convert_selected.lyr) | convert_shadow | A guard on a name that a module selects proves nothing about a local spelled like it. |
 | [truth](cases/truth.lyr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lyr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
