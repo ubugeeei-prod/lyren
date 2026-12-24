@@ -169,7 +169,21 @@ The backends are `native`, `darwin_arm64`, `linux_x64`, `b0`, `wasm1`,
 `wasip1`, `wasip2`, `wasip3` and `llvm_ir`. A `wasip2` or `wasip3` profile
 adapts its module with the listed tasks `adapt_wasip2` or `adapt_wasip3` and
 `component_wit`, each a `run` task that waits for none, as a manifest's
-tasks of those names do. A profile takes no linker yet.
+tasks of those names do.
+
+`linux_x64 ()` uses the built-in linker. A profile can name another one, a
+program and its arguments:
+
+```lr
+let link    := ["lr", "exec", "tools/link driver.lr"]
+
+let release := profile (name := "release", backend := linux_x64 (linker := link))
+```
+
+A build with the profile runs the program in the root, without a shell. It
+reads the compiled [B0 image](../../bootstrap/b0/) on stdin and writes the
+executable to stdout, which the driver [checks](../../build/README.md#a-linker-of-a-profile)
+before it publishes anything. A program without a name is refused (C5).
 
 Each WebAssembly backend takes the proposals that its profile permits or
 forbids, by the names of a manifest's

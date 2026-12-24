@@ -6,7 +6,7 @@
 // MEMBER#TASK. Each task row continues with exactly what lr run --dry-run
 // prints for the task, and one after row names each task that must finish
 // before it. A profile row ends with the WebAssembly features of its
-// backend exactly as the reader writes a manifest's.
+// backend, or with the program and the arguments of its linker.
 
 let env.std.build.(
   action, b0, backend, build, darwin_arm64, forbid, group, lint, lint_rule, linux_x64,
@@ -20,29 +20,24 @@ let env.compiler.build.host.(
   same, tab_fields,
 )
 
-let backend_text :=
-  | (choice : backend) : bytes -> match choice with
-    | native       -> "native"
-    | darwin_arm64 -> "darwin_arm64"
-    | linux_x64    -> "linux_x64"
-    | b0           -> "b0"
-    | wasm1 _      -> "wasm1"
-    | wasip1 _     -> "wasip1"
-    | wasip2 _     -> "wasip2"
-    | wasip3 _     -> "wasip3"
-    | llvm_ir      -> "llvm_ir"
+// What a backend adds to the row of its profile.
+let options := (
+  | plain
+  | featured [proposal]
+  | linked [bytes]
+)
 
-let backend_features :=
-  | (choice : backend) : [proposal] -> match choice with
-    | native       -> []
-    | darwin_arm64 -> []
-    | linux_x64    -> []
-    | b0           -> []
-    | wasm1 (features := listed,)  -> listed
-    | wasip1 (features := listed,) -> listed
-    | wasip2 (features := listed,) -> listed
-    | wasip3 (features := listed,) -> listed
-    | llvm_ir -> []
+let backend_parts :=
+  | (choice : backend) : (bytes, options) -> match choice with
+    | native       -> ("native", plain)
+    | darwin_arm64 -> ("darwin_arm64", plain)
+    | b0           -> ("b0", plain)
+    | llvm_ir      -> ("llvm_ir", plain)
+    | linux_x64 (linker := argv,)  -> ("linux_x64", linked argv)
+    | wasm1 (features := listed,)  -> ("wasm1",  featured listed)
+    | wasip1 (features := listed,) -> ("wasip1", featured listed)
+    | wasip2 (features := listed,) -> ("wasip2", featured listed)
+    | wasip3 (features := listed,) -> ("wasip3", featured listed)
 
 // The proposals in the order of a profile row, by their manifest names.
 // The validator spells each with - for _. It switches shared memory and
@@ -140,8 +135,8 @@ let constrained_proposals :=
   )
 
 let feature_state :=
-  | (choice : backend) : bytes ->
-    constrained_proposals (decided_proposals (alloc 24) (backend_features choice))
+  | (listed : [proposal]) : bytes ->
+    constrained_proposals (decided_proposals (alloc 24) listed)
 
 let validator_spelling :=
   | (text : bytes) (i : u32) : u32 -> match size text - i with
@@ -219,8 +214,17 @@ let profile_named :=
         | different -> profile_named rest name
     )
 
-// A profile's features are decided before the first row, so an unknown,
-// repeated or conflicting proposal leaves no rows (C4, C6, C5).
+// The options are decided before the first row, so an unknown, repeated or
+// conflicting proposal leaves no rows (C4, C6, C5). An empty linker stands
+// for the built-in one, and any other names its program (C5).
+let checked_options :=
+  | (extra : options) : u32 -> match extra with
+    | plain           -> 0
+    | featured listed -> size (feature_state listed)
+    | linked argv -> match argv with
+      | []       -> 0
+      | [_, .._] -> checked_program argv
+
 let checked_profiles :=
   | (items : [profile]) : u32 -> match items with
     | [] -> 0
@@ -230,19 +234,26 @@ let checked_profiles :=
       let _ := match profile_named rest name with
         | unlisted_profile -> 0
         | listed_profile _ -> host_refuse 6;
-      let _ := feature_state choice;
+      let (_, extra) := backend_parts choice;
+      let _ := checked_options extra;
       checked_profiles rest
     )
 
 // Two profiles are the same when they publish the same row: the same
-// name, backend and decision about every proposal.
+// name and backend, and the same decision about every proposal or the
+// same linker.
 let compare_profile :=
-  | (item compared : profile) : comparison -> (
+  | (item compared : profile) : comparison ->
+    compare_texts (profile_parts item) (profile_parts compared)
+
+let profile_parts :=
+  | (item : profile) : [bytes] -> (
     let profile (name := name, backend := choice) := item;
-    let profile (name := compared_name, backend := compared_choice) := compared;
-    compare_text (feature_state choice) (feature_state compared_choice)
-      |> both (compare_text (backend_text choice) (backend_text compared_choice))
-      |> both (compare_text name compared_name)
+    let (kind, extra) := backend_parts choice;
+    match extra with
+      | plain           -> [name, kind]
+      | featured listed -> [name, kind, feature_state listed]
+      | linked argv     -> [name, kind, ..argv]
   )
 
 // The kind of an action and its fields, in the order of its task row.
@@ -470,8 +481,12 @@ let profile_rows :=
   | (items : [profile]) : u32 -> match items with
     | [] -> 0
     | [profile (name := name, backend := choice), ..rest] -> (
-      let _ := fields "profile" [name, backend_text choice];
-      let _ := feature_fields (feature_state choice) proposals 9;
+      let (kind, extra) := backend_parts choice;
+      let _ := fields "profile" [name, kind];
+      let _ := match extra with
+        | plain           -> 0
+        | featured listed -> feature_fields (feature_state listed) proposals 9
+        | linked argv     -> tab_fields argv;
       let _ := write 10;
       profile_rows rest
     )

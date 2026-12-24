@@ -152,7 +152,7 @@ Every measured build reported Reused. Each check reused three artifacts
 and ran the tests. Task stdout and all three B0 files matched byte for
 byte. These figures cover warm hits in this workspace only.
 
-For an offline regression replay, use the [CLI test driver](../../lyren/build/README.md#explicit-linux-x86-64-linker)
+For an offline regression replay, use the [CLI test driver](../../lyren/build/README.md#a-linker-of-a-profile)
 with `--manifest-only` and a fresh scratch directory. It exercises a
 same-length source-path edit, missing and malformed manifests, changed
 bindings and pins, failed frozen verification, damaged or absent entries

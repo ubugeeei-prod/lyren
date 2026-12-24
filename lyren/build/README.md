@@ -64,7 +64,7 @@ or package. Membership and package names must match.
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
 | Workspace | tool | version | |
-| Workspace | profile | backend | features (Wasm), linker (linux_x64 binaries) |
+| Workspace | profile | backend | features (Wasm) |
 | Package root | package | edition (edition.s0_3 through edition.s0_7) | |
 | Package | binary, suite | source | deps |
 | Package | library | source | deps, exports |
@@ -135,7 +135,6 @@ source byte offset after the at sign.
 | C7 | Missing required field |
 | C8 | Local dependency is missing or is not a library |
 | C9 | Missing schema projection or incorrect namespace |
-| C11 | Invalid linker backend, reference, task action or dependencies |
 | C12 | An ordinary module exports no `package` or `workspace` |
 | C13 | An ordinary module exports more than one root |
 | C14 | The root of an ordinary module reaches stream I/O |
@@ -498,50 +497,44 @@ In `lyren/bootstrap/c0/core/lexer.lr`, change `hi * 65536` to
 change the compiler image while preserving stdout and both other images.
 Only `//bootstrap:compiler` should rebuild.
 
-## Explicit Linux x86-64 linker
+## A linker of a profile
 
-Omit `linker` for the built-in standalone ELF emitter. To replace the
-native lowering and final link for one profile, project `profile`,
-`backend`, `task`, `action` and `tool` in the workspace and add these
-bindings. Reuse an existing lr pin if present.
+A profile whose backend is `linux_x64 ()` uses the built-in standalone ELF
+emitter. The `linker` field replaces the native lowering and the final
+link with a program of the project:
 
-~~~lr
-let lr : tool = (
-  version = "s0_7",
+```lr
+let link   := ["lr", "exec", "native driver.lr"]
+
+let custom := profile (name := "custom", backend := linux_x64 (linker := link))
+
+let {public} demo := workspace (
+  members  := [member (name := "app", path := "app")],
+  tools    := [tool (name := "lr", version := "s0_7")],
+  profiles := [custom],
 )
-
-let custom : profile = (
-  backend = backend.linux_x64,
-  linker = link_app,
-)
-
-let link_app : task = (
-  action = action.exec,
-  argv = ["lr", "exec", "native driver.lr"],
-)
-~~~
+```
 
 For this example, concatenate [linux_x64.lr](../compiler/backends/native/linux_x64.lr)
 and [lower_entry.lr](../compiler/backends/native/lower_entry.lr) with a newline
 between them into `native driver.lr` at the workspace root. Run
 `lr build //app:main --profile custom` in a scaffolded project.
 
-The field references one declared, dependency-free `action.exec` task.
-The CLI resolves the task and tool pins from the same root manifest.
-It runs the declared argv in the workspace root with ordinary process
-permissions, preserving spaces and empty arguments. There is no implicit
-shell, interpolation, added filename or automatic linker discovery.
-Unpinned programs follow the usual task lookup rules.
+The list is the program and its arguments. The CLI runs it like the `run`
+action of a task: in the workspace root with ordinary process permissions,
+with the root's tool pins, and with spaces and empty arguments preserved.
+There is no implicit shell, interpolation, added filename or automatic
+linker discovery.
 
-The driver reads one compiled B0 v1 program on stdin and writes one
+The program reads one compiled B0 v1 image on stdin and writes one
 little-endian x86-64 ELF64 `ET_EXEC` to stdout. Send diagnostics to
 stderr. The CLI checks the header, program table bounds and a nonempty
 file-backed executable load segment. These checks cannot establish that
-the program runs correctly or is free of runtime dependencies. This
+the result runs correctly or is free of runtime dependencies. This
 protocol excludes PIE, relocatable objects, libraries, suites and other
-backends. Only the CLI's extended plan supports the driver selector.
+backends. The planner hands the command only to the CLI's extended plan.
 
-The driver runs on every build. A launch error, nonzero status or rejected
+The program runs on every build. A launch error, nonzero status or rejected
 output stops publication before the CLI writes the executable or cache key.
 The [focused replay](tests/linker.lr) runs in the native Linux x86-64 WASI
 test driver. First [build the report driver](../../.x/checks.md)
