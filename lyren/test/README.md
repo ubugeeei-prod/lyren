@@ -5,7 +5,8 @@ Put ordinary S0 helpers before one env.test block. Keep the explicit
 comparison import immediately after the opening line. Start each case
 with a nonempty quoted ASCII title of at most 255 bytes without escapes.
 Give it one or more assertion lines. Blank lines and whole-line comments
-between cases and assertions are allowed.
+between cases and assertions are allowed. A suite that needs more than one MiB
+[asks for its memory](../.x/spec/s0/README.md#memory) at the top of the file.
 
 ```lyren
 env.test (

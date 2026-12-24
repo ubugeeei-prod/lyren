@@ -78,6 +78,87 @@ let {super} is_let :=
 let {super} emit_name :=
   | (b : bytes) (i : u32) : u32 -> emit b i (finish b i)
 
+// A program or a suite asks for memory with let env.memory := N at the top of
+// its own file. C0 wants this header at the top of the unit, where the first
+// line is free. Keep the number for print_memory and leave spaces in the file,
+// so that no place moves. A library leaves the memory to its program, so the
+// header of any file but root is refused. The list ends with root, which must
+// not have a second one.
+let {super} take_memory :=
+  | (b : bytes) (p root : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let start := skip b (load b (p + 9));
+      let path  := skip b (finish b start);
+      let value := header_value b start path;
+      match value with
+        | 0 -> take_memory b (load b p) root
+        | _ when p = root -> (
+          let _ := keep_memory b p start value;
+          take_memory b p 0
+        )
+        | _               -> refuse b p "E10" (path + 4)
+    )
+
+// The place of the value of the header at start, or 0 without a header.
+let header_value :=
+  | (b : bytes) (start path : u32) : u32 -> (
+    let sign  := skip b (path + 10);
+    let named := match is_let b start (finish b start) with
+      | true  -> starts b path "env.memory" 0
+      | false -> false;
+    match named with
+      | false -> 0
+      | true  -> match starts b sign ":=" 0 with
+        | true  -> skip b (sign + 2)
+        | false -> 0
+  )
+
+let keep_memory :=
+  | (b : bytes) (p start value : u32) : u32 -> (
+    let _ := match get (b, value) - 48 < 10 with
+      | true  -> 0
+      | false -> refuse b p "E10" value;
+    let n := take_number b value 0;
+    let _ := match n - 1 < 15 with
+      | true  -> store b 399987 n
+      | false -> refuse b p "E4" value;
+    clear b start value
+  )
+
+// Read the decimal at i and clear it. Above 15 its value does not matter.
+let take_number :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit < 10 with
+      | false -> n
+      | true  -> (
+        let _    := put (b, i, 32);
+        let next := match n < 16 with
+          | true  -> n * 10 + digit
+          | false -> n;
+        take_number b (i + 1) next
+      )
+  )
+
+let clear :=
+  | (b : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (
+      let _ := match get (b, i) with
+        | 10 -> 0
+        | _  -> put (b, i, 32);
+      clear b (i + 1) end
+    )
+
+let {super} print_memory :=
+  | (b : bytes) : u32 -> match load b 399987 with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit "let env.memory := " 0 18;
+      decimal (load b 399987)
+    )
+
 // Refuse the name at i of the source p. The driver reads the node of the
 // source and, after a tab, the place CODE@OFFSET there.
 let {super} refuse :=

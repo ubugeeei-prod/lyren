@@ -139,6 +139,9 @@ reserves that much and checks every access against it. It also stops the program
 after five billion instructions for each MiB. The header is not a declaration,
 and a program cannot read the number.
 
+In a package, the header stands at the top of the file of the program or of the
+suite. A library leaves the memory to its program, so its header is E10.
+
 Another number is E4. A value that is not one decimal is E10, and so is a
 second header or one that is not at the top. Only comments may precede it.
 
