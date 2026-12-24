@@ -74,6 +74,13 @@ another one. It checks the labels and the build order of nested packages,
 the reach of `{super}` below the outermost package and the errors for a
 missing, repeated or misplaced child.
 
+[stale.lr](stale.lr) runs as its own program on the workspace in
+[stale](stale/.config.lr). It gives every target an old product of three
+megabytes with a wrong key, which is more to hash than one process has fuel
+for, and builds without a label. Then it checks that a failed target ends
+the build with one diagnostic and that lr names a target whose process ran
+out of fuel.
+
 [transcript.lr](transcript.lr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lr ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The
