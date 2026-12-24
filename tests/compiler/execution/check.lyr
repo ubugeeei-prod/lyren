@@ -140,20 +140,22 @@ let observed_end :=
       | _                   -> failed_run
   )
 
-// The run the evaluator reported after accepted: its observation starts
-// with entries, or with the outcome of a run that did not complete.
-let reported_run :=
-  | (input : bytes) (said said_end : u32) : u32 -> (
-    let observation := space_or_end input said said_end;
-    let word        := space_or_end input (observation + 1) said_end;
-    match observation with
-      | _ when observation = said_end -> 0
-      | _ when same_text input (observation + 1) word "entries"  ->
-        observed_end input observation said_end
-      | _ when same_text input (observation + 1) word "comptime" ->
-        named_run input (observation + 1) (space_or_end input (word + 1) said_end)
-      | _ -> named_run input (observation + 1) word
+// The run the evaluator reported from start on: its observation starts with
+// entries, or with the outcome of a run that did not complete.
+let observed_run :=
+  | (input : bytes) (start stop : u32) : u32 -> (
+    let word := space_or_end input start stop;
+    match start with
+      | _ when same_text input start word "entries"  -> observed_end input start stop
+      | _ when same_text input start word "comptime" ->
+        named_run input start (space_or_end input (word + 1) stop)
+      | _                                            -> named_run input start word
   )
+
+// The run that follows accepted.
+let reported_run :=
+  | (input : bytes) (said stop : u32) : u32 ->
+    observed_run input (after_text input " " said stop) stop
 
 // A run reports a field as " word " and its text up to the next space,
 // and main's value up to the line's end. A line without the field gives
@@ -234,12 +236,14 @@ let compare_scenario :=
 // The run that may follow a refused program's verdict, after "; ", shows
 // what the rule prevents. The case names it, or no run follows.
 let compare_witness :=
-  | (input : bytes) (said finish wanted : u32) : u32 -> (
-    let run  := after_text input "; " said finish;
-    let seen := named_run input run (space_or_end input run finish);
-    match seen with
-      | _ when seen = wanted -> 0
-      | _                    -> fail_replay "witness" "differs from the run of the case"
+  | (input : bytes) (row stop said finish wanted : u32) : u32 -> (
+    let start := after_text input "; " said finish;
+    match wanted with
+      | _ when opposite (wanted = observed_run input start finish) ->
+        fail_replay "witness" "differs from the run of the case"
+      | _ when case_differs input row stop said finish ->
+        fail_replay "witness" "differs from a field of the case"
+      | _                                              -> 0
   )
 
 // A case states its status and its run, if one follows.
@@ -253,7 +257,7 @@ let compare_case :=
       | _ when opposite (same_spans input said verb status status_end) ->
         fail_replay "verdict" "differs from the status"
       | _ when opposite (same_text input said verb "accepted") ->
-        compare_witness input said finish wanted
+        compare_witness input row stop said finish wanted
       | 0 -> fail_replay "case" "names no run"
       | _ when opposite (wanted = reported_run input said finish) ->
         fail_replay "run" "differs from the expected run"

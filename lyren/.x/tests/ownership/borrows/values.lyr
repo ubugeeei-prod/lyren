@@ -1,0 +1,369 @@
+// MEM.BORROW - chapter 26, Borrow checking, and chapter 28, Functions. The
+// loans that a call's result, a partial application, a clause value or a
+// future keeps, by what the signature says, and those that would outlive
+// their owner. Each source is a whole unit.
+
+// The signature of pick lets its result keep a loan of either input.
+let either_input := (
+  id := "MEM.BORROW.032",
+  source := raw """
+    let handle := new u32
+
+    let pick :=
+      | (a : ref handle) (b : ref handle) : ref handle -> a
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let v := pick x y;
+        shut y;
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "shut y"),
+    message := "v may keep the loan of y.",
+  ),
+)
+
+// The result of left names the region of its first input alone.
+let named_region := (
+  id := "MEM.BORROW.033",
+  source := raw """
+    let handle := new u32
+
+    let left :=
+      | (a : ref {r} handle) (b : ref handle) : ref {r} handle -> a
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let v := left x y;
+        shut y;
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// A partial application retains the loan it was given.
+let partial_application := (
+  id := "MEM.BORROW.034",
+  source := raw """
+    let handle := new u32
+
+    let plus :=
+      | (h : ref handle) (n : u32) : u32 -> n
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let p := plus x;
+        shut x;
+        p 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "shut x"),
+    message := "x moved while p retains its loan.",
+  ),
+)
+
+// A clause value borrows the place that its body lends.
+let clause_value := (
+  id := "MEM.BORROW.035",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let f := | () -> size x;
+        shut x;
+        f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "shut x"),
+    message := "x moved while f retains its loan.",
+  ),
+)
+
+// A future keeps its loans until it ends or is dropped, also unawaited.
+let waiting_future := (
+  id := "MEM.BORROW.036",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let f := future (size x);
+        shut x;
+        u32 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "shut x"),
+    message := "x moved while f retains its loan.",
+  ),
+)
+
+// Awaiting the future ends its loans.
+let awaited_future := (
+  id := "MEM.BORROW.037",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let f := future (size x);
+        let n := f.await;
+        shut x;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The first argument holds the loan of x when the second one moves x.
+let later_argument := (
+  id := "MEM.BORROW.038",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let after :=
+      | (h : ref handle) (u : ()) : u32 -> size h
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        after (view x) (shut x)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "(shut x)"),
+    message := "x moved while the first argument still borrows it.",
+  ),
+)
+
+// h ends with keep, and its loan would outlive it.
+let returned_view := (
+  id := "MEM.BORROW.039",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let keep :=
+      | (h : handle) : ref handle -> view h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "view h"),
+    message := "The result borrows from h, which ends here.",
+  ),
+)
+
+// h ends with its arm.
+let view_of_a_payload := (
+  id := "MEM.BORROW.040",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> size (match handle 1 with | h -> view h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "view h)"),
+    message := "The result borrows from h, which ends here.",
+  ),
+)
+
+// A number keeps no loan of what it was computed from.
+let number_from_a_loan := (
+  id := "MEM.BORROW.041",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let n := size (view x);
+        shut x;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// A loan of a field is a loan of the record that owns it.
+let owned_field := (
+  id := "MEM.BORROW.042",
+  source := raw """
+    let handle := new u32
+
+    let item := (own : handle, count : u32,)
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let take :=
+      | (v : item) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let v := item (own := handle 1, count := 1,);
+        let w := view (v.own);
+        take v;
+        size w
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "take v"),
+    message := "v moved while w borrows its field.",
+  ),
+)
+
+// The field holds a loan of x, which passes on and outlives the record.
+let borrowed_field := (
+  id := "MEM.BORROW.043",
+  source := raw """
+    let handle := new u32
+
+    let item := (own : handle, seen : ref handle,)
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let take :=
+      | (v : item) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := item (own := handle 2, seen := view x,);
+        let w := view (v.seen);
+        take v;
+        size w
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
