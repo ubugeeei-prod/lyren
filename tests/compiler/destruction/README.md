@@ -121,6 +121,13 @@ Their expected orders were worked out by hand from the
 chapter 26, reverse order of acquisition, where a move gives the value to
 a new owner.
 
+The three `taken_` cases stand next to destruction_twice, the rule of
+[`no_drop.into_inner`](../../../lyren/.x/spec/21-resources.md#usage-and-lifetime).
+The checker has no `no_drop` yet, so they declare a wrapper of one handle.
+They show that taking the handle out consumes the wrapper. They do not show
+that a `no_drop` keeps its payload from being destroyed, since a declared
+wrapper that nobody opens destroys it.
+
 | Case | Next to | Shows |
 | --- | --- | --- |
 | [readers](cases/readers.lyr) | overlap | Two `ref` inputs of one call share the stream. |
@@ -186,6 +193,9 @@ a new owner.
 | [binding_reserved](cases/binding_reserved.lyr) | idle_reserve | `reserve h (let k := h; u32 1)` moves the reserved `h` into a local: rejected. Run anyway: invalid 6 at the inner `h`. |
 | [binding_unwound](cases/binding_unwound.lyr) | binding_order | A failure inside `with attempt` drops the locals of its sequence, then the scope's payload, and the outer local last. |
 | [binding_captured](cases/binding_captured.lyr) | binding_order | A local clause value that consumes `x` but never runs drops it in its own turn, before `y`. |
+| [taken_owner](cases/taken_owner.lyr) | twice | `into_inner` takes the wrapper and gives its handle back, which `close` destroys. |
+| [taken_twice](cases/taken_twice.lyr) | taken_owner | The second `into_inner slot` is rejected, since the first one took the slot. Run anyway: invalid 1 at that `slot`. |
+| [taken_again](cases/taken_again.lyr) | taken_twice | `take` leaves `none` in an optional slot, so a second attempt is accepted and finds nothing. The handle is destroyed once. |
 
 ## Coverage boundary
 
@@ -397,5 +407,5 @@ the 516 programs of #831 took the suite from
 
 The comparator reads at most 131,072 bytes, the limit of the shared
 [row reading](../guards/rows.lyr), and the filters' lines, the rows and
-the whole programs take 62,321 of them. Keep a new case's program
+the whole programs take about 64,400 of them. Keep a new case's program
 short, as idle_reserve's handle in place of nested_move's stream.
