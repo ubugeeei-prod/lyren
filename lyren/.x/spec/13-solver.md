@@ -92,6 +92,43 @@ every fact holds and the goal's sides have different classes. For two
 proofs of one path such a model says that these rules identify nothing.
 It never says that the proofs differ.
 
+## Laws and induction
+
+A fact can be a law: a path that holds for every value of the variables it
+lists. The only use of a law is an instance, which gives each listed
+variable one element of its sort. A goal is never a law. Its variables
+already stand for any value.
+
+A carrier can have constructors: functions into it that together reach
+each of its elements. The host lists all of them, for example zero and suc
+for naturals or every case of a declared sum. The solver takes the list as
+part of the problem and cannot check that it is complete. An input of a
+constructor is the carrier itself or a sort declared before it. So no
+constructor takes a function on its own carrier, and induction needs no
+separate check of positivity.
+
+An induction node names one variable of the claim. It has one premise for
+each constructor. That premise proves the claim with the constructor,
+applied to new variables, in place of the named one. It may use the claim
+about each new variable of the same carrier as a hypothesis.
+
+A hypothesis is a node of its own. Replay tracks for each node which
+hypotheses stay open and which certificate variables stay free. Induction
+closes the hypotheses and the variables of its cases and nothing else
+does. The last node must leave neither. These two sets have a reason each:
+
+- An open hypothesis at the end would prove the goal from itself.
+- A free variable at the end would assume that its sort has an element.
+
+The variables of a case are never variables of the problem. No fact can
+mention them, so replay compares them only with the claim and with the
+hypotheses that stay open.
+
+Search for such proofs can be shallow and bounded. A search that stops
+without a proof is inconclusive. The classes of a path search are no model
+once a law or a constructor is in scope, because neither has been checked
+against them.
+
 ## Reproducibility
 
 Version theory rules, scheduling and logical step costs. Charge for
