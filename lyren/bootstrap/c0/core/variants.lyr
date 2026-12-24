@@ -7,7 +7,9 @@ let body_expr :=
       | true  -> branch b (depth + 1) tail
       | false -> expr b depth tail
 
-// A nominal type is its interned name with the high bit set.
+// A nominal type is its interned name with the high bit set. The name keeps
+// the number of variants at +12 and the width at +20: the tag alone, or the
+// tag and one word for a payload when a variant has one.
 let {public} nominal : u32 -> bool :=
   | t -> 2147483647 < t
 
@@ -125,7 +127,9 @@ let construct :=
     let t      := word b (id + 20);
     let result := word b (id + 12);
     let _      := match t with
-      | 0 when nominal result -> lit b 0
+      | 0 when nominal result -> match width (b, result) with
+        | 1 -> 0
+        | _ -> lit b 0
       | 0 -> 0
       | _ -> (
         let _ := build_payload b id t depth;
@@ -359,43 +363,62 @@ let arm_name :=
     name
   )
 
-// Stack at each test is payload,tag. A miss preserves both for the next
-// arm. A hit consumes both before evaluating the body or a tail call.
+let variants_of :=
+  | (b : bytes) (subject : u32) : u32 -> word b (subject - 2147483648 + 12)
+
+// Leave the arm for a value with another tag. Arms name different tags, so
+// the last one needs no test, and the one before it takes the tag. Of two
+// variants the second one has the tag 1, the truth value of its own test.
+let tag_test :=
+  | (b : bytes) (subject tag left : u32) : u32 -> match left with
+    | 1 -> 0
+    | 2 -> (
+      let _ := match variants_of b subject with
+        | 2 when tag = 1 -> 0
+        | _              -> is_word b tag;
+      ins b 13
+    )
+    | _ -> (
+      let _    := ins b 3;
+      let _    := is_word b tag;
+      let miss := ins b 13;
+      let _    := ins b 2;
+      miss
+    )
+
+// The tag stands on the stack, over the payload in a sum of two words. A
+// miss leaves both to the next arm, up to the last test. A hit leaves the
+// payload, which the arm takes before the body or a tail call.
 let arms :=
   | (b : bytes) (depth : u32) (tail : bool) (subject left marker result exits : u32)
-    : u32 -> match left = 0 with
-    | true  -> (
-      let impossible := emit b 12 (word b at_trap);
-      let end        := link (b, exits, pc b);
-      result
-    )
-    | false -> (
-      let id      := arm_name b subject depth marker;
-      let dup     := ins b 3;
-      let tag     := lit b (word b (id + 16));
-      let test    := ins b 10;
-      let miss    := ins b 13;
-      let pop     := ins b 2;
-      let before  := word b at_binding;
-      let slot    := word b at_slot;
-      let field   := word b (id + 20);
-      let capture := match field = 0 with
-        | true  -> ins b 2
-        | false -> (
-          let bindings := pattern (b, field);
-          let unpack   := unbox_field b (width (b, field));
-          store_range b slot (word b at_slot)
-        );
-      let arrow   := expect b 137;
-      let t       := body_expr b depth tail;
-      let reset   := restore b before slot;
-      let unified := match result = 0 with
-        | true  -> t
-        | false -> equal_type b result t;
-      let jump := emit b 12 exits;
-      let next := patch b miss (pc b);
-      arms b depth tail subject (left - 1) marker unified jump
-    )
+    : u32 -> (
+    let id      := arm_name b subject depth marker;
+    let miss    := tag_test b subject (word b (id + 16)) left;
+    let before  := word b at_binding;
+    let slot    := word b at_slot;
+    let field   := word b (id + 20);
+    let capture := match field with
+      | 0 when width (b, subject) = 1 -> 0
+      | 0 -> ins b 2
+      | _ -> (
+        let bindings := pattern (b, field);
+        let unpack   := unbox_field b (width (b, field));
+        store_range b slot (word b at_slot)
+      );
+    let arrow   := expect b 137;
+    let t       := body_expr b depth tail;
+    let reset   := restore b before slot;
+    let unified := match result with
+      | 0 -> t
+      | _ -> equal_type b result t;
+    match left with
+      | 1 -> (let end := link (b, exits, pc b); unified)
+      | _ -> (
+        let jump := emit b 12 exits;
+        let next := patch b miss (pc b);
+        arms b depth tail subject (left - 1) marker unified jump
+      )
+  )
 
 // Literal bars link to earlier literal bars through their unused token data.
 let unique_number :=
@@ -562,11 +585,26 @@ let match_arms :=
   | (b : bytes) (depth : u32) (tail : bool) (subject : u32) : u32 -> match true with
     | _ when is_list subject -> list_arms b depth tail subject
     | _ when nominal subject -> (
-      let count := word b (subject - 2147483648 + 12);
-      let swap  := ins b 4;
-      arms b depth tail subject count swap 0 0
+      let marker := pc b;
+      let swap   := match width (b, subject) with
+        | 1 -> 0
+        | _ -> ins b 4;
+      let count := variants_of b subject;
+      let known := match count with
+        | 1 -> ins b 2
+        | _ -> 0;
+      arms b depth tail subject count marker 0 0
     )
     | _                      -> scalar_arms b depth tail subject
+
+// The width of the sum whose bars start at p. Each bar of an enumeration has
+// a name alone. This stands before all types, so a type can hold a sum that
+// is declared after it.
+let sum_width :=
+  | (b : bytes) (p : u32) : u32 -> match word b (p + 24) with
+    | 41  -> 1
+    | 124 -> sum_width b (p + 24)
+    | _   -> 2
 
 // Predeclare sums for mutual recursion.
 let predeclare : bytes -> u32 :=
@@ -582,9 +620,10 @@ let predeclare : bytes -> u32 :=
           let valid := match id < symbol_rows with
             | true  -> fail b 14
             | false -> 0;
-          match word b (id + 8) = 0 with
+          let fresh := match word b (id + 8) = 0 with
             | true  -> save b (id + 8) 4294967294
-            | false -> fail b 15
+            | false -> fail b 15;
+          save b (id + 20) (sum_width b (position b + 24))
         );
       let end := skip_body b 0;
       predeclare b
