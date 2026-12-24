@@ -53,7 +53,9 @@ let match_value :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when sum_kind ty         -> match_held g b ty operand first at
-      | _                          -> select_arm g b ty operand operand first at
+      | _ when wide_type ty ->
+        select_arm g b ty (wide_selector g b operand first at) operand first at
+      | _                   -> select_arm g b ty operand operand first at
   )
 
 // The match owns a sum that no local holds. Unless its arms consume the
@@ -179,7 +181,10 @@ let check_arm :=
     let next     := sibling_of b clause;
     let at       := node_start b pattern;
     let numeral  := numeral_node b (unwrapped b pattern);
-    let fit      := match numeral with
+    let _        := match wide_type ty with
+      | true  -> expect g b pattern ty
+      | false -> 0;
+    let fit := match numeral with
       | true  -> numeral_fit b ty (unwrapped b pattern)
       | false -> literal_fits;
     let again := match numeral with
@@ -224,11 +229,16 @@ let repeated :=
 
 let same_numeral :=
   | (b : bytes) (left right : u32) : bool -> (
-    let (_, first) := numeral_bits b (unwrapped b left);
-    let (_, second) := numeral_bits b (unwrapped b right);
-    match numeral_node b (unwrapped b right) with
-      | true  -> first = second
-      | false -> false
+    let first  := unwrapped b left;
+    let second := unwrapped b right;
+    match true with
+      | _ when opposite (numeral_node b second)   -> false
+      | _ when wide_type (expected_type b second) -> same_wide b first second
+      | _ -> (
+        let (_, one)   := numeral_bits b first;
+        let (_, other) := numeral_bits b second;
+        one = other
+      )
   )
 
 // The bit of an arm's constructor in the arms seen so far, for an option 1
@@ -416,7 +426,7 @@ let select_arm :=
     let _  := emit_text g " with";
     let ty := lower_arms g b subject operand first value checked checked;
     let _  := close_step g direct status at;
-    stepped_value ty status value
+    landed_value g ty status value direct at
   )
 
 // Every arm gives the type that the match is checked against, or else the
@@ -510,8 +520,11 @@ let emit_pattern :=
     let declared := find_declared g b pattern;
     let numeral  := unwrapped b pattern;
     match true with
-      | _ when next = 0               -> emit_byte g 95
-      | _ when numeral_node b numeral -> emit_operand g b numeral
+      | _ when next = 0 -> emit_byte g 95
+      | _ when numeral_node b numeral ->
+        match wide_type (expected_type b numeral) with
+          | true  -> emit_decimal g numeral
+          | false -> emit_operand g b numeral
       | _ when 0 < declared ->
         emit_decimal g (constructor_tag (declared_meaning g (declared - 1)))
       | _ when some_word b pattern -> emit_decimal g option_some
