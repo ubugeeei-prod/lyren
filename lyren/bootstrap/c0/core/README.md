@@ -46,6 +46,9 @@ Expect A followed by a newline. Discard partial output on failure.
 ## Scope
 
 Typed clauses infer results in declaration order. Explicit signatures allow forward and recursive calls. See [revision 7](../../../.x/spec/s0/#uniform-definitions-in-revision-7) for nominal wrappers, aliases and examples.
+Operators follow [their precedence](../../../.x/spec/s0/#pipelines-and-operator-precedence)
+and a pipe passes its left value as the last input. `pipeline` compiles the
+left side first and leaves its type in `at_piped` for the call that takes it.
 The compiler checks u32, bool, bytes, nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
