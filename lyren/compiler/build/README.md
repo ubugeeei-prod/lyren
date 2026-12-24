@@ -199,16 +199,18 @@ the front end as `configure` and the prelude, `lyren/std/build/build.lyr`
 followed by `host.lyr` and `workspace.lyr`, as `configure.lyr`.
 
 A workspace root publishes these rows. The planner reads the rows before
-the first empty line. The tool pins follow, up to the next empty line, and
-the driver resolves them before any task or build. The [task
-reader](../../build/tasks.lyr) reads everything after the first empty line
-and skips the pins. A task row continues with exactly what `lyren run
+the `cache` row. That one has the budget in KiB and is no part of the graph,
+so neither a plan nor `lyren.lock` depends on it. The tool pins follow between
+two empty lines, and the driver resolves them before any task or build. The
+[task reader](../../build/tasks.lyr) reads everything after the first empty
+line and skips the pins. A task row continues with exactly what `lyren run
 --dry-run` prints for the task.
 
 ```text
 workspace
 member	app	app
 profile	dev	native
+cache	524288
 
 tool	cc	2.1
 

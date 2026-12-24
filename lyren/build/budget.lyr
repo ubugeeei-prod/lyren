@@ -1,0 +1,358 @@
+// What lyren keeps below .work has a budget, see "Storage pressure" in
+// lyren/.x/spec/34-artifacts.md. A command notes what it uses. The first one that
+// uses something new looks through .work, and the filter evict chooses what goes
+// if not all of it fits.
+
+// The budget in KiB: that of the workspace, or the SIZE of lyren --cache SIZE.
+let budget := (
+  | of_workspace u32
+  | of_command u32
+)
+
+// A file suite runs as a B0 image in memory, or as a program below .work if the
+// dev profile is native.
+let suite_form := (
+  | b0_suites
+  | native_suites
+)
+
+// The descriptor of the lock that this command holds, its notes and what the
+// rows of the root say.
+let ledger := new (lock : u32, notes : bytes, budget : budget, suites : suite_form)
+
+let open_ledger :=
+  | (dir rows : u32) : ledger -> (
+    let b := buffer rows;
+    ledger (
+      lock   := hold_directory dir,
+      notes  := alloc 262144,
+      budget := budget_of b,
+      suites := form_of b 0,
+    )
+  )
+
+// Whoever makes or finds something below .work holds a shared lock on the
+// directory around it until the end, and only one with the exclusive lock deletes
+// something. So nothing goes that another command needs.
+let hold_directory :=
+  | (dir : u32) : u32 -> (
+    let fd := host_open (0, 0, buffer dir);
+    let _  := host_lock (fd, 1);
+    fd
+  )
+
+let budget_of :=
+  | (rows : bytes) : budget -> (
+    let text := cache_size 0;
+    match text with
+      | 0 -> of_workspace (row_kib rows (cache_row rows 0))
+      | _ -> of_command (size_kib text)
+  )
+
+// Outside of a workspace there is no row.
+let row_kib :=
+  | (rows : bytes) (i : u32) : u32 -> match get (rows, i) with
+    | 0 -> 0
+    | _ -> decimal_at rows (stop rows i + 1) 0
+
+let decimal_at :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit with
+      | _ when digit < 10 -> decimal_at b (i + 1) (n * 10 + digit)
+      | _                 -> n
+  )
+
+// At most nine digits and a unit, such as 64MiB.
+let size_kib :=
+  | (text : u32) : u32 -> (
+    let b    := buffer text;
+    let end  := digits_end b 0;
+    let unit := slice text end (length text);
+    let each := match true with
+      | _ when is unit "KiB" -> 1
+      | _ when is unit "MiB" -> 1024
+      | _ when is unit "GiB" -> 1048576
+      | _                    -> 0;
+    let count := decimal_at b 0 0;
+    match true with
+      | _ when each = 0    -> wrong_size 0
+      | _ when 8 < end - 1 -> wrong_size 0
+      | _ when 4294967295 / each < count -> wrong_size 0
+      | _                                -> count * each
+  )
+
+let digits_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) - 48 < 10 with
+    | true  -> digits_end b (i + 1)
+    | false -> i
+
+let wrong_size :=
+  | (_ : u32) : u32 -> fail "Expected --cache SIZE, such as 0KiB, 64MiB or 2GiB."
+
+// Every row ends with LF, and the buffer with a zero byte, so the comparison
+// stops inside it.
+let form_of :=
+  | (rows : bytes) (i : u32) : suite_form -> match get (rows, i) with
+    | 0 -> b0_suites
+    | _ when equal_chunk rows i "profile\tdev\tnative\n" 0 19 -> native_suites
+    | _ -> form_of rows (line_end rows i + 1)
+
+// The notes start with a word that holds their size, and a zero byte ends them.
+// Each is a line with fields that tabs part: the digest of a plan, the label, the
+// profile and the suffix of its product, or the path of a file suite below .work.
+// The filter reads them. A line without room is lost.
+let note_use :=
+  | (ledger (notes := notes, ..) : ledger) (fields : [u32]) : u32 -> (
+    let from := 4 + load_word notes 0;
+    let end  := put_fields notes from from fields;
+    let _    := put (notes, end, 0);
+    store_word notes 0 (end - 4)
+  )
+
+// Return where the text ends then.
+let put_fields :=
+  | (notes : bytes) (from at : u32) (fields : [u32]) : u32 -> match fields with
+    | [] -> at
+    | [field, ..rest] -> (
+      let n         := length field;
+      let separator := match rest with
+        | []       -> 10
+        | [_, .._] -> 9;
+      match size notes - at < n + 2 with
+        | true  -> from
+        | false -> (
+          let _ := read_all (data_fd 0) notes at n;
+          let _ := put (notes, at + n, separator);
+          put_fields notes from (at + n + 1) rest
+        )
+    )
+
+// Keep the notes of a command that has succeeded and let go of what is over the
+// budget. While another command runs, it has a lock, and this one leaves all of
+// that to the next one.
+let settle :=
+  | (dir graph : u32) (book : ledger) : u32 -> (
+    let ledger (lock := lock, notes := notes, budget := limit, ..) := book;
+    match true with
+      | _ when dir = 0             -> 0
+      | _ when is_idle limit notes -> 0
+      | _ -> (
+        let path := relative_path dir (use_log 0);
+        match path with
+          | 0 -> 0
+          | _ -> match host_lock (lock, 6) with
+            | 0 -> enter dir graph (kib_of limit) (notes_before path) notes
+            | _ -> 0
+      )
+  )
+
+// A command that uses nothing below .work looks there only if it has a budget of
+// its own or runs programs from files.
+let is_idle :=
+  | (limit : budget) (notes : bytes) : bool -> match program_place 0 with
+    | in_file   -> false
+    | in_memory -> match limit with
+      | of_workspace _ -> load_word notes 0 = 0
+      | of_command _   -> false
+
+let kib_of :=
+  | (limit : budget) : u32 -> match limit with
+    | of_workspace kib -> kib
+    | of_command   kib -> kib
+
+// The notes of all commands stand below a line with the budget for which .work
+// is in order.
+let use_log :=
+  | (_ : u32) : u32 -> literal ".work/.config/use.log"
+
+// If something has stopped a command while it wrote them, the last line can be
+// open. Then they count as missing.
+let notes_before :=
+  | (path : u32) : u32 -> (
+    let text := read_slot (buffer path) (16 * 1048576);
+    match length text with
+      | 0 -> 0
+      | _ -> match record_byte text (length text - 1) with
+        | 10 -> text
+        | _  -> 0
+  )
+
+let enter :=
+  | (dir graph kib before : u32) (notes : bytes) : u32 -> (
+    let old := buffer before;
+    match news_of kib old notes with
+      | repeated       -> 0
+      | reordered text -> cache_file dir (use_log 0) text
+      | changed -> (
+        let text := notes_text old (first_note old) (size old - 1) notes;
+        look dir graph kib text
+      )
+  )
+
+// What the notes of a command mean for the ones before them.
+let news := (
+  | repeated      // They end with the same ones.
+  | reordered u32 // They have all of them. This is their text with these last.
+  | changed       // One is new, or .work is not in order for this budget.
+)
+
+let news_of :=
+  | (kib : u32) (old notes : bytes) : news -> (
+    let marks := alloc (size old);
+    match true with
+      | _ when is_unsettled kib old -> changed
+      | _ when ends_with old notes  -> repeated
+      | _ when mark_lines old marks notes 4 0 -> (
+        let kept := alloc (size old);
+        let end  := copy_unmarked kept 0 old marks 0;
+        reordered (notes_text kept 0 end notes)
+      )
+      | _                                     -> changed
+  )
+
+// Nothing notes a program that --linked runs, and with a budget of 0 even what a
+// command has stored itself goes. So look each time.
+let is_unsettled :=
+  | (kib : u32) (old : bytes) : bool -> match program_place 0 with
+    | in_file   -> true
+    | in_memory -> match kib with
+      | 0 -> true
+      | _ -> 0 < decimal_at old 0 0 - kib
+
+// The old notes have a line before the first note.
+let ends_with :=
+  | (old notes : bytes) : bool -> (
+    let n  := load_word notes 0;
+    let at := size old - 1 - n;
+    match size old with
+      | _ when size old < n + 2       -> false
+      | _ when get (old, at - 1) = 10 -> equal_chunk old at notes 4 n
+      | _                             -> false
+  )
+
+// Mark each note from i on where the old ones have it, and return whether all are
+// there. A command makes its notes in the same order each time. So the search
+// for one starts behind the one before it.
+let mark_lines :=
+  | (old marks notes : bytes) (i near : u32) : bool -> match get (notes, i) with
+    | 0 -> true
+    | _ -> (
+      let end  := line_end notes i + 1;
+      let next := find_line old near notes i (end - i);
+      let at   := match get (old, next) with
+        | 0 -> find_line old 0 notes i (end - i)
+        | _ -> next;
+      match get (old, at) with
+        | 0 -> false
+        | _ -> (
+          let _ := put (marks, at, 1);
+          mark_lines old marks notes end (at + end - i)
+        )
+    )
+
+// The place of the line that has the n bytes of notes at i, or of the zero byte
+// at the end.
+let find_line :=
+  | (old : bytes) (at : u32) (notes : bytes) (i n : u32) : u32 ->
+    match get (old, at) with
+      | 0 -> at
+      | _ when equal_chunk old at notes i n -> at
+      | _ -> find_line old (line_end old at + 1) notes i n
+
+// Return where the copy ends.
+let copy_unmarked :=
+  | (kept : bytes) (to : u32) (old marks : bytes) (i : u32) : u32 ->
+    match get (old, i) with
+      | 0 -> to
+      | _ -> (
+        let end  := line_end old i + 1;
+        let next := match get (marks, i) with
+          | 0 -> (
+            let _ := put_bytes kept to old i end;
+            to + end - i
+          )
+          | _ -> to;
+        copy_unmarked kept next old marks end
+      )
+
+// A part of a text, and the notes of this command behind it.
+let notes_text :=
+  | (old : bytes) (i end : u32) (notes : bytes) : u32 -> (
+    let n    := load_word notes 0;
+    let text := reserve (end - i + n);
+    let _    := write_all (data_fd 0) old i (end - i);
+    let _    := write_all (data_fd 0) notes 4 n;
+    text
+  )
+
+let first_note :=
+  | (old : bytes) : u32 -> (
+    let end := line_end old 0;
+    match get (old, end) with
+      | 0 -> end
+      | _ -> end + 1
+  )
+
+// Without an answer of both programs all stays as it is, and the next command
+// looks again.
+let look :=
+  | (dir graph kib notes : u32) : u32 -> (
+    let work := append dir (literal "/.work");
+    match end_of (files_below work) with
+      | stopped _ -> 0
+      | finished files -> (
+        let place := cat (digits kib) (literal "\t") work;
+        let start := cat place (literal "/\n") (append graph (lf 0));
+        let input := append start (cat notes (lf 0) files);
+        match end_of (run_image (tool "evict") input) with
+          | stopped _ -> 0
+          | finished reply -> match length reply with
+            | 0 -> 0
+            | _ -> clear dir reply (buffer reply)
+      )
+  )
+
+// Each file with its size. What a boot has installed is no part of the cache.
+let files_below :=
+  | (work : u32) : u32 -> (
+    let boots := "\x00-maxdepth\x003\x00-name\x00boot.*\x00-prune\x00-o";
+    let sizes := "\x00-type\x00f\x00-exec\x00/usr/bin/wc\x00-c\x00{}\x00+";
+    let walk  := append (literal boots) (literal sizes);
+    filter_result (buffer (cat (literal "/usr/bin/find\x00") work walk)) 0
+  )
+
+// The reply has a line with two numbers, the new notes, an empty line and the
+// paths of the files that go.
+let clear :=
+  | (dir reply : u32) (b : bytes) : u32 -> (
+    let first := line_end b 0 + 1;
+    let end   := rows_end b 0;
+    let notes := slice reply first end;
+    let paths := slice reply (end + 1) (length reply);
+    match length paths with
+      | 0 -> cache_file dir (use_log 0) notes
+      | _ -> (
+        let remove := "/usr/bin/xargs\x00-0\x00/bin/rm\x00-f\x00--\x00";
+        match end_of (filter_result remove paths) with
+          | stopped _  -> 0
+          | finished _ -> (
+            let _ := cache_file dir (use_log 0) notes;
+            report_evicted (column b 0) (column b (stop b 0 + 1))
+          )
+      )
+  )
+
+let report_evicted :=
+  | (count kib : u32) : u32 -> match read_by 0 with
+    | person -> (
+      let noun := match true with
+        | _ when is count "1" -> literal " entry  "
+        | _                   -> literal " entries  ";
+      let head := cat (literal " Evicted  ") count noun;
+      log (cat head kib (literal " KiB\n"))
+    )
+    | agent  -> (
+      let head := cat (literal "{\"evicted\":") count (literal ",\"kib\":");
+      log (cat head kib (literal "}\n"))
+    )

@@ -9,21 +9,16 @@ let test_command :=
     let words := alloc (argc 0 * 4);
     let start := test_request (words, 0, from_machine, unlocked, plain_runs);
     let test_request (targets, count, lanes, lock, runs) := read_request 2 start;
-    let _     := ensure (0 < count) test_usage;
-    let scope := scope_of targets count lock;
-    let plans := plan_targets scope targets (alloc (count * 4)) count;
-    let mode  := test_mode (scope, runs);
+    let _ := ensure (0 < count) test_usage;
+    let (source, planned) := scope_of targets count lock;
+    let mode  := test_mode (source, planned, runs);
+    let plans := plan_targets mode targets (alloc (count * 4)) count;
     let _     := match count with
       | 1 -> run_target mode (load_word targets 0) (load_word plans 0)
       | _ -> test_lanes mode targets plans count (lanes_for lanes count);
 
-    // Only a passed test publishes the staged cache entries.
-    match scope with
-      | files_alone -> 0
-      | in_workspace (_, planned) -> (
-        let planning (dir, _, pending, _) := planned;
-        publish dir pending (load_word pending 0)
-      )
+    // Only a passed test changes the cache.
+    commit planned
   )
 
 let test_usage : bytes := (
@@ -107,80 +102,83 @@ let add_target :=
     | _ ->
       add_target targets count word (i + 1)
 
-// Labels and --frozen need the workspace. A file finds its own.
-let test_scope := (
-  | files_alone
-  | in_workspace (u32, planning)
-)
-
+// The source of the root, which only a label needs, and what the targets are
+// planned with.
 let scope_of :=
-  | (targets : bytes) (count : u32) (lock : lock_choice) : test_scope ->
+  | (targets : bytes) (count : u32) (lock : lock_choice) : (u32, planning) ->
     match lock with
-      | unlocked -> match count with
-        | _ when any_label targets count -> in_workspace (open_workspace 0)
-        | _                              -> files_alone
+      | unlocked -> match widest targets count development_scope with
+        | labeled           -> open_workspace 0
+        | suite_file        -> (0, open_root (current_path 0))
+        | development_scope -> (0, open_root 0)
       | locked   -> (
         let (source, planned) := open_workspace 0;
-        let planning (dir, graph, _, _) := planned;
+        let planning (dir := dir, graph := graph, ..) := planned;
         let _ := verify_packages dir graph;
-        in_workspace (source, planned)
+        (source, planned)
       )
 
-let any_label :=
-  | (targets : bytes) (count : u32) : bool -> match count with
-    | 0 -> false
-    | _ when label (load_word targets (count * 4 - 4)) -> true
-    | _                                                -> any_label targets (count - 1)
+// A label needs the whole workspace and a file the rows of its root. A
+// development scope reads its own configuration and nothing else.
+let target_kind := (
+  | labeled
+  | suite_file
+  | development_scope
+)
 
-// Plan every label before any target runs, so an unknown one stops all.
+let kind_of :=
+  | (target : u32) : target_kind -> match target with
+    | _ when is (basename target) ".x" -> development_scope
+    | _ when label target              -> labeled
+    | _                                -> suite_file
+
+// The kind of the target that needs the most.
+let widest :=
+  | (targets : bytes) (count : u32) (kind : target_kind) : target_kind ->
+    match count with
+      | 0 -> kind
+      | _ -> match kind_of (load_word targets (count * 4 - 4)) with
+        | labeled           -> labeled
+        | suite_file        -> widest targets (count - 1) suite_file
+        | development_scope -> widest targets (count - 1) kind
+
+// What every target of a request shares: what scope_of returns, and how they run.
+let test_mode := new (u32, planning, run_choice)
+
+// Plan every target before one runs, so an unknown label stops all.
 let plan_targets :=
-  | (scope : test_scope) (targets plans : bytes) (count : u32) : bytes ->
+  | (mode : test_mode) (targets plans : bytes) (count : u32) : bytes ->
     match count with
       | 0 -> plans
       | _ -> (
-        let rest   := plan_targets scope targets plans (count - 1);
+        let rest   := plan_targets mode targets plans (count - 1);
         let target := load_word targets (count * 4 - 4);
-        let _      := store_word rest (count * 4 - 4) (plan_target scope target);
+        let _      := store_word rest (count * 4 - 4) (plan_target mode target);
         rest
       )
 
+// Only a run of a suite file in a file of its own has a plan.
 let plan_target :=
-  | (scope : test_scope) (target : u32) : u32 -> match scope with
-    | files_alone -> 0
-    | in_workspace (_, planned) -> match target with
-      | _ when label target -> test_plan planned target
-      | _                   -> 0
-
-// What every target of a request shares.
-let test_mode := new (test_scope, run_choice)
+  | (test_mode (_, planned, runs) : test_mode) (target : u32) : u32 ->
+    match kind_of target with
+      | development_scope -> 0
+      | labeled           -> test_plan planned target
+      | suite_file -> match runs with
+        | plain_runs    -> suite_plan planned target
+        | profiled_runs -> 0
 
 let run_target :=
-  | (test_mode (scope, runs) : test_mode) (target plan : u32) : u32 ->
-    match target with
-      | _ when is (basename target) ".x" -> development target
-      | _ -> match runs with
-        | plain_runs    -> run_plain    scope target plan
-        | profiled_runs -> run_profiled scope target plan
-
-let run_plain :=
-  | (scope : test_scope) (target plan : u32) : u32 -> match scope with
-    | files_alone -> suite (0, 0, target)
-    | in_workspace (source, planned) -> (
-      let planning (dir, graph, _, _) := planned;
-      match target with
-        | _ when label target -> test (dir, source, plan, target)
-        | _                   -> suite (dir, graph, target)
-    )
-
-let run_profiled :=
-  | (scope : test_scope) (target plan : u32) : u32 -> match scope with
-    | files_alone -> profile_file target
-    | in_workspace (_, planned) -> (
-      let planning (dir, _, _, _) := planned;
-      match target with
-        | _ when label target -> profile_label dir plan target
-        | _                   -> profile_file target
-    )
+  | (test_mode (source, planned, runs) : test_mode) (target plan : u32) : u32 -> (
+    let planning (dir := dir, ..) := planned;
+    match kind_of target with
+      | development_scope -> development target
+      | labeled    -> match runs with
+        | plain_runs    -> test (dir, source, plan, target)
+        | profiled_runs -> profile_label dir plan target
+      | suite_file -> match runs with
+        | plain_runs    -> suite dir target plan
+        | profiled_runs -> profile_file target
+  )
 
 let test_lanes :=
   | (mode : test_mode) (targets plans : bytes) (count lanes : u32) : u32 -> (

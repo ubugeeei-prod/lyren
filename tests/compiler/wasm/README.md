@@ -267,7 +267,7 @@ and `lyren/compiler/.config.lyr` in that order to the request line, run
 name, `x86_64` and `x86_64`, with `lyren/std/build/build.lyr`,
 `lyren/compiler/build/host.lyr` and `lyren/compiler/build/workspace.lyr`
 before it. The root is evaluated for `package`, and only its rows before
-the first empty line belong to the graph.
+the `cache` row belong to the graph.
 
 For cross-generation use the Linux concatenation command for `replay.lyr`
 and the Darwin builds of `bind` and `link` above. Verify the LRP2 prefix

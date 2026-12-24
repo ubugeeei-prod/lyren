@@ -1,0 +1,585 @@
+let env.memory := 15
+
+// Choose what goes when the files that lyren keeps below .work take more than
+// the budget of the workspace. A file there belongs to an entry:
+//
+//     PROFILE/PACKAGE/FILE    a product, with FILE.key and at times FILE.o
+//     dev/.suites/DIGEST      the program of a file suite, at times with .o
+//     linked/DIGEST           a program that --linked has run, the same
+//     .config/plan.DIGEST     a plan
+//     .config/NAME            the rows of a module
+//     lint.DIGEST.key         what a lint rule has checked
+//
+// What the graph names stays. The rest goes in the order of
+// lyren/.x/spec/34-artifacts.md until all that is left fits: the oldest use
+// first, then the largest, then by name. What no command has noted is older
+// than any use.
+//
+// The input has four parts, the middle two with an empty line behind them:
+//
+//     BUDGET TAB PATH         the budget in KiB, the path of .work with a slash
+//     ROW                     the graph
+//     NOTE                    what the commands have used, the latest last
+//     BYTES PATH              the files, as wc -c lists them
+//
+// A note is the path of a file suite below .work or has four fields, see note_use
+// in budget.lyr.
+//
+// The answer has three: a line with how many entries go and their KiB, the notes
+// that are left with an empty line behind them, and the paths of the files to
+// delete, each with a zero byte behind it. A line before the notes has the budget
+// again, or - if the next command has to look for more that can go. No path in it
+// lies outside of .work, whatever the names of the files hold. A larger input has
+// no answer.
+let env.std.checksum.fnv
+let env.std.cmp.(equal, greater, less, order, same, same_run, texts, words)
+let env.std.collections.words.(load, store)
+let env.std.io.input.(all, fill, more)
+let env.std.io.print
+let env.std.num.digits.(decimal_at)
+let env.std.text.copy.(append, concat, drop, replace, slice, take)
+let env.std.text.find
+let env.std.text.scan
+let env.std.text.split
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let region := alloc 4194304;
+    match fill region with
+      | more _ -> 0
+      | all n  -> take n region |> answer
+  )
+
+let answer :=
+  | (input : bytes) : u32 -> (
+    let rows    := scan.next_line input 0;
+    let notes   := part_end input rows;
+    let files   := part_end input (notes + 1) + 1;
+    let budget  := decimal_at input 0;
+    let root    := slice (scan.until 9 input 0 + 1) (rows - 1) input;
+    let graph   := slice rows notes input |> split.lines;
+    let used    := slice (notes + 1) (files - 1) input |> split.lines;
+    let entries := line_count input files 0 |> table_for input;
+    let _       := add_files entries root files;
+    let _       := add_notes entries used 1;
+    let _       := add_graph entries graph [] "";
+    let (open, sum)  := weighed entries budget (view_of graph) 0 [] 0;
+    let (count, kib) := sorted entries open |> released entries budget sum 0 0;
+    let _ := print.decimal count;
+    let _ := write 9;
+    let _ := print.decimal kib;
+    let _ := write 10;
+    let _ := print_state (view_of graph) budget (sum - kib);
+    let _ := match budget with
+      | 0 -> 0
+      | _ -> alloc (files - notes) |> marked entries 0 |> print_notes used 1;
+    let _ := write 10;
+    print_files entries [] root files
+  )
+
+// The index of the empty line that ends a part.
+let part_end :=
+  | (input : bytes) (at : u32) : u32 -> match true with
+    | _ when at = size input      -> at
+    | _ when get (input, at) = 10 -> at
+    | _                           -> scan.next_line input at |> part_end input
+
+let line_count :=
+  | (input : bytes) (at count : u32) : u32 -> match at with
+    | _ when at < size input -> line_count input (scan.next_line input at) (count + 1)
+    | _                      -> count
+
+// A hash table of the entries that have files. A row has a word for each of the
+// columns below. One whose name has no bytes is free, as more than half are.
+let table := new (input : bytes, cells : bytes, rows : u32)
+
+// Where the input has the name.
+let name_start : u32 := 0
+
+let name_size : u32 := 1
+
+// What the files take.
+let kib_sum : u32 := 2
+
+// The last note about it, from 1 on.
+let last_note : u32 := 3
+
+// Each of these is 1 or 0.
+let in_graph : u32 := 4
+
+let has_key : u32 := 5
+
+let is_gone : u32 := 6
+
+let columns : u32 := 7
+
+let table_for :=
+  | (input : bytes) (count : u32) : table -> (
+    let rows := count * 2 + 1;
+    table (input := input, cells := alloc (rows * columns * 4), rows := rows)
+  )
+
+let cell :=
+  | (table (cells := cells, ..) : table) (row column : u32) : u32 ->
+    load cells (row * columns + column)
+
+let set_cell :=
+  | (table (cells := cells, ..) : table) (row column word : u32) : u32 ->
+    store cells word (row * columns + column)
+
+let name_of :=
+  | (entries : table) (row : u32) : bytes -> (
+    let table (input := input, ..) := entries;
+    let start := cell entries row name_start;
+    slice start (start + cell entries row name_size) input
+  )
+
+// The row of a name, or the free one that it can have.
+let row_of :=
+  | (entries : table) (name : bytes) : u32 -> (
+    let table (rows := rows, ..) := entries;
+    probed entries name (fnv.of name % rows)
+  )
+
+let probed :=
+  | (entries : table) (name : bytes) (row : u32) : u32 -> (
+    let table (rows := rows, ..) := entries;
+    match cell entries row name_size with
+      | 0 -> row
+      | _ when has_name entries name row -> row
+      | _                                -> probed entries name ((row + 1) % rows)
+  )
+
+let has_name :=
+  | (entries : table) (name : bytes) (row : u32) : bool -> (
+    let table (input := input, ..) := entries;
+    match cell entries row name_size = size name with
+      | true  -> same_run (size name) name 0 input (cell entries row name_start)
+      | false -> false
+  )
+
+// Set a word of an entry, if it has files.
+let mark :=
+  | (entries : table) (column word : u32) (name : bytes) : u32 -> (
+    let row := row_of entries name;
+    match cell entries row name_size with
+      | 0 -> 0
+      | _ -> set_cell entries row column word
+  )
+
+// A line of wc has the bytes of a file and its path. The last one has the sum
+// and no path. A name with a line end makes lines that are no paths either.
+let line := (
+  | file (start : u32, stop : u32, kib : u32) // where the name below .work is
+  | other_line
+)
+
+let line_at :=
+  | (input root : bytes) (at : u32) : line -> (
+    let digits := scan.past_blanks input at;
+    let path   := scan.past_digits input digits + 1;
+    match find.is_at root input path with
+      | false -> other_line
+      | true  -> file (
+        start := path + size root,
+        stop  := scan.line_end input at,
+        kib   := (decimal_at input digits + 1023) / 1024,
+      )
+  )
+
+let add_files :=
+  | (entries : table) (root : bytes) (at : u32) : u32 -> (
+    let table (input := input, ..) := entries;
+    match at with
+      | _ when at < size input -> (
+        let _ := match line_at input root at with
+          | other_line -> 0
+          | file (start := start, stop := stop, kib := kib) ->
+            slice start stop input |> add_file entries start kib;
+        scan.next_line input at |> add_files entries root
+      )
+      | _                      -> 0
+  )
+
+let add_file :=
+  | (entries : table) (start kib : u32) (name : bytes) : u32 -> (
+    let whole := owner name;
+    let row   := row_of entries whole;
+    let _     := set_cell entries row name_start start;
+    let _     := set_cell entries row name_size (size whole);
+    let _     := set_cell entries row kib_sum (cell entries row kib_sum + kib);
+    match kind_of name with
+      | key_file     -> set_cell entries row has_key 1
+      | product_file -> 0
+  )
+
+let file_kind := (
+  | product_file
+  | key_file
+)
+
+let kind_of :=
+  | (name : bytes) : file_kind -> match find.last ".key" name with
+    | find.missing  -> product_file
+    | find.found at -> match at + 4 with
+      | _ when at + 4 = size name -> key_file
+      | _                         -> product_file
+
+// Where a file lies below .work.
+let place := (
+  | top
+  | below (folder : bytes, leaf : bytes)
+  | deep bytes
+)
+
+let place_of :=
+  | (name : bytes) : place -> match split.once "/" name with
+    | split.whole -> top
+    | split.parted (before := folder, after := rest) -> match split.once "/" rest with
+      | split.whole -> below (folder := folder, leaf := rest)
+      | split.parted (before := package, ..) -> deep package
+
+// The entry that a file belongs to.
+let owner :=
+  | (name : bytes) : bytes -> match place_of name with
+    | top    -> name
+    | deep _ -> stem name
+    | below (folder := folder, ..) -> match true with
+      | _ when same folder "linked" -> stem name
+      | _                           -> name
+
+// A key and an object stand beside a product. So does what an interrupted
+// lyren could not move there, with a number behind the name.
+let stem :=
+  | (name : bytes) : bytes -> match find.last "." name with
+    | find.missing  -> name
+    | find.found at -> (
+      let ending := drop (at + 1) name;
+      match true with
+        | _ when same ending "key" -> take at name
+        | _ when same ending "o"   -> take at name
+        | _ when scan.past_digits ending 0 = size ending -> take at name
+        | _                                              -> name
+    )
+
+// The product and the plan of a build have the same last use.
+let add_notes :=
+  | (entries : table) (notes : [bytes]) (number : u32) : u32 -> match notes with
+    | [] -> 0
+    | [note, ..rest] -> (
+      let _ := match split.once "\t" note with
+        | split.whole -> mark entries last_note number note
+        | split.parted (before := digest, after := made) -> (
+          let _ := append ".config/plan." digest |> mark entries last_note number;
+          product_of made |> mark entries last_note number
+        );
+      add_notes entries rest (number + 1)
+    )
+
+// The product of //PACKAGE:TARGET TAB PROFILE TAB SUFFIX.
+let product_of :=
+  | (made : bytes) : bytes -> (
+    let label   := field 0 made;
+    let colon   := scan.until 58 label 0;
+    let package := slice 2 colon label |> replace "/" "+";
+    let target  := drop (colon + 1) label;
+    concat [field 1 made, "/", package, "/", target, field 2 made]
+  )
+
+// The ending that a profile gives to its programs.
+let output := new (profile : bytes, ending : bytes)
+
+// The graph names the products of each target in each profile, and the rows of
+// each module. Its profiles come before its packages.
+let add_graph :=
+  | (entries : table) (graph : [bytes]) (outputs : [output]) (package : bytes) : u32 ->
+    match graph with
+      | [] -> 0
+      | [row, ..rest] -> (
+        let kind := field 0 row;
+        let name := field 1 row;
+        match true with
+          | _ when same kind "profile" -> (
+            let made := output (profile := name, ending := field 2 row |> ending_of);
+            add_graph entries rest [made, ..outputs] package
+          )
+          | _ when same kind "package" -> (
+            let flat := replace "/" "+" name;
+            let _    := append ".config/" flat |> mark entries in_graph 1;
+            add_graph entries rest outputs flat
+          )
+          | _ when same kind "library" -> (
+            let _ := add_libraries entries outputs package name;
+            add_graph entries rest outputs package
+          )
+          | _ when same kind "binary"  -> (
+            let _ := add_programs entries outputs package name;
+            add_graph entries rest outputs package
+          )
+          | _ when same kind "suite"   -> (
+            let _ := add_programs entries outputs package name;
+            add_graph entries rest outputs package
+          )
+          | _                          -> add_graph entries rest outputs package
+      )
+
+// A field of a row that tabs part. The first one is 0.
+let field :=
+  | (index : u32) (row : bytes) : bytes -> field_from index row 0
+
+let field_from :=
+  | (index : u32) (row : bytes) (at : u32) : bytes -> (
+    let stop := scan.until 9 row at;
+    match index with
+      | 0 -> slice at stop row
+      | _ when stop = size row -> ""
+      | _                      -> field_from (index - 1) row (stop + 1)
+  )
+
+// A native program has no ending.
+let ending_of :=
+  | (backend : bytes) : bytes -> match true with
+    | _ when same backend "b0"            -> ".b0"
+    | _ when same backend "llvm_ir"       -> ".ll"
+    | _ when find.is_at "wasm" backend 0  -> ".wasm"
+    | _ when find.is_at "wasip" backend 0 -> ".wasm"
+    | _                                   -> ""
+
+let add_programs :=
+  | (entries : table) (outputs : [output]) (package target : bytes) : u32 ->
+    match outputs with
+      | [] -> 0
+      | [output (profile := profile, ending := ending), ..rest] -> (
+        let name := concat [profile, "/", package, "/", target, ending];
+        let _    := mark entries in_graph 1 name;
+        add_programs entries rest package target
+      )
+
+// Only a B0 profile builds a library by itself.
+let add_libraries :=
+  | (entries : table) (outputs : [output]) (package target : bytes) : u32 ->
+    match outputs with
+      | [] -> 0
+      | [output (profile := profile, ending := ending), ..rest] -> (
+        let name := concat [profile, "/", package, "/", target, ".b0lib"];
+        let _    := match true with
+          | _ when same ending ".b0" -> mark entries in_graph 1 name
+          | _                        -> 0;
+        add_libraries entries rest package target
+      )
+
+// The rows of a root alone, which a command for file suites has, name no
+// target. Then no product is known to be one that nothing names.
+let view := (
+  | whole_graph
+  | root_rows
+)
+
+let view_of :=
+  | (graph : [bytes]) : view -> match graph with
+    | [] -> root_rows
+    | [row, ..rest] -> match true with
+      | _ when find.is_at "package\t" row 0 -> whole_graph
+      | _                                   -> view_of rest
+
+let standing := (
+  | foreign // Not from lyren, so it does not count.
+  | stays
+  | may_go
+)
+
+let standing_of :=
+  | (entries : table) (budget : u32) (seen : view) (row : u32) : standing -> (
+    let name := name_of entries row;
+    match place_of name with
+      | top -> match true with
+        | _ when same name "lint.key"      -> kept budget
+        | _ when find.is_at "lint." name 0 -> may_go
+        | _                                -> foreign
+      | below (folder := folder, leaf := leaf) -> match true with
+        | _ when same folder "linked"  -> may_go
+        | _ when same folder ".config" -> match true with
+          | _ when same leaf "use.log"       -> stays
+          | _ when same leaf "root.key"      -> kept budget
+          | _ when find.is_at "plan." leaf 0 -> may_go
+          | _ when budget = 0                -> may_go
+          | _                                -> named entries seen row
+        | _                            -> foreign
+      | deep package -> match cell entries row has_key with
+        | _ when same package ".suites" -> may_go
+        | 0 -> foreign
+        | _ -> named entries seen row
+  )
+
+// A budget of 0 leaves only the products of targets, since lyren can make all
+// else again.
+let kept :=
+  | (budget : u32) : standing -> match budget with
+    | 0 -> may_go
+    | _ -> stays
+
+let named :=
+  | (entries : table) (seen : view) (row : u32) : standing ->
+    match cell entries row in_graph with
+      | 0 -> match seen with
+        | whole_graph -> may_go
+        | root_rows   -> stays
+      | _ -> stays
+
+// The entries that may go, and what all of them take.
+let weighed :=
+  | (entries : table) (budget : u32) (seen : view) (row : u32) (open : [u32])
+    (sum : u32) : ([u32], u32) -> (
+    let table (rows := rows, ..) := entries;
+    let next := row + 1;
+    match row with
+      | _ when row = rows -> (open, sum)
+      | _ -> (
+        let kib := cell entries row kib_sum;
+        match standing_of entries budget seen row with
+          | foreign -> weighed entries budget seen next open sum
+          | stays   -> weighed entries budget seen next open (sum + kib)
+          | may_go  -> weighed entries budget seen next [row, ..open] (sum + kib)
+      )
+  )
+
+// Merge sort in the order in which entries go.
+let sorted :=
+  | (entries : table) (open : [u32]) : [u32] -> match open with
+    | [] -> []
+    | [_, ..rest] -> match rest with
+      | [] -> open
+      | [_, .._] -> (
+        let (left, right) := halves open [] [];
+        merged entries (sorted entries left) (sorted entries right) []
+      )
+
+let halves :=
+  | (open left right : [u32]) : ([u32], [u32]) -> match open with
+    | []              -> (left, right)
+    | [first, ..rest] -> halves rest right [first, ..left]
+
+let merged :=
+  | (entries : table) (left right last_first : [u32]) : [u32] -> match left with
+    | [] -> onto right last_first
+    | [one, ..after_one] -> match right with
+      | [] -> onto left last_first
+      | [other, ..after_other] -> match order_of entries one other with
+        | greater -> merged entries left      after_other [other, ..last_first]
+        | less    -> merged entries after_one right       [one,   ..last_first]
+        | equal   -> merged entries after_one right       [one,   ..last_first]
+
+// The rows of a list, the last one first, in front of another list.
+let onto :=
+  | (rows last_first : [u32]) : [u32] -> match last_first with
+    | []              -> rows
+    | [first, ..rest] -> onto [first, ..rows] rest
+
+let order_of :=
+  | (entries : table) (one other : u32) : order -> (
+    let use := words (cell entries one   last_note) (cell entries other last_note);
+    let kib := words (cell entries other kib_sum)   (cell entries one   kib_sum);
+    match use with
+      | less    -> less
+      | greater -> greater
+      | equal   -> match kib with
+        | less    -> less
+        | greater -> greater
+        | equal   -> texts (name_of entries one) (name_of entries other)
+  )
+
+// Let entries go until the others fit. The answer is their number and KiB.
+let released :=
+  | (entries : table) (budget sum count kib : u32) (open : [u32]) : (u32, u32) ->
+    match open with
+      | [] -> (count, kib)
+      | [row, ..rest] -> match sum with
+        | _ when budget < sum -> (
+          let freed := cell entries row kib_sum;
+          let _     := set_cell entries row is_gone 1;
+          released entries budget (sum - freed) (count + 1) (kib + freed) rest
+        )
+        | _                   -> (count, kib)
+
+// The rows of a root do not tell which products can go. So if the rest is too
+// large, that is still open.
+let print_state :=
+  | (seen : view) (budget sum : u32) : u32 -> match seen with
+    | whole_graph -> print_budget budget
+    | root_rows   -> match sum with
+      | _ when budget < sum -> print.line "-"
+      | _                   -> print_budget budget
+
+let print_budget :=
+  | (budget : u32) : u32 -> (
+    let _ := print.decimal budget;
+    write 10
+  )
+
+// Mark the last note of each entry that is left. The marks count from 1, too.
+let marked :=
+  | (entries : table) (row : u32) (marks : bytes) : bytes -> (
+    let table (rows := rows, ..) := entries;
+    match row with
+      | _ when row = rows -> marks
+      | _ -> (
+        let _ := match cell entries row is_gone with
+          | 0 -> put (marks, cell entries row last_note, 1)
+          | _ -> 0;
+        marked entries (row + 1) marks
+      )
+  )
+
+let print_notes :=
+  | (notes : [bytes]) (number : u32) (marks : bytes) : u32 -> match notes with
+    | [] -> 0
+    | [note, ..rest] -> (
+      let _ := match get (marks, number) with
+        | 0 -> 0
+        | _ -> print.line note;
+      print_notes rest (number + 1) marks
+    )
+
+// Print the paths of the files that go. Keys are the last ones: as long as one
+// is there, the next run still knows its product.
+let print_files :=
+  | (entries : table) (keys : [bytes]) (root : bytes) (at : u32) : u32 -> (
+    let table (input := input, ..) := entries;
+    match at with
+      | _ when at < size input -> (
+        let left := match line_at input root at with
+          | other_line -> keys
+          | file (start := start, stop := stop, ..) -> (
+            let name := slice start stop input;
+            let path := slice (start - size root) stop input;
+            match cell entries (owner name |> row_of entries) is_gone with
+              | 0 -> keys
+              | _ -> print_unless_key keys name path
+          );
+        scan.next_line input at |> print_files entries left root
+      )
+      | _                      -> print_paths keys
+  )
+
+let print_unless_key :=
+  | (keys : [bytes]) (name path : bytes) : [bytes] -> match kind_of name with
+    | key_file     -> [path, ..keys]
+    | product_file -> (
+      let _ := print_path path;
+      keys
+    )
+
+let print_paths :=
+  | (paths : [bytes]) : u32 -> match paths with
+    | [] -> 0
+    | [path, ..rest] -> (
+      let _ := print_path path;
+      print_paths rest
+    )
+
+let print_path :=
+  | (path : bytes) : u32 -> (
+    let _ := print.text path;
+    let _ := write 0;
+    0
+  )

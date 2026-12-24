@@ -1,6 +1,12 @@
-// Keep the trusted directory and driver at offsets 4 and 8. Cache
-// (name, identity, executable path) triples after the child binding list head.
-let image_table := 32788
+// Keep the trusted directory and driver at offsets 4 and 8. The current
+// directory and the place of the command word (lyren/cli/runtime.lyr) follow the
+// child binding list head. Behind them are cached (name, identity, executable
+// path) triples.
+let directory_cell := 32788
+
+let command_cell   := 32792
+
+let image_table    := 32796
 
 // Byte i of a stored record, or 256 past its end.
 let record_byte :=
@@ -140,11 +146,20 @@ let run_image :=
     match path with
       | 0 -> match program_place 0 with
         | in_memory -> run_generated image input
-        | in_file   -> filter_result (buffer (linked_file (lower_image image))) input
+        | in_file   -> run_linked (lower_image image) input
       | _ -> (
         let _ := trace_tool path;
         filter_result (buffer path) input
       )
+  )
+
+// Nothing deletes the file before its program has ended (budget.lyr).
+let run_linked :=
+  | (code input : u32) : u32 -> (
+    let lock   := hold_directory (current_path 0);
+    let result := filter_result (buffer (linked_file code)) input;
+    let _      := host_close lock;
+    result
   )
 
 let ingest_pipe :=
@@ -179,11 +194,19 @@ let publish_file :=
 let save :=
   | (path h : u32) : u32 -> publish_file path h 384
 
-// pwd ends its line with LF, which the path drops.
+// A driver never changes its directory, so it asks once. pwd ends its line with
+// LF, which the path drops.
 let current_path :=
   | (_ : u32) : u32 -> (
-    let path := require_filter "/bin/pwd\x00-P\x00" 0;
-    slice path 0 (length path - 1)
+    let kept := load_word (scratch 0) directory_cell;
+    match kept with
+      | 0 -> (
+        let line := require_filter "/bin/pwd\x00-P\x00" 0;
+        let path := slice line 0 (length line - 1);
+        let _    := store_word (scratch 0) directory_cell path;
+        path
+      )
+      | _ -> kept
   )
 
 // Use the package-lock polynomials of the tool helper over successive
@@ -414,7 +437,7 @@ let driver_path :=
 
 let main :=
   | (_ : u32) -> (
-    let _    := initialize_driver 388;
+    let _    := initialize_driver 396;
     let path := executable_path 0;
     let _    := io_ensure (record_byte path 0 = 47) "Missing driver path.\n";
     let _    := store_word (scratch 0) 4 (parent_dir path);
