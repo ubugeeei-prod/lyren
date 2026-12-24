@@ -126,7 +126,8 @@ nothing, reads one stream twice, steps through the wrap from
 that drops the held bytes on each call prints `ffffff 0000000001` for
 the row, and one that writes the most significant byte first leaves the
 row unchanged but changes five adjacent cases, starting with
-`04030201 04030202`.
+`04030201 04030202`. A build configuration draws from the same generator while
+it is evaluated, in the [seeded case](../build/README.md#observations).
 
 [sample.lyr](sample.lyr) joins random.lyr in the same way. No row covers
 sampling, so it follows the uniform item of

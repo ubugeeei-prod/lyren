@@ -107,18 +107,24 @@ let reuse :=
       | _ -> passed (literal "replanned without rerunning an action")
   )
 
-// Compare each product listed under .work with the copy kept in dir.first.
-let same_products :=
-  | (dir kept listing : u32) (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 0 -> true
+// Compare each product listed under .work with the file of the same name in
+// kept, a copy of .work or the .work of another root. Count the equal ones.
+let equal_products :=
+  | (dir kept listing : u32) (b : bytes) (i n : u32) : u32 -> match get (b, i) with
+    | 0 -> n
     | _ -> (
       let end    := line_end b i;
       let now    := join dir (slice listing i end);
       let before := append kept (slice listing (i + 5) end);
-      match files_equal now before with
-        | false -> false
-        | true  -> same_products dir kept listing b (next_line b end)
+      let total  := match files_equal now before with
+        | true  -> n + 1
+        | false -> n;
+      equal_products dir kept listing b (next_line b end) total
     )
+
+let same_products :=
+  | (dir kept listing : u32) (b : bytes) (i : u32) : bool ->
+    equal_products dir kept listing b i 0 = line_count b i 0
 
 // Build with one worker, evict every product and build with four. The
 // first build is this request's baseline on the literal package.
@@ -159,6 +165,59 @@ let same_work :=
       | _ when count = 0 -> failed (literal "no products")
       | _ when same_products dir kept listing (buffer listing) 0 -> passed observed
       | _ -> failed (append observed (literal ", bytes differ"))
+  )
+
+// A clean root with the seeded configuration and the files of one more case.
+let seeded_root :=
+  | (root : u32) (name case : bytes) : u32 -> (
+    let dir := fresh root name;
+    let _   := overlay dir "seeded";
+    let _   := overlay dir case;
+    dir
+  )
+
+// Plan and build the seeded configuration in two clean roots, then the same
+// module with another seed in a third. Each random word comes from the seed.
+let seeded :=
+  | (state : replay) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let gate   := baseline_gate state true;
+    let dir    := seeded_root root "seeded"       "seeded";
+    let again  := seeded_root root "seeded.again" "seeded";
+    let other  := seeded_root root "seeded.other" "seeded.second";
+    let check  := checked tools dir;
+    let before := request tools dir   "--ai\tplan";
+    let after  := request tools again "--ai\tplan";
+    let moved  := request tools other "--ai\tplan";
+    let first  := request tools dir   "--ai\tbuild";
+    let second := request tools again "--ai\tbuild";
+    let third  := request tools other "--ai\tbuild";
+    let kept   := under dir ".work";
+    match true with
+      | _ when 0 < gate            -> undecided gate  first
+      | _ when 0 < check           -> undecided check first
+      | _ when not_accepted first  -> failed (summary "first build"  first)
+      | _ when not_accepted second -> failed (summary "second build" second)
+      | _ when not_accepted third  -> failed (summary "other seed"   third)
+      | _ -> match same_work again kept (products dir) before after with
+        | passed observed    -> other_seed kept other before moved observed
+        | failed detail      -> failed detail
+        | unsupported detail -> unsupported detail
+  )
+
+// The other seed names the other source, and no product keeps its bytes.
+let other_seed :=
+  | (kept other : u32) (before after : run) (observed : u32) : verdict -> (
+    let listing := products other;
+    let equal   := equal_products other kept listing (buffer listing) 0 0;
+    let first   := chosen (run_output before) "heads.lyr" "tails.lyr";
+    let second  := chosen (run_output after)  "tails.lyr" "heads.lyr";
+    let ignored := literal " products ignore the seed";
+    match true with
+      | _ when not first  -> failed (literal "first seed missed heads.lyr")
+      | _ when not second -> failed (literal "other seed missed tails.lyr")
+      | _ when 0 < equal  -> failed (append (digits equal) ignored)
+      | _ -> passed (append observed (literal " repeat, other seed differs"))
   )
 
 // Build the package as a workspace member, then move it outside the
