@@ -2,12 +2,13 @@
 // evaluator. A name node whose spelling is one of the prelude words below
 // has a built-in meaning unless the unit declares that name itself.
 //
-// A word's code counts the words of install_prelude from one: 1 some,
-// 2 none, 3 true, 4 false, 5 bool, 6 u32, 7 string, 8 option, 9 ref,
-// 10 mut, 11 new, 12 log, 13 state, 14 async, 15 fail, 16 diverge,
-// 17 random, 18 u8, 19 effect, 20 future, 21 await, 22 cell, 23 set,
-// 24 env, 25 std, 26 default, 27 str, 28 u64, 29 bytes, 30 nat, 31 array,
-// 32 type, 33 i8, 34 i16, 35 u16, 36 i32, 37 i64, 38 i128, 39 u128,
+// A word's code counts the words of install_prelude in parse.lr from one.
+// The parse filter writes it into the tree image: 1 some, 2 none, 3 true,
+// 4 false, 5 bool, 6 u32, 7 string, 8 option, 9 ref, 10 mut, 11 new,
+// 12 log, 13 state, 14 async, 15 fail, 16 diverge, 17 random, 18 u8,
+// 19 effect, 20 future, 21 await, 22 cell, 23 set, 24 env, 25 std,
+// 26 default, 27 str, 28 u64, 29 bytes, 30 nat, 31 array, 32 type, 33 i8,
+// 34 i16, 35 u16, 36 i32, 37 i64, 38 i128, 39 u128,
 // 40 attempt, 41 alloc, 42 layout and 43 packed. A match arm names a code
 // by its number, so a reader names only the codes it compares with: those
 // of the checker are here, the group filter keeps two of its own in
@@ -56,64 +57,12 @@ let spelled_word :=
   | (b : bytes) (node offset : u32) : u32 ->
     load_word b ((syntax_source_base + (node_start b node)) + offset)
 
-// A reader keeps the prelude words at this source offset, where the
-// parser's arena holds its token rows, which a tree image never fills. A
-// literal would allocate on every call, so the first lookup copies the
-// words there once, and names compare with them as source text.
-let prelude_offset := 65536
-
-// Copy words to the source offset from and return the offset after them.
-let install_words :=
-  | (b words : bytes) (from i : u32) : u32 -> match i < (size words) with
-    | false -> from + i
-    | true  -> (
-      let _ := put (b, (syntax_source_base + from) + i, get (words, i));
-      install_words b words from (i + 1)
-    )
-
-// The prelude words in the order of their codes, each after a digit that
-// gives its length.
-let install_prelude :=
-  | (b : bytes) : u32 -> (
-    let values := "4some4none4true5false4bool3u326string6option3ref3mut3new";
-    let effect_words := "3log5state5async4fail7diverge6random2u86effect6future5await";
-    let rest := install_words b values prelude_offset 0;
-    let last := install_words b effect_words rest 0;
-    let library := "4cell3set3env3std7default3str3u645bytes3nat5array4type";
-    let more := install_words b library last 0;
-    install_words b "2i83i163u163i323i644i1284u1287attempt5alloc6layout6packed"
-      more 0
-  )
-
-// The code of the prelude word spelled by the length source bytes from
-// start, comparing from the word whose length digit is at offset at and
-// whose code is code, or zero after the last word.
-let find_word :=
-  | (b : bytes) (start length at code : u32) : u32 -> (
-    let digit := source_byte b at;
-    match digit with
-      | 0 -> 0
-      | _ -> (
-        let spelled := digit - 48;
-        let found := match spelled == length with
-          | true  -> same_spelling b start (at + 1) length 0
-          | false -> false;
-        match found with
-          | true  -> code
-          | false -> find_word b start length ((at + 1) + spelled) (code + 1)
-      )
-  )
-
+// The code of the prelude word that a name spells, or zero. The parse
+// filter compared the spellings and left the code as the name's fact.
 let word_code :=
   | (b : bytes) (node : u32) : u32 -> match (node_kind b node) == tree_name with
+    | true  -> node_fact b node
     | false -> 0
-    | true  -> (
-      let _ := match source_byte b prelude_offset with
-        | 0 -> install_prelude b
-        | _ -> 0;
-      let start := node_start b node;
-      find_word b start ((node_end b node) - start) prelude_offset 1
-    )
 
 let same_spelling :=
   | (b : bytes) (left right length i : u32) : bool -> match i == length with

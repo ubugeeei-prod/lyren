@@ -10,18 +10,19 @@ rules.
 The checker does not parse. The parse filter writes a tree image, and
 the checker loads it, so its unit carries only the parser's arena. Build
 the parse filter from the five parser sources `arena.lr`, `lexer.lr`,
-`expressions.lr`, `groups.lr` and `clauses.lr` and [parse.lr](parse.lr).
+`expressions.lr`, `groups.lr` and `clauses.lr`, then
+[integers.lr](../syntax/integers.lr) and [parse.lr](parse.lr).
 For the checker, concatenate `lyren/syntax/arena.lr`,
 [tree.lr](tree.lr), then these files in this order with one LF between
 files.
 
 1. [arena.lr](arena.lr) holds the registers, tables, limits and verdicts
    that the [group filter](#recursive-groups) shares.
-2. [words.lr](words.lr) reads the prelude words and compares names. The
-   [reference evaluator](../interpret/) shares it. The words are spelled
-   once, as a table that the first lookup copies into the syntax arena
-   where a parser keeps its token rows, so a new prelude word is one more
-   entry, and its code is its place in the table.
+2. [words.lr](words.lr) names the codes of the prelude words and compares
+   names. The [reference evaluator](../interpret/) shares it. The words
+   are spelled once, as the table `install_prelude` of
+   [parse.lr](parse.lr), so a new prelude word is one more entry, and its
+   code is its place in the table.
 3. [types.lr](types.lr) builds, copies and unifies types and selects a
    candidate of an overload set by the head of its input.
 4. [scope.lr](scope.lr) finds declarations and locals.
@@ -47,9 +48,9 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 80,242 of C0's 81,919
-input bytes and 21,635 of its 21,999 tokens, and the parse filter 49,745
-bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
+workspace builder does. Trimmed, the filter takes 77,147 of C0's 81,919
+input bytes and 20,689 of its 21,999 tokens, and the parse filter 59,113
+bytes and 16,943 tokens. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -74,6 +75,15 @@ the node kinds that its readers use, and the image carries the parser's
 own codes for its first thirty-five kinds, up to the hole, the last one
 that a reader reads, so a renumbered kind fails the load instead of
 misreading a tree. A malformed image is an unsupported tree.
+The parse filter also writes facts that need no type into the node
+records, so each is computed once and its code takes no room in the
+readers: the code of the prelude word that a name spells, how many bits
+the value of a numeral has, and whether a negated one is a power of two,
+as `node_fact` in [arena.lr](../syntax/arena.lr) describes.
+[integers.lr](../syntax/integers.lr) counts the bits, for the editor's
+hover too, and the checker compares them with the width of the type. An
+image starts with
+`LTI4`, and a reader rejects the `LTI3` images that lack these facts.
 A syntax limit makes the parse filter print only `L<reason>@<offset>`
 and trap.
 Both filters move the image one byte per call: the 54,776-byte unit
@@ -169,9 +179,9 @@ not a type error.
   must spell an integer within the type, so `u8 256`, `u64
   18446744073709551616` and `1.5` are type errors. A minus right before
   a number belongs to the numeral, so `-128` is an `i8`, while `128` at
-  `i8` and `-1` at `u8` are type errors. Its digits compare with the
-  spelling of the type's limit one at a time, so a numeral of any length
-  is checked exactly and never truncated. A hex numeral, as `0xff` or
+  `i8` and `-1` at `u8` are type errors. The parse filter reads every
+  digit and records how many bits the value has, so a numeral of any
+  length is checked exactly at these widths and never truncated. A hex numeral, as `0xff` or
   `0x1.8p+1`, which is 3, is an integer when no one bit falls below its
   point, and fits when its bits fit the type's width. Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is

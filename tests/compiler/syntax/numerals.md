@@ -130,20 +130,23 @@ alone, which read `1e-380` as 2, failed `numeric_decimal` twice,
 numerals.lr that never round a direction up or ignore the sign.
 
 The same program then reads integers at fixed widths through
-`numeral_integer`. Its 31 cases begin with R192: -128 is in range at a
+`numeral_integer` of [integers.lr](../../../lyren/syntax/integers.lr). Its 40 cases begin with R192: -128 is in range at a
 signed width of 8, and 128 and -129 are not. `numeric_signed`'s signed
 width 1 holds -1 and 0 and neither 1 nor -2. An unsigned width takes no
 negative value but `-0`, 2.0 and 100e-2 are integers while 1.5 and 1e-1
-are fractional, the 32-bit bounds hold on both sides, a numeral of 380
-digits fits a signed width of 65535, and widths 0 and 65536, `1e400` and
-`1.2.3` decide nothing. In hex, `0xff` fills an octet that `0x100`
+are fractional, the 32-bit bounds hold on both sides, `-1e77` fits a
+signed width of 65535, and widths 0 and 65536, `1e78` at width 257 and
+`1.2.3` decide nothing. At width 256 `1e77` fits unsigned but not signed,
+and `1e78` is out of range. `-0x1p65534` is the lowest value of a signed
+width of 65535. An exponent of twenty nines leaves zero in range, makes 1
+too large for 128 bits and 10 a fraction when negative. In hex, `0xff` fills an octet that `0x100`
 passes, `-0x80` is the lowest signed octet, `0x1.8` is fractional, and
 `0x1p4` fits five bits while `0x1p5` does not. 400 integers drawn with a sign, a width of 1 to
 32, a signedness and a magnitude below 2^(width + 1) are checked against
-an oracle of u32 arithmetic. Copies of decimal.lr that refused the
+an oracle of u32 arithmetic. Copies that refused the
 negative bound itself, took a fraction for its integer part or let an
 unsigned width hold one more bit failed `signed_low`, `fraction` and
 `octet_past`, the last also through the drawn integers alone. The runner
 checks the two lines
 `decimals: 28 cases and 10 in other modes, 1000 drawn, 421 past their precision`
-and `integers: 31 cases, 400 drawn, 104 in range`.
+and `integers: 40 cases, 400 drawn, 104 in range`.

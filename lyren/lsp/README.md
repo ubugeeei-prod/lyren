@@ -295,14 +295,14 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
   checker with the specializer and has its own request protocol.
 
 Next-dialect sources need four more filters. `lsp_parse` is the
-[parse filter](../elaborate/parse.lr) after the five parser sources of
-the [syntax library](../syntax/). `lsp_syntax` joins
+[parse filter](../elaborate/parse.lr) after the five parser sources and
+`integers.lr` of the [syntax library](../syntax/). `lsp_syntax` joins
 `../syntax/arena.lr`, `../elaborate/tree.lr`, [query.lr](query.lr),
 [syntax.lr](syntax.lr), [verdicts.lr](verdicts.lr),
 [outline.lr](outline.lr) and [fixes.lr](fixes.lr), so it loads the tree
 image that `lsp_parse` writes and never parses. `lsp_hover` joins the
-same first three files, `../syntax/text.lr`, `../syntax/numerals.lr`,
-`../syntax/decimal.lr` and [literals.lr](literals.lr). query.lr holds
+same first three files, `../syntax/text.lr`, `../syntax/integers.lr`,
+`../syntax/numerals.lr`, `../syntax/decimal.lr` and [literals.lr](literals.lr). query.lr holds
 what both share: the reply envelope, UTF-16 positions and the search for
 the node at an offset. Each filter defines the result of its own
 requests. `lsp_check` is the

@@ -361,7 +361,7 @@ on one program.
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
-cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
+cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
 cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
