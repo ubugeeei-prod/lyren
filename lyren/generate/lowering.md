@@ -1,0 +1,215 @@
+# Lowering
+
+How the [generator](README.md) turns a checked unit into an S0 program.
+Its [runtime](README.md#runtime) holds the machine named here.
+
+Every generated function takes the machine and returns a status and a
+value. Status 1 means it failed and already dropped what it held.
+
+- **Order.** Evaluate a constructor's fields once, left to right, then
+  request one slot from the selected provider and move the fields into
+  it. A field is a word or a handle, so nothing larger is staged. A
+  constructor without a payload requests no slot: its value is an
+  immediate tag, as chapter 25 permits, so `cons (1, nil)` costs one
+  slot and `nil` alone none, even under `no_alloc`.
+- **Unwinding.** An owned field, an owned local and an installed
+  provider each push an entry. A request or a call that fails opens a
+  group whose first arm undoes the live entries newest first: it drops
+  handles and restores providers, then returns the failure. The rest of
+  the function nests in the second arm.
+- **Handlers.** A handler is an ordinary value. `alloc p` evaluates `p`
+  once and holds its number, so it copies and can be bound, reused and
+  returned, and it reaches what `p` reaches. Making or binding it
+  requests nothing and installs nothing. `attempt` holds nothing.
+- **Scopes.** `with h (e)` evaluates `h` once under the surrounding
+  provider. For `alloc p` it installs `p`, evaluates `e` right there and
+  restores the previous provider on success and in every failure arm.
+  Nothing delays `e` in a thunk, wraps its value or moves a value that
+  `e` merely names to `p`. `let _ := with h;` does the same for the rest
+  of its sequence, and `alloc.in p e` is `with (alloc p) (e)`. A value
+  of another type is no handler: rejected for type.
+- **Failure handlers.** `attempt` runs what it protects in a group of its
+  own. A failure arm inside it ends that group instead of the function
+  and undoes only what the protected part acquired, so the enclosing
+  provider and locals survive. The status and the value form a result,
+  which can only be discarded so far: a discarded result drops its owned
+  value only when the handled computation succeeded.
+- **Ownership.** A use of an owned local moves it and clears its entry,
+  and a second use is rejected. An owned local still held when its scope
+  ends is dropped there. A discarded owned value is dropped at once.
+- **Calls.** Arguments are evaluated once, left to right, under the
+  caller's provider, before the callee runs. Each waits on the unwind
+  stack, an owned one as a live entry and a copy as a dead one, so the
+  call reads them in order from the top. From the call on the callee owns
+  them: their entries leave before the failure arm, and the callee drops
+  an owned input on every exit where it still holds it, the last input
+  first. A declared provider used as a value is its number.
+- **Unit.** `()` holds nothing, so its operand is zero, a unit input
+  takes no parameter of the generated function and a unit argument
+  passes none: `five ()` for `| () : u32 -> 5` calls `lr_five m`. A
+  word where unit is expected, as `five 3`, and unit where a word is, as
+  `next ()` for `| (n : u32) : u32 -> n + 1`, are type errors at the
+  argument, where the checker rejects them too.
+- **Options.** An option of a word is a value of two words, its tag and
+  its payload, in two consecutive variables, and it requests no slot:
+  chapter 25 asks for a handle to a tagged payload only of a directly
+  recursive sum. An input of `option u32` takes two parameters and an
+  argument passes both. A group's status is 1 when it failed, so a group
+  that gives an option gives the tag as its status and the payload as its
+  value, and the tags stay apart from a failure: `none` is 0 and `some` is
+  2. `(1, 0)` still ends every failed group, and the runtime counts any
+  status but 1 as a success. A match reads the tag in S0, and `some x`
+  binds `x` to the payload's variable.
+- **Bools.** A bool is the word 0 or 1, since S0's own `bool` cannot be a
+  generated function's value. `true` and `false` stand for `1` and `0` and
+  take no variable. S0 compares unsigned words with `<` alone, so
+  `a > b` is `b < a` after both operands ran in order, and `a <= b`
+  negates `b < a`:
+  `let v3 := match v2 < v1 with | true -> 0 | false -> 1;`. `!a` is
+  `1 - a`.
+- **Bits.** S0 has no operator on bits, so they become its arithmetic.
+  `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
+  mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,
+  `a | b` or `a ^ b` calls `word_and`, `word_or` or `word_xor`, which only
+  a program that joins bits ends with. `word_and` adds sixteen digits of
+  two bits: digits `a` and `b` have the product 0, 1, 2, 3, 4, 6 or 9,
+  and `177 % (a * b + 1) % 4` is the digit of `a & b` for each. `a | b` is
+  `a + b - word_and a b`, and `a ^ b` takes the shared bits off twice.
+  See their [cost](README.md#limits-and-cost). A count of 32 or more is a type
+  error, as in the checker. A count that is no numeral is unsupported: it
+  needs the check of
+  [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
+  failure this generator does not raise yet.
+- **Logical demand.** `a && b` and `a || b` match the word of `a`. The
+  arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
+  in a group of its own, as a match arm runs, so nothing of a skipped `b`
+  happens and a failure inside it undoes only what `b` acquired before the
+  expression fails and undoes the rest. `b` may not move an owned value
+  from outside, which the deciding arm would still hold. That is
+  unsupported, as for a match arm. The requests of `b` count under
+  `no_heap` and `no_alloc` whether it runs or not, and a call in `b` is
+  checked, so it is no tail call.
+- **Text.** A text value is a word that names its text in the machine,
+  so it copies, and it takes no variable: a literal stands for
+  `(text_of m N "hey")`, which copies the text the first time under the
+  literal's node `N` and finds it there after. The text is what the
+  collect filter decoded with [fragments.lr](../syntax/fragments.lr):
+  escapes read, a multiline literal's framing line breaks and closing
+  indentation gone and a raw literal's bytes kept. The S0 literal spells
+  a quote, a backslash and every byte outside printable ASCII as `\xHH`,
+  which C0 reads as that byte, so `"a\tb"` stands for
+  `(text_of m N "a\x09b")`.
+- **Holes.** A literal with holes makes a new `string` each time it runs,
+  each hole's value rendered between its fragments, as chapter 14 asks.
+  The values come first, left to right: a word in decimal, which
+  `text_word` renders into a text of its own, and a text as it is. Then
+  `text_open` starts the string, `text_put` copies each fragment and each
+  value in source order and `text_close` ends it, so nothing else builds
+  in between and the string lies in one piece. A fragment is a text under
+  the node of the hole after it, or of the literal for the last one, and
+  an empty one puts nothing. A hole of another type is unsupported, and
+  so is a literal with holes where a `str` is checked, which cannot hold
+  new text, as in the checker. `str` and `string` stay
+  two types, as the checker reads them. A literal is a `string`, and
+  where a `str` is checked, a literal in any parentheses lends its text
+  and is a `str`, as `greet "Lyren"` for a `str` input. A match or a
+  sequence there would check its parts against `str`, which the
+  generator does not do yet, so a `string` from one is unsupported, and
+  any other `string`, as an input of `string` passed on, is a type error.
+  `log` takes a `string`, so `log t` of a `str` is a type error too.
+- **Types.** A function is typed by lowering it without output, a callee
+  on its first call, then lowered again with output. Both passes follow
+  the same path. A written result type is the function's type, and the
+  body is checked against it, as text describes. A match that is the
+  body checks each arm against it, as the checker does, so under `: str`
+  the arm `"b"` lends its text. Any other mismatch rejects the function
+  for type.
+- **Recursion.** Only a function that writes its result type may call
+  itself. Such a call has the written type and reads what the previous
+  pass found: the first requests and the regions that the result may
+  reach. Typing repeats until those stop changing. A first request
+  changes once and regions only grow, so a few passes settle them, and
+  limit 4 stops a function that has not settled in 40. A function `turn`
+  with providers `p`, `q` and `t` that calls `turn q t p 0` settles in
+  four passes, and its result may reach all three. A call of another
+  function whose typing is still running, as when two functions call
+  each other, is unsupported recursion. Termination is not checked:
+  [chapter 08](../.x/spec/08-recursion.md) certifies total recursion by
+  a descending argument, or lets a runtime definition carry `diverge`,
+  while the generator accepts `build`, whose argument grows toward its
+  arm `3`, with neither.
+- **Tail calls.** A call that is a match arm's whole body, when the arm
+  holds nothing else, gives the callee's status and value as the arm's,
+  unchecked. A match that is a function's body, when the function holds
+  nothing, gives the selected arm's status and value as the function's.
+  So a function whose body is a match and whose arm calls the function
+  makes an S0 tail call, which runs in constant depth as
+  [rule R044](../.x/spec/index.json#L264) asks of tail calls:
+  `| (n : u32) : u32 -> match n with | 100000 -> n | _ -> count (n + 1)`
+  returns. A call that an arm outlives, as when the arm still holds an
+  owned local or adds to the call's value, stays a step. R044's own
+  case, `even` and `odd` calling each other, waits on mutual recursion.
+- **Restrictions.** `no_heap` and `no_alloc` are build conditions on the
+  work main reaches, not declaration attributes. Each function records
+  its first slot request and its first one that no provider it installed
+  serves, a call reaching its callee's at the call. Under `no_alloc` any
+  request main reaches is rejected for effect, under `no_heap` one the
+  heap would serve. An unreached function never counts.
+- **Regions.** A local provider closes when its scope ends, on every
+  exit. Each variable has the set of providers its value may reach: the
+  local providers its function opened, its inputs and the provider its
+  caller selected. A slot's handle reaches the provider that granted it
+  and whatever its fields reach, and moving a handle to another provider,
+  as `with (alloc r) (x)` does, changes nothing. A handler `alloc a`
+  reaches `a`, so it cannot outlive a local `a` even when it was never
+  installed. A call's result reaches what
+  its callee's summary names, with the arguments and the selected
+  provider in place of the inputs and the caller's provider. A value that
+  reaches a local provider when the provider's scope ends is rejected for
+  region, whatever outlives it, so a longer-lived parent never prolongs a
+  child.
+- **Direct initialization.** `box e` is an ordinary strict call: it
+  evaluates `e`, then requests the box's slot, like a constructor with
+  one field. `box.init e` reserves the box's slot first and runs `e`
+  only when the reservation succeeds, then fills the slot once with its
+  value. A failure of `e` returns the reserved slot, which never held a
+  payload, so it prints no cleanup. The value of `box.init` must own a
+  slot, since the reservation already promises a handle.
+- **Matches.** The subject is evaluated once, then S0 selects one arm.
+  Each arm runs in a group of its own whose floor is the unwind stack as
+  the match found it, like the part that `attempt` protects: a failure
+  inside the arm undoes what the arm acquired, and then the match fails
+  and undoes the rest. Only the selected arm runs, so a destination threads
+  through it: `box.init (match k with | 0 -> leaf 0 | _ -> leaf 1)`
+  reserves the box, then builds one leaf. Every arm gives the type that
+  the match is checked against, or else the first arm's type, as the
+  checker checks each arm against the result that earlier arms fixed.
+  After an arm of `string`, an arm of `str` is unsupported: the checker
+  accepts it where a `str` is expected around the match, which the
+  generator does not see, and rejects it anywhere else. The value
+  reaches what any arm's value reaches. A
+  match without a final `_` or name is rejected for coverage, and C0
+  would refuse a repeated or an unreachable arm, so those are
+  unsupported.
+- **Matches on a sum.** A local subject must still hold its value. The
+  match reads it where it is: `slot_tag` selects the arm by the
+  constructor's tag, and an arm copies its word fields with `slot_word`
+  before its body. Nothing is moved, so the local keeps the value and its
+  scope drops it, as `r+5 s+5 r-5` shows for a leaf read under `s`. A
+  sum that no local holds belongs to the match, which drops it once the
+  selected arm has its value, or with the rest when the match fails:
+  `match sample () with | leaf x -> leaf x | _ -> leaf 9` prints
+  `heap+9` before `heap-N heap-2 heap-1`. Without a final `_` every
+  constructor needs its arm, and a constructor of another sum is a type
+  error.
+- **Consuming matches.** Reading a handle field in place would make it a
+  loan into the value. So when an arm names a handle field, the match
+  consumes its subject instead, as
+  [chapter 26](../.x/spec/26-destruction.md) allows for a value without a
+  custom destructor: a local subject moves into the match, and the local
+  is then moved. An arm that names a handle field reads every handle
+  field of its constructor into a value it owns, under its name or none,
+  then frees the node with `slot_free`, which prints nothing. Any other
+  arm holds the whole value. Each arm drops what it still holds at its
+  end, after its value, so `mirror` of `sample ()` prints
+  `r+2 r-2 r+1 r-1` between the input's `r+N` and the new node's.
