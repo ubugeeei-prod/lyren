@@ -20,43 +20,57 @@ let {public} function :=
       | _ -> function b reached (found + more)
   )
 
-// What the edges give an input so far: nothing, one value or literal plus
-// two, or several.
-let nothing := 0
+// What the edges give an input so far. The table has a value or a literal
+// plus two.
+let given := (
+  | nothing
+  | only u32
+  | several
+)
 
-let several := 1
-
-let given :=
-  | (b : bytes) (v : u32) : u32 -> cells.load b (stand.spare + 2 * v)
+let given_to :=
+  | (b : bytes) (v : u32) : given -> (
+    let x := cells.load b (stand.spare + 2 * v);
+    match x with
+      | 0 -> nothing
+      | 1 -> several
+      | _ -> only (x - 2)
+  )
 
 let set_given :=
-  | (b : bytes) (v x : u32) : u32 -> cells.store b (stand.spare + 2 * v) x
+  | (b : bytes) (v : u32) (to : given) : u32 -> (
+    let x := match to with
+      | nothing -> 0
+      | only n  -> n + 2
+      | several -> 1;
+    cells.store b (stand.spare + 2 * v) x
+  )
 
 let after_inputs :=
   | (b : bytes) (n : u32) : u32 ->
     flow.first_value b n + cells.load b (flow.start b n)
 
 let forget :=
-  | (b : bytes) (reached k : u32) : u32 -> match k = reached with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (reached k : u32) : u32 -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
       let n := flow.nth b reached k;
       let _ := forget_from b (flow.first_value b n) (after_inputs b n);
       forget b reached (k + 1)
     )
 
 let forget_from :=
-  | (b : bytes) (v stop : u32) : u32 -> match v = stop with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (v stop : u32) : u32 -> match v with
+    | _ when v = stop -> 0
+    | _ -> (
       let _ := set_given b v nothing;
       forget_from b (v + 1) stop
     )
 
 let gather :=
-  | (b : bytes) (reached k : u32) : u32 -> match k = reached with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (reached k : u32) : u32 -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
       let (way, left) := flow.nth b reached k |> stand.edges b;
       let _ := edges b way left;
       gather b reached (k + 1)
@@ -73,65 +87,65 @@ let edges :=
     )
 
 let give :=
-  | (b : bytes) (at stop v : u32) : u32 -> match at = stop with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (at stop v : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
       let x := cells.load b at |> stand.resolve b;
-      let _ := match x = v with
-        | true  -> 0
-        | false -> join b (given b v) x |> set_given b v;
+      let _ := match x with
+        | _ when x = v -> 0
+        | _            -> given_to b v |> join b x |> set_given b v;
       give b (at + 2) stop (v + 1)
     )
 
 let join :=
-  | (b : bytes) (old x : u32) : u32 -> match old with
-    | 0 -> x + 2
-    | 1 -> several
-    | _ -> match is_same b (old - 2) x with
-      | true  -> old
-      | false -> several
+  | (b : bytes) (x : u32) (old : given) : given -> match old with
+    | nothing -> only x
+    | only y  -> match y with
+      | _ when is_same b y x -> old
+      | _                    -> several
+    | several -> several
 
 let is_same :=
-  | (b : bytes) (x y : u32) : bool -> match x = y with
-    | true  -> true
-    | false -> match stand.meaning_of x with
+  | (b : bytes) (x y : u32) : bool -> match x with
+    | _ when x = y -> true
+    | _ -> match stand.meaning_of x with
       | stand.other_value -> false
       | stand.known       -> stand.high b x |> is_literal b y (stand.low b x)
 
 let is_literal :=
   | (b : bytes) (x low high : u32) : bool -> match stand.meaning_of x with
     | stand.other_value -> false
-    | stand.known -> match stand.low b x = low with
-      | true  -> stand.high b x = high
-      | false -> false
+    | stand.known -> match low with
+      | _ when stand.low b x = low -> stand.high b x = high
+      | _                          -> false
 
 let settle :=
-  | (b : bytes) (reached k found : u32) : u32 -> match k = reached with
-    | true  -> found
-    | false -> (
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
       let n    := flow.nth b reached k;
       let more := settle_from b (flow.first_value b n) (after_inputs b n) 0;
       settle b reached (k + 1) (found + more)
     )
 
 let settle_from :=
-  | (b : bytes) (v stop found : u32) : u32 -> match v = stop with
-    | true  -> found
-    | false -> (
-      let more := match stand.resolve b v = v with
-        | false -> 0
-        | true  -> match given b v with
-          | 0 -> 0
-          | 1 -> 0
-          | _ -> given b v - 2 |> stand.resolve b |> replace b v;
+  | (b : bytes) (v stop found : u32) : u32 -> match v with
+    | _ when v = stop -> found
+    | _ -> (
+      let more := match v with
+        | _ when stand.resolve b v = v -> match given_to b v with
+          | nothing -> 0
+          | only x  -> stand.resolve b x |> replace b v
+          | several -> 0
+        | _                            -> 0;
       settle_from b (v + 1) stop (found + more)
     )
 
 // The value can stand for this input by now.
 let replace :=
-  | (b : bytes) (v x : u32) : u32 -> match x = v with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (v x : u32) : u32 -> match x with
+    | _ when x = v -> 0
+    | _ -> (
       let _ := stand.set b v x;
       1
     )
