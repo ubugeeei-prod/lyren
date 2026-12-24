@@ -76,9 +76,9 @@ files. The second starts with the first six of them.
 24. [variants.lyr](variants.lyr) checks the patterns on a sum.
 25. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-25. [products.lyr](products.lyr) checks products, their types and the
+26. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-26. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+27. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -93,13 +93,13 @@ The settling filter goes on after masks.lyr with these files.
    subject and that each is reachable.
 6. [external.lyr](external.lyr) checks an external binding's metadata
    record.
-6. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
+7. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
    below the length.
-7. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
-8. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
+8. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
+9. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
    layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
    writes with it. The evaluator and the generator join both files too.
-9. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
+10. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
    the checks in the order in which the checker left them.
 
 A rule belongs in the settling filter when it only reads types that the
@@ -113,7 +113,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-169,200 bytes and 43,600 tokens, the settling filter 67,200 bytes
+170,500 bytes and 43,800 tokens, the settling filter 67,500 bytes
 and 18,300 tokens, and the parse filter 89,300 bytes and 24,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -359,9 +359,11 @@ lends `xs` while the index runs. An element that is a loan itself is no loan
 of `xs`, so `fail xs[0]` may carry it out of the clause that owns `xs`. By
 [chapter 30](../.x/spec/30-execution.md#operation-preconditions) the index is
 below the length. A numeral or a `fin m` settles that: `xs[3]` of an
-`array u8 3` is a type error, also where the program never reads it. A
-`u32` index is unsupported, since no guard gives evidence here and nothing
-checks a bound at run time. Indexing a text is a type error, by
+`array u8 3` is a type error, also where the program never reads it. Any
+other integer needs a guard around it or a mask that proves the bound, as
+an explicit conversion does: `n when n < 4 -> xs[n]`, `xs[i & 3]`, and for a
+signed `n` also `n >= 0`. Without a proof it is unsupported, since nothing
+checks a bound at run time yet. Indexing a text is a type error, by
 [chapter 14](../.x/spec/14-data.md#text-representations). No chapter says
 whether an array copies, so a second use by value is unsupported, as it is for
 a sum. [Chapter 10](../.x/spec/10-elaboration.md#application) lends the
