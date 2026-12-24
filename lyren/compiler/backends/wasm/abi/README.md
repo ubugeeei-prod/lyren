@@ -154,9 +154,12 @@ version. Otherwise it is `worlds.refused` for one of these faults:
 | `worlds.another_version locked` | The world has the interface as `locked`, with another version |
 | `worlds.not_in_world` | The world does not have the interface |
 
-Versions follow the [rule for packages](../../../../.x/spec/44-packages.md#resolution-inputs).
-Nothing is compatible by itself, so a later patch is another version. A
-preview release such as `0.3.0-rc-1` binds only to itself. The module name
+A version has the form that
+[WIT](https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md)
+takes from SemVer: three numbers, then perhaps a preview release or a build.
+As [for packages](../../../../.x/spec/44-packages.md#resolution-inputs),
+nothing is compatible by itself, so a later patch is another version. A
+preview release such as `0.3.0-rc.1` binds only to itself. The module name
 `wasi_snapshot_preview1` has no version, so a component does not fall back
 to Preview 1.
 
@@ -180,7 +183,7 @@ their views apart. Nothing forces a host to ask before it reads.
 
 This backend emits no component, so no guest of its own holds a handle or
 imports an interface yet. Nothing reads a world from a WIT file or the
-imports from a component.
-The number of a call is the caller's, which has to give each call in
-progress its own. Destructors, calls between two components and asynchronous
-calls are not modeled.
+imports from a component. What follows the three numbers of a version is
+compared, but its form is not checked. The number of a call is the caller's,
+which has to give each call in progress its own. Destructors, calls between
+two components and asynchronous calls are not modeled.

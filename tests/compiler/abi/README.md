@@ -274,14 +274,14 @@ since its slot holds what the table counts and could pass for one. A third
 handle is refused as full. Of two freed indices the last one comes back
 first.
 
-The adjacent imports bind to a world of five names. An interface binds only
+The adjacent imports bind to a world of six names. An interface binds only
 with the version that is locked, not with a later or earlier patch, another
 minor or another major version. One interface is locked in two versions and
-binds with both. A preview release binds only with its whole suffix. A name
-that is shorter or longer than one of the world is another interface. A name
-without three numbers is unversioned, as is one with a leading zero, a
-fourth number or another suffix, and the module name of Preview 1. Such a
-name does not bind even to a world that has it.
+binds with both. A preview release and a build bind only when the whole
+version is the same. A name that is shorter or longer than one of the world
+is another interface. A name without three numbers is unversioned, as is one
+with a leading zero or a fourth number, and the module name of Preview 1.
+Such a name does not bind even to a world that has it.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
