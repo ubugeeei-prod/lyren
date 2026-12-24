@@ -1,45 +1,30 @@
 // Share the native suite's third-generation compiler and lowerer.
-let fixture :=
-  | (name : bytes) -> append_bytes "tests/compiler/doc/" name
 
-let render_fixture :=
-  | (dir filter library source : bytes) -> (
-    let unit     := append_bytes dir "doc-unit.lyr";
-    let expanded := append_bytes dir "doc-ascii.lyr";
-    let output   := append_bytes dir "doc-output";
-    let _        := join (alloc 16384) unit library "" source;
-    let _        := run dir filter unit expanded 0;
-    let program  := compile dir expanded "doc-page";
-    let _        := run dir program "/dev/null" output 0;
-    output
-  )
-
-let check_pages :=
-  | (dir filter library : bytes) -> (
-    let intro  := render_fixture dir filter library "lyren/.x/examples/intro.lyr";
-    let _      := identical (fixture "intro.html") intro;
-    let sample := render_fixture dir filter library (fixture "escape.lyr");
-    let _      := identical (fixture "escape.html") sample;
-    let errors := render_fixture dir filter library (fixture "reject.lyr");
-    let _      := identical (fixture "reject.txt") errors;
-    let large  := render_fixture dir filter library (fixture "large.lyr");
-    let fd     := checked (open_file large 0 0) large;
-    let total  := measure fd (alloc 8192) 0;
-    let _      := checked (host_close fd) large;
-    require (total = 1376498) "Unexpected large page size"
-  )
-
-// The type definitions stand before the fixture, so an offset counts them.
-let type_error :=
-  | (dir leaf expected : bytes) -> (
-    let unit  := append_bytes dir "doc-invalid.lyr";
-    let types := "lyren/std/doc/document.lyr";
-    let _     := join (alloc 2048) unit types "" (fixture leaf);
-    observe_file dir (append_bytes dir "c3") unit 1 expected
+let main :=
+  | (_ : u32) -> (
+    let _       := select_output 2;
+    let dir     := append_bytes (path_arg 2) "/";
+    let unit    := append_bytes dir "doc-filter.lyr";
+    let utf8    := "lyren/std/text/utf8.lyr";
+    let buf     := alloc 16384;
+    let _       := join buf unit utf8 "" "lyren/std/doc/source.lyr";
+    let filter  := compile dir unit "doc-filter";
+    let _       := check_filter dir filter;
+    let _       := check_buffer dir buf;
+    let _       := check_api dir;
+    let checks  := append_bytes dir "doc-check.lyr";
+    let types   := "lyren/std/doc/document.lyr";
+    let _       := join buf checks utf8 types "lyren/std/doc/check.lyr";
+    let library := append_bytes dir "doc-library.lyr";
+    let _       := join buf library checks "" "lyren/std/doc/html.lyr";
+    let _       := check_pages dir filter library;
+    let _       := type_error dir "types/misplaced_heading.lyr" "E11@1061\n";
+    let _       := type_error dir "types/raw_language.lyr" "E11@1001\n";
+    type_error dir "types/raw_link.lyr" "E11@995\n"
   )
 
 let check_filter :=
-  | (dir filter : bytes) -> (
+  | (dir filter : bytes) : u32 -> (
     let _       := observe dir filter "\x00"         1 "";
     let _       := observe dir filter "\xe3\x81"     1 "";
     let _       := observe dir filter "\xc0\x80"     1 "";
@@ -50,7 +35,7 @@ let check_filter :=
   )
 
 let check_buffer :=
-  | (dir buf : bytes) -> (
+  | (dir buf : bytes) : u32 -> (
     let unit    := append_bytes dir "doc-buffer.lyr";
     let library := "lyren/std/doc/buffer.lyr";
     let _       := join buf unit library "" (fixture "buffer.lyr");
@@ -63,73 +48,12 @@ let check_buffer :=
     observe dir tool "F" 1 ""
   )
 
-// Write text into a buffer at a byte offset and return the offset after it.
-let place :=
-  | (target : bytes, at : u32, text : bytes) : u32 -> copy_into target at text 0
-
-let place_lines :=
-  | (target : bytes) (at : u32) (line : bytes) (count : u32) : u32 -> match count with
-    | 0 -> at
-    | _ -> place_lines target (place (target, at, line)) line (count - 1)
-
-let api_head :=
-  | (_ : u32) -> append_bytes
-    "<!doctype html>\n<meta charset=utf-8>\n"
-    "<title>Lyren API</title>\n<main><h1>Lyren API</h1>\n"
-
-let api_page :=
-  | (sections : bytes) -> (
-    let head := api_head 0;
-    let page := alloc (size head + size sections + 8);
-    let at   := place (page, place (page, 0, head), sections);
-    let _    := place (page, at, "</main>\n");
-    page
-  )
-
-// One signature fills the input limit, so its lines are the largest work.
-let wide_source :=
-  | (extra : bytes) -> (
-    let head := "/// Fills the input.\nlet wide :\n";
-
-    let source := alloc (81919 + size extra);
-    let types  := place_lines source (place (source, 0, head)) "  u32 ->\n" 9098;
-    let _      := place (source, place (source, types, "  u32"), extra);
-    source
-  )
-
-let wide_page :=
-  | (_ : u32) -> (
-    let head  := api_head 0;
-    let title := "<section><h2><code>wide</code></h2><pre><code>let wide :";
-    let tail  := "\n  u32</code></pre><pre>Fills the input.</pre></section>\n";
-    let line  := "\n  u32 -&gt;";
-    let frame := size head + size title + (size tail + 8);
-    let page  := alloc (frame + size line * 9098);
-    let at    := place (page, place (page, 0, head), title);
-    let types := place_lines page at line 9098;
-    let _     := place (page, place (page, types, tail), "</main>\n");
-    page
-  )
-
-// A clause on the line of := shows its head where lyren fmt lays it out, so
-// both layouts give the same page. The untyped clause shows nothing.
-let check_inline_heads :=
-  | (dir docs : bytes) -> (
-    let head    := "<section><h2><code>h</code></h2><pre><code>let h\n";
-    let shown   := append_bytes head "  | (s : bytes) : u32</code></pre>";
-    let page    := api_page (append_bytes shown "<pre>i</pre></section>\n");
-    let clauses := "  | (s : bytes) : u32 -> size s\r\n  | n -> n\r\n";
-    let laid    := append_bytes "/// i\r\nlet h :=\r\n" clauses;
-
-    let _      := observe dir docs laid 0 page;
-    let inline := "/// i\r\nlet h := | (s : bytes) : u32 -> size s\r\n  | n -> n\r\n";
-
-    observe dir docs inline 0 page
-  )
+let fixture :=
+  | (name : bytes) : bytes -> append_bytes "tests/compiler/doc/" name
 
 // Typed signatures from source alone, including CRLF, UTF-8 and the limit.
 let check_api :=
-  | (dir : bytes) -> (
+  | (dir : bytes) : u32 -> (
     let docs  := compile_program dir "lyren/docs/docs.lyr" "api-docs";
     let page  := append_bytes dir "api-page";
     let _     := run dir docs (fixture "signatures.lyr") page 0;
@@ -156,25 +80,102 @@ let check_api :=
     observe dir docs (wide_source "\n") 1 over
   )
 
-let main :=
-  | (_ : u32) -> (
-    let _       := select_output 2;
-    let dir     := append_bytes (path_arg 2) "/";
-    let unit    := append_bytes dir "doc-filter.lyr";
-    let utf8    := "lyren/std/text/utf8.lyr";
-    let buf     := alloc 16384;
-    let _       := join buf unit utf8 "" "lyren/std/doc/source.lyr";
-    let filter  := compile dir unit "doc-filter";
-    let _       := check_filter dir filter;
-    let _       := check_buffer dir buf;
-    let _       := check_api dir;
-    let checks  := append_bytes dir "doc-check.lyr";
-    let types   := "lyren/std/doc/document.lyr";
-    let _       := join buf checks utf8 types "lyren/std/doc/check.lyr";
-    let library := append_bytes dir "doc-library.lyr";
-    let _       := join buf library checks "" "lyren/std/doc/html.lyr";
-    let _       := check_pages dir filter library;
-    let _       := type_error dir "types/misplaced_heading.lyr" "E11@1061\n";
-    let _       := type_error dir "types/raw_language.lyr" "E11@1001\n";
-    type_error dir "types/raw_link.lyr" "E11@995\n"
+let api_page :=
+  | (sections : bytes) : bytes -> (
+    let head := api_head 0;
+    let page := alloc (size head + size sections + 8);
+    let at   := place (page, place (page, 0, head), sections);
+    let _    := place (page, at, "</main>\n");
+    page
+  )
+
+let api_head :=
+  | (_ : u32) : bytes -> append_bytes
+    "<!doctype html>\n<meta charset=utf-8>\n"
+    "<title>Lyren API</title>\n<main><h1>Lyren API</h1>\n"
+
+// Write text into a buffer at a byte offset and return the offset after it.
+let place :=
+  | (target : bytes, at : u32, text : bytes) : u32 -> copy_into target at text 0
+
+// A clause on the line of := shows its head where lyren fmt lays it out, so
+// both layouts give the same page. The untyped clause shows nothing.
+let check_inline_heads :=
+  | (dir docs : bytes) : u32 -> (
+    let head    := "<section><h2><code>h</code></h2><pre><code>let h\n";
+    let shown   := append_bytes head "  | (s : bytes) : u32</code></pre>";
+    let page    := api_page (append_bytes shown "<pre>i</pre></section>\n");
+    let clauses := "  | (s : bytes) : u32 -> size s\r\n  | n -> n\r\n";
+    let laid    := append_bytes "/// i\r\nlet h :=\r\n" clauses;
+
+    let _      := observe dir docs laid 0 page;
+    let inline := "/// i\r\nlet h := | (s : bytes) : u32 -> size s\r\n  | n -> n\r\n";
+
+    observe dir docs inline 0 page
+  )
+
+// One signature fills the input limit, so its lines are the largest work.
+let wide_source :=
+  | (extra : bytes) : bytes -> (
+    let head := "/// Fills the input.\nlet wide :\n";
+
+    let source := alloc (81919 + size extra);
+    let types  := place_lines source (place (source, 0, head)) "  u32 ->\n" 9098;
+    let _      := place (source, place (source, types, "  u32"), extra);
+    source
+  )
+
+let place_lines :=
+  | (target : bytes) (at : u32) (line : bytes) (count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> place_lines target (place (target, at, line)) line (count - 1)
+
+let wide_page :=
+  | (_ : u32) : bytes -> (
+    let head  := api_head 0;
+    let title := "<section><h2><code>wide</code></h2><pre><code>let wide :";
+    let tail  := "\n  u32</code></pre><pre>Fills the input.</pre></section>\n";
+    let line  := "\n  u32 -&gt;";
+    let frame := size head + size title + (size tail + 8);
+    let page  := alloc (frame + size line * 9098);
+    let at    := place (page, place (page, 0, head), title);
+    let types := place_lines page at line 9098;
+    let _     := place (page, place (page, types, tail), "</main>\n");
+    page
+  )
+
+let check_pages :=
+  | (dir filter library : bytes) : u32 -> (
+    let intro  := render_fixture dir filter library "lyren/.x/examples/intro.lyr";
+    let _      := identical (fixture "intro.html") intro;
+    let sample := render_fixture dir filter library (fixture "escape.lyr");
+    let _      := identical (fixture "escape.html") sample;
+    let errors := render_fixture dir filter library (fixture "reject.lyr");
+    let _      := identical (fixture "reject.txt") errors;
+    let large  := render_fixture dir filter library (fixture "large.lyr");
+    let fd     := checked (open_file large 0 0) large;
+    let total  := measure fd (alloc 8192) 0;
+    let _      := checked (host_close fd) large;
+    require (total = 1376498) "Unexpected large page size"
+  )
+
+let render_fixture :=
+  | (dir filter library source : bytes) : bytes -> (
+    let unit     := append_bytes dir "doc-unit.lyr";
+    let expanded := append_bytes dir "doc-ascii.lyr";
+    let output   := append_bytes dir "doc-output";
+    let _        := join (alloc 16384) unit library "" source;
+    let _        := run dir filter unit expanded 0;
+    let program  := compile dir expanded "doc-page";
+    let _        := run dir program "/dev/null" output 0;
+    output
+  )
+
+// The type definitions stand before the fixture, so an offset counts them.
+let type_error :=
+  | (dir leaf expected : bytes) : u32 -> (
+    let unit  := append_bytes dir "doc-invalid.lyr";
+    let types := "lyren/std/doc/document.lyr";
+    let _     := join (alloc 2048) unit types "" (fixture leaf);
+    observe_file dir (append_bytes dir "c3") unit 1 expected
   )
