@@ -210,6 +210,7 @@ let again :=
       | _ when busy s |> slots.has number -> s
       | _ when poisoned s                 -> decide (act.failure number) s
       | _ when number < attempts -> unmark slots.failed number s
+        |> unmark slots.unclean number
         |> record history.retry number
         |> enter (pausing (number, at + pause))
         |> judge aim at
@@ -234,9 +235,17 @@ let terms_of :=
   | (retry how : plan) : terms -> how
   | _                          -> terms (attempts := 1)
 
+// No success gets out after a cleanup that failed.
+let decide :=
+  | (end : act.outcome) (s : scope) : scope -> match act.delivered end with
+    | [] -> end_with end s
+    | [_, .._] -> match all slots.unclean s with
+      | []           -> end_with end s
+      | [first, .._] -> end_with (act.unclean first) s
+
 // The other failures are kept, every child that runs is told to stop, and the
 // values that nobody gets are released.
-let decide :=
+let end_with :=
   | (end : act.outcome) (s : scope) : scope -> note (act.decide end) s
     |> keep_all (all slots.failed s |> slots.without (act.primary end))
     |> stop_all (all slots.running s)
@@ -344,27 +353,32 @@ let pay :=
       | false -> s
       | true  -> unmark slots.owing child s |> note (act.release child) |> pay child
 
+// One cleanup of a child failed. What else it owes is still to do.
 let break :=
   | (child : u32) (s : scope) : scope -> (
-    let what := match lock_of s |> lock.writing child with
-      | true  -> history.rollback
-      | false -> history.cleanup;
-    lock_of s
+    let after := lock_of s
       |> lock.leave child
       |> locked s
-      |> unmark slots.owing child
-      |> unmark slots.stopping child
-      |> spoil what child
+      |> unmark slots.stopping child;
+    match lock_of s |> lock.writing child with
+      | true  -> spoil history.rollback child after
+      | false -> unmark slots.owing child after |> spoil history.cleanup child
   )
 
 // A failed cleanup takes the place of a success that nobody has yet. Another
-// outcome stays, and the failure goes to the history.
+// outcome stays, and the failure goes to the history. If there is no outcome
+// yet, the first one waits for it.
 let spoil :=
   | (what : history.kind) (child : u32) (s : scope) : scope ->
     match promised (phase_of s) with
-      | [] -> record what child s
+      | [] -> record what child s |> suspect child
       | [_, .._] -> release_all (all slots.held s) s
         |> enter (closing (act.unclean child))
+
+let suspect :=
+  | (child : u32) (s : scope) : scope -> match all slots.unclean s with
+    | []       -> mark slots.unclean child s
+    | [_, .._] -> s
 
 let promised :=
   | (closing end : phase) : [u32] -> act.delivered end
