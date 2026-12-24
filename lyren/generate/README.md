@@ -442,9 +442,9 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 101,500 of the 143,359 input bytes and
-about 27,200 of the 36,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,900 bytes and about 12,000 tokens with the
+The generator's trimmed unit has 103,200 of the 143,359 input bytes and
+about 27,700 of the 36,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 45,300 bytes and about 12,400 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,

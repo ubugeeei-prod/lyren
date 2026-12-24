@@ -571,10 +571,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 113,400 of the
-143,359 bytes and about 30,400 of the 36,998 tokens that the
+Trimmed as the replays build them, the run filter takes 115,100 of the
+143,359 bytes and about 30,900 of the 36,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 38,300 bytes and about 10,800 tokens. A written byte
+the lexer's text decoder, 39,600 bytes and about 11,200 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.

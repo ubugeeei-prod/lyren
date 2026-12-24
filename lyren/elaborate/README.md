@@ -98,8 +98,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-128,000 bytes and 33,100 tokens, the settling filter 62,300 bytes
-and 17,200 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
+130,100 bytes and 33,700 tokens, the settling filter 66,000 bytes
+and 18,300 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -199,17 +199,14 @@ used that way.
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
+| `let c_header := layout c header`, `let line := layout (align 64) header` | The record laid out as in C, and aligned to a power of two: see [explicit layouts](#explicit-layouts). |
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
-`ptr t`, `ptr_mut t`, a declared sum with its argument, `provider`, `fin n`, `layout packed t` for a
-record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
+`ptr t`, `ptr_mut t`, a declared sum with its argument, `provider`, `fin n`, `layout packed t`,
+`layout c t` or `layout (align n) t` for a record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
 loan, which the effect `state r` may name after it.
-The packed layout is a distinct type whose representation is the
-record's, so `wire_header (magic := 1,)` constructs one, but a `header`
-and a `layout packed header` do not convert. Only the packed modifier is
-read here; `layout c` and `layout (align n)` remain unsupported. A
-function may name the effects of the call that saturates it after its
+A function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 `async`, `fail`, `diverge`, `random`, `alloc` and `unsafe`. The prelude
 supplies `true`, `false`, `some`, `none`, `cell : a -> cell a`,
@@ -257,6 +254,28 @@ matches through a loan, as chapter 26 says how a projection reads
 through one, so `some n` against a `ref (option u8)` is unsupported,
 not a type error.
 
+### Explicit layouts
+
+An explicit layout is a distinct type whose representation is the
+record's, so `wire_header (magic := 1,)` constructs one, but a `header`, a
+`layout packed header`, a `layout c header` and a `layout (align 8) header`
+do not convert, and two alignments make two types. A field of each reads by
+value when it copies. A shared use of a packed field, as an argument for a
+`ref` input, is unsupported, since no chapter gives a reference to a field
+at any address.
+
+The fields of `layout c t` must be ones that
+[chapter 35](../.x/spec/35-abi.md#native) permits in a C record: integers
+of 8, 16, 32 and 64 bits, `f32`, `f64`, thin pointers, `new t` over one of
+these and records under `layout c`. A `bool`, whose place a `u8` takes
+there, an option, a `fin`, an integer of another width, `f16`, `f128`, a
+function and a packed record are rejected at the field's type. A text, a
+slice, a sum, an owner of storage, a plain record and an aligned one are
+unsupported there. The n of `layout (align n) t` is a power of two in
+decimal, at least the alignment of every field. No chapter says what
+another n means, so it is unsupported, and so is a field whose alignment is
+not known.
+
 ### Layout queries
 
 `mem.size_of t` and `mem.align_of t` give the size and the alignment of
@@ -276,8 +295,10 @@ let main :=
 
 The program gives 6. A query answers for `bool`, `u8` to `u64`, `i8` to
 `i64`, `f32`, `f64`, `fin n`, an option of these, a thin `ref`, `mut`,
-`ptr` or `ptr_mut`, `layout packed t`, and `new t` and aliases of any of
-them. `mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
+`ptr` or `ptr_mut`, `layout packed t`, `layout c t`, and `new t` and
+aliases of any of them. `mem.align_of` also answers for
+`layout (align n) t`, whose size and offsets depend on the open order of
+its fields. `mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
 Everything else is `unsupported type` rather than a number that could be
 wrong: a record without `layout`, since
 [chapter 40](../.x/spec/40-reflection.md) leaves the order of its fields to the
