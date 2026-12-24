@@ -321,6 +321,19 @@ occurrences and every run must restore the original arena cursor.
 | 80 | Recheck 4,294,967,296 at `nat` | 0, K |
 | 81 | Remove the `nat` mark from `7` declared as `nat` | 1, E38@4 and LF |
 | 82 | Mark the `u32` result of a function as `nat` | 1, E38@4 and LF |
+| 83 | Form `path x y` in `type 0` for two nats | 0, K |
+| 84 | Claim that this path type lives in `type 1` | 1, E38@4 and LF |
+| 85–86 | End it in a boolean or give it the carrier `u32` | 1, E38@4 and LF |
+| 87 | Start it at a free variable | 1, E38@4 and LF |
+| 88 | Return an assumed path from x to y | 0, K |
+| 89 | Return `refl` at x in its place | 1, E38@4 and LF |
+| 90 | Check `refl` at `path x x` | 0, K |
+| 91 | Give that `refl` the carrier `u32` | 1, E38@4 and LF |
+| 92 | Claim that `refl` is a nat | 1, E38@4 and LF |
+
+Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
+of the call `path x y` shares the original one. Without the kernel's check
+of a left endpoint case 87 gives K, and without that of a right one case 85.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

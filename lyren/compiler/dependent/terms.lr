@@ -1,6 +1,8 @@
 // Semantic terms reuse the leaf, application, Pi and lambda tags.
 // 15 = level (base variable or zero, offset), 16 = maximum,
-// 17 = prenex schema, 18 = environment cell, 19 = (value, type).
+// 17 = prenex schema, 18 = environment cell, 19 = (value, type),
+// 36 = path (carrier, endpoints), which is refl at the left endpoint
+// when the right one is zero.
 // A neutral variable is identified by its allocation, never its spelling.
 let fresh :=
   | (b : bytes) -> node b 1 0 0 0 0
@@ -39,17 +41,40 @@ let bucket :=
   | (b : bytes) (id : u32) -> globals (third b id)
 
 // After lexical and global names, the prelude supplies nat (34) and
-// usage (35) in type 0. Base 37 spellings of five letters are exact.
+// usage (35) in type 0. Its refl (37) and path (38) have no type of
+// their own: an expected path type gives refl one, and a left endpoint
+// gives path one. Base 37 spellings of five letters are exact.
 let prelude :=
   | (b : bytes) (id : u32) -> (
     let hash := third b id;
     let kind := match first b id with
       | 3 when hash == 69876     -> 34
       | 5 when hash == 109665378 -> 35
+      | 4 when hash == 2792994   -> 37
+      | 4 when hash == 2686726   -> 38
       | _                        -> 0;
     match kind with
-      | 0 -> 0
-      | _ -> typed b (node b kind 0 0 0 0) (universe b (level b 0 0))
+      | 0                -> 0
+      | _ when 36 < kind -> typed b 0 (node b kind 0 0 0 0)
+      | _                -> typed b (node b kind 0 0 0 0) (universe b (level b 0 0))
+  )
+
+// The prelude's refl checks against a path type only. It keeps the
+// carrier and the left endpoint, and its type path x x, which its
+// occurrence records, must convert to the expected path x y. Any other
+// expected type, or none, gives refl no type (E38).
+let reflexivity :=
+  | (b : bytes) (term expected : u32) -> (
+    let carrier := first b expected;
+    let endpoint := second b expected;
+    match tag_of b expected with
+      | 36 -> (
+        let ty := node b 36 0 carrier endpoint endpoint;
+        let entry := typed b (node b 36 0 carrier endpoint 0) ty;
+        let fact := remember_entry b term entry;
+        entry
+      )
+      | _  -> reject_at b 38 term
   )
 
 // While a signature checks, the word at 65600 holds the chain of level
@@ -239,6 +264,12 @@ let implicit_input :=
     | 17 -> (braces b (first b ty)) == 1
     | _  -> false
 
+// An implicit input of the expected type that the clause does not bind.
+let unbound_implicit :=
+  | (b : bytes) (arm expected : u32) : bool -> match implicit_input b expected with
+    | true  -> (braces b arm) == 0
+    | false -> false
+
 // The level variable u of a domain type u, else zero.
 let level_of :=
   | (b : bytes) (domain : u32) -> match tag_of b domain with
@@ -263,22 +294,33 @@ let domain_of :=
     | _ when (first b (second b env)) == key -> second b (second b env)
     | _ -> domain_of b (third b env) key
 
+let scalar_type :=
+  | 5 -> true
+  | 6 -> true
+  | _ -> false
+
+// The prelude's nat and usage inhabit type 0 like the two scalars.
+let primitive_type :=
+  | 34   -> true
+  | 35   -> true
+  | kind -> scalar_type kind
+
 // The level of the universe that holds a type: the level of a variable's
 // domain in env, one above the level of a universe, zero for u32, bool,
-// nat and usage, and for a function type the maximum of its domain's sort
-// and of its codomain's with the input bound to that domain. Any other
-// sort is unknown here (zero).
+// nat and usage, the sort of the carrier of a path type, and for a
+// function type the maximum of its domain's sort and of its codomain's
+// with the input bound to that domain. Any other sort is unknown here
+// (zero).
 let sort_of :=
   | (b : bytes) (env ty : u32) : u32 -> (
     let depth := enter b;
 
-    let result := match tag_of b ty with
+    let kind := tag_of b ty;
+    let result := match kind with
       | 1  -> rank_in b (domain_of b env ty)
       | 3  -> shift b (first b ty) 1
-      | 5  -> level b 0 0
-      | 6  -> level b 0 0
-      | 34 -> level b 0 0
-      | 35 -> level b 0 0
+      | _ when primitive_type kind -> level b 0 0
+      | 36 -> sort_of b env (first b ty)
       | 11 -> (
         let left := sort_of b env (second b ty);
 

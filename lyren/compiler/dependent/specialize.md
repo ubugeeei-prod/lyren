@@ -28,7 +28,9 @@ application and functions that compute types.
 
 Only runtime work reachable from that value enters the output. Levels,
 types and statically known higher-order calls disappear during normalization.
-There is no runtime dictionary, closure or generic dispatch.
+There is no runtime dictionary, closure or generic dispatch. A
+[path or refl](paths.md) used only as evidence disappears with them,
+as in [paths.lr](../../../tests/dependent/specialize/paths.lr).
 
 ## Sharing during checking
 

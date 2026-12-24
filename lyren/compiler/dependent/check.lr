@@ -58,12 +58,6 @@ let split_input :=
       | _ -> reject_at b 41 (second b arm)
   )
 
-// An implicit input of the expected type that the clause does not bind.
-let unbound_implicit :=
-  | (b : bytes) (arm expected : u32) : bool -> match implicit_input b expected with
-    | true  -> (braces b arm) == 0
-    | false -> false
-
 // A clause checked against an implicit input it does not bind takes that
 // input from the expected type, under the signature's name, as in
 // let id : forall {u : level} -> forall {a : type u} -> a -> a := | (x : a) -> x.
@@ -155,6 +149,7 @@ let probe :=
 
 // Only a call head may carry both alternatives into the next application.
 // Every other use must select now, including a body that is never called.
+// Only a call head may also be the prelude's path, before its endpoint.
 let contextual :=
   | (b : bytes) (env term expected : u32) -> (
     let _ := probe b env term expected;
@@ -163,6 +158,7 @@ let contextual :=
     let ty := second b entry;
     match tag_of b ty with
       | 29 -> choose b term entry (domain_at b expected (third b ty)) (at_pos b term)
+      | 38 -> reject_at b 36 term
       | _ when implicit_input b ty -> instantiated b env term entry expected
       | _  -> entry
   )
@@ -342,11 +338,32 @@ let named_call :=
       )
   )
 
+// Spec 11: a path between elements of a fixed type in type u also lives
+// in type u. The prelude's path applied to x is | (y : a) -> path x y at
+// the carrier a of x, so the right endpoint must inhabit a (E37).
+// Endpoints index a type, so x is erased and y has an inferred zero. A
+// carrier whose sort is unknown here leaves the level open (E36). The
+// occurrence of path records its type at this carrier.
+let path_from :=
+  | (b : bytes) (env head arg : u32) -> (
+    let left := infer_at b env arg 0;
+    let carrier := second b left;
+    let rank := sort_of b env carrier;
+    let y := fresh b;
+    let erased := mark_braces b y 2;
+    let ty := node b 11 0 y carrier (universe b rank);
+    let fact := remember b head (node b 11 0 (fresh b) carrier ty);
+    match rank with
+      | 0 -> reject_at b 36 arg
+      | _ -> typed b (node b 12 0 y carrier (node b 36 0 carrier (first b left) y)) ty
+  )
+
 let call :=
   | (b : bytes) (env head arg : u32) -> (
     let fn := synthesize b env head 0;
     let ty := second b fn;
     match tag_of b ty with
+      | 38 -> path_from b env head arg
       // Explicit u32 literals have the same normal form as bare numerals.
       | 3 when (tag_of b head) == 5 -> match tag_of b arg with
         | 2 -> infer b env arg
@@ -485,16 +502,17 @@ let synthesize :=
     let depth := enter b;
 
     let pos := at_pos b term;
-
-    let result := match tag_of b term with
+    let kind := tag_of b term;
+    let result := match kind with
       | _ when failed b -> 0
       | 1  -> (
         let local := lookup b env 0 term;
         let _ := demand b local;
         let entry := resolved b term local;
         match tag_of b (second b entry) with
-          | 4 -> reject b 34 pos
-          | _ -> entry
+          | 4  -> reject b 34 pos
+          | 37 -> reflexivity b term expected
+          | _  -> entry
       )
       // An expected nat keeps the exact value. The copy carries that type
       // to the kernel. Without one a numeral defaults to u32.
@@ -507,10 +525,8 @@ let synthesize :=
         let rank := rank_of b env (first b term);
         typed b (universe b rank) (universe b (shift b rank 1))
       )
-      | 5  -> typed b term (universe b (level b 0 0))
-      | 6  -> typed b term (universe b (level b 0 0))
-      | 7  -> typed b term (node b 6 pos 0 0 0)
-      | 8  -> typed b term (node b 6 pos 0 0 0)
+      | _ when scalar_type kind -> typed b term (universe b (level b 0 0))
+      | _ when (kind - 7) < 2 -> typed b term (node b 6 pos 0 0 0)
       | 10 -> call b env (first b term) (second b term)
       | 11 -> (
         let outer := push_multiplier b 0;
