@@ -454,8 +454,8 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `f32`, `u128` or `await`, is unsupported `name` instead, never out of
-scope, and so is an integer type of another width, as `u24`. The parse filter
+as `u128`, `await` or the `arena` of `alloc (arena 3)`, is unsupported
+`name` instead, never out of scope, and so is an integer type of another width, as `u24`. The parse filter
 leaves the code of its prelude word with each name, so a new word is
 unsupported here without a list to extend. Only a word that means nothing
 where it stands, as `add` alone or `some` as a type, stays out of scope.
