@@ -2,60 +2,15 @@
 let dependent_file :=
   | (leaf : bytes) -> append_bytes "lyren/compiler/dependent/" leaf
 
-// C0 once read at most 81,919 bytes, and the CLI unit adds the grammar scan
-// and the specializer to this core. Drop indentation and whole-line
-// comments as the workspace builder does. The compiled image is the same.
-// Build the filter in a child so its buffers stay out of the caller's arena.
-let trimmed_unit :=
-  | (dir full leaf : bytes) : bytes -> (
-    let unit := append_bytes dir leaf;
-    let pid  := checked (host_fork 0) "trim fork";
-    let _    := match pid with
-      | 0 -> (
-        let trim := compile dir "lyren/build/native/bind_input.lyr" "dependent-trim";
-        let _    := run dir trim full unit false 0;
-        process_exit 0
-      )
-      | _ -> expect_exit pid 0 "dependent trim";
-    unit
-  )
-
 // The sources of //compiler:dependent_core, then display.lyr, which the
 // renderer and the CLI unit need. Units that never call it compile the same
 // functions.
-let checker_leaf :=
-  | 0  -> "arena.lyr"
-  | 1  -> "syntax.lyr"
-  | 2  -> "terms.lyr"
-  | 3  -> "substitution.lyr"
-  | 4  -> "kernel.lyr"
-  | 5  -> "kernel_sums.lyr"
-  | 6  -> "paths.lyr"
-  | 7  -> "pairs.lyr"
-  | 8  -> "sums.lyr"
-  | 9  -> "check.lyr"
-  | 10 -> "facts.lyr"
-  | 11 -> "display.lyr"
-  | _  -> ""
-
-// Write each source and one LF through the caller's 64 KiB buffer, which
-// must hold any one of them whole.
-let stream_checker :=
-  | (fd : u32) (buffer : bytes) (i : u32) : u32 ->
-    match size (checker_leaf i) with
-      | 0 -> checked (host_close fd) "dependent core"
-      | _ -> (
-        let _ := source_part fd buffer (dependent_file (checker_leaf i));
-        let _ := write_part fd "\n" 0 1;
-        stream_checker fd buffer (i + 1)
-      )
-
 let dependent_core :=
-  | (dir buffer : bytes) -> (
-    let full := append_bytes dir "dependent-full.lyr";
-    let fd   := checked (open_file full 577 384) full;
-    let _    := stream_checker fd buffer 0;
-    trimmed_unit dir full "dependent-core.lyr"
+  | (dir : bytes) -> (
+    let terms := "arena syntax terms substitution kernel kernel_sums paths pairs ";
+    let names := append_bytes terms "sums check facts display";
+    let files := source_paths (dependent_file "") names;
+    join_unit files (append_bytes dir "dependent-core.lyr")
   )
 
 let reply_sources :=
@@ -72,5 +27,5 @@ let compile_renderer :=
     let common := reply_sources dir buffer "";
     let render := "lyren/lsp/render.lyr";
     let _      := join buffer source common core render;
-    compile dir source name
+    compile_long dir source name
   )

@@ -1,4 +1,3 @@
-// Join complete source files with one additional LF, preserving all bytes.
 let write_part :=
   | (fd : u32) (buf : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> 0
@@ -29,7 +28,7 @@ let source_part :=
     checked (host_close from) path
   )
 
-// Join the files of a list, whose names are separated by spaces. A name is
+// Write the files of a list, whose names are separated by spaces. A name is
 // a path below root without its extension.
 let source_parts :=
   | (fd : u32) (buf root names : bytes) (at : u32) : u32 ->
@@ -40,17 +39,48 @@ let source_parts :=
         source_parts fd buf root names next
       )
 
+// Write one file behind the other with a line break between them.
+let append_files :=
+  | (buf dest first last : bytes) : u32 -> (
+    let fd := checked (open_file dest 577 384) dest;
+    let _  := source_part fd buf first;
+    let _  := write_part fd "\n" 0 1;
+    let _  := source_part fd buf last;
+    checked (host_close fd) dest
+  )
+
 // Join the files of a unit as lyren build does, see .x/join.sh: each is a
 // closed module, but those behind -- form an open one together. A space or a
-// line feed separates two paths.
+// line feed separates two paths. The list stays beside the unit, so join can
+// read it.
 let join_unit :=
-  | (dir paths unit : bytes) : bytes -> (
-    let error := append_bytes dir "join.err";
+  | (paths unit : bytes) : bytes -> (
+    let _     := save (append_bytes unit ".files") paths;
+    let error := append_bytes unit ".err";
     let args  := arg ("/bin/bash", arg (".x/join.sh", path_args paths 0));
     let _     := expect_exit (spawn args "/dev/null" unit error false) 0 unit;
     let _     := expect ".x/join.sh" error (alloc 0);
     unit
   )
+
+// Join up to three parts. A part is a source or an earlier unit, whose files
+// then stand in its place. An empty path is no part. buf holds one list.
+let join :=
+  | (buf dest first middle last : bytes) : u32 -> (
+    let start := append_bytes (unit_files buf first) (unit_files buf middle);
+    let _     := join_unit (append_bytes start (unit_files buf last)) dest;
+    0
+  )
+
+let unit_files :=
+  | (buf path : bytes) : bytes -> match size path with
+    | 0 -> path
+    | _ -> (
+      let n := read_file (append_bytes path ".files") buf;
+      match 0 - n with
+        | 2 -> append_bytes path " "
+        | _ -> append_bytes (slice buf 0 (checked n path)) " "
+    )
 
 let path_args :=
   | (paths : bytes) (at : u32) : argv -> match list_entry_at paths at with
@@ -80,19 +110,23 @@ let list_entry := (
 
 let list_entry_at :=
   | (names : bytes) (at : u32) : list_entry -> match true with
-    | _ when at < size names -> (
+    | _ when at = size names             -> no_entry
+    | _ when separates (get (names, at)) -> list_entry_at names (at + 1)
+    | _ -> (
       let end := list_entry_end names at;
-      one_entry (slice names at end, end + 1)
+      one_entry (slice names at end, end)
     )
-    | _                      -> no_entry
 
 let list_entry_end :=
-  | (names : bytes) (at : u32) : u32 -> match size names - at with
-    | 0 -> at
-    | _ -> match get (names, at) with
-      | 10 -> at
-      | 32 -> at
-      | _  -> list_entry_end names (at + 1)
+  | (names : bytes) (at : u32) : u32 -> match true with
+    | _ when at = size names             -> at
+    | _ when separates (get (names, at)) -> at
+    | _                                  -> list_entry_end names (at + 1)
+
+let separates : u32 -> bool :=
+  | 10 -> true
+  | 32 -> true
+  | _  -> false
 
 let slice :=
   | (text : bytes) (start stop : u32) : bytes ->
@@ -107,22 +141,6 @@ let fill_slice :=
         fill_slice text start copy (k + 1)
       )
 
-let join :=
-  | (buf dest first middle last : bytes) : u32 -> (
-    let fd := checked (open_file dest 577 384) dest;
-    let lf := "\n";
-    let _  := source_part fd buf first;
-    let _  := write_part fd lf 0 1;
-    let _  := match size middle with
-      | 0 -> 0
-      | _ -> (
-        let _ := source_part fd buf middle;
-        write_part fd lf 0 1
-      );
-    let _ := source_part fd buf last;
-    checked (host_close fd) dest
-  )
-
 // Build a lowerer of compact programs. Its generator takes four files, and
 // last_part names a fifth one that gives the programs their input and output.
 let compact_lowerer :=
@@ -131,7 +149,7 @@ let compact_lowerer :=
     let shared := "linux_x64 linux_code linux_records linux_segments";
     let paths  := append_bytes (source_paths native shared) native;
     let unit   := append_bytes dir (append_bytes name ".lyr");
-    compile dir (join_unit dir (append_bytes paths last_part) unit) name
+    compile dir (join_unit (append_bytes paths last_part) unit) name
   )
 
 let sources :=
@@ -229,6 +247,13 @@ let trim_unit :=
   | (dir whole unit : bytes) : u32 -> (
     let trim := compile dir "lyren/build/native/bind_input.lyr" "unit-trim";
     run dir trim whole unit false 0
+  )
+
+let compile_long :=
+  | (dir source name : bytes) : bytes -> (
+    let unit := append_bytes source ".trimmed";
+    let _    := trim_unit dir source unit;
+    compile dir unit name
   )
 
 // The compiler that direct_tools builds with the limits of layout_wide.lyr,
