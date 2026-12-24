@@ -1,0 +1,267 @@
+// What a word of 32 bits can be, as its least and its greatest number. The
+// functions go from the bounds of two inputs to those of the result, or back
+// from the result to an input. They can allow too much, but they never leave
+// out a number that number.lyr computes.
+let env.package.graph.words
+
+let env.package.graph.number
+
+let {public} most := 4294967295
+
+let half          := 2147483648
+
+// The bounds of a result, if there is one.
+let {public} result :=
+  | (op xl xh yl yh : u32) : (u32, u32) -> match xh - xl with
+    | 0 when yl = yh -> (
+      let (end, low, _) := number.pair op 0 xl 0 yl 0;
+      match end with
+        | number.defined -> (low, low)
+        | number.trapped -> (0, most)
+    )
+    | _              -> loose op xl xh yl yh
+
+let loose :=
+  | (op xl xh yl yh : u32) : (u32, u32) -> match words.arithmetic_of op with
+    | words.add   -> sum xl xh yl yh
+    | words.sub   -> difference xl xh yl yh
+    | words.mul   -> times xl xh yl yh
+    | words.div_u -> quotient xl xh yl yh
+    | words.rem_u -> rest xl xh yl yh
+    | words.div_s -> match xh with
+      | _ when greater xh yh < half -> quotient xl xh yl yh
+      | _                           -> (0, most)
+    | words.rem_s -> match xh with
+      | _ when greater xh yh < half -> rest xl xh yl yh
+      | _                           -> (0, most)
+    | words.and   -> (0, lesser xh yh)
+    | words.or    -> (greater xl yl, greater xh yh |> filled)
+    | words.xor   -> (0, greater xh yh |> filled)
+    | words.shl   -> match yh - yl with
+      | 0 -> (
+        let unit := yl % 32 |> number.power;
+        times xl xh unit unit
+      )
+      | _ -> (0, most)
+    | words.shr_u -> shifted xl xh yl yh
+    | words.shr_s -> match xh with
+      | _ when xh < half -> shifted xl xh yl yh
+      | _ when xl < half -> (0,  most)
+      | _                -> (xl, most)
+    | words.eq    -> meeting xl xh yl yh |> truth
+    | words.ne    -> meeting xl xh yl yh |> untruth
+    | words.lt_u  -> ascent xl xh yl yh |> truth
+    | words.lt_s  -> (
+      let (sl, sh) := turned xl xh;
+      let (tl, th) := turned yl yh;
+      ascent sl sh tl th |> truth
+    )
+
+// The bounds of the left input, by those of the result and the right input.
+let {public} left :=
+  | (op low high yl yh : u32) : (u32, u32) -> match words.arithmetic_of op with
+    | words.add   -> difference low high yl yh
+    | words.sub   -> sum low high yl yh
+    | words.xor   -> result op low high yl yh
+    | words.and   -> (low, most)
+    | words.or    -> (0, high)
+    | words.div_u -> before low high yl yh
+    | words.rem_u -> (low, most)
+    | words.shr_u -> match yh - yl with
+      | 0 -> (
+        let unit := yl % 32 |> number.power;
+        before low high unit unit
+      )
+      | _ -> (low, most)
+    | words.eq    -> match low with
+      | 0 -> (0, most)
+      | _ -> (yl, yh)
+    | words.ne    -> match high with
+      | 0 -> (yl, yh)
+      | _ -> (0, most)
+    | words.lt_u  -> smaller low high yl yh
+    | words.lt_s  -> (
+      let (tl, th) := turned yl yh;
+      let (sl, sh) := smaller low high tl th;
+      turned sl sh
+    )
+    | words.mul   -> (0, most)
+    | words.div_s -> (0, most)
+    | words.rem_s -> (0, most)
+    | words.shl   -> (0, most)
+    | words.shr_s -> (0, most)
+
+// The bounds of the right input, by those of the result and the left input.
+let {public} right :=
+  | (op low high xl xh : u32) : (u32, u32) -> match words.arithmetic_of op with
+    | words.add   -> difference low high xl  xh
+    | words.sub   -> difference xl  xh   low high
+    | words.xor   -> result op low high xl xh
+    | words.and   -> (low, most)
+    | words.or    -> (0, high)
+    | words.rem_u -> (after low, most)
+    | words.eq    -> match low with
+      | 0 -> (0, most)
+      | _ -> (xl, xh)
+    | words.ne    -> match high with
+      | 0 -> (xl, xh)
+      | _ -> (0, most)
+    | words.lt_u  -> larger low high xl xh
+    | words.lt_s  -> (
+      let (sl, sh) := turned xl xh;
+      let (tl, th) := larger low high sl sh;
+      turned tl th
+    )
+    | words.mul   -> (0, most)
+    | words.div_u -> (0, most)
+    | words.div_s -> (0, most)
+    | words.rem_s -> (0, most)
+    | words.shl   -> (0, most)
+    | words.shr_u -> (0, most)
+    | words.shr_s -> (0, most)
+
+// The least number with only ones that is not below x. The operations on
+// bits stay below it, too.
+let {public} filled :=
+  | (x : u32) : u32 -> filled_from x 0
+
+let filled_from :=
+  | (x ones : u32) : u32 -> match x with
+    | _ when ones < x -> filled_from x (2 * ones + 1)
+    | _               -> ones
+
+let {public} lesser :=
+  | (x y : u32) : u32 -> match x with
+    | _ when x < y -> x
+    | _            -> y
+
+let {public} greater :=
+  | (x y : u32) : u32 -> match x with
+    | _ when x < y -> y
+    | _            -> x
+
+// A sum starts again at 0 behind the greatest number. The bounds only hold
+// if both ends of them did that, or neither.
+let sum :=
+  | (xl xh yl yh : u32) : (u32, u32) -> match xh with
+    | _ when most - yh < xh -> match xl with
+      | _ when most - yl < xl -> (xl + yl, xh + yh)
+      | _                     -> (0, most)
+    | _                     -> (xl + yl, xh + yh)
+
+let difference :=
+  | (xl xh yl yh : u32) : (u32, u32) -> match xl with
+    | _ when xl < yh -> match xh with
+      | _ when xh < yl -> (xl - yh, xh - yl)
+      | _              -> (0, most)
+    | _              -> (xl - yh, xh - yl)
+
+let times :=
+  | (xl xh yl yh : u32) : (u32, u32) -> match product xh yh with
+    | exact n  -> (xl * yl, n)
+    | too_much -> (0, most)
+
+let product_bound := (
+  | exact u32
+  | too_much
+)
+
+let product :=
+  | (x y : u32) : product_bound -> match y with
+    | 0 -> exact 0
+    | _ when most / y < x -> too_much
+    | _                   -> exact (x * y)
+
+// There is only a result if the divisor is not 0.
+let divisor :=
+  | (y : u32) : u32 -> greater y 1
+
+let quotient :=
+  | (xl xh yl yh : u32) : (u32, u32) -> (xl / divisor yh, xh / divisor yl)
+
+let rest :=
+  | (xl xh yl yh : u32) : (u32, u32) -> match xh with
+    | _ when xh < yl -> (xl, xh)
+    | _              -> (0, lesser xh (divisor yh - 1))
+
+let shifted :=
+  | (xl xh yl yh : u32) : (u32, u32) -> match yh with
+    | _ when yl = yh -> (
+      let unit := yl % 32 |> number.power;
+      (xl / unit, xh / unit)
+    )
+    | _ when yh < 32 -> (xl / number.power yh, xh / number.power yl)
+    | _              -> (0, xh)
+
+// The dividend by the bounds of a quotient and its divisor.
+let before :=
+  | (low high yl yh : u32) : (u32, u32) -> (
+    let least := match product low yl with
+      | exact n  -> n
+      | too_much -> 0;
+    match product high yh with
+      | too_much -> (least, most)
+      | exact n  -> (
+        let last := n + (divisor yh - 1);
+        match last with
+          | _ when last < n -> (least, most)
+          | _               -> (least, last)
+      )
+  )
+
+let after :=
+  | (x : u32) : u32 -> match x with
+    | 4294967295 -> x
+    | _          -> x + 1
+
+// The left input of `x < y` with a result from low to high.
+let smaller :=
+  | (low high yl yh : u32) : (u32, u32) -> match high with
+    | 0              -> (yl, most)
+    | _ when low = 0 -> (0,  most)
+    | _              -> (0, divisor yh - 1)
+
+// The right one.
+let larger :=
+  | (low high xl xh : u32) : (u32, u32) -> match high with
+    | 0              -> (0, xh)
+    | _ when low = 0 -> (0, most)
+    | _              -> (after xl, most)
+
+// Signed numbers have the order of unsigned ones once their first bit is the
+// other way round. Bounds with both signs turn into all numbers.
+let turned :=
+  | (low high : u32) : (u32, u32) -> match high / half - low / half with
+    | 0 -> (low + half, high + half)
+    | _ -> (0, most)
+
+// What a comparison gives for the numbers within the bounds.
+let verdict := (
+  | always
+  | never
+  | either
+)
+
+let meeting :=
+  | (xl xh yl yh : u32) : verdict -> match xh with
+    | _ when xh < yl -> never
+    | _ when yh < xl -> never
+    | _ when xl < xh -> either
+    | _ when yl < yh -> either
+    | _              -> always
+
+let ascent :=
+  | (xl xh yl yh : u32) : verdict -> match xh with
+    | _ when xh < yl -> always
+    | _ when xl < yh -> either
+    | _              -> never
+
+let truth : verdict -> (u32, u32) :=
+  | always -> (1, 1)
+  | never  -> (0, 0)
+  | either -> (0, 1)
+
+let untruth : verdict -> (u32, u32) :=
+  | always -> (0, 0)
+  | never  -> (1, 1)
+  | either -> (0, 1)
