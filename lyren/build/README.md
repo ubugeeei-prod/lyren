@@ -273,8 +273,11 @@ again, even one that keeps the rows, and the actions can still be reused.
 
 A successful lint task records one digest per input in `.work/lint.key`.
 Each digest covers the lint tool, path and file contents. The next run
-reads every file and checks changed entries again. Missing or unwritable
-cache files are harmless. Standalone `lyren lint` always runs the linter.
+reads every file and checks changed entries again. Lint tasks that follow
+each other read the files once, so all of them check the same contents. A
+task of another kind between them makes the next one read again. Missing or
+unwritable cache files are harmless. Standalone `lyren lint` always runs the
+linter.
 A task with a rule keeps its own digests, which cover the rule program.
 
 Use wasm1 for a core module with env.read and env.write imports and a run
