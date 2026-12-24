@@ -142,20 +142,29 @@ let chained :=
     | []              -> ""
     | [first, ..rest] -> joined first (chained rest)
 
-// Modules that no emitter writes, each as what follows its header. A
-// reference takes two bytes, here 63 04 in a type that names itself. Read as
-// one byte it moves the types after it, so env.read would seem to have the
-// type of the last one, which is granted, and not the empty type before it.
+// Modules that no emitter writes, each as what follows its header. Only 60
+// starts a function type. A structure with one i32, 5f 01 7f 00, would read
+// as the type of env.write. A reference takes two bytes, here 63 04 in a type
+// that names itself. Read as one byte it moves the types after it, so
+// env.read would seem to have the type of the last one, which is granted, and
+// not the empty type before it. A module name that is one byte longer than
+// the rest of its section would end past the file. A length that is cut after
+// 85 says 5 so far, but no position follows it.
 let section_case :=
   | (k : u32) : (bytes, bytes) -> match k with
-    | 0 -> ("no import section", "")
-    | 1 -> ("an import of a memory", "\x02\x0f\x01\x03env\x06memory\x02\x00\x01")
-    | 2 -> (
+    | 0  -> ("no import section", "")
+    | 1  -> ("an import of a memory", "\x02\x0f\x01\x03env\x06memory\x02\x00\x01")
+    | 2  -> (
       let types  := "\x01\x05\x00\x60\x00\x01\x7f";
       let import := "\x02\x0c\x01\x03env\x04read\x00\x00";
       ("an import of a type beyond the count", joined types import)
     )
-    | 3 -> (
+    | 3  -> (
+      let types  := "\x01\x05\x01\x5f\x01\x7f\x00";
+      let import := "\x02\x0d\x01\x03env\x05write\x00\x00";
+      ("an import whose type is a structure", joined types import)
+    )
+    | 4  -> (
       let empty  := "\x60\x00\x00";
       let itself := "\x60\x01\x63\x04\x00";
       let to_i32 := "\x60\x00\x01\x7f";
@@ -164,12 +173,23 @@ let section_case :=
       ("an import after a type with a reference",
        chained ["\x01\x19\x07", types, import])
     )
-    | 4 -> ("two import sections", "\x02\x01\x00\x02\x01\x00")
-    | 5 -> ("an import beyond the count", "\x02\x0c\x00\x03env\x04read\x00\x00")
-    | 6 -> ("four billion imports in five bytes", "\x02\x05\xff\xff\xff\xff\x0f")
-    | 7 -> ("2^32 imports in five bytes", "\x02\x05\x80\x80\x80\x80\x10")
-    | 8 -> ("an unknown section", "\x0e\x01\x00")
-    | _ -> (
+    | 5  -> (
+      let types  := "\x01\x09\x02\x60\x01\x70\x00\x60\x00\x01\x7f";
+      let import := "\x02\x0c\x01\x03env\x04read\x00\x01";
+      ("an import after a type with a funcref", joined types import)
+    )
+    | 6  -> ("two import sections", "\x02\x01\x00\x02\x01\x00")
+    | 7  -> ("an import beyond the count", "\x02\x0c\x00\x03env\x04read\x00\x00")
+    | 8  -> (
+      let types  := "\x01\x05\x01\x60\x00\x01\x7f";
+      let import := "\x02\x09\x01\x08\x04read\x00\x00";
+      ("an import whose module name leaves the file", joined types import)
+    )
+    | 9  -> ("an import cut in the length of a name", "\x02\x02\x01\x85")
+    | 10 -> ("four billion imports in five bytes", "\x02\x05\xff\xff\xff\xff\x0f")
+    | 11 -> ("2^32 imports in five bytes", "\x02\x05\x80\x80\x80\x80\x10")
+    | 12 -> ("an unknown section", "\x0e\x01\x00")
+    | _  -> (
       let custom := "\x00\x02\x01x";
       let types  := "\x01\x08\x01\x60\x04\x7f\x7e\x7d\x7c\x00";
       let import := "\x02\x0b\x01\x03env\x03mix\x00\x00";
@@ -197,7 +217,7 @@ let line_of :=
     -> (label, resolution_words (imports.resolve granted binary))
 
 // The native import, nine grants to the WASI command, four to the core
-// module, then ten modules with sections of their own and four files.
+// module, then 14 modules with sections of their own and four files.
 let adjacent_case :=
   | (command core : bytes) (k : u32) : (bytes, bytes) -> match true with
     | _ when k = 0  -> ("a native import, nothing granted", native_words 0)
@@ -209,13 +229,13 @@ let adjacent_case :=
       let (label, granted) := core_case (k - 10);
       line_of (joined "the core module, " label) granted core
     )
-    | _ when k < 24 -> (
+    | _ when k < 28 -> (
       let (label, sections) := section_case (k - 14);
       let binary := joined "\x00asm\x01\x00\x00\x00" sections;
       line_of label [read_byte, write_byte, mix] binary
     )
     | _ -> (
-      let (label, file) := file_case command (k - 24);
+      let (label, file) := file_case command (k - 28);
       line_of label [read_byte, write_byte, mix] file
     )
 
@@ -228,7 +248,7 @@ let adjacent_rows :=
 
 let case_rows :=
   | (command core : bytes) (k : u32) : u32 -> match k with
-    | 28 -> 0
+    | 32 -> 0
     | _  -> (
       let (label, seen) := adjacent_case command core k;
       let _ := adjacent_line label seen;

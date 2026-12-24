@@ -239,13 +239,14 @@ the command declares them resolve. The core module needs `env.read` and
 Then come modules that no emitter writes. One without imports resolves, and
 so does one that imports a function of every lane between sections that do
 not matter here. An imported memory is no function. The others are
-malformed: a type or an import beyond the count of its section, a second
-import section, an unknown section, a count that the section cannot hold or
-that has more than 32 bits, a cut module, a cut header, a component and
-another magic word. So is an import after a type that takes a reference.
-The reference has two bytes. A reader that took it for one byte, as it takes
-a lane, would look for the type of the import in the wrong place and could
-find one that is granted.
+malformed: a type or an import beyond the count of its section, a type that
+is no function, a module name that leaves its section or is cut in its
+length, a second import section, an unknown section, a count that the section
+cannot hold or that has more than 32 bits, a cut module, a cut header, a
+component and another magic word. So is an import after a type that takes a
+reference, in one byte or in two. A reader that took the second kind for one
+byte, as it takes a lane, would look for the type of the import in the wrong
+place and could find one that is granted.
 
 The adjacent views take spans around the end of one page, of the largest
 memory and of one without pages. Four bytes at 2^32 - 2, whose end wraps to
