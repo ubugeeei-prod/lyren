@@ -400,7 +400,7 @@ or an exhausted limit is never a rejection.
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable |
 | `steps` | 400,000 in each filter. A step through a [layout](#layout-queries) takes eight of them |
-| `depth` | 240 native frames that nested walks take, 48 levels of a type or a parameter summary, and 37 to 74 of an expression in the checker, which starts at 16 |
+| `depth` | all but 24 of the 255 native frames of a filter, and 48 levels of a type or a parameter summary |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
 | `solutions` | 128 rows in the calls being checked: what was found for an effect variable, or what an argument allows it |
@@ -422,12 +422,13 @@ A declaration is checked on its first use, so a use of a later
 declaration nests its check inside the user's. Each level takes 11 of the
 255 native frames that B0 code has beside those of the expression around the
 use, and a chain of 26 such uses trapped before the `nesting` limit existed.
-The `depth` counts frames for that reason. A check of a call, a sequence, a
-product or a name takes 6, one of an operator 5, of a group 4, of a match, a
-guard, a condition or a prefix 3, and any other walk 5. While it counted 48
-levels alike, a chain of five functions that each nest five operators around
-the next call trapped without a verdict. Random programs of up to eight functions
-with nine nested forms in each now take at most 246 frames.
+So every walk asks [`slack ()`](../.x/spec/s0/README.md#nested-calls) how many
+frames are left before it takes a level, and ends with `limit depth` below 24.
+Between two such questions the checker nests at most 23 calls, the group filter
+21 and the settling filter 13. The filters used to count the frames of each
+form by hand instead. Of 3,360 chains of up to eight functions that nest one of
+27 forms up to 15 times around the next call, 142 then took more frames than
+they counted and trapped without a verdict. Now none does.
 
 A call walks its arguments in a tail call and ends their loans after the last
 one, so an argument takes no frame of its own. Before that, eight nested
@@ -435,7 +436,8 @@ checks of calls of 21 arguments each trapped without a verdict, and so did one
 call of 236 arguments
 ([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lyr)).
 Binding a clause's inputs still takes a frame for each input: a clause
-of 236 inputs ends with a verdict at the top level, and one of 244 traps.
+of 212 inputs is accepted at the top level, and one of 220 ends with
+`limit depth`.
 
 A tree image is input like any other, and its links are not checked
 when it loads. A match checked against a type takes a level of depth

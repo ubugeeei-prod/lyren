@@ -54,16 +54,19 @@ let elaborate_type_limit        := 4096
 
 let elaborate_step_limit        := 400000
 
-// B0 code has 255 native frames, and the depth counts those that the walks
-// nest. A walk takes level_frames of them for a level, unless it says how many
-// it needs. The checker starts at checker_frames, since its leaves nest more
-// than those of the other filters. A binding keeps the depth of its loan in
+// B0 code has 255 native frames. Every walk asks has_room before a level, which
+// keeps walk_reserve of them free: the calls between two questions take 23 at
+// most. The depth beside it counts by hand, level_frames for a level unless a
+// walk says how many it takes, and gives a walk over types alone 48 levels. The
+// checker starts at checker_frames. A binding keeps the depth of its loan in
 // one byte, see lend_argument, so the depth stays below 254.
 let elaborate_depth_limit := 240
 
 let level_frames          := 5
 
 let checker_frames        := 16
+
+let walk_reserve          := 24
 
 // A use of a later declaration checks it on the spot, inside the check
 // of the user, so the chain of nested checks is bounded too. Such a check
@@ -269,8 +272,15 @@ let unsupported :=
   | (e : bytes) (feature at : u32) : u32 ->
     elaborate_fail e verdict_unsupported feature at
 
+// A walk over types has no position, 0, so the caller that fails after it gives
+// one, see nowhere.
 let exhausted :=
-  | (e : bytes) (limit at : u32) : u32 -> elaborate_fail e verdict_limit limit at
+  | (e : bytes) (limit at : u32) : u32 -> (
+    let place := match at with
+      | 0 -> nowhere
+      | _ -> at;
+    elaborate_fail e verdict_limit limit place
+  )
 
 // A check that the settling filter makes on the finished types, with where
 // it starts. Beside it goes what the check is about: the constructor,
@@ -354,10 +364,19 @@ let elaborate_steps :=
         let _ := exhausted e limit_steps at;
         false
       )
-      | _                                   -> true
+      | _                                   -> has_room e at
   )
 
-// The depth bounds the native call depth of every recursive walk.
+// Whether the calls that a walk makes before it asks again still fit.
+let has_room :=
+  | (e : bytes) (at : u32) : bool -> match slack () < walk_reserve with
+    | false -> true
+    | true  -> (
+      let _ := exhausted e limit_depth at;
+      false
+    )
+
+// Each level of a recursive walk descends first, see walk_reserve.
 let descend :=
   | (e : bytes) (at : u32) : bool -> descend_by e level_frames at
 
@@ -368,7 +387,7 @@ let descend_by :=
       | _ when elaborate_failed e -> false
       | _ when depth < elaborate_depth_limit -> (
         let _ := store_word e 40 (depth + frames);
-        true
+        has_room e at
       )
       | _ -> (
         let _ := exhausted e limit_depth at;
