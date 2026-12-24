@@ -273,32 +273,44 @@ let conformance_dependent :=
   )
 
 // Check and list every shard of the list from the line at at with request
-// T, replay what request R writes for it, pair its check cases with what
-// the next-dialect checkers and the evaluator observe and its cases with
-// what the dependent checker does, and append each list to lists. The
-// list ends at the NUL after its text.
+// T, observe it in a process of its own and append each list to lists. The
+// arena of one process would not hold what the runs of every shard leave.
+// The list ends at the NUL after its text.
 let conformance_shards :=
-  | (tools cases : u32) (checkers : (u32, u32, u32, u32, u32, u32)) (replay : u32)
-    (shards : (u32, bytes)) (at lists : u32) : u32 -> (
+  | (tools cases : u32) (shards : (u32, bytes)) (at lists : u32) : u32 -> (
     let (list, text) := shards;
     match get (text, at) with
       | 0 -> lists
       | _ -> (
-        let shard := shard_path list text at;
-        let (parse, groups, check, evaluate, generate, dependent) := checkers;
-        let listed   := conformance_cases cases (literal "T") shard;
-        let _        := out listed;
-        let requests := conformance_cases cases (literal "R") shard;
-        let _        := out (run_filter replay requests);
-        let stages   := (parse, groups, check, evaluate, generate);
-        let seen     := conformance_checks tools cases stages shard 0 (literal "");
-        let observed := append (literal "O") seen;
-        let _        := out (conformance_cases cases (append observed (lf 0)) shard);
-        let _        := conformance_dependent cases dependent shard 0;
-        let more     := append lists listed;
-        let next     := line_end text at + 1;
-        conformance_shards tools cases checkers replay shards next more
+        let shard  := shard_path list text at;
+        let listed := conformance_cases cases (literal "T") shard;
+        let _      := out listed;
+        let runner := cat (under tools "suite-runner") (literal "\t") tools;
+        let _      := out (must_run (cat runner (literal "\tshard\t") shard) 0 0);
+        let more   := append lists listed;
+        let next   := line_end text at + 1;
+        conformance_shards tools cases shards next more
       )
+  )
+
+// Replay what request R writes for the shard at a path, then pair its check
+// cases with what the next-dialect checkers and the evaluator observe and
+// its cases with what the dependent checker does.
+let conformance_shard :=
+  | (tools shard : u32) -> (
+    let cases    := under tools "case-check";
+    let requests := conformance_cases cases (literal "R") shard;
+    let _        := out (run_filter (under tools "case-replay") requests);
+    let parse    := under tools "case-parse";
+    let groups   := under tools "case-groups";
+    let check    := under tools "case-checker";
+    let evaluate := under tools "case-evaluator";
+    let generate := under tools "case-generator";
+    let stages   := (parse, groups, check, evaluate, generate);
+    let seen     := conformance_checks tools cases stages shard 0 (literal "");
+    let observed := append (literal "O") seen;
+    let _        := out (conformance_cases cases (append observed (lf 0)) shard);
+    conformance_dependent cases (under tools "case-dependent") shard 0
   )
 
 // A program of lyren/.x/runner/ in a slot of its own, so cases.lyr and the
@@ -401,10 +413,10 @@ let generator_unit :=
 // The filters that a case's source goes through, each in a slot of its
 // own: the parse filter, the group filter, the checker, the evaluator, the
 // generator and the dependent checker. The evaluator's observer and the
-// generator's collect filter take a slot too, which conformance_run and
-// conformance_native find by its name.
+// generator's collect filter take a slot too. conformance_shard,
+// conformance_run and conformance_native find each by its name.
 let conformance_filters :=
-  | (tools arena : u32) : (u32, u32, u32, u32, u32, u32) -> (
+  | (tools arena : u32) -> (
     let parse_unit := next_parse_filter arena;
     let _          := assemble_wide tools "case-parse" parse_unit;
     let loader     := append arena (elaborate_path "tree.lyr\t");
@@ -415,14 +427,7 @@ let conformance_filters :=
     let _          := assemble_wide tools "case-observer"  (observer_unit  loader);
     let _          := assemble_wide tools "case-collect"   (collector_unit loader);
     let _          := assemble_wide tools "case-generator" (generator_unit loader);
-    let _          := assemble tools "case-dependent" (executable_unit 0);
-    let parse      := under tools "case-parse";
-    let groups     := under tools "case-groups";
-    let check      := under tools "case-checker";
-    let evaluate   := under tools "case-evaluator";
-    let generate   := under tools "case-generator";
-    let dependent  := under tools "case-dependent";
-    (parse, groups, check, evaluate, generate, dependent)
+    assemble tools "case-dependent" (executable_unit 0)
   )
 
 // Case data stays in the next dialect, and cases.lyr alone reads it, with
@@ -444,7 +449,7 @@ let conformance_suite :=
     let uniqueness := literal "lyren/.x/runner/lists.lyr\tlyren/.x/runner/runs.lyr\t";
     let checking   := append (cat decoded reader claims) uniqueness;
     let cases      := conformance_program tools checking "case-check" "pairs.lyr";
-    let checkers   := conformance_filters tools arena;
+    let _          := conformance_filters tools arena;
     let parser     := next_parser arena;
     let parsed     := append parser (next_syntax_path "output.lyr\t");
     let seen       := append parsed (next_syntax_path "observe.lyr\t");
@@ -459,11 +464,11 @@ let conformance_suite :=
     let models    :=
       literal "lyren/.x/runner/storage.lyr\tlyren/.x/runner/resources.lyr\t";
     let inputs_ready := append algebra models;
-    let replay   := conformance_program tools inputs_ready "case-replay" "replay.lyr";
+    let _        := conformance_program tools inputs_ready "case-replay" "replay.lyr";
     let list     := shard_list 0;
     let shards   := (list, buffer list);
     let start    := literal "U";
-    let lists    := conformance_shards tools cases checkers replay shards 0 start;
+    let lists    := conformance_shards tools cases shards 0 start;
     let unique   := run_filter cases lists;
     let _        := out unique;
     let ids      := literal "conformance: 2044 unique IDs\nphases: syntax 82 pass, ";
