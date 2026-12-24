@@ -197,6 +197,18 @@ changes once the evaluator can run it.
 | [sum_numeral_twice](cases/sum_numeral_twice.lyr) | judgments_sort | `leaf 0x10` after `leaf 16` names the same value, so no value reaches it: unsupported. |
 | [sum_unfinished](cases/sum_unfinished.lyr) | judgments_sort | A payload names a function that builds the same sum before it has all its constructors: unsupported. |
 
+## Types of `target`
+
+[spelled.lyr](spelled.lyr) checks 41 units with request `T` of the settling
+filter, which spells the type of the declaration `target` after `accepted`.
+The conformance runner compares that text with the `inferred` type of a
+case. Of these units 19 give the whole type, as in
+`accepted : (u8 -> bool) -> u8 -> bool`. Another 17 are accepted and show no
+type: an effect, a region, a type parameter, an unknown type, an overload
+set, a layout, a bound, a width or format without a word, a type as a value,
+a prelude word that the unit declares itself, or no `target`. The last five
+are refused and give the line of request `C`.
+
 ## Numeral matrix
 
 Before the rows, the suite checks 37 spellings of numerals at `u8`, at

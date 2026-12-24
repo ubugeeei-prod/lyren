@@ -1,0 +1,193 @@
+// Spell the type that the checker gave a declaration as a source writes it,
+// so an adapter can compare it with the type that a case expects. The
+// spelling goes to a buffer from byte one on, and each step takes the place
+// where it starts and returns the place after it. Zero stands for a type
+// that has no spelling here, so a part that is missing leaves none for the
+// whole: an effect, whose fail and alloc name more than a mask keeps, a
+// region, a type parameter, an unknown type, an overload set, a layout and
+// a bound of fin. An effect binder that no arrow uses is not in the type.
+let spelling_size := 512
+
+let spell_byte :=
+  | (out : bytes) (i c : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when i = spelling_size -> 0
+    | _ -> (
+      let _ := put (out, i, c);
+      i + 1
+    )
+
+let spell_text :=
+  | (out : bytes) (i : u32) (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text -> i
+    | _ -> spell_text out (spell_byte out i (get (text, at))) text (at + 1)
+
+let spell_source :=
+  | (b out : bytes) (i at stop : u32) : u32 -> match at with
+    | _ when at = stop -> i
+    | _ -> spell_source b out (spell_byte out i (source_byte b at)) (at + 1) stop
+
+// The word of a scalar, or the head of a type that applies to others.
+let type_word :=
+  | (kind : u32) : bytes -> match kind with
+    | 1  -> "bool"
+    | 2  -> "u32"
+    | 3  -> "string"
+    | 4  -> "()"
+    | 5  -> "u8"
+    | 7  -> "option"
+    | 8  -> "ref"
+    | 9  -> "mut"
+    | 14 -> "future"
+    | 15 -> "cell"
+    | 18 -> "str"
+    | 19 -> "u64"
+    | 20 -> "i8"
+    | 21 -> "i16"
+    | 22 -> "u16"
+    | 23 -> "i32"
+    | 24 -> "i64"
+    | 25 -> "i128"
+    | 26 -> "u128"
+    | 28 -> "slice"
+    | 29 -> "box"
+    | 30 -> "vec"
+    | 33 -> "result"
+    | 34 -> "ptr"
+    | 35 -> "ptr_mut"
+    | 45 -> "never"
+    | _  -> ""
+
+// Where a type stands. An arrow takes parentheses as an input and as an
+// argument, and an application only as an argument.
+let place_whole    := 0
+
+let place_input    := 1
+
+let place_argument := 2
+
+let spell_paren :=
+  | (out : bytes) (i c : u32) (wanted : bool) : u32 -> match wanted with
+    | true  -> spell_byte out i c
+    | false -> i
+
+// The name of a declared type. The name of a module says less than which
+// declaration it is, so it has no spelling.
+let spell_name :=
+  | (b e out : bytes) (i index : u32) : u32 -> (
+    let name := declaration_name e index;
+    match name_module b name with
+      | 0 -> spell_source b out i (node_start b name) (node_end b name)
+      | _ -> 0
+  )
+
+let spell_type :=
+  | (b e out : bytes) (i ty place : u32) : u32 -> match descend e 0 with
+    | false -> 0
+    | true  -> (
+      let t := resolve e ty;
+      ascend e (match type_kind e t with
+        | 6  -> spell_name b e out i (type_first e t)
+        | 10 -> match type_effects e t with
+          | 0 -> spell_arrow b e out i t (0 < place)
+          | _ -> 0
+        | 43 -> (
+          let nested := match type_first e t with
+            | 0 -> false
+            | _ -> place = place_argument;
+          let open  := spell_paren out i 40 nested;
+          let named := spell_name b e out open (type_second e t);
+          spell_paren out (spell_part b e out named (type_first e t)) 41 nested
+        )
+        | _  -> spell_head b e out i t place)
+    )
+
+let spell_arrow :=
+  | (b e out : bytes) (i t : u32) (nested : bool) : u32 -> (
+    let open  := spell_paren out i 40 nested;
+    let input := spell_type b e out open (type_first e t) place_input;
+    let arrow := spell_text out input " -> " 0;
+    let last  := spell_type b e out arrow (type_second e t) place_whole;
+    spell_paren out last 41 nested
+  )
+
+// A space and the argument of an application, or nothing without one.
+let spell_part :=
+  | (b e out : bytes) (i part : u32) : u32 -> match part with
+    | 0 -> i
+    | _ -> spell_type b e out (spell_byte out i 32) part place_argument
+
+// A type whose head is a word. The second word of a loan holds its region
+// and the third of a future its effects, which have no spelling.
+let spell_head :=
+  | (b e out : bytes) (i t place : u32) : u32 -> (
+    let kind   := type_kind e t;
+    let word   := type_word kind;
+    let second := match holds_second kind with
+      | true  -> type_second e t
+      | false -> 0;
+    match true with
+      | _ when size word = 0                -> 0
+      | _ when opposite (holds_part kind)   -> spell_text out i word 0
+      | _ when 0 < type_second e t - second -> 0
+      | _ when 0 < type_effects e t         -> 0
+      | _ -> (
+        let nested := place = place_argument;
+        let open   := spell_paren out i    40   nested;
+        let named  := spell_text  out open word 0;
+        let first  := spell_part b e out named (type_first e t);
+        spell_paren out (spell_part b e out first second) 41 nested
+      )
+  )
+
+let names_text :=
+  | (b : bytes) (name : u32) (text : bytes) (i : u32) : bool -> match i with
+    | _ when i = size text -> node_end b name = node_start b name + i
+    | _ when source_byte b (node_start b name + i) = get (text, i) ->
+      names_text b name text (i + 1)
+    | _                                                            -> false
+
+// The declaration of the open module that text names, counted from one, or
+// zero. A unit that declares a prelude word itself has none, since that word
+// would then spell two types.
+let declared_as :=
+  | (b e text : bytes) (i found : u32) : u32 -> match i with
+    | _ when i = declaration_count e -> found
+    | _ -> (
+      let name := declaration_name e i;
+      match true with
+        | _ when 0 < word_code b name     -> 0
+        | _ when 0 < name_module b name   -> declared_as b e text (i + 1) found
+        | _ when names_text b name text 0 -> declared_as b e text (i + 1) (i + 1)
+        | _                               -> declared_as b e text (i + 1) found
+    )
+
+// Print the verdict of an accepted unit and the type of its declaration
+// target, as in accepted : u8 -> u8, or the verdict alone when the unit has
+// no such value or its type no spelling.
+let print_target :=
+  | (b e : bytes) : u32 -> (
+    let out   := alloc spelling_size;
+    let found := declared_as b e "target" 0 0;
+    let end   := match found with
+      | 0 -> 0
+      | _ -> match declaration_kind e (found - 1) - 2 < 2 with
+        | true  -> spell_type b e out 1 (declaration_type e (found - 1)) place_whole
+        | false -> 0;
+    let _ := print_text "accepted" 0;
+    let _ := match end with
+      | 0 -> 0
+      | _ -> (
+        let _ := print_text " : " 0;
+        print_spelling out 1 end
+      );
+    write 10
+  )
+
+let print_spelling :=
+  | (out : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := write (get (out, i));
+      print_spelling out (i + 1) end
+    )
