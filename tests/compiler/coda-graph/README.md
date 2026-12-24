@@ -17,6 +17,8 @@ For the module `limit`, EDIT is a request to [limits.lyr](limits.lyr), which
 writes a module of that size. Each limit has a line for the largest module
 that fits and one for the next larger one. A tool also refuses a module that
 could spend its budget, so rows of a few thousand blocks have such lines too.
+The same program writes a byte behind a module that a line of a table cannot
+hold.
 
 | Module | Shows |
 | --- | --- |
@@ -25,6 +27,9 @@ could spend its budget, so rows of a few thousand blocks have such lines too.
 | [entries](modules/entries.json) | A loop with two entries |
 | [calls](modules/calls.json) | Calls with several results, tail calls, both types and a switch |
 | [moves](modules/moves.json) | An edge that swaps two values, recursion, and division |
+| [basics](modules/basics.json) | One operation in each function, and a call |
+| [names](modules/names.json) | Two names with the same place in the table of names |
+| [literals](modules/literals.json) | The numbers on both sides of each length that WebAssembly has for a literal |
 | [unknown](modules/unknown.json) | An instruction that does not exist |
 
 A refusal tells little unless the same module without the fault is valid,
