@@ -27,4 +27,6 @@ a sum. [Chapter 10](../.x/spec/10-elaboration.md#application) lends the
 elements of an array where a loan of a slice of them belongs. That view is
 missing, so such an argument is unsupported, while shared access to an array
 where a `mut (slice t)` belongs, or a slice of another element type, is a type
-error. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
+error. An array has no known alignment yet, so a loan of an element inside a
+packed record is unsupported.
+[TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
