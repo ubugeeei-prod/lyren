@@ -10,39 +10,39 @@ let referenced := 1
 let defined    := 2
 
 let anchor_hash :=
-  | (buf : bytes) (i end h : u32) : u32 -> match i = end with
-    | true  -> h % slots
-    | false -> (
+  | (buf : bytes) (i end h : u32) : u32 -> match i with
+    | _ when i = end -> h % slots
+    | _ -> (
       let x := get (buf, i);
       let _ := match x with
         | 45 -> 0
-        | _  -> match anchor_char x with
-          | true  -> 0
-          | false -> write 256;
+        | _ when anchor_char x -> 0
+        | _                    -> write 256;
       anchor_hash buf (i + 1) end (h * 31 + x)
     )
 
 let same_anchor :=
   | (table buf : bytes) (pos start n : u32) : bool -> match n with
     | 0 -> true
-    | _ -> match get (table, pos) = get (buf, start) with
-      | true  -> same_anchor table buf (pos + 1) (start + 1) (n - 1)
-      | false -> false
+    | _ when get (table, pos) = get (buf, start) ->
+      same_anchor table buf (pos + 1) (start + 1) (n - 1)
+    | _                                          -> false
+
+// Whether the slot at pos is free or holds the name already.
+let takes_anchor :=
+  | (table buf : bytes) (pos start n : u32) : bool -> (
+    let length := get (table, pos + 1);
+    match length with
+      | 0                 -> true
+      | _ when length = n -> same_anchor table buf (pos + 2) start n
+      | _                 -> false
+  )
 
 let locate_anchor :=
   | (table buf : bytes) (slot start n left : u32) : u32 -> match left with
     | 0 -> write 256
-    | _ -> (
-      let pos    := stride * slot;
-      let length := get (table, pos + 1);
-      let hit    := match length with
-        | 0                 -> true
-        | _ when length = n -> same_anchor table buf (pos + 2) start n
-        | _                 -> false;
-      match hit with
-        | true  -> pos
-        | false -> locate_anchor table buf ((slot + 1) % slots) start n (left - 1)
-    )
+    | _ when takes_anchor table buf (stride * slot) start n -> stride * slot
+    | _ -> locate_anchor table buf ((slot + 1) % slots) start n (left - 1)
 
 let anchor_error :=
   | (table : bytes) (pos : u32) (message : bytes) -> (
@@ -56,10 +56,8 @@ let anchor_error :=
 
 let remember_anchor :=
   | (table buf : bytes) (start end state : u32) -> (
-    let n := end - start;
-    let _ := match n - 1 < 32 with
-      | true  -> 0
-      | false -> write 256;
+    let n    := end - start;
+    let _    := require (n - 1 < 32);
     let slot := anchor_hash buf start end 0;
     let pos  := locate_anchor table buf slot start n slots;
     match get (table, pos) with
@@ -74,8 +72,7 @@ let remember_anchor :=
   )
 
 let check_targets :=
-  | (table : bytes) (pos : u32) : u32 -> match pos = size table with
-    | true  -> 0
-    | false -> match get (table, pos) with
-      | 1 -> anchor_error table pos "Missing ID "
-      | _ -> check_targets table (pos + stride)
+  | (table : bytes) (pos : u32) : u32 -> match pos with
+    | _ when pos = size table              -> 0
+    | _ when get (table, pos) = referenced -> anchor_error table pos "Missing ID "
+    | _                                    -> check_targets table (pos + stride)
