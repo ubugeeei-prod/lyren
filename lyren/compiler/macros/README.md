@@ -104,7 +104,7 @@ to the ordinary C0 path. The dependent checker does not accept bytes.
 
 Concatenate the [C0 core](../../bootstrap/c0/core/) in this order.
 
-1. lexer.lr, image.lr, signatures.lr, expressions.lr
+1. layout.lr, lexer.lr, image.lr, signatures.lr, expressions.lr
 2. variants.lr, emit.lr, clauses.lr
 
 Append these files in order, with LF between files.
@@ -114,7 +114,10 @@ Append these files in order, with LF between files.
 3. [expand.lr](expand.lr) checks arguments and expands at token boundaries.
 4. [filter.lr](filter.lr) checks the staged unit and owns main.
 
-Compile with the current C0 and lower as an ordinary native program.
+The unit passes C0's 81,919 source bytes, so run it through
+[bind_input.lr](../../build/native/bind_input.lr), which drops indentation
+and whole-line comments. Then compile with the current C0 and lower as an
+ordinary native program.
 No process imports are required. Feed a complete unit on stdin. On success
 pass stdout to the usual check, compile or bind step. With templates present
 the filter runs C0 declaration and body checks on the staged source first.
@@ -183,7 +186,7 @@ bootstrap. It compares expanded and handwritten programs using the
 third-generation compiler and lowerer.
 
 For standalone replay, build the current process binder from the
-same eight core files followed by process_entry.lr in
+same core files followed by process_entry.lr in
 [the native backend](../backends/native/). Build the test runner from
 the following concatenation.
 
