@@ -120,7 +120,8 @@ The operator splits a line into a header and a value, and each part of an
 arm may form a table. Values form one only when they end on their own lines.
 Two parts belong together when they
 
-- differ only in their names, numbers and strings,
+- differ only in their names, numbers and strings, and in the comma or the
+  semicolon behind them, which the last line of a list may lack,
 - have at least one of these in common, apart from `_` and `when`, and
 - start with the same word, with names that share what stands before an
   underscore, or both with a parenthesis.
