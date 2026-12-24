@@ -59,5 +59,5 @@ A sum and its constructors are records that conversion compares by identity.
 `elim p` elaborates to a function over the methods and the element, so
 partial application works as for any other function. [The
 mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
-122 to 141 break each premise of the kernel's rules. The
+122 to 142 break each premise of the kernel's rules. The
 [cases](../../.x/tests/evidence/sums/declared.lyr) pin what the checker accepts.

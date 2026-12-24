@@ -391,6 +391,7 @@ occurrences and every run must restore the original arena cursor.
 | 139 | Let the second constructor name another type as its sum | 1, E38@4 and LF |
 | 140 | A constructor as a value | 0, K |
 | 141 | Replace it by one that its sum does not list | 1, E38@33 and LF |
+| 142 | Prove `∀ (a : type 0) -> a` by a constructor of `a` | 1, E38@4 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -405,10 +406,11 @@ pair's type is well formed case 118 gives K, without that of the first
 component case 121 and without that of the second 108, 110 and 120.
 Without labels in conversion case 116 does.
 
-[sums.lyr](sums.lyr) holds the changes 122 to 141. Case 130 gives K without
+[sums.lyr](sums.lyr) holds the changes 122 to 142. Case 130 gives K without
 the check of the motive's type, case 123 without that of a method and case
 125 without that of their number. Case 141 does without the search in the
-sum's own list. Without the check of the payload's universe, of strict
+sum's own list. Case 142 does if the search follows the fields of a record
+that is no sum. Without the check of the payload's universe, of strict
 positivity, of a constructor's sum or of an empty list, cases 134, 132 and
 133, 139 and 136 fail only at a later declaration.
 
