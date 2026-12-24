@@ -17,6 +17,14 @@ let {super} copy_case :=
     | 15 -> copy_specimen b "let main := | (x : u32) -> x | (y : bool) -> y"   0 0
     | 16 ->
       copy_specimen b "let main := | (x : u32) -> (| (y : u32) -> true) x" 0 0
+    | 20 -> copy_case b 15
+    | 21 -> copy_case b 15
+    | 22 -> copy_case b 15
+    | 23 -> copy_case b 13
+    | 24 -> copy_specimen b "let main := | {u v : level} -> type (max u v)" 0 0
+    | 25 -> copy_case b 24
+    | 26 -> copy_specimen b "let main := | {v : level} -> type (max 1 v)" 0 0
+    | 30 -> copy_case b 10
     | _  -> copy_parts b (polymorphic 0) (polymorphic 1)
 
 let copy_parts :=
@@ -32,17 +40,18 @@ let polymorphic : u32 -> bytes :=
 
 let {super} tamper :=
   | (b : bytes) (id entry : u32) -> match id with
-    | 0             -> change_order b (first b entry) (second b entry)
-    | 1             -> add_member b id entry
-    | 2             -> add_member b id entry
-    | 7             -> change_usage b entry
-    | 14            -> change_kind   b id entry
-    | 15            -> change_kind   b id entry
-    | 16            -> change_kind   b id entry
-    | 18            -> change_number b id entry
-    | 19            -> apply_lambda b entry
-    | _ when id < 7 -> change_number    b id entry
-    | _             -> change_reference b id entry
+    | 0              -> change_order b (first b entry) (second b entry)
+    | 1              -> add_member b id entry
+    | 2              -> add_member b id entry
+    | 7              -> change_usage b entry
+    | 14             -> change_kind   b id entry
+    | 15             -> change_kind   b id entry
+    | 16             -> change_kind   b id entry
+    | 18             -> change_number b id entry
+    | 19             -> apply_lambda b entry
+    | _ when 19 < id -> break_rule b id entry
+    | _ when id < 7  -> change_number    b id entry
+    | _              -> change_reference b id entry
 
 // From a proof of p k -> q k for each k and one of p k for a single k, prove
 // q 0. Every k is one key now, made after the application p k that holds it.
@@ -203,4 +212,68 @@ let hide :=
   | (b : bytes) (field : u32) : u32 -> (
     let term := load32 b field;
     store32 b field (hidden b (get (b, term)) (first b term) (second b term))
+  )
+
+// Break one premise of a rule. All others hold, so only that check of the
+// kernel stands against the case.
+let break_rule :=
+  | (b : bytes) (id entry : u32) : u32 -> match id with
+    | 20 -> change_entry b entry (node b 2 0 5 0 0) (second b entry)
+    | 21 -> repeat_input b entry (first b (first b entry))
+    | 22 -> repeat_input b entry (constant b)
+    | 23 -> (
+      let numeral := second b (second b (third b (first b entry)));
+      store32 b (numeral + 8) (limb b 294967296 4)
+    )
+    | 24 -> change_entry b entry (third b (first b entry)) (third b (second b entry))
+    | 25 -> (
+      let _ := drop_inner b (first b entry);
+      drop_inner b (second b entry)
+    )
+    | 26 -> (
+      let rank := first b (third b (first b entry));
+      put (b, first b rank, 2)
+    )
+    | 30 -> put (b, first b (first_call b 65620), 11)
+    | _  -> change_schema b id entry
+
+// Let both arms of an overload take a u32 and say that the next input tells
+// them apart. There is none.
+let repeat_input :=
+  | (b : bytes) (entry other : u32) : u32 -> (
+    let arm   := first b (first b entry);
+    let value := node b 28 0 arm other 0;
+    change_entry b entry value (node b 29 0 (second b arm) (second b other) 1)
+  )
+
+// An arm that gives true for each u32.
+let constant :=
+  | (b : bytes) : u32 -> (
+    let key   := fresh b;
+    let word  := node b 5 0 0 0 0;
+    let value := node b 12 0 key word (node b 7 0 0 0 0);
+    node b 19 0 value (node b 11 0 key word (node b 6 0 0 0 0)) 0
+  )
+
+// Take the binder of v away and leave v in the body.
+let drop_inner :=
+  | (b : bytes) (outer : u32) : u32 ->
+    store32 b (outer + 16) (third b (third b outer))
+
+// Mix up levels and numbers in a function that gives 5 and in its type.
+let change_schema :=
+  | (b : bytes) (id entry : u32) : u32 -> (
+    let key   := fresh b;
+    let rank  := node b 4  0 0   0    0;
+    let nat   := node b 34 0 0   0    0;
+    let word  := node b 5  0 0   0    0;
+    let five  := node b 2  0 5   0    0;
+    let claim := node b 17 0 key rank word;
+    match id with
+      | 27 -> (
+        let _ := store32 b (claim + 12) nat;
+        change_entry b entry (node b 12 0 key rank five) claim
+      )
+      | 28 -> change_entry b entry (node b 12 0 key nat five) claim
+      | _  -> change_entry b entry five claim
   )

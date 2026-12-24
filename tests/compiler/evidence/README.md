@@ -118,6 +118,24 @@ literal at `u32` reports E30. A `nat` value, a call returning `nat` and a
 numeral defaulted to `u32` without an expected type each report E38 in
 the other type.
 
+## Code of both halves
+
+The elaborator and [the kernel](../../../lyren/compiler/dependent/kernel.lyr) share
+numbers, names, substitution and conversion. A fault there deceives both, and the
+[changed evidence](#rechecking-closed-evidence) below cannot show it. The ten
+sources of [shared.lyr](shared.lyr) have to fail under D at an exact place:
+
+| Source | Code | What it is for |
+| --- | --- | --- |
+| `p 4000000001` for `p 5000000001`, and such levels | E38 | The upper digits of a number count |
+| An input `derived_mac` for the declaration `random_half` | E38 | Names with one length and one hash differ |
+| An input `unused_branch` for the declaration `copy_fields` | E38 | So do names with one hash and two lengths |
+| `(x : 5)` and `let f : 5 := 5` | E35 | A value is no type. The kernel alone would say E38 |
+| `forall {v : nat} -> nat` for `forall (v : nat) -> nat` | E37 | Braces belong to the type |
+| `\| (v @ 0 : nat) -> 7` for `nat -> u32` | E37 | So does the usage of an input |
+| `p n` for `p 3` below an input `n`, with a declaration `n := 3` | E38 | The input hides the declaration |
+| `q p.0` for `q p.1` | E38 | The components of a pair differ |
+
 ## Goals at a cursor
 
 Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/goals.md)
@@ -507,6 +525,14 @@ E38 at the position that [replay.lyr](replay.lyr) lists and LF.
 | 14–16 | Take a limb for the entry of `main`, of an overload or of a local at a call |
 | 17–18 | Take the sum of case 8 or the limb of case 4 from above the end of the records |
 | 19 | Apply a lambda in a value that should be normal |
+| 20 | Give a numeral the type of an overload |
+| 21–22 | Let both arms of an overload take a `u32`, and give one result or two |
+| 23 | Put 4,294,967,296 into `p 5`, where p takes a `u32` |
+| 24–25 | Leave the binder of u or of v out of `type (max u v)` |
+| 26 | Take a numeral for the 1 of `type (max 1 v)` |
+| 27 | Let a level schema bind a `nat` |
+| 28–29 | Give such a schema a function of a `nat` or no function at all |
+| 30 | Let a call apply the type of a function |
 
 Case 0 starts from a rule `p k -> q k` for each k and a proof of `p k` for one k.
 It makes a new key for k and stores it in the older application `p k`.
