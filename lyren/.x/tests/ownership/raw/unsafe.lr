@@ -1,0 +1,214 @@
+// MEM.RAW - chapter 21, Places, bits and raw memory, and chapter 23,
+// addresses and access authority. ptr.from_ref and ptr.from_mut derive a
+// raw pointer from a loan without an effect, an unchecked read or write
+// requests unsafe, and only the unsafe boundary discharges it. The
+// permission belongs to the pointer's type. The reference evaluator does
+// not run pointer operations, so these cases claim only the check.
+
+// A shared ref lends its place to ptr.from_ref, and the unsafe boundary
+// discharges the unchecked read.
+let safe_read := (
+  id := "MEM.RAW.010",
+  source := raw """
+    let read_ref : ref u16 -> u16 :=
+      | (x : ref u16) -> (with unsafe (ptr.read (ptr.from_ref x)))
+
+    let main :=
+      | () -> read_ref (u16 42)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A signature that names unsafe admits the read.
+let unsafe_signature := (
+  id := "MEM.RAW.011",
+  source := raw """
+    let read_word : ptr u16 -> u16 / unsafe :=
+      | (p : ptr u16) -> ptr.read p
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The unsafe boundary discharges a call that requests unsafe.
+let caller_boundary := (
+  id := "MEM.RAW.012",
+  source := raw """
+    let read_word : ptr u16 -> u16 / unsafe :=
+      | (p : ptr u16) -> ptr.read p
+
+    let good : ref u16 -> u16 :=
+      | (x : ref u16) -> (with unsafe (read_word (ptr.from_ref x)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// An exclusive origin gives ptr_mut, which ptr.write accepts inside the
+// unsafe boundary.
+let mut_write := (
+  id := "MEM.RAW.013",
+  source := raw """
+    let write_mut : mut u16 -> u16 :=
+      | (x : mut u16) -> (with unsafe (ptr.write (ptr.from_mut x) (u16 1)); u16 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Reading through a raw pointer without the unsafe boundary requests an
+// effect its signature does not allow.
+let raw_read := (
+  id := "MEM.RAW.014",
+  source := raw """
+    let read_word : ptr u16 -> u16 :=
+      | (p : ptr u16) -> ptr.read p
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The raw read requests unsafe, which the pure signature does not admit.",
+  ),
+)
+
+// Calling a function whose signature requests unsafe from a pure signature
+// is an effect error.
+let pure_caller := (
+  id := "MEM.RAW.015",
+  source := raw """
+    let read_word : ptr u16 -> u16 / unsafe :=
+      | (p : ptr u16) -> ptr.read p
+
+    let bad : ptr u16 -> u16 :=
+      | (p : ptr u16) -> read_word p
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := ":"),
+    message := "The call requests unsafe, which the pure signature does not admit.",
+  ),
+)
+
+// A shared ptr has no write permission, so ptr.write, which takes ptr_mut,
+// refuses it as a type error.
+let shared_write := (
+  id := "MEM.RAW.016",
+  source := raw """
+    let write_shared : ptr u16 -> u16 :=
+      | (p : ptr u16) -> (with unsafe (ptr.write p (u16 1)); u16 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "p (u16 1)); u16 0)"),
+    message := "A shared pointer has no write permission.",
+  ),
+)
+
+// Ptr.from_mut needs an exclusive origin, so a shared ref cannot become a
+// writable pointer.
+let from_mut_shared := (
+  id := "MEM.RAW.017",
+  source := raw """
+    let bad : ref u16 -> ptr_mut u16 :=
+      | (x : ref u16) -> ptr.from_mut x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 1, text := ":"),
+    message := "An exclusive pointer needs an exclusive origin.",
+  ),
+)
+
+// Attempt handles failure only, so it leaves the unsafe effect of a raw
+// read in the enclosing computation.
+let attempt_erases := (
+  id := "MEM.RAW.018",
+  source := raw """
+    let read_word : ptr u16 -> u16 :=
+      | (p : ptr u16) -> (with attempt (ptr.read p); u16 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "attempt handles failure only, so unsafe remains.",
+  ),
+)
+
+// Ptr.read takes a pointer, not an integer.
+let non_pointer_read := (
+  id := "MEM.RAW.019",
+  source := raw """
+    let bad : u16 -> u16 :=
+      | (x : u16) -> (with unsafe (ptr.read x))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "x))"),
+    message := "ptr.read takes a pointer, not an integer.",
+  ),
+)
+
+// The unsafe boundary discharges only unsafe, so a log inside it still
+// reaches a pure signature.
+let boundary_log := (
+  id := "MEM.RAW.020",
+  source := raw """
+    let bad : u16 -> u16 :=
+      | (x : u16) -> (with unsafe (log "x"); x)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The unsafe boundary leaves the log effect.",
+  ),
+)
+
+// A boundary inside an attempt scope discharges unsafe there, and the
+// failure of its body still reaches the attempt.
+let nested_boundary := (
+  id := "MEM.RAW.021",
+  source := raw """
+    let tried : ptr u16 -> u16 :=
+      | (p : ptr u16) ->
+        (with attempt (with unsafe (fail "stop"; ptr.read p)); u16 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
