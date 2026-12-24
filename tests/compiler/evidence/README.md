@@ -109,7 +109,9 @@ when the clause selected later returns it.
 
 Two automatic requests check grammar selection. The same chain has no
 `@` or braces, yet T must print `f : ∀ (k : nat) -> u32`. A unit
-that binds `nat := u32` itself must answer A with S.
+that binds `nat := u32` itself must answer A with S. Two more end a comment at a
+lone CR. A false claim behind it reports E38, since editors show it as a line of its
+own, and a dependent declaration there selects its grammar.
 
 Six more sources check numerals under D. An expected `nat` accepts
 4,294,967,296 and an argument takes the type of its domain. The same
