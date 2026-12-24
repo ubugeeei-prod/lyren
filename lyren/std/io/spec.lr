@@ -1,0 +1,106 @@
+// What the caller's reader or writer says about one call.
+let report := (
+  | did u32
+  | failed u32
+)
+
+// How a transfer over a region stands: 0 when it is complete, and
+// otherwise a hundreds digit for the reason, then how much has moved.
+let standing :=
+  | (state : transfer_state) : u32 -> match state with
+    | transfer_complete     -> 0
+    | transfer_pending rest -> (
+      let exact_transfer (_, _, offset, _) := rest;
+      100 + offset
+    )
+    | transfer_stopped failure -> match failure with
+      | premature_end offset           -> 200 + offset
+      | write_stalled offset           -> 300 + offset
+      | count_rejected (offset, count) -> 400 + offset * 10 + count
+      | provider_failed (offset, code) -> 500 + offset * 10 + code
+
+// Account for each report in turn until the transfer ends.
+let follow :=
+  | (reports : [report]) (state : transfer_state) : transfer_state ->
+    match state with
+      | transfer_complete     -> state
+      | transfer_stopped _    -> state
+      | transfer_pending rest -> match reports with
+        | [] -> state
+        | [next, ..others] -> match next with
+          | did count   -> progressed count rest |> follow others
+          | failed code -> provider_error code rest |> follow others
+
+// What the next call is offered: its first byte and its length, as two
+// digits, or 0 once the transfer has ended.
+let next_offer :=
+  | (state : transfer_state) : u32 -> match state with
+    | transfer_complete     -> 0
+    | transfer_stopped _    -> 0
+    | transfer_pending rest -> (
+      let byte_range (_, first, count) := next_range rest;
+      first * 10 + count
+    )
+
+// Where a single read ends in a region of space bytes, or 100 plus a
+// count that the reader could not have read.
+let single_read :=
+  | (space count : u32) : u32 -> (
+    let offer := read_offer (alloc space);
+    match read_reported count offer with
+      | read_up_to end    -> end
+      | read_error reason -> match reason with
+        | overreported n     -> 100 + n
+        | reader_failed code -> 200 + code
+  )
+
+// Hold each text that fits in the writer.
+let hold :=
+  | (texts : [bytes]) (writer : buffered) : buffered -> match texts with
+    | [] -> writer
+    | [text, ..rest] -> match buffer_bytes text writer with
+      | buffer_holds next -> hold rest next
+      | buffer_full same  -> hold rest same
+
+// What a writer of six bytes offers next after a flush that went as
+// reported.
+let written :=
+  | (texts : [bytes]) (reports : [report]) : u32 -> (
+    let writer := buffered_in (alloc 6) |> hold texts;
+    let state  := flush writer |> follow reports;
+    flushed state writer |> flush |> next_offer
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "asks for the bytes that remain and never starts again"
+    | expect (read_exact (alloc 8) |> next_offer) to_be 8
+    | expect (read_exact (alloc 8) |> follow [did 3] |> next_offer) to_be 35
+    | expect (read_exact (alloc 8) |> follow [did 3, did 4] |> next_offer) to_be 71
+    | expect (read_exact (alloc 8) |> follow [did 3, did 5] |> standing) to_be 0
+    | expect (read_exact "" |> standing) to_be 0
+
+  | it "stops when a call moves nothing"
+    | expect (read_exact (alloc 8) |> follow [did 3, did 0] |> standing) to_be 203
+    | expect (write_all (alloc 8) |> follow [did 3, did 0] |> standing) to_be 303
+
+  | it "trusts no count above the offer"
+    | expect (read_exact (alloc 8) |> follow [did 3, did 6] |> standing) to_be 436
+    | expect (write_all (alloc 8) |> follow [did 9, did 8] |> standing) to_be 409
+
+  | it "keeps the code of a call that failed"
+    | expect (write_all (alloc 8) |> follow [did 3, failed 7] |> standing) to_be 537
+
+  | it "makes one call for a single read"
+    | expect (single_read 4 3) to_be 3
+    | expect (single_read 4 0) to_be 0
+    | expect (single_read 4 5) to_be 105
+
+  | it "holds bytes until a flush and offers again only what did not move"
+    | expect (written ["ab", "cd"] []) to_be 4
+    | expect (written ["ab", "cd"] [did 3]) to_be 31
+    | expect (written ["ab", "cd"] [did 1, failed 9]) to_be 13
+    | expect (written ["ab", "cd"] [did 4]) to_be 0
+    | expect (written ["abcd", "efg"] []) to_be 4
+)
