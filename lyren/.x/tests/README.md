@@ -275,20 +275,25 @@ fails shows its exit status, never a verdict.
   no kind but type, and a value where a type belongs is `type` at that
   name, so `kind_mismatch` is type, as INF.NAME.006 observes. A value of
   one type where another belongs is `type` at that value, so
-  `type_mismatch` is type, as RUN.UNIT.017 observes. A label that a
-  record does not declare, in a projection or a pattern, and a field of a
-  scalar are `type` at the label, so `missing_field` is type, as
-  INF.PROJ.017, 018 and TYP.MATCH.017 observe, and a record pattern by
-  position is `type` at it, so `pattern_labels` is type, as TYP.MATCH.018
-  observes. A use of a place that an earlier use moved is `ownership` at
-  that use, so `use_after_move` is ownership, as INF.PROJ.020 and
-  TYP.MATCH.019 observe, and so is a loan that overlaps an exclusive loan
-  of the same call, so `overlapping_loans` is ownership, as INF.PROJ.025
-  observes. A use that leaves more than one candidate of an overload set
-  is `ambiguous`, so `ambiguous_input` is ambiguous, as TYP.TERM.007
-  observes. A match whose arms leave a value of its subject uncovered is
-  `coverage` at the match, so `missing_case` is coverage, as RUN.UNIT.009
-  observes. A rule without a word stays `pending` there.
+  `type_mismatch` is type, as RUN.UNIT.017 observes, and so are
+  `result_mismatch` and `input_mismatch`, as INF.NAME.018 and 019
+  observe, and `missing_awaitable` at the `.await` of a value that is no
+  future, as INF.PROJ.011 observes. A label that a record does not
+  declare, in a projection or a pattern, and a field of a scalar are
+  `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
+  and TYP.MATCH.017 observe, and a record pattern by position is `type`
+  at it, so `pattern_labels` is type, as TYP.MATCH.018 observes. A use
+  of a place that an earlier use moved is `ownership` at that use, so
+  `use_after_move` is ownership, as INF.PROJ.020 and TYP.MATCH.019
+  observe, and so is a loan that overlaps an exclusive loan of the same
+  call, so `overlapping_loans` is ownership, as INF.PROJ.025 observes. A
+  failure payload that keeps a loan of the frame it leaves is
+  `ownership` at the payload, so `escaping_loan` is ownership, as
+  EFF.FAIL.073 observes. A use that leaves more than one candidate of an
+  overload set is `ambiguous`, so `ambiguous_input` is ambiguous, as
+  TYP.TERM.007 observes. A match whose arms leave a value of its subject
+  uncovered is `coverage` at the match, so `missing_case` is coverage,
+  as RUN.UNIT.009 observes. A rule without a word stays `pending` there.
 - Any other line is evidence, not a claim. An unsupported feature, an
   exhausted limit or a false rejection, such as `rejected scope` at the
   Greek binder of INF.NAME.002, never earns a pass.
@@ -394,7 +399,9 @@ the exit status, the reply and an empty line, as in
   domain is E37 at it, so `input_mismatch` is E37, as PRF.REL.012
   observes. A value whose type or universe is not the declared one is
   E38, so `result_mismatch` and `level_mismatch` are E38, as PRF.REL.013
-  and TYP.TERM.003 observe. A rule without a code stays `pending`.
+  and TYP.TERM.003 observe. `refl` for a path whose endpoints do not
+  convert is E38 at it, so `endpoint_mismatch` is E38, as TYP.TERM.010
+  observes. A rule without a code stays `pending`.
 - A pending check shows the reply and claims nothing, and so does a check
   that names the next-dialect checker.
 
