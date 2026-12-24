@@ -103,7 +103,8 @@ Inspect the reported phase in main.lyr and the retained files in DIR.
 | 38 | Check declaration visibility. |
 | 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 655,359 and 655,360 source bytes. |
 | 40 | Test the wide compiler at 163,838 and 163,839 tokens. |
-| 41 | Run a program of about 64,300 instructions from the wide compiler, and reject one that exceeds the 65,536 of an image. |
+| 41 | Run a program of about 100,300 instructions from the wide compiler, more than the seed takes. |
+| 42 | Compile a unit to 259,300 instructions with the wide compiler, and reject one that passes its limit of 260,000. |
 
 The existing darwin_cases.lyr and darwin_frame_cases.lyr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux

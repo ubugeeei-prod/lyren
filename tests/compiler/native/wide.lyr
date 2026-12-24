@@ -1,11 +1,11 @@
 // The compiler with layout_wide.lyr reads 655,359 bytes and 163,838 tokens
-// and emits 65,536 instructions. The sources here take most of the memory
+// and emits 260,000 instructions. The sources here take most of the memory
 // of a process, so each check is a phase of its own.
 
-// Fill b from a place to its end with copies of a text.
+// Fill b from one place to another with copies of a text.
 let fill_with :=
-  | (b text : bytes) (at : u32) : bytes -> match at < size b with
-    | true  -> fill_with b text (copy_into b at text 0)
+  | (b text : bytes) (at stop : u32) : bytes -> match at < stop with
+    | true  -> fill_with b text (copy_into b at text 0) stop
     | false -> b
 
 let save_part :=
@@ -37,7 +37,7 @@ let wide_source :=
     let _      := save narrow source;
     let _      := run dir (append_bytes dir "c3") narrow direct false 0;
     let b      := alloc 655360;
-    let _      := fill_with b " " (copy_into b 0 source 0);
+    let _      := fill_with b " " (copy_into b 0 source 0) 655360;
     let path   := append_bytes dir "wide-limit.lyr";
     let image  := append_bytes dir "wide-limit.b0";
     let _      := save_part path b 655359;
@@ -50,27 +50,44 @@ let wide_source :=
 // a numeral, so a compiler that reads all of them reports E10 at the first.
 let wide_tokens :=
   | (dir : bytes) : u32 -> (
-    let numbers := fill_with (alloc 327678) "1 " 0;
+    let numbers := fill_with (alloc 327678) "1 " 0 327678;
     let _       := reject_wide dir numbers 327676 "E10@0\n";
     reject_wide dir numbers 327678 "E5@327678\n"
   )
 
-// A program that adds one count times. Each sum takes two instructions.
-let additions :=
-  | (count : u32) : bytes -> (
-    let start := "let main := | (_ : u32) -> write (65";
-    let terms := fill_with (alloc (4 * count)) " + 1" 0;
-    append_bytes start (append_bytes terms " - 32000)")
+// A text that starts and stops with these two and has count copies of a term
+// between them.
+let repeated :=
+  | (start term stop : bytes) (count : u32) : bytes -> (
+    let last := size start + count * size term;
+    let b    := alloc (last + size stop);
+    let _    := fill_with b term (copy_into b 0 start 0) last;
+    let _    := copy_into b last stop 0;
+    b
   )
 
-// An image of about 64,300 instructions runs. One with 2,000 more would
-// hold too many.
+// Each sum takes two instructions, so this program has over 100,000, more than
+// the seed can lower.
 let wide_image :=
   | (dir : bytes) : u32 -> (
+    let start   := "let main := | (_ : u32) -> write (65";
+    let source  := repeated start " + 1" " - 50000)" 50000;
     let path    := append_bytes dir "wide-limit.lyr";
-    let _       := save path (additions 32000);
+    let _       := save path source;
     let program := compile_wide dir path "wide-additions";
-    let _       := observe dir program (alloc 0) 0 "A";
-    let long    := additions 33000;
+    observe dir program (alloc 0) 0 "A"
+  )
+
+// The size of a text takes seven instructions, and the rest of the program
+// about 300. So one of 37,000 sizes is below the limit of 260,000.
+let wide_length :=
+  | (dir : bytes) : u32 -> (
+    let start := "let main := | (_ : u32) -> (let t := \"\"; write (65";
+    let short := repeated start " + size t" "))" 37000;
+    let path  := append_bytes dir "wide-limit.lyr";
+    let image := append_bytes dir "wide-limit.b0";
+    let _     := save path short;
+    let _     := run dir (append_bytes dir "c0-wide") path image false 0;
+    let long  := repeated start " + size t" "))" 37200;
     reject_wide dir long (size long) "E6@0\n"
   )
