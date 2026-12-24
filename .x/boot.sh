@@ -32,8 +32,7 @@ join "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,claus
     "$n/process_entry.lyr" | code > "$w/bind.lyr"
 join "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
     "$n/process_entry.lyr" | code > "$w/bind_wide.lyr"
-api=("$n"/{process,host_process,report_process}.lyr lyren/build/native/records.lyr
-    .x/native_host.lyr)
+api=(lyren/build/native/records.lyr .x/native_host.lyr)
 
 # The install that .work/boot-path names, or nothing.
 current_install() {

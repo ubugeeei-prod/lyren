@@ -51,17 +51,12 @@ does for `lyren check`. Nothing in the module runs.
 
 The host and [test client](../../../tests/compiler/lsp/) are independent
 process units. Both use `stage_process` to bind, link and install the
-executable with mode 0700. Each unit starts with the same four files.
-
-```text
-lyren/compiler/backends/native/process.lyr
-lyren/compiler/backends/native/host_process.lyr
-lyren/compiler/backends/native/report_process.lyr
-lyren/build/native/records.lyr
-```
+executable with mode 0700. Each unit starts with the
+[record store](../../build/native/records.lyr) and the process files that it
+imports. [join.sh](../../../.x/join.sh) puts those in front of it.
 
 Append the following files for `lsp`. The header in `memory.lyr` has to open
-the unit, in front of the prefix. [join.sh](../../../.x/join.sh) moves it there.
+the unit, in front of all of them. The join moves it there.
 
 ```text
 lyren/lsp/native/memory.lyr
@@ -72,7 +67,7 @@ lyren/lsp/native/render.lyr
 lyren/lsp/native/session.lyr
 ```
 
-For `lsp_tests`, append these files to a fresh copy of the four-file prefix.
+For `lsp_tests`, append these files to the record store.
 
 ```text
 tests/compiler/lsp/client.lyr
@@ -241,9 +236,9 @@ the template signatures. Ordinary bindings in that unit have no hover.
 Documents without templates keep their usual S0 or dependent hover,
 even with a bang in a comment or string.
 
-For the [session test](../../../tests/compiler/lsp/templates.lyr), use
-the four-file prefix followed by `client.lyr`, `documents.lyr`, `hover.lyr`
-and `templates.lyr` from `tests/compiler/lsp/`.
+For the [session test](../../../tests/compiler/lsp/templates.lyr), join the
+record store with `client.lyr`, `documents.lyr`, `hover.lyr` and
+`templates.lyr` from `tests/compiler/lsp/`.
 Pass the absolute tool directory as the only argument. The client
 checks the default and opt-in sessions over pipes, including diagnostics
 and recovery after incremental edits.

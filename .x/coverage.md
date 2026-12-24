@@ -46,9 +46,9 @@ holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
 ## CI report driver
 
 Follow the [Linux build steps](checks.md) in a trusted checkout.
-Build one LRP4 unit by concatenating the three process imports,
-[`records.lyr`](../lyren/build/native/records.lyr), [`native_host.lyr`](native_host.lyr)
-and the following files in order. Use the raw bytes without extra separators.
+Build one LRP4 unit from [`records.lyr`](../lyren/build/native/records.lyr),
+[`native_host.lyr`](native_host.lyr) and the following files in this order.
+[join.sh](join.sh) puts the process imports of `records.lyr` in front.
 
 | Source | Responsibility |
 | --- | --- |
@@ -60,10 +60,9 @@ and the following files in order. Use the raw bytes without extra separators.
 | [resources.lyr](resources.lyr) | Check builds, storage, smoke tests and timing limits |
 | [probes.lyr](probes.lyr) | Dispatch commands and stage packages |
 
-If `api.lyr` already contains the prefix through `native_host.lyr`, use it once.
-
 ```bash
-cat "$work/api.lyr" .x/{report,corpus,replay,standalone,compare,resources,probes}.lyr |
+bash .x/join.sh lyren/build/native/records.lyr \
+  .x/{native_host,report,corpus,replay,standalone,compare,resources,probes}.lyr |
   "$work/bind" > "$work/probes.lrp"
 "$work/link" < "$work/probes.lrp" > "$work/probes"
 chmod 700 "$work/probes"

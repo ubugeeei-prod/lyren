@@ -61,12 +61,12 @@ Stage these native executables in the same trusted directory.
   and `specialize.lyr`, in that order. The separate name distinguishes
   its request protocol from the standalone `specialize` tool below.
 
-Concatenate the following files in order, relative to `lyren/`.
+Join the following files, relative to `lyren/`, in this order. The join puts the
+process imports of the first one in front, see [join.sh](../../../.x/join.sh).
 
-1. `compiler/backends/native/{process,host_process,report_process}.lyr`
-2. `build/native/records.lyr`
-3. `lsp/common.lyr`, `compiler/dependent/dialect.lyr` and `build/messages.lyr`
-4. `build/templates/{stage,driver,diagnostic,program}.lyr`
+1. `build/native/records.lyr`
+2. `lsp/common.lyr`, `compiler/dependent/dialect.lyr` and `build/messages.lyr`
+3. `build/templates/{stage,driver,diagnostic,program}.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
 Expect LRP4. Name the executable `macro-check`. The driver trusts the

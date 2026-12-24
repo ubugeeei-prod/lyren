@@ -7,13 +7,13 @@ By default it writes checked ASCII Lyren on stdout for C0. Pass
 
 ## Build the native driver
 
-Concatenate the following paths relative to `lyren/` in order.
+Join the following paths, relative to `lyren/`, in this order. The join puts the
+process imports of the first one in front, see [join.sh](../../../.x/join.sh).
 
-1. `compiler/backends/native/{process,host_process,report_process}.lyr`
-2. `build/native/records.lyr`
-3. `build/templates/stage.lyr`
-4. `book/module.lyr`
-5. `build/web/link.lyr`
+1. `build/native/records.lyr`
+2. `build/templates/stage.lyr`
+3. `book/module.lyr`
+4. `build/web/link.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
 Link the LRP4 image and install `web-link` in a private tool

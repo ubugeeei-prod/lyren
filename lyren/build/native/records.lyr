@@ -2,15 +2,22 @@
 // and the payload immediately after it. Offset zero is the empty handle.
 // Only small paths, argv and parsed fields enter the fixed S0 arena.
 
+let env.deps.compiler.backends.native.process.(argc, process_exit, select_output)
+let env.deps.compiler.backends.native.host_process.(host_arg, host_close, host_open)
+let env.deps.compiler.backends.native.host_process.(host_read, host_write)
+let env.deps.compiler.backends.native.host_process.(host_exec, host_fork, host_wait)
+let env.deps.compiler.backends.native.report_process.(host_memfd, host_seek)
+let env.deps.compiler.backends.native.report_process.(host_monotonic, host_scratch)
+
 // Words are little-endian.
-let load_word :=
+let {public} load_word :=
   | (b : bytes) (i : u32) : u32 -> (
     let lo := get (b, i) + get (b, i + 1) * 256;
     let hi := get (b, i + 2) + get (b, i + 3) * 256;
     lo + hi * 65536
   )
 
-let store_word :=
+let {public} store_word :=
   | (b : bytes) (i n : u32) : u32 -> (
     let _ := put (b, i, n % 256);
     let _ := put (b, i + 1, n / 256   % 256);
@@ -19,30 +26,30 @@ let store_word :=
   )
 
 // The offset of the LF or NUL that ends the line at i.
-let line_end :=
+let {public} line_end :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> i
     | 10 -> i
     | _  -> line_end b (i + 1)
 
-let io_fail :=
+let {public} io_fail :=
   | (message : bytes) : u32 -> (
     let _ := host_write (2, 0, size message, message);
     process_exit 1
   )
 
-let io_ensure :=
+let {public} io_ensure :=
   | (ok : bool) (message : bytes) : u32 -> match ok with
     | true  -> 0
     | false -> io_fail message
 
 // Host calls return a word with the top bit set on failure.
-let io_result :=
+let {public} io_result :=
   | (n : u32) : u32 -> match n < 2147483648 with
     | true  -> n
     | false -> io_fail "Report driver I/O failed.\n"
 
-let read_all :=
+let {public} read_all :=
   | (fd : u32) (b : bytes) (i n : u32) : u32 -> match n with
     | 0 -> 0
     | _ -> (
@@ -52,7 +59,7 @@ let read_all :=
         | _ -> read_all fd b (i + k) (n - k)
     )
 
-let write_all :=
+let {public} write_all :=
   | (fd : u32) (b : bytes) (i n : u32) : u32 -> match n with
     | 0 -> 0
     | _ -> (
@@ -64,14 +71,14 @@ let write_all :=
 
 // The first four words hold the data fd, the two captured fds and a
 // temporary record header. The remaining 32 KiB are shared by transfers.
-let scratch :=
+let {public} scratch :=
   | (_ : u32) : bytes -> host_scratch (alloc 0)
 
-let data_fd :=
+let {public} data_fd :=
   | (_ : u32) : u32 -> load_word (scratch 0) 0
 
 // The record file starts with one empty record, so no handle is zero.
-let initialize_driver :=
+let {public} initialize_driver :=
   | (extra : u32) : u32 -> (
     let _  := select_output 2;
     let b  := host_scratch (alloc (32784 + extra));
@@ -80,13 +87,13 @@ let initialize_driver :=
     write_all fd b 12 4
   )
 
-let position_fd :=
+let {public} position_fd :=
   | (fd pos : u32) : u32 -> io_result (host_seek (fd, pos, 0))
 
-let extent :=
+let {public} extent :=
   | (fd : u32) : u32 -> io_result (host_seek (fd, 0, 2))
 
-let length :=
+let {public} length :=
   | 0 -> 0
   | h -> (
     let fd := data_fd 0;
@@ -97,7 +104,7 @@ let length :=
   )
 
 // Append a record header for n bytes, which the caller writes next.
-let reserve :=
+let {public} reserve :=
   | (n : u32) : u32 -> (
     let fd := data_fd 0;
     let b  := scratch 0;
@@ -108,7 +115,7 @@ let reserve :=
     h
   )
 
-let literal :=
+let {public} literal :=
   | (s : bytes) : u32 -> (
     let h := reserve (size s);
     let _ := write_all (data_fd 0) s 0 (size s);
@@ -126,7 +133,7 @@ let decimal_end :=
     at + 1
   )
 
-let digits :=
+let {public} digits :=
   | (n : u32) -> (
     let b     := scratch 0;
     let count := decimal_end b n - 16;
@@ -136,7 +143,7 @@ let digits :=
   )
 
 // A fresh copy of the record in the arena, with one trailing NUL.
-let buffer :=
+let {public} buffer :=
   | (h : u32) : bytes -> (
     let n := length h;
     let b := alloc (n + 1);
@@ -144,7 +151,7 @@ let buffer :=
     b
   )
 
-let arg :=
+let {public} arg :=
   | (i : u32) : u32 -> match i < argc 0 with
     | false -> 0
     | true  -> (
@@ -153,14 +160,14 @@ let arg :=
       literal b
     )
 
-let chunk :=
+let {public} chunk :=
   | (n : u32, cap : u32) : u32 -> match n < cap with
     | true  -> n
     | false -> cap
 
 // Both ends can be the same file. Seek again after reading in that case.
 // Sequential destinations include pipes, which cannot seek.
-let transfer :=
+let {public} transfer :=
   | (src i dst j n : u32) : u32 -> match n with
     | 0 -> j
     | _ -> (
@@ -175,7 +182,7 @@ let transfer :=
       transfer src (i + k) dst (j + k) (n - k)
     )
 
-let cat :=
+let {public} cat :=
   | (a b c : u32) : u32 -> (
     let fd := data_fd 0;
     let x  := length a;
@@ -188,12 +195,12 @@ let cat :=
     h
   )
 
-let append :=
+let {public} append :=
   | (a b : u32) : u32 -> cat a b 0
 
 // Keep error literals off the hot path. In C0 a byte literal allocates
 // space in the invocation arena each time its expression is evaluated.
-let slice :=
+let {public} slice :=
   | (h i end : u32) -> match true with
     | _ when end < i        -> io_fail "Reversed slice.\n"
     | _ when length h < end -> io_fail "Invalid slice.\n"
@@ -204,7 +211,7 @@ let slice :=
       result
     )
 
-let equal_chunk :=
+let {public} equal_chunk :=
   | (a : bytes) (i : u32) (b : bytes) (j n : u32) : bool -> match n with
     | 0 -> true
     | _ when get (a, i) = get (b, j) -> equal_chunk a (i + 1) b (j + 1) (n - 1)
@@ -227,7 +234,7 @@ let equal_data :=
         | false -> false
     )
 
-let same :=
+let {public} same :=
   | (a b : u32) -> (
     let n := length a;
     match n = length b with
@@ -238,7 +245,7 @@ let same :=
 // Match a literal without appending a temporary record. Reading the
 // length leaves the cursor at the payload. Only reads may intervene
 // until the last chunk or the first mismatch.
-let equal_literal :=
+let {public} equal_literal :=
   | (text : bytes) (i : u32) : bool -> match i = size text with
     | true  -> true
     | false -> (
@@ -250,36 +257,36 @@ let equal_literal :=
         | false -> false
     )
 
-let is :=
+let {public} is :=
   | (h : u32) (text : bytes) -> match length h = size text with
     | true  -> equal_literal text 0
     | false -> false
 
-let lf :=
+let {public} lf :=
   | (_ : u32) : u32 -> literal "\n"
 
 // The offset after the last slash before i, or 0 without one.
-let leaf_start :=
+let {public} leaf_start :=
   | (b : bytes) (i : u32) : u32 -> match i with
     | 0 -> 0
     | _ -> match get (b, i - 1) with
       | 47 -> i
       | _  -> leaf_start b (i - 1)
 
-let basename :=
+let {public} basename :=
   | (h : u32) : u32 -> slice h (leaf_start (buffer h) (length h)) (length h)
 
-let emit_data :=
+let {public} emit_data :=
   | (fd h : u32) : u32 -> transfer (data_fd 0) (h + 4) fd 0 (length h)
 
-let out :=
+let {public} out :=
   | (h : u32) : u32 -> emit_data 1 h
 
-let log :=
+let {public} log :=
   | (h : u32) : u32 -> emit_data 2 h
 
 // Copy all of fd into a new record, then close it.
-let read_fd :=
+let {public} read_fd :=
   | (fd : u32) : u32 -> (
     let n := extent fd;
     let h := reserve n;
@@ -288,10 +295,10 @@ let read_fd :=
     h
   )
 
-let file :=
+let {public} file :=
   | (path : u32) : u32 -> read_fd (io_result (host_open (0, 0, buffer path)))
 
-let optional :=
+let {public} optional :=
   | (path : u32)   : u32 -> optional (buffer path)
   | (path : bytes) : u32 -> (
     let fd := host_open (0, 0, path);
@@ -308,7 +315,7 @@ let write_over :=
   )
 
 // Reading a directory fails, so no caller takes one for a file.
-let file_exists :=
+let {public} file_exists :=
   | (path : u32) : bool -> (
     let fd := host_open (0, 0, buffer path);
     match fd with
@@ -338,7 +345,7 @@ let move_file :=
 // to write into a program that runs. macOS keeps the signature of a file
 // that has run, and it often kills whatever starts from that file after
 // another program was written into it.
-let save_mode :=
+let {public} save_mode :=
   | (path h mode : u32) : u32 -> match mode with
     | 448 when file_exists path -> (
       let (_, ns) := host_monotonic 0;
@@ -348,5 +355,5 @@ let save_mode :=
     )
     | _                         -> write_over path h mode
 
-let write_file :=
+let {public} write_file :=
   | (path h : u32) : u32 -> save_mode path h 384

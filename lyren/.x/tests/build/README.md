@@ -97,7 +97,8 @@ driver. On Apple silicon, build the
 into `package`, then from the repository root run
 
 ```bash
-cat "$package/api.lyr" .x/{build_steps,workspace}.lyr \
+bash .x/join.sh lyren/build/native/records.lyr \
+  .x/{native_host,build_steps,workspace}.lyr \
   lyren/.x/tests/build/{observe,scenarios,twice,self_host}.lyr \
   lyren/.x/tests/build/{first_driver,generations,controls,main}.lyr \
   > "$package/scenarios.lyr"

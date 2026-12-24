@@ -52,7 +52,9 @@ and 15 rows agree.
 
 On Apple silicon, build `lyren` and the workspace package as in
 [the Darwin guide](../../../build/native_darwin.md#workspace-integration),
-then bind the CLI suite after the package's `api.lyr`,
+then join and bind the CLI suite after the
+[record store](../../../build/native/records.lyr),
+[.x/native_host.lyr](../../../../.x/native_host.lyr),
 [.x/build_steps.lyr](../../../../.x/build_steps.lyr) and
 [.x/workspace.lyr](../../../../.x/workspace.lyr). Run it with the package's
 `workspace-tools` directory and an empty work directory. It prints
