@@ -26,6 +26,10 @@ first two delay their second input and a shift needs its count. So are more
 than two inputs, and `(_ - _)` where no signature types it, as an argument or
 a value.
 
+`(_ ∧ _)` and `(_ ∨ _)` are unsupported under a signature too:
+`bool -> bool -> bool` runs both inputs before the call, while the operator
+keeps the delay when it is saved.
+
 `(_ = _)`, `(_ → _)` and `(_ |> _)` name nothing, since these keep their own
 judgments, and neither does `(_ - 1)`: a lone `_` is an unknown name there.
 
