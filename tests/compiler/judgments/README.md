@@ -197,7 +197,7 @@ changes once the evaluator can run it.
 | [sum_unreached](cases/sum_unreached.lyr) | judgments_sort | An arm on a sum that earlier arms cover is unsupported: no chapter says whether it is an error. |
 | [sum_loan](cases/sum_loan.lyr) | judgments_sort | A constructor pattern against a loan of a sum is unsupported, as for an option. |
 | [result_loan](cases/result_loan.lyr) | judgments_sort | The mark `r?` on a loan of a result is unsupported, as the match that it stands for. |
-| [sum_pair_name](cases/sum_pair_name.lyr) | judgments_sort | One name for a whole pair payload is unsupported, since a pair is no type here. |
+| [sum_pair_name](cases/sum_pair_name.lyr) | judgments_select | One name binds a whole pair payload, and a second match takes the pair apart. |
 | [sum_name_twice](cases/sum_name_twice.lyr) | judgments_sort | One name bound twice in a pattern is unsupported. |
 | [sum_copy](cases/sum_copy.lyr) | judgments_sort | A second use of a sum that owns nothing is unsupported: whether it copies is open. |
 | [sum_failed](cases/sum_failed.lyr) | judgments_select | The second part of a pair fails, so the run drops the first and ends with the failure. |
@@ -208,10 +208,10 @@ changes once the evaluator can run it.
 
 ## Types of `target`
 
-[spelled.lyr](spelled.lyr) checks 41 units with request `T` of the settling
+[spelled.lyr](spelled.lyr) checks 44 units with request `T` of the settling
 filter, which spells the type of the declaration `target` after `accepted`.
 The conformance runner compares that text with the `inferred` type of a
-case. Of these units 19 give the whole type, as in
+case. Of these units 22 give the whole type, as in
 `accepted : (u8 -> bool) -> u8 -> bool`. Another 17 are accepted and show no
 type: an effect, a region, a type parameter, an unknown type, an overload
 set, a layout, a bound, a width or format without a word, a type as a value,

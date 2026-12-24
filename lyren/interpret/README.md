@@ -48,16 +48,19 @@ between files. For the run filter, then join these files in this order.
 13. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-14. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
-    payloads in patterns and takes fields out of what a match consumes.
+14. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+    payload the widths that its declaration writes.
 15. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-16. [extents.lyr](../compiler/layout/extents.lyr) and
+16. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+    binds the parts of products and records in patterns and takes them out of
+    what a match or a call consumes.
+17. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-17. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-18. [main.lyr](main.lyr) is the run filter.
+18. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+19. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -165,16 +168,22 @@ frame ends, in reverse order of acquisition, and a view never does.
   cell made for the write alone is dropped after it.
 - A value of a declared sum is no resource of its own. It owns its
   payload, so it moves when the payload holds a resource. A match takes
-  the bound payloads out of its subject and drops the others. Dropping a
-  pair drops the right part, then the left, the reverse of the order that
-  made them. When a later part fails, the parts made before it drop. A
-  value nested in more than 16 levels of sums and pairs is `limit 7`.
-  Dropping or matching one takes native frames for each level, so once a
-  value of n levels exists, the run nests n / 2 levels less, rounded up.
+  the bound payloads out of its subject and drops the others.
 - A value of a result, `ok v` or `err x`, owns its payload as a value of a
   declared sum does, moves, drops and counts levels like one, and prints as
   its constructor applies, as in `value err 7`. A type written as
   `result u8 u32` gives the numbers in either payload their width.
+- A product owns its components, which run once each from left to right.
+  When a later one fails, those made before it drop. Dropping the
+  product drops them from the last to the first. A pattern `(x, _)`
+  takes the parts that it names out of the product and its owner keeps
+  the rest, in an arm and as an input. So `| (x, _) z -> 3` drops `z`,
+  then `x` and then the part that has no name, as
+  [RUN.UNIT.053](../.x/tests/evaluation/units/products.lyr) runs.
+- A value nested in more than 16 levels of sums, results and products is
+  `limit 7`. Dropping or matching one takes native frames for each level,
+  so once a value of n levels exists, the run nests n / 2 levels less,
+  rounded up.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the
@@ -232,8 +241,8 @@ element runs. A later binding of a name hides an earlier one.
   they still hold in reverse order of binding, a hidden one too. A
   failure drops them the same way, before a `with attempt (e)` around the
   sequence gives its payload. The checker lets such a sequence give only
-  a truth value, an integer, a text or unit, so no loan of a local leaves
-  it.
+  a truth value, an integer, a text, unit or a product of these, so no loan of
+  a local leaves it.
 - A future moves from place to place even when it owns nothing, so
   `let _ := f;` ends the loans that `f` kept.
 
@@ -414,7 +423,8 @@ declared to the first, as
 [partial moves and destruction](../.x/spec/26-destruction.md#exit-paths)
 orders them, so a field that owns fields drops them the same way.
 `main` reports a record by label, as in
-`value size (width 512, height 512)`, and an option as its constructor
+`value size (width 512, height 512)`, a product as it is written, as in
+`value (3, (true, ()))` or `value (3,)`, and an option as its constructor
 applies, as in `value none` or `value some 5000000000`. A numeral that no
 written type reached is exact, and a negative one keeps a mark of its
 sign, so it prints as written, as in `value some -1`. A payload that is
@@ -591,10 +601,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 139,200 of the
-655,359 bytes and about 37,800 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 131,400 of the
+655,359 bytes and about 35,500 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 41,600 bytes and about 11,800 tokens. A written byte
+the lexer's text decoder, 41,900 bytes and about 11,800 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
@@ -604,24 +614,23 @@ darwin-01, where the one filter before the split took 0.16 s.
 Captures of an owner's resource or future that the walk cannot place,
 partial applications of a callee that owns its captures, captures of a
 view of a future, suspension itself, loans kept inside other values, the
-exclusivity of a `mut` loan taken as a value, products other than
-records, moving a field that does not copy out by value, the leading-dot
-projection function `.name`, a pair whose right name is a scalar alias, a
-number in a field of a sum's parameter type, or under `some`, that no
-written type gives the width that arithmetic needs, as in
-`match leaf 3 with | leaf r -> r + 1`, effects other than `log` and `fail`, handlers
-other than `attempt`, destructors with effects, constructor clauses and
-top-level values that hold resources are missing, and so is the checker's choice
-between heads that one value class does not tell apart, as `u8` and
-`u32` inputs, for a numeral that no written type reached. So are
-`float 128`, numbers beyond 64 bits, a number at a wider integer type, as
-`u65` or `u128`, a comparison chain, an integer written with a point or an
-exponent, a choice between heads by any other integer type, and the loan that a
-clause value bound in the caller's frame keeps while a later call takes
-the same place exclusively, which needs the liveness of that binding,
-since a clause value that no later use reaches keeps no live loan. The
-checker accepts the kept readers that the evaluator ends with invalid 6,
-a call's own input and a pending future of its caller or of a moved
-place's frame. Nor does the evaluator see that a local which views `x`
-is read after `bump x` took `x` exclusively, as in `let v := view x;
-bump x; size v`, which the checker accepts too, so that run completes.
+exclusivity of a `mut` loan taken as a value, products with labels that no
+record declares, moving a field that does not copy out by value, the
+leading-dot projection function `.name`, a number in a field of a sum's
+parameter type, or under `some`, that no written type gives the width that
+arithmetic needs, as in `match leaf 3 with | leaf r -> r + 1`, effects other
+than `log` and `fail`, handlers other than `attempt`, destructors with
+effects, constructor clauses and top-level values that hold resources are
+missing, and so is the checker's choice between heads that one value class
+does not tell apart, as `u8` and `u32` inputs, for a numeral that no written
+type reached. So are `float 128`, numbers beyond 64 bits, a number at a wider
+integer type, as `u65` or `u128`, a comparison chain, an integer written with
+a point or an exponent, a choice between heads by any other integer type, and
+the loan that a clause value bound in the caller's frame keeps while a later
+call takes the same place exclusively, which needs the liveness of that
+binding, since a clause value that no later use reaches keeps no live loan.
+The checker accepts the kept readers that the evaluator ends with invalid 6, a
+call's own input and a pending future of its caller or of a moved place's
+frame. Nor does the evaluator see that a local which views `x` is read after
+`bump x` took `x` exclusively, as in `let v := view x; bump x; size v`, which
+the checker accepts too, so that run completes.

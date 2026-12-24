@@ -291,6 +291,7 @@ let split_inputs :=
       | _ -> (
         let place := input_place b pattern;
         let _     := match node_kind b place with
+          | 9  -> type_input b place 0
           | 11 -> split_typed b slot pattern (first_child b place)
           | _  -> 0;
         split_inputs b (pattern + 16)
@@ -298,14 +299,16 @@ let split_inputs :=
   )
 
 // What stands before the colon is an application if it is several names.
-// Any other application, as cons (x, _), is one pattern.
+// Any other application, as cons (x, _), is one pattern. A product, as in
+// ((x, y) : (u8, u32)), gives each of its names the type of its component.
 let split_typed :=
   | (b : bytes) (slot group names : u32) : u32 -> (
     let first := first_child b names;
+    let ty    := next_sibling b names;
     match node_kind b names with
-      | 7 when names_alone b first ->
-        split_names b slot group first (next_sibling b names)
-      | _                          -> 0
+      | 7 when names_alone b first -> split_names b slot group first ty
+      | 8 -> type_input b names ty
+      | _ -> 0
   )
 
 let names_alone :=
@@ -387,8 +390,9 @@ let type_signatures :=
       type_signatures b (node + 20) last
     )
 
-// The type goes on to the last part of a sequence, to each arm of a match
-// and into parentheses, as the checker's expected type does.
+// The type goes on to the last part of a sequence, to each arm of a match,
+// to the components of a product and into parentheses, as the checker's
+// expected type does.
 let type_value :=
   | (b : bytes) (value ty : u32) : u32 -> (
     let inner := first_child b value;
@@ -396,10 +400,34 @@ let type_value :=
       | _ when value = 0 -> 0
       | _ when ty = 0    -> 0
       | 8                -> type_value b inner ty
+      | 9                -> type_values b inner (written_components b ty)
       | 10               -> type_value b (last_sibling b inner) ty
       | 12               -> type_clauses b inner ty
       | 17               -> type_arms b (first_child b (next_sibling b inner)) ty
       | _                -> 0
+  )
+
+let type_values :=
+  | (b : bytes) (component ty : u32) : u32 -> match ty with
+    | _ when component = 0 -> 0
+    | 0 -> 0
+    | _ -> (
+      let _ := type_value b component ty;
+      type_values b (next_sibling b component) (next_sibling b ty)
+    )
+
+// The type of the first component of a product type (t, u), or zero for any
+// other and for no type. One with a label, as in (x : t), is no type by
+// itself.
+let written_components :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let inner := first_child b ty;
+    match node_kind b ty with
+      | _ when ty = 0 -> 0
+      | 8 when next_sibling b inner = 0            -> written_components b inner
+      | 9 when node_kind b inner = tree_ascription -> 0
+      | 9 -> inner
+      | _ -> 0
   )
 
 let type_arms :=
@@ -421,8 +449,8 @@ let type_clauses :=
       type_clauses b (next_sibling b clause) ty
     )
 
-// Give each input that is a name its type, and return what the type gives
-// after the inputs, or zero when it does not take them.
+// Give each input its type, and return what the type gives after the inputs,
+// or zero when it does not take them.
 let type_inputs :=
   | (b : bytes) (pattern ty : u32) : u32 -> (
     let arrow  := written_arrow b ty;
@@ -433,13 +461,35 @@ let type_inputs :=
       | _ when arrow = 0           -> 0
       | _ when in_braces b domain  -> type_inputs b pattern (next_sibling b domain)
       | _ -> (
-        let place := input_place b pattern;
-        let _     := match node_kind b place with
-          | 1 when first_child b place = 0 -> store_word b (place + 12) domain
-          | _                              -> 0;
+        let _ := type_input b pattern domain;
         type_inputs b (next_sibling b pattern) (next_sibling b domain)
       )
   )
+
+// A name takes the type, and in (x, y) each name that of its component. The
+// type that is written after such a product comes before the one given here.
+let type_input :=
+  | (b : bytes) (pattern ty : u32) : u32 -> (
+    let place := input_place b pattern;
+    let first := first_child b place;
+    let after := next_sibling b first;
+    match node_kind b place with
+      | 1 when first = 0 -> store_word b (place + 12) ty
+      | 9                -> type_parts b first (written_components b ty)
+      | 11 when node_kind b first = tree_group -> type_input b first after
+      | _                                      -> 0
+  )
+
+let type_parts :=
+  | (b : bytes) (pattern ty : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let next := match ty with
+        | 0 -> 0
+        | _ -> next_sibling b ty;
+      let _ := type_input b pattern ty;
+      type_parts b (next_sibling b pattern) next
+    )
 
 // An implicit input, as {e : effect}, which no argument supplies.
 let in_braces :=

@@ -44,21 +44,21 @@ hold inside them.
 - **Sums.** `let shape := | a -> ( | leaf a | empty )` declares a sum of
   at most one type parameter and its constructors, which are names of the
   unit like any other declaration, so a second `leaf` is a scope error. A
-  constructor has no payload, one field or a parenthesized pair. Of a
-  second parameter, a third field, a labeled field, a stated result, a
-  `lazy` field and a payload that holds a loan or a cell, none is read.
-  Each use of a constructor instantiates the parameter afresh, and its
-  arguments, the expected type and a match subject unify with it, so
-  `leaf true` is no `shape u32`. No chapter gives the variance of a
-  parameter, so two instances must agree both ways: where only one
-  direction holds, as with a pure and a logging function, the unit is
-  unsupported `effects`.
+  constructor has no payload or one, and a payload of several parts, as
+  `(a, shape a)`, is a [product](products.md). Of a second parameter, a
+  labeled part, a stated result, a `lazy` part and a payload that holds a
+  loan or a cell, none is read. Each use of a constructor instantiates
+  the parameter afresh, and its arguments, the expected type and a match
+  subject unify with it, so `leaf true` is no `shape u32`. No chapter
+  gives the variance of a parameter, so two instances must agree both
+  ways: where only one direction holds, as with a pure and a logging
+  function, the unit is unsupported `effects`.
 
-  A pattern `leaf p` matches the payload against `p`, and `node (l, r)`
-  binds both parts. A constructor of another sum is a type error. A name
-  for a whole pair, a payload that the pattern leaves out or adds, one
-  name bound twice in a pair, and a constructor matched through a loan
-  have no meaning in a chapter yet, so they are unsupported `pattern`.
+  A pattern `leaf p` matches the payload against `p`, so `node (l, r)`
+  binds both parts and `node p` the pair. A constructor of another sum is
+  a type error. A payload that the pattern leaves out or adds, one name
+  bound twice in a pattern, and a constructor matched through a loan have
+  no meaning in a chapter yet, so they are unsupported `pattern`.
 
   A sum that names itself directly in a payload holds a unique handle, as
   [chapter 25](../.x/spec/25-placement.md) says, so constructing a payload
@@ -77,6 +77,8 @@ hold inside them.
   dropped there.
 - **Results.** `result t e` has the constructors `ok` and `err` and matches
   as an option does. [Results](results.md) gives its rules.
+- **Products.** `(a, b)` has the type `(t, u)`, `(a,)` the type `(t,)`, and a
+  pattern `(p, q)` takes one apart. [Products](products.md) gives their rules.
 - **Generalization.** Full Lyren generalizes a pure binding whose type
   keeps an unknown, as `let v := none`, and each use instantiates it.
   Apart from the type parameters of a function, below, this checker has

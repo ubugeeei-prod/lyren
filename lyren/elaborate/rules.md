@@ -103,10 +103,11 @@ inputs, type parameters, sums, records and overload sets.
   solves its type from the uses of `n`, and this fragment would fix a
   `u32` at once and reject an octet use. A later binding of the same name
   shadows an earlier one. A local is dropped at the end of its sequence,
-  so the sequence's value must hold no loan of it: a sequence that binds a
-  local gives a truth value, a number, a text or unit, and any other
-  value, such as a loan or a function, is unsupported, as are several
-  names or a pattern, `let x := mut e;` and `let _ := with h;`.
+  so the sequence's value must hold no loan of it: a sequence that binds
+  a local gives a truth value, a number, a text, unit or a product of
+  these, and any other value, such as a loan or a function, is
+  unsupported, as are several names or a pattern, `let x := mut e;` and
+  `let _ := with h;`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as
@@ -534,20 +535,21 @@ inputs, type parameters, sums, records and overload sets.
   `false`, an option `none` and, under `some`, patterns that cover the
   payload in turn, an integer type a numeral for each of its values, as
   `0` and `1` for a `u1`, and any other type a name. So `some (some n)`,
-  `some none` and `none` cover `option (option u8)`, while `some none`
-  and `none` alone leave `some (some _)` uncovered, a coverage error at
-  the match, as [TYP.MATCH](../.x/tests/types/matches/options.lyr)
-  shows. `none` under `some` is the constructor, never a binder, and
-  while a local has the name `none` or `some`, a pattern that spells it is
-  unsupported. On a sum, or an option of one, the check splits the subject
-  by constructor wherever an arm looks at it, so `node (leaf, _)` and
-  `node (_, leaf)` leave `node (node _, node _)` uncovered. An arm on a sum
-  that earlier arms already cover is unsupported, since no chapter says
-  whether it is an error. Numerals in a payload split
-  its integer by value, so `leaf 0` and `leaf 1` cover a `u1` and leave
-  most of a `u8`. Each distinct one takes a level of depth, so more than 45 or so
-  of them end with `limit depth`, and one past 256 bits is unsupported. A
-  record pattern binds a name or `_` to each field, so it covers every
+  `some none` and `none` cover `option (option u8)`, while `some none` and
+  `none` alone leave `some (some _)` uncovered, a coverage error at the
+  match, as [TYP.MATCH](../.x/tests/types/matches/options.lyr) shows.
+  `none` under `some` is the constructor, never a binder, and while a
+  local has the name `none` or `some`, a pattern that spells it is
+  unsupported. On a sum, a product or an option of one, the check splits
+  the subject by constructor wherever an arm looks at it, so
+  `node (leaf, _)` and `node (_, leaf)` leave `node (node _, node _)`
+  uncovered, and `(true, _)` and `(_, true)` leave `(false, false)`. An
+  arm on one that earlier arms already cover is unsupported, since no
+  chapter says whether it is an error. Numerals in a payload split its
+  integer by value, so `leaf 0` and `leaf 1` cover a `u1` and leave most
+  of a `u8`. Each distinct one takes a level of depth, so more than 45 or
+  so of them end with `limit depth`, and one past 256 bits is unsupported.
+  A record pattern binds a name or `_` to each field, so it covers every
   record, also under `some`. The check walks the payloads in a loop, one
   step a level, and scans the arms at each level. An unguarded clause
   covers its whole input, which every input type of this fragment

@@ -304,36 +304,12 @@ let field_of :=
       | _ -> value_first v field
   )
 
-// The arm of a record or constructor pattern was taken. Each binder from
-// binding on that views a field holding a resource takes it out of the
-// subject, as chapter 26 moves h alone out of s: the binder owns it, so
-// the arm drops it, and the hidden owner drops the rest after the arm. A loan
-// subject owns nothing to give, so such a run is unsupported.
-let move_bound_fields :=
-  | (v : bytes) (binding hidden at : u32) : u32 ->
-    match binding = run_binding_count v with
-      | true  -> 0
-      | false -> (
-        let value := run_binding_value v binding;
-        let _     := match true with
-          | _ when opposite (bears_resource v value) -> 0
-          | _ when run_binding_state v hidden = held_view ->
-            lacking v lacking_expression at
-          | _ -> (
-            let _ := take_out v (run_binding_value v hidden) value;
-            set_held v binding held_owner
-          );
-        move_bound_fields v (binding + 1) hidden at
-      )
-
-// Empty the field of a chain that holds value, so dropping the record no
-// longer drops what moved out of it.
-let clear_field :=
+// The word of the field in a chain that holds value, or zero.
+let place_holding :=
   | (v : bytes) (field value : u32) : u32 -> match field with
     | 0 -> 0
-    | _ -> match value_first v field = value with
-      | true  -> store_word v (field + 4) 0
-      | false -> clear_field v (value_second v field) value
+    | _ when value_first v field = value -> field + 4
+    | _                                  -> place_holding v (value_second v field) value
 
 // Whether a receiver stays in place: a name, in parentheses too, or a path
 // of projections from one, as f.inner in f.inner.width.
@@ -573,7 +549,7 @@ let settle_loans :=
 // a nominal value is its representation. An owner's custom destructor
 // would run at its resource, so a record then drops what is left, its
 // fields, in reverse declaration order. A clause value or a future drops
-// what its own captures still own, and a pair payload its right part first.
+// what its own captures still own, and a product its last component first.
 // A partial application that owns nothing is shared by its uses, so the end
 // of one leaves the arguments that it keeps. A drop records the value and
 // the declaration whose call is running.
@@ -596,10 +572,7 @@ let drop_value :=
     | 14 -> drop_fields v (value_first v value) (value_second v value) at
     | 17 when bears_resource v value -> drop_supplied v (value_second v value) at
     | 22 -> drop_value    v (value_second v value) at
-    | 23 -> (
-      let _ := drop_value v (value_second v value) at;
-      drop_value v (value_first v value) at
-    )
+    | 23 -> drop_fields v value (count_chain v value 0) at
     | _  -> 0
 
 // Drop what supplied arguments still own, the last supplied first, which
@@ -637,7 +610,8 @@ let drop_owned :=
       drop_owned v (value_third v capture) stop at
     )
 
-// The field at position i of a record's chain, counting from zero.
+// The field at position i of a record's chain, or the component of a
+// product's, which is laid out alike, counting from zero.
 let field_at :=
   | (v : bytes) (field i : u32) : u32 -> match i with
     | 0 -> field

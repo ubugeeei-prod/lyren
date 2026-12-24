@@ -68,8 +68,8 @@ let constructor_after :=
       | _                                            -> 0
   )
 
-// The sum, the result or the empty type that a type holds, itself or under
-// options, or zero.
+// The first sum, result or empty type that a type holds, itself, under options
+// or in products, or zero.
 let sum_within :=
   | (e : bytes) (ty : u32) : u32 -> (
     let t := resolve e ty;
@@ -78,7 +78,25 @@ let sum_within :=
       | 43 -> t
       | 45 -> t
       | 7 when elaborate_step e 0 -> sum_within e (type_first e t)
-      | _                         -> 0
+      | 44 when branch e 0 -> (
+        let found := ascend e (sum_within e (type_first e t));
+        match found with
+          | 0 -> sum_within e (type_second e t)
+          | _ -> found
+      )
+      | _                  -> 0
+  )
+
+// Whether the values of a type, or of those under its options, have shapes
+// that cover tells apart: the parts of a product or the constructors of what
+// sum_within finds.
+let holds_shapes :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 44 -> true
+      | 7 when elaborate_step e 0 -> holds_shapes e (type_first e t)
+      | _                         -> 0 < sum_within e t
   )
 
 // Whether only the sums and results in a type may keep it from copying. No
@@ -93,8 +111,12 @@ let may_copy :=
       | 11 -> true
       | 7  -> may_copy e (type_first e t)
       | 27 -> may_copy e (type_first e t)
-      | 33 when branch e 0  -> ascended e (parts_copy e t)
-      | 44 when branch e 0  -> ascended e (parts_copy e t)
+      | 33 when branch e 0  -> match ascended e (may_copy e (type_first e t)) with
+        | true  -> may_copy e (type_second e t)
+        | false -> false
+      | 44 when branch e 0  -> match ascended e (may_copy e (type_first e t)) with
+        | true  -> may_copy e (type_second e t)
+        | false -> false
       | 43 when descend e 0 -> (
         let index := type_second e t;
         let open  := match sum_shape e index with
@@ -105,11 +127,6 @@ let may_copy :=
       )
       | _                   -> false
   )
-
-let parts_copy :=
-  | (e : bytes) (t : u32) : bool -> match may_copy e (type_first e t) with
-    | true  -> may_copy e (type_second e t)
-    | false -> false
 
 let payloads_copy :=
   | (e : bytes) (t constructor : u32) : bool -> (
@@ -134,19 +151,19 @@ let uncopied :=
     | _                    -> reject_rule e rule_ownership at
 
 // The arms of a match must cover its subject. One that holds a declared sum
-// needs the walk over its constructors.
+// or a product needs the walk over its shapes.
 let settle_match :=
   | (b e : bytes) (node subject : u32) : u32 -> (
     let at    := node_start b node;
     let first := first_child b (next_sibling b (first_child b node));
-    match sum_within e subject with
-      | 0 -> (
+    match holds_shapes e subject with
+      | true  -> cover_shapes b e first subject at
+      | false -> (
         let count := distinct_numerals b e first (binding_count e) false;
         match count with
           | _ when covered b e first 0 subject count -> 0
           | _                                        -> reject_rule e rule_coverage at
       )
-      | _ -> cover_sum b e first subject at
   )
 
 let settle_numeral :=
