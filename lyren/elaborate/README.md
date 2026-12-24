@@ -12,9 +12,10 @@ the filters below on a file or on several that it joins.
 
 The checker does not parse. The parse filter writes a tree image, and
 the checker loads it, so its unit carries only the parser's arena, not
-its registers and token table. Build the parse filter from the eight
+its registers and token table. Build the parse filter from the nine
 parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
-`blocks.lyr`, `expressions.lyr`, `groups.lyr` and `clauses.lyr`, then
+`blocks.lyr`, `kinds.lyr`, `expressions.lyr`, `groups.lyr` and
+`clauses.lyr`, then
 [integers.lyr](../syntax/integers.lyr), [modules.lyr](modules.lyr) and
 [link.lyr](link.lyr), which link the [modules](#modules) of a unit, and
 [parse.lyr](parse.lyr).
