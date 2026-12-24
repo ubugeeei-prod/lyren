@@ -58,31 +58,6 @@ let extent := 49152
 // Samples are 16 bits wide around this middle. 1024 is one dot.
 let middle := 32768
 
-let load :=
-  | (m : bytes) (i : u32) : u32 -> get (m, i) + get (m, i + 1) * 256
-
-let store :=
-  | (m : bytes) (i n : u32) : u32 -> (
-    let _ := put (m, i, n % 256);
-    put (m, i + 1, n / 256)
-  )
-
-let least :=
-  | (a b : u32) : u32 -> match a with
-    | _ when a < b -> a
-    | _            -> b
-
-let most :=
-  | (a b : u32) : u32 -> match a with
-    | _ when a < b -> b
-    | _            -> a
-
-let far :=
-  | (a b : u32) : u32 -> most a b - least a b
-
-let count :=
-  | (m : bytes) : u32 -> get (m, layout + 3)
-
 // The lines turn into a lyre during the first 24 frames. This eases from 0
 // to 256.
 let turned :=
@@ -90,9 +65,6 @@ let turned :=
     let t := get (m, clock);
     t * t * (72 - 2 * t) / 54
   )
-
-let slot :=
-  | (string i : u32) : u32 -> string * 192 + i % 96 * 2
 
 // Where a sample of a string is at a time, around the middle.
 let sway :=
@@ -102,11 +74,11 @@ let sway :=
     middle + there - back
   )
 
-let phase :=
-  | (m : bytes) (string : u32) : u32 -> get (m, phases + string)
+let load :=
+  | (m : bytes) (i : u32) : u32 -> get (m, i) + get (m, i + 1) * 256
 
-let loud :=
-  | (m : bytes) (string : u32) : u32 -> load m (louds + string * 2)
+let slot :=
+  | (string i : u32) : u32 -> string * 192 + i % 96 * 2
 
 // A finger stops half of the motion and lifts the string at one place.
 let bend :=
@@ -123,47 +95,14 @@ let bend :=
       bend m string peg force (x + 1)
     )
 
-// What a loop loses in one frame: smooth it a little and shrink it a little.
-// The result is the largest sample, or 0 for a string that is almost quiet.
-let lose :=
-  | (m : bytes) (at i before first peak : u32) : u32 -> match i with
-    | 96 -> peak / 80 * 80
-    | _  -> (
-      let here  := load m (at + i * 2);
-      let after := match i with
-        | 95 -> first
-        | _  -> load m (at + i * 2 + 2);
-      let soft := (before + here * 6 + after) / 8;
-      let next := (soft * 250 + middle * 6 + 128) / 256;
-      let _    := store m (at + i * 2) next;
-      lose m at (i + 1) here first (far next middle |> most peak)
-    )
+let store :=
+  | (m : bytes) (i n : u32) : u32 -> (
+    let _ := put (m, i, n % 256);
+    put (m, i + 1, n / 256)
+  )
 
-// Samples that a string moves in one frame. Low strings are slow.
-let pace :=
-  | (string : u32) : u32 -> 5 + string % 5
-
-// The strings stand on one bridge. A part of the wave that arrives there
-// goes on into a neighbor. n counts the samples that this one has moved.
-let lend :=
-  | (m : bytes) (from to n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let back := (n * pace from + pace to - 1) / pace to;
-      let near := slot from (phase m from + 144 - back);
-      let next := slot to   (phase m to   + 144 - n);
-      let _    := store m next (load m next + load m near / 6 - middle / 6);
-      lend m from to (n - 1)
-    )
-
-// Only a loud string reaches a neighbor, and it wakes one that is quiet.
-let share :=
-  | (m : bytes) (from to : u32) : u32 -> match loud m from / 500 with
-    | 0 -> 0
-    | _ -> (
-      let _ := store m (louds + to * 2) (loud m to |> most 80);
-      lend m from to (pace to)
-    )
+let phase :=
+  | (m : bytes) (string : u32) : u32 -> get (m, phases + string)
 
 let move :=
   | (m : bytes) (string : u32) : u32 -> match loud m string with
@@ -182,3 +121,64 @@ let move :=
         | 1 -> 0
         | _ -> share m string (string + 1)
     )
+
+let loud :=
+  | (m : bytes) (string : u32) : u32 -> load m (louds + string * 2)
+
+// What a loop loses in one frame: smooth it a little and shrink it a little.
+// The result is the largest sample, or 0 for a string that is almost quiet.
+let lose :=
+  | (m : bytes) (at i before first peak : u32) : u32 -> match i with
+    | 96 -> peak / 80 * 80
+    | _  -> (
+      let here  := load m (at + i * 2);
+      let after := match i with
+        | 95 -> first
+        | _  -> load m (at + i * 2 + 2);
+      let soft := (before + here * 6 + after) / 8;
+      let next := (soft * 250 + middle * 6 + 128) / 256;
+      let _    := store m (at + i * 2) next;
+      lose m at (i + 1) here first (far next middle |> most peak)
+    )
+
+let far :=
+  | (a b : u32) : u32 -> most a b - least a b
+
+let most :=
+  | (a b : u32) : u32 -> match a with
+    | _ when a < b -> b
+    | _            -> a
+
+let least :=
+  | (a b : u32) : u32 -> match a with
+    | _ when a < b -> a
+    | _            -> b
+
+// Samples that a string moves in one frame. Low strings are slow.
+let pace :=
+  | (string : u32) : u32 -> 5 + string % 5
+
+// Only a loud string reaches a neighbor, and it wakes one that is quiet.
+let share :=
+  | (m : bytes) (from to : u32) : u32 -> match loud m from / 500 with
+    | 0 -> 0
+    | _ -> (
+      let _ := store m (louds + to * 2) (loud m to |> most 80);
+      lend m from to (pace to)
+    )
+
+// The strings stand on one bridge. A part of the wave that arrives there
+// goes on into a neighbor. n counts the samples that this one has moved.
+let lend :=
+  | (m : bytes) (from to n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let back := (n * pace from + pace to - 1) / pace to;
+      let near := slot from (phase m from + 144 - back);
+      let next := slot to   (phase m to   + 144 - n);
+      let _    := store m next (load m next + load m near / 6 - middle / 6);
+      lend m from to (n - 1)
+    )
+
+let count :=
+  | (m : bytes) : u32 -> get (m, layout + 3)
