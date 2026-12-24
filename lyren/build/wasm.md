@@ -4,7 +4,7 @@
 
 ## WebAssembly profiles
 
-Run lr build //app:main --profile wasip1 in a new project. All four
+Run lyren build //app:main --profile wasip1 in a new project. All four
 profiles use the .wasm suffix. Select by the profile binding in .config.lyr.
 
 | Name | Output | Required host |
@@ -44,7 +44,7 @@ For Preview 3 provide an adapt_wasip3 task that converts a Preview 1
 command on stdin to a Preview 3 component on stdout. No Preview 3 adapter
 is bundled. Both filters run in the workspace root with ordinary process
 permissions. Inspect declarations before building a third-party project.
-The inspector must validate the component and print its WIT world. lr checks
+The inspector must validate the component and print its WIT world. lyren checks
 the binary header and requested run export in that text before writing any
 output. External filters run each time because their inputs may change.
 

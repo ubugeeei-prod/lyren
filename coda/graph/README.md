@@ -111,7 +111,7 @@ leads to the version for the guess and the other to the ordinary code.
 The verifier is silent for a valid module. Any other gets one line on
 standard output, then a trap.
 
-`lr build` has no target for it yet. Its linker keeps one table of names for
+`lyren build` has no target for it yet. Its linker keeps one table of names for
 a package, and these files are
 [modules](../../lyren/.x/spec/s0/README.md) with private names of their own.
 Join them in the order of the [table below](#files). On Linux, build `c0`

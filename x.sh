@@ -30,13 +30,13 @@ if [ "${1-}" = boot ]; then
     exec bash .x/boot.sh
 fi
 
-lr=${LR:-lr}
-if [ -z "${LR:-}" ] && [ -f .work/boot-path ]; then
-    IFS= read -r lr < .work/boot-path
+lyren=${LYREN:-lyren}
+if [ -z "${LYREN:-}" ] && [ -f .work/boot-path ]; then
+    IFS= read -r lyren < .work/boot-path
 fi
-if ! command -v "$lr" >/dev/null 2>&1; then
-    echo 'Run ./x boot first or set LR to an existing lr.' >&2
+if ! command -v "$lyren" >/dev/null 2>&1; then
+    echo 'Run ./x boot first or set LYREN to an existing lyren.' >&2
     exit 127
 fi
 
-exec bash .x/tasks.sh "$lr" "$@"
+exec bash .x/tasks.sh "$lyren" "$@"

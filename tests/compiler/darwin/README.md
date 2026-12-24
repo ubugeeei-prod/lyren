@@ -1,11 +1,12 @@
 # Darwin arm64 process tests
 
 Start at the repository root with the native compiler, lowerer, binder
-and process linker from [Build lr](../../../lyren/build/native_darwin.md#build-lr).
-Keep `tools`, `native`, `sdk` and the absolute private `work` from that build.
-Use Bash or Zsh with error checking. Discard output from any failed step.
-Run the [LRP1 checks](../../../lyren/build/native_darwin.md#acceptance-replay)
-with the same linker.
+and process linker from
+[Build lyren](../../../lyren/build/native_darwin.md#build-lyren). Keep `tools`,
+`native`, `sdk` and the absolute private `work` from that build. Use Bash or Zsh with
+error checking. Discard output from any failed step. Run the
+[LRP1 checks](../../../lyren/build/native_darwin.md#acceptance-replay) with the same
+linker.
 
 ## Bind and link
 
@@ -113,7 +114,7 @@ newline on every run. Stderr reports both times in milliseconds.
 | `repeat` | 200 rounds of eight workers, each hash checked |
 | `bound` | Handles 1–16 in order, EAGAIN for a seventeenth, reuse after join |
 | `fail` | Status 1 after a trap and 7 after `process_exit 7`, both empty, sibling intact |
-| `stream` | Status 3 after a worker's B0 write. Stderr is exactly `lr: I/O error` and a newline |
+| `stream` | Status 3 after a worker's B0 write. Stderr is exactly `lyren: IO error` and a newline |
 | `join` | EINVAL for a repeated handle, 0 and 17 |
 | `refuse` | EPERM for thirteen process-wide requests in a worker and for `host_finish` in the caller |
 | `private` | Neither side sees the other's write after the spawn |
@@ -206,10 +207,10 @@ for unit in "check cli" "linker wasi"; do
   /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$package/$2" "$package/$2.o"
 done
-"$package/cli" "$package/lr" "$(mktemp -d)"
-"$package/wasi" "$package/lr" "$(mktemp -d)" --manifest-only
-"$package/wasi" "$package/lr" "$(mktemp -d)" --native-only
-"$package/wasi" "$package/lr" "$(mktemp -d)" --linker-only
+"$package/cli" "$package/lyren" "$(mktemp -d)"
+"$package/wasi" "$package/lyren" "$(mktemp -d)" --manifest-only
+"$package/wasi" "$package/lyren" "$(mktemp -d)" --native-only
+"$package/wasi" "$package/lyren" "$(mktemp -d)" --linker-only
 ```
 
 Expect exit zero in all four runs. The CLI driver checks human and

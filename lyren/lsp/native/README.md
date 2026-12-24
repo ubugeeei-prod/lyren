@@ -15,7 +15,7 @@ lowerer. All paths in this table are relative to `lyren/`. Both editor
 filters start with `lsp/common.lyr` and `lsp/response.lyr`. For the router
 only, insert `compiler/dependent/dialect.lyr` between those files. The
 next-dialect filters stay out of the tool archive, as the host does, and
-`fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lyr).
+`fmt_next` is the [formatter of lyren fmt --next](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
 in the order of its README. The builders compile these filters with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens).
@@ -29,8 +29,8 @@ in the order of its README. The builders compile these filters with the
 | `lsp_hover` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `syntax/text.lyr`, `syntax/integers.lyr`, `syntax/numerals.lyr`, `syntax/decimal.lyr`, `lsp/literals.lyr` |
 | `lsp_check` | `syntax/arena.lyr`, `elaborate/tree.lyr`, then the files up to `main.lyr` in the [checker's order](../../elaborate/README.md) |
 | `lsp_settle` | the same up to `masks.lyr`, then the files up to `settle.lyr` in that order |
-| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lr check --next` alone |
-| `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lr exec --next` alone |
+| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
+| `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
 | `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr`, `fmt/next.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
@@ -46,7 +46,7 @@ module, and the host sends `configure` the packaged `configure.lyr`, which
 joins `std/build/build.lyr`, `compiler/build/host.lyr` and
 `compiler/build/workspace.lyr`, followed by the snapshot, as the
 [configuration service](../../compiler/build/#in-the-workspace-driver) does
-for `lr check`. Nothing in the module runs.
+for `lyren check`. Nothing in the module runs.
 
 The host and [test client](../../../tests/compiler/lsp/) are independent
 process units. Both use `stage_process` to bind, link and install the
@@ -99,7 +99,7 @@ For `lsp_config_tests`, append `client.lyr`, `documents.lyr` and
 [configs.lyr](../../../tests/compiler/lsp/configs.lyr) to another copy of the
 prefix. It opens a typed module, a broken module, a broken manifest, a
 module without a public root and one whose root reaches the prelude's
-writes, and compares each notification with what `lr check` reports.
+writes, and compares each notification with what `lyren check` reports.
 `lsp_tests` itself sits at C0's instruction limit.
 
 The hover cases are a program of their own, `lsp_hover_tests`, since both
@@ -122,7 +122,7 @@ Check both statuses before installing the executable.
 
 ## Launch and test
 
-The CLI dispatches `lr lsp` to operation 16. The
+The CLI dispatches `lyren lsp` to operation 16. The
 [workspace host](../../build/native/workspace_host.lyr) replaces the launcher
 process and preserves descriptors 0, 1 and 2. A successful exec never returns.
 

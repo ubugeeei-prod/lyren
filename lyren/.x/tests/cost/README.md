@@ -3,7 +3,7 @@
 These programs exercise rows of [cost.jsonl](../cost.jsonl) on the
 invocation arena of C0 in two independent ways. The
 [CLI suite](../../../build/tests/executable.lyr) builds each one with
-`--profile release` as the `app` member of an `lr new` project and
+`--profile release` as the `app` member of a `lyren new` project and
 measures it. It also builds the
 [cost query](../../../compiler/README.md#effects-and-arena-cost) from
 the checkout and checks the row it prints for the scenario.

@@ -444,6 +444,6 @@ specified. Each is independent. Check semantic observations and rejection
 reasons, not diagnostic strings. The [finite model](../tests/drop_model.lyr)
 checks the core two-field permission rule. It does not check the compiler.
 
-Run `lr exec lyren/.x/tests/drop_model.lyr` from the repository root. The
+Run `lyren exec lyren/.x/tests/drop_model.lyr` from the repository root. The
 S0 model writes 1 if all sixteen combinations agree with the oracle and
 0 on the first mismatch. Check both the exit status and the output.

@@ -1,30 +1,30 @@
 # Formatters
 
-`lr fmt FILE` lays out S0 source and `lr fmt --next FILE` lays out
+`lyren fmt FILE` lays out S0 source and `lyren fmt --next FILE` lays out
 next-dialect source. Both print to stdout and leave the file alone. The
 dialect never comes from the contents of the file: S0 stays the default,
 and only `--next` before the file selects the next dialect. A `--next`
 after the file, no file or another argument fails with
-`Expected lr fmt [--next] FILE.` rather than laying out S0. A FILE that
+`Expected lyren fmt [--next] FILE.` rather than laying out S0. A FILE that
 does not exist fails before any filter runs, with status 1, nothing on
 stdout and its path on stderr. An empty file formats to nothing.
 
 ```text
-$ lr fmt --next sample.lyr
+$ lyren fmt --next sample.lyr
 let combine :=
   | x y -> (x | y)
-$ lr fmt --next missing.lyr
-lr: Missing source file missing.lyr
+$ lyren fmt --next missing.lyr
+lyren: Missing source file missing.lyr
 ```
 
 A directory or a file without read permission gives
-`lr: Cannot read source file` and its path.
+`lyren: Cannot read source file` and its path.
 
-Each command runs a filter installed beside `lr`. The
+Each command runs a filter installed beside `lyren`. The
 [workspace builder](../../.x/workspace.lyr) lists `fmt` with the shared
 filters and builds `fmt_next` beside the editor's next-dialect filters,
 which stay out of the tool archive. [The formatter
-tests](../../tests/compiler/fmt/) run both through `lr`.
+tests](../../tests/compiler/fmt/) run both through `lyren`.
 
 ## S0
 
@@ -55,7 +55,7 @@ invalid S0 programs may still receive whitespace edits.
 
 ### Alignment
 
-After the layout, `lr fmt` puts the operators of related lines in one
+After the layout, `lyren fmt` puts the operators of related lines in one
 column, as [6.out](../../tests/compiler/tooling/layout/6.out) shows:
 
 ```
@@ -136,7 +136,7 @@ keep their bytes, but the lines of a
 [multiline string](#multiline-strings) move with the line that opens
 it, which keeps its value. The text parses to the same tree, and a
 second pass prints it unchanged. A blank line after a comment stays, so
-[lr docs](../build/docs.md) finds the same documented declarations
+[lyren docs](../build/docs.md) finds the same documented declarations
 before and after formatting.
 
 The filter keeps related locals grouped, as
@@ -203,12 +203,12 @@ uncertain region. An S0 declaration written with `=` does not parse as
 the next dialect and stays as written. S0 revision 7 code that also parses
 as the next dialect is laid out by its rules, since `--next` asks for
 them. A [limit](../syntax/README.md#limits-and-cost) stops
-the filter before it writes any layout. `lr` then prints one line and
+the filter before it writes any layout. `lyren` then prints one line and
 exits with status 1:
 
 ```text
-$ lr fmt --next deep.lyr
-lr: Next-dialect depth limit at byte 16
+$ lyren fmt --next deep.lyr
+lyren: Next-dialect depth limit at byte 16
 ```
 
 The parser limit is `source`, `token`, `node`, `depth`, `repair`, `step`
@@ -350,7 +350,7 @@ let record := | () -> (port := 8080, retries := default_retry_count, timeout := 
 let boundary := | (count : u32) (format : integer) (x y : u32) (expected : (u32, u32, u32, u32)) : u32 -> match check_divisor y with | zero_divisor -> mismatch format x y | nonzero evidence -> count + 1
 ```
 
-among other declarations, and `lr fmt --next` prints them as
+among other declarations, and `lyren fmt --next` prints them as
 
 ```text
 let hangs :=
@@ -395,7 +395,7 @@ type, as in `port : u32`, or a field with a value or a default, as in
 `retries : u32 := 3`, either the whole value or the one argument of
 `new`. [records.lyr](../../tests/compiler/fmt/records.lyr) holds
 `let settings := new (port : u32, retries : u32 := 3,)`, which
-`lr fmt --next` prints as
+`lyren fmt --next` prints as
 
 ```text
 let settings := new (

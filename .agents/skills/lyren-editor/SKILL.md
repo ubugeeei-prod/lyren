@@ -13,11 +13,11 @@ separate fragment. Trace which parser and packed filter actually runs.
 Rebuild the CLI after editing a packed tool. Check both formatting passes.
 
 ```bash
-lr=$(cat .work/boot-path)
+lyren=$(cat .work/boot-path)
 work=$(mktemp -d)
-"$lr" fmt --next tests/compiler/fmt/sample.lyr > "$work/once.lyr"
+"$lyren" fmt --next tests/compiler/fmt/sample.lyr > "$work/once.lyr"
 cmp "$work/once.lyr" tests/compiler/fmt/sample.out
-"$lr" fmt --next "$work/once.lyr" > "$work/twice.lyr"
+"$lyren" fmt --next "$work/once.lyr" > "$work/twice.lyr"
 cmp "$work/once.lyr" "$work/twice.lyr"
 ```
 

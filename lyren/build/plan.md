@@ -46,8 +46,8 @@ the working directory, so a product command issued inside a development
 scope never reads a manifest there. A workspace inside a `.x` directory
 is therefore not found from within it.
 
-Only an explicit request reads a development configuration. `lr test .x`
-or `lr test SCOPE/.x` checks `.x/.config.lyr` and reports a broken one like
+Only an explicit request reads a development configuration. `lyren test .x`
+or `lyren test SCOPE/.x` checks `.x/.config.lyr` and reports a broken one like
 any manifest, without planning or building anything. As for a member, a
 first-boot manifest goes to the manifest reader. An ordinary module is
 checked and evaluated by the configuration service for a package named
@@ -62,7 +62,7 @@ member whose name holds its parents, so the planner reads the label
 
 ## Print the whole plan
 
-`lr plan` sends the request line `@plan` and prints one row per target of
+`lyren plan` sends the request line `@plan` and prints one row per target of
 the workspace or standalone package, dependencies first. For the package
 example of the [build replay](../.x/tests/build/) it prints
 
@@ -75,8 +75,8 @@ A row holds the kind, the label and the path in its package, separated by
 tabs, so nothing in it depends on where the workspace is. A `generate`
 row, from `generated` in [env.std.build](../std/build/), adds the pinned
 tool, its version and the arguments of its one invocation. Planning runs
-no generator. `lr plan` takes no arguments and publishes no cache entry.
-`lr pkg` sends `@packages`, which lists source paths without generators
+no generator. `lyren plan` takes no arguments and publishes no cache entry.
+`lyren pkg` sends `@packages`, which lists source paths without generators
 because a lock covers sources only.
 
 A generator's output may neither leave its package nor enter `.x`, like a

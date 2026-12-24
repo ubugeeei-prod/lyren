@@ -1,22 +1,22 @@
-# Standalone lr on Apple silicon
+# Standalone lyren on Apple silicon
 
 The [single-file driver](native.md) runs as a native arm64 Mach-O
-executable. Copy just `lr` to an empty directory. It uses libSystem and
+executable. Copy just `lyren` to an empty directory. It uses libSystem and
 needs no PATH, adjacent compiler, VM, Rust adapter or SDK at runtime.
 
 | Invocation | Successful result |
 | --- | --- |
-| `lr check FILE` | Silent C0 analysis, including fragments |
-| `lr build FILE > program` | Static Linux x86-64 ELF |
+| `lyren check FILE` | Silent C0 analysis, including fragments |
+| `lyren build FILE > program` | Static Linux x86-64 ELF |
 | [Native tool pair](#build-a-mac-program) | Darwin arm64 object for ld |
 
-The **host** is macOS. The shared `lr build` command is a **cross-build**.
+The **host** is macOS. The shared `lyren build` command is a **cross-build**.
 Run its output on Linux x86-64. The Mach-O emitter remains a separate
 native tool. The [process linker](#process-boundary) also supports
 LRP2 through LRP4 for trusted tools. For repository tasks, build the
 [workspace package](#workspace-integration) below.
 
-## Build lr
+## Build lyren
 
 Follow the [MLIR seed and native handoff](../bootstrap/b0/mlir/#apple-silicon)
 through the native compiler and lowerer. Keep the absolute `work` directory
@@ -53,7 +53,7 @@ PATH= "$tools/compiler" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
 PATH= "$tools/lower" < "$work/trim.b0" > "$work/trim.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/trim" "$work/trim.o"
-PATH= "$work/trim" < "$work/driver.lyr" > "$work/lr.lyr"
+PATH= "$work/trim" < "$work/driver.lyr" > "$work/lyren.lyr"
 
 PATH= "$tools/compiler" < "$work/bind.lyr" > "$work/bind.b0"
 PATH= "$tools/lower" < "$work/bind.b0" > "$work/bind.o"
@@ -64,13 +64,13 @@ PATH= "$tools/lower" < "$work/link.b0" > "$work/link.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/link" "$work/link.o"
 
-PATH= "$work/bind" < "$work/lr.lyr" > "$work/lr.link"
-PATH= "$work/link" < "$work/lr.link" > "$work/lr.o"
-otool -hrv "$work/lr.o"
-lr="$work/lr"
+PATH= "$work/bind" < "$work/lyren.lyr" > "$work/lyren.link"
+PATH= "$work/link" < "$work/lyren.link" > "$work/lyren.o"
+otool -hrv "$work/lyren.o"
+lyren="$work/lyren"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-  -syslibroot "$sdk" -lSystem -o "$lr" "$work/lr.o"
-otool -L "$lr"
+  -syslibroot "$sdk" -lSystem -o "$lyren" "$work/lyren.o"
+otool -L "$lyren"
 ```
 
 Expect MH_OBJECT with ten external branch relocations, then a linked
@@ -126,10 +126,10 @@ Use unrelated stdin and a path with spaces. The Linux lowerer here is
 itself a Mac executable.
 
 ```
-PATH= "$work/bind" < "$work/lr.lyr" > "$work/repeat.link"
-cmp "$work/lr.link" "$work/repeat.link"
+PATH= "$work/bind" < "$work/lyren.lyr" > "$work/repeat.link"
+cmp "$work/lyren.link" "$work/repeat.link"
 PATH= "$work/link" < "$work/repeat.link" > "$work/repeat.o"
-cmp "$work/lr.o" "$work/repeat.o"
+cmp "$work/lyren.o" "$work/repeat.o"
 cat "$native/linux_x64.lyr" "$native/lower_entry.lyr" > "$work/elf.lyr"
 "$tools/compiler" < "$work/elf.lyr" > "$work/elf.b0"
 "$tools/lower" < "$work/elf.b0" > "$work/elf.o"
@@ -137,14 +137,14 @@ cat "$native/linux_x64.lyr" "$native/lower_entry.lyr" > "$work/elf.lyr"
   -syslibroot "$sdk" -lSystem -o "$work/elf" "$work/elf.o"
 "$work/elf" < "$work/sample.b0" > "$work/reference"
 cp "$src" "$work/a file.lyr"
-env -i PATH= "$lr" check "$work/a file.lyr" < "$lr" > "$work/out" 2> "$work/err"
+env -i PATH= "$lyren" check "$work/a file.lyr" < "$lyren" > "$work/out" 2> "$work/err"
 test ! -s "$work/out"
 test ! -s "$work/err"
-env -i PATH= "$lr" build "$work/a file.lyr" > "$work/out" 2> "$work/err"
+env -i PATH= "$lyren" build "$work/a file.lyr" > "$work/out" 2> "$work/err"
 test ! -s "$work/err"
 cmp "$work/reference" "$work/out"
 printf 'let main : u32 -> u32 = | _ -> write 256' > "$work/trap.lyr"
-env -i PATH= "$lr" check "$work/trap.lyr"
+env -i PATH= "$lyren" check "$work/trap.lyr"
 ```
 
 Check the status and both streams. A directory exercises a read failure
@@ -155,34 +155,34 @@ writing any object bytes.
 ```
 printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lyr"
 rc=0
-env -i PATH= "$lr" build "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
+env -i PATH= "$lyren" build "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
 printf 'E11@36\n' | cmp - "$work/err"
 rc=0
-"$lr" checkx "$src" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" checkx "$src" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 2
 test ! -s "$work/out"
-printf 'usage: lr check FILE | lr build FILE > ELF\n' | cmp - "$work/err"
+printf 'usage: lyren check FILE | lyren build FILE > ELF\n' | cmp - "$work/err"
 rc=0
-"$lr" check "$work/missing" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" check "$work/missing" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 3
 test ! -s "$work/out"
-printf 'lr: cannot open input, errno 2\n' | cmp - "$work/err"
+printf 'lyren: cannot open input, errno 2\n' | cmp - "$work/err"
 rc=0
-"$lr" check "$work" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" check "$work" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 3
 test ! -s "$work/out"
-printf 'lr: I/O error\n' | cmp - "$work/err"
+printf 'lyren: IO error\n' | cmp - "$work/err"
 rc=0
-"$lr" build "$src" >&- 2> "$work/err" || rc=$?
+"$lyren" build "$src" >&- 2> "$work/err" || rc=$?
 test "$rc" = 3
-printf 'lr: I/O error\n' | cmp - "$work/err"
+printf 'lyren: IO error\n' | cmp - "$work/err"
 rc=0
 "$work/link" < "$work/sample.b0" > "$work/out" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
-head -c 23 "$work/lr.link" > "$work/short"
+head -c 23 "$work/lyren.link" > "$work/short"
 rc=0
 "$work/link" < "$work/short" > "$work/out" || rc=$?
 test "$rc" = 1
@@ -200,7 +200,7 @@ cat "$native/process.lyr" lyren/build/tests/native_process.lyr > "$work/probe.ly
 "$work/link" < "$work/probe.link" > "$work/probe.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/probe" "$work/probe.o"
-head -c 16385 "$work/lr.o" > "$work/data"
+head -c 16385 "$work/lyren.o" > "$work/data"
 rc=0
 env -i PATH= "$work/probe" a "$work/data" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 70
@@ -317,7 +317,7 @@ let start_job :=
 ## Workspace integration
 
 Use the native binder, linker, emitter prefix and SDK from
-[Build lr](#build-lr). Start at the repository root. Keep the package
+[Build lyren](#build-lyren). Start at the repository root. Keep the package
 in a fresh private directory on a trusted filesystem. The builder uses
 system utilities on PATH and the macOS command line tools.
 
@@ -333,8 +333,8 @@ cat "$package/api.lyr" .x/{workspace,darwin_sources,darwin_pack}.lyr \
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$package/pack" "$package/pack.o"
 "$package/pack" "$package"
-env -i PATH="$package" lr --help
-env -i "$package/lr" run check
+env -i PATH="$package" lyren --help
+env -i "$package/lyren" run check
 cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
 ```
 
@@ -349,7 +349,7 @@ with the [wide layout](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 Once the input filter is ready, four workers build independent tools.
 Each has its own record file and writes distinct outputs. The parent
-waits for all four before building `lr-tools`, which embeds the digest
+waits for all four before building `lyren-tools`, which embeds the digest
 of `check`. A failed worker prevents publication.
 
 On a terminal, `./x boot` draws its five steps as strings, with the time of
@@ -387,7 +387,7 @@ a process has fuel for a few hundred frames only.
 
 [test.lyr](../../.x/lyre/test.lyr) checks the wave, the output against a small
 terminal and the picture at rest. Use `$native`, `$sdk` and `$work` with the
-binder and the linker from [Build lr](#build-lr).
+binder and the linker from [Build lyren](#build-lyren).
 
 ```
 cat "$native"/{process,host_process,report_process,thread_process}.lyr \
@@ -399,7 +399,7 @@ cat "$native"/{process,host_process,report_process,thread_process}.lyr \
   sed 's/ *$//' | cmp - .x/lyre/still.txt
 ```
 
-The private `lr` symlink appears last. Keep it with
+The private `lyren` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.
 The adjacent `.id` files supply cache keys for trusted executables.
 

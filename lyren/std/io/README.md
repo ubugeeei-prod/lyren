@@ -1,7 +1,7 @@
 # Input and output
 
 Transfers over a reader or a writer that the caller supplies. This
-package is `//std/io` and has one library, `io`. Run `lr test
+package is `//std/io` and has one library, `io`. Run `lyren test
 //std/io:spec` to check it.
 
 ## Exact transfers

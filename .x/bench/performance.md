@@ -7,7 +7,7 @@ state, linking and correctness checks. We have no matched Go latency baseline.
 
 ## Mac baseline · 2026-12-21
 
-macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/build/README.md#run-lr)
+macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/build/README.md#run-lyren)
 `lr192` (1,342,944 bytes,
 SHA-256 `0a68034e4f955ea1bbe12333582adf27c14cc0500af63684506f9ebe2b8dd97d`).
 
@@ -80,7 +80,7 @@ wall milliseconds. Changes are cumulative and runner load can vary.
 | 10,000 nodes | 5 | 1121.19 | 1154.00 | 596.07 |
 | 100,000 nodes | 5 | 8808.33 | 9036.13 | 4834.10 |
 
-The compiler rows run `lr build //bootstrap:compiler`. A miss moves
+The compiler rows run `lyren build //bootstrap:compiler`. A miss moves
 only the target key aside after warmup. Filesystem caches remain warm.
 The hit still includes startup, manifest parsing, planning and validation.
 See the separate [Mac phase measurements](latency.md) for the cost of

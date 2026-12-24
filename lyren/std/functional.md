@@ -15,7 +15,7 @@ fit together. It does not port names.
 - [Inventory](functional_index.md): each library that we read, what people
   love it for, and what takes its place here.
 
-Each example has a mark. **Checked** means that `lr check --dependent`
+Each example has a mark. **Checked** means that `lyren check --dependent`
 accepts it today. These examples are in the library, as
 [operations with laws](algebra/README.md#operations-with-laws) after the
 [proofs about paths](proof/README.md#proofs-about-paths). **Target** means target

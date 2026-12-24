@@ -301,7 +301,7 @@ hot 1 of 3 main
 `unit entries` names what the numbers count: function entries in one
 run, exactly. No clock and no sampling are involved and nothing is
 dropped, since a run either splits into codes or is refused. These are
-neither durations nor a build profile, which `lr build --profile NAME`
+neither durations nor a build profile, which `lyren build --profile NAME`
 selects. Each count comes with its denominator. `unused` has no code to
 enter, so it is `removed` rather than entered zero times. `own` counts
 the program's bytes. The `hot` lines repeat the ten subjects entered most
@@ -364,15 +364,15 @@ machine and set no performance claim.
 
 ### Session
 
-`lr profile FILE [OUTPUT]` counts the entries of one program that reads
-standard input. [Its driver module](../../lr/profile.lyr) runs the steps
+`lyren profile FILE [OUTPUT]` counts the entries of one program that reads
+standard input. [Its driver module](../../cli/profile.lyr) runs the steps
 below with packaged builds of `origins`, `profile` and `report`, so it
 needs neither tools of your own nor a directory for them. It prints the
 report of request `p` and then `run completed` or `run trapped`. OUTPUT
 receives the program's own bytes.
 
 ```text
-$ lr profile tests/compiler/inspection/fib.lyr < /dev/null
+$ lyren profile tests/compiler/inspection/fib.lyr < /dev/null
 image 2019 1781605083
 unit entries
 entries 179
@@ -526,11 +526,11 @@ output, recursion and C0 itself.
   states do not carry the relation yet.
 - Ranges count B0 records. Native lowering, load bias, DWARF 5 and
   source maps for Wasm are not connected.
-- Variable locations and value reconstruction, the `lr inspect` command
+- Variable locations and value reconstruction, the `lyren inspect` command
   and the editor are missing.
-- The session needs its tools built first, and `lr` has no `profile`
+- The session needs its tools built first, and `lyren` has no `profile`
   command that would find them. Installing `origins`, `profile` and
-  `report` as `lr` filters would add 34,462 packed bytes to the tool
+  `report` as `lyren` filters would add 34,462 packed bytes to the tool
   archive.
 - Sampling, clocks and their reports are missing. The bounded trace has
   no interrupt to drive it, and an entry trace carries no identity of

@@ -5,9 +5,9 @@ the [native workspace driver](../lyren/build/). From the repository root
 on Linux x86-64 run the following commands.
 
 ```
-lr build //coda:verify --profile release
-lr build //coda:compile --profile release
-lr build //coda:rpn --profile release
+lyren build //coda:verify --profile release
+lyren build //coda:compile --profile release
+lyren build //coda:rpn --profile release
 P=.work/release/coda
 "$P/verify" < coda/examples/poly.json
 "$P/compile" < coda/examples/poly.json > "$P/poly.wasm"
@@ -39,7 +39,7 @@ instruction does. It reads a request line and then a module, which it
 verifies first.
 
 ```sh
-lr build //coda:evaluate --profile release
+lyren build //coda:evaluate --profile release
 { echo '100 main 4'; cat coda/examples/poly.json; } | "$P/evaluate"
 ```
 

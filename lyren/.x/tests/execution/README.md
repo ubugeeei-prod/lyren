@@ -2,8 +2,8 @@
 
 These programs realize rows of [execution.jsonl](../execution.jsonl)
 with the native toolchain. The [CLI suite](../../../build/tests/executable.lyr)
-builds each one with `--profile release` as the `app` member of an
-`lr new` project and checks the exit status and both output streams of
+builds each one with `--profile release` as the `app` member of a
+`lyren new` project and checks the exit status and both output streams of
 the product. The check covers the host target of each run, Linux x86-64
 in CI and arm64 Mach-O on Apple silicon.
 
@@ -28,7 +28,7 @@ S0 has no shift operator. The suite compiles
 before the program, which reads its count from stdin. A count at or
 above the width returns `invalid_shift` as data instead of trapping or
 reducing the count modulo 32, and the program goes on to print I.
-`lr test //std:spec` covers the boundary values of both directions.
+`lyren test //std:spec` covers the boundary values of both directions.
 
 ## In the reference evaluator
 
@@ -50,5 +50,5 @@ fallback instead, which the checker accepts and the evaluator runs.
 * `execution_assume` needs an optimizer that consumes assumptions.
 * `execution_foreign` and `execution_safe` need a trust manifest and an
   unsafe boundary.
-* The other twelve rows need the `lr test --interpret` mode of
+* The other twelve rows need the `lyren test --interpret` mode of
   [chapter 30](../../spec/30-execution.md#integrated-mode).

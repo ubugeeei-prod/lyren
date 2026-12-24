@@ -1,15 +1,15 @@
 # Editor setup
 
-`lr editor` lists the editors that it can connect to [lr lsp](../lsp/README.md).
-`lr editor setup` installs the files that each editor needs.
+`lyren editor` lists the editors that it can connect to [lyren lsp](../lsp/README.md).
+`lyren editor setup` installs the files that each editor needs.
 
 ```sh
-lr editor
-lr editor setup --dry-run
-lr editor setup
-lr editor setup neovim helix
-lr editor remove --dry-run
-lr editor remove
+lyren editor
+lyren editor setup --dry-run
+lyren editor setup
+lyren editor setup neovim helix
+lyren editor remove --dry-run
+lyren editor remove
 ```
 
 Without names, setup selects the editors found in the current home and
@@ -51,7 +51,7 @@ indentation and highlighting for reserved words, numerals, one-line
 strings and comments.
 
 The Neovim package adds `lsp/lyren.lua` and `plugin/lyren.lua`. Neovim 0.11
-and later start `lr lsp` for every Lyren buffer, with the nearest
+and later start `lyren lsp` for every Lyren buffer, with the nearest
 `.config.lyr` or `.git` directory as root. The server publishes diagnostics,
 answers hover requests (`K`), completes math mnemonics such as `\forall`
 and formats a whole document (`:lua vim.lsp.buf.format()`). The plugin
@@ -67,14 +67,14 @@ Vim has no built-in LSP client. Setup installs no client plugin, so Vim
 gets the filetype, comment settings and highlighting only.
 
 The Helix block declares the `lyren` language for `.lyr` files with `//`
-comments, two-space indentation, `.config.lyr` as root marker and `lr lsp`
+comments, two-space indentation, `.config.lyr` as root marker and `lyren lsp`
 as its language server. Helix 23.10 and later read this form. Helix
 highlights only with a tree-sitter grammar, and there is no Lyren grammar,
 so Lyren text stays unhighlighted in Helix.
 
 The Emacs file defines `lyren-mode` with `//` comments, two-space
 indentation and highlighting for reserved words and numerals, and selects
-it for `.lyr` files. With Emacs 29 or later it registers `lr lsp` with the
+it for `.lyr` files. With Emacs 29 or later it registers `lyren lsp` with the
 built-in Eglot client and starts Eglot in every Lyren buffer. Earlier
 releases keep the mode without the server. The init block loads the mode
 file by absolute path.
@@ -85,13 +85,13 @@ extensions directory. It contributes the `lyren` language for `.lyr` files,
 `//` comments, bracket matching and auto-closing pairs, and a TextMate
 grammar for reserved words, numerals, strings and comments. These editors
 start a language server only from extension code, and this repository
-ships no JavaScript, so **the extension does not start `lr lsp`**. There
+ships no JavaScript, so **the extension does not start `lyren lsp`**. There
 is no hover, completion or formatting in these editors yet. Other Lyren
 extensions, such as a proof view, should depend on `lyren.lyren` instead
 of contributing the language again.
 
 The extension also contributes the problem matcher `$lyren`. It reads the
-first line of each `lr check` or `lr lint` diagnostic,
+first line of each `lyren check` or `lyren lint` diagnostic,
 `PATH:LINE:COLUMN  error[CODE] TITLE`, so a task you define puts the
 findings in the Problems view. For example, in `.vscode/tasks.json`:
 
@@ -99,16 +99,16 @@ findings in the Problems view. For example, in `.vscode/tasks.json`:
 {
   "version": "2.0.0",
   "tasks": [{
-    "label": "lr check",
+    "label": "lyren check",
     "type": "process",
-    "command": "lr",
+    "command": "lyren",
     "args": ["check", "${file}"],
     "problemMatcher": "$lyren"
   }]
 }
 ```
 
-Setup never writes project files such as this one. A task runs `lr` from
+Setup never writes project files such as this one. A task runs `lyren` from
 the editor's `PATH`.
 
 The editors load user extensions from the `extensions.json` registry in the
@@ -125,31 +125,31 @@ Sublime Text loads `Packages/Lyren` with a TextMate grammar
 `Comments.tmPreferences` for Toggle Comment and `Lyren.sublime-settings`
 for two-space indentation with spaces. Sublime Text reaches language servers
 only through the LSP package from Package Control, which setup does not
-install or configure, so there is no `lr lsp` in Sublime Text.
+install or configure, so there is no `lyren lsp` in Sublime Text.
 
 JetBrains IDEs read TextMate bundles in the VS Code extension format, but
 register a bundle only in their settings. Setup writes the same three files
 as the VS Code extension to
 `$XDG_DATA_HOME/lyren/textmate/lyren.lyren-0.1.0`. Add that folder once in
 Settings, Editor, TextMate Bundles. Later runs update it in place. The
-bundle gives highlighting and brackets, not `lr lsp`.
+bundle gives highlighting and brackets, not `lyren lsp`.
 
 Zed is not supported. Zed adds a language only through an extension with a
 tree-sitter grammar and compiled WebAssembly code, which Zed builds from a
-grammar repository. Setup supports no other editor. `lr editor` lists
+grammar repository. Setup supports no other editor. `lyren editor` lists
 exactly the editors above.
 
 ## How setup protects your files
 
-- **Opt-in.** Only `lr editor setup` and `lr editor remove` write. No other
+- **Opt-in.** Only `lyren editor setup` and `lyren editor remove` write. No other
   command, build or server touches editor files.
 - **Preview.** `--dry-run` prints the same plan and writes nothing.
 - **Ownership.** Every file that setup creates begins with a line saying
-  that `lr editor setup` wrote it. Setup replaces such a file only when that
+  that `lyren editor setup` wrote it. Setup replaces such a file only when that
   line matches. Any other file at that path stops the run.
 - **Blocks in your files.** In `languages.toml` and the Emacs init file,
-  setup owns only the lines from `>>> lr editor setup >>>` to
-  `<<< lr editor setup <<<`. Every byte outside them stays as it was. A file
+  setup owns only the lines from `>>> lyren editor setup >>>` to
+  `<<< lyren editor setup <<<`. Every byte outside them stays as it was. A file
   without the block gets it appended after one blank line, completing a
   last line that lacks LF. Setup stops instead of guessing when a marker is
   missing, repeated or out of order. In `languages.toml` it also stops when
@@ -173,9 +173,9 @@ exactly the editors above.
   working directory or a workspace manifest. It neither starts an editor
   nor downloads anything.
 - **Pinned server.** Every generated server command is the absolute path of
-  the packaged `lr` beside this tool. Neither `PATH` nor a project can
+  the packaged `lyren` beside this tool. Neither `PATH` nor a project can
   substitute another program. Run setup again after moving the package.
-  `lr lsp` itself never runs tasks, tests or user programs.
+  `lyren lsp` itself never runs tasks, tests or user programs.
 
 Keep your own entries outside the blocks. In `languages.toml`, a key below
 the block would belong to the block's last table, so add new tables above
@@ -189,7 +189,7 @@ directory specification requires for relative values.
 
 ## Remove what setup wrote
 
-`lr editor remove [--dry-run] [EDITOR...]` takes back exactly what setup
+`lyren editor remove [--dry-run] [EDITOR...]` takes back exactly what setup
 wrote and reports each change as `removed` or `updated`:
 
 - It deletes a file only when its first line is setup's ownership line.
@@ -212,7 +212,7 @@ remove it from Settings, Editor, TextMate Bundles as well.
 
 ## Implementation
 
-The driver delegates `lr editor` to the `editor` program in its own
+The driver delegates `lyren editor` to the `editor` program in its own
 directory through the tool helper, which preserves the inherited
 environment and the exit status. The packagers build that program from the
 LRP4 process prefix and these files:
@@ -233,8 +233,8 @@ programs that share the helpers in [editor.lyr](../build/tests/editor.lyr):
 [editor_setup.lyr](../build/tests/editor_setup.lyr) with the setup cases, and
 [editor_bundles.lyr](../build/tests/editor_bundles.lyr) with
 [editor_remove.lyr](../build/tests/editor_remove.lyr) for the bundle and
-removal cases. Both run against the packaged `lr` in private homes below
-their work directory. Each case starts `lr` through `env -i` with
+removal cases. Both run against the packaged `lyren` in private homes below
+their work directory. Each case starts `lyren` through `env -i` with
 an explicit `HOME`, compares the exit status and both streams, and reads
 the files on disk. It covers detection, dry runs, creation, a second run,
 an edited generated file, a user's file, a symbolic link, XDG directories,
@@ -247,5 +247,5 @@ registry that is not an array, Sublime Text with both directory layouts,
 the JetBrains bundle, and removal: a dry run, byte-identical user files
 afterwards, pruned directories, a second run, a kept user file and an
 incomplete block. [editor_matcher.lyr](../build/tests/editor_matcher.lyr)
-runs as a program of its own and holds `lr check` to the first line that
+runs as a program of its own and holds `lyren check` to the first line that
 `$lyren` reads.

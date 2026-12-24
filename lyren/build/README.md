@@ -87,14 +87,14 @@ with `let env.workspace.schema.` goes to the
 and the planner reads its rows like the reader's. A root can be an
 ordinary module too when its root function returns a
 [workspace](../std/build/#workspaces). It lists its members, profiles and
-tasks as values, so reading it shows every task that lr can run and the
+tasks as values, so reading it shows every task that lyren can run and the
 order of its steps.
 
 An ordinary module with no workspace above it is a standalone package:
 the one member, named `package` at `.`, of a root in its own directory.
 Its labels are `//package:TARGET` wherever the directory is. That root
 has no pins and the native `dev` and `release` profiles.
-`lr build` without a label builds every binary of the workspace or
+`lyren build` without a label builds every binary of the workspace or
 package in graph order with `dev`. Each one uses the plan, key and
 product of its own label, so a later labeled request reuses them. A
 first-boot package manifest still needs a workspace.
@@ -102,7 +102,7 @@ first-boot package manifest still needs a workspace.
 Every target of such a build has a process of its own, because hashing the
 sources and products of all of them takes more fuel than one process has.
 The first target that fails ends the build with its status. A runtime trap
-is silent, so lr then reports `Stopped while building //PKG:ID`.
+is silent, so lyren then reports `Stopped while building //PKG:ID`.
 
 ## Inspect a manifest
 
@@ -152,7 +152,7 @@ the output with the same diagnostic as the single reader.
 ## Plan targets
 
 The [planner](plan.md) resolves labels, edges and paths without file
-access. `lr plan` prints one row per target of the workspace or package,
+access. `lyren plan` prints one row per target of the workspace or package,
 dependencies first, and builds nothing. Planner errors are E1 to E8.
 
 ## Build a binary
@@ -199,14 +199,14 @@ A typed root lists its tasks in its [workspace](../std/build/#workspaces)
 value instead. Only the listed tasks are commands, and each task names
 the tasks it waits for in order. The driver passes the task rows that the
 module published, starting with the LF that ends its graph rows, in place
-of the manifest. `lr tasks`, `--explain` and `--dry-run` print the same
+of the manifest. `lyren tasks`, `--explain` and `--dry-run` print the same
 bytes as for a manifest that declares the same tasks in the same order.
 Its tool pins select executables exactly as a manifest's `tool`
 declarations do.
 
-Each member of a typed root can list tasks of its own. `lr tasks` names
-them `MEMBER#TASK` after the root's tasks, and `lr run app#test` runs one
-of them. `lr run -r test` selects `test` in every member that lists it,
+Each member of a typed root can list tasks of its own. `lyren tasks` names
+them `MEMBER#TASK` after the root's tasks, and `lyren run app#test` runs one
+of them. `lyren run -r test` selects `test` in every member that lists it,
 in member order, as one plan in which a shared step runs once. The plan
 of every step is checked before the first runs, so an unknown task or
 an invalid target fails the command before any action. A task can wait
@@ -214,9 +214,9 @@ for a task of another list, such as a root `ci` for `app#check`, when
 exactly one list holds that value. Every task runs in the workspace
 root.
 
-## Run lr
+## Run lyren
 
-For single-file `lr check FILE` and `lr build FILE > ELF`, follow the
+For single-file `lyren check FILE` and `lyren build FILE > ELF`, follow the
 standalone [Linux x86-64](native.md) or [Apple silicon](native_darwin.md)
 replay. Both use native Lyren after the seed and emit Linux x86-64 ELF.
 The Mac replay includes a separate native path to arm64 Mach-O objects.
@@ -225,13 +225,13 @@ The Mac replay includes a separate native path to arm64 Mach-O objects.
 
 Build the package on [Linux x86-64](../../.x/checks.md) or
 [Apple silicon](native_darwin.md#workspace-integration). Add the directory
-containing the `lr` symlink to PATH and keep its `workspace-tools` directory
+containing the `lyren` symlink to PATH and keep its `workspace-tools` directory
 beside it. The driver links the platform process imports and CLI sources
 together. It cannot be built as an ordinary S0 binary target.
 
 At the repository root, `./x` lists tasks and `./x check` runs the check
 group. The root `.config.lyr` lists every command in its workspace value.
-Evaluating the module does not run those tasks. `lr run NAME` visits each
+Evaluating the module does not run those tasks. `lyren run NAME` visits each
 task that NAME waits for from left to right before running the task's own
 action. It visits a shared dependency once. A group only waits for its
 dependencies.
@@ -240,7 +240,7 @@ Use `./x check --explain` to see each step and its direct dependencies
 without running any actions. For example, `smoke` waits for `stage`.
 Even though `check` also lists `stage`, it runs only once. For scripts,
 `./x check --dry-run` prints tab-separated rows. The [launcher](../../x.sh)
-delegates to `lr tasks` and `lr run`. The [Linux replay guide](../../.x/checks.md)
+delegates to `lyren tasks` and `lyren run`. The [Linux replay guide](../../.x/checks.md)
 also compares the compiler image with the seed.
 
 The nearest enclosing workspace owns the working directory. Inspect task
@@ -265,12 +265,12 @@ published with the manifest entries only when the command succeeds. A
 command reuses a stored plan without running the planner only when every
 manifest came from its cache entry. Any edit to a tracked manifest plans
 again, even one that keeps the rows, and the actions can still be reused.
-`lr pkg` and `--frozen` lock checks always run the planner.
+`lyren pkg` and `--frozen` lock checks always run the planner.
 
 A successful lint task records one digest per input in `.work/lint.key`.
 Each digest covers the lint tool, path and file contents. The next run
 reads every file and checks changed entries again. Missing or unwritable
-cache files are harmless. Standalone `lr lint` always runs the linter.
+cache files are harmless. Standalone `lyren lint` always runs the linter.
 A task with a rule keeps its own digests, which cover the rule program.
 
 Use wasm1 for a core module with env.read and env.write imports and a run
@@ -278,23 +278,23 @@ export. The llvm_ir profile emits textual IR without invoking LLVM.
 
 ### Generate API documentation
 
-`lr docs FILE` writes an HTML page from the `///` comments above
+`lyren docs FILE` writes an HTML page from the `///` comments above
 top-level declarations without compiling the file. See
 [API documentation](docs.md) for the comment format and limits.
 
 ## Check type families and overloaded clauses
 
 ```
-lr check tests/dependent/identity.lyr
-lr types tests/dependent/proof.lyr
-lr check tests/dependent/overloads.lyr
-lr --ai check tests/dependent/reject/argument.lyr
+lyren check tests/dependent/identity.lyr
+lyren types tests/dependent/proof.lyr
+lyren check tests/dependent/overloads.lyr
+lyren --ai check tests/dependent/reject/argument.lyr
 ```
 
 The last command reports E37 at the argument `false`. The CLI and LSP
 [select a grammar](../compiler/dependent/#selecting-a-grammar) before
-checking. Use `lr check --dependent FILE` to force dependent checking of a
-fragment without a marker. Use plain `lr check .config.lyr` for manifests.
+checking. Use `lyren check --dependent FILE` to force dependent checking of a
+fragment without a marker. Use plain `lyren check .config.lyr` for manifests.
 Neither source checker executes the file.
 
 For an executable, the workspace driver selects the same grammar after
@@ -304,7 +304,7 @@ invoking the selected backend. The executable cache key covers the scanner
 and specializer together. Library exports and test suites retain their
 own input formats.
 
-Try `lr exec tests/dependent/specialize/partial.lyr` for a silent identity
+Try `lyren exec tests/dependent/specialize/partial.lyr` for a silent identity
 program. The [examples](../compiler/dependent/polymorphism.md) run the same
 way. The entry point has type `u32 -> u32`. A checked fragment without
 an entry point gives E45 on execution. Workspace interface validation
@@ -312,10 +312,10 @@ can reject a missing root earlier with E26. E46 reports an unsupported
 entry type. Build offsets refer to the linked unit, with one newline
 between files. A failed check leaves the last successful build intact.
 
-## Package lr with a native checker
+## Package lyren with a native checker
 
 Both builders install `lyren-check` beside the driver and pin its SHA-256
-digest in [lr-tools](native/tools/). For an S0 source check, lr verifies
+digest in [lyren-tools](native/tools/). For an S0 source check, lyren verifies
 the directory and file metadata before asking the helper to verify and
 launch the checker. Keep the installation and its ancestors trusted and
 stable throughout use. Neither the project nor PATH can supply a missing
@@ -330,27 +330,27 @@ the failure cases with a decoy on PATH.
 
 ## Native binaries in new projects
 
-Run `lr new` to choose a name and template. The default `app` includes
+Run `lyren new` to choose a name and template. The default `app` includes
 cross-compilation profiles. Choose `minimal` for a native development
-profile, the same example and tests. Both support `lr run check`.
+profile, the same example and tests. Both support `lyren run check`.
 
 The minimal template writes a [typed workspace](../std/build/#workspaces).
 Its root `.config.lyr` and `app/.config.lyr` are ordinary modules of
 env.std.build, and the root's value lists the tasks `check`, `lint`,
-`build` and `test`. `lr run check --explain` prints the same plan for
+`build` and `test`. `lyren run check --explain` prints the same plan for
 both templates. The app template still writes manifests.
 
-For scripts use `lr new demo` or `lr new demo --template minimal`.
-Use `lr init demo` in an existing
+For scripts use `lyren new demo` or `lyren new demo --template minimal`.
+Use `lyren init demo` in an existing
 directory. Both commands create `app/main.lyr` for `//app:main` and refuse
 to overwrite existing files. From the project directory, run
 
 ~~~
-lr build //app:main
+lyren build //app:main
 .work/dev/app/main
-lr test //app:main
-lr test tests/example.lyr
-lr run check
+lyren test //app:main
+lyren test tests/example.lyr
+lyren run check
 ~~~
 
 The program prints `Hello, demo!`. A build without `--profile` uses the
@@ -376,7 +376,7 @@ See [WebAssembly profiles](wasm.md#webassembly-profiles) for adapter selection.
 
 `backend.native` supports Darwin arm64 and Linux x86-64. Other hosts
 fail during planning. To request bytecode explicitly, run
-`lr build //app:main --profile b0`. With native dev, `lr test //app:main`
+`lyren build //app:main --profile b0`. With native dev, `lyren test //app:main`
 builds and executes `.work/dev/app/main` from the workspace root with
 empty stdin and no arguments. A failed build stops before execution.
 The Lyren repository keeps its explicit `backend.b0` dev profile and
@@ -415,7 +415,7 @@ let demo : workspace = (
   repository = "local/demo",
 )
 
-let lr : tool = (
+let lyren : tool = (
   version = "s0_7",
 )
 
@@ -429,11 +429,11 @@ let report : task = (
 )
 ~~~
 
-Use an absolute `LR_HOME` pointing to a trusted, user-owned directory
+Use an absolute `LYREN_HOME` pointing to a trusted, user-owned directory
 outside the project. The layout for the example is
-`LR_HOME/tools/cc/2.1-rc3/bin/cc` and, for an external driver,
-`LR_HOME/tools/lr/s0_7/bin/lr`. Directory names can contain spaces.
-Colons and control characters in `LR_HOME` are invalid. On Unix, the
+`LYREN_HOME/tools/cc/2.1-rc3/bin/cc` and, for an external driver,
+`LYREN_HOME/tools/lyren/s0_7/bin/lyren`. Directory names can contain spaces.
+Colons and control characters in `LYREN_HOME` are invalid. On Unix, the
 store directories and named programs must belong to the current user
 and must not be group- or world-writable. Use real directories and
 nonempty, executable regular files. Symlinks in the store are refused.
@@ -445,37 +445,37 @@ a range or a wildcard is invalid. No tag is expanded. A tool name is a
 manifest identifier. Duplicate names, missing fields, undeclared schema
 types and tool declarations in member packages fail manifest validation.
 
-* `lr toolchain list` lists the bundled image and usable local executables
+* `lyren toolchain list` lists the bundled image and usable local executables
   in name and version order, even outside a workspace.
-* `lr toolchain show` prints the nearest workspace manifest path and one
+* `lyren toolchain show` prints the nearest workspace manifest path and one
   tab-separated name, version and location or status per declaration.
   Missing and unusable tools are visible.
-* `lr toolchain verify` checks every pin without executing any tool.
+* `lyren toolchain verify` checks every pin without executing any tool.
   Success is silent. An unavailable pin gives a nonzero status.
 
-The bundled compiler provides exactly `lr s0_7`. A matching local
+The bundled compiler provides exactly `lyren s0_7`. A matching local
 executable takes precedence. If its version directory exists but is
-incomplete or unsafe, selection stops. With no `LR_HOME` only the bundled
+incomplete or unsafe, selection stops. With no `LYREN_HOME` only the bundled
 image is available. Other versions always require the exact local
 executable. An unpinned workspace keeps its current driver and PATH.
 Verification checks the layout and file permissions. It cannot attest to
 the contents of a local executable or guarantee that the OS can run it.
 
-Run `lr run report` from the example workspace or a subdirectory.
+Run `lyren run report` from the example workspace or a subdirectory.
 Each invocation discovers the nearest enclosing workspace, walking past
 package manifests. Selection runs before `tasks`, `run` (including dry
 runs), `build`, workspace `test`, workspace `lint` and `pkg`. A missing
 pin stops the command before any task, build or lockfile write. A selected
-external lr receives the original arguments, working directory, streams
+external lyren receives the original arguments, working directory, streams
 and child PATH. Its exit status is preserved. File-only commands,
 help and toolchain inspection remain available for troubleshooting.
 
 Selected bin directories precede the inherited PATH in declaration order
 for task and adapter processes. Bare program names that match a binding
-use the selected executable directly, including the bundled lr. Explicit
+use the selected executable directly, including the bundled lyren. Explicit
 paths remain explicit. Arguments are passed literally. There are no
 downloads, shell hooks, implicit project scripts or changes to the parent
-shell. Changing directories alone executes nothing. Only the next lr
+shell. Changing directories alone executes nothing. Only the next lyren
 invocation reads the new workspace.
 
 ### Replay the native workspace
@@ -492,7 +492,7 @@ The [toolchain replay](../../tests/compiler/tools/) also runs on Apple silicon.
 
 Use a disposable copy of the repository without `.work`. Keep the native
 CLI outside it and use the same executable for all three runs. Time
-`lr run check` twice, recording elapsed time and maximum RSS. Compare
+`lyren run check` twice, recording elapsed time and maximum RSS. Compare
 stdout and all three B0 files between runs. The second run should report
 three hits and still execute the example and both suites.
 
@@ -508,13 +508,13 @@ emitter. The `linker` field replaces the native lowering and the final
 link with a program of the project:
 
 ```lyren
-let link   := ["lr", "exec", "native driver.lyr"]
+let link   := ["lyren", "exec", "native driver.lyr"]
 
 let custom := profile (name := "custom", backend := linux_x64 (linker := link))
 
 let {public} demo := workspace (
   members  := [member (name := "app", path := "app")],
-  tools    := [tool (name := "lr", version := "s0_7")],
+  tools    := [tool (name := "lyren", version := "s0_7")],
   profiles := [custom],
 )
 ```
@@ -522,7 +522,7 @@ let {public} demo := workspace (
 For this example, concatenate [linux_x64.lyr](../compiler/backends/native/linux_x64.lyr)
 and [lower_entry.lyr](../compiler/backends/native/lower_entry.lyr) with a newline
 between them into `native driver.lyr` at the workspace root. Run
-`lr build //app:main --profile custom` in a scaffolded project.
+`lyren build //app:main --profile custom` in a scaffolded project.
 
 The list is the program and its arguments. The CLI runs it like the `run`
 action of a task: in the workspace root with ordinary process permissions,
@@ -550,7 +550,7 @@ cat "$n"/{process,host_process,report_process}.lyr lyren/build/native/records.ly
   .x/native_host.lyr .x/test_shell.lyr lyren/build/tests/linker.lyr .x/wasi_tests.lyr |
   "$work/bind" | "$work/link" > "$work/wasi"
 chmod 700 "$work/wasi"
-"$work/wasi" "$work/lr" "$(mktemp -d)" --linker-only
+"$work/wasi" "$work/lyren" "$(mktemp -d)" --linker-only
 ~~~
 
 The probe passes the linker input straight to `workspace-tools/lower`
@@ -567,7 +567,7 @@ adapters and per-profile feature switches.
 
 ## Check and run the next dialect
 
-`lr check --next FILE` and `lr exec --next FILE` take a source of the
+`lyren check --next FILE` and `lyren exec --next FILE` take a source of the
 next dialect. See [their results and exit statuses](next.md).
 
 ## Local packages and frozen builds
@@ -577,10 +577,10 @@ lock verification and a two-package example.
 
 ## CLI diagnostics
 
-Run `lr help check` or `lr check --help` for command usage.
+Run `lyren help check` or `lyren check --help` for command usage.
 By default a source diagnostic includes a path, a one-based line and
 byte column, a code, a source excerpt, a caret and a suggested fix.
-Use `lr --ai check FILE` or `lr --ai lint FILE` for one JSON object per
+Use `lyren --ai check FILE` or `lyren --ai lint FILE` for one JSON object per
 diagnostic on stderr. The exit status records failure in both modes. It
 is 1 except for [next-dialect sources](next.md).
 Program bytes, formatted source, task plans and help stay on stdout.
@@ -594,7 +594,7 @@ compiler reports the next token. Lint displays up to 200 findings per file
 and reports truncation. Workspace build positions refer to the concatenated
 target source. Type errors in generated test code refer to the expanded
 suite. Host failures without a source location carry the CLI code. A
-source that lr cannot read is one of them, and its message names the path.
+source that lyren cannot read is one of them, and its message names the path.
 
 Build the renderer in this order.
 
@@ -614,15 +614,15 @@ Declare a suite with `suite` in a package module, as the
 [standard library](../std/.config.lyr) does, or import suite from
 env.workspace.schema in a first-boot manifest. Give the suite a source
 file containing an env.test block and ordinary library dependencies.
-Run lr test //std:spec for a working example. The test
+Run lyren test //std:spec for a working example. The test
 runtime, suite translator, resolved dependencies and source all contribute
 to the cache key. A binary cannot depend on a suite. With native dev,
 label suites use the same output paths as binaries. File suites such as
-`lr test tests/example.lyr` and the generated test task compile under
-`.work/dev/.suites/`. Outside a workspace, lr lowers the file suite to a
+`lyren test tests/example.lyr` and the generated test task compile under
+`.work/dev/.suites/`. Outside a workspace, lyren lowers the file suite to a
 temporary native program. Either way the suite's [report](../test/)
 goes to stdout and names each failed expectation by file, line and
-column. A failed case makes lr exit with status 1. Set `LR_TEST_CASE`
+column. A failed case makes lyren exit with status 1. Set `LYREN_TEST_CASE`
 to run only the cases whose titles contain its text.
 
 ## Library exports and aliases

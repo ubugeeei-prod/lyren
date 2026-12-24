@@ -13,9 +13,9 @@ if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
     exit 127
 }
 
-# WSL passes only the variables that WSLENV names. LR is a path inside WSL.
+# WSL passes only the variables that WSLENV names. LYREN is a path inside WSL.
 $inherited = $env:WSLENV
-$env:WSLENV = (@($inherited, 'LR', 'LYREN_BOOT_REBUILD', 'NO_COLOR') |
+$env:WSLENV = (@($inherited, 'LYREN', 'LYREN_BOOT_REBUILD', 'NO_COLOR') |
     Where-Object { $_ }) -join ':'
 try {
     & wsl.exe --cd "$PSScriptRoot" --exec sh ./x.sh @args

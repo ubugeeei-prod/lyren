@@ -1,15 +1,15 @@
 # Check and run the next dialect
 
-`lr check --next FILE` checks a source of the
-[next dialect](../syntax/), and `lr exec --next FILE` runs one that the
+`lyren check --next FILE` checks a source of the
+[next dialect](../syntax/), and `lyren exec --next FILE` runs one that the
 checks accept. S0 stays the default, and nothing infers the dialect.
 
 ```text
-$ lr exec --next hello.lyr
+$ lyren exec --next hello.lyr
 hello next, 5
 two\nlines
 value retries 3
-$ lr check --next type.lyr
+$ lyren check --next type.lyr
 type.lyr:4:7  error[N30] Rejected by the type check
   | let n : bool := f 1
   |       ^
@@ -18,7 +18,7 @@ type.lyr:4:7  error[N30] Rejected by the type check
 The [parse filter](../elaborate/), the
 [group filter](../elaborate/recursion.md) and the checker read the
 source in turn, and the first finding ends the command. A broken source
-shows each of its syntax errors. `lr exec --next` then runs `main` in the
+shows each of its syntax errors. `lyren exec --next` then runs `main` in the
 [reference evaluator](../interpret/) without compiling it. Each entry of
 `log` takes a line, spelled as in a literal, and the last line is main's
 value. The program reads no input.
@@ -31,6 +31,6 @@ value. The program reads no input.
 | 3 | a limit of the parser, the checker or the evaluator | N21 to N28, N32, N36 |
 
 N1 to N33 are the [codes of the editor](../lsp/README.md#next-dialect-sources),
-and the evaluator gives [the others](../interpret/README.md#reports-for-lr).
+and the evaluator gives [the others](../interpret/README.md#reports-for-lyren).
 [transcript.txt](../../tests/next/transcript.txt) records each kind.
-[lr/next.lyr](../lr/next.lyr) joins the filters.
+[cli/next.lyr](../cli/next.lyr) joins the filters.

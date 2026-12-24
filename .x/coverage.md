@@ -16,7 +16,7 @@ other nonzero exit as a CI failure even if a report can be rendered.
   jq -r '[.id,.expect.status] | @tsv' "$work/rows"
   echo
   cat adapter.log
-} | "$work/lr" exec .x/coverage.lyr > report.md
+} | "$work/lyren" exec .x/coverage.lyr > report.md
 ```
 
 `$work/rows` holds every legacy ID: the runner writes the manifest and
@@ -34,7 +34,7 @@ adapter matched a rejection expectation. No compiler is invoked on the
 corpus by this adapter. The denominator includes unsupported cases.
 `probes corpus` then runs the
 [compiler adapter](../tests/corpus/README.md#compiler-adapter) twice: with
-the lr that `probes pack` staged, recorded in compiler.log, and with the
+the lyren that `probes pack` staged, recorded in compiler.log, and with the
 next-dialect filters that the workflow builds in the same directory,
 recorded in next.log. It appends both totals to the report. They never
 fail the step.
@@ -84,7 +84,7 @@ The standalone single-file CLI has no report imports.
 [native entry point](pack.lyr). The resource, smoke and timing steps run this
 driver with tracing disabled. The size guard covers the driver executable.
 `probes pack` also lists, beside `workspace-tools`, what C0 sees in each
-packaged filter, the `lr` and `lsp` processes and the harness units the
+packaged filter, the `lyren` and `lsp` processes and the harness units the
 checks workflow binds, once trimmed. A row gives the source bytes, the
 instructions C0 emits before removing unreachable code and the tokens it
 reads, as counted by [c0_count.lyr](c0_count.lyr) built from the nine core

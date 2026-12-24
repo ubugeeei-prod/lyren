@@ -9,7 +9,7 @@ The Coda and document checks run in Lyren. Rust is optional for the
 
 Build the native workspace driver on Linux x86-64 in a trusted checkout
 with Bash, procfs and GNU coreutils. Keep the private `workspace-tools`
-directory beside the `lr` symlink. The commands through `cmp` need no
+directory beside the `lyren` symlink. The commands through `cmp` need no
 Rust. This driver supports repository tasks, local builds,
 [pinned tools](../lyren/build/native/tools/) and [editor sessions](../lyren/lsp/native/).
 
@@ -25,7 +25,7 @@ cat "$n"/{process,host_process,report_process}.lyr lyren/build/native/records.ly
   "$work/bind" | "$work/link" > "$work/probes"
 chmod 700 "$work/probes"
 "$work/probes" pack "$work"
-"$work/lr" run check
+"$work/lyren" run check
 cmp .work/dev/bootstrap/compiler.b0 "$c/compiler.b0"
 "$work/probes" check
 "$work/probes" replay

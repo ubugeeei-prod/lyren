@@ -146,7 +146,7 @@ bindings that merely pass a result along.
 
 - Keep each file at **666 lines or fewer**. Count blank lines, comments
   and a final line without a newline. This repository's own
-  [lint rule](../.x/lint/lines.lyr) reports L7 in `lr run check`, and the
+  [lint rule](../.x/lint/lines.lyr) reports L7 in `lyren run check`, and the
   native tooling suite checks every tracked file. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
@@ -182,7 +182,7 @@ bindings that merely pass a result along.
 When a feature becomes executable in the workspace driver, look for a
 tool that implements the same idea by hand. Replace the workaround when
 the feature makes the rule clearer. Exercise that path with the current
-`lr`, compare observable output and check the cost on large inputs.
+`lyren`, compare observable output and check the cost on large inputs.
 Keep the bootstrap path reproducible and document any remaining stage
 restriction at the point where it matters.
 
