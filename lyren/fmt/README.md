@@ -93,8 +93,11 @@ Only lines that read as a table align. A new column starts at a line that
 - would push a line of its column past 88 columns, or
 - is an arm without `->` on the line of its bar.
 
-A character takes one column, one that is wide in East Asian text two, and a
-combining mark none, since it joins the letter before it. The
+A character takes one column, also an emoji. One that East Asian Width marks
+wide or fullwidth, such as kana, Han, Hangul or a fullwidth form, takes two, so
+`| ユーザー -> 1` lines up with `| id       -> 2`. The marks U+0300 to U+036F,
+U+3099, U+309A and U+FE20 to U+FE2F take none, since they join the letter before
+them: `é` takes one column in both of its spellings. The
 [width rule](../../.x/lint/code_width.lyr) reads only the first byte of a
 character and counts two columns from U+3000 on.
 
@@ -516,7 +519,7 @@ On Apple silicon the packaged filter took 0.095 s for
 expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte layout
 formats to itself. Without the width pass these took 0.081 s and 0.20 s, and the
 layout kept 9 lines over 88 columns instead of none. Its trimmed unit is about
-132,000 of the 655,359 bytes that the [wide
+129,000 of the 655,359 bytes that the [wide
 compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since
 the trim drops the spaces that separate no two tokens. The alignment pass, the
 modules of `std` that it imports and the third reading of the layout that it
@@ -533,7 +536,7 @@ costs no second parse. Moving multiline strings took 420 bytes and no token, as
 the change also reused the lexer's line ends and byte search and compared new and
 raw as packed words. Its second read and write took lexer.lyr and
 expressions.lyr, 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in
-61,633 bytes take 0.17 s. The unit binds about 37,500 of 163,838 tokens, its
+61,633 bytes take 0.17 s. The unit binds about 36,700 of 163,838 tokens, its
 process prefix included. The syntax library, which every next-dialect filter
 starts with, takes most of them, so a change there changes this count too.
 Measure it as the bound unit's tokens, `trim` output plus the 68 of the process

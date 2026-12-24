@@ -1,5 +1,5 @@
-// Preserve tokens and comments. Token bytes 1 to 3 store separator,
-// indentation in two-space levels and arrow padding.
+// Preserve tokens and comments. Token bytes 1 and 2 store the separator and
+// the indentation in two-space levels.
 let layout_space := 0
 
 let layout_glue  := 1
@@ -45,9 +45,6 @@ let token_layout :=
 
 let token_indent :=
   | (b : bytes) (token : u32) : u32 -> get (b, token_row token + 2)
-
-let token_pad :=
-  | (b : bytes) (token : u32) : u32 -> get (b, token_row token + 3)
 
 // Most adjacent tokens take one space, except delimiters and selections.
 let default_layout :=
@@ -96,7 +93,6 @@ let layout_defaults :=
       | _ when apart      -> layout_space
       | _                 -> default_layout previous kind;
     let _ := set_layout b i mode 0;
-    let _ := put (b, token_row i + 3, 0);
     match kind with
       | 0 -> 0
       | _ -> layout_defaults b (i + 1) kind
@@ -268,16 +264,6 @@ let layout_clauses :=
       layout_clauses b (next_sibling b clause) indent
     )
 
-let last_child :=
-  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
-    | 0 -> node
-    | _ -> last_child b (next_sibling b node)
-
-// In a complete clause the arrow is the token right before the body.
-let clause_arrow :=
-  | (b : bytes) (clause : u32) : u32 ->
-    first_token b (last_child b (first_child b clause)) - 1
-
 // A slash in trivia means a comment. A line feed in a token means a block.
 let holds_byte :=
   | (b : bytes) (i end byte : u32) : bool -> match i with
@@ -305,64 +291,6 @@ let after_raw :=
     )
     | _                                        -> false
 
-// The width of a header after its bar, up to the space before the arrow,
-// or zero when a token or comment in it starts a line or a token in it
-// spans lines.
-let arrow_column :=
-  | (b : bytes) (i arrow width : u32) : u32 -> (
-    let mode   := token_layout b i;
-    let spaced := token_columns b i width;
-    match true with
-      | _ when holds_byte b (token_end b (i - 1)) (token_start b i) 47 -> 0
-      | _ when spans_lines b i    -> 0
-      | _ when after_raw b i      -> 0
-      | _ when arrow = i          -> width
-      | _ when starts_line mode   -> 0
-      | _ when mode = layout_glue -> arrow_column b (i + 1) arrow spaced
-      | _                         -> arrow_column b (i + 1) arrow (spaced + 1)
-  )
-
-let clause_width :=
-  | (b : bytes) (clause : u32) : u32 -> (
-    let bar   := first_token b clause;
-    let width := token_end b bar - token_start b bar;
-    arrow_column b (bar + 1) (clause_arrow b clause) width
-  )
-
-// The widest header of a list, or zero once a header leaves its line.
-let widest_header :=
-  | (b : bytes) (clause most : u32) : u32 -> match clause with
-    | 0 -> most
-    | _ -> (
-      let width := clause_width b clause;
-      match width with
-        | 0 -> 0
-        | _ when most < width -> widest_header b (next_sibling b clause) width
-        | _                   -> widest_header b (next_sibling b clause) most
-    )
-
-let pad_arrows :=
-  | (b : bytes) (clause most : u32) : u32 -> match clause with
-    | 0 -> 0
-    | _ -> (
-      let row := token_row (clause_arrow b clause);
-      let _   := put (b, row + 3, most - clause_width b clause);
-      pad_arrows b (next_sibling b clause) most
-    )
-
-// Sibling clauses align their arrows when every header stays on its line
-// and the widest is at most 88 bytes, so a short group reads as a table.
-let layout_list :=
-  | (b : bytes) (first indent : u32) : u32 -> (
-    let _ := layout_clauses b first indent;
-    // An empty list has no header, and a single clause pads by nothing.
-    let most := widest_header b first 0;
-    match true with
-      | _ when most = 0  -> 0
-      | _ when 88 < most -> 0
-      | _                -> pad_arrows b first most
-  )
-
 // An element of a broken group starts its own line one level in. A clause
 // list that starts a line puts its bars at that line's indentation, and
 // the constructors of a sum put theirs there too, one per line.
@@ -372,7 +300,7 @@ let layout_elements :=
     | _ -> (
       let kind := node_kind b element;
       let _    := match true with
-        | _ when kind = tree_clauses -> layout_list    b (first_child b element) indent
+        | _ when kind = tree_clauses -> layout_clauses b (first_child b element) indent
         | _ when kind = tree_sum     -> layout_clauses b (first_child b element) indent
         | _ -> (
           let _ := set_layout b (first_token b element) layout_line indent;
@@ -477,7 +405,7 @@ let layout_walk :=
         | 0 -> layout_children b (first_child b node) line
         | _ -> (
           let before := node_start b node - 1;
-          layout_list b (first_child b node) (layout_level b before + 1)
+          layout_clauses b (first_child b node) (layout_level b before + 1)
         )
       | _ when kind = tree_binding   -> layout_parts b (first_child b node) line
       | _ when kind = tree_assignment -> layout_parts b (first_child b node) line
@@ -507,9 +435,9 @@ let layout_glued :=
     layout_children b operand line
   )
 
-// Decide the separator, indentation and arrow padding of every token of a
-// tree that syntax_lays_out accepts. The rows can be adjusted before
-// syntax_write uses them.
+// Decide the separator and the indentation of every token of a tree that
+// syntax_lays_out accepts. The rows can be adjusted before syntax_write uses
+// them.
 let syntax_lay_out :=
   | (b : bytes) (root : u32) : u32 -> (
     let _     := layout_defaults b 0 token_eof;
@@ -523,7 +451,7 @@ let syntax_lay_out :=
     match true with
       | _ when node_detail b root = 1 -> layout_declarations b first
       | _ when node_kind b first = tree_clauses ->
-        layout_list b (first_child b first) 0
+        layout_clauses b (first_child b first) 0
       | _                                       -> layout_walk b first 0
   )
 

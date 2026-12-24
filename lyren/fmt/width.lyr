@@ -4,8 +4,9 @@
 // the tree offers a break: lyren/fmt/README.md#line-width gives the rules.
 
 // The layout of lyren/syntax never breaks a line for its width. The
-// formatter then breaks the lines that pass 88 columns, counted like
-// arrow alignment, wherever the tree offers a break.
+// formatter then breaks the lines that pass 88 columns wherever the tree
+// offers a break. The alignment pass runs later and never makes a line pass
+// that limit, so lines are measured without it.
 let fmt_columns := 88
 
 // A token starts a line when its row says so, a comment precedes it or,
@@ -70,14 +71,19 @@ let fmt_column_after :=
         let quotes  := lex_indent_end b resume;
         let opening := lex_text_end b start end;
         match true with
-          | _ when resume = start -> layout_graphemes b start end column
-          | _ when fmt_columns < layout_graphemes b start opening column ->
-            fmt_columns + 1
+          | _ when resume = start -> fmt_measure b start end column
+          | _ when fmt_columns < fmt_measure b start opening column -> fmt_columns + 1
           | _ when lex_quotes_end b quotes = end ->
-            layout_graphemes b quotes end (load_word b fmt_indent + 2)
-          | _                                    -> layout_graphemes b resume end 0
+            fmt_measure b quotes end (load_word b fmt_indent + 2)
+          | _                                    -> fmt_measure b resume end 0
       )
   )
+
+// The column after the source bytes from i to end, written at column, in the
+// columns of the alignment pass.
+let fmt_measure :=
+  | (b : bytes) (i end column : u32) : u32 ->
+    table.measure b (syntax_source_base + i) (syntax_source_base + end) column
 
 // The column after token i, which starts a line at the indentation that a
 // multiline string on that line reads.
@@ -86,10 +92,10 @@ let fmt_first :=
     fmt_column_after b i (store_word b fmt_indent (fmt_level b i * 2))
 
 // The column after token i, which continues a line that reaches column. A
-// token after a space starts one column on, past its arrow's padding.
+// token after a space starts one column on.
 let fmt_advance :=
   | (b : bytes) (i column : u32) : u32 -> match token_layout b i = layout_space with
-    | true  -> fmt_column_after b i (column + 1 + token_pad b i)
+    | true  -> fmt_column_after b i (column + 1)
     | false -> fmt_column_after b i column
 
 // A register beside those of the layout: the token where the last count of
@@ -173,13 +179,6 @@ let fmt_too_wide :=
           wide
         )
     )
-
-let fmt_list_fits :=
-  | (b : bytes) (clause : u32) : bool -> match clause with
-    | 0 -> true
-    | _ -> match fmt_too_wide b (first_token b clause) with
-      | true  -> false
-      | false -> fmt_list_fits b (next_sibling b clause)
 
 // Every row that starts a line from i to end goes one level in, and so does
 // the sign that ends a block. A token after a comment follows the last row on
@@ -284,35 +283,37 @@ let fmt_drop_body :=
       )
   )
 
-// A clause of a list that does not fit gives up its arrow's alignment,
-// which only its own line measures, then breaks its header and moves its
-// body if the arrow's line still passes the limit. A bar deeper than 63
-// levels has no column left to gain.
+// A clause breaks its header when the line of its arrow passes the limit, and
+// moves its body if that line still does. In a complete clause the arrow is the
+// token right before the body. A bar deeper than 63 levels has no column left
+// to gain.
 let fmt_clause :=
   | (b : bytes) (clause body : u32) : u32 -> (
-    let arrow := clause_arrow b clause;
+    let arrow := first_token b body - 1;
     // The token after the last of the body.
     let after := token_at b (node_end b body) 0 (token_count b);
-    let _     := put (b, token_row arrow + 3, 0);
-    match 63 < token_indent b (first_token b clause) with
-      | true  -> 0
-      | false -> (
+    match true with
+      | _ when 63 < token_indent b (first_token b clause) -> 0
+      | _ when opposite (fmt_too_wide b arrow)            -> 0
+      | _ -> (
         let _ := fmt_header b clause body arrow after;
         fmt_drop_body b body arrow after
       )
   )
 
-// In a list whose lines all fit, no header breaks and no body moves.
+let last_child :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> node
+    | _ -> last_child b (next_sibling b node)
+
 let fmt_clauses :=
-  | (b : bytes) (clause : u32) (fits : bool) : u32 -> match clause with
+  | (b : bytes) (clause : u32) : u32 -> match clause with
     | 0 -> 0
     | _ -> (
       let body := last_child b (first_child b clause);
-      let _    := match fits with
-        | true  -> 0
-        | false -> fmt_clause b clause body;
-      let _ := fmt_wrap b body;
-      fmt_clauses b (next_sibling b clause) fits
+      let _    := fmt_clause b clause body;
+      let _    := fmt_wrap b body;
+      fmt_clauses b (next_sibling b clause)
     )
 
 let fmt_lines :=
@@ -511,10 +512,7 @@ let fmt_children :=
 
 // Visit the tree outside in, so a line breaks at its outermost group or
 // clause first and each line a break makes is checked on the way down.
-// Clause headers keep their lines, and a string keeps every byte, the
-// expressions in its holes included. A clause list gives up its arrow
-// alignment once any of its lines passes the limit, clause by clause.
-// Otherwise its headers stay as they are.
+// A string keeps every byte, the expressions in its holes included.
 let fmt_wrap :=
   | (b : bytes) (node : u32) : u32 -> match node with
     | 0 -> 0
@@ -523,7 +521,7 @@ let fmt_wrap :=
       let first := first_child b node;
       match true with
         | _ when kind = tree_string  -> 0
-        | _ when kind = tree_clauses -> fmt_clauses b first (fmt_list_fits b first)
+        | _ when kind = tree_clauses -> fmt_clauses  b first
         | _ when fmt_grouped b node  -> fmt_group    b node
         | _                          -> fmt_children b first
     )
