@@ -1,3 +1,65 @@
+// The suffix holds ten decimal slots followed by CRLF CRLF. Every write
+// goes directly to fd 1 and completes before the next header read.
+let wire := new (bytes, bytes, bytes)
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_documents 0;
+    let host   := staged_tools (tool_directory 0);
+    let stream := wire ("content-length", "Content-Length: ", "          \r\n\r\n");
+    let b      := alloc (json_limit + 6);
+    session host stream b 0
+  )
+
+let session :=
+  | (host : service) (stream : wire) (b : bytes) (state : u32) : u32 -> (
+    let wire (key, _, _) := stream;
+    let n := frame_size b key header_limit 4294967295;
+    match n with
+      | 4294967295 -> 0
+      | _ -> (
+        let body   := read_frame b n;
+        let _      := put (b, 0, state);
+        let _      := store_word b 2 n;
+        let action := start_request host b n body;
+        let (next, reply) := dispatch host b n state action;
+        let _ := send (stream, reply);
+        let _ := reclaim_records host;
+        session host stream b next
+      )
+  )
+
+// The child about to run the router checks an ordinary body for UTF-8, see
+// invoke_checked. Only an oversized one is checked while it is read.
+let read_frame :=
+  | (b : bytes) (n : u32) : frame_body -> match n with
+    | _ when json_limit < n -> payload b n 0
+    | _ -> (
+      let _ := read_body b 6 n;
+      readable
+    )
+
+let read_body :=
+  | (b : bytes) (i left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let n := io_result (host_read (0, i, left, b));
+      match n with
+        | 0 -> io_fail "Truncated LSP body.\n"
+        | _ -> read_body b (i + n) (left - n)
+    )
+
+let start_request :=
+  | (host : service) (b : bytes) (n : u32) (body : frame_body) : u32 -> (
+    let service (server, _, label, _) := host;
+    let routed := match body with
+      | readable  -> route server label b n 0 0
+      | malformed -> rejected 0;
+    match routed with
+      | accepted action -> action
+      | rejected _      -> required (route server label b n 255 0)
+  )
+
 // A phase-zero request contains the lifecycle byte, phase and JSON packet.
 // Reuse the original buffer for phase one, appending the selected snapshot.
 let route :=
@@ -17,31 +79,60 @@ let route :=
       | _                         -> invoke (server, label, fd)
   )
 
-let start_request :=
-  | (host : service) (b : bytes) (n : u32) (body : frame_body) : u32 -> (
+let dispatch :=
+  | (host : service) (b : bytes) (n state action : u32) : (u32, u32) ->
+    match length action with
+      | 0 -> (state, 0)
+      | _ -> (
+        let op   := first_byte action;
+        let data := consume action 1;
+        match op with
+          | 3 -> (process_exit 0, 0)
+          | 4 -> (io_fail "exit before shutdown\n", 0)
+          | 5 -> (state, resume host b n data)
+          // Preserve the session flags that initialize set (16 to 31): the
+          // hover format, inlay hints, the dialect and related information.
+          | _ when op - 16 < 16 -> (op,    data)
+          | 1 when 15 < state   -> (state, data)
+          | _ when op < 3       -> (op,    data)
+          | _                   -> (io_fail "Invalid initial LSP operation.\n", 0)
+      )
+
+let resume :=
+  | (host : service) (b : bytes) (n uri : u32) : u32 -> (
     let service (server, _, label, _) := host;
-    let routed := match body with
-      | readable  -> route server label b n 0 0
-      | malformed -> rejected 0;
-    match routed with
-      | accepted action -> action
-      | rejected _      -> required (route server label b n 255 0)
+    let (slot, doc) := lookup uri;
+    match route server label b n 1 doc with
+      | accepted action -> answer action uri slot doc host
+      | rejected _      -> 0
   )
 
-let snapshot_operation :=
-  | 6  -> true
-  | 7  -> true
-  | 8  -> true
-  | 14 -> true
-  | 15 -> true
-  | 18 -> true
-  | 20 -> true
-  | _  -> false
+// The router's action after a replay: a reply of its own, or a host
+// operation and the stage that renders its reply.
+let answer :=
+  | (action uri slot doc : u32) (host : service) : u32 -> match length action with
+    | 0 -> 0
+    | _ -> (
+      let op   := first_byte action;
+      let data := consume action 1;
+      match op with
+        | 1 -> data
+        | _ -> perform op data uri slot doc host
+    )
+
+// Run the host operation that the router asked for, then the stage that
+// renders its reply. The service fills much of a native frame, so this
+// stays apart from the replay.
+let perform :=
+  | (op data uri slot doc : u32) (host : service) : u32 -> (
+    let (mode, fd) := render_input op data uri slot doc host;
+    render_reply mode fd host
+  )
 
 // Mutate the index only after the router has accepted the complete batch.
 // Operation 17 formats like 10 and replies the same way.
 let render_input :=
-  | (op data uri slot doc : u32) (host : service) -> (
+  | (op data uri slot doc : u32) (host : service) : (u32, u32) -> (
     let service (server, _, label, tools) := host;
     match op with
       | 9 -> (
@@ -76,6 +167,16 @@ let query_mode :=
     | 72 -> 19
     | _  -> 16
 
+let snapshot_operation : u32 -> bool :=
+  | 6  -> true
+  | 7  -> true
+  | 8  -> true
+  | 14 -> true
+  | 15 -> true
+  | 18 -> true
+  | 20 -> true
+  | _  -> false
+
 // The router renders formatter replies and hover rows, since the renderer
 // has no reply of its own for them. lsp_syntax writes a whole outline
 // reply, lsp_hover a whole hover reply and the renderer every diagnostic.
@@ -91,62 +192,8 @@ let render_reply :=
     required ran
   )
 
-// Run the host operation that the router asked for, then the stage that
-// renders its reply. The service fills much of a native frame, so this
-// stays apart from the replay.
-let perform :=
-  | (op data uri slot doc : u32) (host : service) : u32 -> (
-    let (mode, fd) := render_input op data uri slot doc host;
-    render_reply mode fd host
-  )
-
-// The router's action after a replay: a reply of its own, or a host
-// operation and the stage that renders its reply.
-let answer :=
-  | (action uri slot doc : u32) (host : service) : u32 -> match length action with
-    | 0 -> 0
-    | _ -> (
-      let op   := first_byte action;
-      let data := consume action 1;
-      match op with
-        | 1 -> data
-        | _ -> perform op data uri slot doc host
-    )
-
-let resume :=
-  | (host : service) (b : bytes) (n uri : u32) -> (
-    let service (server, _, label, _) := host;
-    let (slot, doc) := lookup uri;
-    match route server label b n 1 doc with
-      | accepted action -> answer action uri slot doc host
-      | rejected _      -> 0
-  )
-
-let dispatch :=
-  | (host : service) (b : bytes) (n state action : u32) ->
-    match length action with
-      | 0 -> (state, 0)
-      | _ -> (
-        let op   := first_byte action;
-        let data := consume action 1;
-        match op with
-          | 3 -> (process_exit 0, 0)
-          | 4 -> (io_fail "exit before shutdown\n", 0)
-          | 5 -> (state, resume host b n data)
-          // Preserve the session flags that initialize set (16 to 31): the
-          // hover format, inlay hints, the dialect and related information.
-          | _ when op - 16 < 16 -> (op,    data)
-          | 1 when 15 < state   -> (state, data)
-          | _ when op < 3       -> (op,    data)
-          | _                   -> (io_fail "Invalid initial LSP operation.\n", 0)
-      )
-
-// The suffix holds ten decimal slots followed by CRLF CRLF. Every write
-// goes directly to fd 1 and completes before the next header read.
-let wire := new (bytes, bytes, bytes)
-
 let send :=
-  | (wire (_, prefix, suffix) : wire, reply : u32) -> match reply with
+  | (wire (_, prefix, suffix) : wire, reply : u32) : u32 -> match reply with
     | 0 -> 0
     | _ -> (
       let start := decimal_start suffix 10 (length reply);
@@ -155,52 +202,5 @@ let send :=
       out reply
     )
 
-let read_body :=
-  | (b : bytes) (i left : u32) : u32 -> match left with
-    | 0 -> 0
-    | _ -> (
-      let n := io_result (host_read (0, i, left, b));
-      match n with
-        | 0 -> io_fail "Truncated LSP body.\n"
-        | _ -> read_body b (i + n) (left - n)
-    )
-
-// The child about to run the router checks an ordinary body for UTF-8, see
-// invoke_checked. Only an oversized one is checked while it is read.
-let read_frame :=
-  | (b : bytes) (n : u32) : frame_body -> match n with
-    | _ when json_limit < n -> payload b n 0
-    | _ -> (
-      let _ := read_body b 6 n;
-      readable
-    )
-
-let session :=
-  | (host : service) (stream : wire) (b : bytes) (state : u32) : u32 -> (
-    let wire (key, _, _) := stream;
-    let n := frame_size b key header_limit 4294967295;
-    match n with
-      | 4294967295 -> 0
-      | _ -> (
-        let body   := read_frame b n;
-        let _      := put (b, 0, state);
-        let _      := store_word b 2 n;
-        let action := start_request host b n body;
-        let (next, reply) := dispatch host b n state action;
-        let _ := send (stream, reply);
-        let _ := reclaim_records host;
-        session host stream b next
-      )
-  )
-
 let reclaim_records :=
   | (service (_, _, label, _) : service) : u32 -> reclaim label
-
-let main :=
-  | (_ : u32) -> (
-    let _      := initialize_documents 0;
-    let host   := staged_tools (tool_directory 0);
-    let stream := wire ("content-length", "Content-Length: ", "          \r\n\r\n");
-    let b      := alloc (json_limit + 6);
-    session host stream b 0
-  )

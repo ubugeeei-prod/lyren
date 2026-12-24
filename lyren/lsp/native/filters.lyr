@@ -1,60 +1,3 @@
-// argv[0] comes from the trusted workspace launcher. Require a canonical
-// absolute spelling and append only fixed leaf names, never client bytes.
-let valid_component :=
-  | (b : bytes) (start end : u32) -> match end - start with
-    | 0 -> false
-    | 1 when get (b, start) = 46 -> false
-    | 2 when get (b, start) = 46 -> match get (b, start + 1) with
-      | 46 -> false
-      | _  -> true
-    | _                          -> true
-
-let valid_path :=
-  | (b : bytes) (start i : u32) : bool -> match get (b, i) with
-    | 0 -> valid_component b start i
-    | 47 when valid_component b start i -> valid_path b (i + 1) (i + 1)
-    | 47 -> false
-    | _ when get (b, i) < 32 -> false
-    | _                      -> valid_path b start (i + 1)
-
-let checker_name :=
-  | (_ : u32) -> match argc 0 with
-    | 1 -> "check"
-    | 2 when arg_is (1, "--template-diagnostics") -> "macro-check"
-    | _ -> (
-      let _ := io_fail "Usage: /absolute/path/lsp [--template-diagnostics]\n";
-      ""
-    )
-
-let tool_directory :=
-  | (_ : u32) -> (
-    let n    := io_result (host_arg (0, alloc 0));
-    let _    := io_ensure (n < 4084) "LSP path too long.\n";
-    let path := arg 0;
-    let b    := buffer path;
-    let _    := io_ensure (get (b, 0) = 47) "Expected an absolute LSP path.\n";
-    let _    := io_ensure (valid_path b 1 1) "Invalid LSP path.\n";
-    let _    := io_ensure (is (basename path) "lsp") "Expected lsp executable.\n";
-    slice path 0 (leaf_start b n)
-  )
-
-let sibling :=
-  | (dir : u32) (name : bytes) -> buffer (append dir (literal name))
-
-// The configuration front end checks a .config.lyr after the packaged
-// prelude. C0 lays a product out in every frame that holds the service,
-// where two paths in place of one overflow session.lyr (E16). A sum takes
-// one word.
-let configuration := (
-  | configuration_tools (bytes, bytes)
-)
-
-// The C0 arena never frees a literal. Build these paths, the memfd name
-// and diagnostic prefix once for the whole session.
-let analyzers := new (bytes, configuration, bytes, bytes, bytes, bytes, bytes, bytes)
-
-let service   := new (bytes, bytes, bytes, analyzers)
-
 // The next-dialect filters lie beside lsp_server: the parse filter, the
 // item writer, the formatter, both filters of the checker and the hover
 // writer. The child about to run one builds its path, so the service stays
@@ -76,6 +19,127 @@ let next_settle_tool := 5
 let driver_check_tool := 6
 
 let driver_types_tool := 7
+
+// Whether a stage accepted its input, and the record of what it wrote.
+let outcome := (
+  | accepted u32
+  | rejected u32
+)
+
+// argv[0] comes from the trusted workspace launcher. Require a canonical
+// absolute spelling and append only fixed leaf names, never client bytes.
+let tool_directory :=
+  | (_ : u32) -> (
+    let n    := io_result (host_arg (0, alloc 0));
+    let _    := io_ensure (n < 4084) "LSP path too long.\n";
+    let path := arg 0;
+    let b    := buffer path;
+    let _    := io_ensure (get (b, 0) = 47) "Expected an absolute LSP path.\n";
+    let _    := io_ensure (valid_path b 1 1) "Invalid LSP path.\n";
+    let _    := io_ensure (is (basename path) "lsp") "Expected lsp executable.\n";
+    slice path 0 (leaf_start b n)
+  )
+
+let valid_path :=
+  | (b : bytes) (start i : u32) : bool -> match get (b, i) with
+    | 0 -> valid_component b start i
+    | 47 when valid_component b start i -> valid_path b (i + 1) (i + 1)
+    | 47 -> false
+    | _ when get (b, i) < 32 -> false
+    | _                      -> valid_path b start (i + 1)
+
+let valid_component :=
+  | (b : bytes) (start end : u32) : bool -> match end - start with
+    | 0 -> false
+    | 1 when get (b, start) = 46 -> false
+    | 2 when get (b, start) = 46 -> match get (b, start + 1) with
+      | 46 -> false
+      | _  -> true
+    | _                          -> true
+
+// The configuration front end checks a .config.lyr after the packaged
+// prelude. C0 lays a product out in every frame that holds the service,
+// where two paths in place of one overflow session.lyr (E16). A sum takes
+// one word.
+let configuration := (
+  | configuration_tools (bytes, bytes)
+)
+
+// The C0 arena never frees a literal. Build these paths, the memfd name
+// and diagnostic prefix once for the whole session.
+let analyzers := new (bytes, configuration, bytes, bytes, bytes, bytes, bytes, bytes)
+
+let service   := new (bytes, bytes, bytes, analyzers)
+
+let staged_tools :=
+  | (dir : u32) -> (
+    let server   := sibling dir "lsp_server";
+    let render   := sibling dir "lsp_render";
+    let check    := sibling dir (checker_name 0);
+    let fragment := match argc 0 with
+      | 1 -> alloc 0
+      | _ -> sibling dir "macro-check\x00--editor-dependent";
+    let signatures := match argc 0 with
+      | 1 -> alloc 0
+      | _ -> sibling dir "macro-check\x00--editor-types";
+    let front_end := sibling dir "configure";
+    let prelude   := sibling dir "configure.lyr";
+    let config    := configuration_tools (front_end, prelude);
+    let lint      := sibling dir "lint";
+    let fmt       := sibling dir "fmt";
+    let types     := sibling dir "types";
+    let tools     := analyzers (
+      check, config, lint, fmt, types, "Byte ", fragment, signatures
+    );
+    service (server, render, "lsp\x00", tools)
+  )
+
+let sibling :=
+  | (dir : u32) (name : bytes) : bytes -> buffer (append dir (literal name))
+
+let checker_name :=
+  | (_ : u32) : bytes -> match argc 0 with
+    | 1 -> "check"
+    | 2 when arg_is (1, "--template-diagnostics") -> "macro-check"
+    | _ -> (
+      let _ := io_fail "Usage: /absolute/path/lsp [--template-diagnostics]\n";
+      ""
+    )
+
+// Run a next-dialect filter. Only the child builds its path.
+let invoke_next :=
+  | (server label : bytes) (tool src : u32) : outcome -> (
+    let _   := position_fd src 0;
+    let dst := io_result (host_memfd label);
+    let pid := io_result (host_fork  0);
+    match pid with
+      | 0 -> rejected (exec_tool (next_tool_path server tool) src dst)
+      | _ -> collect pid src dst
+  )
+
+let exec_tool :=
+  | (path : bytes) (src dst : u32) : u32 -> (
+    let _ := redirect src 0;
+    let _ := redirect dst 1;
+    let _ := host_exec path;
+    process_exit 127
+  )
+
+let redirect :=
+  | (fd target : u32) : u32 -> match target with
+    | _ when host_dup (fd, target) = target -> 0
+    | _                                     -> process_exit 126
+
+// The directory of lsp_server, the tool's name and the NUL that ends it.
+let next_tool_path :=
+  | (server : bytes) (tool : u32) : bytes -> (
+    let name  := next_tool_name tool;
+    let dir   := leaf_end server (size server);
+    let path  := alloc (dir + size name + 1);
+    let after := copy_into path server 0 0 dir;
+    let _     := copy_into path name after 0 (size name);
+    path
+  )
 
 let next_tool_name :=
   | (tool : u32) : bytes -> match tool with
@@ -103,58 +167,15 @@ let copy_into :=
       copy_into target text (at + 1) (i + 1) end
     )
 
-// The directory of lsp_server, the tool's name and the NUL that ends it.
-let next_tool_path :=
-  | (server : bytes) (tool : u32) : bytes -> (
-    let name  := next_tool_name tool;
-    let dir   := leaf_end server (size server);
-    let path  := alloc (dir + size name + 1);
-    let after := copy_into path server 0 0 dir;
-    let _     := copy_into path name after 0 (size name);
-    path
+let collect :=
+  | (pid src dst : u32) : outcome -> (
+    let _      := io_result (host_close src);
+    let status := io_result (host_wait  pid);
+    match status with
+      | 0   -> captured status dst
+      | 256 -> captured status dst
+      | _   -> rejected (io_fail "Failed to run staged LSP tool.\n")
   )
-
-let staged_tools :=
-  | (dir : u32) -> (
-    let server   := sibling dir "lsp_server";
-    let render   := sibling dir "lsp_render";
-    let check    := sibling dir (checker_name 0);
-    let fragment := match argc 0 with
-      | 1 -> alloc 0
-      | _ -> sibling dir "macro-check\x00--editor-dependent";
-    let signatures := match argc 0 with
-      | 1 -> alloc 0
-      | _ -> sibling dir "macro-check\x00--editor-types";
-    let front_end := sibling dir "configure";
-    let prelude   := sibling dir "configure.lyr";
-    let config    := configuration_tools (front_end, prelude);
-    let lint      := sibling dir "lint";
-    let fmt       := sibling dir "fmt";
-    let types     := sibling dir "types";
-    let tools     := analyzers (
-      check, config, lint, fmt, types, "Byte ", fragment, signatures
-    );
-    service (server, render, "lsp\x00", tools)
-  )
-
-let redirect :=
-  | (fd target : u32) -> match target with
-    | _ when host_dup (fd, target) = target -> 0
-    | _                                     -> process_exit 126
-
-let exec_tool :=
-  | (path : bytes) (src dst : u32) -> (
-    let _ := redirect src 0;
-    let _ := redirect dst 1;
-    let _ := host_exec path;
-    process_exit 127
-  )
-
-// Whether a stage accepted its input, and the record of what it wrote.
-let outcome := (
-  | accepted u32
-  | rejected u32
-)
 
 // Discard excessive output before copying it into the document store.
 // A native checker trap exits 1 and may have emitted a located diagnostic.
@@ -166,46 +187,6 @@ let captured :=
     )
     | 0 -> accepted (read_fd dst)
     | _ -> rejected (read_fd dst)
-
-let collect :=
-  | (pid src dst : u32) : outcome -> (
-    let _      := io_result (host_close src);
-    let status := io_result (host_wait  pid);
-    match status with
-      | 0   -> captured status dst
-      | 256 -> captured status dst
-      | _   -> rejected (io_fail "Failed to run staged LSP tool.\n")
-  )
-
-// Check an ordinary JSON body in the child about to run the router.
-// Its scan spends the child's instruction budget, leaving the long-lived
-// parent to move whole buffers. Other inputs pass an empty range.
-let invoke_checked :=
-  | (path label : bytes) (src : u32) (b : bytes) (n : u32) : outcome -> (
-    let _   := position_fd src 0;
-    let dst := io_result (host_memfd label);
-    let pid := io_result (host_fork  0);
-    match pid with
-      | 0 -> match utf8 b 6 (n + 6) 0 with
-        | 0 -> rejected (exec_tool path src dst)
-        | _ -> rejected (process_exit 1)
-      | _ -> collect pid src dst
-  )
-
-let invoke :=
-  | (path : bytes, label : bytes, src : u32) : outcome ->
-    invoke_checked path label src (alloc 0) 0
-
-// Run a next-dialect filter. Only the child builds its path.
-let invoke_next :=
-  | (server label : bytes) (tool src : u32) : outcome -> (
-    let _   := position_fd src 0;
-    let dst := io_result (host_memfd label);
-    let pid := io_result (host_fork  0);
-    match pid with
-      | 0 -> rejected (exec_tool (next_tool_path server tool) src dst)
-      | _ -> collect pid src dst
-  )
 
 // Oversized JSON never reaches the router. Check successive windows in
 // forked children. Exit codes 8..11 carry continuation counts so status 1
@@ -252,6 +233,25 @@ let analyze_source :=
     let n   := length snapshot;
     let _   := transfer (data_fd 0) (snapshot + 8) src 0 (n - 4);
     invoke (path, label, src)
+  )
+
+let invoke :=
+  | (path : bytes, label : bytes, src : u32) : outcome ->
+    invoke_checked path label src (alloc 0) 0
+
+// Check an ordinary JSON body in the child about to run the router.
+// Its scan spends the child's instruction budget, leaving the long-lived
+// parent to move whole buffers. Other inputs pass an empty range.
+let invoke_checked :=
+  | (path label : bytes) (src : u32) (b : bytes) (n : u32) : outcome -> (
+    let _   := position_fd src 0;
+    let dst := io_result (host_memfd label);
+    let pid := io_result (host_fork  0);
+    match pid with
+      | 0 -> match utf8 b 6 (n + 6) 0 with
+        | 0 -> rejected (exec_tool path src dst)
+        | _ -> rejected (process_exit 1)
+      | _ -> collect pid src dst
   )
 
 // A record is already a router packet. Offset zero is the empty handle.

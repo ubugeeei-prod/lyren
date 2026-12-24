@@ -1,33 +1,19 @@
-// Preserve the diagnostic envelope consumed by render.lyr. Native reject
-// writes Ecode@offset or Ccode@offset and LF before its byte trap.
-let diagnostic :=
-  | (prefix : bytes) (h : u32) -> (
-    let n     := chunk (length h, 4096);
-    let b     := scratch 0;
-    let fd    := data_fd 0;
-    let _     := position_fd fd (h + 4);
-    let _     := read_all fd b 16 n;
-    let count := match n with
-      | 0 -> 0
-      | _ when get (b, 15 + n) = 10 -> n - 1
-      | _                           -> n;
-    let result := reserve (size prefix + count);
-    let _      := write_all fd prefix 0 (size prefix);
-    let _      := write_all fd b 16 count;
-    result
-  )
-
-// R keeps the router's decision. C means the expansion already passed,
-// so the renderer must not parse the original bang as a term.
-let fragment_result :=
-  | (mode result : u32) -> (
-    let _ := match length result with
-      | 1 -> 0
-      | _ -> io_fail "Invalid template reply.\n";
-    match first_byte result with
-      | 82 -> mode
-      | 67 -> 6
-      | _  -> io_fail "Unknown template reply.\n"
+// An outline query carries a request byte and the encoded request ID from
+// the router. lsp_syntax, or lsp_hover for H, reads both, then the tree
+// image when the parse succeeded, and writes the whole reply. The image
+// that the diagnostics of this snapshot kept is that parse's, so only a
+// snapshot without one, as after a limit, parses again. Read the request
+// byte before consume reuses it for the ID's length.
+let outline_input :=
+  | (server label : bytes) (data snapshot tree : u32) -> (
+    let image := match tree with
+      | 0 -> output_of (next_on_text server label next_parse_tool 73 snapshot)
+      | _ -> tree;
+    let fd := io_result (host_memfd label);
+    let _  := transfer (data_fd 0) (data + 4) fd 0 1;
+    let _  := packet fd (consume data 1);
+    let _  := emit_data fd image;
+    fd
   )
 
 // A next-dialect filter on the snapshot text, after its request byte if
@@ -43,45 +29,108 @@ let next_on_text :=
     invoke_next server label tool src
   )
 
-// What a next-dialect filter answers to request C on one or two images. A
-// filter that stops without exit status 0, as on a native trap, gives
-// nothing.
-let next_answer :=
-  | (server label : bytes) (tool first second : u32) : u32 -> (
-    let src := io_result (host_memfd label);
-    let _   := send_byte src 67;
-    let _   := emit_data src first;
-    let _   := match second with
-      | 0 -> 0
-      | _ -> emit_data src second;
-    output_of (invoke_next server label tool src)
+let diagnostics :=
+  | (op uri slot snapshot : u32) (server label : bytes) (tools : analyzers) -> (
+    let analyzers (_, config, lint, _, _, prefix, _, _) := tools;
+    let (mode, error) := match op with
+      | 7  -> (7, configuration_error label prefix snapshot config)
+      | 15 -> (15, next_items   server label slot snapshot)
+      | 18 -> (18, next_items   server label slot snapshot)
+      | 20 -> (6,  import_error server label uri  snapshot)
+      | _  -> check_snapshot op label snapshot tools;
+    let warnings := required (analyze_source lint label snapshot);
+    let fd       := io_result (host_memfd label);
+    let _        := send_byte fd mode;
+    let _        := packet fd uri;
+    let _        := packet fd snapshot;
+    let _        := packet fd error;
+    let _        := packet fd warnings;
+    fd
   )
 
-// The checker reads a tree image and writes a checked image, which the
-// settling filter reads with the tree image to print one verdict line. No
-// answer of either is no verdict, which lsp_syntax reports apart from any
-// rejection.
-let next_verdict :=
-  | (server label : bytes) (image : u32) : u32 -> (
-    let known := next_answer server label next_check_tool image 0;
-    match known with
-      | 0 -> 0
-      | _ -> next_answer server label next_settle_tool known image
+// The front end checks the module in a .config.lyr and runs nothing in it,
+// so the editor reports what lyren check reports.
+let configuration_error :=
+  | (label prefix : bytes) (snapshot : u32) (config : configuration) : u32 ->
+    match config with
+      | configuration_tools (front_end, prelude) -> (
+        let (unit, start) := module_unit label prelude snapshot;
+        match invoke (front_end, label, unit) with
+          | accepted _      -> 0
+          | rejected result -> diagnostic prefix (relocated result start)
+      )
+
+// The front end reads the packaged prelude, env.std.build and its comptime
+// host, and then the module. Return that unit and the module's offset in it.
+// The text of a snapshot follows its length and version words.
+let module_unit :=
+  | (label prelude : bytes) (snapshot : u32) : (u32, u32) -> (
+    let unit  := io_result (host_memfd label);
+    let fd    := io_result (host_open (0, 0, prelude));
+    let start := extent fd;
+    let _     := transfer fd 0 unit 0 start;
+    let _     := io_result (host_close fd);
+    let _     := transfer (data_fd 0) (snapshot + 8) unit start (length snapshot - 4);
+    (unit, start)
   )
 
-// An LTI4 image, which lyren/elaborate/tree.lyr describes, holds the repair
-// count after the magic bytes, the 35 kind codes, the source length and
-// the root: at byte 47 of the image, past the record's own length word.
-// An image shorter than its 55-byte header is left to lsp_syntax, which
-// reads it as malformed, so it counts no repairs.
-let repair_count :=
-  | (image : u32) : u32 -> match image with
-    | _ when length image < 55 -> 0
+// Preserve the diagnostic envelope consumed by render.lyr. Native reject
+// writes Ecode@offset or Ccode@offset and LF before its byte trap.
+let diagnostic :=
+  | (prefix : bytes) (h : u32) : u32 -> (
+    let n     := chunk (length h, 4096);
+    let b     := scratch 0;
+    let fd    := data_fd 0;
+    let _     := position_fd fd (h + 4);
+    let _     := read_all fd b 16 n;
+    let count := match n with
+      | 0 -> 0
+      | _ when get (b, 15 + n) = 10 -> n - 1
+      | _                           -> n;
+    let result := reserve (size prefix + count);
+    let _      := write_all fd prefix 0 (size prefix);
+    let _      := write_all fd b 16 count;
+    result
+  )
+
+// Count a rejection's offset from the module instead of the unit. An
+// offset in the prelude, such as a host function that the module's root
+// reaches, points at the start of the module, as in lyren check.
+let relocated :=
+  | (h start : u32) : u32 -> (
+    let n  := chunk (length h, 4096);
+    let b  := scratch 0;
+    let _  := position_fd (data_fd 0) (h + 4);
+    let _  := read_all (data_fd 0) b 16 n;
+    let at := at_sign b 16 (16 + n);
+    match at with
+      | _ when at = 16 + n -> h
+      | _ -> (
+        let offset := decimal_value b (at + 1) (16 + n) 0;
+        let moved  := match offset with
+          | _ when offset < start -> 0
+          | _                     -> offset - start;
+        append (slice h 0 (at - 16 + 1)) (digits moved)
+      )
+  )
+
+// The index of the first @ in b from i, or end without one.
+let at_sign :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match get (b, i) with
+      | 64 -> i
+      | _  -> at_sign b (i + 1) end
+
+// Read the decimal digits from i on, up to end or the first other byte.
+let decimal_value :=
+  | (b : bytes) (i end value : u32) : u32 -> match i with
+    | _ when i = end -> value
     | _ -> (
-      let b := scratch 0;
-      let _ := position_fd (data_fd 0) (image + 51);
-      let _ := read_all (data_fd 0) b 12 4;
-      load_word b 12
+      let digit := get (b, i) - 48;
+      match digit with
+        | _ when digit < 10 -> decimal_value b (i + 1) end (value * 10 + digit)
+        | _                 -> value
     )
 
 // Request I of the parse filter writes a tree image, or a limit failure
@@ -92,7 +141,7 @@ let repair_count :=
 // first 32 bytes and the snapshot text, since no image holds the source
 // then. The slot keeps the image for the queries of this snapshot.
 let next_items :=
-  | (server label : bytes) (slot snapshot : u32) -> (
+  | (server label : bytes) (slot snapshot : u32) : u32 -> (
     let parsed := next_on_text server label next_parse_tool 73 snapshot;
     let src    := io_result (host_memfd label);
     let _      := match parsed with
@@ -117,23 +166,54 @@ let next_items :=
     required (invoke_next server label next_items_tool src)
   )
 
-// An outline query carries a request byte and the encoded request ID from
-// the router. lsp_syntax, or lsp_hover for H, reads both, then the tree
-// image when the parse succeeded, and writes the whole reply. The image
-// that the diagnostics of this snapshot kept is that parse's, so only a
-// snapshot without one, as after a limit, parses again. Read the request
-// byte before consume reuses it for the ID's length.
-let outline_input :=
-  | (server label : bytes) (data snapshot tree : u32) -> (
-    let image := match tree with
-      | 0 -> output_of (next_on_text server label next_parse_tool 73 snapshot)
-      | _ -> tree;
-    let fd := io_result (host_memfd label);
-    let _  := transfer (data_fd 0) (data + 4) fd 0 1;
-    let _  := packet fd (consume data 1);
-    let _  := emit_data fd image;
-    fd
+// An LTI4 image, which lyren/elaborate/tree.lyr describes, holds the repair
+// count after the magic bytes, the 35 kind codes, the source length and
+// the root: at byte 47 of the image, past the record's own length word.
+// An image shorter than its 55-byte header is left to lsp_syntax, which
+// reads it as malformed, so it counts no repairs.
+let repair_count :=
+  | (image : u32) : u32 -> match image with
+    | _ when length image < 55 -> 0
+    | _ -> (
+      let b := scratch 0;
+      let _ := position_fd (data_fd 0) (image + 51);
+      let _ := read_all (data_fd 0) b 12 4;
+      load_word b 12
+    )
+
+// The checker reads a tree image and writes a checked image, which the
+// settling filter reads with the tree image to print one verdict line. No
+// answer of either is no verdict, which lsp_syntax reports apart from any
+// rejection.
+let next_verdict :=
+  | (server label : bytes) (image : u32) : u32 -> (
+    let known := next_answer server label next_check_tool image 0;
+    match known with
+      | 0 -> 0
+      | _ -> next_answer server label next_settle_tool known image
   )
+
+// What a next-dialect filter answers to request C on one or two images. A
+// filter that stops without exit status 0, as on a native trap, gives
+// nothing.
+let next_answer :=
+  | (server label : bytes) (tool first second : u32) : u32 -> (
+    let src := io_result (host_memfd label);
+    let _   := send_byte src 67;
+    let _   := emit_data src first;
+    let _   := match second with
+      | 0 -> 0
+      | _ -> emit_data src second;
+    output_of (invoke_next server label tool src)
+  )
+
+let import_error :=
+  | (server label : bytes) (uri snapshot : u32) : u32 ->
+    match ask_driver server label driver_check_tool uri snapshot with
+      | accepted _ -> 0
+      | rejected result -> match length result with
+        | 0 -> diagnostic "lyren lsp check stopped early" result
+        | _ -> diagnostic (alloc 0) result
 
 // The driver reads the URI and the text. The text of a snapshot follows its
 // length and version words.
@@ -145,16 +225,8 @@ let ask_driver :=
     invoke_next server label tool src
   )
 
-let import_error :=
-  | (server label : bytes) (uri snapshot : u32) : u32 ->
-    match ask_driver server label driver_check_tool uri snapshot with
-      | accepted _ -> 0
-      | rejected result -> match length result with
-        | 0 -> diagnostic "lyren lsp check stopped early" result
-        | _ -> diagnostic (alloc 0) result
-
 let check_snapshot :=
-  | (op : u32) (label : bytes) (snapshot : u32) (tools : analyzers) -> (
+  | (op : u32) (label : bytes) (snapshot : u32) (tools : analyzers) : (u32, u32) -> (
     let analyzers (check, _, _, _, _, prefix, fragment, _) := tools;
     // Standalone suites (14) still get lint and optional template checks.
     // They have no enclosing program to check in the renderer.
@@ -171,89 +243,17 @@ let check_snapshot :=
           | _ -> (fragment_result mode result, 0)
   )
 
-// The front end reads the packaged prelude, env.std.build and its comptime
-// host, and then the module. Return that unit and the module's offset in it.
-// The text of a snapshot follows its length and version words.
-let module_unit :=
-  | (label prelude : bytes) (snapshot : u32) : (u32, u32) -> (
-    let unit  := io_result (host_memfd label);
-    let fd    := io_result (host_open (0, 0, prelude));
-    let start := extent fd;
-    let _     := transfer fd 0 unit 0 start;
-    let _     := io_result (host_close fd);
-    let _     := transfer (data_fd 0) (snapshot + 8) unit start (length snapshot - 4);
-    (unit, start)
-  )
-
-// The index of the first @ in b from i, or end without one.
-let at_sign :=
-  | (b : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> end
-    | _ -> match get (b, i) with
-      | 64 -> i
-      | _  -> at_sign b (i + 1) end
-
-// Read the decimal digits from i on, up to end or the first other byte.
-let decimal_value :=
-  | (b : bytes) (i end value : u32) : u32 -> match i with
-    | _ when i = end -> value
-    | _ -> (
-      let digit := get (b, i) - 48;
-      match digit with
-        | _ when digit < 10 -> decimal_value b (i + 1) end (value * 10 + digit)
-        | _                 -> value
-    )
-
-// Count a rejection's offset from the module instead of the unit. An
-// offset in the prelude, such as a host function that the module's root
-// reaches, points at the start of the module, as in lyren check.
-let relocated :=
-  | (h start : u32) : u32 -> (
-    let n  := chunk (length h, 4096);
-    let b  := scratch 0;
-    let _  := position_fd (data_fd 0) (h + 4);
-    let _  := read_all (data_fd 0) b 16 n;
-    let at := at_sign b 16 (16 + n);
-    match at with
-      | _ when at = 16 + n -> h
-      | _ -> (
-        let offset := decimal_value b (at + 1) (16 + n) 0;
-        let moved  := match offset with
-          | _ when offset < start -> 0
-          | _                     -> offset - start;
-        append (slice h 0 (at - 16 + 1)) (digits moved)
-      )
-  )
-
-// The front end checks the module in a .config.lyr and runs nothing in it,
-// so the editor reports what lyren check reports.
-let configuration_error :=
-  | (label prefix : bytes) (snapshot : u32) (config : configuration) : u32 ->
-    match config with
-      | configuration_tools (front_end, prelude) -> (
-        let (unit, start) := module_unit label prelude snapshot;
-        match invoke (front_end, label, unit) with
-          | accepted _      -> 0
-          | rejected result -> diagnostic prefix (relocated result start)
-      )
-
-let diagnostics :=
-  | (op uri slot snapshot : u32) (server label : bytes) (tools : analyzers) -> (
-    let analyzers (_, config, lint, _, _, prefix, _, _) := tools;
-    let (mode, error) := match op with
-      | 7  -> (7, configuration_error label prefix snapshot config)
-      | 15 -> (15, next_items   server label slot snapshot)
-      | 18 -> (18, next_items   server label slot snapshot)
-      | 20 -> (6,  import_error server label uri  snapshot)
-      | _  -> check_snapshot op label snapshot tools;
-    let warnings := required (analyze_source lint label snapshot);
-    let fd       := io_result (host_memfd label);
-    let _        := send_byte fd mode;
-    let _        := packet fd uri;
-    let _        := packet fd snapshot;
-    let _        := packet fd error;
-    let _        := packet fd warnings;
-    fd
+// R keeps the router's decision. C means the expansion already passed,
+// so the renderer must not parse the original bang as a term.
+let fragment_result :=
+  | (mode result : u32) : u32 -> (
+    let _ := match length result with
+      | 1 -> 0
+      | _ -> io_fail "Invalid template reply.\n";
+    match first_byte result with
+      | 82 -> mode
+      | 67 -> 6
+      | _  -> io_fail "Unknown template reply.\n"
   )
 
 let clear_diagnostics :=
@@ -263,21 +263,6 @@ let clear_diagnostics :=
     let _  := packet fd uri;
     let _  := packet fd 0;
     let _  := packet fd 0;
-    fd
-  )
-
-// The formatter's text or its failure goes back to the router, which
-// replies with an edit, no edit or the failure.
-let format_reply :=
-  | (prefix label : bytes) (laid : outcome) (id snapshot : u32) -> (
-    let (op, result) := match laid with
-      | accepted text   -> (10, text)
-      | rejected reason -> (11, diagnostic prefix reason);
-    let fd := io_result (host_memfd label);
-    let _  := send_byte fd op;
-    let _  := packet fd id;
-    let _  := packet fd snapshot;
-    let _  := packet fd result;
     fd
   )
 
@@ -297,27 +282,34 @@ let formatting :=
       )
   )
 
-// The renderer checks a dependent snapshot and writes the row of lyren types
-// under the cursor. A rejected snapshot or a cursor between occurrences
-// leaves no row.
-let checked_row :=
-  | (data snapshot : u32) (label render : bytes) -> (
+// The formatter's text or its failure goes back to the router, which
+// replies with an edit, no edit or the failure.
+let format_reply :=
+  | (prefix label : bytes) (laid : outcome) (id snapshot : u32) : u32 -> (
+    let (op, result) := match laid with
+      | accepted text   -> (10, text)
+      | rejected reason -> (11, diagnostic prefix reason);
     let fd := io_result (host_memfd label);
-    let _  := send_byte fd 13;
-    let _  := transfer (data_fd 0) (data + 4) fd 0 4;
+    let _  := send_byte fd op;
+    let _  := packet fd id;
     let _  := packet fd snapshot;
-    output_of (invoke (render, label, fd))
+    let _  := packet fd result;
+    fd
   )
 
-let ordinary_hover :=
-  | (op data snapshot : u32) (label types render : bytes) -> match op with
-    | 13 -> checked_row data snapshot label render
-    | _  -> output_of (analyze_source types label snapshot)
+// The service fills much of a native frame, so hover unpacks it apart
+// from the reply.
+let hover :=
+  | (op data snapshot : u32) (host : service) -> (
+    let service (_, render, label, tools) := host;
+    let rows := hover_source op data snapshot label render tools;
+    hover_reply data snapshot rows label
+  )
 
 // A signature row names an original token. Use the ordinary fact renderer
 // even when the declaration surrounding that token is dependent.
 let hover_source :=
-  | (op data snapshot : u32) (label render : bytes) (tools : analyzers) -> (
+  | (op data snapshot : u32) (label render : bytes) (tools : analyzers) : u32 -> (
     let analyzers (_, _, _, _, types, _, _, signatures) := tools;
     match size signatures with
       | 0 -> ordinary_hover op data snapshot label types render
@@ -328,9 +320,26 @@ let hover_source :=
           | _ -> rows
   )
 
+let ordinary_hover :=
+  | (op data snapshot : u32) (label types render : bytes) : u32 -> match op with
+    | 13 -> checked_row data snapshot label render
+    | _  -> output_of (analyze_source types label snapshot)
+
+// The renderer checks a dependent snapshot and writes the row of lyren types
+// under the cursor. A rejected snapshot or a cursor between occurrences
+// leaves no row.
+let checked_row :=
+  | (data snapshot : u32) (label render : bytes) : u32 -> (
+    let fd := io_result (host_memfd label);
+    let _  := send_byte fd 13;
+    let _  := transfer (data_fd 0) (data + 4) fd 0 4;
+    let _  := packet fd snapshot;
+    output_of (invoke (render, label, fd))
+  )
+
 // The router renders every hover from rows, as operation 12.
 let hover_reply :=
-  | (data snapshot rows : u32) (label : bytes) -> (
+  | (data snapshot rows : u32) (label : bytes) : (u32, u32) -> (
     let fd := io_result (host_memfd label);
     let _  := send_byte fd 12;
     let _  := transfer (data_fd 0) (data + 4) fd 0 4;
@@ -339,13 +348,4 @@ let hover_reply :=
     let _  := packet fd snapshot;
     let _  := packet fd rows;
     (12, fd)
-  )
-
-// The service fills much of a native frame, so hover unpacks it apart
-// from the reply.
-let hover :=
-  | (op data snapshot : u32) (host : service) -> (
-    let service (_, render, label, tools) := host;
-    let rows := hover_source op data snapshot label render tools;
-    hover_reply data snapshot rows label
   )

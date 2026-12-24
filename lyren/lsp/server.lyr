@@ -14,20 +14,68 @@ let env.package.snapshots
 let env.package.snapshots.(snapshot)
 let env.package.tool_reply.(format_result, hover_rows, reference_reply)
 
-let {package} identifier :=
-  | (b : bytes) (id : u32) : u32 -> (
-    let p := start_at b id;
-    let n := length b id;
-    match kind (b, id) with
-      | 34 -> common.quote b (p + 1) n
-      | 0  -> emit (bytes "null")
-      | _  -> (let valid := integer b id; send (b, p, n))
+// Lifecycle states occupy 0 through 2, or 16 through 31 once initialize
+// set session flags. The host also sends completed formatter and S0 type
+// queries here for their JSON-RPC replies.
+let main :=
+  | (_ : u32) -> (
+    let b   := alloc 790000;
+    let tag := common.byte 0;
+    match tag with
+      | 10 -> tool_reply b tag
+      | 11 -> tool_reply b tag
+      | 12 -> tool_reply b tag
+      | _ when tag - 16 < 16 -> (let _ := put (b, 0, tag - 16); route_request b 1)
+      | _                    -> route_request b tag
   )
 
-let envelope :=
-  | (b : bytes) (id : u32) : u32 -> (
-    let head := emit (bytes "{\"jsonrpc\":\"2.0\",\"id\":");
-    identifier b id
+// The formatter's text or error comes back as operation 10 or 11, and
+// the rows of a query as 12.
+let tool_reply :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let cursor := match op with
+      | 12 -> (
+        let (pos, flags) := response.hover_cursor 0;
+        let _ := put (b, 0, flags);
+        pos
+      )
+      | _  -> 0;
+    let (id, n) := response.input b op;
+    match op with
+      | 12 -> (
+        let left := common.read_word 0;
+        // After the ID and a tab, a definition or references context
+        // holds the URI and a hints context the requested lines.
+        let _ := response.start b (response.find b 1 (1 + id) 9 - 1);
+        match response.query_kind (get (b, 0)) with
+          | 2 -> reference_reply b cursor n left id
+          | 3 -> reference_reply b cursor n left id
+          | 4 -> hints.reply b n left id
+          | _ -> hover_rows b cursor n left id
+      )
+      | _  -> (
+        let m := common.packet b 410000 262144;
+        let _ := response.start b id;
+        format_result b op n m
+      )
+  )
+
+let route_request :=
+  | (b : bytes) (state : u32) : u32 -> (
+    let phase := common.byte 0;
+    match phase with
+      | 255 -> failure b state 0 32700 (bytes "Parse error")
+      | _   -> (
+        let n := common.read_word 0;
+        match n with
+          | _ when 262144 < n ->
+            failure b state 0 32600 (bytes "Message exceeds the server limit")
+          | _ -> (
+            let end  := common.receive b 1 n;
+            let root := json b n;
+            route b state phase root
+          )
+      )
   )
 
 let failure :=
@@ -41,24 +89,108 @@ let failure :=
     emit (bytes "}}")
   )
 
-let {package} success :=
-  | (b : bytes) (state id : u32) (result : bytes) : u32 -> (
-    let action     := write state;
-    let header     := envelope b id;
-    let field_name := emit (bytes ",\"result\":");
-    let value      := emit result;
-    write 125
+let envelope :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let head := emit (bytes "{\"jsonrpc\":\"2.0\",\"id\":");
+    identifier b id
   )
 
-// Every byte of a literal costs the router image about 25 bytes of
-// instructions, so a message or prefix used in several places is spelled
-// once.
-let invalid_request :=
-  | (b : bytes) (state id : u32) : u32 ->
-    failure b state id 32600 (bytes "Invalid Request")
+let {package} identifier :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let p := start_at b id;
+    let n := length b id;
+    match kind (b, id) with
+      | 34 -> common.quote b (p + 1) n
+      | 0  -> emit (bytes "null")
+      | _  -> (let valid := integer b id; send (b, p, n))
+  )
 
-let {package} invalid_position :=
-  | (b : bytes) (id : u32) : u32 -> failure b 1 id 32602 (bytes "Invalid position")
+let route :=
+  | (b : bytes) (state phase root : u32) : u32 -> (
+    let method := field b root (bytes "method");
+    let params := field b root (bytes "params");
+    let id     := field b root (bytes "id");
+    match root with
+      | _ when valid_message b root id -> match kind (b, method) with
+        | 0  -> match root with
+          | _ when 0 < field b root (bytes "result") -> 0
+          | _ when 0 < field b root (bytes "error")  -> 0
+          | _                                        -> invalid_request b state 0
+        | 34 -> dispatch b state phase method id params
+        | _  -> invalid_request b state 0
+      | _                              -> invalid_request b state 0
+  )
+
+let valid_message :=
+  | (b : bytes) (root id : u32) : bool -> match id with
+    | _ when valid_id b id -> matches b (field b root (bytes "jsonrpc")) (bytes "2.0")
+    | _                    -> false
+
+let valid_id :=
+  | (b : bytes) (id : u32) : bool -> match kind (b, id) with
+    | 0  -> true
+    | 34 -> true
+    | 45 -> true
+    | _  -> kind (b, id) - 48 < 10
+
+let dispatch :=
+  | (b : bytes) (state phase method id params : u32) : u32 -> match id with
+    | 0 -> match state with
+      | _ when matches b method (bytes "exit") -> match state with
+        | 2 -> write 3
+        | _ -> write 4
+      | 1 -> document (b, phase, method, 0, params)
+      | _ -> 0
+    | _ -> request (b, state, phase, method, id, params)
+
+let document : (bytes, u32, u32, u32, u32) -> u32 :=
+  | (b, phase, method, id, params) -> (
+    let file := field b params (bytes "textDocument");
+    let uri  := field b file (bytes "uri");
+    match kind (b, uri) with
+      | 34 -> match phase with
+        | 0 -> (
+          let action := write 5;
+          send (b, start_at b uri + 1, length b uri)
+        )
+        | _ -> event b method id params file uri
+      | _ when 0 < id -> failure b 1 id 32602 (bytes "Missing document URI")
+      | _             -> 0
+  )
+
+let event :=
+  | (b : bytes) (method id params file uri : u32) : u32 -> (
+    let n       := common.packet b 519996 131076;
+    let version := field b file (bytes "version");
+    let text    := field b file (bytes "text");
+    match id with
+      | 0 -> match method with
+        | _ when document_method b method "didClose"  -> write 9
+        | _ when document_method b method "didOpen"   -> (
+          let absent := common.require (n = 0);
+          let valid  := common.require (kind (b, text) = 34);
+          snapshot (b, uri, integer b version, 520000, snapshots.replace b 520000 text)
+        )
+        | _ when document_method b method "didChange" -> (
+          let present := common.require (3 < n);
+          let items   := field b params (bytes "contentChanges");
+          snapshots.change b uri items (integer b version) n
+        )
+        | _                                           -> 0
+      | _ -> match n with
+        | 0 -> failure b 1 id 32602 (bytes "Document is not open")
+        | _ when document_method b method "completion" ->
+          math_reply b id params (519996 + n)
+        | _ when 0 < next.outline_request b method     ->
+          next.outline b uri id (next.outline_request b method) params (519996 + n)
+        | _ when next.hover b uri method    ->
+          next.hover_query b id params (519996 + n)
+        | _ when unanswered b uri method    -> success b 1 id (bytes "null")
+        | _ when query_kind_of b method < 4 ->
+          query b id params (519996 + n) uri (query_kind_of b method)
+        | _ when hint_request b method -> hint_query b id params (519996 + n)
+        | _                            -> format_request b uri id
+  )
 
 let {package} document_method :=
   | (b : bytes) (method : u32) (name : bytes) : bool -> (
@@ -72,86 +204,58 @@ let {package} document_method :=
       | _                                                 -> false
   )
 
-// The host keeps the state that initialize writes: 1 for a plain session,
-// or 16 plus its flags. Flag 1 is a client that prefers Markdown. A client
-// opts in to inlay hints, flag 2, by setting
-// initializationOptions.inlayHints to true, and to next-dialect sources,
-// flag 4, by setting initializationOptions.dialect to "next". Flag 8
-// records that its publishDiagnostics capability accepts related
-// information.
-let session_state :=
-  | (flags : u32) : u32 -> match flags with
-    | 0 -> 1
-    | _ -> 16 + flags
-
-// A session flag that the item sets when it is true, or no flag.
-let flag_when :=
-  | (b : bytes) (item flag : u32) : u32 -> match kind (b, item) with
-    | 116 -> flag
-    | _   -> 0
-
-// The first format that a client lists for a hover is the one it prefers.
-let markdown_flag :=
-  | (b : bytes) (formats : u32) : u32 -> match kind (b, formats) with
-    | 91 when formats + 12 < following b formats -> match formats with
-      | _ when matches b (formats + 12) (bytes "markdown") -> 1
-      | _                                                  -> 0
-    | _                                          -> 0
-
-// Any other dialect is no recorded choice the server could honor, so the
-// session stays uninitialized rather than guess.
-let initialize :=
-  | (b : bytes) (id params : u32) -> (
-    let options := field b params (bytes "initializationOptions");
-    let dialect := field b options (bytes "dialect");
-    match kind (b, dialect) with
-      | 0   -> capabilities b id params options first_dialect
-      | 110 -> capabilities b id params options first_dialect
-      | _ when matches b dialect (bytes "next") ->
-        capabilities b id params options next.next_dialect
-      | _ -> failure b 0 id 32602 (bytes "Unknown dialect")
+let math_reply :=
+  | (b : bytes) (id params end : u32) : u32 -> (
+    let pos := field b params (bytes "position");
+    match snapshots.position (b, 520000, end, pos) with
+      | snapshots.malformed -> invalid_position b id
+      | snapshots.outside   -> success b 1 id (bytes "[]")
+      | snapshots.inside cursor -> (
+        let start := mnemonic b cursor 0;
+        match start with
+          | 0 -> success b 1 id (bytes "[]")
+          | _ -> (
+            let line := unsigned b (field b pos (bytes "line"));
+            let col  := unsigned b (field b pos (bytes "character"));
+            let _    := write 1;
+            let _    := envelope b id;
+            let _    := emit ",\"result\":[";
+            let n    := cursor - start;
+            let t0   := "00acneg 2227and 2228or 2200forall 2203exists 2208in";
+            let c0   := symbols (b, start, n, line, col, t0, 0, 0);
+            let t1   := "2209notin 2192to 21d2implies 21d4iff 2260ne 2264le";
+            let c1   := symbols (b, start, n, line, col, t1, 0, c0);
+            let t2   := "2265ge 22a2vdash 22a4top 22a5bot 2205emptyset";
+            let c2   := symbols (b, start, n, line, col, t2, 0, c1);
+            let t3   := "222acup 2229cap 2286subseteq 00d7times 2218circ";
+            let c3   := symbols (b, start, n, line, col, t3, 0, c2);
+            let t4   := "03bblambda 03b1alpha 03b2beta 03b3gamma 03b4delta";
+            let c4   := symbols (b, start, n, line, col, t4, 0, c3);
+            let t5   := "03c0pi 221einf";
+            let _    := symbols (b, start, n, line, col, t5, 0, c4);
+            emit "]}"
+          )
+      )
   )
 
-// Write the state of a session whose sources take this dialect, then the
-// reply. Only the next dialect sets flag 4 and has outline requests.
-let capabilities :=
-  | (b : bytes) (id params options : u32) (dialect : next.reader) : u32 -> (
-    let caps      := field b params (bytes "capabilities");
-    let doc       := field b caps   (bytes "textDocument");
-    let info      := field b doc    (bytes "hover");
-    let rich      := markdown_flag b (field b info (bytes "contentFormat"));
-    let hinted    := flag_when b (field b options (bytes "inlayHints")) 2;
-    let published := field b doc (bytes "publishDiagnostics");
-    let related   := flag_when b (field b published (bytes "relatedInformation")) 8;
-    let newer     := match dialect with
-      | next.next_dialect  -> 4
-      | first_dialect      -> 0
-      | next.configuration -> 0;
-    let _ := write (session_state (rich + hinted + newer + related));
-    let _ := envelope b id;
-    let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
-    let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
-    let _ := emit ",\"completionProvider\":{\"triggerCharacters\":[\"\\\\\"]}";
-    let _ := emit ",\"definitionProvider\":true,\"referencesProvider\":true";
-    let _ := emit ",\"documentHighlightProvider\":true";
-    let _ := match hinted with
-      | 0 -> 0
-      | _ -> emit ",\"inlayHintProvider\":true";
-    let _ := match newer with
-      | 0 -> 0
-      | _ -> (
-        let _ := emit ",\"documentSymbolProvider\":true,\"foldingRangeProvider\":true";
-        let _ := emit ",\"selectionRangeProvider\":true";
-        emit ",\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}"
-      );
-    emit ",\"documentFormattingProvider\":true,\"hoverProvider\":true}}}"
-  )
+// Every byte of a literal costs the router image about 25 bytes of
+// instructions, so a message or prefix used in several places is spelled
+// once.
+let invalid_request :=
+  | (b : bytes) (state id : u32) : u32 ->
+    failure b state id 32600 (bytes "Invalid Request")
 
-// Inlay hints exist only after a client opts in.
-let hint_request :=
-  | (b : bytes) (method : u32) : bool -> match get (b, 0) / 2 % 2 with
-    | 1 -> document_method b method "inlayHint"
-    | _ -> false
+let {package} invalid_position :=
+  | (b : bytes) (id : u32) : u32 -> failure b 1 id 32602 (bytes "Invalid position")
+
+let {package} success :=
+  | (b : bytes) (state id : u32) (result : bytes) : u32 -> (
+    let action     := write state;
+    let header     := envelope b id;
+    let field_name := emit (bytes ",\"result\":");
+    let value      := emit result;
+    write 125
+  )
 
 // Each entry holds a four-digit JSON Unicode escape and an ASCII name.
 // Only scan as far back as the longest mnemonic.
@@ -200,63 +304,34 @@ let symbols :=
         symbols (b, start, n, line, col, table, end + 1, found)
       )
 
-let math_reply :=
-  | (b : bytes) (id params end : u32) -> (
-    let pos := field b params (bytes "position");
-    match snapshots.position (b, 520000, end, pos) with
-      | snapshots.malformed -> invalid_position b id
-      | snapshots.outside   -> success b 1 id (bytes "[]")
-      | snapshots.inside cursor -> (
-        let start := mnemonic b cursor 0;
-        match start with
-          | 0 -> success b 1 id (bytes "[]")
-          | _ -> (
-            let line := unsigned b (field b pos (bytes "line"));
-            let col  := unsigned b (field b pos (bytes "character"));
-            let _    := write 1;
-            let _    := envelope b id;
-            let _    := emit ",\"result\":[";
-            let n    := cursor - start;
-            let t0   := "00acneg 2227and 2228or 2200forall 2203exists 2208in";
-            let c0   := symbols (b, start, n, line, col, t0, 0, 0);
-            let t1   := "2209notin 2192to 21d2implies 21d4iff 2260ne 2264le";
-            let c1   := symbols (b, start, n, line, col, t1, 0, c0);
-            let t2   := "2265ge 22a2vdash 22a4top 22a5bot 2205emptyset";
-            let c2   := symbols (b, start, n, line, col, t2, 0, c1);
-            let t3   := "222acup 2229cap 2286subseteq 00d7times 2218circ";
-            let c3   := symbols (b, start, n, line, col, t3, 0, c2);
-            let t4   := "03bblambda 03b1alpha 03b2beta 03b3gamma 03b4delta";
-            let c4   := symbols (b, start, n, line, col, t4, 0, c3);
-            let t5   := "03c0pi 221einf";
-            let _    := symbols (b, start, n, line, col, t5, 0, c4);
-            emit "]}"
-          )
-      )
-  )
+// Neither a .config.lyr nor a next-dialect source has facts to show yet.
+// next.hover answers hover for a next-dialect source before this.
+let unanswered :=
+  | (b : bytes) (uri method : u32) : bool -> match next.reader_of b uri with
+    | next.configuration -> fact_request b method
+    | next.next_dialect  -> fact_request b method
+    | first_dialect      -> false
 
-// The flag bits for one query: Markdown for a hover, the query kind
-// (hover 0, definition 1, references 2, highlights 3, inlay hints 4)
-// and whether references include the declaration.
-let query_flags :=
-  | (b : bytes) (params asked : u32) : u32 -> (
-    let rich := match asked with
-      | 0 -> get (b, 0) % 2
-      | _ -> 0;
-    let context     := field b params (bytes "context");
-    let declaration := field b context (bytes "includeDeclaration");
-    let include     := match kind (b, declaration) with
-      | 116 -> 16
-      | _   -> 0;
-    rich + asked * 2 + include
-  )
+let fact_request :=
+  | (b : bytes) (method : u32) : bool -> match query_kind_of b method with
+    | 4 -> hint_request b method
+    | _ -> true
 
-// The renderer gives the rows of a dependent source, and lyren types those
-// of any other. A source with imports needs the driver for them.
-let rows_operation :=
-  | (b : bytes) (end : u32) : u32 -> match end with
-    | _ when dependent_source b 520000 end -> 13
-    | _ when imports b 520000 end          -> 21
-    | _                                    -> 12
+// The four queries about the name under the cursor, numbered as their
+// kind, or 4 for any other method.
+let query_kind_of :=
+  | (b : bytes) (method : u32) : u32 -> match method with
+    | _ when document_method b method "hover"             -> 0
+    | _ when document_method b method "definition"        -> 1
+    | _ when document_method b method "references"        -> 2
+    | _ when document_method b method "documentHighlight" -> 3
+    | _                                                   -> 4
+
+// Inlay hints exist only after a client opts in.
+let hint_request :=
+  | (b : bytes) (method : u32) : bool -> match get (b, 0) / 2 % 2 with
+    | 1 -> document_method b method "inlayHint"
+    | _ -> false
 
 // Every query reads the rows of the name under the cursor. A cursor fits
 // in 17 bits and the query flags follow it. A definition or references
@@ -281,8 +356,29 @@ let query :=
             | _                    -> 0
         )
 
-let invalid_range :=
-  | (b : bytes) (id : u32) : u32 -> failure b 1 id 32602 (bytes "Invalid range")
+// The renderer gives the rows of a dependent source, and lyren types those
+// of any other. A source with imports needs the driver for them.
+let rows_operation :=
+  | (b : bytes) (end : u32) : u32 -> match end with
+    | _ when dependent_source b 520000 end -> 13
+    | _ when imports b 520000 end          -> 21
+    | _                                    -> 12
+
+// The flag bits for one query: Markdown for a hover, the query kind
+// (hover 0, definition 1, references 2, highlights 3, inlay hints 4)
+// and whether references include the declaration.
+let query_flags :=
+  | (b : bytes) (params asked : u32) : u32 -> (
+    let rich := match asked with
+      | 0 -> get (b, 0) % 2
+      | _ -> 0;
+    let context     := field b params (bytes "context");
+    let declaration := field b context (bytes "includeDeclaration");
+    let include     := match kind (b, declaration) with
+      | 116 -> 16
+      | _   -> 0;
+    rich + asked * 2 + include
+  )
 
 // Inlay hints read every row of the snapshot. Their cursor word holds
 // only the flags, and the first and last requested lines follow the
@@ -308,28 +404,8 @@ let hint_query :=
       )
   )
 
-// The four queries about the name under the cursor, numbered as their
-// kind, or 4 for any other method.
-let query_kind_of :=
-  | (b : bytes) (method : u32) : u32 -> match method with
-    | _ when document_method b method "hover"             -> 0
-    | _ when document_method b method "definition"        -> 1
-    | _ when document_method b method "references"        -> 2
-    | _ when document_method b method "documentHighlight" -> 3
-    | _                                                   -> 4
-
-let fact_request :=
-  | (b : bytes) (method : u32) : bool -> match query_kind_of b method with
-    | 4 -> hint_request b method
-    | _ -> true
-
-// Neither a .config.lyr nor a next-dialect source has facts to show yet.
-// next.hover answers hover for a next-dialect source before this.
-let unanswered :=
-  | (b : bytes) (uri method : u32) : bool -> match next.reader_of b uri with
-    | next.configuration -> fact_request b method
-    | next.next_dialect  -> fact_request b method
-    | first_dialect      -> false
+let invalid_range :=
+  | (b : bytes) (id : u32) : u32 -> failure b 1 id 32602 (bytes "Invalid range")
 
 // Each dialect has its formatter: operation 10 runs fmt, and operation 17
 // runs fmt_next, the filter of lyren fmt --next.
@@ -340,55 +416,6 @@ let format_request :=
       | next.configuration -> write 10
       | first_dialect      -> write 10;
     identifier b id
-  )
-
-let event :=
-  | (b : bytes) (method id params file uri : u32) : u32 -> (
-    let n       := common.packet b 519996 131076;
-    let version := field b file (bytes "version");
-    let text    := field b file (bytes "text");
-    match id with
-      | 0 -> match method with
-        | _ when document_method b method "didClose"  -> write 9
-        | _ when document_method b method "didOpen"   -> (
-          let absent := common.require (n = 0);
-          let valid  := common.require (kind (b, text) = 34);
-          snapshot (b, uri, integer b version, 520000, snapshots.replace b 520000 text)
-        )
-        | _ when document_method b method "didChange" -> (
-          let present := common.require (3 < n);
-          let items   := field b params (bytes "contentChanges");
-          snapshots.change b uri items (integer b version) n
-        )
-        | _                                           -> 0
-      | _ -> match n with
-        | 0 -> failure b 1 id 32602 (bytes "Document is not open")
-        | _ when document_method b method "completion" ->
-          math_reply b id params (519996 + n)
-        | _ when 0 < next.outline_request b method     ->
-          next.outline b uri id (next.outline_request b method) params (519996 + n)
-        | _ when next.hover b uri method    ->
-          next.hover_query b id params (519996 + n)
-        | _ when unanswered b uri method    -> success b 1 id (bytes "null")
-        | _ when query_kind_of b method < 4 ->
-          query b id params (519996 + n) uri (query_kind_of b method)
-        | _ when hint_request b method -> hint_query b id params (519996 + n)
-        | _                            -> format_request b uri id
-  )
-
-let document : (bytes, u32, u32, u32, u32) -> u32 :=
-  | (b, phase, method, id, params) -> (
-    let file := field b params (bytes "textDocument");
-    let uri  := field b file (bytes "uri");
-    match kind (b, uri) with
-      | 34 -> match phase with
-        | 0 -> (
-          let action := write 5;
-          send (b, start_at b uri + 1, length b uri)
-        )
-        | _ -> event b method id params file uri
-      | _ when 0 < id -> failure b 1 id 32602 (bytes "Missing document URI")
-      | _             -> 0
   )
 
 let request : (bytes, u32, u32, u32, u32, u32) -> u32 :=
@@ -412,104 +439,77 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 :=
       | _ -> failure b state id 32601 (bytes "Method not found")
   )
 
-let valid_id :=
-  | (b : bytes) (id : u32) : bool -> match kind (b, id) with
-    | 0  -> true
-    | 34 -> true
-    | 45 -> true
-    | _  -> kind (b, id) - 48 < 10
-
-let valid_message :=
-  | (b : bytes) (root id : u32) : bool -> match id with
-    | _ when valid_id b id -> matches b (field b root (bytes "jsonrpc")) (bytes "2.0")
-    | _                    -> false
-
-let route :=
-  | (b : bytes) (state phase root : u32) : u32 -> (
-    let method := field b root (bytes "method");
-    let params := field b root (bytes "params");
-    let id     := field b root (bytes "id");
-    match root with
-      | _ when valid_message b root id -> match kind (b, method) with
-        | 0  -> match root with
-          | _ when 0 < field b root (bytes "result") -> 0
-          | _ when 0 < field b root (bytes "error")  -> 0
-          | _                                        -> invalid_request b state 0
-        | 34 -> dispatch b state phase method id params
-        | _  -> invalid_request b state 0
-      | _                              -> invalid_request b state 0
+// Any other dialect is no recorded choice the server could honor, so the
+// session stays uninitialized rather than guess.
+let initialize :=
+  | (b : bytes) (id params : u32) : u32 -> (
+    let options := field b params (bytes "initializationOptions");
+    let dialect := field b options (bytes "dialect");
+    match kind (b, dialect) with
+      | 0   -> capabilities b id params options first_dialect
+      | 110 -> capabilities b id params options first_dialect
+      | _ when matches b dialect (bytes "next") ->
+        capabilities b id params options next.next_dialect
+      | _ -> failure b 0 id 32602 (bytes "Unknown dialect")
   )
 
-let dispatch :=
-  | (b : bytes) (state phase method id params : u32) : u32 -> match id with
-    | 0 -> match state with
-      | _ when matches b method (bytes "exit") -> match state with
-        | 2 -> write 3
-        | _ -> write 4
-      | 1 -> document (b, phase, method, 0, params)
-      | _ -> 0
-    | _ -> request (b, state, phase, method, id, params)
-
-let route_request :=
-  | (b : bytes) (state : u32) -> (
-    let phase := common.byte 0;
-    match phase with
-      | 255 -> failure b state 0 32700 (bytes "Parse error")
-      | _   -> (
-        let n := common.read_word 0;
-        match n with
-          | _ when 262144 < n ->
-            failure b state 0 32600 (bytes "Message exceeds the server limit")
-          | _ -> (
-            let end  := common.receive b 1 n;
-            let root := json b n;
-            route b state phase root
-          )
-      )
+// Write the state of a session whose sources take this dialect, then the
+// reply. Only the next dialect sets flag 4 and has outline requests.
+let capabilities :=
+  | (b : bytes) (id params options : u32) (dialect : next.reader) : u32 -> (
+    let caps      := field b params (bytes "capabilities");
+    let doc       := field b caps   (bytes "textDocument");
+    let info      := field b doc    (bytes "hover");
+    let rich      := markdown_flag b (field b info (bytes "contentFormat"));
+    let hinted    := flag_when b (field b options (bytes "inlayHints")) 2;
+    let published := field b doc (bytes "publishDiagnostics");
+    let related   := flag_when b (field b published (bytes "relatedInformation")) 8;
+    let newer     := match dialect with
+      | next.next_dialect  -> 4
+      | first_dialect      -> 0
+      | next.configuration -> 0;
+    let _ := write (session_state (rich + hinted + newer + related));
+    let _ := envelope b id;
+    let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
+    let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
+    let _ := emit ",\"completionProvider\":{\"triggerCharacters\":[\"\\\\\"]}";
+    let _ := emit ",\"definitionProvider\":true,\"referencesProvider\":true";
+    let _ := emit ",\"documentHighlightProvider\":true";
+    let _ := match hinted with
+      | 0 -> 0
+      | _ -> emit ",\"inlayHintProvider\":true";
+    let _ := match newer with
+      | 0 -> 0
+      | _ -> (
+        let _ := emit ",\"documentSymbolProvider\":true,\"foldingRangeProvider\":true";
+        let _ := emit ",\"selectionRangeProvider\":true";
+        emit ",\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}"
+      );
+    emit ",\"documentFormattingProvider\":true,\"hoverProvider\":true}}}"
   )
 
-// The formatter's text or error comes back as operation 10 or 11, and
-// the rows of a query as 12.
-let tool_reply :=
-  | (b : bytes) (op : u32) -> (
-    let cursor := match op with
-      | 12 -> (
-        let (pos, flags) := response.hover_cursor 0;
-        let _ := put (b, 0, flags);
-        pos
-      )
-      | _  -> 0;
-    let (id, n) := response.input b op;
-    match op with
-      | 12 -> (
-        let left := common.read_word 0;
-        // After the ID and a tab, a definition or references context
-        // holds the URI and a hints context the requested lines.
-        let _ := response.start b (response.find b 1 (1 + id) 9 - 1);
-        match response.query_kind (get (b, 0)) with
-          | 2 -> reference_reply b cursor n left id
-          | 3 -> reference_reply b cursor n left id
-          | 4 -> hints.reply b n left id
-          | _ -> hover_rows b cursor n left id
-      )
-      | _  -> (
-        let m := common.packet b 410000 262144;
-        let _ := response.start b id;
-        format_result b op n m
-      )
-  )
+// The first format that a client lists for a hover is the one it prefers.
+let markdown_flag :=
+  | (b : bytes) (formats : u32) : u32 -> match kind (b, formats) with
+    | 91 when formats + 12 < following b formats -> match formats with
+      | _ when matches b (formats + 12) (bytes "markdown") -> 1
+      | _                                                  -> 0
+    | _                                          -> 0
 
-// Lifecycle states occupy 0 through 2, or 16 through 31 once initialize
-// set session flags. The host also sends completed formatter and S0 type
-// queries here for their JSON-RPC replies.
-let main :=
-  | (_ : u32) -> (
-    let b   := alloc 790000;
-    let tag := common.byte 0;
-    match tag with
-      | 10 -> tool_reply b tag
-      | 11 -> tool_reply b tag
-      | 12 -> tool_reply b tag
-      | _ when tag - 16 < 16 -> (let _ := put (b, 0, tag - 16); route_request b 1)
-      | _                    -> route_request b tag
-  )
+// A session flag that the item sets when it is true, or no flag.
+let flag_when :=
+  | (b : bytes) (item flag : u32) : u32 -> match kind (b, item) with
+    | 116 -> flag
+    | _   -> 0
+
+// The host keeps the state that initialize writes: 1 for a plain session,
+// or 16 plus its flags. Flag 1 is a client that prefers Markdown. A client
+// opts in to inlay hints, flag 2, by setting
+// initializationOptions.inlayHints to true, and to next-dialect sources,
+// flag 4, by setting initializationOptions.dialect to "next". Flag 8
+// records that its publishDiagnostics capability accepts related
+// information.
+let session_state :=
+  | (flags : u32) : u32 -> match flags with
+    | 0 -> 1
+    | _ -> 16 + flags
