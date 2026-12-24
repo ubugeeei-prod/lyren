@@ -528,6 +528,51 @@ let region_verdicts :=
     "a value of unknown region out of an arena's scope is unsupported\n"
   )
 
+// The rows of the scenarios and of the cases next to them.
+let row_verdicts :=
+  | (dir buffer : bytes) : bytes -> (
+    let input   := comparator_input dir buffer;
+    let rows    := append_bytes dir "judgments-rows.out";
+    let compare := append_bytes dir "judgments-compare";
+    let _       := compare_or_report dir compare input rows;
+    let _       := identical "tests/compiler/judgments/rows.txt" rows;
+    "judgment rows passed against the checker and the evaluator\n"
+  )
+
+let judgment_part :=
+  | (dir buffer : bytes) (part : u32) : bytes -> match part with
+    | 0  -> numeral_matrix dir buffer
+    | 1  -> edge_matrix dir buffer
+    | 2  -> row_verdicts dir buffer
+    | 3  -> cyclic_images dir buffer
+    | 4  -> numeral_images dir buffer
+    | 5  -> spelled_types dir buffer
+    | 6  -> stray_verdict dir buffer
+    | 7  -> text_verdicts dir buffer
+    | 8  -> field_verdicts dir buffer
+    | 9  -> sequence_verdicts dir buffer
+    | 10 -> payload_verdicts dir buffer
+    | 11 -> local_verdicts dir buffer
+    | _  -> region_verdicts dir buffer
+
+// Each part runs in a child. The arena never frees, so what a part allocates
+// in this process would be missing for all later ones.
+let replay_parts :=
+  | (dir buffer : bytes) (part : u32) : u32 -> match part with
+    | 13 -> 0
+    | _  -> (
+      let pid := checked (host_fork 0) "judgments fork";
+      match pid with
+        | 0 -> (
+          let _ := show (judgment_part dir buffer part);
+          process_exit 0
+        )
+        | _ -> (
+          let _ := expect_exit pid 0 (append_bytes "judgments part " (digits part));
+          replay_parts dir buffer (part + 1)
+        )
+    )
+
 let main :=
   | (_ : u32) -> (
     let _          := select_output 2;
@@ -543,22 +588,5 @@ let main :=
     let observer   := next_observer_unit  dir buffer loader;
     let comparator := comparator_sources dir buffer parser shared;
     let _          := build_tools dir parse checkers evaluator observer comparator;
-    let _          := show (numeral_matrix dir buffer);
-    let _          := show (edge_matrix    dir buffer);
-    let input      := comparator_input dir buffer;
-    let rows       := append_bytes dir "judgments-rows.out";
-    let compare    := append_bytes dir "judgments-compare";
-    let _          := compare_or_report dir compare input rows;
-    let _          := identical "tests/compiler/judgments/rows.txt" rows;
-    let _ := show "judgment rows passed against the checker and the evaluator\n";
-    let _ := show (cyclic_images     dir buffer);
-    let _ := show (numeral_images    dir buffer);
-    let _ := show (spelled_types     dir buffer);
-    let _ := show (stray_verdict     dir buffer);
-    let _ := show (text_verdicts     dir buffer);
-    let _ := show (field_verdicts    dir buffer);
-    let _ := show (sequence_verdicts dir buffer);
-    let _ := show (payload_verdicts  dir buffer);
-    let _ := show (local_verdicts    dir buffer);
-    show (region_verdicts dir buffer)
+    replay_parts dir buffer 0
   )
