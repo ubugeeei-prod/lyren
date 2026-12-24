@@ -345,11 +345,12 @@ fails shows its exit status, never a verdict.
   `level_mismatch` is type, as INF.KIND.008 observes, and an argument whose
   type disagrees with what braces gave a constructor is `type` within it, so
   `constructor_argument` is type, as INF.KIND.024 observes. An argument that
-  proposes another constructor than an earlier one is `type` at it, so
-  `constructor_conflict` is type, as INF.KIND.030 observes, and a name in
-  braces that the function does not bind is an `input_mismatch` at that name,
-  as INF.KIND.031 observes. A use of a place that an earlier use moved is
-  `ownership` at that use, so `use_after_move` is ownership, as INF.PROJ.020 and
+  proposes another constructor than an earlier one, or none at all, is `type`
+  at it, so `constructor_conflict` and `missing_constructor` are type, as
+  INF.KIND.021 and 017 observe, and a name in braces that the function does
+  not bind is an `input_mismatch` at that name, as INF.KIND.031 observes. A
+  use of a place that an earlier use moved is `ownership` at that use, so
+  `use_after_move` is ownership, as INF.PROJ.020 and
   TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline moved
   the place, as INF.PIPE.011 observes, and `moved_future`, where a scope took
   the future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an
@@ -370,7 +371,12 @@ fails shows its exit status, never a verdict.
   arms leave a value of its subject uncovered is `coverage` at the match,
   so `missing_case` is coverage, as RUN.UNIT.009 observes. A clause that
   only names what an earlier one took is `coverage` at its bar, so
-  `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. An escape that
+  `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. An effect that
+  a signature does not admit is `effect`, as EFF.FAIL.146 observes. A guard
+  that states an equality with no decision procedure is `decision` at the
+  equality, so `undecidable_guard` is decision, as PRF.REL.028 observes. An
+  operator that the dialect does not have is `operator` at the operator, so
+  `unbound_operator` is operator, as PRF.REL.031 observes. An escape that
   an ordinary string does not know, or that names no scalar, is `literal`
   at its backslash, so `invalid_escape` is literal, as SYN.LIT.413
   observes. A rule without a word stays `pending` there.
