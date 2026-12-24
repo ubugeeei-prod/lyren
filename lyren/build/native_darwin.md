@@ -456,6 +456,7 @@ which calls the program from memory.
   last word is 1, the loader gives it buffers instead, 16,352 bytes for its
   input and 16,384 for its output. It writes the output when that is full,
   before it reads more input, and after the program has ended, also with a trap.
+  A signal that ends the program drops what the buffer holds.
   If a write fails, the status is 1. This needs streams that nobody else uses
   before the program ends. The driver always asks for it, since each program
   gets its input as a file of its own and leaves its output in another one.
