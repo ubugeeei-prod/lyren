@@ -38,8 +38,10 @@ Calling combine with both arguments returns a byte and can request
 wins. The second argument has already been evaluated by the caller.
 
 A `result a e` is ordinary data with alternatives `ok` carrying a and
-`err` carrying e. A computation returning it may independently have
-effects. Binding, passing and returning the value leave it intact.
+`err` carrying e. A pattern names an alternative together with its
+payload, as `ok v` does. Alone, `ok` and `err` are names like any other,
+so such a pattern binds the value. A computation returning a result may
+independently have effects. Binding, passing and returning the value leave it intact.
 `fail e` in a row is one instance of a non-resuming operation indexed by
 the payload type e. In a term, `fail value` requests that instance with
 the evaluated payload. Its absent success permits any required result
