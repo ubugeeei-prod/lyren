@@ -26,7 +26,9 @@ between files. For the run filter, then join these files in this order.
    of bindings.
 3. [guards.lyr](guards.lyr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
-   reads the width that a written type names.
+   reads the width that a written type names. An input that is a name alone
+   and a clause without a result have the types that the parse filter took
+   from the signature.
 4. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
    reads the integer scalar that a name spells.
 5. [records.lyr](records.lyr) constructs nominal values, through their
@@ -565,10 +567,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 101,400 of the
-143,359 bytes and about 27,000 of the 36,998 tokens that the
+Trimmed as the replays build them, the run filter takes 101,600 of the
+143,359 bytes and about 27,100 of the 36,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 36,000 bytes and about 10,100 tokens. A written byte
+the lexer's text decoder, 36,900 bytes and about 10,400 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.

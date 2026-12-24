@@ -94,8 +94,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-120,100 bytes and 31,100 tokens, the settling filter 50,000 bytes
-and 13,700 tokens, and the parse filter 73,000 bytes and 20,400 tokens.
+124,300 bytes and 32,200 tokens, the settling filter 50,800 bytes
+and 13,900 tokens, and the parse filter 76,300 bytes and 21,300 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -150,7 +150,13 @@ The parse filter also writes facts that need no type into the node
 records, so each is computed once and its code takes no room in the
 readers: the code of the prelude word that a name spells, how many bits
 the value of a numeral has, and whether a negated one is a power of two,
-as `node_fact` in [arena.lyr](../syntax/arena.lyr) describes.
+as `node_fact` in [arena.lyr](../syntax/arena.lyr) describes. In a complete
+tree it also gives each clause under a signature what the clause leaves
+out: a name alone in place of an input gets the type of that input as its
+child, and a clause without a result gets a result node with an empty
+span. Both point at the types in the signature, so `input_type` of
+arena.lyr and the slot after the inputs answer as if the clause had written
+them, and only the checker asks `writes_result` of tree.lyr.
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with
@@ -179,7 +185,7 @@ used that way.
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload, one field or a pair. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
-| `let same : a -> a := \| (x : a) -> x` | The same with a written signature, which introduces `a` for the whole declaration. |
+| `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, which no module of the unit has to declare. |

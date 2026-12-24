@@ -6,10 +6,26 @@ hold inside them.
 
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
-  signature cannot hide a `log` of its body, and a mismatch only in
-  effects is an effect error. Function types compare their domains the
-  other way round: where a caller of a logging test is expected, a
-  function that needs a pure test does not fit.
+  signature cannot hide a `log` of its body: a mismatch only in the
+  effects of its clauses is an effect error. A function that is a value, as
+  an argument, a local or what a clause returns, has to have the type that
+  is expected of it, so one with other effects is a type error. Function
+  types compare their domains the other way round: where a caller of a
+  logging test is expected, a function that needs a pure test does not fit.
+- **Inputs without a type.** Under a signature an input may be a name
+  alone, as in `let add : u32 -> u32 -> u32 := | x y -> x + y`, and has the
+  type that the signature gives there. `_` and `(x)` are such names too.
+  The body is checked against what the signature gives after the inputs,
+  so 200 is an octet in `let small : u32 -> u8 := | n -> 200`. A clause
+  value has the same rules wherever a signature gives it a type: as the
+  body of a clause, of an arm or of a sequence, and as a local. A written
+  type that the signature does not accept is a type error at that input,
+  and so is an input more than the signature has. Of several clauses the
+  signature chooses those whose first input has the head that it accepts, as
+  of an overload set, and says nothing about the others. Without a signature a
+  name alone is unsupported `binder`. So is one in an argument, as in
+  `map (| x -> x + 1) v`, since no reader of the tree image would find its
+  type there, and a constructor or a numeral, which are patterns.
 - **Recursion.** A recursive use sees the written signature. The checker
   certifies no termination itself. In a unit that declares no sum nothing
   shrinks structurally, so the signature must admit `diverge` on the

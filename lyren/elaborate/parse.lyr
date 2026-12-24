@@ -77,7 +77,8 @@ let install_words :=
     )
 
 // The prelude words in the order of their codes, each after the byte 48
-// plus its length, a digit, : for ten or ; for eleven, up to a zero byte, since token rows follow the table.
+// plus its length, a digit, : for ten or ; for eleven, up to a zero byte,
+// since token rows follow the table.
 let install_prelude :=
   | (b : bytes) : u32 -> (
     let values       := "4some4none4true5false4bool3u326string6option3ref3mut3new";
@@ -167,21 +168,144 @@ let write_facts :=
     | false -> 0
     | true  -> write_facts b x (node + 20) last (write_fact b x node single)
 
+// A signature gives the clauses of its value the types that they leave out.
+// In let same : a -> a := | x -> x the name x, a leaf before, takes its type
+// as its child, see input_type in lyren/syntax/arena.lyr, and the clause gets
+// the result, see writes_result in tree.lyr. A type stays where the signature
+// writes it, so a reader finds each as if the clause had written it. A
+// recovered tree is read by no one who needs them.
+let type_signatures :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 19 -> type_value b (next_sibling b node) (first_child b node)
+        | _  -> 0;
+      type_signatures b (node + 20) last
+    )
+
+// The type goes on to the last part of a sequence, to each arm of a match
+// and into parentheses, as the checker's expected type does.
+let type_value :=
+  | (b : bytes) (value ty : u32) : u32 -> (
+    let inner := first_child b value;
+    match node_kind b value with
+      | _ when value = 0 -> 0
+      | _ when ty = 0    -> 0
+      | 8                -> type_value b inner ty
+      | 10               -> type_value b (last_part b inner) ty
+      | 12               -> type_clauses b inner ty
+      | 17               -> type_arms b (first_child b (next_sibling b inner)) ty
+      | _                -> 0
+  )
+
+let last_part :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> node
+    | _ -> last_part b (next_sibling b node)
+
+let type_arms :=
+  | (b : bytes) (arm ty : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let _ := type_value b (last_part b (first_child b arm)) ty;
+      type_arms b (next_sibling b arm) ty
+    )
+
+let type_clauses :=
+  | (b : bytes) (clause ty : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let patterns := first_child b clause;
+      let given    := type_inputs b (first_child b patterns) ty;
+      let result   := give_result b patterns given;
+      let _        := type_value b (last_part b patterns) result;
+      type_clauses b (next_sibling b clause) ty
+    )
+
+// Give each input that is a name its type, and return what the type gives
+// after the inputs, or zero when it does not take them.
+let type_inputs :=
+  | (b : bytes) (pattern ty : u32) : u32 -> (
+    let arrow  := written_arrow b ty;
+    let domain := first_child b arrow;
+    match true with
+      | _ when pattern = 0         -> ty
+      | _ when in_braces b pattern -> type_inputs b (next_sibling b pattern) ty
+      | _ when arrow = 0           -> 0
+      | _ when in_braces b domain  -> type_inputs b pattern (next_sibling b domain)
+      | _ -> (
+        let place := input_place b pattern;
+        let _     := match node_kind b place = tree_name with
+          | true  -> store_word b (place + 12) domain
+          | false -> 0;
+        type_inputs b (next_sibling b pattern) (next_sibling b domain)
+      )
+  )
+
+// An implicit input, as {e : effect}, which no argument supplies.
+let in_braces :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_group with
+    | true  -> node_detail b node = 123
+    | false -> false
+
+// The arrow that a type is, inside its parentheses or before its effects,
+// or zero.
+let written_arrow :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let inner := first_child b ty;
+    match node_kind b ty with
+      | _ when ty = 0 -> 0
+      | 6 -> match node_detail b ty with
+        | 10 -> ty
+        | 47 -> written_arrow b inner
+        | _  -> 0
+      | 8 -> match in_braces b ty with
+        | true  -> 0
+        | false -> written_arrow b inner
+      | _ -> 0
+  )
+
+// The type of a clause's body: the result that the clause writes, or else
+// the given one, which becomes its result. In a full table it does not, and
+// a reader that needs it finds no type.
+let give_result :=
+  | (b : bytes) (patterns given : u32) : u32 -> (
+    let slot := next_sibling b patterns;
+    let end  := node_end b patterns;
+    let last := syntax_node_base + syntax_node_limit * 20;
+    match true with
+      | _ when node_kind b slot = tree_result -> first_child b slot
+      | _ when given = 0 -> 0
+      | _ when last < load_word b 20 + 20 -> given
+      | _ -> (
+        let node := new_node b tree_result result_given end end;
+        let _    := store_word b (node     + 12) given;
+        let _    := store_word b (node     + 16) slot;
+        let _    := store_word b (patterns + 16) node;
+        given
+      )
+  )
+
 let write_image :=
   | (b : bytes) (root : u32) : u32 -> (
     let length := source_length b;
-    let last   := load_word b 20;
+    let parsed := load_word b 20;
     let end    := install_prelude b;
     let _      := put (b, syntax_source_base + end, 0);
-    let _      := write_facts b (numeral_buffer 0) syntax_node_base last 0;
+    let _      := write_facts b (numeral_buffer 0) syntax_node_base parsed 0;
     let _      := link_unit b root;
-    let _      := write_arena_bytes "LTI4" 0 4;
-    let _      := write_kinds 0;
-    let _      := write_image_word length;
-    let _      := write_image_word root;
-    let _      := write_image_word (repairs b);
-    let _      := write_image_word last;
-    let _      := write_arena_bytes b syntax_source_base (syntax_source_base + length);
+    let _      := match repairs b with
+      | 0 -> type_signatures b syntax_node_base parsed
+      | _ -> 0;
+    let last := load_word b 20;
+    let _    := write_arena_bytes "LTI4" 0 4;
+    let _    := write_kinds 0;
+    let _    := write_image_word length;
+    let _    := write_image_word root;
+    let _    := write_image_word (repairs b);
+    let _    := write_image_word last;
+    let _    := write_arena_bytes b syntax_source_base (syntax_source_base + length);
     write_arena_bytes b syntax_node_base last
   )
 

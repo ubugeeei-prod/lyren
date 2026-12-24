@@ -4,7 +4,7 @@ This library translates a complete next-dialect unit from the
 [syntax library](../syntax/) to S0 source, which C0 compiles to B0 and
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
-sums, constructors, functions with typed inputs that may call
+sums, constructors, functions of typed inputs that may call
 themselves, local bindings, `u32`, `bool`, unit, providers as values,
 preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
@@ -224,7 +224,7 @@ describes for options.
 | `let f := \| () -> body` | A function of the unit input, which binds nothing. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
 | `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so it may call itself. |
-| `let f : u32 -> string := \| (n : u32) -> body` | A function whose signature types its one clause. |
+| `let f : u32 -> string := \| n -> body` | A function whose signature types its one clause, so it may call itself too. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
@@ -237,15 +237,16 @@ unit. The prelude's types other than `option` take no argument, so
 `str u32` is unsupported, as the checker reads it. A function takes at
 most 14 inputs besides unit ones.
 
-A signature is an arrow from each input's written type, `()` for a unit
-input, to the result, as `string -> string` for `| (t : string) -> body`.
-The collect filter compares it with the clause's written inputs and
-result, and the generator checks the body against the result it writes,
-as against a written result type, so `let f : u32 -> string := | (x :
-u32) -> x` is rejected for type at the body, where the checker rejects it
-at the signature. A signature that differs from its clause, one with
-effects, one of several clauses and one of anything but a function are
-unsupported.
+A signature is an arrow from each input's type, `()` for a unit input, to
+the result, as `string -> string` for `| (t : string) -> body`. An input
+that is a name alone and a clause that writes no result have the types of
+the signature, which the parse filter put into the image. The collect
+filter compares the signature with what the clause writes, and the
+generator checks the body against the result, so
+`let f : u32 -> string := | x -> x` is rejected for type at the body, where
+the checker rejects it too. A signature that differs from its clause, one
+with effects, one of several clauses and one of anything but a function
+are unsupported.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -440,9 +441,9 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 89,400 of the 143,359 input bytes and
+The generator's trimmed unit has 89,500 of the 143,359 input bytes and
 about 23,800 of the 36,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 41,400 bytes and about 11,400 tokens with the
+reads, and the collect filter's 41,900 bytes and about 11,500 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,

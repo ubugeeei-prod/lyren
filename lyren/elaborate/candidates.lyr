@@ -44,9 +44,88 @@ let join_group :=
       | _                          -> unsupported e missing_effect_set at
   )
 
+// What is known of a clause before its check: nothing, the result that a
+// constructor clause makes, the function type that a signature gives, or,
+// for one of several clauses, a function type that may choose it.
+let clause_goal := (
+  | goal_open
+  | goal_result u32
+  | goal_function u32
+  | goal_choice u32
+)
+
+// What a function type accepts and gives. A type still unknown accepts and
+// gives zero, and one that is no function accepts zero and gives itself.
+let arrow_parts :=
+  | (e : bytes) (ty : u32) : (u32, u32) -> match type_kind e ty with
+    | 10 -> (type_first e ty, type_second e ty)
+    | 11 -> (0, 0)
+    | _  -> (0, ty)
+
+// A goal that is no function takes no more inputs.
+let expect_input :=
+  | (e : bytes) (accepted given at : u32) : u32 -> match true with
+    | _ when given = 0    -> 0
+    | _ when 0 < accepted -> 0
+    | _                   -> reject_rule e rule_type at
+
+// A written type has to be what the goal accepts there. One that differs
+// only in effects is left to the comparison with the signature, which
+// reports them.
+let meet_input :=
+  | (e : bytes) (domain accepted at : u32) : u32 -> match true with
+    | _ when accepted = 0                 -> 0
+    | _ when unify e domain accepted      -> 0
+    | _ when same_shape e domain accepted -> 0
+    | _                                   -> reject_rule e rule_type at
+
+// What a goal accepts and gives next.
+let goal_parts :=
+  | (e : bytes) (goal : clause_goal) : (u32, u32) -> match goal with
+    | goal_open        -> (0, 0)
+    | goal_result _    -> (0, 0)
+    | goal_function ty -> arrow_parts e (resolve e ty)
+    | goal_choice   ty -> arrow_parts e (resolve e ty)
+
+// The goal after an input of this domain. One that chooses among clauses
+// says nothing more about a clause whose first input has another head than
+// it accepts, as constructor_for in types.lyr compares them.
+let goal_after :=
+  | (e : bytes) (goal : clause_goal) (domain accepted given at : u32) : clause_goal ->
+    match goal with
+      | goal_open       -> goal_open
+      | goal_result _   -> goal_open
+      | goal_function _ -> goal_rest e domain accepted given at
+      | goal_choice _ -> match same_head e domain accepted with
+        | true  -> goal_rest e domain accepted given at
+        | false -> goal_open
+
+let goal_rest :=
+  | (e : bytes) (domain accepted given at : u32) : clause_goal -> (
+    let _ := meet_input e domain accepted at;
+    goal_function given
+  )
+
+// What a goal gives a body, or zero.
+let goal_body :=
+  | (goal : clause_goal) : u32 -> match goal with
+    | goal_open        -> 0
+    | goal_result _    -> 0
+    | goal_function ty -> ty
+    | goal_choice   ty -> ty
+
+// Several clauses may be an overload set, of which a function type chooses
+// a candidate by its first input.
+let goal_among :=
+  | (goal : clause_goal) : clause_goal -> match goal with
+    | goal_open        -> goal_open
+    | goal_result made -> goal_result made
+    | goal_function ty -> goal_choice ty
+    | goal_choice   ty -> goal_choice ty
+
 // The candidates of an overload set or the constructors of a nominal type,
 // one per head of the first input. A clause is checked as a function with
-// the expected result, or any result when zero, and carries over no effect
+// what its goal expects, see check_clause, and carries over no effect
 // from another clause. Chapter 42 splits a set at its leftmost input that
 // tells the candidates apart, so while each first input has a head of its
 // own the set splits there, whatever number of inputs follows. A clause
@@ -60,7 +139,8 @@ let join_group :=
 // parameters are in scope, inside a generic function, would need each use
 // to instantiate every candidate: unsupported generic.
 let candidates :=
-  | (b e : bytes) (clause expected list count : u32) : u32 -> match true with
+  | (b e : bytes) (clause : u32) (goal : clause_goal) (list count : u32) : u32 ->
+    match true with
     | _ when clause = 0         -> clause_coverage b e (open_guard e list) list
     | _ when elaborate_failed e -> 0
     | _ when 0 < load_word e 120 ->
@@ -71,7 +151,7 @@ let candidates :=
       let at    := node_start b clause;
       let first := first_child b (first_child b clause);
       let _     := own_effects e;
-      let (arrow, guard) := check_clause b e clause expected;
+      let (arrow, guard) := check_clause b e clause goal;
       let earlier := match elaborate_failed e with
         | true  -> 0
         | false -> constructor_for e list (type_first e arrow);
@@ -83,7 +163,7 @@ let candidates :=
       let next := match earlier with
         | 0 -> new_type e type_candidate arrow list guard at
         | _ -> list;
-      candidates b e (next_sibling b clause) expected next (count + 1)
+      candidates b e (next_sibling b clause) goal next (count + 1)
     )
 
 // The candidates whose input a numeral may stand for, an integer or
