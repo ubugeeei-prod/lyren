@@ -2,99 +2,48 @@
 // the independent client from source, pass phases A and B through the solver,
 // then require the exact report with empty stderr. DIR holds the compiler
 // c0-wide and the lowerer lower3 of suite 0.
-let fail :=
-  | (message : bytes) -> (
-    let _ := transfer false 2 message 0;
-    let _ := write 10;
-    process_exit 1
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    match argc 0 with
+      | 3 -> (
+        let _       := stages (append_bytes (path_arg 2) "/") 0;
+        let message := "solver replay passed\n";
+        match transfer false 1 message 0 = size message with
+          | true  -> 0
+          | false -> fail "cannot write stdout"
+      )
+      | _ -> fail "usage: solver-replay LOWER0 DIR"
   )
 
+// Each stage runs in its own process so its allocations end with it.
+let stages :=
+  | (dir : bytes) (step : u32) : u32 -> match step with
+    | 11 -> 0
+    | _  -> (
+      let pid := checked "fork" (host_fork 0);
+      match pid with
+        | 0 -> (
+          let _ := stage dir step;
+          process_exit 0
+        )
+        | _ -> (
+          let _ := finished (stage_name step) 0 (wait_process pid);
+          stages dir (step + 1)
+        )
+    )
+
 let checked :=
-  | (path : bytes) (n : u32) -> match host_error n with
+  | (path : bytes) (n : u32) : u32 -> match host_error n with
     | true  -> fail (append_bytes path " errno")
     | false -> n
 
-let path_arg :=
-  | (index : u32) -> (
-    let (n, path) := argument index;
-    let _ := match checked "argv" n with
-      | 0 -> fail "empty path"
-      | _ when n = size path -> 0
-      | _                    -> fail "short argv";
-    path
-  )
-
-let save :=
-  | (path data : bytes) -> (
-    let written := checked path (write_file path data);
-    match written = size data with
-      | true  -> 0
-      | false -> fail (append_bytes "short write " path)
-  )
-
-let decimal :=
-  | (n : u32) : bytes -> (
-    let digit := alloc 1;
-    let _     := put (digit, 0, 48 + n % 10);
-    match n < 10 with
-      | true  -> digit
-      | false -> append_bytes (decimal (n / 10)) digit
-  )
-
-let finished :=
-  | (name : bytes) (code : u32) (result : process_result) -> match result with
-    | failed n   -> fail (append_bytes name " could not start")
-    | signaled n -> fail (append_bytes name (append_bytes " got signal " (decimal n)))
-    | exited n   -> match n = code with
-      | true  -> 0
-      | false -> fail (append_bytes name " exited unexpectedly")
-
-let run :=
-  | (dir exe input output : bytes) (executable : bool) (code : u32) ->
-    execute dir exe (arg (exe, no_args)) input output executable code
-
-// read_file reports 27 when a zero-capacity read finds any byte.
-let execute :=
-  | (dir name : bytes) (args : argv) (input output : bytes) (executable : bool)
-    (code : u32) : u32 -> (
-    let error := append_bytes dir "stderr";
-    let pid   := spawn args input output error executable;
-    let _     := finished name code (wait_process pid);
-    let n     := read_file error (alloc 0);
-    match n = 0 - 27 with
-      | true  -> fail (append_bytes name " wrote to stderr")
-      | false -> checked error n
-  )
-
-let copy_part :=
-  | (dest source : bytes) (n : u32) : bytes -> match n with
-    | 0 -> dest
-    | _ -> (
-      let _ := put (dest, n - 1, get (source, n - 1));
-      copy_part dest source (n - 1)
-    )
-
-let too_large :=
-  | (path : bytes) (limit : u32) -> (
-    let told := append_bytes path " holds more than ";
-    fail (append_bytes told (append_bytes (decimal limit) " bytes"))
-  )
-
-// Read a file into the buffer and return its size. read_file answers 27,
-// EFBIG, for a file that the buffer cannot hold.
-let load :=
-  | (path buffer : bytes) : u32 -> (
-    let n := read_file path buffer;
-    match n = 0 - 27 with
-      | true  -> too_large path (size buffer)
-      | false -> checked path n
-  )
-
-let source_file :=
-  | (path : bytes) -> (
-    let buffer := alloc 65535;
-    let n      := load path buffer;
-    copy_part (alloc n) buffer n
+let fail :=
+  | (message : bytes) : u32 -> (
+    let _ := transfer false 2 message 0;
+    let _ := write 10;
+    process_exit 1
   )
 
 // The programs of this suite.
@@ -105,6 +54,38 @@ let program := (
   | kernel_adapter
   | changed_copies
 )
+
+let stage :=
+  | (dir : bytes) (step : u32) : u32 -> match step with
+    | 0 -> size (build dir solver_process)
+    | 1 -> size (build dir second_client)
+    | 2 -> (
+      let parts := build dir library_checks;
+      run dir parts "/dev/null" (append_bytes dir "parts-output") false 0
+    )
+    | 3 -> check_wire dir
+    | 4 -> run_phase dir "A" 0
+    | 5 -> run_phase dir "B" 1
+    | 6 -> check_report  dir
+    | 7 -> check_mutants dir
+    | 8 -> size (build dir kernel_adapter)
+    | 9 -> check_kernel dir
+    | _ -> check_forged dir
+
+// Join a program and compile it with the wide C0, because the solver and the
+// adapter with the whole checker core are close to what the plain one reads.
+// Then lower its image to an executable.
+let build :=
+  | (dir : bytes) (what : program) : bytes -> (
+    let exe    := append_bytes dir (name_of what);
+    let source := append_bytes exe ".lyr";
+    let image  := append_bytes exe ".b0";
+    let join   := arg ("/bin/bash", arg (".x/join.sh", files_of what));
+    let _      := execute dir ".x/join.sh" join "/dev/null" source false 0;
+    let _      := run dir (append_bytes dir "c0-wide") source image false 0;
+    let _      := run dir (append_bytes dir "lower3")  image  exe   true  0;
+    exe
+  )
 
 let name_of :=
   | (what : program) : bytes -> match what with
@@ -173,6 +154,119 @@ let name_part :=
       name_part name names at (i + 1)
     )
 
+// read_file reports 27 when a zero-capacity read finds any byte.
+let execute :=
+  | (dir name : bytes) (args : argv) (input output : bytes) (executable : bool)
+    (code : u32) : u32 -> (
+    let error := append_bytes dir "stderr";
+    let pid   := spawn args input output error executable;
+    let _     := finished name code (wait_process pid);
+    let n     := read_file error (alloc 0);
+    match n = 0 - 27 with
+      | true  -> fail (append_bytes name " wrote to stderr")
+      | false -> checked error n
+  )
+
+let finished :=
+  | (name : bytes) (code : u32) (result : process_result) : u32 -> match result with
+    | failed n   -> fail (append_bytes name " could not start")
+    | signaled n -> fail (append_bytes name (append_bytes " got signal " (decimal n)))
+    | exited n   -> match n = code with
+      | true  -> 0
+      | false -> fail (append_bytes name " exited unexpectedly")
+
+let decimal :=
+  | (n : u32) : bytes -> (
+    let digit := alloc 1;
+    let _     := put (digit, 0, 48 + n % 10);
+    match n < 10 with
+      | true  -> digit
+      | false -> append_bytes (decimal (n / 10)) digit
+  )
+
+let run :=
+  | (dir exe input output : bytes) (executable : bool) (code : u32) : u32 ->
+    execute dir exe (arg (exe, no_args)) input output executable code
+
+// The solver answers the sessions of wire.lyr, and the client compares the
+// answers with the words that it expects.
+let check_wire :=
+  | (dir : bytes) : u32 -> (
+    let client := append_bytes dir "client";
+    let _      := run_phase dir "W" 0;
+    run dir client (phase_input dir "C" 1) (append_bytes dir "wire-cases") false 0
+  )
+
+// Run the client for a phase, then the solver on the frames it wrote.
+let run_phase :=
+  | (dir name : bytes) (earlier : u32) : u32 -> (
+    let frames := append_bytes dir "frames";
+    let client := append_bytes dir "client";
+    let solver := append_bytes dir "solver";
+    let result := append_bytes dir (output_leaf earlier);
+    let _      := run dir client (phase_input dir name earlier) frames false 0;
+    run dir solver frames result false 0
+  )
+
+// The solver writes "outputs" in phase A and "second" in phase B. The client
+// keeps what it is given of both in one region of 131,072 bytes.
+let output_leaf : u32 -> bytes :=
+  | 0 -> "outputs"
+  | _ -> "second"
+
+// Each phase input is the phase byte, the scenarios, a NUL byte and the
+// solver outputs of the earlier phases. Those are streamed, because the
+// arena of this process has no room for several copies of them.
+let phase_input :=
+  | (dir name : bytes) (earlier : u32) : bytes -> (
+    let path := append_bytes dir "phase";
+    let fd   := checked path (open_file path 577 384);
+    let rows := scenario_rows 0;
+    let _    := write_all path fd name 0 1;
+    let _    := write_all path fd rows 0 (size rows);
+    let _    := write_all path fd "\x00" 0 1;
+    let _    := append_outputs path fd (alloc 65535) dir 0 earlier 196608;
+    let _    := checked path (host_close fd);
+    path
+  )
+
+// The acceptance rows, then the adjacent rows that only this suite owns.
+let scenario_rows :=
+  | (_ : u32) : bytes -> append_bytes
+    (source_file "tests/elaboration/solver.jsonl")
+    (source_file "tests/solver/adjacent.jsonl")
+
+let source_file :=
+  | (path : bytes) : bytes -> (
+    let buffer := alloc 65535;
+    let n      := load path buffer;
+    copy_part (alloc n) buffer n
+  )
+
+// Read a file into the buffer and return its size. read_file answers 27,
+// EFBIG, for a file that the buffer cannot hold.
+let load :=
+  | (path buffer : bytes) : u32 -> (
+    let n := read_file path buffer;
+    match n = 0 - 27 with
+      | true  -> too_large path (size buffer)
+      | false -> checked path n
+  )
+
+let too_large :=
+  | (path : bytes) (limit : u32) : u32 -> (
+    let told := append_bytes path " holds more than ";
+    fail (append_bytes told (append_bytes (decimal limit) " bytes"))
+  )
+
+let copy_part :=
+  | (dest source : bytes) (n : u32) : bytes -> match n with
+    | 0 -> dest
+    | _ -> (
+      let _ := put (dest, n - 1, get (source, n - 1));
+      copy_part dest source (n - 1)
+    )
+
 let write_all :=
   | (path : bytes) (fd : u32) (buffer : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> 0
@@ -182,6 +276,16 @@ let write_all :=
         | 0 -> fail (append_bytes "short write " path)
         | _ -> write_all path fd buffer (i + n) end
     )
+
+let append_outputs :=
+  | (path : bytes) (fd : u32) (buffer dir : bytes) (i count room : u32) : u32 ->
+    match i = count with
+      | true  -> 0
+      | false -> (
+        let from := append_bytes dir (output_leaf i);
+        let n    := append_file path fd buffer from room;
+        append_outputs path fd buffer dir (i + 1) count (room - n)
+      )
 
 // Append a file to the open one at path and return its size. The buffer
 // holds one chunk of it, so only the limit bounds the file.
@@ -205,81 +309,8 @@ let append_chunks :=
       | false -> total
   )
 
-// Join a program and compile it with the wide C0, because the solver and the
-// adapter with the whole checker core are close to what the plain one reads.
-// Then lower its image to an executable.
-let build :=
-  | (dir : bytes) (what : program) -> (
-    let exe    := append_bytes dir (name_of what);
-    let source := append_bytes exe ".lyr";
-    let image  := append_bytes exe ".b0";
-    let join   := arg ("/bin/bash", arg (".x/join.sh", files_of what));
-    let _      := execute dir ".x/join.sh" join "/dev/null" source false 0;
-    let _      := run dir (append_bytes dir "c0-wide") source image false 0;
-    let _      := run dir (append_bytes dir "lower3")  image  exe   true  0;
-    exe
-  )
-
-// The acceptance rows, then the adjacent rows that only this suite owns.
-let scenario_rows :=
-  | (_ : u32) -> append_bytes
-    (source_file "tests/elaboration/solver.jsonl")
-    (source_file "tests/solver/adjacent.jsonl")
-
-// The solver writes "outputs" in phase A and "second" in phase B. The client
-// keeps what it is given of both in one region of 131,072 bytes.
-let output_leaf :=
-  | (0 : u32) -> "outputs"
-  | (_ : u32) -> "second"
-
-let append_outputs :=
-  | (path : bytes) (fd : u32) (buffer dir : bytes) (i count room : u32) : u32 ->
-    match i = count with
-      | true  -> 0
-      | false -> (
-        let from := append_bytes dir (output_leaf i);
-        let n    := append_file path fd buffer from room;
-        append_outputs path fd buffer dir (i + 1) count (room - n)
-      )
-
-// Each phase input is the phase byte, the scenarios, a NUL byte and the
-// solver outputs of the earlier phases. Those are streamed, because the
-// arena of this process has no room for several copies of them.
-let phase_input :=
-  | (dir name : bytes) (earlier : u32) : bytes -> (
-    let path := append_bytes dir "phase";
-    let fd   := checked path (open_file path 577 384);
-    let rows := scenario_rows 0;
-    let _    := write_all path fd name 0 1;
-    let _    := write_all path fd rows 0 (size rows);
-    let _    := write_all path fd "\x00" 0 1;
-    let _    := append_outputs path fd (alloc 65535) dir 0 earlier 196608;
-    let _    := checked path (host_close fd);
-    path
-  )
-
-// Run the client for a phase, then the solver on the frames it wrote.
-let run_phase :=
-  | (dir name : bytes) (earlier : u32) : u32 -> (
-    let frames := append_bytes dir "frames";
-    let client := append_bytes dir "client";
-    let solver := append_bytes dir "solver";
-    let result := append_bytes dir (output_leaf earlier);
-    let _      := run dir client (phase_input dir name earlier) frames false 0;
-    run dir solver frames result false 0
-  )
-
-// The solver answers the sessions of wire.lyr, and the client compares the
-// answers with the words that it expects.
-let check_wire :=
-  | (dir : bytes) -> (
-    let client := append_bytes dir "client";
-    let _      := run_phase dir "W" 0;
-    run dir client (phase_input dir "C" 1) (append_bytes dir "wire-cases") false 0
-  )
-
 let check_report :=
-  | (dir : bytes) -> (
+  | (dir : bytes) : u32 -> (
     let report := append_bytes dir "report";
     let client := append_bytes dir "client";
     let _      := run dir client (phase_input dir "R" 2) report false 0;
@@ -291,7 +322,7 @@ let check_report :=
 // Change the certificates that phase B has replayed. The program reads the rows, a
 // NUL byte and the frames of that phase.
 let check_mutants :=
-  | (dir : bytes) -> (
+  | (dir : bytes) : u32 -> (
     let mutate := build dir changed_copies;
     let path   := append_bytes dir "mutate-input";
     let fd     := checked path (open_file path 577 384);
@@ -314,22 +345,19 @@ let same_lines :=
       | _ -> fail (append_bytes name (append_bytes " report differs from " expected))
   )
 
-let selector :=
-  | (i : u32) -> (
-    let word := alloc 4;
-    let _    := put (word, 0, i);
-    word
-  )
+// Phase B frames hold one replay per proved row.
+let check_kernel :=
+  | (dir : bytes) : u32 ->
+    check_adapter dir "kernel" (line_count (scenario_rows 0) 0 0)
 
-// The index of the frame to check, then every frame.
-let kernel_input :=
-  | (dir buffer : bytes) (i : u32) : bytes -> (
-    let path := append_bytes dir "kernel-input";
-    let fd   := checked path (open_file path 577 384);
-    let _    := write_all path fd (selector i) 0 4;
-    let _    := append_file path fd buffer (append_bytes dir "frames") 4294967295;
-    let _    := checked path (host_close fd);
-    path
+// The adapter states the original goal of each replay and lets the kernel
+// check the reconstructed proof. Its lines must be the ones of NAME.txt.
+let check_adapter :=
+  | (dir name : bytes) (count : u32) : u32 -> (
+    let adapter := append_bytes dir "adapter";
+    let lines   := kernel_lines dir adapter (alloc 65535) (alloc 1024) 0 count "";
+    let _       := save (append_bytes dir name) lines;
+    same_lines dir name
   )
 
 // One adapter process per frame keeps each kernel check within the fuel
@@ -349,6 +377,32 @@ let kernel_lines :=
         kernel_lines dir adapter buffer reply (i + 1) count more
       )
 
+// The index of the frame to check, then every frame.
+let kernel_input :=
+  | (dir buffer : bytes) (i : u32) : bytes -> (
+    let path := append_bytes dir "kernel-input";
+    let fd   := checked path (open_file path 577 384);
+    let _    := write_all path fd (selector i) 0 4;
+    let _    := append_file path fd buffer (append_bytes dir "frames") 4294967295;
+    let _    := checked path (host_close fd);
+    path
+  )
+
+let selector :=
+  | (i : u32) : bytes -> (
+    let word := alloc 4;
+    let _    := put (word, 0, i);
+    word
+  )
+
+let save :=
+  | (path data : bytes) : u32 -> (
+    let written := checked path (write_file path data);
+    match written = size data with
+      | true  -> 0
+      | false -> fail (append_bytes "short write " path)
+  )
+
 let line_count :=
   | (text : bytes) (i count : u32) : u32 -> match i = size text with
     | true  -> count
@@ -356,87 +410,34 @@ let line_count :=
       | 10 -> line_count text (i + 1) (count + 1)
       | _  -> line_count text (i + 1) count
 
-// The adapter states the original goal of each replay and lets the kernel
-// check the reconstructed proof. Its lines must be the ones of NAME.txt.
-let check_adapter :=
-  | (dir name : bytes) (count : u32) -> (
-    let adapter := append_bytes dir "adapter";
-    let lines   := kernel_lines dir adapter (alloc 65535) (alloc 1024) 0 count "";
-    let _       := save (append_bytes dir name) lines;
-    same_lines dir name
-  )
-
-// Phase B frames hold one replay per proved row.
-let check_kernel :=
-  | (dir : bytes) ->
-    check_adapter dir "kernel" (line_count (scenario_rows 0) 0 0)
-
 // The client forges two frames that no solver sees.
 let check_forged :=
-  | (dir : bytes) -> (
+  | (dir : bytes) : u32 -> (
     let client := append_bytes dir "client";
     let frames := append_bytes dir "frames";
     let _      := run dir client (phase_input dir "F" 0) frames false 0;
     check_adapter dir "forged" 2
   )
 
-let stage :=
-  | (dir : bytes) (step : u32) : u32 -> match step with
-    | 0 -> size (build dir solver_process)
-    | 1 -> size (build dir second_client)
-    | 2 -> (
-      let parts := build dir library_checks;
-      run dir parts "/dev/null" (append_bytes dir "parts-output") false 0
-    )
-    | 3 -> check_wire dir
-    | 4 -> run_phase dir "A" 0
-    | 5 -> run_phase dir "B" 1
-    | 6 -> check_report  dir
-    | 7 -> check_mutants dir
-    | 8 -> size (build dir kernel_adapter)
-    | 9 -> check_kernel dir
-    | _ -> check_forged dir
+let stage_name : u32 -> bytes :=
+  | 0 -> "building the solver process"
+  | 1 -> "building the client"
+  | 2 -> "the library parts"
+  | 3 -> "the wire checks"
+  | 4 -> "phase A"
+  | 5 -> "phase B"
+  | 6 -> "the scenario report"
+  | 7 -> "the changed certificates"
+  | 8 -> "building the kernel adapter"
+  | 9 -> "the kernel report"
+  | _ -> "the forged frames"
 
-let stage_name :=
-  | (0 : u32) -> "building the solver process"
-  | (1 : u32) -> "building the client"
-  | (2 : u32) -> "the library parts"
-  | (3 : u32) -> "the wire checks"
-  | (4 : u32) -> "phase A"
-  | (5 : u32) -> "phase B"
-  | (6 : u32) -> "the scenario report"
-  | (7 : u32) -> "the changed certificates"
-  | (8 : u32) -> "building the kernel adapter"
-  | (9 : u32) -> "the kernel report"
-  | (_ : u32) -> "the forged frames"
-
-// Each stage runs in its own process so its allocations end with it.
-let stages :=
-  | (dir : bytes) (step : u32) : u32 -> match step with
-    | 11 -> 0
-    | _  -> (
-      let pid := checked "fork" (host_fork 0);
-      match pid with
-        | 0 -> (
-          let _ := stage dir step;
-          process_exit 0
-        )
-        | _ -> (
-          let _ := finished (stage_name step) 0 (wait_process pid);
-          stages dir (step + 1)
-        )
-    )
-
-let main :=
-  | (_ : u32) -> (
-    let _ := select_output 2;
-    match argc 0 with
-      | 3 -> (
-        let _       := stages (append_bytes (path_arg 2) "/") 0;
-        let message := "solver replay passed\n";
-        match transfer false 1 message 0 = size message with
-          | true  -> 0
-          | false -> fail "cannot write stdout"
-      )
-      | _ -> fail "usage: solver-replay LOWER0 DIR"
+let path_arg :=
+  | (index : u32) : bytes -> (
+    let (n, path) := argument index;
+    let _ := match checked "argv" n with
+      | 0 -> fail "empty path"
+      | _ when n = size path -> 0
+      | _                    -> fail "short argv";
+    path
   )

@@ -3,23 +3,28 @@
 // The tallies were counted on the tools themselves, one process at a
 // time, with the rules in lyren/fuzz/README.md.
 
-let fuzz_usage_text :=
-  | (_ : u32) : u32 -> literal
-    "lyren: Expected lyren fuzz lsp_parse|lsp_check|fmt_next [--seed N] [--runs M].\n"
-
-// Run lyren and return its exit status. The output stays in the capture
-// streams.
-let fuzz_lyren :=
-  | (lyren : u32) (args : bytes) : u32 -> capture_in (append lyren (literal args)) 0 0
-
-let fuzz_expect :=
-  | (printed want : u32) (message : bytes) : u32 ->
-    match same printed want with
-      | true  -> 0
-      | false -> (
-        let _ := log printed;
-        fail message
-      )
+let main :=
+  | (_ : u32) -> (
+    let _     := initialize_driver 0;
+    let tools := arg 1;
+    let work  := arg 2;
+    let lyren := under tools "lyren";
+    // Each run is a child, and 450 of them still add up to one tally.
+    let parse := "\tfuzz\tlsp_parse\t--runs\t450";
+    let _ := fuzz_tally lyren parse "lsp_parse" "450 runs from seed 0, 444 passed, 6";
+    let check := "\tfuzz\tlsp_check\t--seed\t0\t--runs\t64";
+    let _     := fuzz_tally lyren check "lsp_check" "64 runs from seed 0, 62 passed, 2";
+    let layout := "\tfuzz\tfmt_next\t--runs\t64\t--seed\t0";
+    let _ := fuzz_tally lyren layout "fmt_next" "64 runs from seed 0, 62 passed, 2";
+    let _ := fuzz_refused lyren "\tfuzz\tlsp_typo";
+    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--seed\t1234567890";
+    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--seed";
+    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--jobs\t2";
+    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--runs\t2\t--seed\t1\textra";
+    let _ := fuzz_help lyren;
+    let _ := fuzz_failure tools work;
+    out (literal "fuzz: parse, check, layout, refusals, help and a saved failure\n")
+  )
 
 // A clean run exits 0, prints its tally and nothing on stderr.
 let fuzz_tally :=
@@ -35,6 +40,20 @@ let fuzz_tally :=
     fuzz_expect printed want "lyren fuzz printed another tally.\n"
   )
 
+// Run lyren and return its exit status. The output stays in the capture
+// streams.
+let fuzz_lyren :=
+  | (lyren : u32) (args : bytes) : u32 -> capture_in (append lyren (literal args)) 0 0
+
+let fuzz_expect :=
+  | (printed want : u32) (message : bytes) : u32 ->
+    match same printed want with
+      | true  -> 0
+      | false -> (
+        let _ := log printed;
+        fail message
+      )
+
 // A refusal exits 1 and explains itself in one line on stderr.
 let fuzz_refused :=
   | (lyren : u32) (args : bytes) : u32 -> (
@@ -45,12 +64,21 @@ let fuzz_refused :=
     fuzz_expect (stream 2) (fuzz_usage_text 0) message
   )
 
-let fuzz_copy :=
-  | (tools copy : u32) (from to : bytes) : u32 -> (
-    let source   := under tools from;
-    let _        := save_mode (under copy to) (file source) 448;
-    let identity := file (append source (literal ".id"));
-    save (append (under copy to) (literal ".id")) identity
+let fuzz_usage_text :=
+  | (_ : u32) : u32 -> literal
+    "lyren: Expected lyren fuzz lsp_parse|lsp_check|fmt_next [--seed N] [--runs M].\n"
+
+// lyren help fuzz prints the usage line and the description.
+let fuzz_help :=
+  | (lyren : u32) : u32 -> (
+    let code  := fuzz_lyren lyren "\thelp\tfuzz";
+    let _     := ensure (code = 0) "lyren help fuzz failed.\n";
+    let usage := literal "Usage: lyren fuzz lsp_parse|lsp_check|fmt_next [--seed N] ";
+    let runs  := literal "[--runs M]\nRun a filter on M drawn sources from seed N, ";
+    let first := literal "100 from 0 by default. The first failure saves its source ";
+    let rest  := literal "under .work/fuzz and exits 1.\n";
+    let want  := cat usage runs (append first rest);
+    fuzz_expect (stream 1) want "lyren help fuzz printed another text.\n"
   )
 
 // A formatter that traps without a word is a failure. The generator reads
@@ -75,38 +103,10 @@ let fuzz_failure :=
     fuzz_expect (file saved) want "lyren fuzz saved another source.\n"
   )
 
-// lyren help fuzz prints the usage line and the description.
-let fuzz_help :=
-  | (lyren : u32) : u32 -> (
-    let code  := fuzz_lyren lyren "\thelp\tfuzz";
-    let _     := ensure (code = 0) "lyren help fuzz failed.\n";
-    let usage := literal "Usage: lyren fuzz lsp_parse|lsp_check|fmt_next [--seed N] ";
-    let runs  := literal "[--runs M]\nRun a filter on M drawn sources from seed N, ";
-    let first := literal "100 from 0 by default. The first failure saves its source ";
-    let rest  := literal "under .work/fuzz and exits 1.\n";
-    let want  := cat usage runs (append first rest);
-    fuzz_expect (stream 1) want "lyren help fuzz printed another text.\n"
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let _     := initialize_driver 0;
-    let tools := arg 1;
-    let work  := arg 2;
-    let lyren := under tools "lyren";
-    // Each run is a child, and 450 of them still add up to one tally.
-    let parse := "\tfuzz\tlsp_parse\t--runs\t450";
-    let _ := fuzz_tally lyren parse "lsp_parse" "450 runs from seed 0, 444 passed, 6";
-    let check := "\tfuzz\tlsp_check\t--seed\t0\t--runs\t64";
-    let _     := fuzz_tally lyren check "lsp_check" "64 runs from seed 0, 62 passed, 2";
-    let layout := "\tfuzz\tfmt_next\t--runs\t64\t--seed\t0";
-    let _ := fuzz_tally lyren layout "fmt_next" "64 runs from seed 0, 62 passed, 2";
-    let _ := fuzz_refused lyren "\tfuzz\tlsp_typo";
-    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--seed\t1234567890";
-    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--seed";
-    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--jobs\t2";
-    let _ := fuzz_refused lyren "\tfuzz\tlsp_parse\t--runs\t2\t--seed\t1\textra";
-    let _ := fuzz_help lyren;
-    let _ := fuzz_failure tools work;
-    out (literal "fuzz: parse, check, layout, refusals, help and a saved failure\n")
+let fuzz_copy :=
+  | (tools copy : u32) (from to : bytes) : u32 -> (
+    let source   := under tools from;
+    let _        := save_mode (under copy to) (file source) 448;
+    let identity := file (append source (literal ".id"));
+    save (append (under copy to) (literal ".id")) identity
   )

@@ -1,10 +1,52 @@
 // Check both representations against explicit bytes. Only the final seed
 // check uses a round trip without a hand-written compressed payload.
-let counted :=
-  | (count : u32, payload : u32) -> (
-    let header := alloc 4;
-    let _      := store_word header 0 count;
-    append (literal header) payload
+
+let codec_case := sized_case "\x01"
+
+// When a program writes. The encoder may have streamed a prefix before it
+// fails, and its caller discards that stream. The others withhold every
+// byte until their entire input is valid.
+let output_order := (
+  | streamed
+  | withheld
+)
+
+let main :=
+  | (_ : u32) -> (
+    let _       := initialize_driver 0;
+    let tools   := arg 1;
+    let _       := driver_unit tools "encode" "pack.lyr";
+    let decoder := literal "tests/compiler/archive/expand.lyr";
+    let _       := assemble tools "expand" decoder;
+    let pack    := under tools "encode";
+    let expand  := under tools "expand";
+    let _       := all_tags pack expand;
+    let _       := memory_sizes pack expand;
+    let _       := constants pack expand;
+    let _       := calls pack expand;
+    let _       := frame_pairs pack expand;
+    let _       := invalid_pairs pack expand;
+    let _       := short_branches pack expand;
+    let _       := medium_branches pack expand;
+    let _       := address_limit pack expand;
+    let _       := invalid_images pack;
+    let _       := invalid_archives expand;
+    let _       := seed_image pack expand;
+    let _       := binder_input tools;
+    let _       := compact_opcodes (arg 2) tools;
+    let _       := compact_process (arg 2);
+    let _       := compact_swaps (arg 2) tools;
+    let _       := package_tests (arg 2) tools pack expand;
+    out (literal "Native tool archive payloads passed.\n")
+  )
+
+let all_tags :=
+  | (pack expand : u32) : u32 -> (
+    let first    := literal "\x00\x14\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b";
+    let branches := literal "\x0c\x00\x00\x0d\x00\x00\x0e\x00\x00";
+    let last     := literal "\x0f\x10\x11\x12\x13";
+    let expected := cat first branches last;
+    codec_case pack expand (opcodes (alloc 100) 0) expected
   )
 
 // Image and payload both name the memory of the program in MiB.
@@ -19,14 +61,11 @@ let sized_case :=
     ensure (same result image) "Unexpected expanded image.\n"
   )
 
-let codec_case := sized_case "\x01"
-
-let memory_sizes :=
-  | (pack expand : u32) -> (
-    let halt := literal (alloc 5);
-    let code := literal (alloc 1);
-    let _    := sized_case "\x04" pack expand halt code;
-    sized_case "\x0f" pack expand halt code
+let counted :=
+  | (count : u32, payload : u32) : u32 -> (
+    let header := alloc 4;
+    let _      := store_word header 0 count;
+    append (literal header) payload
   )
 
 let opcodes :=
@@ -37,17 +76,16 @@ let opcodes :=
       opcodes records (op + 1)
     )
 
-let all_tags :=
-  | (pack expand : u32) -> (
-    let first    := literal "\x00\x14\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b";
-    let branches := literal "\x0c\x00\x00\x0d\x00\x00\x0e\x00\x00";
-    let last     := literal "\x0f\x10\x11\x12\x13";
-    let expected := cat first branches last;
-    codec_case pack expand (opcodes (alloc 100) 0) expected
+let memory_sizes :=
+  | (pack expand : u32) : u32 -> (
+    let halt := literal (alloc 5);
+    let code := literal (alloc 1);
+    let _    := sized_case "\x04" pack expand halt code;
+    sized_case "\x0f" pack expand halt code
   )
 
 let constants :=
-  | (pack expand : u32) -> (
+  | (pack expand : u32) : u32 -> (
     let small := literal "\x01\x87\x00\x00\x00\x01\x88\x00\x00\x00";
     let large := literal "\x01\xff\xff\xff\xff\x01\x78\x56\x34\x12";
     let short := literal "\x9b\x01\x88\x00\x00\x00";
@@ -58,7 +96,7 @@ let constants :=
   )
 
 let calls :=
-  | (pack expand : u32) -> (
+  | (pack expand : u32) : u32 -> (
     let low     := literal "\x0e\x41\x00\x00\x00\x0e\x42\x00\x00\x00";
     let high    := literal "\x0e\x5f\x00\x00\x00\x0e\x60\x00\x00\x00";
     let records := cat low high (literal (alloc (93 * 5)));
@@ -66,42 +104,49 @@ let calls :=
     codec_case pack expand records (append tags (literal (alloc 93)))
   )
 
-// PCs 0..3 exercise both ends of both short ranges. PCs 4 and 5
-// jump sixteen records. PCs 6 and 7 jump to themselves or backwards.
-let short_branches :=
-  | (pack expand : u32) -> (
-    let jumps   := literal "\x0c\x01\x00\x00\x00\x0c\x10\x00\x00\x00";
-    let zeros   := literal "\x0d\x03\x00\x00\x00\x0d\x12\x00\x00\x00";
-    let far     := literal "\x0c\x14\x00\x00\x00\x0d\x15\x00\x00\x00";
-    let back    := literal "\x0c\x06\x00\x00\x00\x0d\x06\x00\x00\x00";
-    let records := cat (cat jumps zeros far) back (literal (alloc (14 * 5)));
-    let small   := literal "\xe2\xf0\xf1\xff";
-    let wide    := literal "\x9e\x00\x9f\x00\x0c\x06\x00\x0d\x06\x00";
-    codec_case pack expand records (cat small wide (literal (alloc 14)))
+// Jump into the second instruction of a pair. After both ranges,
+// a short jump at PC 9 targets PC 11. Flush the final pending zero.
+let frame_pairs :=
+  | (pack expand : u32) : u32 -> (
+    let zero      := instruction 1  0;
+    let last      := instruction 1  124;
+    let store     := instruction 14 4;
+    let load      := instruction 14 65;
+    let stores    := cat (append      zero store) last   store;
+    let loads     := cat (append      zero load)  last   load;
+    let start     := cat (instruction 12   2)     stores loads;
+    let unaligned := append (instruction 1 3)   load;
+    let large     := append (instruction 1 128) store;
+    let next      := cat (instruction 12 11) unaligned large;
+    let tail      := cat (literal (alloc (50 * 5))) zero zero;
+    let records   := cat start next tail;
+    let tags      := literal "\xe3\xa0\xbf\xc0\xdf\xe3\x17\xe1\x94\xe0";
+    let expected  := cat tags (literal (alloc 50)) (literal "\x14\x14");
+    codec_case pack expand records expected
   )
 
-// Both jumps at distance 271 fit. Distance 272 needs an absolute target.
-let medium_branches :=
-  | (pack expand : u32) -> (
-    let jumps   := literal "\x0c\x0f\x01\x00\x00\x0d\x10\x01\x00\x00";
-    let far     := literal "\x0c\x12\x01\x00\x00\x0d\x13\x01\x00\x00";
-    let word    := literal "\x01\x00\x01\x00\x00";
-    let records := cat jumps far word;
-    let tags    := literal "\x9e\xff\x9f\xff\x0c\x12\x01\x0d\x13\x01\x9d";
-    let image   := append records (literal (alloc (271 * 5)));
-    codec_case pack expand image (append tags (literal (alloc 271)))
+let instruction :=
+  | (op operand : u32) : u32 -> (
+    let record := alloc 5;
+    let _      := put (record, 0, op);
+    let _      := store_word record 1 operand;
+    literal record
   )
 
-// When a program writes. The encoder may have streamed a prefix before it
-// fails, and its caller discards that stream. The others withhold every
-// byte until their entire input is valid.
-let output_order := (
-  | streamed
-  | withheld
-)
+let invalid_pairs :=
+  | (pack expand : u32) : u32 -> (
+    let prefix  := append (literal "LB0\x01") (instruction 1 0);
+    let _       := reject pack (append prefix (instruction 14 4))  streamed;
+    let _       := reject pack (append prefix (instruction 14 65)) streamed;
+    let _       := reject expand (counted (4, literal "\x01\xa0\x00\x00")) withheld;
+    let missing := append (literal "\x01\xc0") (literal (alloc 63));
+    let _       := reject expand (counted (65, missing)) withheld;
+    let extra   := literal "\x01\x00\x00\x00\x00\xa0";
+    reject expand (counted (5, extra)) withheld
+  )
 
 let reject :=
-  | (exe input : u32) (order : output_order) -> (
+  | (exe input : u32) (order : output_order) : u32 -> (
     let fd     := io_result (host_memfd "case\x00");
     let _      := emit_data fd input;
     let _      := position_fd fd 0;
@@ -114,8 +159,34 @@ let reject :=
       | withheld -> ensure (length output = 0) "Partial image escaped.\n"
   )
 
+// PCs 0..3 exercise both ends of both short ranges. PCs 4 and 5
+// jump sixteen records. PCs 6 and 7 jump to themselves or backwards.
+let short_branches :=
+  | (pack expand : u32) : u32 -> (
+    let jumps   := literal "\x0c\x01\x00\x00\x00\x0c\x10\x00\x00\x00";
+    let zeros   := literal "\x0d\x03\x00\x00\x00\x0d\x12\x00\x00\x00";
+    let far     := literal "\x0c\x14\x00\x00\x00\x0d\x15\x00\x00\x00";
+    let back    := literal "\x0c\x06\x00\x00\x00\x0d\x06\x00\x00\x00";
+    let records := cat (cat jumps zeros far) back (literal (alloc (14 * 5)));
+    let small   := literal "\xe2\xf0\xf1\xff";
+    let wide    := literal "\x9e\x00\x9f\x00\x0c\x06\x00\x0d\x06\x00";
+    codec_case pack expand records (cat small wide (literal (alloc 14)))
+  )
+
+// Both jumps at distance 271 fit. Distance 272 needs an absolute target.
+let medium_branches :=
+  | (pack expand : u32) : u32 -> (
+    let jumps   := literal "\x0c\x0f\x01\x00\x00\x0d\x10\x01\x00\x00";
+    let far     := literal "\x0c\x12\x01\x00\x00\x0d\x13\x01\x00\x00";
+    let word    := literal "\x01\x00\x01\x00\x00";
+    let records := cat jumps far word;
+    let tags    := literal "\x9e\xff\x9f\xff\x0c\x12\x01\x0d\x13\x01\x9d";
+    let image   := append records (literal (alloc (271 * 5)));
+    codec_case pack expand image (append tags (literal (alloc 271)))
+  )
+
 let address_limit :=
-  | (pack expand : u32) -> (
+  | (pack expand : u32) : u32 -> (
     let jump    := literal "\x0c\xff\xff\x00\x00";
     let records := append jump (literal (alloc (65535 * 5)));
     let packed  := append (literal "\x0c\xff\xff") (literal (alloc 65535));
@@ -124,14 +195,8 @@ let address_limit :=
     reject pack extra streamed
   )
 
-let invalid_record :=
-  | (pack : u32) (data : bytes) -> (
-    let halt := literal "LB0\x01\x00\x00\x00\x00\x00";
-    reject pack (append halt (literal data)) streamed
-  )
-
 let invalid_images :=
-  | (pack : u32) -> (
+  | (pack : u32) : u32 -> (
     let _ := reject pack (literal "LB0\x02")         streamed;
     let _ := reject pack (literal "LB0\x01")         streamed;
     let _ := reject pack (literal "LB0\x01\x01")     streamed;
@@ -148,12 +213,14 @@ let invalid_images :=
     invalid_record pack "\x0e\xff\xff\xff\xff"
   )
 
-let invalid_payload :=
-  | (expand : u32) (code : bytes) ->
-    reject expand (counted (1, append (literal "\x01") (literal code))) withheld
+let invalid_record :=
+  | (pack : u32) (data : bytes) : u32 -> (
+    let halt := literal "LB0\x01\x00\x00\x00\x00\x00";
+    reject pack (append halt (literal data)) streamed
+  )
 
 let invalid_archives :=
-  | (expand : u32) -> (
+  | (expand : u32) : u32 -> (
     let _ := reject expand (literal "\x01\x00\x00") withheld;
     let _ := reject expand (counted (0,     literal "\x01")) withheld;
     let _ := reject expand (counted (65537, literal "\x01")) withheld;
@@ -174,8 +241,12 @@ let invalid_archives :=
     invalid_payload expand "\xa1"
   )
 
+let invalid_payload :=
+  | (expand : u32) (code : bytes) : u32 ->
+    reject expand (counted (1, append (literal "\x01") (literal code))) withheld
+
 let seed_image :=
-  | (pack expand : u32) -> (
+  | (pack expand : u32) : u32 -> (
     let image  := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let count  := (length image - 4) / 5;
     let packed := run_filter pack image;
@@ -183,62 +254,66 @@ let seed_image :=
     ensure (same actual image) "C0 image changed during packing.\n"
   )
 
-let instruction :=
-  | (op operand : u32) -> (
-    let record := alloc 5;
-    let _      := put (record, 0, op);
-    let _      := store_word record 1 operand;
-    literal record
+let binder_input :=
+  | (tools : u32) : u32 -> (
+    let source := literal "lyren/build/native/bind_input.lyr";
+    let _      := assemble tools "trim" source;
+    let trim   := under tools "trim";
+    let _      := filtered trim 0;
+    let _      := reject trim (literal "//\x00") withheld;
+    reject trim (literal "//\x80") withheld
   )
 
-// Jump into the second instruction of a pair. After both ranges,
-// a short jump at PC 9 targets PC 11. Flush the final pending zero.
-let frame_pairs :=
-  | (pack expand : u32) -> (
-    let zero      := instruction 1  0;
-    let last      := instruction 1  124;
-    let store     := instruction 14 4;
-    let load      := instruction 14 65;
-    let stores    := cat (append      zero store) last   store;
-    let loads     := cat (append      zero load)  last   load;
-    let start     := cat (instruction 12   2)     stores loads;
-    let unaligned := append (instruction 1 3)   load;
-    let large     := append (instruction 1 128) store;
-    let next      := cat (instruction 12 11) unaligned large;
-    let tail      := cat (literal (alloc (50 * 5))) zero zero;
-    let records   := cat start next tail;
-    let tags      := literal "\xe3\xa0\xbf\xc0\xdf\xe3\x17\xe1\x94\xe0";
-    let expected  := cat tags (literal (alloc 50)) (literal "\x14\x14");
-    codec_case pack expand records expected
-  )
+let filtered_count := 7
 
-let invalid_pairs :=
-  | (pack expand : u32) -> (
-    let prefix  := append (literal "LB0\x01") (instruction 1 0);
-    let _       := reject pack (append prefix (instruction 14 4))  streamed;
-    let _       := reject pack (append prefix (instruction 14 65)) streamed;
-    let _       := reject expand (counted (4, literal "\x01\xa0\x00\x00")) withheld;
-    let missing := append (literal "\x01\xc0") (literal (alloc 63));
-    let _       := reject expand (counted (65, missing)) withheld;
-    let extra   := literal "\x01\x00\x00\x00\x00\xa0";
-    reject expand (counted (5, extra)) withheld
-  )
+let filtered :=
+  | (trim i : u32) : u32 -> match i with
+    | _ when i = filtered_count -> 0
+    | _ -> (
+      let (input, kept) := filtered_at i;
+      let actual := run_filter trim (literal input);
+      let _      := ensure (same actual (literal kept)) "Changed binder tokens.\n";
+      filtered trim (i + 1)
+    )
 
-// Build LRP1 directly. Jump over five Const 0 imports at PCs 1..5.
-// These probes do not depend on the compiler choosing a particular layout.
-let process_prefix :=
-  | (_ : u32) -> (
-    let table  := alloc 20;
-    let _      := store_word table 0  1;
-    let _      := store_word table 4  2;
-    let _      := store_word table 8  3;
-    let _      := store_word table 12 4;
-    let _      := store_word table 16 5;
-    let header := cat (literal "LRP1") (literal table) (literal "LB0\x01");
-    let zero   := instruction 1 0;
-    let pair   := append zero zero;
-    let stubs  := cat pair pair zero;
-    cat header (instruction 12 6) stubs
+// The binder and C0 read what the input filter leaves. Strings and divisions
+// stay, comments and most blanks go. A space stays only where dropping it
+// would join two tokens, and the blanks in front of a line only where a block
+// can be open.
+let filtered_at : u32 -> (bytes, bytes) :=
+  | 0 -> (
+    "  // note\n\tlet text := \" // \" // note \n  / 2\n  /",
+    "\nlet text:=\" // \"\n/2\n/"
+  )
+  | 1 -> ("a b - > = = : = / / x\t( y )\n", "a b- >= =: =/ /x(y)\n")
+  | 2 -> ("x // \"\\\nlet s := \"a  b\"\n", "x\nlet s:=\"a  b\"\n")
+  | 3 -> ("// no newline", "")
+  | 4 -> (
+    "let f :=\n  | x -> // )\n    g (\n  y )\n    // )\n\n    z\n",
+    "let f:=\n  |x->\n    g(\n  y)\n    \n\n    z\n"
+  )
+  | 5 -> (
+    "let a :=\n  b\n  | c\n let d := (\n  1 )\nlet e := (\n  2 )\n",
+    "let a:=\n  b\n  |c\n let d:=(\n  1)\nlet e:=(\n2)\n"
+  )
+  | _ -> ("f (g :=\r\n  h) i\r\n  j\r\n", "f(g:=\n  h)i\nj\n")
+
+// Every opcode has code. The first run of the lowerer finds each address and
+// the second one writes, so both have to agree on the length of the code.
+// What follows it starts a block, 64 bytes each behind the header.
+let compact_opcodes :=
+  | (work tools : u32) : u32 -> (
+    let exe     := under work "opcodes";
+    let image   := append (literal "LB0\x01") (stepped 0 0);
+    let filter  := run_filter (under tools "filter") image;
+    let _       := final_jump (buffer filter) 832;
+    let _       := save_mode exe filter 448;
+    let _       := ensure (length (must_run exe 0 0) = 0) "An opcode ran.\n";
+    let input   := append (process_prefix 0) (stepped 0 6);
+    let process := run_filter (under work "link") input;
+    let _       := final_jump (buffer process) 832;
+    let _       := save_mode exe process 448;
+    ensure (length (must_run exe 0 0) = 0) "A process opcode ran.\n"
   )
 
 // Branch over each opcode in turn. The records from op to the last opcode
@@ -273,54 +348,25 @@ let filled :=
     | _ when get (elf, i) = 144 -> filled elf (i + 1)
     | _                         -> false
 
-// Every opcode has code. The first run of the lowerer finds each address and
-// the second one writes, so both have to agree on the length of the code.
-// What follows it starts a block, 64 bytes each behind the header.
-let compact_opcodes :=
-  | (work tools : u32) -> (
-    let exe     := under work "opcodes";
-    let image   := append (literal "LB0\x01") (stepped 0 0);
-    let filter  := run_filter (under tools "filter") image;
-    let _       := final_jump (buffer filter) 832;
-    let _       := save_mode exe filter 448;
-    let _       := ensure (length (must_run exe 0 0) = 0) "An opcode ran.\n";
-    let input   := append (process_prefix 0) (stepped 0 6);
-    let process := run_filter (under work "link") input;
-    let _       := final_jump (buffer process) 832;
-    let _       := save_mode exe process 448;
-    ensure (length (must_run exe 0 0) = 0) "A process opcode ran.\n"
-  )
-
-// Swap preserves both full words. Subtracting 65536 after the
-// exchange makes a truncated value trap at Write instead of printing A.
-let swap_case :=
-  | (exe lower header : u32) -> (
-    let left     := instruction 1 65601;
-    let operands := cat left (instruction 1 66) (instruction 4 0);
-    let high     := instruction 1 65536;
-    let subtract := append high (instruction 6 0);
-    let output   := cat (instruction 19 0) (instruction 19 0) (instruction 0 0);
-    let body     := cat operands subtract output;
-    let _        := save_mode exe (run_filter lower (append header body)) 448;
-    let _        := ensure (is (must_run exe 0 0) "AB") "Swap changed a word.\n";
-    let short    := cat (instruction 1 1) (instruction 4 0) (instruction 0 0);
-    let _        := save_mode exe (run_filter lower (append header short)) 448;
-    let _        := ensure (capture_in exe 0 0 = 1) "Swap accepted one word.\n";
-    ensure (length (stream 1) = 0) "Swap underflow printed output.\n"
-  )
-
-let compact_swaps :=
-  | (work tools : u32) -> (
-    let exe := under work "compact-swap";
-    let _   := swap_case exe (under tools "filter") (literal "LB0\x01");
-    // Drop the descriptor left by select_output before checking underflow.
-    let select := cat (instruction 1 1) (instruction 14 4) (instruction 2 0);
-    let header := append (process_prefix 0) select;
-    swap_case exe (under work "link") header
+// Build LRP1 directly. Jump over five Const 0 imports at PCs 1..5.
+// These probes do not depend on the compiler choosing a particular layout.
+let process_prefix :=
+  | (_ : u32) : u32 -> (
+    let table  := alloc 20;
+    let _      := store_word table 0  1;
+    let _      := store_word table 4  2;
+    let _      := store_word table 8  3;
+    let _      := store_word table 12 4;
+    let _      := store_word table 16 5;
+    let header := cat (literal "LRP1") (literal table) (literal "LB0\x01");
+    let zero   := instruction 1 0;
+    let pair   := append zero zero;
+    let stubs  := cat pair pair zero;
+    cat header (instruction 12 6) stubs
   )
 
 let compact_process :=
-  | (work : u32) -> (
+  | (work : u32) : u32 -> (
     let link   := under work "link";
     let prefix := process_prefix 0;
     // PCs 6..8 select stdout and branch to a return underflow on zero.
@@ -344,75 +390,30 @@ let compact_process :=
     reject link (append prefix (instruction 12 7)) withheld
   )
 
-// The binder and C0 read what the input filter leaves. Strings and divisions
-// stay, comments and most blanks go. A space stays only where dropping it
-// would join two tokens, and the blanks in front of a line only where a block
-// can be open.
-let filtered_at :=
-  | 0 -> (
-    "  // note\n\tlet text := \" // \" // note \n  / 2\n  /",
-    "\nlet text:=\" // \"\n/2\n/"
-  )
-  | 1 -> ("a b - > = = : = / / x\t( y )\n", "a b- >= =: =/ /x(y)\n")
-  | 2 -> ("x // \"\\\nlet s := \"a  b\"\n", "x\nlet s:=\"a  b\"\n")
-  | 3 -> ("// no newline", "")
-  | 4 -> (
-    "let f :=\n  | x -> // )\n    g (\n  y )\n    // )\n\n    z\n",
-    "let f:=\n  |x->\n    g(\n  y)\n    \n\n    z\n"
-  )
-  | 5 -> (
-    "let a :=\n  b\n  | c\n let d := (\n  1 )\nlet e := (\n  2 )\n",
-    "let a:=\n  b\n  |c\n let d:=(\n  1)\nlet e:=(\n2)\n"
-  )
-  | _ -> ("f (g :=\r\n  h) i\r\n  j\r\n", "f(g:=\n  h)i\nj\n")
-
-let filtered_count := 7
-
-let binder_input :=
-  | (tools : u32) -> (
-    let source := literal "lyren/build/native/bind_input.lyr";
-    let _      := assemble tools "trim" source;
-    let trim   := under tools "trim";
-    let _      := filtered trim 0;
-    let _      := reject trim (literal "//\x00") withheld;
-    reject trim (literal "//\x80") withheld
+let compact_swaps :=
+  | (work tools : u32) : u32 -> (
+    let exe := under work "compact-swap";
+    let _   := swap_case exe (under tools "filter") (literal "LB0\x01");
+    // Drop the descriptor left by select_output before checking underflow.
+    let select := cat (instruction 1 1) (instruction 14 4) (instruction 2 0);
+    let header := append (process_prefix 0) select;
+    swap_case exe (under work "link") header
   )
 
-let filtered :=
-  | (trim i : u32) : u32 -> match i with
-    | _ when i = filtered_count -> 0
-    | _ -> (
-      let (input, kept) := filtered_at i;
-      let actual := run_filter trim (literal input);
-      let _      := ensure (same actual (literal kept)) "Changed binder tokens.\n";
-      filtered trim (i + 1)
-    )
-
-let main :=
-  | (_ : u32) -> (
-    let _       := initialize_driver 0;
-    let tools   := arg 1;
-    let _       := driver_unit tools "encode" "pack.lyr";
-    let decoder := literal "tests/compiler/archive/expand.lyr";
-    let _       := assemble tools "expand" decoder;
-    let pack    := under tools "encode";
-    let expand  := under tools "expand";
-    let _       := all_tags pack expand;
-    let _       := memory_sizes pack expand;
-    let _       := constants pack expand;
-    let _       := calls pack expand;
-    let _       := frame_pairs pack expand;
-    let _       := invalid_pairs pack expand;
-    let _       := short_branches pack expand;
-    let _       := medium_branches pack expand;
-    let _       := address_limit pack expand;
-    let _       := invalid_images pack;
-    let _       := invalid_archives expand;
-    let _       := seed_image pack expand;
-    let _       := binder_input tools;
-    let _       := compact_opcodes (arg 2) tools;
-    let _       := compact_process (arg 2);
-    let _       := compact_swaps (arg 2) tools;
-    let _       := package_tests (arg 2) tools pack expand;
-    out (literal "Native tool archive payloads passed.\n")
+// Swap preserves both full words. Subtracting 65536 after the
+// exchange makes a truncated value trap at Write instead of printing A.
+let swap_case :=
+  | (exe lower header : u32) : u32 -> (
+    let left     := instruction 1 65601;
+    let operands := cat left (instruction 1 66) (instruction 4 0);
+    let high     := instruction 1 65536;
+    let subtract := append high (instruction 6 0);
+    let output   := cat (instruction 19 0) (instruction 19 0) (instruction 0 0);
+    let body     := cat operands subtract output;
+    let _        := save_mode exe (run_filter lower (append header body)) 448;
+    let _        := ensure (is (must_run exe 0 0) "AB") "Swap changed a word.\n";
+    let short    := cat (instruction 1 1) (instruction 4 0) (instruction 0 0);
+    let _        := save_mode exe (run_filter lower (append header short)) 448;
+    let _        := ensure (capture_in exe 0 0 = 1) "Swap accepted one word.\n";
+    ensure (length (stream 1) = 0) "Swap underflow printed output.\n"
   )

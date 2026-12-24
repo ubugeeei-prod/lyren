@@ -2,141 +2,8 @@
 // An entry contains payload size, instruction count, two 32-byte SHA-256
 // digests (source key and expanded image) and packed instructions. Only the
 // driver carries an LRP4 prefix, included in the payload and image digest.
-let hex_digit :=
-  | (x : u32) -> match x with
-    | _ when x - 48 < 10 -> x - 48
-    | _ when x - 97 < 6  -> x - 87
-    | _                  -> fail "Invalid SHA-256 digit.\n"
-
-let digest_bytes :=
-  | (row result : bytes) (i : u32) : bytes -> match i with
-    | 32 -> result
-    | _  -> (
-      let high := hex_digit (get (row, i * 2));
-      let low  := hex_digit (get (row, i * 2 + 1));
-      let _    := put (result, i, high * 16 + low);
-      digest_bytes row result (i + 1)
-    )
-
-let digest :=
-  | (data : u32) -> (
-    let row := run_filter (literal "/usr/bin/sha256sum") data;
-    let _   := ensure (length row = 68) "Invalid SHA-256 row.\n";
-    literal (digest_bytes (buffer row) (alloc 32) 0)
-  )
 
 let entry_header := 72
-
-let pack_entry :=
-  | (pack key image prefix : u32) -> (
-    let code    := slice image prefix (length image);
-    let payload := run_filter pack code;
-    let data    := append (slice image 0 prefix) payload;
-    let header  := alloc 8;
-    let _       := store_word header 0 (length data);
-    let _       := store_word header 4 ((length code - 4) / 5);
-    let fields  := cat (literal header) key (digest image);
-    append fields data
-  )
-
-// Validate lengths before using any untrusted offset. A missing record,
-// stale key or changed image returns the empty handle, never a partial image.
-let unpack_entry :=
-  | (expand entry key prefix : u32) -> (
-    let end := length entry;
-    match end with
-      | _ when end < entry_header + prefix -> 0
-      | _ -> (
-        let header := buffer (slice entry 0 8);
-        let excess := entry_header + load_word header 0 - end;
-        let source := slice entry 8 40;
-        match excess with
-          | 0 when same source key -> restore_entry expand entry prefix
-          | _                      -> 0
-      )
-  )
-
-let restore_entry :=
-  | (expand entry prefix : u32) : u32 -> (
-    let start    := entry_header + prefix;
-    let table    := slice entry entry_header start;
-    let count    := slice entry 4 8;
-    let payload  := slice entry start (length entry);
-    let code     := run_filter expand (append count payload);
-    let image    := append table code;
-    let expected := slice entry 40 entry_header;
-    match image with
-      | _ when same expected (digest image) -> image
-      | _                                   -> 0
-  )
-
-let reject_prefixes :=
-  | (expand entry key n : u32) : u32 -> match n with
-    | _ when n = length entry -> 0
-    | _ -> (
-      let partial := slice entry 0 n;
-      let result  := unpack_entry expand partial key 0;
-      let _       := ensure (result = 0) "Accepted truncated archive entry.\n";
-      reject_prefixes expand entry key (n + 1)
-    )
-
-let damaged_entries :=
-  | (pack expand : u32) -> (
-    let image   := literal "LB0\x01\x00\x00\x00\x00\x00";
-    let key     := digest (literal "example");
-    let entry   := pack_entry pack key image 0;
-    let _       := reject_prefixes expand entry key 0;
-    let valid   := unpack_entry expand entry key 0;
-    let _       := ensure (same valid image) "Rejected complete archive entry.\n";
-    let changed := digest (literal "changed");
-    let stale   := unpack_entry expand entry changed 0;
-    let _       := ensure (stale = 0) "Accepted stale archive source.\n";
-    // Drop is well formed. Only checking the image digest can reject it.
-    let altered := append (slice entry 0 entry_header) (literal "\x01\x02");
-    let corrupt := unpack_entry expand altered key 0;
-    ensure (corrupt = 0) "Accepted modified archive payload.\n"
-  )
-
-// The two platform entries follow all shared filters. Only the last
-// entry needs process imports and a second link after expansion.
-let driver_slot :=
-  | (_ : u32) -> filter_count + 1
-
-let entry_count :=
-  | (_ : u32) -> driver_slot 0 + 1
-
-let unit_sources :=
-  | (i : u32) -> match i with
-    | _ when i < filter_count -> filter_spec i
-    | _ when i = filter_count -> ("darwin_arm64", darwin_sources 0)
-    | _                       -> ("lyren", driver_sources muted)
-
-let build_entry :=
-  | (work tools pack seed i : u32) -> (
-    let (name, paths) := unit_sources i;
-    let source := unit_text paths;
-    let key    := digest (cat seed (literal name) source);
-    let (image, prefix) := match i with
-      | _ when i = driver_slot 0 -> (bind_unit work tools source, 88)
-      | _                        -> (run_filter (under tools "c0_wide") source, 0);
-    let entry := pack_entry pack key image prefix;
-    (entry, key, image, prefix)
-  )
-
-// Stream the archive once. Each slot stores the entry handle filled by the
-// reader, source key, original image, import prefix length and cached image.
-let build_catalog :=
-  | (work tools pack seed fd : u32) (slots : bytes) (i : u32) : u32 -> match i with
-    | _ when i = entry_count 0 -> read_fd fd
-    | _ -> (
-      let (entry, key, image, prefix) := build_entry work tools pack seed i;
-      let at := i * 20;
-      let _  := emit_data fd entry;
-      let _  := store_word slots (at + 4)  key;
-      let _  := store_word slots (at + 8)  image;
-      let _  := store_word slots (at + 12) prefix;
-      build_catalog work tools pack seed fd slots (i + 1)
-    )
 
 // How a catalog reads: every slot has its entry, or a length or the end is
 // wrong.
@@ -144,79 +11,6 @@ let framing := (
   | indexed
   | malformed
 )
-
-let index_entries :=
-  | (data : u32) (slots : bytes) (pos i : u32) : framing -> (
-    let left := length data - pos;
-    match i with
-      | _ when i = entry_count 0   -> match left with
-        | 0 -> indexed
-        | _ -> malformed
-      | _ when left < entry_header -> malformed
-      | _ -> (
-        let header := buffer (slice data pos (pos + 4));
-        let n      := load_word header 0;
-        match n with
-          | _ when left - entry_header < n -> malformed
-          | _ -> (
-            let next := pos + entry_header + n;
-            let _    := store_word slots (i * 20) (slice data pos next);
-            index_entries data slots next (i + 1)
-          )
-      )
-  )
-
-let index_catalog :=
-  | (data : u32) (slots : bytes) : framing -> match length data with
-    | _ when length data < 4               -> malformed
-    | _ when is (slice data 0 4) "LRA\x08" -> index_entries data slots 4 0
-    | _                                    -> malformed
-
-let reject_catalog :=
-  | (data : u32) (slots : bytes) -> match index_catalog data slots with
-    | indexed   -> fail "Invalid catalog framing accepted.\n"
-    | malformed -> 0
-
-let lookup :=
-  | (expand : u32) (slots : bytes) (i : u32) -> match i with
-    | _ when i < entry_count 0 -> (
-      let at     := i * 20;
-      let cached := load_word slots (at + 16);
-      match cached with
-        | 0 -> (
-          let entry  := load_word slots at;
-          let key    := load_word slots (at + 4);
-          let prefix := load_word slots (at + 12);
-          let image  := unpack_entry expand entry key prefix;
-          let _      := store_word slots (at + 16) image;
-          image
-        )
-        | _ -> cached
-    )
-    | _                        -> 0
-
-let check_catalog :=
-  | (expand : u32) (slots : bytes) (i : u32) : u32 -> match i with
-    | _ when i = entry_count 0 ->
-      ensure (lookup expand slots i = 0) "Unexpected archive entry.\n"
-    | _ -> (
-      let original := load_word slots (i * 20 + 8);
-      let first    := lookup expand slots i;
-      let _        := ensure (same first original) "Archive round trip failed.\n";
-      let second   := lookup expand slots i;
-      let _        := ensure (first = second) "Archive entry decoded twice.\n";
-      check_catalog expand slots (i + 1)
-    )
-
-let show_size :=
-  | (n : u32) : u32 -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> show_size (n / 10);
-    let digit := alloc 1;
-    let _     := put (digit, 0, 48 + n % 10);
-    out (literal digit)
-  )
 
 let package_tests :=
   | (work tools pack expand : u32) -> (
@@ -247,4 +41,211 @@ let package_tests :=
     let _      := out (lf 0);
     let _      := ensure (length elf < 917505) "Driver exceeds 896 KiB.\n";
     ensure (bytes_used < 458753) "Tool archive exceeds 448 KiB.\n"
+  )
+
+let damaged_entries :=
+  | (pack expand : u32) : u32 -> (
+    let image   := literal "LB0\x01\x00\x00\x00\x00\x00";
+    let key     := digest (literal "example");
+    let entry   := pack_entry pack key image 0;
+    let _       := reject_prefixes expand entry key 0;
+    let valid   := unpack_entry expand entry key 0;
+    let _       := ensure (same valid image) "Rejected complete archive entry.\n";
+    let changed := digest (literal "changed");
+    let stale   := unpack_entry expand entry changed 0;
+    let _       := ensure (stale = 0) "Accepted stale archive source.\n";
+    // Drop is well formed. Only checking the image digest can reject it.
+    let altered := append (slice entry 0 entry_header) (literal "\x01\x02");
+    let corrupt := unpack_entry expand altered key 0;
+    ensure (corrupt = 0) "Accepted modified archive payload.\n"
+  )
+
+let digest :=
+  | (data : u32) : u32 -> (
+    let row := run_filter (literal "/usr/bin/sha256sum") data;
+    let _   := ensure (length row = 68) "Invalid SHA-256 row.\n";
+    literal (digest_bytes (buffer row) (alloc 32) 0)
+  )
+
+let digest_bytes :=
+  | (row result : bytes) (i : u32) : bytes -> match i with
+    | 32 -> result
+    | _  -> (
+      let high := hex_digit (get (row, i * 2));
+      let low  := hex_digit (get (row, i * 2 + 1));
+      let _    := put (result, i, high * 16 + low);
+      digest_bytes row result (i + 1)
+    )
+
+let hex_digit :=
+  | (x : u32) : u32 -> match x with
+    | _ when x - 48 < 10 -> x - 48
+    | _ when x - 97 < 6  -> x - 87
+    | _                  -> fail "Invalid SHA-256 digit.\n"
+
+let pack_entry :=
+  | (pack key image prefix : u32) : u32 -> (
+    let code    := slice image prefix (length image);
+    let payload := run_filter pack code;
+    let data    := append (slice image 0 prefix) payload;
+    let header  := alloc 8;
+    let _       := store_word header 0 (length data);
+    let _       := store_word header 4 ((length code - 4) / 5);
+    let fields  := cat (literal header) key (digest image);
+    append fields data
+  )
+
+let reject_prefixes :=
+  | (expand entry key n : u32) : u32 -> match n with
+    | _ when n = length entry -> 0
+    | _ -> (
+      let partial := slice entry 0 n;
+      let result  := unpack_entry expand partial key 0;
+      let _       := ensure (result = 0) "Accepted truncated archive entry.\n";
+      reject_prefixes expand entry key (n + 1)
+    )
+
+// Validate lengths before using any untrusted offset. A missing record,
+// stale key or changed image returns the empty handle, never a partial image.
+let unpack_entry :=
+  | (expand entry key prefix : u32) : u32 -> (
+    let end := length entry;
+    match end with
+      | _ when end < entry_header + prefix -> 0
+      | _ -> (
+        let header := buffer (slice entry 0 8);
+        let excess := entry_header + load_word header 0 - end;
+        let source := slice entry 8 40;
+        match excess with
+          | 0 when same source key -> restore_entry expand entry prefix
+          | _                      -> 0
+      )
+  )
+
+let restore_entry :=
+  | (expand entry prefix : u32) : u32 -> (
+    let start    := entry_header + prefix;
+    let table    := slice entry entry_header start;
+    let count    := slice entry 4 8;
+    let payload  := slice entry start (length entry);
+    let code     := run_filter expand (append count payload);
+    let image    := append table code;
+    let expected := slice entry 40 entry_header;
+    match image with
+      | _ when same expected (digest image) -> image
+      | _                                   -> 0
+  )
+
+let entry_count :=
+  | (_ : u32) : u32 -> driver_slot 0 + 1
+
+// The two platform entries follow all shared filters. Only the last
+// entry needs process imports and a second link after expansion.
+let driver_slot :=
+  | (_ : u32) : u32 -> filter_count + 1
+
+// Stream the archive once. Each slot stores the entry handle filled by the
+// reader, source key, original image, import prefix length and cached image.
+let build_catalog :=
+  | (work tools pack seed fd : u32) (slots : bytes) (i : u32) : u32 -> match i with
+    | _ when i = entry_count 0 -> read_fd fd
+    | _ -> (
+      let (entry, key, image, prefix) := build_entry work tools pack seed i;
+      let at := i * 20;
+      let _  := emit_data fd entry;
+      let _  := store_word slots (at + 4)  key;
+      let _  := store_word slots (at + 8)  image;
+      let _  := store_word slots (at + 12) prefix;
+      build_catalog work tools pack seed fd slots (i + 1)
+    )
+
+let build_entry :=
+  | (work tools pack seed i : u32) : (u32, u32, u32, u32) -> (
+    let (name, paths) := unit_sources i;
+    let source := unit_text paths;
+    let key    := digest (cat seed (literal name) source);
+    let (image, prefix) := match i with
+      | _ when i = driver_slot 0 -> (bind_unit work tools source, 88)
+      | _                        -> (run_filter (under tools "c0_wide") source, 0);
+    let entry := pack_entry pack key image prefix;
+    (entry, key, image, prefix)
+  )
+
+let unit_sources :=
+  | (i : u32) : (bytes, u32) -> match i with
+    | _ when i < filter_count -> filter_spec i
+    | _ when i = filter_count -> ("darwin_arm64", darwin_sources 0)
+    | _                       -> ("lyren", driver_sources muted)
+
+let reject_catalog :=
+  | (data : u32) (slots : bytes) : u32 -> match index_catalog data slots with
+    | indexed   -> fail "Invalid catalog framing accepted.\n"
+    | malformed -> 0
+
+let index_catalog :=
+  | (data : u32) (slots : bytes) : framing -> match length data with
+    | _ when length data < 4               -> malformed
+    | _ when is (slice data 0 4) "LRA\x08" -> index_entries data slots 4 0
+    | _                                    -> malformed
+
+let index_entries :=
+  | (data : u32) (slots : bytes) (pos i : u32) : framing -> (
+    let left := length data - pos;
+    match i with
+      | _ when i = entry_count 0   -> match left with
+        | 0 -> indexed
+        | _ -> malformed
+      | _ when left < entry_header -> malformed
+      | _ -> (
+        let header := buffer (slice data pos (pos + 4));
+        let n      := load_word header 0;
+        match n with
+          | _ when left - entry_header < n -> malformed
+          | _ -> (
+            let next := pos + entry_header + n;
+            let _    := store_word slots (i * 20) (slice data pos next);
+            index_entries data slots next (i + 1)
+          )
+      )
+  )
+
+let check_catalog :=
+  | (expand : u32) (slots : bytes) (i : u32) : u32 -> match i with
+    | _ when i = entry_count 0 ->
+      ensure (lookup expand slots i = 0) "Unexpected archive entry.\n"
+    | _ -> (
+      let original := load_word slots (i * 20 + 8);
+      let first    := lookup expand slots i;
+      let _        := ensure (same first original) "Archive round trip failed.\n";
+      let second   := lookup expand slots i;
+      let _        := ensure (first = second) "Archive entry decoded twice.\n";
+      check_catalog expand slots (i + 1)
+    )
+
+let lookup :=
+  | (expand : u32) (slots : bytes) (i : u32) : u32 -> match i with
+    | _ when i < entry_count 0 -> (
+      let at     := i * 20;
+      let cached := load_word slots (at + 16);
+      match cached with
+        | 0 -> (
+          let entry  := load_word slots at;
+          let key    := load_word slots (at + 4);
+          let prefix := load_word slots (at + 12);
+          let image  := unpack_entry expand entry key prefix;
+          let _      := store_word slots (at + 16) image;
+          image
+        )
+        | _ -> cached
+    )
+    | _                        -> 0
+
+let show_size :=
+  | (n : u32) : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> show_size (n / 10);
+    let digit := alloc 1;
+    let _     := put (digit, 0, 48 + n % 10);
+    out (literal digit)
   )
