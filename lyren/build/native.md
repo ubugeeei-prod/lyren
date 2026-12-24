@@ -59,7 +59,7 @@ cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,cla
 "$work/c0" < "$work/core.lyr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
+sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
 cat "$native/linux_x64.lyr" "$native/linux_process.lyr" > "$work/link.lyr"
 cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/driver.lyr"

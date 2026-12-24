@@ -78,7 +78,7 @@ Check the first four bytes before linking. No report imports are needed.
 
 ```
 C=lyren/bootstrap/c0/core
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$N/process_entry.lyr" > "$D/bind.lyr"
 cat "$N"/{linux_x64,linux_process}.lyr > "$D/link.lyr"
 ```

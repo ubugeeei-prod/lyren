@@ -39,7 +39,7 @@ D=$(mktemp -d)
 
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
 "$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
 "$D/c0" < "$D/link.lyr" > "$D/link.b0"

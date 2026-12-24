@@ -42,7 +42,7 @@ c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 "$seed" < "$c/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
+sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
 cat "$n"/{linux_x64,linux_process}.lyr | "$work/c0" | "$seed" > "$work/link"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 chmod 700 "$work/bind" "$work/link" "$work/trim"
