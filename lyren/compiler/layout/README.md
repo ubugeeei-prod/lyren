@@ -3,13 +3,13 @@
 [extents.lyr](extents.lyr) does the arithmetic of native profile 1 layouts
 under the rules in [24-layout.md](../../.x/spec/24-layout.md): the sizes
 of scalars, where a field goes and the codec of an option.
-[layout.lyr](layout.lyr), which follows it, computes the layouts of closed
-representation types. Both are plain S0, so C0 compiles them into any
-program that appends them. No front end produces these representation
-types yet. The next-dialect filters join extents.lyr alone and walk the
+[layout.lyr](layout.lyr) computes the layouts of closed representation
+types with it. Both are modules in plain S0, so C0 compiles them into any
+program that imports them. No front end produces these representation
+types yet. The next-dialect filters take extents.lyr alone and walk the
 [types that a source writes](../../elaborate/README.md#layout-queries)
-with [layouts.lyr](../../elaborate/layouts.lyr). Callers build them with the constructors, which spell the types as
-the specification does:
+with [layouts.lyr](../../elaborate/layouts.lyr). Callers build them with the
+constructors, which spell the types as the specification does:
 
 ```lyren
 let probe := option (option (fin 254))
@@ -67,7 +67,7 @@ Option declares none before some. `option_codec` chooses its encoding and
    The payload follows at its own alignment and the size rounds up to it.
    Tag codes from 2 on are spare.
 
-[read.lyr](read.lyr) reads foreign bytes before any typed value exists.
+[decode.lyr](decode.lyr) reads foreign bytes before any typed value exists.
 `read_masked (target, r, bytes, mask)` takes a mask of the same length
 that marks each initialized byte. An empty mask means that every byte is
 initialized, and `read_value (target, r, bytes)` passes one. The buffer
