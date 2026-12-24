@@ -111,6 +111,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_mixed | `i8 1 * u8 2`. | rejected type at `u8` |
 | int_word | `u8 (u32 3)`. | rejected type at `u32` |
 | int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
+| int_alone | `1 < 2 - 3`, which exact integers make false. | unsupported expression at `1` |
 | int_guessed | `u8 1 + n` after `let n := 3;`. | unsupported expression at `n` |
 | int_arm | The pattern `(-129)` of an `i8`. | rejected type at the pattern |
 | int_twice | The patterns `0` and `(-0)`. | unsupported expression at the second |
@@ -315,6 +316,7 @@ product_model and bounded_piped, whose runs give the same values and logs, and
 product_width, whose run gives 255, and rejects difference_left at the same
 offset. It accepts library_bits after the file of its module, and the run gives
 the same value and logs.
+It accepts int_alone, whose run gives `false`.
 It accepts wide_wrap, wide_order and
 wide_match, whose runs give the same values, and wide_option, wide_box,
 wide_more, wide_field, wide_bits, wide_inputs and wide_beyond, does not read

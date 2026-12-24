@@ -181,7 +181,7 @@ a rejection.
 | [upper_letter](cases/upper_letter.lyr) | inference_result | Nor is `T`, outside `a` to `z`: a scope error. |
 | [value_letter](cases/value_letter.lyr) | inference_result | An unbound `a` as a value is a scope error: only a signature introduces a parameter. |
 | [declared_letter](cases/declared_letter.lyr) | inference_result | A declared `a` resolves first and introduces no parameter: accepted. |
-| [nat_input](cases/nat_input.lyr) | inference_result | `nat`, a type of full Lyren that INF.APP.014 writes, is outside this prelude: unsupported `type`, never a scope error. |
+| [nat_input](cases/nat_input.lyr) | inference_result | `nat`, which INF.APP.014 writes too, types an input. |
 | [level_input](cases/level_input.lyr) | inference_result | `level`, which a universe parameter has as its type, is outside it as well. So is `usage`. |
 | [int_input](cases/int_input.lyr) | level_input | `int`, the exact integers of chapter 15, is outside it as well. |
 | [uint_input](cases/uint_input.lyr) | level_input | `uint 8`, which chapter 14 calls `u8` for short, is outside it as well. |
