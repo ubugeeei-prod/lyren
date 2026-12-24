@@ -15,10 +15,9 @@
 //   32  steps taken
 //   36  declaration count
 //   40  nesting depth
-//   44  snapshot bytes in use
+//   44  rows of the trail, see trail.lyr, or the row that the settling
+//       filter replays
 //   48  declarations being checked within one another
-//   52  the newest binding, counted from one, whose loan the value being
-//       computed may keep, see ownership.lyr
 //   56  effect variables made
 //   60  solutions in use
 //   64  first solution of the call being checked
@@ -30,18 +29,15 @@
 //   84  regions made
 //   88  capture floor: a clause value or future being checked captures the
 //       bindings below it
-//   92  attempt floor: a failure raised here drops the bindings from it on
-//       before its handler runs
 //   96  the sum whose payloads are being read, counted from one, see sums.lyr
 //   100 the nesting level, word 48, of that sum's check
 //   104 nonzero once a constructor that requests storage was used
-//   108 deferral floor: the value of a local being checked runs only where
-//       the local is used, and captures the bindings below it
-//   112 the newest binding, counted from one, whose loan a run of that
-//       value may raise
 //   116 the end of the type table
 //   120 the newest type parameter in scope, or zero, see find_parameter
 //   124 nonzero while a clause's signature may introduce a type parameter
+//
+// The settling filter keeps other words in its registers for ownership, see
+// replay.lyr.
 let elaborate_declaration_limit := 1024
 
 let elaborate_binding_limit     := 512
@@ -84,10 +80,7 @@ let elaborate_resolution_limit := 256
 
 let elaborate_resolution_base  := 99456
 
-// How many checks the settling filter is left, see defer.
-let elaborate_checks     := 102528
-
-let elaborate_arena_size := 102532
+let elaborate_arena_size       := 102528
 
 // Verdicts. A rejection names the violated rule. Unsupported input and an
 // exhausted limit are never rejections, so a test cannot pass by reaching
@@ -220,53 +213,6 @@ let unsupported :=
 let exhausted :=
   | (e : bytes) (limit at : u32) : u32 -> elaborate_fail e verdict_limit limit at
 
-// A check that the settling filter makes on the finished types, with where
-// it starts. Beside it goes what the check is about: the constructor,
-// counted from one, that a name in a pattern names, the end of a text whose
-// escapes must exist, the type of the subject that the arms of a match must
-// cover or the first field of a record, by its index, that may bind an
-// external function. The value of a numeral pattern must be one to read. A
-// payload of two words would take arena space for each check.
-let unsettled := (
-  | names_constructor u32
-  | reads_numeral u32
-  | escapes_text u32
-  | covers_subject u32
-  | declares_record u32
-)
-
-// A row of three words for each such check, in the syntax arena where the
-// parser kept its token rows, which no reader of a tree image uses. The rows
-// keep the order in which this filter came upon them, so the first check
-// that fails gives the verdict, also over a later one of this filter. A tree
-// of the parser leaves fewer checks than the 16,384 that fit. A crafted one
-// may exceed them.
-let unsettled_base := 65600
-
-let unsettled_words :=
-  | (check : unsettled) : (u32, u32) -> match check with
-    | names_constructor name -> (1, name)
-    | reads_numeral numeral  -> (2, numeral)
-    | escapes_text start     -> (3, start)
-    | covers_subject node    -> (4, node)
-    | declares_record index  -> (5, index)
-
-let defer :=
-  | (b e : bytes) (check : unsettled) (about : u32) : u32 -> (
-    let index := load_word e elaborate_checks;
-    let row   := unsettled_base + index * 12;
-    match index with
-      | _ when elaborate_failed e -> 0
-      | 16384 -> exhausted e limit_checks 0
-      | _     -> (
-        let (kind, start) := unsettled_words check;
-        let _ := store_word b row kind;
-        let _ := store_word b (row + 4) start;
-        let _ := store_word b (row + 8) about;
-        store_word e elaborate_checks (index + 1)
-      )
-  )
-
 let clear_words :=
   | (e : bytes) (i stop : u32) : u32 -> match i < stop with
     | false -> 0
@@ -392,15 +338,6 @@ let binding_name :=
 
 let binding_type :=
   | (e : bytes) (index : u32) : u32 -> load_word e (binding_row index + 4)
-
-let load_half :=
-  | (e : bytes) (address : u32) : u32 -> get (e, address) + 256 * get (e, address + 1)
-
-let store_half :=
-  | (e : bytes) (address value : u32) : u32 -> (
-    let _ := put (e, address, value % 256);
-    put (e, address + 1, value / 256)
-  )
 
 let push_binding :=
   | (b e : bytes) (name ty : u32) : u32 -> (

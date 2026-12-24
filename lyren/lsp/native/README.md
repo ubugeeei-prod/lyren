@@ -28,8 +28,8 @@ in the order of its README. The builders compile these filters with the
 | `lsp_syntax` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `lsp/syntax.lyr`, `lsp/error_tokens.lyr`, `lsp/verdicts.lyr`, `lsp/outline.lyr`, `lsp/fixes.lyr` |
 | `lsp_hover` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `syntax/text.lyr`, `syntax/integers.lyr`, `syntax/numerals.lyr`, `syntax/decimal.lyr`, `lsp/literals.lyr` |
 | `lsp_check` | `syntax/arena.lyr`, `elaborate/tree.lyr`, then the files up to `main.lyr` in the [checker's order](../../elaborate/README.md) |
-| `lsp_settle` | the same up to `masks.lyr`, then the files up to `settle.lyr` in that order |
-| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
+| `lsp_settle` | the same up to `scope.lyr`, then the files up to `settle.lyr` in that order |
+| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `imports`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
 | `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr`, `fmt/next.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |

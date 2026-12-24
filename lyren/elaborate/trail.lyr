@@ -1,0 +1,167 @@
+// The trail of a check, which main.lyr writes into the checked image and the
+// settling filter replays, see replay.lyr. The checker finds types. What
+// only gives a verdict and changes no type leaves a row here instead: every
+// step that ownership needs and each check that can wait. The rows keep the
+// order in which the checker came upon them, so the first one that fails
+// gives the verdict, also over a later one of the checker.
+//
+// A row has two words. The first holds a node in its low 20 bits, the kind of
+// the row in the next five and in the top seven a step that followed the row,
+// or zero. The second holds what the row is about. Rows lie in the syntax
+// arena where the parser kept its token rows, which no reader of a tree image
+// uses. A tree of the parser has at most 16,384 tokens and leaves about one
+// row for each, or one for each name that is lent or bound. A crafted one may
+// exceed the 24,576 rows that fit.
+let trail_base  := 65600
+
+let trail_limit := 24576
+
+let trail_node  := 1048576
+
+let trail_step  := 33554432
+
+// Checks on the finished types: the constructor, counted from one, that a
+// name in a pattern names, a numeral pattern whose value must be one to read,
+// the end of a text whose escapes must exist, the type of the subject that
+// the arms of a match must cover and the first field of a record, by its
+// index, that may bind an external function. The fourth also ends its match.
+let row_constructor := 1
+
+let row_numeral     := 2
+
+let row_text        := 3
+
+let row_covers      := 4
+
+let row_record      := 5
+
+// Steps of ownership, see replay.lyr: a name bound to a type, the number of
+// bindings that stay, a use of a local as its index times four plus the mode,
+// an argument lent as lend_step codes it, the result of a call or a
+// projection, the payload of fail with its callee, a local with twice the
+// type of its value plus one if that runs later, and a subject just read.
+let row_binds   := 6
+
+let row_unbinds := 7
+
+let row_uses    := 8
+
+let row_lends   := 9
+
+let row_ends    := 10
+
+let row_raises  := 11
+
+let row_local   := 12
+
+let row_match   := 13
+
+// Checks on the types as they are at this point, see findings.lyr: a shift
+// count with the width, the left operand of == or !=, a recursive declaration
+// with its written type, the value of a storage scope, the bindings before a
+// pair pattern, an unknown name with the newest type parameter, the clause
+// of a sum and an import.
+let row_counts    := 14
+
+let row_operator  := 15
+
+let row_certifies := 16
+
+let row_storage   := 17
+
+let row_pairs     := 18
+
+let row_unknown   := 19
+
+let row_parameter := 20
+
+let row_import    := 21
+
+// Steps without an operand, which share the row before them: a value computed
+// apart begins or is dropped, a declaration, a guard and an attempt scope
+// begin and end, a value begins that runs later, the names of an arm's
+// pattern are bound, an arm ends and the fields of a record are bound.
+let step_opens   := 1
+
+let step_drops   := 2
+
+let step_enters  := 3
+
+let step_leaves  := 4
+
+let step_guard   := 5
+
+let step_guarded := 6
+
+let step_attempt := 7
+
+let step_handled := 8
+
+let step_defers  := 9
+
+let step_carries := 10
+
+let step_arm     := 11
+
+let step_fields  := 12
+
+// The first of the steps that lend the argument which the row before used.
+let step_lends := 16
+
+// How a use treats a place. A consuming use moves the value unless it
+// copies. A loan leaves the owner in place. A value that a sequence
+// discards, every element but the one that gives its value, is consumed
+// like any other, and no one reads its type.
+let use_consume   := 0
+
+let use_shared    := 1
+
+let use_exclusive := 2
+
+let use_discard   := 3
+
+let trail_row :=
+  | (index : u32) : u32 -> trail_base + index * 8
+
+// Only a crafted image has a node or an offset that takes more than 20 bits.
+let leave :=
+  | (b e : bytes) (kind node about : u32) : u32 -> (
+    let index := load_word e 44;
+    let row   := trail_row index;
+    match true with
+      | _ when elaborate_failed e           -> 0
+      | _ when index = trail_limit          -> exhausted e limit_checks 0
+      | _ when opposite (node < trail_node) -> unsupported e missing_complete_tree 0
+      | _ -> (
+        let _ := store_word b row (kind * trail_node + node);
+        let _ := store_word b (row + 4) about;
+        store_word e 44 (index + 1)
+      )
+  )
+
+// Add a step to the row before it, or to an empty one if that has a step.
+let note :=
+  | (b e : bytes) (step : u32) : u32 -> (
+    let last := trail_row (load_word e 44 - 1);
+    let word := load_word b last;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when word < trail_step  -> store_word b last (step * trail_step + word)
+      | _ -> (
+        let _ := leave b e 0 0 0;
+        note b e step
+      )
+  )
+
+// Bind a name, or drop the bindings from mark on, with a row that tells it.
+let bind_name :=
+  | (b e : bytes) (name ty : u32) : u32 -> (
+    let _ := leave b e row_binds name ty;
+    push_binding b e name ty
+  )
+
+let leave_names :=
+  | (b e : bytes) (mark : u32) : u32 -> (
+    let _ := leave b e row_unbinds 0 mark;
+    pop_bindings e mark
+  )

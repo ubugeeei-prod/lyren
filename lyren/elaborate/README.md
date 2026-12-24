@@ -19,18 +19,18 @@ parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `expressions.lyr`,
 [link.lyr](link.lyr), which link the [modules](#modules) of a unit, and
 [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
-compiler's limits with room for more rules. The first checks scopes,
-types, effects and ownership and writes a *checked image*. The second,
-the settling filter, reads that image with the tree image, makes the
-checks that need only finished types and prints the verdict.
+compiler's limits with room for more rules. The first checks scopes, types
+and effects and writes a *checked image* with the trail of its walk. The
+second, the settling filter, reads that image with the tree image, replays
+the trail to check ownership, makes the checks that need only types and
+prints the verdict.
 
 For the first, concatenate `lyren/syntax/arena.lyr`,
 [tree.lyr](tree.lyr), then these files in this order with one LF between
-files. The second starts with the first six of them.
+files. The second starts with the first eight of them.
 
 1. [arena.lyr](arena.lyr) holds the registers, tables, limits and verdicts
-   that the [group filter](#recursive-groups) shares, and the checks that
-   the settling filter makes, as the sum `unsettled`.
+   that the [group filter](#recursive-groups) shares.
 2. [words.lyr](words.lyr) names the codes of the prelude words and compares
    names. The [reference evaluator](../interpret/) shares it. The words
    are spelled once, as the table `install_prelude` of
@@ -39,16 +39,15 @@ files. The second starts with the first six of them.
 3. [print.lyr](print.lyr) writes text, decimals and words. The evaluator
    and the guard replay share it.
 4. [types.lyr](types.lyr) builds and reads type records.
-5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
-   which needs no type.
+5. [nodes.lyr](nodes.lyr) reads numerals, patterns, places and records in a
+   tree, which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets.
-7. [unify.lyr](unify.lyr) copies and unifies types.
-8. [candidates.lyr](candidates.lyr) selects a candidate of an overload set
-   by the head of its input.
-9. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
-10. [scope.lyr](scope.lyr) finds declarations and locals.
-11. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
-    places to calls and keeps the moved states that match arms start from.
+7. [trail.lyr](trail.lyr) names the rows of the trail and adds them.
+8. [scope.lyr](scope.lyr) finds declarations and locals.
+9. [unify.lyr](unify.lyr) copies and unifies types.
+10. [candidates.lyr](candidates.lyr) selects a candidate of an overload set
+    by the head of its input.
+11. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
 12. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
 13. [expressions.lyr](expressions.lyr) checks names, applications, groups,
@@ -65,43 +64,67 @@ files. The second starts with the first six of them.
 19. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-20. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
-    may copy.
+20. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 21. [variants.lyr](variants.lyr) checks the patterns on a sum.
 22. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
-The settling filter goes on after masks.lyr with these files.
+The settling filter goes on after scope.lyr with these files.
 
-1. [report.lyr](report.lyr) prints a verdict.
-2. [residues.lyr](residues.lyr) decides whether two numerals have one value.
-3. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
+1. [imports.lyr](imports.lyr) finds what is wrong with an import. The group
+   filter shares it.
+2. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
+   places to calls and keeps the moved states that match arms start from.
+3. [findings.lyr](findings.lyr) holds the checks that only give a verdict,
+   as that of a shift count or an unknown name.
+4. [replay.lyr](replay.lyr) replays the trail.
+5. [report.lyr](report.lyr) prints a verdict.
+6. [residues.lyr](residues.lyr) decides whether two numerals have one value.
+7. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
    is quoted, spells.
-4. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
+8. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
    subject and that each is reachable.
-5. [external.lyr](external.lyr) checks an external binding's metadata
+9. [external.lyr](external.lyr) checks an external binding's metadata
    record.
-6. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
-   the checks in the order in which the checker left them.
+10. [settle.lyr](settle.lyr) is the filter. It loads both images, has the
+    trail replayed and makes the checks on finished types.
 
-A rule belongs in the settling filter when it only reads types that the
-checker has finished and no later check depends on what it finds. Add a
-constructor to `unsettled` with what the check needs, call `defer` where
-the checker meets the form and match it in `settle_check`. The first
-check that fails gives the verdict, also over a verdict that the checker
-reached later, so the split does not change which error a unit reports.
+### Where a rule belongs
+
+A rule that chooses a type or an effect belongs in the checker. One that
+only gives a verdict belongs in the settling filter, where there is room,
+and so does all of ownership. The checker leaves such a rule a *row* with
+`leave`, which holds a node and one word that the check is about, or a
+*step* with `note`, which has no operand and shares the row before it. The
+rows keep the order of the walk, and the first one that fails gives the
+verdict, also over a verdict that the checker reached later, so moving a
+rule does not change which error a unit reports. The checker goes on as if
+the rule held.
+
+| The rule reads | Its place |
+| --- | --- |
+| The types as they are where the checker stands, the bindings or loans | `replay_row` or `replay_step` of [replay.lyr](replay.lyr) |
+| Types that later code may still fix, as the coverage of a match | `settle_row` of [settle.lyr](settle.lyr) |
+
+An unknown keeps how many rows the trail had when it was solved, and
+`resolve` takes it for unknown while an earlier row is replayed. So a
+check in the replay sees each type as the checker saw it. Name a new row or
+step in [trail.lyr](trail.lyr), match it by its number and leave it before
+the checker can reach a later verdict. The trail holds 24,576 rows, and a
+unit of 16,384 tokens, the most that the parser reads, should fit, so let
+an event without an operand be a step.
 
 Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-125,300 bytes and 32,400 tokens, the settling filter 51,200 bytes
-and 14,000 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
+110,000 bytes and 28,300 tokens, the settling filter 70,900 bytes
+and 19,500 tokens, and the parse filter 73,000 bytes and 20,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker the checked
-image `LTC1`, which [settle.lyr](settle.lyr) describes. The settling filter
+image `LTC2`, which [settle.lyr](settle.lyr) describes. The settling filter
 reads the checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `E` writes,
 for a unit that `C` accepts, the resolutions that the reference evaluator
@@ -287,7 +310,7 @@ or an exhausted limit is never a rejection.
 | `references` | 8,192 references between declarations, in the group filter |
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
 | `candidates` | 32 clauses of a function, an overload set or a nominal type's constructors |
-| `checks` | 16,384 checks left to the settling filter, which only a crafted image exceeds |
+| `checks` | 24,576 rows of the trail left to the settling filter, which only a crafted image exceeds |
 
 A clause compares its input's head with every earlier candidate, and
 each selection scans the candidates, uncounted by `steps`. Without this

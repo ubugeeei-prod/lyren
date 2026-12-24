@@ -109,6 +109,15 @@ let integer_signed := 65536
 // signature and the unknown that the latest use instantiated it with.
 let type_parameter := 42
 
+// The parameter of this name in the chain from parameter, or zero.
+// Register 120 keeps the newest one in scope. Each has a letter of its
+// own, so the chain has 26 links at most.
+let find_parameter :=
+  | (b e : bytes) (name parameter : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ when same_name b name (type_first e parameter) -> parameter
+    | _ -> find_parameter b e name (type_second e parameter)
+
 let float_type :=
   | (e : bytes) (t : u32) : bool -> type_kind e t - type_f16 < 4
 
@@ -208,13 +217,23 @@ let elaborate_begin :=
 let fresh_meta :=
   | (e : bytes) (at : u32) : u32 -> new_type e type_meta 0 0 0 at
 
-// Follow solved metavariables to the type they stand for.
+// Give an unknown its solution, stored in its first word, and never zero. Its
+// third word keeps how many rows the trail had then.
+let solve_unknown :=
+  | (e : bytes) (unknown ty : u32) : bool -> (
+    let _ := store_word e (unknown + 12) (load_word e 44);
+    0 < store_word e (unknown + 4) ty
+  )
+
+// Follow solved metavariables to the type they stand for. While the settling
+// filter replays a row, one that was solved later is still unknown.
 let resolve :=
   | (e : bytes) (t : u32) : u32 -> match true with
     | _ when t = 0 -> 0
     | _ when opposite (type_kind e t = type_meta) -> t
     | _ when type_first e t = 0 -> t
-    | _                         -> resolve e (type_first e t)
+    | _ when load_word e 44 < load_word e (t + 12) -> t
+    | _                                            -> resolve e (type_first e t)
 
 // Copying needs a capability. Scalars, shared loans and functions copy,
 // and an option, kind 7, when its payload does. A nominal type, 6, an
@@ -266,6 +285,12 @@ let holds_kind :=
         | true  -> holds_kind e inner kind
         | false -> false
   )
+
+// Whether a type holds a loan: a ref or a mut, kind 8 or 9.
+let holds_loan :=
+  | (e : bytes) (ty : u32) : bool -> match holds_kind e ty type_ref with
+    | true  -> true
+    | false -> holds_kind e ty type_mut
 
 // Whether the first word of a type of this kind holds a type that a use
 // instantiates: options, loans, arrows, futures, cells, slices, boxes,

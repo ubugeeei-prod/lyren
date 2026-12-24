@@ -60,7 +60,7 @@ let record_field :=
     let _       := match mark < earlier with
       | true  -> reject_rule e rule_scope (node_start b name)
       | false -> 0;
-    let _     := push_binding b e name ty;
+    let _     := bind_name b e name ty;
     let rest  := record_fields b e (next_sibling b element) mark;
     let field := new_type e type_field element ty rest (node_start b element);
     let _     := match field with
@@ -69,14 +69,6 @@ let record_field :=
     field
   )
 
-// No initializer may move an earlier field out of the record.
-let fields_kept :=
-  | (b e : bytes) (i : u32) : u32 -> match i = binding_count e with
-    | true  -> 0
-    | false -> match binding_moved e i with
-      | true  -> reject_rule e rule_ownership (node_start b (binding_name e i))
-      | false -> fields_kept b e (i + 1)
-
 // A record declaration is a nominal type over its fields. The settling
 // filter checks one that declares an external binding, see external.lyr.
 let record_type :=
@@ -84,9 +76,9 @@ let record_type :=
     let _      := store_word e 80 0;
     let mark   := binding_count e;
     let first  := record_fields b e (record_elements b value) mark;
-    let _      := fields_kept b e mark;
-    let _      := pop_bindings e mark;
-    let _      := defer b e (declares_record index) first;
+    let _      := note b e step_fields;
+    let _      := leave_names b e mark;
+    let _      := leave b e row_record index first;
     let at     := node_start b value;
     let record := new_type e type_record first 0 0 at;
     new_type e type_nominal index record 0 at
@@ -127,9 +119,11 @@ let project_field :=
     let receiver := first_child b node;
     let member   := next_sibling b receiver;
     let at       := node_start b node;
-    let kept     := load_word e 52;
-    let found    := resolve e (synth b e receiver use_shared);
-    let held     := match type_kind e found with
+    let _        := match how with
+      | 1 -> 0
+      | _ -> note b e step_opens;
+    let found := resolve e (synth b e receiver use_shared);
+    let held  := match type_kind e found with
       | 8 -> resolve e (type_first e found)
       | 9 -> resolve e (type_first e found)
       | _ -> found;
@@ -141,21 +135,11 @@ let project_field :=
       | _ when how = use_exclusive -> unsupported e missing_expression at
       | _ when how = use_shared    -> field_type e field
       | _ when copyable e (field_type e field) -> (
-        let _ := settle_loans e kept (field_type e field);
+        let _ := leave b e row_ends node (field_type e field);
         field_type e field
       )
       | _                                      -> unsupported e missing_expression at
   )
-
-// The place that a selection reads: p for p.name and for (p).name, so a
-// call's loan of p.name is a loan of p. An awaited future has moved by
-// then, so a loan of it never shows. Each selection takes a step.
-let projected_place :=
-  | (b e : bytes) (node : u32) : u32 -> match true with
-    | _ when opposite (selects b node) -> node
-    | _ when elaborate_step e 0 ->
-      projected_place b e (unwrapped b (first_child b node))
-    | _                         -> node
 
 // Search only the remaining declaration suffix. Skipping a default is
 // legal. A repeated or reordered field can never match again. Return the
