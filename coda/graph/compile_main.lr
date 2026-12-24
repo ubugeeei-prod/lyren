@@ -1,0 +1,184 @@
+// Compile a module of Wire v1 to WebAssembly. The output uses functions
+// with several results and the tail calls of WebAssembly 3.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.names
+
+let env.coda.graph.reader
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.graph.check
+
+let env.coda.graph.shape
+
+let env.coda.graph.binary
+
+let env.coda.graph.wasm
+
+// Four bytes for the length of each function's code.
+let sizes := wasm.room
+
+// A larger module could spend the budget of a native tool, which then ends
+// without an answer.
+let most_cells := 100000
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc (sizes + 4 * 4096);
+    let _ := reader.module b;
+    let _ := check.module b;
+    let _ := match cells.load4 b places.code_end < places.code + 2 * most_cells + 1 with
+      | true  -> 0
+      | false -> wasm.unsupported "size";
+    let count     := number b places.code 0;
+    let types     := places.other_code;
+    let functions := binary.number b count types |> signatures b places.code;
+    let exports   := binary.number b count functions |> indices b 0 count;
+    let shown     := cells.load b places.export_count;
+    let codes     := binary.number b shown exports |> export_names b 0 shown;
+    let end       := bodies b places.code 0 codes;
+    let _         := write_all "\x00asm\x01\x00\x00\x00" 0;
+    let _         := section b 1 types     functions;
+    let _         := section b 3 functions exports;
+    let _         := section b 7 exports   codes;
+    let _         := write 10;
+    let _         := total b 0 count (binary.width count) |> write_number;
+    let _         := write_number count;
+    write_bodies b 0 count codes
+  )
+
+// Number the functions in the order of the text.
+let number :=
+  | (b : bytes) (at n : u32) : u32 -> match at == cells.load4 b places.code_end with
+    | true  -> n
+    | false -> (
+      let _ := names.set_mark b (cells.load b at) n;
+      number b (after_function b at) (n + 1)
+    )
+
+let after_function :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let list := code.blocks b at;
+    after_blocks b (list + 2) (cells.load b list)
+  )
+
+let after_blocks :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let next := code.after_list b at |> code.ending b |> code.after_ending b;
+      after_blocks b next (left - 1)
+    )
+
+let signatures :=
+  | (b : bytes) (at to : u32) : u32 -> match at == cells.load4 b places.code_end with
+    | true  -> to
+    | false ->
+      binary.byte b 96 (wasm.checked to)
+        |> types_of b (code.inputs  b at)
+        |> types_of b (code.results b at)
+        |> signatures b (after_function b at)
+
+let types_of :=
+  | (b : bytes) (list to : u32) : u32 ->
+    binary.number b (cells.load b list) to
+      |> types_from b (list + 2) (code.after_list b list)
+
+let types_from :=
+  | (b : bytes) (at stop to : u32) : u32 -> match at == stop with
+    | true  -> to
+    | false -> binary.byte b (127 - cells.load b at) to |> types_from b (at + 2) stop
+
+let indices :=
+  | (b : bytes) (n count to : u32) : u32 -> match n == count with
+    | true  -> to
+    | false -> binary.number b n (wasm.checked to) |> indices b (n + 1) count
+
+let export_names :=
+  | (b : bytes) (k count to : u32) : u32 -> match k == count with
+    | true  -> to
+    | false -> (
+      let n    := names.exported b k;
+      let from := names.spelling b n;
+      let stop := text_end b from;
+      let name := binary.number b (stop - from) (wasm.checked to);
+      cells.copy b from stop name
+        |> binary.byte   b 0
+        |> binary.number b (names.mark b n)
+        |> export_names b (k + 1) count
+    )
+
+let text_end :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 0 -> at
+    | _ -> text_end b (at + 1)
+
+// The check fills the tables of one function, so it runs again before the
+// code of each.
+let bodies :=
+  | (b : bytes) (at n to : u32) : u32 -> match at == cells.load4 b places.code_end with
+    | true  -> to
+    | false -> (
+      let next  := check.function b at;
+      let count := code.blocks b at |> cells.load b;
+      let _     := match flow.order b 0 |> shape.find b count with
+        | shape.nested  -> 0
+        | shape.tangled -> wasm.unsupported "loop with two entries";
+      let end := wasm.body b at to;
+      let _   := cells.store4 b (sizes + 4 * n) (end - to);
+      bodies b next (n + 1) end
+    )
+
+let write_all :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      write_all text (i + 1)
+    )
+
+let write_number :=
+  | (n : u32) : u32 -> match n < 128 with
+    | true  -> write n
+    | false -> (
+      let _ := write (128 + n % 128);
+      write_number (n / 128)
+    )
+
+let write_range :=
+  | (b : bytes) (at stop : u32) : u32 -> match at == stop with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (b, at));
+      write_range b (at + 1) stop
+    )
+
+let section :=
+  | (b : bytes) (id at stop : u32) : u32 -> (
+    let _ := write id;
+    let _ := write_number (stop - at);
+    write_range b at stop
+  )
+
+let total :=
+  | (b : bytes) (n count sum : u32) : u32 -> match n == count with
+    | true  -> sum
+    | false -> (
+      let length := cells.load4 b (sizes + 4 * n);
+      total b (n + 1) count (sum + length + binary.width length)
+    )
+
+let write_bodies :=
+  | (b : bytes) (n count at : u32) : u32 -> match n == count with
+    | true  -> 0
+    | false -> (
+      let length := cells.load4 b (sizes + 4 * n);
+      let _      := write_number length;
+      let _      := write_range b at (at + length);
+      write_bodies b (n + 1) count (at + length)
+    )

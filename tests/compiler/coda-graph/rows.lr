@@ -1,0 +1,198 @@
+// Turn the rows of numbers.json into a module of Wire v1 with the export
+// `main`. For the input 0 it computes every row and returns 0, or else the
+// number of the first row whose result differs. For the number of a row
+// that has to trap, it reaches the operation of that row, which must not
+// return.
+//
+// The input is rows.txt and then the table. rows.txt has the parts of the
+// module: its start, a row with two inputs, one with a single input, one
+// that traps, and its end. Each part ends with %%, and a letter after %
+// stands for what differs between rows:
+//
+//   O  the operation          A  its first input    N  the row's number
+//   T  the type of its inputs B  its second input   S  its second block
+//   R  the type of its result C  its result         U  the block after it
+//
+// A digit counts values from the first one of the row.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.text
+
+// What the letters stand for. A number takes four bytes and a word of the
+// module eight.
+let number    := places.own
+
+let operation := places.own + 4
+
+let type      := places.own + 8
+
+let result    := places.own + 12
+
+let first     := places.own + 16
+
+let left      := places.own + 24
+
+let right     := places.own + 32
+
+let wanted    := places.own + 40
+
+let main :=
+  | (_ : u32) -> (
+    let b      := alloc places.extent;
+    let _      := words.install b;
+    let double := load b places.code;
+    let single := load b double;
+    let trap   := load b single;
+    let end    := load b trap;
+    let _      := load b end;
+    let _      := text.open b;
+    let _      := text.take b 91;
+    let _      := fill b places.code;
+    let _      := cells.store4 b first 1;
+    let _      := rows b double single trap 1;
+    fill b end
+  )
+
+// Keep a part of rows.txt with its end. Return the place after it.
+let load :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let x := read 0;
+    let _ := put (b, at, x);
+    match x with
+      | 37 -> (
+        let y := read 0;
+        let _ := put (b, at + 1, y);
+        match y with
+          | 37 -> at + 2
+          | _  -> load b (at + 2)
+      )
+      | _  -> load b (at + 1)
+  )
+
+let rows :=
+  | (b : bytes) (double single trap n : u32) : u32 -> (
+    let _     := cells.store4 b number n;
+    let count := match row b with
+      | two   -> (let _ := fill b double; 6)
+      | one   -> (let _ := fill b single; 5)
+      | traps -> (let _ := fill b trap; 6);
+    let _ := cells.load4 b first + count |> cells.store4 b first;
+    match text.after_item b with
+      | text.another  -> rows b double single trap (n + 1)
+      | text.finished -> 0
+  )
+
+let shape := (
+  | two
+  | one
+  | traps
+)
+
+let row :=
+  | (b : bytes) : shape -> (
+    let _  := text.take b 91;
+    let _  := text.string b;
+    let op := words.find b;
+    let _  := cells.store4 b operation op;
+    let _  := text.take b 44;
+    let _  := text.string b;
+    let _  := words.find b |> cells.store4 b type;
+    let _  := text.take b 44;
+    let _  := halves b type left;
+    let _  := text.take b 44;
+    match op < 18 with
+      | false -> (
+        let _ := match words.conversion_of op with
+          | words.wrap     -> cells.store4 b result words.i32
+          | words.extend_u -> cells.store4 b result words.i64
+          | words.extend_s -> cells.store4 b result words.i64;
+        let _ := halves b result wanted;
+        let _ := text.take b 93;
+        one
+      )
+      | true  -> (
+        let _ := match op < words.first_comparison with
+          | true  -> cells.load4 b type |> cells.store4 b result
+          | false -> cells.store4 b result words.i32;
+        let _ := halves b type right;
+        let _ := text.take b 44;
+        match text.peek b with
+          | 34 -> (
+            let _ := text.string b;
+            let _ := text.take b 93;
+            traps
+          )
+          | _  -> (
+            let _ := halves b result wanted;
+            let _ := text.take b 93;
+            two
+          )
+      )
+  )
+
+// Read a word of the type that is stored at a place.
+let halves :=
+  | (b : bytes) (type_at to : u32) : u32 -> (
+    let _ := text.signed b |> cells.store4 b to;
+    match cells.load4 b type_at - words.i32 with
+      | 0 -> 0
+      | _ -> (
+        let _ := text.take b 44;
+        text.signed b |> cells.store4 b (to + 4)
+      )
+  )
+
+let fill :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let x := get (b, at);
+    match x with
+      | 37 -> (
+        let hole := get (b, at + 1);
+        match hole with
+          | 37 -> 0
+          | _  -> (
+            let _ := fill_hole b hole;
+            fill b (at + 2)
+          )
+      )
+      | _  -> (
+        let _ := write x;
+        fill b (at + 1)
+      )
+  )
+
+let fill_hole :=
+  | (b : bytes) (hole : u32) : u32 -> match hole with
+    | 65 -> show b type   left
+    | 66 -> show b type   right
+    | 67 -> show b result wanted
+    | 78 -> cells.load4 b number |> text.decimal
+    | 79 -> cells.load4 b operation |> words.print b
+    | 82 -> cells.load4 b result    |> words.print b
+    | 83 -> text.decimal (2 * cells.load4 b number)
+    | 84 -> cells.load4 b type |> words.print b
+    | 85 -> text.decimal (2 * cells.load4 b number + 1)
+    | _  -> text.decimal (cells.load4 b first + hole - 48)
+
+let show :=
+  | (b : bytes) (type_at at : u32) : u32 -> (
+    let _ := cells.load4 b at |> signed;
+    match cells.load4 b type_at - words.i32 with
+      | 0 -> 0
+      | _ -> (
+        let _ := write 44;
+        cells.load4 b (at + 4) |> signed
+      )
+  )
+
+let signed :=
+  | (n : u32) : u32 -> match n < 2147483648 with
+    | true  -> text.decimal n
+    | false -> (
+      let _ := write 45;
+      text.decimal (0 - n)
+    )

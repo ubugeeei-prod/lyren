@@ -1,8 +1,11 @@
 // What the suites with a table of cases share: files, lines and their
-// parts, and programs built from a list of source files.
+// parts, programs built from a list of source files, and the engine.
 let load :=
-  | (path : bytes) : bytes -> (
-    let buffer := alloc 65536;
+  | (path : bytes) : bytes -> load_within 65536 path
+
+let load_within :=
+  | (room : u32) (path : bytes) : bytes -> (
+    let buffer := alloc room;
     slice buffer 0 (checked (read_file path buffer) path)
   )
 
@@ -43,4 +46,30 @@ let build_tool :=
     let _    := checked (host_close fd) unit;
     let _    := compile dir unit name;
     0
+  )
+
+let build_engine :=
+  | (dir : bytes) : u32 ->
+    build_tool dir "tests/compiler/wasm/engine_" "state run wide calls module entry"
+      "engine"
+
+// Invoke the request on DIR/case.wasm, and answer as an interpreter does.
+// The engine takes the module's size where the interpreter takes its fuel.
+// The results stand on the line after the outcome, which has twelve bytes.
+let engine_answer :=
+  | (dir request : bytes) : bytes -> (
+    let wasm   := load (append_bytes dir "case.wasm");
+    let export := slice request (find request 32 0) (size request);
+    let header := append_bytes (digits (size wasm)) (append_bytes export "\n");
+    let input  := append_bytes dir "engine.in";
+    let output := append_bytes dir "engine.out";
+    let _      := save input (append_bytes header wasm);
+    let _      := run dir (append_bytes dir "engine") input output false 0;
+    let result := load output;
+    match get (result, 0) with
+      | 72 when get (result, 12) == 10 -> "return\n"
+      | 72 -> append_bytes "return " (slice result 12 (size result))
+      | 84 -> "trap\n"
+      | 76 -> "limit\n"
+      | _  -> "refused\n"
   )

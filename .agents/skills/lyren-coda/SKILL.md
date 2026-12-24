@@ -36,9 +36,12 @@ and compare it with the emitted Wasm in the
 for each new behavior. Keep `inconclusive` apart from a result.
 
 [Wire v1](../../../coda/graph/README.md) has blocks, switches and tail calls.
-The [graph suite](../../../tests/compiler/coda-graph/) builds its verifier
-and its [interpreter](../../../coda/graph/README.md#run-a-module) and has a line
-for each refusal and each answer. A change of a rule starts in that page and in the
+The [graph suite](../../../tests/compiler/coda-graph/) builds its verifier,
+its [interpreter](../../../coda/graph/README.md#run-a-module) and its
+[compiler](../../../coda/graph/README.md#compile-a-module), and has a line for
+each refusal and each answer. It also compares the last two on
+[generated modules](../../../tests/compiler/coda-graph/README.md#generated-modules).
+Keep `unsupported` apart from a refusal. A change of a rule starts in that page and in the
 [execution rules](../../../coda/.x/spec/semantics.md#version-1).
 
 For a wire change update every producer, verifier, consumer and version

@@ -216,15 +216,54 @@ allows about 200,000 cheap transitions, and a division of `i64` words costs
 far more than others. A run of many of them can still end with status 1
 and no answer.
 
+## Compile a module
+
+[compile_main.lr](compile_main.lr) verifies a module and writes it as
+WebAssembly. The output exports the same names, has no imports and no
+memory, and uses functions with several results and the tail calls of
+WebAssembly 3.
+
+```sh
+"$work/compile" < coda/examples/sum.json > "$work/sum.wasm"
+```
+
+Every value has a local of its own, and an edge sets the inputs of its
+target after it has read all its operands. A signed division has code
+around it, since WebAssembly traps where the smallest number is divided
+by -1 and Coda does not. All other operations have an instruction that does
+the same.
+
+WebAssembly has no jump to any place, so [shape.lr](shape.lr) finds a
+nesting for the blocks. A block that several forward edges reach is a join.
+It stands behind a `block` inside of the block that dominates it, and an
+edge to it leaves that `block`. A block with an edge from behind opens a
+`loop`. Every other block has one edge to it and stands in place of that
+edge. A block that no path reaches is left out.
+
+A module that the verifier refuses gets the same line here. A valid one can
+still be more than this compiler does. Then it prints one of these lines
+and ends with status 1. This is no verdict about the module, and the
+interpreter runs it.
+
+| Answer | Reason |
+| --- | --- |
+| `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
+| `unsupported size` | The module has more than 100,000 cells, or its types, exports and code take more than 238,800 bytes |
+
+A WebAssembly engine has its own limit for the depth of calls. Where the
+interpreter says `inconclusive room`, an engine traps or stops at another
+depth.
+
 ## Files
 
-Each file is a module `env.coda.graph.NAME`, but for the two that end in
+Each file is a module `env.coda.graph.NAME`, but for the three that end in
 `_main`. A tool joins the ones it needs in this order.
 
 | Tool | Files |
 | --- | --- |
 | `check` | `places` to `check`, then `check_main` |
 | `run` | `places` to `run`, then `run_main` |
+| `compile` | `places` to `check`, `request`, `shape`, `binary`, `wasm`, `compile_main` |
 
 | File | Contents |
 | --- | --- |
@@ -242,6 +281,11 @@ Each file is a module `env.coda.graph.NAME`, but for the two that end in
 | [run.lr](run.lr) | The interpreter |
 | [check_main.lr](check_main.lr) | The program that verifies |
 | [run_main.lr](run_main.lr) | The program that runs |
+| [shape.lr](shape.lr) | The nesting of blocks for WebAssembly |
+| [binary.lr](binary.lr) | Numbers in the binary format |
+| [wasm.lr](wasm.lr) | One function as WebAssembly |
+| [compile_main.lr](compile_main.lr) | The program that compiles |
 
 The [graph suite](../../tests/compiler/coda-graph/) has a case for each
-code, for both sides of each limit and for each answer of the interpreter.
+code, for both sides of each limit and for each answer of the interpreter
+and the compiler.
