@@ -7,43 +7,117 @@ let find_parameter :=
     | _ when same_name b name (type_first e parameter) -> parameter
     | _ -> find_parameter b e name (type_second e parameter)
 
+// A walk over the parts of a type. Types share parts through unknowns that
+// are solved, as those that a use gives to type parameters, so a walk that
+// met a part once for each way to it could take exponential time. The
+// record of an unknown keeps the number of the latest walk behind its
+// solution, and then what that walk made of it. Register 56 holds the
+// number of the walk, which is zero until a clause binds an effect variable.
+let next_walk :=
+  | (e : bytes) : u32 -> match load_word e 56 with
+    | 0 -> 0
+    | _ -> store_word e 56 (load_word e 56 + 1)
+
+let walked :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
+    | 11 when 0 < load_word e 56 -> type_second e ty = load_word e 56
+    | _                          -> false
+
+let keep_walked :=
+  | (e : bytes) (ty made : u32) : u32 -> match type_kind e ty with
+    | 11 -> (
+      let _ := store_word e (ty + 8) (load_word e 56);
+      store_word e (ty + 12) made
+    )
+    | _  -> made
+
+let walk_into :=
+  | (e : bytes) (at : u32) : bool -> match elaborate_steps e 3 at with
+    | true  -> descend_by e 2 at
+    | false -> false
+
 // A use of a generic function gives each of its type parameters, kind 42,
 // an unknown of its own, as chapter 10 asks, and copies the types around
-// them. An unknown, 11, still open there, as in a domain of cell.set that
-// it returns, stays shared, since copying each occurrence apart would
-// split it. A set copies unchanged and no effect variable stays in such a
-// type. The second word of an arrow is a type too, and that of a loan is
-// its region. A parameter's third word keeps the unknown of its latest
-// use, this one's when it lies above base, where the type table ended as
-// the use began. store_word gives the word it stores. Each copy takes a
-// record, so the type limit bounds the walk.
+// them. A parameter's third word keeps the unknown of its latest use, this
+// one's when it lies above base, where the type table ended as the use
+// began. store_word gives the word it stores.
+let used_type :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let _ := next_walk e;
+    instantiate e ty (load_word e 12) at
+  )
+
+// The type of a use of any other function or of a local, which keeps its
+// type parameters. The effect variables in it belong to no call that is
+// still being checked: a signature or the clause itself writes the types of
+// a clause's inputs, and the value of a local has settled its calls.
+let renewed :=
+  | (e : bytes) (ty at : u32) : u32 -> match next_walk e with
+    | 0 -> ty
+    | _ -> instantiate e ty 0 at
+
+// The copy of a type for one use, or the type itself where nothing in it
+// belongs to the use. An unknown, 11, still open there, as in a domain of
+// cell.set that it returns, stays shared, since copying each occurrence
+// apart would split it, and a set stays as it is. The second word of an
+// arrow is a type too, and that of a loan is its region.
 let instantiate :=
   | (e : bytes) (ty base at : u32) : u32 -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
-    let made := load_word e (t + 12);
     match kind with
-      | 42 -> match made < base with
-        | false -> made
+      | 42 when base = 0 -> t
+      | 42 -> match type_effects e t < base with
+        | false -> type_effects e t
         | true  -> store_word e (t + 12) (fresh_meta e at)
       | _ when opposite (holds_part kind) -> t
-      | _ when opposite (descend e at)    -> 0
+      | _ when walked e ty                -> type_effects e ty
+      | _ when opposite (walk_into e at)  -> 0
       | _ -> (
         let first  := instantiate e (type_first e t) base at;
         let second := match holds_second kind with
           | true  -> instantiate e (type_second e t) base at
           | false -> type_second e t;
-        ascend e (new_type e kind first second (used_effects e made base at) at)
+        let latent := match kind with
+          | 10 -> used_effects e (type_effects e t) base at
+          | 14 -> used_effects e (type_effects e t) base at
+          | _  -> type_effects e t;
+        let kept := match true with
+          | _ when opposite (first = resolve e (type_first e t)) -> false
+          | _ when opposite (latent = type_effects e t)          -> false
+          | _ when holds_second kind -> second = resolve e (type_second e t)
+          | _                        -> true;
+        let made := match kept with
+          | true  -> t
+          | false -> new_type e kind first second latent at;
+        let copy := match type_kind e ty with
+          | 11 when opposite kept -> new_type e type_meta made 0 0 at
+          | _                     -> made;
+        ascend_by e 2 (keep_walked e ty copy)
       )
   )
 
-// The effects of a type that a use copies. A payload is a part of the type.
+// The effects of a type that a use copies. A payload is a part of the type,
+// and each effect variable that a call may solve becomes one of this use, so
+// two uses in one call are solved apart. The record of a variable names in
+// its first word the variable that the binder made, in its second the walk
+// that made it, and in its third the variable of its latest use.
 let used_effects :=
   | (e : bytes) (word base at : u32) : u32 -> (
-    let payload := payload_of word;
-    match payload with
-      | 0 -> word
-      | _ -> with_payload word (instantiate e payload base at)
+    let variable := effect_variable word;
+    let old      := variable * 16;
+    let walk     := load_word e 56;
+    match true with
+      | _ when is_payload variable ->
+        with_payload word (instantiate e (payload_of word) base at)
+      | _ when opposite (solvable e variable) -> word
+      | _ when type_second e (type_effects e old) = walk ->
+        effect_bits word + type_effects e old / 16 * effect_span
+      | _ -> (
+        let made := new_type e type_effect_variable (type_first e old) walk 0 at;
+        let _    := store_word e (old + 12) made;
+        effect_bits word + made / 16 * effect_span
+      )
   )
 
 // Whether two types are the same as they stand. Unlike unify it solves no
@@ -273,7 +347,8 @@ let unify :=
 // futures. A signature that fails only there is an effect error, not a
 // type error. The unifier compares them with effects set aside, so its
 // rules stay the only structural comparison. A failed signature rejects
-// the declaration, so the unknowns this comparison solves do not matter.
+// the declaration, so the unknowns this comparison solves do not matter
+// there. meet_result wants them solved.
 let same_shape :=
   | (e : bytes) (first second : u32) : bool -> (
     let _      := store_word e 72 1;
@@ -310,5 +385,5 @@ let select_by_domain :=
     match chosen with
       | _ when type_kind e domain = type_meta -> unselected e
       | 0 -> false
-      | _ -> unify e expected (type_first e chosen)
+      | _ -> unify e expected (renewed e (type_first e chosen) nowhere)
   )

@@ -1,8 +1,9 @@
 // Effect sets and variables. A binder {e : effect} makes a rigid variable
-// for the clause that binds it. A call never copies the callee's type: it
-// keeps its own solutions on a stack, so the callee's variables are solved
-// from the arguments of that call alone. A variable that no argument
-// solves stays in the effects of the call, unresolved, and no guard admits it.
+// for the clause that binds it. Each use of a function has variables of its
+// own, see used_effects, and a call solves them from its arguments: it keeps
+// what it finds on a stack and puts it into the type that it gives. A
+// variable that no argument solves stays in the effects of the call,
+// unresolved, and no guard admits it.
 
 // The effects of the computation being checked accumulate in one effect
 // word: a mask and at most one effect variable. A second variable leaves
@@ -138,27 +139,29 @@ let merge_words :=
     mask + variable * effect_span
   )
 
-let solve :=
-  | (e : bytes) (variable word : u32) : bool -> (
-    let found := find_solution e variable (load_word e 64);
-    let top   := load_word e 60;
-    let last  := elaborate_solution_base + elaborate_solution_limit * 8;
-    match true with
-      | _ when 0 < found -> (
-        let joined := merge_words e (load_word e (found + 4)) word;
-        let _      := store_word e (found + 4) joined;
-        true
-      )
-      | _ when last < top + 8 -> (
-        let _ := exhausted e limit_solutions 0;
-        false
-      )
+// A row of the stack holds what was found for its variable. A row whose
+// variable has allowance added holds effects that must admit all of that.
+let allowance := 8388608
+
+let add_row :=
+  | (e : bytes) (key word : u32) : u32 -> (
+    let top  := load_word e 60;
+    let last := elaborate_solution_base + elaborate_solution_limit * 8;
+    match last - top with
+      | 0 -> exhausted e limit_solutions 0
       | _ -> (
-        let _ := store_word e top variable;
+        let _ := store_word e top key;
         let _ := store_word e (top + 4) word;
-        let _ := store_word e 60 (top + 8);
-        true
+        store_word e 60 (top + 8)
       )
+  )
+
+let solve :=
+  | (e : bytes) (variable word : u32) : u32 -> (
+    let found := find_solution e variable (load_word e 64);
+    match found with
+      | 0 -> add_row e variable word
+      | _ -> store_word e (found + 4) (merge_words e (load_word e (found + 4)) word)
   )
 
 // Whether found effects lie within the expected ones. The state of any
@@ -179,26 +182,13 @@ let word_fits :=
       | _                       -> given = 0
   )
 
-// Effects agree when they are equal, when the expected one is a variable
-// this call may solve, or when the found effects fit within the expected
-// ones. A pure function fits where a wider effect is allowed. The variable
-// beside named effects stands for what they leave out, and a variable of
-// the found effects can absorb no effect that they name beside it.
-let unify_effects :=
-  | (e : bytes) (expected found : u32) : bool -> (
-    let wanted := effect_variable expected;
-    let known  := call_effects e found;
-    let given  := effect_variable known;
-    let named  := effect_bits     known;
-    let bound  := effect_bits     expected;
-    let rest   := known - named + mask_union named bound 1 - bound;
-    match true with
-      | _ when expected = found  -> true
-      | _ when solvable e wanted -> solve e wanted rest
-      | _ when opposite (mask_within named bound 1)       -> false
-      | _ when opposite (solvable e given)                -> word_fits known expected
-      | _ when find_solution e given (load_word e 64) = 0 -> solve e given expected
-      | _                                                 -> word_fits known expected
+// What found has beside the effects that bound names. The state of any
+// region covers that of one region.
+let left_out :=
+  | (e : bytes) (found bound : u32) : u32 -> (
+    let named := effect_bits bound;
+    let mask  := mask_union (effect_bits found) named 1 - named;
+    mask + joined_variable e found named * effect_span
   )
 
 // Whether a failure within one of a known payload has that payload. One of
@@ -231,23 +221,89 @@ let inferred_effects :=
       | _                                     -> word
   )
 
+// Effects agree when they are equal or when the found ones fit within the
+// expected ones. A pure function fits where a wider effect is allowed. A
+// variable of the expected ones that this call may solve takes what they
+// leave out, and one of the found ones is allowed no more than they name.
+let unify_effects :=
+  | (e : bytes) (expected found : u32) : bool -> match expected = found with
+    | true  -> true
+    | false -> (
+      let wanted := effect_variable expected;
+      let given  := effect_variable found;
+      let open   := solvable e given;
+      let known  := match open with
+        | true  -> effect_bits found
+        | false -> found;
+      let fits := match solvable e wanted with
+        | true  -> (
+          let _ := solve e wanted (left_out e known expected);
+          true
+        )
+        | false -> word_fits known expected;
+      let _ := match open with
+        | true  -> (
+          let _ := solve e given 0;
+          add_row e (allowance + given) expected
+        )
+        | false -> 0;
+      match fits with
+        | true  -> admits e (load_word e 64)
+        | false -> false
+    )
+
+// Whether each allowance from i on admits what was found for its variable.
+// A variable of the allowance takes what that leaves out, and then the walk
+// starts over, so it finds the least effects that satisfy every row.
+let admits :=
+  | (e : bytes) (i : u32) : bool -> match load_word e 60 - i with
+    | 0 -> true
+    | _ when load_word e i < allowance               -> admits e (i + 8)
+    | _ when opposite (elaborate_steps e 32 nowhere) -> false
+    | _ -> (
+      let bound  := load_word e (i + 4);
+      let found  := call_effects e ((load_word e i - allowance) * effect_span);
+      let wanted := effect_variable bound;
+      let known  := call_effects e (wanted * effect_span);
+      let grown  := merge_words e known (left_out e found bound);
+      let open   := solvable e wanted;
+      let fits   := match open with
+        | true  -> grown = known
+        | false -> word_fits found bound;
+      match true with
+        | _ when open -> match fits with
+          | true  -> admits e (i + 8)
+          | false -> (
+            let _ := solve e wanted grown;
+            admits e (load_word e 64)
+          )
+        | _ when opposite fits              -> false
+        | _ when payload_kept e found bound -> admits e (i + 8)
+        | _ -> 0 < unsupported e missing_effect_set nowhere
+    )
+
+// Whether effects within a bound fail with its payload, if it has one. Both
+// payloads are compared as they stand.
+let payload_kept :=
+  | (e : bytes) (found bound : u32) : bool -> match payload_of bound with
+    | 0 -> true
+    | _ when opposite (mask_has (effect_bits found) effect_fail) -> true
+    | _ -> same_index e (effect_variable found) (effect_variable bound)
+
 // The effects of saturating an arrow at this call. A solved variable is
-// replaced by its solution, and an unsolved one stays. The region of a
-// callee's loan input is solved by the state of what the call lends. A
-// payload that the arguments have solved, as that of fail x, stands for
-// its solution.
+// replaced by its solution, and an unsolved one stays, under the name that
+// its binder gave it. The region of a callee's loan input is solved by the
+// state of what the call lends. A payload that the arguments have solved, as
+// that of fail x, stands for its solution.
 let call_effects :=
   | (e : bytes) (word : u32) : u32 -> (
     let variable := effect_variable word;
-    let settled  := match is_payload variable with
-      | true  -> resolve e (variable - first_payload) + first_payload
-      | false -> variable;
-    let free := match is_region variable with
-      | true  -> opposite (bound_here e variable (scope_floor e))
-      | false -> solvable e variable;
-    let found := match free with
-      | true  -> find_solution e variable (load_word e 64)
-      | false -> 0;
+    let found    := find_solution e variable (load_word e 64);
+    let settled  := match true with
+      | _ when is_payload variable     ->
+        resolve e (variable - first_payload) + first_payload
+      | _ when variable < first_region -> type_first e (variable * 16)
+      | _                              -> variable;
     let others := match is_region variable with
       | true  -> effect_bits word - effect_state
       | false -> effect_bits word;
@@ -256,55 +312,73 @@ let call_effects :=
       | _ -> merge_words e others (load_word e (found + 4))
   )
 
-// Whether every solution of the call from i on is pure.
-let solved_pure :=
-  | (e : bytes) (i : u32) : bool -> match true with
-    | _ when i = load_word e 60      -> true
-    | _ when 0 < load_word e (i + 4) -> false
-    | _                              -> solved_pure e (i + 8)
+// A type that outlives the rows from first on, as the function that a
+// partial application gives or the type of a name, takes in what they hold.
+let settle_rows :=
+  | (e : bytes) (ty first at : u32) : u32 -> match load_word e 60 - first with
+    | 0 -> 0
+    | _ -> (
+      let _ := next_walk e;
+      let _ := settle_effects e ty 0 at;
+      store_word e 60 first
+    )
 
-// A type that leaves the call, as the function of a partial application,
-// keeps what the call knows of its variables: the call's solutions end with
-// it, and a variable without one would fit any effects later. Return the
-// type itself when nothing in it changes. A function that still takes an
-// input with a solved variable may meet a wider effect there, which would
-// widen the solution, so it is unsupported unless the solution is pure,
-// which leaves the variable as open as before.
+// The records with a variable belong to this use, see used_effects, so they
+// change in place and every other type that holds them sees the solution.
+// inputs counts the inputs that a part stands in.
 let settle_effects :=
-  | (e : bytes) (ty at : u32) : u32 -> (
+  | (e : bytes) (ty inputs at : u32) : u32 -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
-    match true with
-      | _ when t = 0 -> 0
-      | _ when opposite (holds_part kind) -> t
-      | _ when opposite (descend e at)    -> 0
+    match kind with
+      | _ when opposite (holds_part kind) -> 0
+      | _ when walked e ty                -> 0
+      | _ when opposite (walk_into e at)  -> 0
       | _ -> (
-        let first  := settle_effects e (type_first e t) at;
-        let word   := type_effects e t;
-        let kept   := first = resolve e (type_first e t);
-        let second := match kind with
-          | 10 -> settle_effects e (type_second e t) at
-          | 44 -> settle_effects e (type_second e t) at
-          | _  -> type_second e t;
+        let within := match kind with
+          | 10 -> inputs + 1
+          | _  -> inputs;
+        let _      := keep_walked e ty 0;
+        let _      := ascend_by e 2 (settle_effects e (type_first e t) within at);
         let latent := match kind with
-          | _ when is_region (effect_variable word) -> word
-          | 10 -> call_effects e word
-          | 14 -> call_effects e word
-          | _  -> word;
-        let same := match kind with
-          | _ when opposite kept            -> false
-          | _ when opposite (latent = word) -> false
-          | 10 -> second = resolve e (type_second e t)
-          | 44 -> second = resolve e (type_second e t)
-          | _  -> true;
-        ascend e (match true with
-          | _ when same -> t
-          | _ when kept -> new_type e kind first second latent at
-          | _ when solved_pure e (load_word e 64) -> t
-          | _ when kind = type_arrow              -> unsupported e missing_effect_set at
-          | _ -> new_type e kind first second latent at
-        )
+          | 10 -> type_effects e t
+          | 14 -> type_effects e t
+          | _  -> 0;
+        let _ := match solvable e (effect_variable latent) with
+          | true  -> settle_word e t inputs at
+          | false -> 0;
+        match holds_second kind with
+          | true  -> settle_effects e (type_second e t) inputs at
+          | false -> 0
       )
+  )
+
+// A variable that an input names stays open, since a later argument may add
+// to what was found, unless an allowance admits no more than that. Effects
+// between what was found and a wider allowance have no one best choice, and
+// a word names one variable only, so both are unsupported.
+let settle_word :=
+  | (e : bytes) (t inputs at : u32) : u32 -> (
+    let word     := type_effects e t;
+    let variable := effect_variable word;
+    let own      := variable * effect_span;
+    let base     := load_word e 64;
+    let bound    := find_solution e (allowance + variable) base;
+    let closed   := match bound with
+      | _ when inputs = 0 -> true
+      | 0                 -> false
+      | _                 -> call_effects e own = load_word e (bound + 4);
+    let fits := match closed with
+      | true  -> true
+      | false -> (
+        let _ := solve e variable own;
+        match admits e base with
+          | true  -> effect_variable (call_effects e own) = variable
+          | false -> false
+      );
+    match fits with
+      | true  -> store_word e (t + 12) (call_effects e word)
+      | false -> unsupported e missing_effect_set at
   )
 
 // A computation of its own, as a declaration, a clause value, a future, a

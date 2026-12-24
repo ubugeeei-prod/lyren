@@ -412,16 +412,31 @@ inputs, type parameters, sums, records and overload sets.
   stands for, so a function with `/ log, e` never fits where pure is
   expected.
 - **Effect variables.** A variable is rigid in the clause that binds it.
-  A call never copies the callee's type: it keeps its own solutions on a
-  stack, and an argument's function type solves the callee's variable,
-  as `apply ready x` solves `e` to pure. The solutions end with the call,
-  so the type that it gives keeps them: `run noisy`, which still waits for
-  an input, has the effects of `noisy`. An input that comes later and
-  names the same variable could widen a solution that is not pure, so such
-  a partial application is unsupported. A variable that no argument
-  solves stays in the call's effects, so no guard and no bound without
-  it admits the call. A clause value keeps its body's effects latent
-  until a call.
+  Each use of a function has variables of its own, as
+  [chapter 10](../.x/spec/10-elaboration.md#check-a-known-domain) asks of
+  omitted parameters, so a call solves two uses of `run` among its arguments
+  apart. It keeps on a stack what each argument says of them. A function
+  adds its effects, as `apply ready x` solves `e` to pure, and a function
+  that takes one allows no more than its input names, as `use` in
+  `higher use noisy` allows none. The call takes the least effects that fit,
+  in any order of the arguments, and without any it is a type error.
+  The type that the call gives keeps them: `run noisy`, which still waits
+  for an input, has the effects of `noisy`. A variable that a later input
+  names stays open beside them, so `both noisy` takes a function of any
+  effects and logs whatever that does. A variable that no argument solves
+  stays in the call's effects, so no guard and no bound without it admits
+  the call. A clause value keeps its body's effects latent until a call.
+  [EFF.ROW](../.x/tests/effects/rows/solved.lyr) shows these.
+- **Open effects.** An argument may allow a variable more than the others
+  add while a later input names it. Then two types fit a partial
+  application, as when `size` takes a function that may log and runs none:
+  `both size` may wait for a pure function and be pure, or for one that logs
+  and log too. Neither is the better, and
+  [chapter 28](../.x/spec/28-computation.md#effects) asks for an annotation.
+  Here every such partial application is unsupported `effects`, also one
+  whose wider type would be the better. So is one whose type needs two
+  variables in one row, and a failure that meets a payload of another type
+  through a variable.
 - **Handlers.** `with h (e)` evaluates the handler `h` once, then checks
   `e` as a computation of its own, as
   [handler values](../.x/spec/28-computation.md#handler-values) asks.

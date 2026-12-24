@@ -171,6 +171,8 @@ a rejection.
 | [generic_result](cases/generic_result.lyr) | inference_result | `let f := \| (x : u32) -> none` used at option u32 and option bool: f's result keeps an unknown, so the first use is unsupported `generic`, never a type error at the second. |
 | [generic_failure](cases/generic_failure.lyr) | inference_result | A function that fails with `none`, captured as option u8 and as option u32: its failure keeps an unknown, so the first use is unsupported `effects`, never a type error at the second. |
 | [recursive_failure](cases/recursive_failure.lyr) | inference_result | A recursive call gives `a` the type string, so its failure is a string and no `a`: unsupported `effects`, never accepted under the row `fail a`. |
+| [effect_bounds](cases/effect_bounds.lyr) | inference_result | One argument lets an effect variable log and a later input names it, so two types fit the partial application: unsupported `effects`, never a rejection. |
+| [effect_payload](cases/effect_payload.lyr) | inference_result | One argument lets an effect variable fail with a string and the next one fails with a u32: unsupported `effects`, never accepted. |
 | [typed_result](cases/typed_result.lyr) | inference_result | With `: option u32` written, f holds no unknown and both uses check. |
 | [cell_result](cases/cell_result.lyr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
 | [wide_result](cases/wide_result.lyr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |
