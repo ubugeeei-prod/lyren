@@ -44,34 +44,34 @@ let reset_items :=
 let put_byte :=
   | (out : bytes) (c : u32) : u32 -> (
     let at := load_word out 0;
-    match at < size out with
-      | true  -> (
+    match at with
+      | _ when at < size out -> (
         let _ := put (out, at, c);
         store_word out 0 (at + 1)
       )
-      | false -> store_word out 4 1
+      | _                    -> store_word out 4 1
   )
 
 let put_text :=
-  | (out text : bytes) (i : u32) : u32 -> match i < size text with
-    | false -> 0
-    | true  -> (
+  | (out text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text -> 0
+    | _ -> (
       let _ := put_byte out (get (text, i));
       put_text out text (i + 1)
     )
 
 let put_decimal :=
   | (out : bytes) (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> put_decimal out (n / 10);
+    let _ := match n with
+      | _ when n < 10 -> 0
+      | _             -> put_decimal out (n / 10);
     put_byte out (48 + n % 10)
   )
 
 let put_span :=
-  | (out b : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> 0
-    | true  -> (
+  | (out b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
       let _ := put_byte out (source_byte b i);
       put_span out b (i + 1) end
     )
@@ -82,9 +82,9 @@ let locate :=
   | (out b : bytes) (offset : u32) : (u32, u32) -> (
     let target := within_source b offset;
     let from   := load_word out 12;
-    let (reached, line, column) := match target < from with
-      | true  -> advance b 0 target 0 0
-      | false -> advance b from target (load_word out 16) (load_word out 20);
+    let (reached, line, column) := match target with
+      | _ when target < from -> advance b 0 target 0 0
+      | _ -> advance b from target (load_word out 16) (load_word out 20);
     let _ := store_word out 12 reached;
     let _ := store_word out 16 line;
     let _ := store_word out 20 column;
@@ -153,7 +153,6 @@ let item_room :=
 let missing_message :=
   | (b : bytes) (node parent : u32) : bytes -> (
     let context := node_kind b parent;
-    let leading := first_child b parent = node;
     match node_detail b node with
       | 1  -> match context with
         | 23 -> "Expected a constructor after |"
@@ -163,13 +162,12 @@ let missing_message :=
         | 22 -> "Expected ; and the expression that the binding scopes over"
         | 28 -> "Expected a body in parentheses after the handler"
         | _  -> "Expected a clause body after ->"
-      | 4  -> match true with
-        | _ when context = 17 -> "Expected a subject after match"
-        | _ when context = 35 -> "Expected an expression in the hole"
-        | _ when context = 11 -> match leading with
-          | true  -> "Expected an operand"
-          | false -> "Expected a type after :"
-        | _                   -> "Expected an operand"
+      | 4  -> match context with
+        | 17 -> "Expected a subject after match"
+        | 35 -> "Expected an expression in the hole"
+        | 11 when first_child b parent = node -> "Expected an operand"
+        | 11 -> "Expected a type after :"
+        | _  -> "Expected an operand"
       | 5  -> match node_detail b parent with
         | 123 -> "Expected } to close the braces"
         | 91  -> "Expected ] to close the brackets"
@@ -192,9 +190,9 @@ let missing_message :=
 // handler, whose detail 14 is the code of an unexpected token, and N19 for
 // a kind that the editor does not name yet, apart from N15 and N20 on.
 let missing_code :=
-  | (detail : u32) : u32 -> match true with
+  | (detail : u32) : u32 -> match detail with
     | _ when detail < 14 -> detail
-    | _ when detail = 14 -> 16
+    | 14                 -> 16
     | _                  -> 19
 
 let value_message :=
@@ -275,16 +273,16 @@ let report_missing :=
 
 // The first byte from i on that is not a quote, or end.
 let quotes_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> end
-    | false -> match source_byte b i with
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match source_byte b i with
       | 34 -> quotes_end b (i + 1) end
       | _  -> i
 
 let indent_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> end
-    | false -> match source_byte b i with
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match source_byte b i with
       | 9  -> indent_end b (i + 1) end
       | 32 -> indent_end b (i + 1) end
       | _  -> i
@@ -298,27 +296,29 @@ let line_start :=
       | _  -> line_start b (i - 1)
 
 let spells_raw :=
-  | (b : bytes) (i : u32) : bool -> match source_byte b i = 114 with
-    | false -> false
-    | true  -> match source_byte b (i + 1) = 97 with
-      | false -> false
-      | true  -> source_byte b (i + 2) = 119
+  | (b : bytes) (i : u32) : bool -> match source_byte b i with
+    | 114 when source_byte b (i + 1) = 97 -> source_byte b (i + 2) = 119
+    | _                                   -> false
 
-// The quote that opens a string token: its first byte, or the first one
-// after the prefix raw and any spaces and tabs. A token without one is no
-// string, which end stands for.
+// Whether an error token opens a string, and at which quote: its first
+// byte, or the first one after the prefix raw and any spaces and tabs.
+let quotation := (
+  | no_string
+  | string_at u32
+)
+
 let opening_quote :=
-  | (b : bytes) (start end : u32) : u32 -> match true with
-    | _ when source_byte b start = 34 -> start
+  | (b : bytes) (start end : u32) : quotation -> match source_byte b start with
+    | 34 when start < end -> string_at start
     | _ when spells_raw b start -> (
       let quote := indent_end b (start + 3) end;
-      match quote < end with
-        | false -> end
-        | true  -> match source_byte b quote with
-          | 34 -> quote
-          | _  -> end
+      match quote with
+        | _ when quote < end -> match source_byte b quote with
+          | 34 -> string_at quote
+          | _  -> no_string
+        | _                  -> no_string
     )
-    | _                         -> end
+    | _                         -> no_string
 
 // Whether the last line of a token, up to end, holds only spaces, tabs and
 // exactly width quotes: the closing line of a multiline string.
@@ -326,9 +326,9 @@ let closing_line :=
   | (b : bytes) (end width : u32) : bool -> (
     let indent := indent_end b (line_start b end) end;
     let run    := quotes_end b indent end;
-    match run = end with
-      | true  -> run - indent = width
-      | false -> false
+    match run with
+      | _ when run = end -> run - indent = width
+      | _                -> false
   )
 
 // The lexer keeps a string it cannot finish as one error token, from its
@@ -341,7 +341,7 @@ let string_message :=
   | (b : bytes) (quote end : u32) : bytes -> (
     let run   := quotes_end b quote end;
     let width := run - quote;
-    match true with
+    match width with
       | _ when width < 3 -> "Unterminated string"
       | _ when run = end ->
         "Three or more quotes open a multiline string only before a line break"
@@ -353,19 +353,19 @@ let string_message :=
 // The last digits of n in uppercase hexadecimal.
 let put_hex :=
   | (out : bytes) (n digits : u32) : u32 -> (
-    let _ := match digits < 2 with
-      | true  -> 0
-      | false -> put_hex out (n / 16) (digits - 1);
+    let _ := match digits with
+      | 1 -> 0
+      | _ -> put_hex out (n / 16) (digits - 1);
     let digit := n % 16;
-    match digit < 10 with
-      | true  -> put_byte out (48 + digit)
-      | false -> put_byte out (55 + digit)
+    match digit with
+      | _ when digit < 10 -> put_byte out (48 + digit)
+      | _                 -> put_byte out (55 + digit)
   )
 
 let put_code_point :=
   | (out : bytes) (value : u32) : u32 -> (
     let _      := put_text out "Unsupported character U+" 0;
-    let digits := match true with
+    let digits := match value with
       | _ when value < 65536   -> 4
       | _ when value < 1048576 -> 5
       | _                      -> 6;
@@ -375,26 +375,26 @@ let put_code_point :=
 // The value of a sequence that the lexer has checked, from the bits of
 // its lead and then six from each continuation byte.
 let scalar_at :=
-  | (b : bytes) (i end value : u32) : u32 -> match i < end with
-    | false -> value
-    | true  -> scalar_at b (i + 1) end (value * 64 + (source_byte b i - 128))
+  | (b : bytes) (i end value : u32) : u32 -> match i with
+    | _ when i = end -> value
+    | _              -> scalar_at b (i + 1) end (value * 64 + (source_byte b i - 128))
 
 // A byte the lexer cannot read alone: printable ASCII names itself, a
 // backslash in its JSON escape for the editor, any other ASCII byte its
 // code point and a byte that starts no UTF-8 sequence its value.
 let put_byte_message :=
-  | (out : bytes) (c : u32) : u32 -> match true with
+  | (out : bytes) (c : u32) : u32 -> match c with
     | _ when 127 < c -> (
       let _ := put_text out "Invalid UTF-8 byte 0x" 0;
       put_hex out c 2
     )
-    | _ when c = 92  -> (
+    | 92 -> (
       let _ := put_text out "Unsupported character \\" 0;
       match form_of out with
         | json_items -> put_byte out c
         | row_items  -> 0
     )
-    | _ when c = 34  -> put_code_point out c
+    | 34 -> put_code_point out c
     | _ when c - 33 < 94 -> (
       let _ := put_text out "Unsupported character " 0;
       put_byte out c
@@ -415,51 +415,47 @@ let put_unsupported :=
       | _ -> put_text out "Unsupported character" 0
   )
 
-// A short token can appear in the message when it needs no JSON escape.
+// Whether a token is printable ASCII that needs no JSON escape.
 let plain_token :=
-  | (b : bytes) (i end : u32) : bool -> match i = end with
-    | true  -> true
-    | false -> (
-      let c       := source_byte b i;
-      let escaped := match c with
-        | 34 -> true
-        | 92 -> true
-        | _  -> false;
-      match true with
-        | _ when escaped     -> false
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> (
+      let c := source_byte b i;
+      match c with
+        | 34                 -> false
+        | 92                 -> false
         | _ when c - 33 < 94 -> plain_token b (i + 1) end
         | _                  -> false
     )
+
+// A plain token of at most 16 bytes appears in the message.
+let put_short_token :=
+  | (out b : bytes) (start end : u32) : u32 -> match end - start with
+    | _ when 15 < end - start - 1    -> 0
+    | _ when plain_token b start end -> (
+      let _ := put_byte out 32;
+      put_span out b start end
+    )
+    | _                              -> 0
 
 // An error node spans the token that could not continue the list. The
 // operand after it is its child, so the walk still reports what follows.
 let report_error :=
   | (out b : bytes) (node : u32) : u32 -> (
-    let start   := node_start b node;
-    let end     := node_end   b node;
-    let spelled := match end - start - 1 < 16 with
-      | true  -> plain_token b start end
-      | false -> false;
+    let start := node_start b node;
+    let end   := node_end   b node;
     match node_detail b node with
-      | 4 -> (
-        let quote := opening_quote b start end;
-        match quote < end with
-          | true  -> item out b 15 start end (string_message b quote end)
-          | false -> (
-            let _ := item_start out b 15 start end;
-            let _ := put_unsupported out b start end;
-            item_end out
-          )
-      )
+      | 4 -> match opening_quote b start end with
+        | string_at quote -> item out b 15 start end (string_message b quote end)
+        | no_string -> (
+          let _ := item_start out b 15 start end;
+          let _ := put_unsupported out b start end;
+          item_end out
+        )
       | _ -> (
         let _ := item_start out b 14 start end;
         let _ := put_text out "Unexpected token" 0;
-        let _ := match spelled with
-          | true  -> (
-            let _ := put_byte out 32;
-            put_span out b start end
-          )
-          | false -> 0;
+        let _ := put_short_token out b start end;
         item_end out
       )
   )
@@ -467,9 +463,9 @@ let report_error :=
 // Brackets, kind 29 in lyren/syntax/expressions.lyr, open a group of their
 // own kind, so that no reader takes [7] for (7).
 let report :=
-  | (out b : bytes) (node parent depth : u32) : u32 -> match item_room out with
-    | false -> 0
-    | true  -> match node_kind b node with
+  | (out b : bytes) (node parent depth : u32) : u32 -> match node with
+    | _ when opposite (item_room out) -> 0
+    | _ -> match node_kind b node with
       | 4  -> report_error out b node
       | 5  -> report_missing out b node parent depth
       | 8  -> enter_group out b node depth
@@ -484,21 +480,21 @@ let visit :=
 // the node limit or a level past the height limit stops the walk instead
 // of trapping.
 let walk :=
-  | (out b : bytes) (node parent depth : u32) : bool -> match true with
-    | _ when opposite (tree_record b node) -> false
-    | _ when syntax_height_limit < depth   -> false
-    | _ when syntax_node_limit < visit out -> false
+  | (out b : bytes) (node parent depth : u32) : tree_walk -> match node with
+    | _ when opposite (tree_record b node) -> broken_walk
+    | _ when syntax_height_limit < depth   -> broken_walk
+    | _ when syntax_node_limit < visit out -> broken_walk
     | _ -> (
       let _ := report out b node parent depth;
       walk_children out b (first_part b node) node (depth + 1)
     )
 
 let walk_children :=
-  | (out b : bytes) (node parent depth : u32) : bool -> match node with
-    | 0 -> true
+  | (out b : bytes) (node parent depth : u32) : tree_walk -> match node with
+    | 0 -> complete_walk
     | _ -> match walk out b node parent depth with
-      | false -> false
-      | true  -> walk_children out b (next_sibling b node) parent depth
+      | broken_walk   -> broken_walk
+      | complete_walk -> walk_children out b (next_sibling b node) parent depth
 
 // Replace whatever the walk wrote with one item at the start.
 let stopped :=
@@ -510,12 +506,12 @@ let stopped :=
 // A recovered tree always shows at least one item: an image that claims
 // repairs the walk cannot find is no acceptance either.
 let image_items :=
-  | (out b : bytes) (root : u32) : u32 -> match true with
-    | _ when root = 0          -> stopped out b
+  | (out b : bytes) (root : u32) : u32 -> match root with
+    | 0 -> stopped out b
     | _ when syntax_complete b -> 0
     | _ -> match walk out b root 0 0 with
-      | false -> stopped out b
-      | true  -> match load_word out 8 with
+      | broken_walk   -> stopped out b
+      | complete_walk -> match load_word out 8 with
         | 0 -> stopped out b
         | _ -> 0
 
@@ -531,52 +527,53 @@ let limit_message :=
     | _ -> "The syntax output limit was reached"
 
 let failure_digits :=
-  | (text : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> end
-    | true  -> match get (text, i) - 48 < 10 with
-      | true  -> failure_digits text (i + 1) end
-      | false -> i
+  | (text : bytes) (i end : u32) : u32 -> match i with
+    | _ when end < i + 1             -> end
+    | _ when get (text, i) - 48 < 10 -> failure_digits text (i + 1) end
+    | _                              -> i
 
 let failure_number :=
-  | (text : bytes) (i end n : u32) : u32 -> match i < end with
-    | false -> n
-    | true  -> (
-      let digit := get (text, i) - 48;
-      failure_number text (i + 1) end (n * 10 + digit)
-    )
+  | (text : bytes) (i end n : u32) : u32 -> match i with
+    | _ when i < end -> failure_number text (i + 1) end (n * 10 + (get (text, i) - 48))
+    | _              -> n
+
+// What the output of a failed parse says: the reason of a limit and the
+// source offset it stopped at, or neither, as after a native trap.
+let parse_failure := (
+  | no_limit
+  | limit_at (u32, u32)
+)
+
+// Whether nothing but a line feed follows the digits of an offset.
+let line_ends :=
+  | (text : bytes) (i n : u32) : bool -> match n - i with
+    | 0 -> true
+    | 1 -> get (text, i) = 10
+    | _ -> false
 
 // The parse filter writes L, the reason, @, the source offset and LF. A
 // reason has one digit and an offset at most six, so neither overflows.
-let failure_shaped :=
-  | (text : bytes) (n offset_end : u32) : bool -> (
-    let lead := match n < 4 with
-      | true  -> false
-      | false -> get (text, 0) = 76;
-    let reason := match lead with
-      | true  -> get (text, 1) - 49 < 8
-      | false -> false;
-    let separated := match reason with
-      | true  -> get (text, 2) = 64
-      | false -> false;
-    let counted := match separated with
-      | true  -> offset_end - 3 - 1 < 6
-      | false -> false;
-    match counted with
-      | false -> false
-      | true  -> match n - offset_end with
-        | 0 -> true
-        | 1 -> get (text, offset_end) = 10
-        | _ -> false
+let failure_of :=
+  | (text : bytes) (n : u32) : parse_failure -> (
+    let end := failure_digits text 3 n;
+    match n with
+      | _ when n < 4 -> no_limit
+      | _ when opposite (get (text, 0) = 76)   -> no_limit
+      | _ when 7 < get (text, 1) - 49          -> no_limit
+      | _ when opposite (get (text, 2) = 64)   -> no_limit
+      | _ when 5 < end - 3 - 1                 -> no_limit
+      | _ when opposite (line_ends text end n) -> no_limit
+      | _ -> limit_at (get (text, 1) - 48, failure_number text 3 end 0)
   )
 
 let read_into :=
-  | (text : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> i
-    | true  -> (
+  | (text : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n -> i
+    | _ -> (
       let c := read 0;
-      match c < 256 with
-        | false -> i
-        | true  -> (
+      match c with
+        | 4294967295 -> i
+        | _ -> (
           let _ := put (text, i, c);
           read_into text (i + 1) n
         )
@@ -587,8 +584,8 @@ let read_into :=
 let read_rest :=
   | (b : bytes) (i : u32) : u32 -> (
     let c := read 0;
-    match true with
-      | _ when c = 4294967295          -> i
+    match c with
+      | 4294967295 -> i
       | _ when i = syntax_source_limit -> i
       | _ -> (
         let _ := put (b, syntax_source_base + i, c);
@@ -601,28 +598,24 @@ let read_rest :=
 let failure_items :=
   | (out b : bytes) : u32 -> (
     let n := read 0;
-    let _ := match n < 33 with
-      | true  -> 0
-      | false -> write 256;
-    let text       := alloc 32;
-    let count      := read_into text 0 n;
-    let length     := read_rest b 0;
-    let _          := store_word b 8 length;
-    let _          := put (b, syntax_source_base + length, 0);
-    let offset_end := failure_digits text 3 count;
-    match failure_shaped text count offset_end with
-      | false -> stopped out b
-      | true  -> (
-        let reason := get (text, 1) - 48;
-        let offset := failure_number text 3 offset_end 0;
+    let _ := match n with
+      | _ when n < 33 -> 0
+      | _             -> write 256;
+    let text   := alloc 32;
+    let count  := read_into text 0 n;
+    let length := read_rest b 0;
+    let _      := store_word b 8 length;
+    let _      := put (b, syntax_source_base + length, 0);
+    match failure_of text count with
+      | no_limit -> stopped out b
+      | limit_at (reason, offset) ->
         item out b (20 + reason) offset offset (limit_message reason)
-      )
   )
 
 let write_items :=
-  | (out : bytes) (i : u32) : u32 -> match i < load_word out 0 with
-    | false -> 0
-    | true  -> (
+  | (out : bytes) (i : u32) : u32 -> match i with
+    | _ when i = load_word out 0 -> 0
+    | _ -> (
       let _ := write (get (out, i));
       write_items out (i + 1)
     )
