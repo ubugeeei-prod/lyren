@@ -17,62 +17,19 @@ let env.package.dependent.kernel_sums.(goal_at, head_of, last_codomain)
 let env.package.dependent.substitution.(apply, convertible, instance, project)
 let env.package.dependent.syntax.(add_nat, compare_nat, same_name)
 
-let {super} fresh :=
-  | (b : bytes) -> node b 1 0 0 0 0
-
-// Attach a type only to a parsed name. Neutral identities retain the
-// original binder spelling in their third field through substitution.
-let {super} remember :=
-  | (b : bytes) (id ty : u32) -> match id with
-    | 0 -> 0
-    | _ -> store32 b (id + 12) ty
-
-let {super} typed :=
-  | (b : bytes) (value ty : u32) -> node b 19 0 value ty 0
-
-// Keep the normal value next to the type on each parsed occurrence.
-let {super} remember_entry :=
-  | (b : bytes) (id entry : u32) -> match id with
-    | 0 -> 0
-    | _ -> (
-      let ty := remember b id (second b entry);
-      store32 b (id + 16) (first b entry)
-    )
-
 let {public} lookup :=
   | (b : bytes) (env stop id : u32) : u32 -> match true with
     | _ when env = stop -> 0
     | _ when same_name b (first b env) id -> second b env
     | _                                   -> lookup b (third b env) stop id
 
-// Locals form a short lexical chain. Globals never leave scope and can
-// share a bucket without losing declaration order or spelling checks.
-let {super} globals :=
-  | (hash : u32) -> 960000 + hash % 1024 * 4
-
 let {public} bucket :=
   | (b : bytes) (id : u32) -> globals (third b id)
 
-// After lexical and global names, the prelude supplies nat (34) and
-// usage (35) in type 0. Its refl (37), path (38) and elim (43) have no
-// type of their own: an expected path type gives refl one, a left endpoint
-// gives path one and a motive gives elim one. Base 37 spellings of five
-// letters are exact.
-let {super} prelude :=
-  | (b : bytes) (id : u32) -> (
-    let hash := third b id;
-    let kind := match first b id with
-      | 3 when hash = 69876     -> 34
-      | 5 when hash = 109665378 -> 35
-      | 4 when hash = 2792994   -> 37
-      | 4 when hash = 2686726   -> 38
-      | 4 when hash = 2144200   -> 43
-      | _                       -> 0;
-    match kind with
-      | 0                -> 0
-      | _ when 36 < kind -> typed b 0 (node b kind 0 0 0 0)
-      | _                -> typed b (node b kind 0 0 0 0) (universe b (level b 0 0))
-  )
+// Locals form a short lexical chain. Globals never leave scope and can
+// share a bucket without losing declaration order or spelling checks.
+let {super} globals :=
+  | (hash : u32) : u32 -> 960000 + hash % 1024 * 4
 
 // The prelude's refl checks against a path type only. It keeps the
 // carrier and the left endpoint, and its type path x x, which its
@@ -92,16 +49,24 @@ let {super} reflexivity :=
       | _  -> arena.reject_at b 38 term
   )
 
-// While a signature checks, the word at 65600 holds the chain of level
-// parameters inserted for its eligible names (spec 10), which ends at 1.
-// Zero means that no signature checks, so there is no chain to search.
-let {super} inserted :=
-  | (b : bytes) (id : u32) -> (
-    let chain := load32 b 65600;
-    match chain with
-      | 0 -> 0
-      | _ -> lookup b chain 1 id
-  )
+let {super} typed :=
+  | (b : bytes) (value ty : u32) : u32 -> node b 19 0 value ty 0
+
+// Keep the normal value next to the type on each parsed occurrence.
+let {super} remember_entry :=
+  | (b : bytes) (id entry : u32) : u32 -> match id with
+    | 0 -> 0
+    | _ -> (
+      let ty := remember b id (second b entry);
+      store32 b (id + 16) (first b entry)
+    )
+
+// Attach a type only to a parsed name. Neutral identities retain the
+// original binder spelling in their third field through substitution.
+let {super} remember :=
+  | (b : bytes) (id ty : u32) : u32 -> match id with
+    | 0 -> 0
+    | _ -> store32 b (id + 12) ty
 
 // The levels inserted so far, as locals in front of env. A chain cell has
 // the shape of a local's, a name and a checked entry.
@@ -110,44 +75,6 @@ let {super} inserted_locals :=
     | true  -> env
     | false -> node b 18 0 (first b chain) (second b chain)
       (inserted_locals b (third b chain) env)
-
-// The entry a name denotes: a local, a global, a level inserted for the
-// signature or a prelude name, else zero.
-let denoted :=
-  | (b : bytes) (id local : u32) -> (
-    let declared := match local with
-      | 0 -> lookup b (load32 b (bucket b id)) 0 id
-      | _ -> local;
-    let bound := match declared with
-      | 0 -> inserted b id
-      | _ -> declared;
-    match bound with
-      | 0 -> prelude b id
-      | _ -> bound
-  )
-
-// Complete a lookup whose local part is already known.
-let {super} resolved :=
-  | (b : bytes) (id local : u32) -> (
-    let entry := denoted b id local;
-    match tag_of b entry with
-      | 0  -> arena.reject_at b 32 id
-      | 60 -> arena.reject_at b (undeclared b entry) id
-      | _  -> (
-        let fact := remember_entry b id entry;
-        entry
-      )
-  )
-
-// The code for the name of a declaration without an entry: 1 if an error has
-// rejected it already, else E32, since it needs the present one itself.
-let undeclared :=
-  | (b : bytes) (item : u32) : u32 -> match tag_of b (third b item) with
-    | 63 -> 1
-    | _  -> 32
-
-let resolve :=
-  | (b : bytes) (env id : u32) -> resolved b id (lookup b env 0 id)
 
 // Resolve a written usage in the scope before its binder, so neither the
 // binder nor a later one can supply it. A name must have type usage.
@@ -169,47 +96,81 @@ let {super} usage_of :=
       | _  -> 0
   )
 
-// In a signature an unbound name of one letter, which the lexer allows
-// only from a to z, in a rank becomes a level parameter. Its binder is
-// spelled by a copy of the name (21): resolving the occurrence replaces
-// the hash that the name keeps, and the facts list only parsed names (1).
-// The entry starts where the name does, so a binder that reserves the
-// name reports that occurrence.
-let level_of_name :=
-  | (b : bytes) (env id : u32) -> (
-    let local    := lookup b env 0 id;
-    let chain    := load32 b 65600;
-    let eligible := match chain with
-      | 0 -> false
-      | _ -> first b id = 1;
-    match denoted b id local with
-      | 0 when eligible -> (
-        let spelling := node b 21 (arena.at_pos b id) 1 0 (third b id);
-        let key      := node b 1 0 0 0 spelling;
-        let implicit := arena.mark_braces b key 1;
-        let rank     := level b key 0;
-        let entry    := node b 19 (arena.at_pos b id) rank (node b 4 0 0 0 0) 0;
-        let pushed   := store32 b 65600 (node b 18 0 spelling entry chain);
-        resolved b id 0
+let resolve :=
+  | (b : bytes) (env id : u32) : u32 -> resolved b id (lookup b env 0 id)
+
+// Complete a lookup whose local part is already known.
+let {super} resolved :=
+  | (b : bytes) (id local : u32) : u32 -> (
+    let entry := denoted b id local;
+    match tag_of b entry with
+      | 0  -> arena.reject_at b 32 id
+      | 60 -> arena.reject_at b (undeclared b entry) id
+      | _  -> (
+        let fact := remember_entry b id entry;
+        entry
       )
-      | _               -> resolved b id local
   )
 
-let {super} level :=
-  | (b : bytes) (base offset : u32) : u32 -> node b 15 0 base offset 0
+// The entry a name denotes: a local, a global, a level inserted for the
+// signature or a prelude name, else zero.
+let denoted :=
+  | (b : bytes) (id local : u32) : u32 -> (
+    let declared := match local with
+      | 0 -> lookup b (load32 b (bucket b id)) 0 id
+      | _ -> local;
+    let bound := match declared with
+      | 0 -> inserted b id
+      | _ -> declared;
+    match bound with
+      | 0 -> prelude b id
+      | _ -> bound
+  )
+
+// While a signature checks, the word at 65600 holds the chain of level
+// parameters inserted for its eligible names (spec 10), which ends at 1.
+// Zero means that no signature checks, so there is no chain to search.
+let {super} inserted :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let chain := load32 b 65600;
+    match chain with
+      | 0 -> 0
+      | _ -> lookup b chain 1 id
+  )
+
+// After lexical and global names, the prelude supplies nat (34) and
+// usage (35) in type 0. Its refl (37), path (38) and elim (43) have no
+// type of their own: an expected path type gives refl one, a left endpoint
+// gives path one and a motive gives elim one. Base 37 spellings of five
+// letters are exact.
+let {super} prelude :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let hash := third b id;
+    let kind := match first b id with
+      | 3 when hash = 69876     -> 34
+      | 5 when hash = 109665378 -> 35
+      | 4 when hash = 2792994   -> 37
+      | 4 when hash = 2686726   -> 38
+      | 4 when hash = 2144200   -> 43
+      | _                       -> 0;
+    match kind with
+      | 0                -> 0
+      | _ when 36 < kind -> typed b 0 (node b kind 0 0 0 0)
+      | _                -> typed b (node b kind 0 0 0 0) (universe b (level b 0 0))
+  )
 
 let {super} universe :=
   | (b : bytes) (rank : u32) : u32 -> node b 3 0 rank 0 0
 
-// A successor raises both levels of a maximum, so (max u v) + 1 and
-// max (u + 1) (v + 1) are one level.
-let {super} shift :=
-  | (b : bytes) (rank amount : u32) : u32 -> match tag_of b rank with
-    | _ when amount = 0 -> rank
-    | 16 -> maximum b
-      (shift b (first b rank) amount)
-      (shift b (second b rank) amount)
-    | _  -> level b (first b rank) (add_nat b (second b rank) amount 0 0)
+let {super} level :=
+  | (b : bytes) (base offset : u32) : u32 -> node b 15 0 base offset 0
+
+// The code for the name of a declaration without an entry: 1 if an error has
+// rejected it already, else E32, since it needs the present one itself.
+let undeclared :=
+  | (b : bytes) (item : u32) : u32 -> match tag_of b (third b item) with
+    | 63 -> 1
+    | _  -> 32
 
 // Level arguments are checked in a separate syntactic class. In particular
 // a u32 variable is never a level, even if its definition is a numeral.
@@ -236,6 +197,63 @@ let {super} rank_of :=
     arena.leave b result
   )
 
+// In a signature an unbound name of one letter, which the lexer allows
+// only from a to z, in a rank becomes a level parameter. Its binder is
+// spelled by a copy of the name (21): resolving the occurrence replaces
+// the hash that the name keeps, and the facts list only parsed names (1).
+// The entry starts where the name does, so a binder that reserves the
+// name reports that occurrence.
+let level_of_name :=
+  | (b : bytes) (env id : u32) : u32 -> (
+    let local    := lookup b env 0 id;
+    let chain    := load32 b 65600;
+    let eligible := match chain with
+      | 0 -> false
+      | _ -> first b id = 1;
+    match denoted b id local with
+      | 0 when eligible -> (
+        let spelling := node b 21 (arena.at_pos b id) 1 0 (third b id);
+        let key      := node b 1 0 0 0 spelling;
+        let implicit := arena.mark_braces b key 1;
+        let rank     := level b key 0;
+        let entry    := node b 19 (arena.at_pos b id) rank (node b 4 0 0 0 0) 0;
+        let pushed   := store32 b 65600 (node b 18 0 spelling entry chain);
+        resolved b id 0
+      )
+      | _               -> resolved b id local
+  )
+
+// A successor raises both levels of a maximum, so (max u v) + 1 and
+// max (u + 1) (v + 1) are one level.
+let {super} shift :=
+  | (b : bytes) (rank amount : u32) : u32 -> match tag_of b rank with
+    | _ when amount = 0 -> rank
+    | 16 -> maximum b
+      (shift b (first b rank) amount)
+      (shift b (second b rank) amount)
+    | _  -> level b (first b rank) (add_nat b (second b rank) amount 0 0)
+
+// Keep a maximum canonical, so neither its spelling nor an interface that
+// shows it depends on the order of its arguments. A maximum is a chain
+// max a (max b ...) of levels that no other one bounds, one per base and
+// ordered by base: the constant first, then each variable in the order
+// its binder was opened. Insert one level at a time and drop what the
+// other side bounds.
+let {super} maximum :=
+  | (b : bytes) (x y : u32) : u32 -> (
+    let low := match tag_of b y with
+      | 16 -> first b y
+      | _  -> y;
+    match true with
+      | _ when below b x y     -> y
+      | _ when below b y x     -> x
+      | _ when tag_of b x = 16 ->
+        maximum b (first b x) (maximum b (second b x) y)
+      | _ when first b x < first b low -> node b 16 0 x y 0
+      | _ when low = y                 -> node b 16 0 y x 0
+      | _                              -> maximum b low (maximum b x (second b y))
+  )
+
 // Compare maxima extensionally. A constant n is bounded by any u+k with
 // n <= k. A variable summand requires the same base on the right.
 let {super} below :=
@@ -259,32 +277,11 @@ let {super} below :=
     answer
   )
 
-// Keep a maximum canonical, so neither its spelling nor an interface that
-// shows it depends on the order of its arguments. A maximum is a chain
-// max a (max b ...) of levels that no other one bounds, one per base and
-// ordered by base: the constant first, then each variable in the order
-// its binder was opened. Insert one level at a time and drop what the
-// other side bounds.
-let {super} maximum :=
-  | (b : bytes) (x y : u32) : u32 -> (
-    let low := match tag_of b y with
-      | 16 -> first b y
-      | _  -> y;
-    match true with
-      | _ when below b x y     -> y
-      | _ when below b y x     -> x
-      | _ when tag_of b x = 16 ->
-        maximum b (first b x) (maximum b (second b x) y)
-      | _ when first b x < first b low -> node b 16 0 x y 0
-      | _ when low = y                 -> node b 16 0 y x 0
-      | _                              -> maximum b low (maximum b x (second b y))
-  )
-
-// The type of a function: of a level (17) or of any other input (11).
-let {super} input_binder :=
-  | 11 -> true
-  | 17 -> true
-  | _  -> false
+// An implicit input of the expected type that the clause does not bind.
+let {super} unbound_implicit :=
+  | (b : bytes) (arm expected : u32) : bool -> match implicit_input b expected with
+    | true  -> arena.braces b arm = 0
+    | false -> false
 
 // A binder in braces: an implicit level (17) or input (11).
 let {super} implicit_input :=
@@ -293,54 +290,56 @@ let {super} implicit_input :=
     | 17 -> arena.braces b (first b ty) = 1
     | _  -> false
 
-// An implicit input of the expected type that the clause does not bind.
-let {super} unbound_implicit :=
-  | (b : bytes) (arm expected : u32) : bool -> match implicit_input b expected with
-    | true  -> arena.braces b arm = 0
-    | false -> false
+let sort_of_binder :=
+  | (b : bytes) (env ty : u32) : u32 -> (
+    let left := sort_of b env (second b ty);
 
-// The variable u of a level u, else zero.
-let level_name :=
-  | (b : bytes) (rank : u32) -> match tag_of b rank with
-    | 15 when second b rank = 0 -> first b rank
-    | _                         -> 0
+    let inner := node b 18 0 0 (typed b (first b ty) (second b ty)) env;
 
-// The level variable u of a domain type u, else zero.
-let {super} level_of :=
-  | (b : bytes) (domain : u32) -> match tag_of b domain with
-    | 3 -> level_name b (first b domain)
-    | _ -> 0
+    let right := sort_of b inner (third b ty);
+    match true with
+      | _ when left = 0  -> 0
+      | _ when right = 0 -> 0
+      | _                -> maximum b left right
+  )
 
-// The level of a universe, else zero.
-let {super} rank_in :=
-  | (b : bytes) (ty : u32) -> match tag_of b ty with
-    | 3 -> first b ty
-    | _ -> 0
+// The level of the universe that holds a type: the level in the type of a
+// variable or an applied family, one above the level of a universe, zero
+// for u32, bool, nat and usage, the sort of the carrier of a path type,
+// and for a function or pair type the maximum of its domain's sort and of
+// its codomain's with the input bound to that domain. Any other sort is
+// unknown here (zero).
+let {super} sort_of :=
+  | (b : bytes) (env ty : u32) : u32 -> (
+    let depth := arena.enter b;
 
-// The domain of a variable bound in env, else zero.
-let domain_of :=
-  | (b : bytes) (env key : u32) : u32 -> match env with
-    | 0 -> 0
-    | _ when first b (second b env) = key -> second b (second b env)
-    | _                                   -> domain_of b (third b env) key
+    let kind   := tag_of b ty;
+    let result := match kind with
+      | 3 -> shift b (first b ty) 1
+      | _ when primitive_type kind -> level b 0 0
+      | 36 -> sort_of b env (first b ty)
+      | 11 -> sort_of_binder b env ty
+      | 46 -> sort_of_binder b env ty
+      | _  -> rank_in b (neutral_type b env ty);
+    arena.leave b result
+  )
 
-let {super} scalar_type :=
+// The prelude's nat and usage inhabit type 0 like the two scalars.
+let {super} primitive_type :=
+  | 34 : bool   -> true
+  | 35 : bool   -> true
+  | kind : bool -> scalar_type kind
+
+let {super} scalar_type : u32 -> bool :=
   | 5 -> true
   | 6 -> true
   | _ -> false
 
-// The prelude's nat and usage inhabit type 0 like the two scalars.
-let {super} primitive_type :=
-  | 34   -> true
-  | 35   -> true
-  | kind -> scalar_type kind
-
-// The type of a component of a pair of type ty: the domain, or the fiber
-// at the first component.
-let {super} component_type :=
-  | (b : bytes) (ty pair index : u32) : u32 -> match index with
-    | 0 -> second b ty
-    | _ -> instance b ty (project b pair 0)
+// The level of a universe, else zero.
+let {super} rank_in :=
+  | (b : bytes) (ty : u32) : u32 -> match tag_of b ty with
+    | 3 -> first b ty
+    | _ -> 0
 
 // The type of a neutral term: the domain of a variable in env, what the
 // type of a call's head gives at its argument, what a path induction's
@@ -380,49 +379,35 @@ let neutral_type :=
     )
     | _  -> 0
 
-// The level of the universe that holds a type: the level in the type of a
-// variable or an applied family, one above the level of a universe, zero
-// for u32, bool, nat and usage, the sort of the carrier of a path type,
-// and for a function or pair type the maximum of its domain's sort and of
-// its codomain's with the input bound to that domain. Any other sort is
-// unknown here (zero).
-let {super} sort_of :=
-  | (b : bytes) (env ty : u32) : u32 -> (
-    let depth := arena.enter b;
+// The domain of a variable bound in env, else zero.
+let domain_of :=
+  | (b : bytes) (env key : u32) : u32 -> match env with
+    | 0 -> 0
+    | _ when first b (second b env) = key -> second b (second b env)
+    | _                                   -> domain_of b (third b env) key
 
-    let kind   := tag_of b ty;
-    let result := match kind with
-      | 3 -> shift b (first b ty) 1
-      | _ when primitive_type kind -> level b 0 0
-      | 36 -> sort_of b env (first b ty)
-      | 11 -> sort_of_binder b env ty
-      | 46 -> sort_of_binder b env ty
-      | _  -> rank_in b (neutral_type b env ty);
-    arena.leave b result
-  )
+// The type of a function: of a level (17) or of any other input (11).
+let {super} input_binder : u32 -> bool :=
+  | 11 -> true
+  | 17 -> true
+  | _  -> false
 
-let sort_of_binder :=
-  | (b : bytes) (env ty : u32) : u32 -> (
-    let left := sort_of b env (second b ty);
+// The type of a component of a pair of type ty: the domain, or the fiber
+// at the first component.
+let {super} component_type :=
+  | (b : bytes) (ty pair index : u32) : u32 -> match index with
+    | 0 -> second b ty
+    | _ -> instance b ty (project b pair 0)
 
-    let inner := node b 18 0 0 (typed b (first b ty) (second b ty)) env;
-
-    let right := sort_of b inner (third b ty);
-    match true with
-      | _ when left = 0  -> 0
-      | _ when right = 0 -> 0
-      | _                -> maximum b left right
-  )
-
-// The codomain of a function type if it is the same at every input, else
-// zero. A fresh input changes any codomain that mentions its own.
-let fixed_codomain :=
-  | (b : bytes) (ty : u32) -> (
-    let codomain := third b ty;
-    match codomain with
-      | _ when convertible b codomain (instance b ty (fresh b)) -> codomain
-      | _                                                       -> 0
-  )
+let matched_call :=
+  | (b : bytes) (key domain actual : u32) : u32 -> match tag_of b domain with
+    | 10 when tag_of b actual = 10 -> (
+      let found := matched_call b key (first b domain) (first b actual);
+      match found with
+        | 0 -> matched b key (second b domain) (second b actual)
+        | _ -> found
+    )
+    | _                            -> 0
 
 // The value of the implicit input key at which domain, the type that an
 // explicit input asks for, becomes the type actual of its argument, or
@@ -448,15 +433,17 @@ let matched :=
     arena.leave b result
   )
 
-let matched_call :=
-  | (b : bytes) (key domain actual : u32) : u32 -> match tag_of b domain with
-    | 10 when tag_of b actual = 10 -> (
-      let found := matched_call b key (first b domain) (first b actual);
-      match found with
-        | 0 -> matched b key (second b domain) (second b actual)
-        | _ -> found
-    )
-    | _                            -> 0
+// The level variable u of a domain type u, else zero.
+let {super} level_of :=
+  | (b : bytes) (domain : u32) : u32 -> match tag_of b domain with
+    | 3 -> level_name b (first b domain)
+    | _ -> 0
+
+// The variable u of a level u, else zero.
+let level_name :=
+  | (b : bytes) (rank : u32) : u32 -> match tag_of b rank with
+    | 15 when second b rank = 0 -> first b rank
+    | _                         -> 0
 
 let matched_function :=
   | (b : bytes) (key domain actual : u32) : u32 -> (
@@ -465,6 +452,19 @@ let matched_function :=
       | 0 -> matched b key (third b domain) (fixed_codomain b actual)
       | _ -> found
   )
+
+// The codomain of a function type if it is the same at every input, else
+// zero. A fresh input changes any codomain that mentions its own.
+let fixed_codomain :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let codomain := third b ty;
+    match codomain with
+      | _ when convertible b codomain (instance b ty (fresh b)) -> codomain
+      | _                                                       -> 0
+  )
+
+let {super} fresh :=
+  | (b : bytes) : u32 -> node b 1 0 0 0 0
 
 let matched_path :=
   | (b : bytes) (key domain actual : u32) : u32 -> match key with

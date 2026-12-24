@@ -30,17 +30,6 @@ let alternative :=
     node b 52 (arena.at_pos b id) id ty 0
   )
 
-let more_alternatives :=
-  | (b : bytes) (last : u32) : u32 -> match arena.token b with
-    | 41  -> 0
-    | 124 -> (
-      let bar  := syntax.advance b;
-      let next := alternative b;
-      let _    := arena.store32 b (last + 16) next;
-      more_alternatives b next
-    )
-    | _   -> arena.reject b 31 (arena.here b)
-
 // The type of a constructor as a quantified type (11): implicit inputs
 // {n : a}, at most one payload, an atom, and the result. No written result
 // leaves a zero in its place.
@@ -70,15 +59,16 @@ let constructor_result :=
     )
     | _  -> 0
 
-// The alternatives of a declaration that introduces a sum, under the inputs
-// and the result type of its only clause, else zero.
-let {super} of :=
-  | (b : bytes) (term : u32) : u32 -> match tag_of b term with
-    | 52 -> term
-    | 27 when second b term = 0 -> of b (first  b term)
-    | 12 -> of b (third  b term)
-    | 13 -> of b (second b term)
-    | _  -> 0
+let more_alternatives :=
+  | (b : bytes) (last : u32) : u32 -> match arena.token b with
+    | 41  -> 0
+    | 124 -> (
+      let bar  := syntax.advance b;
+      let next := alternative b;
+      let _    := arena.store32 b (last + 16) next;
+      more_alternatives b next
+    )
+    | _   -> arena.reject b 31 (arena.here b)
 
 // Only a declaration, which marks its alternatives, can name the type that
 // they introduce (E31). It takes the type of its family from outside, which
@@ -144,6 +134,16 @@ let define_families :=
       define_families b (third b members)
     )
 
+// The alternatives of a declaration that introduces a sum, under the inputs
+// and the result type of its only clause, else zero.
+let {super} of :=
+  | (b : bytes) (term : u32) : u32 -> match tag_of b term with
+    | 52 -> term
+    | 27 when second b term = 0 -> of b (first  b term)
+    | 12 -> of b (third  b term)
+    | 13 -> of b (second b term)
+    | _  -> 0
+
 let new_former :=
   | (b : bytes) (id entry : u32) : u32 -> match arena.failed b with
     | true  -> 0
@@ -160,6 +160,15 @@ let body_of :=
   | (b : bytes) (value : u32) : u32 -> match tag_of b value with
     | 12 -> body_of b (third b value)
     | _  -> value
+
+let share_list :=
+  | (b : bytes) (members list : u32) : u32 -> match members with
+    | 0 -> 0
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let _ := arena.store32 b (first b (second b members) + 12) list;
+      share_list b (third b members) list
+    )
 
 // All sums of a group take the same number of parameters (E58).
 let declare_families :=
@@ -195,15 +204,6 @@ let more_constructors :=
       let next := node b 50 (first b item) former ty 0;
       let _    := arena.store32 b (last + 16) next;
       more_constructors b former next (third b item)
-    )
-
-let share_list :=
-  | (b : bytes) (members list : u32) : u32 -> match members with
-    | 0 -> 0
-    | _ when arena.failed b -> 0
-    | _ -> (
-      let _ := arena.store32 b (first b (second b members) + 12) list;
-      share_list b (third b members) list
     )
 
 // The closed type of a constructor: the n parameters of its sum as implicit
@@ -285,37 +285,6 @@ let declare_constructors :=
       declare_constructors b (third b item)
     )
 
-// One key per constructor stands for its method and prints as its name. The
-// links (14) hold each key and its constructor, the last one first. A sum
-// without a motive has no methods.
-let method_links :=
-  | (b : bytes) (motives item links : u32) : u32 -> match item with
-    | 0 -> links
-    | _ when kernel_sums.motive_for b motives (first b item) = 0 ->
-      method_links b motives (third b item) links
-    | _ -> (
-      let key := node b 1 0 0 0 (arena.at_pos b item);
-      method_links b motives (third b item) (node b 14 0 key item links)
-    )
-
-let method_keys :=
-  | (b : bytes) (links keys : u32) : u32 -> match links with
-    | 0 -> keys
-    | _ -> method_keys b (third b links) (node b 53 0 (first b links) keys 0)
-
-// The input of a function type that ends in no other function type.
-let {super} last_input :=
-  | (b : bytes) (ty : u32) : u32 -> match tag_of b (third b ty) with
-    | 11 -> last_input b (third b ty)
-    | _  -> ty
-
-// The type t a i that a motive of type forall (i : d) -> t a i -> type v is
-// about, for the first motive of a tuple.
-let element_type :=
-  | (b : bytes) (family : u32) : u32 -> match tag_of b family with
-    | 46 -> element_type b (second b family)
-    | _  -> second b (last_input b family)
-
 // Spec 12: induction over a sum t a with constructors c1 to cn. At a motive p
 // of type forall (i : d) -> forall (x : t a i) -> type v the prelude's elim is
 // the function | (c1 : m1) ... (cn : mn) {i : d} (x : t a i) : p i x ->
@@ -339,6 +308,19 @@ let {super} induction :=
     let fact := terms.remember b head (node b 11 0 (terms.fresh b) family claim);
     typed b term claim
   )
+
+// The type t a i that a motive of type forall (i : d) -> t a i -> type v is
+// about, for the first motive of a tuple.
+let element_type :=
+  | (b : bytes) (family : u32) : u32 -> match tag_of b family with
+    | 46 -> element_type b (second b family)
+    | _  -> second b (last_input b family)
+
+// The input of a function type that ends in no other function type.
+let {super} last_input :=
+  | (b : bytes) (ty : u32) : u32 -> match tag_of b (third b ty) with
+    | 11 -> last_input b (third b ty)
+    | _  -> ty
 
 // The links (53) of an induction to its motives. Each must be about another
 // sum of the group of t a, which has all of its constructors, at the same
@@ -372,6 +354,24 @@ let motive_link :=
       )
       | _                                            -> reject_at b 37 arg
   )
+
+// One key per constructor stands for its method and prints as its name. The
+// links (14) hold each key and its constructor, the last one first. A sum
+// without a motive has no methods.
+let method_links :=
+  | (b : bytes) (motives item links : u32) : u32 -> match item with
+    | 0 -> links
+    | _ when kernel_sums.motive_for b motives (first b item) = 0 ->
+      method_links b motives (third b item) links
+    | _ -> (
+      let key := node b 1 0 0 0 (arena.at_pos b item);
+      method_links b motives (third b item) (node b 14 0 key item links)
+    )
+
+let method_keys :=
+  | (b : bytes) (links keys : u32) : u32 -> match links with
+    | 0 -> keys
+    | _ -> method_keys b (third b links) (node b 53 0 (first b links) keys 0)
 
 // The function that an induction gives for the first of its motives, or the
 // tuple of them, and its type.
