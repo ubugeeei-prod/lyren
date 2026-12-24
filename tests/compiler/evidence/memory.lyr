@@ -28,30 +28,37 @@ let legality_exit :=
   )
 
 // Each probe runs in a child, so its buffers never reach this arena.
-let legality :=
-  | (dir cli library text : bytes) : bytes -> (
+let probe_exit :=
+  | (dir cli library text : bytes) : u32 -> (
     let pid := checked (host_fork 0) "probe fork";
     match pid with
-      | 0 -> (
-        let _ := process_exit (legality_exit dir cli library text);
-        ""
-      )
+      | 0 -> process_exit (legality_exit dir cli library text)
       | _ -> match wait_process pid with
-        | exited n   -> match n with
-          | 10 -> "accept"
-          | 11 -> "reject"
-          | _  -> (
-            let _ := unexpected "legality probe" " exit " n;
-            ""
-          )
-        | failed n   -> (
-          let _ := unexpected "legality probe" " errno " n;
-          ""
-        )
-        | signaled n -> (
-          let _ := unexpected "legality probe" " signal " n;
-          ""
-        )
+        | exited n   -> n
+        | failed n   -> unexpected "legality probe" " errno "  n
+        | signaled n -> unexpected "legality probe" " signal " n
+  )
+
+// The verdict on the memory orders of a probe. A row writes it as a word.
+let legality := (
+  | legal
+  | illegal
+)
+
+let legality_word : legality -> bytes :=
+  | legal   -> "accept"
+  | illegal -> "reject"
+
+let legality_of :=
+  | (dir cli library text : bytes) : legality -> (
+    let n := probe_exit dir cli library text;
+    match n with
+      | 10 -> legal
+      | 11 -> illegal
+      | _  -> (
+        let _ := unexpected "legality probe" " exit " n;
+        illegal
+      )
   )
 
 // ENOENT marks a row without a source. Every other read error fails.
@@ -60,15 +67,14 @@ let atomic_fixture :=
     let path   := append_bytes "tests/dependent/atomic/" (append_bytes id ".lyr");
     let buffer := alloc 2048;
     let n      := read_file path buffer;
-    match n = 0 - 2 with
-      | true  -> alloc 0
-      | false -> slice_of buffer 0 (checked n path)
+    match 0 - n with
+      | 2 -> alloc 0
+      | _ -> slice buffer 0 (checked n path)
   )
 
 let memory_rows :=
-  | (dir cli library rows : bytes) (i tally : u32) : u32 -> match i < size rows with
-    | false -> tally
-    | true  -> (
+  | (dir cli library rows : bytes) (i tally : u32) : u32 -> match i with
+    | _ when i < size rows -> (
       let end     := row_end rows i;
       let id      := field rows i end "\"id\":\"";
       let text    := atomic_fixture id;
@@ -76,20 +82,23 @@ let memory_rows :=
         | 0 -> 0
         | _ -> (
           let wanted := field rows i end "\"expect\":\"";
-          let seen   := legality dir cli library text;
-          let _      := require_row id (same_text seen wanted);
+          let seen   := legality_of dir cli library text;
+          let _      := require_row id (same_text (legality_word seen) wanted);
           1
         );
       memory_rows dir cli library rows (end + 1) (tally + counted)
     )
+    | _                    -> tally
 
 // Generic evidence moves the obligation to a caller with a known order.
 let forwarding :=
   | (dir cli library : bytes) : u32 -> (
-    let known    := legality dir cli library (atomic_fixture "forward_evidence");
-    let _        := require (same_text known "accept") "forwarded seq_cst rejected";
-    let released := legality dir cli library (atomic_fixture "forward_release");
-    require (same_text released "reject") "forwarded release accepted"
+    let _ := match legality_of dir cli library (atomic_fixture "forward_evidence") with
+      | legal   -> 0
+      | illegal -> fail "forwarded seq_cst rejected";
+    match legality_of dir cli library (atomic_fixture "forward_release") with
+      | legal   -> fail "forwarded release accepted"
+      | illegal -> 0
   )
 
 // Columns follow lyren/.x/tests/orders.lyr.
@@ -116,36 +125,33 @@ let order_probe :=
     let head    := append_bytes "let probe" (digits i);
     let typed   := append_bytes head " := | (cell : type 0) (a : cell) (op : ";
     let call    := append_bytes typed (operation_type row);
-    let success := match row < 4 with
-      | true  -> call
-      | false -> append_bytes call (append_bytes (order_name (row - 4)) " ");
+    let success := match row with
+      | _ when row < 4 -> call
+      | _              -> append_bytes call (append_bytes (order_name (row - 4)) " ");
     let ordered := append_bytes success (order_name (i % 5));
-    match row = 2 with
-      | true  -> append_bytes ordered "\n"
-      | false -> append_bytes ordered " trivial\n"
+    match row with
+      | 2 -> append_bytes ordered "\n"
+      | _ -> append_bytes ordered " trivial\n"
   )
 
 // Check all 45 combinations against the digits of the independent reference
 // table. The first error ends a check, so each forbidden combination runs
 // alone. The permitted ones then share one unit, which must be accepted.
 let order_table :=
-  | (dir cli library table permitted : bytes) (i : u32) : u32 -> match i = 45 with
-    | true  -> (
-      let verdict := legality dir cli library permitted;
-      require (same_text verdict "accept") "a permitted order was rejected"
+  | (dir cli library table permitted : bytes) (i : u32) : u32 -> match i with
+    | 45 -> match legality_of dir cli library permitted with
+      | legal   -> 0
+      | illegal -> fail "a permitted order was rejected"
+    | _ when get (table, i) = 49 -> (
+      let batch := append_bytes permitted (order_probe i);
+      order_table dir cli library table batch (i + 1)
     )
-    | false -> match get (table, i) = 49 with
-      | true  -> (
-        let batch := append_bytes permitted (order_probe i);
-        order_table dir cli library table batch (i + 1)
-      )
-      | false -> (
-        let verdict := legality dir cli library (order_probe i);
-        let _       := match same_text verdict "reject" with
-          | true  -> 0
-          | false -> unexpected "order table" " accepts forbidden " i;
-        order_table dir cli library table permitted (i + 1)
-      )
+    | _ -> (
+      let _ := match legality_of dir cli library (order_probe i) with
+        | legal   -> unexpected "order table" " accepts forbidden " i
+        | illegal -> 0;
+      order_table dir cli library table permitted (i + 1)
+    )
 
 let memory_replay :=
   | (dir cli table : bytes) : u32 -> (
