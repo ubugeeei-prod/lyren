@@ -1,30 +1,3 @@
-// Represent the 64-bit state with the most significant word first.
-// Split the low product into base-65536 limbs to retain its carry.
-let advance_state :=
-  | (hi lo : u32) : (u32, u32) -> (
-    let a     := lo / 65536;
-    let b     := lo % 65536;
-    let p     := b * 32557 + 1;
-    let q     := a * 32557 + p / 65536;
-    let r     := b * 19605 + q % 65536;
-    let carry := a * 19605 + q / 65536 + r / 65536;
-    let high  := hi * 1284865837 + lo * 1481765933;
-    (high + carry, lo * 1284865837 + 1)
-  )
-
-let three :=
-  | (a b c : bytes) : bytes -> append_bytes (append_bytes a b) c
-
-let unsigned_text :=
-  | (hi lo : u32) : bytes -> match hi with
-    | 0 -> digits lo
-    | _ -> (
-      let a   := hi % 10 * 65536 + lo / 65536;
-      let b   := a % 10 * 65536 + lo % 65536;
-      let low := a / 10 * 65536 + b / 10;
-      append_bytes (unsigned_text (hi / 10) low) (digits (b % 10))
-    )
-
 let seed_number :=
   | (s : bytes) (i hi lo : u32) : (u32, u32) -> match i = size s with
     | true  -> (hi, lo)
@@ -39,6 +12,39 @@ let seed_number :=
       let upper := hi * 10 + b / 65536;
       seed_number s (i + 1) upper (lo * 10 + d)
     )
+
+let expression :=
+  | (hi lo depth : u32) : (bytes, u32, u32, u32) -> match depth with
+    | 0 -> (
+      let (x, next) := advance_state hi lo;
+      (digits x, x, x, next)
+    )
+    | _ -> (
+      let (a, x, ah, al) := expression hi lo (depth - 1);
+      let (b, y, bh, bl) := expression ah al (depth - 1);
+      let (draw, next) := advance_state bh bl;
+      let (op, expected, suffix) := operation (draw % 7) x y;
+      let start := match size suffix with
+        | 0 -> "("
+        | _ -> "(match ";
+      let term   := three a op b;
+      let closed := append_bytes suffix ")";
+      (three start term closed, expected, draw, next)
+    )
+
+// Represent the 64-bit state with the most significant word first.
+// Split the low product into base-65536 limbs to retain its carry.
+let advance_state :=
+  | (hi lo : u32) : (u32, u32) -> (
+    let a     := lo / 65536;
+    let b     := lo % 65536;
+    let p     := b * 32557 + 1;
+    let q     := a * 32557 + p / 65536;
+    let r     := b * 19605 + q % 65536;
+    let carry := a * 19605 + q / 65536 + r / 65536;
+    let high  := hi * 1284865837 + lo * 1481765933;
+    (high + carry, lo * 1284865837 + 1)
+  )
 
 // Produce the text and the observation separately. A zero divisor selects
 // equality, with exactly the same draw count as every other expression.
@@ -62,24 +68,8 @@ let operation :=
       (" = ", result, " with | true -> 1 | false -> 0")
     )
 
-let expression :=
-  | (hi lo depth : u32) : (bytes, u32, u32, u32) -> match depth with
-    | 0 -> (
-      let (x, next) := advance_state hi lo;
-      (digits x, x, x, next)
-    )
-    | _ -> (
-      let (a, x, ah, al) := expression hi lo (depth - 1);
-      let (b, y, bh, bl) := expression ah al (depth - 1);
-      let (draw, next) := advance_state bh bl;
-      let (op, expected, suffix) := operation (draw % 7) x y;
-      let start := match size suffix with
-        | 0 -> "("
-        | _ -> "(match ";
-      let term   := three a op b;
-      let closed := append_bytes suffix ")";
-      (three start term closed, expected, draw, next)
-    )
+let three :=
+  | (a b c : bytes) : bytes -> append_bytes (append_bytes a b) c
 
 // The generated programs use the revision 6 forms that C0 still accepts:
 // a signature on main and `let x = ...` steps.
@@ -92,6 +82,16 @@ let prefix :=
 
     append_bytes comment "let main : u32 -> u32 := | _ -> "
   )
+
+let unsigned_text :=
+  | (hi lo : u32) : bytes -> match hi with
+    | 0 -> digits lo
+    | _ -> (
+      let a   := hi % 10 * 65536 + lo / 65536;
+      let b   := a % 10 * 65536 + lo % 65536;
+      let low := a / 10 * 65536 + b / 10;
+      append_bytes (unsigned_text (hi / 10) low) (digits (b % 10))
+    )
 
 let accepted :=
   | (start : bytes, term : bytes) : bytes -> (
