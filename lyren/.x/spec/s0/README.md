@@ -60,10 +60,11 @@ without requiring main.
 
 ## Layout
 
-Separate top-level declarations with one blank line. Keep leading comments
-with the declaration they describe. Local bindings can stay together. In a
-sum declaration, put each constructor on its own line below the opening
-parenthesis and align the bars. A match after an arrow needs no grouping.
+Separate top-level declarations with one blank line. Imports on adjacent
+lines form a group. Keep leading comments with the declaration they
+describe. Local bindings can stay together. In a sum declaration, put each
+constructor on its own line below the opening parenthesis and align the
+bars. A match after an arrow needs no grouping.
 
 ## Evaluation
 

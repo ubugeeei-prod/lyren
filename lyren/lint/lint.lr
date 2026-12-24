@@ -227,6 +227,56 @@ let text_end :=
       | _ -> text_end b (line_start b stop (get (b, stop))) delimiter (line + 1)
   )
 
+// Whether the line from i imports, as let env.std.build.(tool) does. A
+// binding of a path, let env.NAME := VALUE, has its colon after the path.
+let starts_import :=
+  | (b : bytes) (i : u32) : bool -> match pair (b, i + 4) with
+    | 25966 -> match pair (b, i + 6) with
+      | 30254 -> ends_import (get (b, path_end b (i + 8)))
+      | _     -> false
+    | _     -> false
+
+let ends_import :=
+  | (40 : u32) : bool -> true
+  | (x  : u32) : bool -> x - 10 < 4
+
+let path_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match name_part x with
+      | true  -> path_end b (i + 1)
+      | false -> match x with
+        | 46 -> path_end b (i + 1)
+        | _  -> i
+  )
+
+// The start of the declaration that ends before i. Its later lines are
+// indented or start with a closing parenthesis.
+let declaration_start :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let start := line_before b (i - 1);
+    match start with
+      | 0 -> 0
+      | _ -> match get (b, start) with
+        | 32 -> declaration_start b start
+        | 41 -> declaration_start b start
+        | _  -> start
+  )
+
+let line_before :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (b, i - 1) == 10 -> i
+    | _                           -> line_before b (i - 1)
+
+// A declaration on the line after another. Imports may form a group.
+let close_declaration :=
+  | (b : bytes) (i line col : u32) : u32 -> match starts_import b i with
+    | true  -> match starts_import b (declaration_start b i) with
+      | true  -> 0
+      | false -> warn 4 line col
+    | false -> warn 4 line col
+
 // Enter at the next token or line ending. Skip indentation only once.
 let scan :=
   | (
@@ -280,7 +330,7 @@ let scan :=
         let spacing := match word with
           | let_keyword   -> match gap with
             | 0 -> 0
-            | _ when raw + indent == 0 -> warn 4 line col
+            | _ when raw + indent == 0 -> close_declaration b i line col
             | _                        -> 0
           | match_keyword -> 0
           | no_keyword    -> 0;

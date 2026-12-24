@@ -35,6 +35,9 @@ are a standalone Lyren program. Follow the
 file on stdin and writes the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.
+A declaration has one blank line before it. An import on the line after
+another stays there, so related imports form a group, as in
+[7.out](../../tests/compiler/tooling/layout/7.out).
 A typed clause starts on its own line with a two-space indent. When the
 first clause leaves the line of its `let`, the later lines of the
 declaration move two spaces in with it, up to a line that starts a
