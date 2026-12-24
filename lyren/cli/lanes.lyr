@@ -40,8 +40,8 @@ let test_word := (
 )
 
 let word_of :=
-  | (h : u32) : test_word -> match true with
-    | _ when h = 0                 -> last_word
+  | (h : u32) : test_word -> match h with
+    | 0 -> last_word
     | _ when length h = 0          -> other_flag
     | _ when matches h "--jobs"    -> jobs_flag
     | _ when matches h "--frozen"  -> frozen_flag
@@ -98,8 +98,8 @@ let read_request :=
 
 // A target listed twice runs once, since two lanes would write one product.
 let add_target :=
-  | (targets : bytes) (count word i : u32) : u32 -> match true with
-    | _ when i = count -> (
+  | (targets : bytes) (count word i : u32) : u32 -> match count - i with
+    | 0 -> (
       let _ := store_word targets (i * 4) word;
       count + 1
     )
@@ -156,7 +156,7 @@ let test_mode := new (test_scope, run_choice)
 
 let run_target :=
   | (test_mode (scope, runs) : test_mode) (target plan : u32) : u32 ->
-    match true with
+    match target with
       | _ when is (basename target) ".x" -> development target
       | _ -> match runs with
         | plain_runs    -> run_plain    scope target plan
@@ -210,9 +210,9 @@ let ending_of :=
     | _                 -> target_killed (code - 128)
 
 let ending_code :=
-  | (status : u32) : u32 -> match true with
-    | _ when status = 0       -> 1
-    | _ when status = 16384   -> 3
+  | (status : u32) : u32 -> match status with
+    | 0     -> 1
+    | 16384 -> 3
     | _ when 0 < status % 128 -> 128 + status % 128
     | _                       -> 2
 
@@ -279,9 +279,9 @@ let follow_lanes :=
         let lane   := get (byte, 0);
         let code   := end_lane run lane;
         let target := load_word state (lane * lane_size + 4);
-        let later  := match goes_on work code with
-          | true  -> limit
-          | false -> chunk (target, limit);
+        let later  := match code with
+          | _ when goes_on work code -> limit
+          | _                        -> chunk (target, limit);
         follow_lanes run later (busy - 1) (show_ready run shown)
       )
   )
@@ -301,14 +301,14 @@ let goes_on :=
 let fill_lanes :=
   | (run : lane_run) (from limit lane next running : u32) : u32 -> (
     let lane_run (_, _, _, _, _, state, _, _) := run;
-    match lane * lane_size = size state with
-      | true  -> running
-      | false -> match load_word state (lane * lane_size) with
+    match size state - lane * lane_size with
+      | 0 -> running
+      | _ -> match load_word state (lane * lane_size) with
         | 0 -> (
           let target := startable run from limit next;
-          match target = limit with
-            | true  -> running
-            | false -> (
+          match limit - target with
+            | 0 -> running
+            | _ -> (
               let _ := start_lane run lane target;
               fill_lanes run from limit (lane + 1) (target + 1) (running + 1)
             )
@@ -332,8 +332,8 @@ let startable :=
   | (run : lane_run) (from limit i : u32) : u32 -> (
     let lane_run (_, _, _, _, results, _, _, _) := run;
     let started := load_word results (i * result_size + 12);
-    match true with
-      | _ when i = limit          -> i
+    match limit - i with
+      | 0 -> i
       | _ when 0 < started        -> startable run from limit (i + 1)
       | _ when is_held run from i -> startable run from limit (i + 1)
       | _                         -> i
@@ -355,16 +355,16 @@ let open_lane :=
 
 // Close the files of all lanes. In a lane its own records stay open.
 let close_lanes :=
-  | (state : bytes) (at : u32) : u32 -> match true with
-    | _ when at = size state               -> 0
+  | (state : bytes) (at : u32) : u32 -> match size state - at with
+    | 0 -> 0
     | _ when load_word state (at + 24) = 0 -> 0
     | _ -> (
       let _       := io_result (host_close (load_word state (at + 8)));
       let _       := io_result (host_close (load_word state (at + 16)));
       let records := load_word state (at + 24);
-      let _       := match records = data_fd 0 with
-        | true  -> 0
-        | false -> io_result (host_close records);
+      let _       := match records with
+        | _ when records = data_fd 0 -> 0
+        | _                          -> io_result (host_close records);
       close_lanes state (at + lane_size)
     )
 
@@ -388,16 +388,16 @@ let supervise :=
     let lane_run (work, targets, plans, _, _, state, (_, writer), _) := run;
     let at       := lane * lane_size;
     let output   := load_word state (at + 8);
-    let messages := match in_one_file work with
-      | true  -> output
-      | false -> load_word state (at + 16);
+    let messages := match output with
+      | _ when in_one_file work -> output
+      | _                       -> load_word state (at + 16);
     let _      := store_word (scratch 0) 0 (load_word state (at + 24));
     let handle := load_word targets (target * 4);
     let plan   := load_word plans   (target * 4);
     let _      := start_turn work;
     let pid    := host_fork 0;
-    let code   := match true with
-      | _ when pid = 0 -> (
+    let code   := match pid with
+      | 0 -> (
         let _ := io_result (host_dup (output,   1));
         let _ := io_result (host_dup (messages, 2));
         let _ := close_lanes state 0;
@@ -487,18 +487,20 @@ let show_ready :=
       | tests _         -> show_tested run i (ending_of code)
       | manifests _     -> i
       | steps (list, _) -> show_steps list targets results count i
-      | builds _        -> show_logged run i (code = 1)
-      | groups _        -> show_logged run i (group_ended code)
+      | builds _ -> match code with
+        | 1 -> show_logged run i
+        | _ -> i
+      | groups _ -> match code with
+        | _ when group_ended code -> show_logged run i
+        | _                       -> i
   )
 
 let show_logged :=
-  | (run : lane_run) (i : u32) (good : bool) : u32 -> match good with
-    | false -> i
-    | true  -> (
-      let lane_run (_, _, _, _, results, _, _, _) := run;
-      let _ := log (load_word results (i * result_size + 4));
-      show_ready run (i + 1)
-    )
+  | (run : lane_run) (i : u32) : u32 -> (
+    let lane_run (_, _, _, _, results, _, _, _) := run;
+    let _ := log (load_word results (i * result_size + 4));
+    show_ready run (i + 1)
+  )
 
 let show_tested :=
   | (run : lane_run) (i : u32) (ending : target_end) : u32 -> match ending with
@@ -522,8 +524,8 @@ let show_target :=
 
 // A program may leave its last line open.
 let whole_lines :=
-  | (text : u32) : u32 -> match true with
-    | _ when length text = 0 -> text
+  | (text : u32) : u32 -> match length text with
+    | 0 -> text
     | _ when record_byte text (length text - 1) = 10 -> text
     | _                                              -> append text (lf 0)
 

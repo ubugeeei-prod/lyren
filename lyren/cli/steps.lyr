@@ -6,25 +6,31 @@
 // A row of the plan is a name, an action, the target of the action and for a
 // build its profile. An exec step has its arguments there. The rows below it that
 // start with a tab name the tasks that must finish first.
-let plan_step := new (u32, u32, u32, u32, u32)
+let task_action := (
+  | building (u32, u32) // The target and the profile.
+  | testing u32
+  | linting u32         // The rule, or 0 for the rules of lyren.
+  | executing u32       // The arguments.
+  | grouping
+  | unknown_action
+)
 
-let step_at :=
-  | (list : u32) (b : bytes) (i : u32) : plan_step -> (
-    let id   := column b i;
-    let p    := stop b i + 1;
-    let q    := stop b p;
-    let end  := line_end b i;
-    let op   := column b p;
-    let args := match q < end with
-      | true  -> slice list (q + 1) end
-      | false -> 0;
-    let target := match q < end with
-      | true  -> column b (q + 1)
-      | false -> 0;
-    let profile := match matches op "build" with
-      | true  -> column b (stop b (q + 1) + 1)
-      | false -> 0;
-    plan_step (id, op, target, profile, args)
+let action_at :=
+  | (text : u32) (b : bytes) (row : u32) : task_action -> (
+    let verb := stop b row + 1;
+    let gap  := stop b verb;
+    let end  := line_end b row;
+    let (target, args) := match gap with
+      | _ when gap < end -> (column b (gap + 1), slice text (gap + 1) end)
+      | _                -> (0, 0);
+    match verb with
+      | _ when column_is b verb "build" ->
+        building (target, column b (stop b (gap + 1) + 1))
+      | _ when column_is b verb "test"  -> testing target
+      | _ when column_is b verb "lint"  -> linting target
+      | _ when column_is b verb "exec"  -> executing args
+      | _ when column_is b verb "group" -> grouping
+      | _                               -> unknown_action
   )
 
 let action_is :=
@@ -50,18 +56,20 @@ let step_rows :=
 // step has an effect. Sources and products are read only when a step runs.
 let plan_steps :=
   | (list : step_list) (rows plans : bytes) (at : u32) : bytes ->
-    match at = size rows with
-      | true  -> plans
-      | false -> (
+    match size rows - at with
+      | 0 -> plans
+      | _ -> (
         let step_list (dir, _, inputs, text, b) := list;
-        let row := load_word rows at;
-        let plan_step (_, op, target, profile, _) := step_at text b row;
-        let plan := match true with
-          | _ when matches op "build" -> target_plan inputs target profile
-          | _ when matches op "test"  -> match label target with
-            | true  -> test_plan inputs target
-            | false -> file (join dir target)
-          | _                         -> 0;
+        let row  := load_word rows at;
+        let plan := match action_at text b row with
+          | building (target, profile) -> target_plan inputs target profile
+          | testing target -> match target with
+            | _ when label target -> test_plan inputs target
+            | _                   -> file (join dir target)
+          | linting _      -> 0
+          | executing _    -> 0
+          | grouping       -> 0
+          | unknown_action -> 0;
         let _ := store_word plans at plan;
         plan_steps list rows plans (at + 4)
       )
@@ -70,16 +78,15 @@ let run_step :=
   | (step_list (dir, source, inputs, text, b) : step_list) (row plan : u32)
     (shared : turns) : u32 -> (
     let planning (_, graph, _, _) := inputs;
-    let plan_step (_, op, target, profile, args) := step_at text b row;
-    match true with
-      | _ when matches op "build" -> build dir source plan target profile
-      | _ when matches op "test"  -> match label target with
-        | true  -> test (dir, source, plan, target)
-        | false -> suite (dir, graph, join dir target)
-      | _ when matches op "group" -> 0
-      | _ when matches op "lint"  -> lint_step dir graph target shared
-      | _ when matches op "exec"  -> run_task dir args
-      | _                         -> fail "Unknown task action.\n"
+    match action_at text b row with
+      | building (target, profile) -> build dir source plan target profile
+      | testing target -> match target with
+        | _ when label target -> test (dir, source, plan, target)
+        | _                   -> suite (dir, graph, join dir target)
+      | linting rule   -> lint_step dir graph rule shared
+      | executing args -> run_task dir args
+      | grouping       -> 0
+      | unknown_action -> fail "Unknown task action.\n"
   )
 
 let lint_step :=
@@ -93,15 +100,15 @@ let lint_step :=
 // Run the steps from the one at byte `at` of rows on.
 let run_steps :=
   | (list : step_list) (rows plans : bytes) (choice : lane_choice) (at : u32) : u32 ->
-    match at = size rows with
-      | true  -> 0
-      | false -> (
+    match size rows - at with
+      | 0 -> 0
+      | _ -> (
         let step_list (_, _, _, _, b) := list;
         let end   := stretch_end b rows at;
         let count := busy_steps b rows at end;
-        let _     := match count < 2 with
-          | true  -> run_in_turn list rows plans at end (own_turns choice)
-          | false -> (
+        let _     := match count with
+          | _ when count < 2 -> run_in_turn list rows plans at end (own_turns choice)
+          | _ -> (
             let pool := open_pool (lanes_for choice most_lanes);
             let _    := run_together list pool (words_of rows at end)
               (words_of plans at end) count;
@@ -112,24 +119,22 @@ let run_steps :=
 
 // The end of the steps from at on that run together.
 let stretch_end :=
-  | (b rows : bytes) (at : u32) : u32 ->
-    match action_is b (load_word rows at) "exec" with
-      | true  -> at + 4
-      | false -> next_exec b rows at
+  | (b rows : bytes) (at : u32) : u32 -> match at with
+    | _ when action_is b (load_word rows at) "exec" -> at + 4
+    | _                                             -> next_exec b rows at
 
 let next_exec :=
-  | (b rows : bytes) (at : u32) : u32 -> match true with
-    | _ when at = size rows -> at
+  | (b rows : bytes) (at : u32) : u32 -> match size rows - at with
+    | 0 -> at
     | _ when action_is b (load_word rows at) "exec" -> at
     | _                                             -> next_exec b rows (at + 4)
 
 // How many of the steps have work. A group only has its name.
 let busy_steps :=
-  | (b rows : bytes) (at end : u32) : u32 -> match at = end with
-    | true  -> 0
-    | false -> match action_is b (load_word rows at) "group" with
-      | true  -> busy_steps b rows (at + 4) end
-      | false -> 1 + busy_steps b rows (at + 4) end
+  | (b rows : bytes) (at end : u32) : u32 -> match end - at with
+    | 0 -> 0
+    | _ when action_is b (load_word rows at) "group" -> busy_steps b rows (at + 4) end
+    | _ -> 1 + busy_steps b rows (at + 4) end
 
 let words_of :=
   | (words : bytes) (from end : u32) : bytes -> (
@@ -139,18 +144,18 @@ let words_of :=
   )
 
 let copy_words :=
-  | (from : bytes) (at : u32) (part : bytes) (i : u32) : u32 -> match i = size part with
-    | true  -> 0
-    | false -> (
+  | (from : bytes) (at : u32) (part : bytes) (i : u32) : u32 -> match size part - i with
+    | 0 -> 0
+    | _ -> (
       let _ := store_word part i (load_word from (at + i));
       copy_words from at part (i + 4)
     )
 
 let run_in_turn :=
   | (list : step_list) (rows plans : bytes) (at end : u32) (own : turns) : u32 ->
-    match at = end with
-      | true  -> 0
-      | false -> (
+    match end - at with
+      | 0 -> 0
+      | _ -> (
         let row := load_word rows at;
         let _   := step_note list row;
         let _   := run_step list row (load_word plans at) own;
@@ -175,9 +180,9 @@ let run_together :=
     let _ := step_note list (load_word rows 0);
     let (results, shown) :=
       run_lanes (steps (list, pool)) rows plans count (chunk (most, busy));
-    match shown = count with
-      | true  -> 0
-      | false -> (
+    match count - shown with
+      | 0 -> 0
+      | _ -> (
         let step_list (_, _, _, _, b) := list;
         let at := shown * result_size;
         let _  := out (load_word results (at + 4));
@@ -191,28 +196,28 @@ let run_together :=
 // of that one is written at once, so a reader sees what the report waits for.
 let show_steps :=
   | (list : step_list) (rows results : bytes) (count i : u32) : u32 ->
-    match i = count with
-      | true  -> i
-      | false -> (
+    match count - i with
+      | 0 -> i
+      | _ -> (
         let step_list (_, _, _, _, b) := list;
         let at := i * result_size;
-        match true with
+        match load_word results at with
           | _ when action_is b (load_word rows (i * 4)) "group" ->
             show_after list rows results count i
-          | _ when load_word results at = 1 -> (
+          | 1 -> (
             let _ := log (load_word results (at + 8));
             let _ := out (load_word results (at + 4));
             show_after list rows results count i
           )
-          | _                               -> i
+          | _ -> i
       )
 
 let show_after :=
   | (list : step_list) (rows results : bytes) (count i : u32) : u32 -> (
     let next := i + 1;
-    let _    := match next = count with
-      | true  -> 0
-      | false -> step_note list (load_word rows (next * 4));
+    let _    := match count - next with
+      | 0 -> 0
+      | _ -> step_note list (load_word rows (next * 4));
     show_steps list rows results count next
   )
 
@@ -222,9 +227,9 @@ let held :=
   | (step_list (_, _, _, _, b) : step_list) (rows results : bytes) (first i : u32)
     : bool -> (
     let row := load_word rows (i * 4);
-    match action_is b row "group" with
-      | true  -> true
-      | false -> waits b rows results row first i
+    match row with
+      | _ when action_is b row "group" -> true
+      | _                              -> waits b rows results row first i
   )
 
 // Whether the step of a row waits for step j or for one between j and i.
@@ -239,12 +244,11 @@ let waits :=
 let holds_back :=
   | (b rows results : bytes) (row j : u32) : bool -> (
     let before := load_word rows (j * 4);
-    match true with
-      | _ when 0 < load_word results (j * result_size) -> false
-      | _ when keeps_waiting b before row              -> true
-      | _ when needs b row before -> match action_is b before "group" with
-        | false -> true
-        | true  -> waits b rows results before 0 j
+    match load_word results (j * result_size) with
+      | 0 when keeps_waiting b before row -> true
+      | 0 when needs b row before -> match before with
+        | _ when action_is b before "group" -> waits b rows results before 0 j
+        | _                                 -> true
       | _                         -> false
   )
 
@@ -254,17 +258,16 @@ let needs :=
 
 let needed_from :=
   | (b : bytes) (at other : u32) : bool -> match get (b, at) with
-    | 9 -> match equal_names b (at + 1) other with
-      | true  -> true
-      | false -> needed_from b (line_end b at + 1) other
+    | 9 when equal_names b (at + 1) other -> true
+    | 9 -> needed_from b (line_end b at + 1) other
     | _ -> false
 
 let equal_names :=
   | (b : bytes) (x y : u32) : bool -> (
     let n := stop b x - x;
-    match stop b y - y = n with
-      | true  -> equal_chunk b x b y n
-      | false -> false
+    match stop b y - y - n with
+      | 0 -> equal_chunk b x b y n
+      | _ -> false
   )
 
 // Whether a step waits for an unfinished one before it that it does not name. A
@@ -273,7 +276,7 @@ let equal_names :=
 // reads. Two builds or two tests are independent, unless both have the same
 // product.
 let keeps_waiting :=
-  | (b : bytes) (before row : u32) : bool -> match true with
+  | (b : bytes) (before row : u32) : bool -> match before with
     | _ when action_is b before "group" -> false
     | _ when same_action b before row   -> true
     | _ when action_is b before "lint"  -> false
@@ -286,7 +289,7 @@ let same_action :=
     let p := stop b x;
     let q := stop b y;
     let n := line_end b p - p;
-    match line_end b q - q = n with
-      | true  -> equal_chunk b p b q n
-      | false -> false
+    match line_end b q - q - n with
+      | 0 -> equal_chunk b p b q n
+      | _ -> false
   )
