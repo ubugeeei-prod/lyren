@@ -1,13 +1,13 @@
 # Web IDL bindings for a small DOM client
 
-Concatenate `idl_scan.lyr`, `idl_read.lyr`, `idl_emit.lyr`, then `idl.lyr`.
-Insert one extra LF between files to separate top-level declarations.
-Compile once with standalone C0. The executable reads one ASCII Web IDL
-unit from stdin (up to 16,384 bytes). On success it writes a Lyren source
-fragment to stdout and exits 0. On rejection it writes only
-`IDL@<zero-based byte offset>: <reason>` and LF to stdout and traps
-(status 1). Discard stdout on any failure. No member is emitted until the
-entire unit passes. No arguments, filesystem, JavaScript or Node required.
+Run `lyren build //std/web:idl` for the generator, or join `idl_scan.lyr`,
+`idl_read.lyr`, `idl_emit.lyr` and `idl.lyr` with one extra LF between them
+for standalone C0. The executable reads one ASCII Web IDL unit from stdin (up
+to 16,384 bytes). On success it writes a Lyren source fragment to stdout and
+exits 0. On rejection it writes only `IDL@<zero-based byte offset>: <reason>`
+and LF to stdout and traps (status 1). Discard stdout on any failure. No
+member is emitted until the entire unit passes. No arguments, filesystem,
+JavaScript or Node required.
 
 ~~~webidl
 partial interface Document {
@@ -50,10 +50,10 @@ The two spellings of a no-result operation produce identical bindings.
 
 ## Select individual accesses
 
-For a client that only writes a label, replace the final `idl.lyr` with
+A client that only writes a label takes `//std/web:text_bindings`. It has
 [idl_select.lyr](idl_select.lyr) and the
-[client's selection](text_bindings.lyr).
-Compile it and feed it the same Web IDL. This selection is explicit.
+[client's selection](text_bindings.lyr) in place of `idl.lyr`. Feed it the
+same Web IDL. This selection is explicit.
 
 Use `begin_projection 0` to read and check all declarations, including
 unused ones. Request each binding with `select_binding`, choosing
@@ -84,16 +84,16 @@ The [web-link command](../../build/web/) runs both passes and checks the
 final set of calls. To inspect the intermediate source, follow the steps
 below with the same compiler and input files.
 
-For a first build without a selection, replace `idl.lyr` with
-[idl_probe.lyr](idl_probe.lyr). Feed it the complete projected IDL.
+For a first build without a selection, use `//std/web:idl_probe`, which ends
+with [idl_probe.lyr](idl_probe.lyr). Feed it the complete projected IDL.
 The probe emits every declared wrapper with the same signature as the
 final binding. Each access traps. No host function is needed at this
 stage. Combine these declarations with the client and run the reachability
 filter on that source. Supply any other helpers the client uses.
 
-After `idl_select.lyr`, append [idl_manifest.lyr](idl_manifest.lyr) and
+`//std/web:idl_live` has [idl_manifest.lyr](idl_manifest.lyr) and
 [idl_live.lyr](idl_live.lyr) in place of the client's explicit selection.
-Give the resulting executable the filter output, one extra LF, then the
+Give it the filter output, one extra LF, then the
 original Web IDL. An empty selection starts with just LF. The input
 accepts up to 64 names, each up to 63 bytes before LF.
 The separate 16,384-byte limit still applies to the declarations.
@@ -110,7 +110,7 @@ that still names a dropped wrapper will fail this final check.
 
 ### Keep signatures for unused helpers
 
-When two entry points share a library, build the same generator with
+When two entry points share a library, use `//std/web:idl_client`. It ends with
 [idl_client.lyr](idl_client.lyr) in place of `idl_live.lyr`. Keep the input
 unchanged. The output retains every declared signature. Only selected
 accesses name host hooks. Each other access has a trapping body, including
