@@ -1,0 +1,149 @@
+// Spell the texts of a run on one line, as the observer reports them.
+
+// A fragment of a literal decodes into a buffer of its write position, its
+// full flag and syntax_source_limit bytes, since no fragment decodes to
+// more bytes than its source spells.
+let text_size := 65543
+
+// A text renders at most this many bytes, and holds texts in its holes at
+// most this deep, so a run that nests a text in itself many times over
+// cannot make the observer work without end.
+let text_limit := 65536
+
+let text_depth := 16
+
+// Render the text that a run gave, as the checker read its literal, from
+// depth texts in and sum bytes on: each fragment of its literal, as
+// lyren/syntax/fragments.lyr decodes it into out, and between them the
+// value of each hole, a number in decimal and a text as it renders. Give
+// the bytes so far, or text_limit + 1 for a text that cannot render, as a
+// fragment that does not decode, a hole of another kind, a text nested
+// deeper than text_depth or more than text_limit bytes. When shown is set,
+// print the bytes as a literal spells them.
+let render_text :=
+  | (b v out : bytes) (text depth sum : u32) (shown : bool) : u32 -> (
+    let node  := value_first  v text;
+    let holes := value_second v text;
+    match depth = text_depth with
+      | true  -> text_limit + 1
+      | false -> render_parts b v out node (node_start b node) (first_child b node)
+        holes depth sum shown
+  )
+
+// The fragment from from to the next hole or the end of the literal, then
+// that hole's value and the rest.
+let render_parts :=
+  | (b v out : bytes) (node from hole link depth sum : u32) (shown : bool) : u32 -> (
+    let end  := node_end b node;
+    let stop := match hole with
+      | 0 -> end
+      | _ -> node_start b hole;
+    let _ := store_word out 0 8;
+    let _ := store_word out 4 0;
+    let (reason, _) := syntax_fragment b out (node_start b node) end from stop;
+    let total := sum + (load_word out 0 - 8);
+    let _     := match shown with
+      | true  -> print_decoded out 8 (load_word out 0)
+      | false -> 0;
+    match true with
+      | _ when 0 < reason         -> text_limit + 1
+      | _ when text_limit < total -> text_limit + 1
+      | _ when hole = 0           -> total
+      | _ -> (
+        let rendered := render_hole b v out (value_first v link) depth total shown;
+        match text_limit < rendered with
+          | true  -> rendered
+          | false -> render_parts b v out node (node_end b hole) (next_sibling b hole)
+            (value_second v link) depth rendered shown
+      )
+  )
+
+// A number takes its decimal digits, counted as ten for each of its words,
+// and a text renders one level deeper.
+let render_hole :=
+  | (b v out : bytes) (value depth sum : u32) (shown : bool) : u32 ->
+    match value_kind v value with
+      | 2 -> (
+        let renders := match shown with
+          | true  -> (
+            let _ := print_number v out value;
+            true
+          )
+          | false -> number_prints v value;
+        match renders with
+          | true  -> sum + number_count v value * 10
+          | false -> text_limit + 1
+      )
+      | 3 -> render_text b v out value (depth + 1) sum shown
+      | _ -> text_limit + 1
+
+let print_hex :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 16 with
+      | true  -> 0
+      | false -> print_hex (n / 16);
+    let digit := n % 16;
+    match digit < 10 with
+      | true  -> write (48 + digit)
+      | false -> write (87 + digit)
+  )
+
+let print_escape :=
+  | (c : u32) : u32 -> (
+    let _ := write 92;
+    write c
+  )
+
+let print_scalar :=
+  | (c : u32) : u32 -> (
+    let _ := print_escape 117;
+    let _ := write 123;
+    let _ := print_hex c;
+    write 125
+  )
+
+// A byte of text as a literal spells it, so one line holds any text: a
+// quote, a backslash and a $, which could open a hole, take a backslash,
+// a control with a short escape takes it, any other control takes \u{H},
+// and every other byte, UTF-8 beyond ASCII included, stands for itself.
+let print_spelled :=
+  | (c : u32) : u32 -> match c with
+    | 34            -> print_escape 34
+    | 92            -> print_escape 92
+    | 36            -> print_escape 36
+    | 10            -> print_escape 110
+    | 13            -> print_escape 114
+    | 9             -> print_escape 116
+    | 0             -> print_escape 48
+    | 127           -> print_scalar c
+    | _ when c < 32 -> print_scalar c
+    | _             -> write c
+
+let print_decoded :=
+  | (out : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := print_spelled (get (out, i));
+      print_decoded out (i + 1) stop
+    )
+
+// A log entry prints its text bare, and a value of text in quotes. Each
+// first renders unseen, so a text that cannot render prints as other and
+// never in part.
+let text_renders :=
+  | (b v out : bytes) (text : u32) : bool ->
+    opposite (text_limit < render_text b v out text 0 0 false)
+
+let print_entry :=
+  | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
+    | false -> print_text "other" 0
+    | true  -> render_text b v out text 0 0 true
+
+let print_quoted :=
+  | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
+    | false -> print_text "other" 0
+    | true  -> (
+      let _ := write 34;
+      let _ := render_text b v out text 0 0 true;
+      write 34
+    )
