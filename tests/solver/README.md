@@ -233,7 +233,10 @@ change one thing each and must fail: a fact, the version, a weight, its high
 word, the number of terms, a factor and the number of parameters. Four more
 state a false goal such as `1 <= 0`, and each would pass a replay that leaves out
 one check. They need a number of 256 bits, a product of three variables or the
-fact `a + 1 < a`, which holds only for words that wrap.
+fact `a + 1 < a`, which holds only for words that wrap. The last three are about
+`2 * (x * (x + 3) + 1)`, a sum with a factor around a product of two sums. It is 2
+if x is zero, so the goal that it is at least 2 passes, and the goal that it is
+larger does not. The fact that it is at most 2 proves nothing false either.
 
 [wire_split.lyr](wire_split.lyr) replays a proof by cases under version 8 and
 eleven forgeries of it. They use the proof of one case for the other, prove
