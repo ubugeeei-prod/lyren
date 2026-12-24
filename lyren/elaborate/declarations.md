@@ -313,8 +313,9 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   `{f := maybe}` is `{f := option}`. Alone it is no type, so `(x : maybe)` is a
   type error, and as a value it is unsupported. `cell` and `box` alone are the
   functions that make a cell and a box, so `let kept := cell` is no alias.
-  Unsupported are `ref`, `mut`, `future`, `fin` and `result` alone and a clause
-  such as `| a -> option a`.
+  Unsupported are `ref`, `mut`, `future`, `fin` and `result` alone, a clause
+  such as `| a -> option a` and a whole type such as `option u32`, unless it is
+  a word such as `u32`.
 - **Order.** The type expected of a call and its arguments are read from left
   to right, and a later one may tell `f`, as in
   `choose (keep (fail 3)) (some 3)`. Two uses that both leave their
