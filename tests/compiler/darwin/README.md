@@ -233,14 +233,15 @@ Keep the test entries beside `workspace-tools` so the custom linker can
 use its B0 to ELF lowerer. Use a fresh directory for each suite.
 
 ```bash
-for unit in "check cli" "linker wasi"; do
-  set -- $unit
-  cat "$package/api.lyr" .x/test_shell.lyr "lyren/build/tests/$1.lyr" \
-    ".x/$2_tests.lyr" > "$package/$2.lyr"
-  "$package/bind" < "$package/$2.lyr" > "$package/$2.lrp"
-  "$package/link" < "$package/$2.lrp" > "$package/$2.o"
+cat "$package/api.lyr" .x/test_shell.lyr lyren/build/tests/{check,transcript}.lyr \
+  .x/cli_tests.lyr > "$package/cli.lyr"
+cat "$package/api.lyr" .x/test_shell.lyr lyren/build/tests/linker.lyr \
+  .x/wasi_tests.lyr > "$package/wasi.lyr"
+for unit in cli wasi; do
+  "$package/bind" < "$package/$unit.lyr" > "$package/$unit.lrp"
+  "$package/link" < "$package/$unit.lrp" > "$package/$unit.o"
   /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-    -syslibroot "$sdk" -lSystem -o "$package/$2" "$package/$2.o"
+    -syslibroot "$sdk" -lSystem -o "$package/$unit" "$package/$unit.o"
 done
 "$package/cli" "$package/lyren" "$(mktemp -d)"
 "$package/wasi" "$package/lyren" "$(mktemp -d)" --manifest-only
@@ -249,8 +250,9 @@ done
 ```
 
 Expect exit zero in all four runs. The CLI driver checks human and
-JSON diagnostics and editor responses. The WASI driver's offline modes
-check configuration errors, native test failures, last-good artifacts
-and literal arguments. The custom linker
+JSON diagnostics and editor responses and replays three
+[transcripts](../../../lyren/build/tests/README.md). The WASI driver's
+offline modes check configuration errors, native test failures, last-good
+artifacts and literal arguments. The custom linker
 must report a direct execution error on an invalid executable. Its valid
 output must match the built-in Linux ELF plus a fixed trailer.

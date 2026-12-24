@@ -335,8 +335,9 @@ package=$(mktemp -d)
 cp "$work"/{link,arm64.lyr} "$package/"
 code "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native"/{process_entry,process}.lyr > "$package/bind.lyr"
-cat lyren/cli/memory.lyr "$native"/{process,host_process,report_process}.lyr \
-  lyren/build/native/records.lyr .x/native_host.lyr \
+cat "$native"/{process,host_process,report_process}.lyr \
+  lyren/build/native/records.lyr .x/native_host.lyr > "$package/api.lyr"
+cat lyren/cli/memory.lyr "$package/api.lyr" \
   .x/{build_steps,workspace,darwin_sources,darwin_units,darwin_pack}.lyr \
   > "$package/pack.lyr"
 "$work/bind" < "$package/bind.lyr" > "$package/bind.lrp"
