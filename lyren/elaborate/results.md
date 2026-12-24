@@ -28,6 +28,19 @@ its second use is unsupported `generic` and one that holds an owner is an
 ownership error, and none gives a variance, so two results agree both ways.
 [TYP.MATCH](../.x/tests/types/matches/results.lyr) shows each rule.
 
+## Propagation
+
+`x?` checks as `match x with | ok value -> value | err cause -> fail cause`
+with the prelude's words, whatever the unit declares. It consumes `x`, has
+the type that `ok` carries and requests `fail e`, or nothing when `e` is
+`never`. It takes the whole application before it, and each mark of `x??`
+removes one layer. A value that is no result, as an option, is a type
+error at it. An error that keeps a loan of what the failure drops is an
+ownership error, as in `fail x`. An `e` that is not `never` but holds one,
+as `option never`, is unsupported `effects`, since whether it has a value is
+left to coverage. [EFF.FAIL](../.x/tests/effects/failure/postfix.lyr) shows
+each rule.
+
 ## Kept scopes
 
 `with attempt (e)` keeps its result anywhere but where a sequence discards

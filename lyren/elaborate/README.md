@@ -255,7 +255,8 @@ numeral, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
 a disjunction `a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`,
 `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
-future `future e`, its postfix await `f.await`, a field projection
+future `future e`, its postfix await `f.await`, the propagation `e?` of a
+result, a field projection
 `p.name`, a match or a handler scope `with h (e)`. An arm's pattern is a
 name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,

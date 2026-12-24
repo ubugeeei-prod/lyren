@@ -483,6 +483,10 @@ scope gives the payload itself, which the discard drops in the running
 frame, as dropping `ok v` or `err x` drops `v` or `x`. Another handler is
 unsupported 1. EFF.FAIL.121 to 127 trace kept results.
 
+`e?` runs `e` once and gives the payload of `ok v`, or raises that of
+`err x` as `fail x` does, at the offset of `e`. EFF.FAIL.141 to 145 trace
+both.
+
 ```lyren
 let handle := new u32
 

@@ -1,0 +1,191 @@
+// EFF.FAIL - 21, Typed failure composition: x? gives what ok carries and
+// fails with what err carries, for the whole application before the mark.
+// Each value below follows from the match that the chapter gives for x?.
+
+// ? takes the whole application before it: 3 + 4 is 7.
+let both_succeed := (
+  id := "EFF.FAIL.141",
+  source := raw """
+    let get :=
+      | (n : u32) : result u32 string -> match n with
+        | 0 -> err "zero"
+        | _ -> ok n
+
+    let main :=
+      | () -> with attempt (get 3? + get 4?)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "ok 7"),
+)
+
+// The first error ends the body, so the second operand never runs.
+let first_error := (
+  id := "EFF.FAIL.142",
+  source := raw """
+    let stop :=
+      | (s : string) : result u32 string -> err s
+
+    let main :=
+      | () -> match with attempt (stop "first"? + stop "second"?) with
+        | ok _  -> "ok"
+        | err s -> s
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "\"first\""),
+)
+
+// result u32 never requests no failure, so the pure signature admits it.
+let no_error := (
+  id := "EFF.FAIL.143",
+  source := raw """
+    let take : result u32 never -> u32 :=
+      | (r : result u32 never) -> r?
+
+    let main :=
+      | () -> take (ok 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4"),
+)
+
+// Each mark removes one layer, and the second one meets err "in".
+let two_layers := (
+  id := "EFF.FAIL.144",
+  source := raw """
+    let take :=
+      | (r : result (result u32 string) string) : u32 / fail string -> r??
+
+    let main :=
+      | () -> match with attempt (take (ok (err "in"))) with
+        | ok _  -> "ok"
+        | err s -> s
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "\"in\""),
+)
+
+// ok (handle 5) gives its handle to close, which drops it.
+let owned_value := (
+  id := "EFF.FAIL.145",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (b : bool) : result handle string -> match b with
+        | true  -> ok (handle 5)
+        | false -> err "none"
+
+    let close :=
+      | (h : handle) : u32 -> 9
+
+    let main :=
+      | () -> with attempt (close (make true?))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "ok 9",
+    drops := ("close",),
+    destroys := ("handle",),
+  ),
+)
+
+// sum can fail with a string, which pure's type does not admit.
+let pure_signature := (
+  id := "EFF.FAIL.146",
+  source := raw """
+    let get :=
+      | (n : u32) : result u32 string -> match n with
+        | 0 -> err "zero"
+        | _ -> ok n
+
+    let sum :=
+      | (n : u32) : u32 -> get n?
+
+    let pure : u32 -> u32 := sum
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 9, text := ": u32 -> u32"),
+    message := "The closed row excludes fail string.",
+  ),
+)
+
+// The error borrows h, which target drops as the failure leaves it.
+let escaping_error := (
+  id := "EFF.FAIL.147",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : result u32 (ref handle) -> err h
+
+    let target :=
+      | (h : handle) : u32 -> same h?
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "same h?"),
+    message := "The payload borrows h.",
+  ),
+)
+
+// Pending: whether a failure of option never remains is not decided here.
+let hidden_never := (
+  id := "EFF.FAIL.148",
+  source := raw """
+    let target :=
+      | (r : result u32 (option never)) : u32 -> r?
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// A declaration of the name fail does not redirect the mark.
+let local_words := (
+  id := "EFF.FAIL.149",
+  source := raw """
+    let fail :=
+      | (n : u32) : u32 -> n
+
+    let take :=
+      | (r : result u32 u32) : u32 -> r?
+
+    let main :=
+      | () -> with attempt (take (err 6))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "err 6"),
+)
