@@ -6,7 +6,7 @@ the adjacent [cases.jsonl](cases.jsonl), the
 the [value programs](#value-programs)
 through the [next-dialect code generator](../../../lyren/generate/).
 [replay.lr](replay.lr) joins the parse filter from the five parser
-sources and `lyren/elaborate/parse.lr`, and the generator's collect
+sources, `lyren/syntax/integers.lr` and `lyren/elaborate/parse.lr`, and the generator's collect
 filter and generator from the parser's arena, `lyren/elaborate/tree.lr`
 and `lyren/generate`, as its README orders them, drops indentation,
 whole-line comments and spaces that separate no two tokens from all

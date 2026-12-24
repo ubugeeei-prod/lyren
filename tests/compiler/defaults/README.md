@@ -180,7 +180,7 @@ replay.lr. List the pinned programs of `default_pins` the same way, each
 accepted one with its run, and compare those lines with pins.txt.
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses,integers}.lr \
   lyren/elaborate/parse.lr > parse.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
   lyren/elaborate/{types,scope,ownership,effects,expressions}.lr \

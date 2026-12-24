@@ -1,4 +1,4 @@
-// The IEEE bits of a numeral, after lyren/syntax/arena.lr. The numeral
+// The IEEE bits of a numeral, after lyren/syntax/integers.lr. The numeral
 // reads as an exact signed rational: an optional minus, digits with at
 // most one point and an optional exponent after e or E, or after 0x hex
 // digits and an optional binary exponent after p or P. It is converted
@@ -58,32 +58,12 @@ let numeral_outward :=
     | true  -> mode == numeral_toward_negative
     | false -> mode == numeral_toward_positive
 
-let numeral_pow2 :=
-  | (k : u32) : u32 -> match k with
-    | 0 -> 1
-    | _ -> 2 * (numeral_pow2 (k - 1))
-
-// 10^k for k up to 6, the largest power whose product with a byte and a
-// carry stays within u32.
-let numeral_ten :=
-  | (k : u32) : u32 -> match k with
-    | 0 -> 1
-    | _ -> 10 * (numeral_ten (k - 1))
-
 // The bytes that hold any integer below 10^k, as 10^k < 2^(4k), and
 // never more than numeral_bytes.
 let numeral_span :=
   | (k : u32) : u32 -> match ((k / 2) + 2) < numeral_bytes with
     | true  -> (k / 2) + 2
     | false -> numeral_bytes
-
-let numeral_clear :=
-  | (x : bytes) (i top : u32) : u32 -> match i < top with
-    | false -> i
-    | true  -> (
-      let _ := put (x, i, 0);
-      numeral_clear x (i + 1) top
-    )
 
 // The six integers that numeral_bits works in: the numerator, the
 // denominator, a shifted copy, the remainder, the scaled denominator and
@@ -98,16 +78,6 @@ let numeral_work :=
     let dd := alloc numeral_bytes;
     (n, d, t, r, dd, alloc numeral_bytes)
   )
-
-// x := x * m + carry. Return the carry left past the top byte.
-let numeral_scale :=
-  | (x : bytes) (i m carry top : u32) : u32 -> match i < top with
-    | false -> carry
-    | true  -> (
-      let v := ((get (x, i)) * m) + carry;
-      let _ := put (x, i, v % 256);
-      numeral_scale x (i + 1) m (v / 256) top
-    )
 
 // The byte of x at i - back, or zero below the first byte.
 let numeral_at :=
@@ -168,37 +138,11 @@ let numeral_subtract :=
         )
     )
 
-let numeral_byte_length :=
-  | (v count : u32) : u32 -> match v with
-    | 0 -> count
-    | _ -> numeral_byte_length (v / 2) (count + 1)
-
-// The number of bits up to the highest one set.
-let numeral_length :=
-  | (x : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ -> (
-      let v := get (x, i - 1);
-      match v with
-        | 0 -> numeral_length x (i - 1)
-        | _ -> ((i - 1) * 8) + (numeral_byte_length v 0)
-    )
-
 let numeral_bit :=
   | (x : bytes) (j : u32) : bool -> (
     let v := get (x, j / 8);
     let bit := numeral_pow2 (j % 8);
     ((v / bit) % 2) == 1
-  )
-
-// Set bit j, which must be clear, or clear it, which must be set.
-let numeral_flip :=
-  | (x : bytes) (j : u32) (on : bool) : u32 -> (
-    let v := get (x, j / 8);
-    let bit := numeral_pow2 (j % 8);
-    match on with
-      | true  -> put (x, j / 8, v + bit)
-      | false -> put (x, j / 8, v - bit)
   )
 
 // x := x * 10^k, six digits at a time.
@@ -224,15 +168,6 @@ let numeral_double :=
       let _ := numeral_scale x 0 (numeral_pow2 chunk) 0 top;
       numeral_double x (k - chunk) top
     )
-
-// The value of c as a digit in radix 10 or 16, or radix for another byte.
-let numeral_figure :=
-  | (c radix : u32) : u32 -> match true with
-    | _ when (c - 48) < 10 -> c - 48
-    | _ when radix == 10 -> radix
-    | _ when (c - 97) < 6 -> c - 87
-    | _ when (c - 65) < 6 -> c - 55
-    | _ -> radix
 
 // Read digits in radix 10 or 16 from i into n, with at most one point.
 // Return where they stop, how many digits there were and how many follow
@@ -262,47 +197,6 @@ let numeral_mantissa :=
           | false -> numeral_mantissa b n (i + 1) end digits fraction radix true
         | _ -> (i, digits, fraction)
     )
-
-let numeral_digits :=
-  | (b : bytes) (i end value : u32) : (u32, u32) -> match i < end with
-    | false -> (i, value)
-    | true  -> (
-      let c := source_byte b i;
-      match true with
-        | _ when 9999 < value -> (i, value)
-        | _ when (c - 48) < 10 -> numeral_digits b (i + 1) end ((value * 10) + (c - 48))
-        | _ -> (i, value)
-    )
-
-// An exponent at i after e or E, or in hex after p or P: an optional sign
-// and at least one decimal digit. Return where it stops, its size and
-// whether it is negative. Without one, return i itself.
-let numeral_exponent :=
-  | (b : bytes) (i end : u32) (hex : bool) : (u32, u32, bool) -> (
-    let c := source_byte b i;
-    let sign := match (i + 1) < end with
-      | true  -> source_byte b (i + 1)
-      | false -> 0;
-    let mark := match hex with
-      | true  -> 112
-      | false -> 101;
-    let marked := match true with
-      | _ when c == mark -> i < end
-      | _ when c == (mark - 32) -> i < end
-      | _ -> false;
-    let first := match sign with
-      | 43 -> i + 2
-      | 45 -> i + 2
-      | _  -> i + 1;
-    let (stop, value) := numeral_digits b first end 0;
-    let negative := sign == 45;
-    let taken := match marked with
-      | true  -> first < stop
-      | false -> false;
-    match taken with
-      | true  -> (stop, value, negative)
-      | false -> (i, 0, false)
-  )
 
 // Bits of the format: exponent bits and the significand with its hidden
 // bit, or zero for a width that has no format.

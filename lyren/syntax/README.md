@@ -28,8 +28,9 @@ observe.lr, which takes about 7 KB of C0's input.
 
 [text.lr](text.lr) reads the [contents](#literal-contents) of a string
 literal, [fragments.lr](fragments.lr), after text.lr, the text between its
-holes, and [numerals.lr](numerals.lr) the [IEEE bits](#numeral-bits) of
-a decimal numeral, and [decimal.lr](decimal.lr), after numerals.lr, its
+holes, [integers.lr](integers.lr) the integer that a numeral names,
+[numerals.lr](numerals.lr), after integers.lr, its
+[IEEE bits](#numeral-bits), and [decimal.lr](decimal.lr), after both, its
 coefficient in a fixed decimal form. Each needs only arena.lr, so a unit
 that holds a tree image but no parser can append it too.
 
@@ -603,22 +604,24 @@ cannot hold, while 9.985 rounds to 998 and 9.995 toward zero to 999. p
 outside 1 to 38, s above p, another mode, a malformed numeral or one past
 the bounds above returns false with no flag.
 
-`numeral_integer b out work start end width signed` checks a literal at a
-fixed integer width the way [the data chapter](../.x/spec/14-data.md)
+`numeral_integer b x start end width signed` in [integers.lr](integers.lr)
+checks a literal at a fixed integer width the way [the data chapter](../.x/spec/14-data.md)
 does: the sign counts before the range and nothing is truncated. It
 returns `numeral_in_range` or `numeral_out_of_range`, so R192's -128 is
 in range at a signed width of 8 while 128 is not, and a signed width of 1
 holds only -1 and 0. A value with a fraction is `numeral_fractional`,
-while 2.0 is an integer. A width outside 1 to 65535, a malformed numeral
-or one past the bounds above is `numeral_unread`, which decides nothing,
-as the [numeric profile](../.x/spec/15-numeric.md) has a literal past a
-compiler budget be inconclusive. Only bit lengths are compared, so no
-power of two as wide as 65535 bits is built.
+while 2.0 is an integer. `numeral_size` finds the bits, for the
+[parse filter](../elaborate/parse.lr) too, without a division: exactly in
+hex, and in decimal for up to 380 digits, 77 of them from the exponent. A
+larger integer has over 256 bits, so past that width it is
+`numeral_unread`, as the [numeric profile](../.x/spec/15-numeric.md) has
+a literal past a compiler budget be inconclusive, and so are a malformed
+numeral and a width outside 1 to 65535.
 
 ## Not yet
 
 Declared precedence graphs and ranges with `..` are missing, and only
-the editor's hover asks for numeral bits. lexer.lr is two lines short of
+the editor's hover asks for IEEE bits. lexer.lr is two lines short of
 the 666-line limit, so the next lexical form, such as a character
 literal, needs a second lexer file, which every parser unit list then
 names. The tree keeps a string with lines or the raw prefix as one leaf,

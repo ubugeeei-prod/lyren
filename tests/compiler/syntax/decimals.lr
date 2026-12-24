@@ -316,8 +316,7 @@ let decimals_fail :=
 // signed width of 8, past which 128 and -129 lie, and numeric_signed's
 // signed width 1 holds -1 and 0 alone. An unsigned width takes no negative
 // value but -0, and 2.0 and 100e-2 are integers while 1.5 and 1e-1 are not.
-// A numeral of 380 digits fits the widest width, while a width of 0 or
-// 65536 and a numeral past the bounds decide nothing.
+// A width of 0 or 65536 and a malformed numeral decide nothing.
 let decimals_integer_case :=
   | (i : u32) : (bytes, bytes, u32, bool, u32) -> match i with
     | 0  -> ("signed_low", "-128", 8, true, numeral_in_range)
@@ -340,10 +339,10 @@ let decimals_integer_case :=
     | 17 -> ("word_past", "4294967296", 32, false, numeral_out_of_range)
     | 18 -> ("signed_word", "-2147483648", 32, true, numeral_in_range)
     | 19 -> ("signed_word_past", "2147483648", 32, true, numeral_out_of_range)
-    | 20 -> ("widest", "-1e379", 65535, true, numeral_in_range)
+    | 20 -> ("widest", "-1e77", 65535, true, numeral_in_range)
     | 21 -> ("no_width", "1", 0, false, numeral_unread)
     | 22 -> ("too_wide", "1", 65536, false, numeral_unread)
-    | 23 -> ("past_bounds", "1e400", 65535, false, numeral_unread)
+    | 23 -> ("past_bounds", "1e78", 257, false, numeral_unread)
     | 24 -> ("malformed", "1.2.3", 8, false, numeral_unread)
     | _  -> decimals_hex_integer i
 
@@ -358,6 +357,23 @@ let decimals_hex_integer :=
     | 28 -> ("hex_fraction", "0x1.8", 8, true, numeral_fractional)
     | 29 -> ("hex_power", "0x1p4", 5, false, numeral_in_range)
     | 30 -> ("hex_power_past", "0x1p5", 5, false, numeral_out_of_range)
+    | _  -> decimals_long_integer i
+
+// Large integers: 10^77 has 256 bits, and 10^78, which is not multiplied
+// up, is still out of range there. -2^65534 is the lowest value of a signed
+// width of 65535. An exponent of any length tells zero, an integer and a
+// fraction apart, and steps multiplies twenty digits up in several steps.
+let decimals_long_integer :=
+  | (i : u32) : (bytes, bytes, u32, bool, u32) -> match i with
+    | 31 -> ("long_unsigned", "1e77", 256, false, numeral_in_range)
+    | 32 -> ("long_signed", "1e77", 256, true, numeral_out_of_range)
+    | 33 -> ("long_past", "1e78", 256, false, numeral_out_of_range)
+    | 34 -> ("long_low", "-0x1p65534", 65535, true, numeral_in_range)
+    | 35 -> ("long_below", "-0x3p65533", 65535, true, numeral_out_of_range)
+    | 36 -> ("huge_zero", "0.0e99999999999999999999", 1, true, numeral_in_range)
+    | 37 -> ("huge", "1e99999999999999999999", 128, false, numeral_out_of_range)
+    | 38 -> ("tiny", "10e-99999999999999999999", 8, false, numeral_fractional)
+    | 39 -> ("steps", "000018446744073709.551616e6", 65, false, numeral_in_range)
     | _  -> ("", "", 0, false, 0)
 
 let decimals_integer_fail :=
@@ -371,18 +387,17 @@ let decimals_integer_fail :=
   )
 
 let decimals_integer_cases :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (i : u32) : u32 -> (
+  | (b x : bytes) (i : u32) : u32 -> (
     let (id, literal, width, signed, want) := decimals_integer_case i;
     match size id with
       | 0 -> i
       | _ -> (
         let _ := decimals_place b literal 0;
-        let found := numeral_integer b out work 0 (size literal) width signed;
+        let found := numeral_integer b x 0 (size literal) width signed;
         let _ := match found == want with
           | true  -> 0
           | false -> decimals_integer_fail id found;
-        decimals_integer_cases b out work (i + 1)
+        decimals_integer_cases b x (i + 1)
       )
   )
 
@@ -412,8 +427,7 @@ let decimals_fits_width :=
 // each against the oracle. Return how many fit. Each conversion costs about
 // half a millisecond of the native fuel, which the decimals share.
 let decimals_integers :=
-  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (count state held : u32) : u32 -> match count with
+  | (b x : bytes) (count state held : u32) : u32 -> match count with
     | 0 -> held
     | _ -> (
       let high := ((state * 75) + 74) % 65537;
@@ -427,7 +441,7 @@ let decimals_integers :=
         | true  -> drawn % (decimals_two (width + 1))
         | false -> drawn;
       let end := decimals_spell b v 0 negative;
-      let found := numeral_integer b out work 0 end width signed;
+      let found := numeral_integer b x 0 end width signed;
       let want := match decimals_fits_width v width negative signed with
         | true  -> numeral_in_range
         | false -> numeral_out_of_range;
@@ -437,7 +451,7 @@ let decimals_integers :=
       let more := match want == numeral_in_range with
         | true  -> held + 1
         | false -> held;
-      decimals_integers b out work (count - 1) shape more
+      decimals_integers b x (count - 1) shape more
     )
 
 let decimals_count :=
@@ -461,10 +475,11 @@ let main :=
     let _ := check_put "decimals: 28 cases and 10 in other modes, 1000 drawn, ";
     let _ := decimals_count out over;
     let _ := check_put " past their precision\n";
-    let integers := decimals_integer_cases b out work 0;
-    let _ := check_require "integers" (integers == 31) "expected 31 cases";
-    let held := decimals_integers b out work 400 7 0;
-    let _ := check_put "integers: 31 cases, 400 drawn, ";
+    let x := numeral_buffer 0;
+    let integers := decimals_integer_cases b x 0;
+    let _ := check_require "integers" (integers == 40) "expected 40 cases";
+    let held := decimals_integers b x 400 7 0;
+    let _ := check_put "integers: 40 cases, 400 drawn, ";
     let _ := decimals_count out held;
     check_put " in range\n"
   )
