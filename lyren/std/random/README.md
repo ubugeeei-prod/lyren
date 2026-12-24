@@ -49,7 +49,7 @@ and then 5 bytes from seed `ff ff ff ff` give `ff ff ff` and then
 values: reading one stream twice gives the same bytes. A deterministic
 stream cannot fail, so fill_bytes returns its successor rather than a
 result. `generator_step` is random.step under another name, because
-traversal.lyr already declares `step`. The
+stages.lyr already declares `step`. The
 [counter program](../../.x/tests/services/README.md) checks
 services_counter.
 

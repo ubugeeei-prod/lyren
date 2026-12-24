@@ -1,120 +1,23 @@
-// Pull traversals of words, following the iter contracts of
-// 19-services.md. A traversal is an immutable pipeline and the cursor of
-// its source. A pull computes the next cursor and returns it in a
-// product, so only building a pipeline places anything in the arena: its
-// constructors and the state words of the stages that keep state, which
-// pulls update in place. Those stages are built and pulled in
-// stateful.lyr, which joins right after this file.
-
-// The first-order form of a predicate `ref u32 -> bool`. S0 cannot pass a
-// function, so a filter names its test as data.
-let word_test := (
-  | multiple_of u32
-  | below u32
-  | at_least u32
-  | equal_to u32
-)
-
-// The first-order form of a transform `u32 -> u32 / fail overflow`. A
-// transform never wraps: a result past u32 stops the traversal.
-// distance_to c is the absolute difference to c, which always fits.
-let word_map := (
-  | squared
-  | scaled u32
-  | increased_by u32
-  | distance_to u32
-)
-
-// The first-order form of a function `u32 -> iter[u32]` for flat_map:
-// up_to is `| n -> iter.range 0 n`, the words 0 up to but excluding the
-// item, down_from the same words from the largest, as reverse.lyr turns
-// up_to, and repeated k gives the item k times.
-let word_expansion := (
-  | up_to
-  | down_from
-  | repeated u32
-)
-
-// The first-order form of a fold step (B, A) -> B / F for fold_left and
-// scan: subtract the item from the total, or append it as a decimal
-// digit. Both check their arithmetic.
-let word_fold := (
-  | minus_item
-  | append_digit
-)
-
-let fold_step :=
-  | (step_kind : word_fold) (total word : u32) : checked_u32 -> match step_kind with
-    | minus_item   -> checked_sub total word
-    | append_digit -> match checked_mul total 10 with
-      | exact tens -> checked_add tens word
-      | overflow   -> overflow
-
-// A span ends at its bound and a listing after the given number of words
-// of its region, with the cursor as the next word. A counted stage adds
-// one to the little-endian word in its tally on every pull through it. A
-// taking stage holds the items it may still emit in the word of its
-// budget. A chained stage keeps in its state whether the input has ended
-// and where the other traversal starts. A dropping stage holds the items
-// it must still drop, and the stages of take_while and skip_while whether
-// their test has failed once. map_while and scan record whether they have
-// ended, scan also its running result, and step_by its step and the items
-// to drop before the next emission. A flattening stage holds how many
-// words of the current expansion are left and the item it expands. A
-// cycling stage holds the cursor its input started from. A scalar source
-// reads the UTF-8 scalar whose leading byte is at the cursor, up to a
-// byte end. The descending sources emit the word, listed word or scalar
-// before the cursor and end at their low bound; reverse.lyr builds them.
-let pipeline := (
-  | span_until u32
-  | listed (bytes, u32)
-  | scalars_until (bytes, u32)
-  | span_down u32
-  | listed_down (bytes, u32)
-  | scalars_down (bytes, u32)
-  | filtered (word_test, pipeline)
-  | mapped (word_map, pipeline)
-  | filter_mapped (word_map, pipeline)
-  | counted (bytes, pipeline)
-  | cycling (u32, pipeline)
-  | taking (bytes, pipeline)
-  | chained (bytes, pipeline, pipeline)
-  | dropping (bytes, pipeline)
-  | taking_while (word_test, bytes, pipeline)
-  | skipping_while (word_test, bytes, pipeline)
-  | mapping_while (word_map, bytes, pipeline)
-  | scanning (word_fold, bytes, pipeline)
-  | stepping (bytes, pipeline)
-  | flattening (word_expansion, bytes, pipeline)
-)
-
-let traversal := new (pipeline, u32)
-
-// What a pull produced. The word is the item for `emitted` and the word
-// whose transform overflowed for `overflowed`, and zero otherwise.
-let pulled := (
-  | done
-  | skipped
-  | emitted
-  | overflowed
-)
-
-let step := new (pulled, u32, traversal)
+// Word traversals: their sources, the stages that keep no state, and the
+// pull that every stage goes through. A pull computes the next cursor and
+// returns it in a product, so only building a pipeline places anything in the
+// arena: its constructors and the state words of the stages in stateful.lyr,
+// which pulls update in place.
 
 // The words low, low + 1 up to but excluding high. A span whose high does
 // not exceed its low is empty.
-let span :=
+let {public} span :=
   | (low high : u32) : traversal -> traversal (span_until high, low)
 
 // iter.from over a slice: the whole words of region, first to last.
-let each_word :=
+let {public} each_word :=
   | (region : bytes) : traversal -> traversal (listed (region, size region / 4), 0)
 
-let filter :=
+let {public} filter :=
   | (test : word_test) (traversal (stages, cursor) : traversal) : traversal ->
     traversal (filtered (test, stages), cursor)
 
-let map :=
+let {public} map :=
   | (change : word_map) (traversal (stages, cursor) : traversal) : traversal ->
     traversal (mapped (change, stages), cursor)
 
@@ -122,13 +25,13 @@ let map :=
 // skip each item whose transform leaves u32. A word_map stands for a
 // function `u32 -> option u32` here: an exact result is some, an overflow
 // none, where map would fail and map_while would end.
-let filter_map :=
+let {public} filter_map :=
   | (change : word_map) (traversal (stages, cursor) : traversal) : traversal ->
     traversal (filter_mapped (change, stages), cursor)
 
 // Count the pulls of the traversal in the first four bytes of tally,
 // starting from the word already there.
-let counting :=
+let {public} counting :=
   | (tally : bytes) (traversal (stages, cursor) : traversal) : traversal ->
     traversal (counted (tally, stages), cursor)
 
@@ -157,7 +60,7 @@ let keeps_state :=
     | stepping _               -> true
     | flattening _             -> true
 
-let cycled := (
+let {public} cycled := (
   | cycling_over traversal
   | not_cyclable
 )
@@ -168,54 +71,16 @@ let cycled := (
 // it there again, and an input that ends there is empty, as is its cycle.
 // A stage that keeps state could not start again, so a traversal with one
 // is refused, as reverse refuses it.
-let cycle :=
+let {public} cycle :=
   | (traversal (stages, cursor) : traversal) : cycled -> match keeps_state stages with
     | true  -> not_cyclable
     | false -> cycling_over (traversal (cycling (cursor, stages), cursor))
 
-let passes :=
-  | (test : word_test) (word : u32) : bool -> match test with
-    | multiple_of divisor -> match divisor with
-      | 0 -> word = 0
-      | _ -> word % divisor = 0
-    | below limit    -> word < limit
-    | at_least limit -> match word < limit with
-      | true  -> false
-      | false -> true
-    | equal_to value -> word = value
-
-let transformed :=
-  | (change : word_map) (word : u32) : checked_u32 -> match change with
-    | squared            -> checked_mul word word
-    | scaled factor      -> checked_mul word factor
-    | increased_by delta -> checked_add word delta
-    | distance_to target -> match word < target with
-      | true  -> exact (target - word)
-      | false -> exact (word   - target)
-
-let read_word :=
-  | (region : bytes) (index : u32) : u32 -> (
-    let first := index * 4;
-    let low   := get (region, first) + get (region, first + 1) * 256;
-    let high  := get (region, first + 2) + get (region, first + 3) * 256;
-    low + high * 65536
-  )
-
-let write_word :=
-  | (region : bytes) (index word : u32) : u32 -> (
-    let first := index * 4;
-    let _     := put (region, first, word % 256);
-    let _     := put (region, first + 1, word / 256   % 256);
-    let _     := put (region, first + 2, word / 65536 % 256);
-    let _     := put (region, first + 3, word / 16777216);
-    word
-  )
-
 // A tally wraps at 2^32 pulls, past any traversal C0 can run.
-let bump :=
+let {package} bump :=
   | (tally : bytes) : u32 -> write_word tally 0 (read_word tally 0 + 1)
 
-let pulls :=
+let {public} pulls :=
   | (tally : bytes) : u32 -> read_word tally 0
 
 // The byte count of a UTF-8 sequence from its leading byte, and the bits
@@ -256,7 +121,7 @@ let scalar_start :=
 // The scalar whose leading byte is at cursor. In checked text every
 // sequence ends by stop; one that would pass it ends the traversal
 // rather than reading on.
-let scalar_step :=
+let {package} scalar_step :=
   | (stages : pipeline) (region : bytes) (cursor stop : u32) : step -> (
     let lead  := get (region, cursor);
     let width := scalar_width lead;
@@ -271,7 +136,7 @@ let scalar_step :=
 
 // The scalar that ends at cursor, decoded forward from its leading byte,
 // which is not below low. The successor's cursor is that leading byte.
-let scalar_back :=
+let {package} scalar_back :=
   | (stages : pipeline) (region : bytes) (low cursor : u32) : step -> (
     let lead_at := scalar_start region low (cursor - 1) 3;
     let step (kind, code_point, _) := scalar_step stages region lead_at cursor;
@@ -340,15 +205,9 @@ let pull_from :=
         | _ -> emit_expanded expansion state left (traversal (stages, cursor))
     )
 
-// Give the successor the outer pipeline again, since the inner stages
-// advanced only the shared cursor.
-let rewrap :=
-  | (stages : pipeline) (step (kind, word, traversal (_, cursor)) : step) : step ->
-    step (kind, word, traversal (stages, cursor))
-
 // A rejected item becomes a skip, so one pull does a bounded amount of
 // work however many items the test rejects in a row.
-let keep :=
+let {package} keep :=
   | (test : word_test) (stages : pipeline)
     (step (kind, word, traversal (_, cursor)) : step) : step -> (
     let successor := traversal (stages, cursor);
@@ -361,7 +220,7 @@ let keep :=
       | overflowed -> step (overflowed, word, successor)
   )
 
-let change_item :=
+let {package} change_item :=
   | (change : word_map) (stages : pipeline)
     (step (kind, word, traversal (_, cursor)) : step) : step -> (
     let successor := traversal (stages, cursor);
@@ -387,10 +246,25 @@ let restart_at_end :=
     | skipped -> step (skipped,    0,    traversal (stages, cursor))
     | overflowed -> step (overflowed, word, traversal (stages, cursor))
 
+// When the input ends, record it and pull the other traversal from its
+// start in the same pull, so the end of the input is never emitted.
+let switch_at_end :=
+  | (state : bytes) (stages other : pipeline) (result : step) : step -> (
+    let step (kind, _, _) := result;
+    match kind with
+      | done    -> (
+        let _ := write_word state 0 1;
+        rewrap stages (pull_from other (read_word state 1))
+      )
+      | skipped -> rewrap stages result
+      | emitted -> rewrap stages result
+      | overflowed -> rewrap stages result
+  )
+
 // filter_map: an item whose transform leaves u32 becomes a skip, so one
 // pull still does a bounded amount of work. An overflow of a stage below
 // is that stage's failure and passes.
-let keep_changed :=
+let {package} keep_changed :=
   | (change : word_map) (stages : pipeline)
     (step (kind, word, traversal (_, cursor)) : step) : step -> (
     let successor := traversal (stages, cursor);
@@ -403,5 +277,5 @@ let keep_changed :=
       | overflowed -> step (overflowed, word, successor)
   )
 
-let next :=
+let {public} next :=
   | (traversal (stages, cursor) : traversal) : step -> pull_from stages cursor

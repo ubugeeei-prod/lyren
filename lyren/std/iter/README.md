@@ -1,13 +1,21 @@
 # Traversals
 
-[traversal.lyr](traversal.lyr), [stateful.lyr](stateful.lyr) and
-[sinks.lyr](sinks.lyr) implement the traversal part of the
+This package is `//std/iter`. It implements the traversal part of the
 [required operation contracts](../../.x/spec/19-services.md#required-operation-contracts)
-for words. They are plain S0 that C0 compiles after
-[arithmetic.lyr](../num/arithmetic.lyr), whose checked operations they share.
-traversal.lyr holds the pipeline, its sources, the stages without state
-and the pull that dispatches every stage; stateful.lyr builds and pulls
-the stages that keep state and always joins right after it.
+for words. Run `lyren test //std/iter:spec` to check it. Each library uses
+those above it, and most of them the checked operations of
+[arithmetic.lyr](../num/arithmetic.lyr).
+
+| Library | What it holds |
+| --- | --- |
+| [stages](stages.lyr) | The pipeline, the tests and transforms of its stages, and what a pull gives |
+| [stateful](stateful.lyr) | The stages that keep state |
+| [traversal](traversal.lyr) | The sources, the other stages, and the pull that every stage goes through |
+| [sinks](sinks.lyr) | What consumes a traversal |
+| [chars](chars.lyr) | The scalars of a text |
+| [enumerate](enumerate.lyr), [peek](peek.lyr), [zip](zip.lyr) | Items with their index, a look at the next item, and pairs |
+| [exact](exact.lyr), [hint](hint.lyr) | How many items are left |
+| [reverse](reverse.lyr), [ends](ends.lyr), [rposition](rposition.lyr) | Pulls from the back |
 
 ```lyren
 let main :=
@@ -158,33 +166,30 @@ right skip keeps the left item for the next pull, which pulls only
 stops at the first end: `pair_done` when `left` ends, without polling
 `right`, and `pair_unmatched` with the left item that `right` had no
 partner for. Words need no release, so reporting that item is all that
-releasing it means here. [zip.lyr](zip.lyr) joins after traversal.lyr and
-sinks.lyr, whose regions `unzip` fills.
+releasing it means here. `unzip` fills the regions of sinks.lyr.
 
-`exact_remaining t` reads the exact-length evidence of 43-operations.md
-from the pipeline, without pulling it: how many items `t` emits before
-its end on normal exhaustion. A span or listing knows what lies between
-its cursor and its bound; a transform and a counter keep the count, since
-a skip or an overflow does not change what normal exhaustion would
-emit; a filter or filter_map loses it, and so does the scalar source,
-whose scalars are not counted in advance. take gives the smaller of its budget and an
-exact input, and a spent budget is exactly 0 whatever its input; chain
-adds its input's rest to all of other, or after the switch gives other's
-rest. skip takes the items it must still drop from an exact input, down
-to 0; take_while and skip_while are not exact until their test has
-failed, then take_while is exactly 0 and skip_while its input's rest.
-map_while and scan are exact only once they have ended, and step_by of
-an exact input counts the item after the drop and every nth after it.
-flat_map adds the words left of the current expansion to those still to
-come: `repeated k` makes k of each item of an exact input, unless the
-total leaves u32, while `up_to` and `down_from` depend on the items and
-are exact only once their input has none left. A cycle is exactly 0
-when its input is empty from its start and has no exact length
-otherwise, since it never ends.
-`zip_exact right left` compares both counts first and returns
-`lengths_differ` or `length_unknown` without pulling either side, so a
-zip it returns never ends with `pair_unmatched` unless a transform
-overflows. [exact.lyr](exact.lyr) joins after traversal.lyr and zip.lyr.
+`exact_remaining t` reads the exact-length evidence of 43-operations.md from
+the pipeline, without pulling it: how many items `t` emits before its end on
+normal exhaustion. A span or listing knows what lies between its cursor and
+its bound; a transform and a counter keep the count, since a skip or an
+overflow does not change what normal exhaustion would emit; a filter or
+filter_map loses it, and so does the scalar source, whose scalars are not
+counted in advance. take gives the smaller of its budget and an exact input,
+and a spent budget is exactly 0 whatever its input; chain adds its input's
+rest to all of other, or after the switch gives other's rest. skip takes the
+items it must still drop from an exact input, down to 0; take_while and
+skip_while are not exact until their test has failed, then take_while is
+exactly 0 and skip_while its input's rest. map_while and scan are exact only
+once they have ended, and step_by of an exact input counts the item after the
+drop and every nth after it. flat_map adds the words left of the current
+expansion to those still to come: `repeated k` makes k of each item of an
+exact input, unless the total leaves u32, while `up_to` and `down_from` depend
+on the items and are exact only once their input has none left. A cycle is
+exactly 0 when its input is empty from its start and has no exact length
+otherwise, since it never ends. `zip_exact right left` compares both counts
+first and returns `lengths_differ` or `length_unknown` without pulling either
+side, so a zip it returns never ends with `pair_unmatched` unless a transform
+overflows.
 
 `size_hint t` reads the bounds of Rust's size_hint from the same
 pipeline, again without pulling it. A span or listing has its count as
@@ -209,9 +214,7 @@ holds while the right side skips counted on the left, and an upper
 bound on either side bounds it, as Rust takes the smaller of both
 hints. An enumeration has its traversal's bounds, capped by the
 indices it has left, and a peekable one more for a held item and none
-after a held end. [hint.lyr](hint.lyr) joins after traversal.lyr, zip.lyr,
-peek.lyr and enumerate.lyr, as exact.lyr joins after zip.lyr for
-zip_exact.
+after a held end.
 
 `peekable_of t` wraps `t` with room for one held step. `peek` pulls the
 next step that is not a skip and holds it, so a second peek pulls
@@ -221,7 +224,6 @@ otherwise leaves it held, answering `skipped`. A peekable is a value like
 a traversal, so peeking a state does not change it. A run-length
 encoding takes each word with `next_peeked` and its repeats with
 `next_if (equal_to word)`, which never pulls a word twice.
-[peek.lyr](peek.lyr) joins after traversal.lyr and sinks.lyr.
 
 `enumerate t` numbers the items of `t` from zero. Its state is the
 traversal and the index of its next item, so the index costs one word in
@@ -230,7 +232,7 @@ numbers its item as before. A pull pulls `t` once; a skip keeps the
 index and only an emission takes one. The index is a word, so an
 enumeration numbers at most 4294967295 items, indices 0 to 4294967294,
 and the pull after that stops with `index_exhausted` without polling
-`t`. [enumerate.lyr](enumerate.lyr) joins after traversal.lyr.
+`t`.
 
 `text_chars text` reads the scalars of a view that
 [text.lyr](../text/text.lyr) checked, so every leading byte starts a sequence
@@ -241,8 +243,7 @@ consumer: "héllo" has six bytes and `count_items` counts five scalars.
 The source trusts the check and does not validate again. A view built by
 hand around bytes that are not UTF-8 yields wrong scalars, though a
 sequence that would pass the view's end ends the traversal instead of
-reading on. [chars.lyr](chars.lyr) joins after utf8.lyr, text.lyr and
-traversal.lyr.
+reading on.
 
 `reverse t` returns `reversed` with the items of `t` not yet pulled,
 last first, or `not_double_ended`. A span or listing counts down from
@@ -307,7 +308,6 @@ flat_map its own state of two words, and the rest of an expansion a
 chain of it; pulls allocate nothing. Collecting a reversal spends that
 state, as any pull of a stage that keeps state does, so a reversal
 reversed again after it was collected gives its items out of order.
-[reverse.lyr](reverse.lyr) joins after traversal.lyr and stateful.lyr.
 
 `double_ended t` holds the pipeline of `t` with both ends of what it
 has left: the cursor it reached and the bound of its source. A pull from
@@ -328,7 +328,6 @@ filter's skips are not items.
 `ends` is not a traversal, so the other stages and consumers take
 `remaining e`, which moves the source's bound to the back end and places
 one constructor per stage in the arena, as `reverse` does.
-[ends.lyr](ends.lyr) joins after traversal.lyr, sinks.lyr and reverse.lyr.
 
 `rposition_of test t` needs what Rust's rposition asks for, an exact
 length and a back end: `exact_remaining` counts the items left and
@@ -342,7 +341,6 @@ back pulls, and a chain of exact parts from other back into the input.
 A filter is not exact, and a cycle and the other stages that keep
 state have no ends, so for them the search answers `not_searchable`
 before any pull.
-[rposition.lyr](rposition.lyr) joins after exact.lyr and ends.lyr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
