@@ -32,6 +32,8 @@ and borrowing in C1, effects and dependent checking in C2, then paths and
 universes in C3. Each stage should build with its predecessor and meet the
 [distribution contract](../.x/spec/contracts.md). Compare binaries, public
 types and test results across successive generations under pinned inputs.
+The [native replay](../../tests/compiler/native/README.md#two-generations) does
+this for the generation of the seed and the last one.
 
 [Related work on compiler bootstrapping](https://rustc-dev-guide.rust-lang.org/building/bootstrapping/intro.html)
 

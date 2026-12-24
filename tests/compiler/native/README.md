@@ -117,3 +117,34 @@ The ELF inspector checks the actual file length, ELF64 encoding, machine,
 entry, program header count, two LOAD mappings and non-executable GNU_STACK
 for the runner and all executables built by the Lyren backend. The exact
 table rules out an interpreter, dynamic dependencies and writable code.
+
+## Two generations
+
+Suite 0 compares the bytes of the compilers and lowerers of each generation.
+[generations.lyr](generations.lyr), suite 57, compares what two generations do
+with the same sources. It needs the files of suite 0 in DIR.
+
+| Generation | Compiler | Lowerer |
+| --- | --- | --- |
+| First | `c0`, which the seed translated | LOWER0, the seed |
+| Last | `c3` | `lower3`, the backend of this checkout |
+
+Each generation builds the printer of public types, the reader of test suites
+and three suites. Both images of a program must be equal. Then both programs
+read the same input and must end with the same status and the same bytes.
+
+* The printer reads the [dispatch example](../clauses/dispatch.lyr), whose
+  types are in [facts.txt](../clauses/facts.txt), four more sources with the
+  compiler itself among them, and one that C0 rejects.
+* The reader translates three suites and rejects a broken one. Two of the
+  suites pass. The third has a wrong expectation and exits 1.
+
+The last line of the output says whether the two generations differ in their
+machine code. The seed is frozen. While the backend emits the same code as the
+seed, both programs are the same and the suite only checks their status, the
+images and facts.txt. It compares two programs from the first change of the
+code that the backend emits.
+
+Both generations start from `compiler.b0`. Their agreement says nothing about
+where that image or the seed came from. That needs the
+[independent review](../../../lyren/bootstrap/b0/native/README.md#verify-the-mac-object).
