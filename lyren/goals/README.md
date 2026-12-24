@@ -121,6 +121,7 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 dependent=lyren/compiler/dependent
 goals=lyren/goals
 wasm=lyren/compiler/backends/wasm
+native=lyren/compiler/backends/native
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
@@ -128,9 +129,10 @@ chmod 700 "$work/c0"
 cat "$wasm"/{templates,lower,wasm1}.lyr > "$work/wasm1.lyr"
 "$work/c0" < "$work/wasm1.lyr" > "$work/wasm1.b0"
 "$seed" < "$work/wasm1.b0" > "$work/wasm1"
-chmod 700 "$work/trim" "$work/wasm1"
-for f in dialect syntax terms substitution kernel check facts display \
-  goals goals_main
+cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
+chmod 700 "$work/trim" "$work/wasm1" "$work/lower"
+for f in dialect arena syntax terms substitution kernel kernel_sums paths \
+  pairs sums check declarations facts display goals goals_main
 do cat "$dependent/$f.lyr"; echo; done > "$work/reporter.lyr"
 "$work/trim" < "$work/reporter.lyr" > "$work/goals.lyr"
 "$work/c0" < "$work/goals.lyr" > "$work/goals.b0"
@@ -147,10 +149,11 @@ for f in lyren/lsp/common.lyr "$goals"/{session,session_main}.lyr
 do cat "$f"; echo; done > "$work/session.lyr"
 "$work/c0" < "$work/session.lyr" > "$work/session.b0"
 "$seed" < "$work/session.b0" > "$work/session"
-for f in lyren/lsp/common.lyr "$goals"/{identity,crc,zip,vsix,vsix_main}.lyr
+for f in "$goals"/memory.lyr lyren/lsp/common.lyr \
+  "$goals"/{identity,crc,zip,vsix,vsix_main}.lyr
 do cat "$f"; echo; done > "$work/vsix.lyr"
 "$work/c0" < "$work/vsix.lyr" > "$work/vsix.b0"
-"$seed" < "$work/vsix.b0" > "$work/vsix"
+"$work/lower" < "$work/vsix.b0" > "$work/vsix"
 chmod 700 "$work/files" "$work/host" "$work/session" "$work/vsix"
 printf p | "$work/files" > "$ext/package.json"
 printf w | "$work/files" > "$ext/worker.js"
@@ -175,14 +178,14 @@ go through the editor's JSON quoting.
 
 | File | Size | Budget |
 | --- | --- | --- |
-| `goals.wasm` | about 374 KB | 512 KiB |
+| `goals.wasm` | about 559 KB | 1 MiB |
 | `extension.js` | about 10.7 KB | 16 KiB |
 | `worker.js`, `package.json` | under 1 KB each | 2 KiB each |
 
 ## Package a VSIX
 
 The last two commands pack the directory as `lyren-goals-0.1.0.vsix`,
-about 388 KB, which VS Code, VSCodium, Cursor and Open VSX accept as an
+about 575 KB, which VS Code, VSCodium, Cursor and Open VSX accept as an
 extension package. The packager reads `package.json`, `extension.js`,
 `worker.js` and `goals.wasm` as frames: a decimal byte count, LF and
 exactly that many bytes. It checks every frame against the budgets above
@@ -197,7 +200,9 @@ so the same files always give the same package. It holds
 publisher, version, title, summary and engine from
 [identity.lyr](identity.lyr). [crc.lyr](crc.lyr) computes CRC-32 with
 arithmetic, since S0 has no bitwise operators. A 64 KiB table of byte
-pairs keeps a 512 KiB module within B0's fuel.
+pairs keeps a 1 MiB module within the fuel of two MiB of memory, for which
+[memory.lyr](memory.lyr) asks. The seed supports one, so the last program goes
+through the lowerer that the commands above build.
 
 ## Try it without installing
 

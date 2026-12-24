@@ -168,7 +168,7 @@ Then [companion.lyr](companion.lyr) builds the
 [companion](../../../lyren/goals/) from this checkout. The suite's
 C0 compiles the reporter, and the shared wasm1 emitter lowers it twice
 to the same `goals.wasm`. The module must start with the wasm1 header and
-import exactly `env.read` and `env.write`, and it must fit 512 KiB. Every
+import exactly `env.read` and `env.write`, and it must fit 1 MiB. Every
 generator runs twice per file with identical output: `package.json` and
 `worker.js` within 2 KiB each, and the two parts of `extension.js`
 within 16 KiB together. Any other request to the files generator exits 1
@@ -193,14 +193,15 @@ Finally [vsix.lyr](vsix.lyr) packs those files as a VSIX twice with
 identical bytes. A CRC tool built from the packager's `crc.lyr` and
 [crc_main.lyr](crc_main.lyr) must first print the published CRC-32 of
 `123456789`, the empty input, `a` and the quick brown fox. It reads up to
-the 512 KiB module budget into one buffer without copying it. A ZIP reader
-of the test's own then walks back from the end record: six stored
-entries in order, the fixed time and date, matching local and central
-headers, contiguous data ending at the directory, each extension file
-byte for byte, the identity in both manifests and each entry's CRC as
-the tool computes it. A count over budget, a missing count, wasm version
-2, a short module and a trailing byte each exit 1 with no output.
-Changing one byte of the module inside the archive fails the read.
+the 1 MiB module budget into one buffer without copying it. A ZIP reader
+of the test's own then walks back from the end record, one piece of the
+archive at a time: six stored entries in order, the fixed time and date,
+matching local and central headers, contiguous data ending at the
+directory, each extension file byte for byte, the identity in both
+manifests and each entry's CRC as the tool computes it. A count over
+budget, a missing count, wasm version 2, a short module and a trailing
+byte each exit 1 with no output. Changing one byte of the module inside
+the archive fails the read.
 
 These are static checks. No editor or JavaScript engine runs here, so the
 companion's README lists the steps to try it in an editor.
