@@ -196,9 +196,9 @@ value. Status 1 means it failed and already dropped what it held.
   a descending argument, or lets a runtime definition carry `diverge`,
   while the generator accepts `build`, whose argument grows toward its
   arm `3`, with neither.
-- **Tail calls.** A call that is a match arm's whole body, when the arm
-  holds nothing else, gives the callee's status and value as the arm's,
-  unchecked. A match that is a function's body, when the function holds
+- **Tail calls.** A call that is a match arm's or a function's whole body,
+  when the arm or the function holds nothing else, gives the callee's status
+  and value as its own, unchecked. A match that is a function's body, when the function holds
   nothing, gives the selected arm's status and value as the function's.
   So a function whose body is a match and whose arm calls the function
   makes an S0 tail call, which runs in constant depth as
