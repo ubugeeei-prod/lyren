@@ -52,7 +52,7 @@ becomes one with `_`: `my-lib/2d.lyr` is `env.my_lib._2d`, and `match.lyr` is
 `env.match_`.
 
 Both commands also evaluate the
-[`comptime` expressions](../elaborate/README.md#values-at-build-time) of a
+[`comptime` expressions](../elaborate/stages.md) of a
 unit that the checks accept, since one without a value stops a build. With
 [stage.lyr](../../tests/next/stage.lyr):
 

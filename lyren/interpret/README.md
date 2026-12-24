@@ -70,7 +70,8 @@ these files in this order.
 23. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
 24. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
-    `main` and writes their values into a tree.
+    `main` and writes their values into a tree, see
+    [values at build time](stages.md).
 25. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
@@ -117,39 +118,6 @@ entries 1 body recover drops recover value 2
 
 The guard ran once and failed, the fallback arm took the payload, and
 `recover` dropped it when its call ended. main gave 2.
-
-## Values at build time
-
-Every request that runs a unit first evaluates its `comptime` expressions,
-in the order of the tree, an inner one before the one around it, also in
-code that `main` never reaches. Each is evaluated once, and every use reads
-that value from the table of resolutions, which holds 256 records. Past
-them a use evaluates its expression again, to the same value.
-
-Request `S` stops there and prints `accepted`, for a check that runs no
-program. Request `K` writes the tree image again with each value as a
-literal in the place of its expression, for the [generator](../generate/),
-which knows nothing of `comptime`. It writes the literals once every
-expression has its value, since an outer expression reads the scalar of an
-inner one. It writes a `u32`, `true` and `false`. A number of another
-scalar, or of none that a type shows, and any other value are unsupported
-there. A value that owns a resource, a loan or a future is unsupported for
-every request, since the program may use it many times. A function value can
-still keep a view of a resource that the build dropped. Resources get their
-numbers once for the build and `main`, so a call of it is `invalid 5`, as it
-is at run time.
-
-An expression without a value stops the build and `main` does not run:
-[chapter 16](../.x/spec/16-division.md) and
-[chapter 30](../.x/spec/30-execution.md) say that an unhandled failure
-at comptime gives no value. The line names the phase, as in
-`comptime failed "zero"@174` or `comptime limit 6@252`. What the failure
-owns is dropped then, as what a failure of `main` owns is.
-
-All of a unit's values together may take 20,000 of the 40,000 steps. No
-chapter gives a number. This one leaves `main` as many again and keeps the
-whole run within the native fuel. The other limits are shared with `main`,
-so a build that fills the value records leaves `main` fewer.
 
 ## Ownership at run time
 
@@ -541,7 +509,7 @@ source offset, as in `invalid 2@318`.
 An invalid outcome means the checker accepted a unit it should have
 rejected. A missing feature and an exhausted limit never count as a
 completed run or a failure. An outcome or a failure of a
-[value at build time](#values-at-build-time) has the word `comptime` before
+[value at build time](stages.md) has the word `comptime` before
 it. Once a run raised a failure or ended, a
 missing feature that only reflects the value it did not give is no new
 outcome.

@@ -49,8 +49,8 @@ so this unit does not carry them. Trimmed, it takes 90,200 bytes and
    their loops.
 
 The walk over the names also checks the phases of
-[values at build time](README.md#values-at-build-time), where a violation
-is `rejected stage`.
+[values at build time](stages.md) with [phases.lyr](phases.lyr), where a
+violation is `rejected stage`.
 
 Request `G` prints `accepted` followed by each decided group, as in
 `accepted inductive nat total even,odd` or `accepted coinductive stream
