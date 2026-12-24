@@ -34,159 +34,6 @@ let runtime_end    := 1
 
 let record_count   := 2
 
-let planned :=
-  | (plan : bytes) (i : u32) : u32 -> words.load plan (i * 4)
-
-let set_planned :=
-  | (plan : bytes) (i value : u32) : u32 -> words.store plan (i * 4) value
-
-// Records added in front of function k: the escape routine and the entry
-// codes of the functions before it.
-let added_before :=
-  | (k : u32) : u32 -> codes.escape_records + codes.entries_before k
-
-// Where record t lands. The runtime stays. Function k moves by the records
-// added in front of it, except that its first record's callers now reach
-// its entry code.
-let landing :=
-  | (entries plan : bytes) (t : u32) : u32 ->
-    match true with
-      | _ when t < planned plan runtime_end -> t
-      | _ -> (
-        let k     := functions.holding entries 0 (planned plan function_count) t;
-        let moved := t + added_before k;
-        match t - functions.load entries k 0 with
-          | 0 -> moved
-          | _ -> moved + codes.entry_records k
-      )
-
-// Records from i up to stop, branch targets moved and every Write turned
-// into a Call of the escape routine at the runtime's end.
-let emit_traced :=
-  | (image entries plan : bytes) (i stop : u32) : u32 -> match stop - i with
-    | 0 -> 0
-    | _ -> (
-      let op      := functions.opcode  image i;
-      let operand := functions.operand image i;
-      let escape  := planned plan runtime_end;
-      let _       := match op with
-        | 19                 -> emit.record plan 14 escape
-        | _ when op - 12 < 3 -> emit.record plan op (landing entries plan operand)
-        | _                  -> emit.record plan op operand;
-      emit_traced image entries plan (i + 1) stop
-    )
-
-let emit_escape :=
-  | (plan : bytes) (base i : u32) : u32 -> match codes.escape_records - i with
-    | 0 -> 0
-    | _ -> (
-      let (op, operand) := codes.escape_record base i;
-      let _ := emit.record plan op operand;
-      emit_escape plan base (i + 1)
-    )
-
-let emit_entry :=
-  | (plan : bytes) (k i : u32) : u32 -> match codes.entry_records k - i with
-    | 0 -> 0
-    | _ -> (
-      let (op, operand) := codes.entry_record k i;
-      let _ := emit.record plan op operand;
-      emit_entry plan k (i + 1)
-    )
-
-// Each function behind its entry code.
-let emit_entries :=
-  | (image entries plan : bytes) (k : u32) : u32 ->
-    match planned plan function_count - k with
-      | 0 -> 0
-      | _ -> (
-        let _     := emit_entry plan k 0;
-        let start := functions.load entries k 0;
-        let _     := emit_traced image entries plan start (functions.load entries k 1);
-        emit_entries image entries plan (k + 1)
-      )
-
-let emit_instrumented :=
-  | (image entries plan : bytes) : u32 -> (
-    let runtime := planned plan runtime_end;
-    let _       := emit.header plan image;
-    let _       := emit_traced image entries plan 0 runtime;
-    let _       := emit_escape plan runtime 0;
-    emit_entries image entries plan 0
-  )
-
-// The rows of one subject from row r. Body rows are functions in order,
-// from function f on, so body f starts behind the records added in front
-// of it and grows by its own entry code.
-let say_traced_rows :=
-  | (table : bytes) (r stop f : u32) : u32 -> match stop - r with
-    | 0 -> f
-    | _ -> match sidecar.kind_of table r with
-      | sidecar.inlined_row -> say.refuse "unsupported sidecar"
-      | sidecar.body_row    -> (
-        let start   := sidecar.row table r 1 + added_before f;
-        let stop_at := sidecar.row table r 2 + added_before (f + 1);
-        let _       := say.text "body ";
-        let _       := say.pair start stop_at;
-        say_traced_rows table (r + 1) stop (f + 1)
-      )
-      | sidecar.removed_row -> (
-        let _ := say.text "removed\n";
-        say_traced_rows table (r + 1) stop f
-      )
-
-let say_traced_subjects :=
-  | (table : bytes) (k f : u32) : u32 ->
-    match meta.load table meta.subjects - k with
-      | 0 -> 0
-      | _ -> (
-        let _     := sidecar.say_subject table k;
-        let first := sidecar.subject table k 3;
-        let next  := say_traced_rows table first (sidecar.rows_stop table k) f;
-        say_traced_subjects table (k + 1) next
-      )
-
-// Run the image through the sums first, so the identity is the one of
-// the image that request i writes. The escape routine belongs to the
-// runtime, which no declaration owns.
-let say_traced_sidecar :=
-  | (table image entries plan : bytes) : u32 -> (
-    let _       := emit_instrumented image entries plan;
-    let added   := added_before (planned plan function_count);
-    let records := planned plan record_count + added;
-    let runtime := planned plan runtime_end + codes.escape_records;
-    let _       := emit.sidecar_head records (emit.checksum plan) runtime;
-    let _       := say_traced_subjects table 0 0;
-    say.text "end\n"
-  )
-
-// Halt, Jump or Return: control never falls through to the next record.
-let check_end :=
-  | (op : u32) : u32 -> match op with
-    | 0  -> 0
-    | 12 -> 0
-    | 15 -> 0
-    | _  -> say.refuse "unexpected function layout"
-
-// The checks of the inlining pass, then room for the added records. The
-// runtime must not fall through into the escape routine.
-let plan_trace :=
-  | (table image entries firsts plan : bytes) (n : u32) : u32 -> (
-    let records := sidecar.check_pair table image n;
-    let _       := functions.check_records image 0 records;
-    let _       := functions.check_untouched table 0;
-    let count   := functions.gather table image entries firsts records;
-    let runtime := meta.load table meta.runtime;
-    let _       := check_end (functions.opcode image (runtime - 1));
-    let _       := set_planned plan function_count count;
-    let _       := set_planned plan runtime_end    runtime;
-    let _       := set_planned plan record_count   records;
-    match true with
-      | _ when sidecar.record_limit < records + added_before count ->
-        say.refuse "trace limit"
-      | _                                                          -> 0
-  )
-
 let main :=
   | (_ : u32) -> (
     let request := read 0;
@@ -209,3 +56,156 @@ let main :=
       | 105 -> emit_instrumented image entries plan
       | _   -> say_traced_sidecar table image entries plan
   )
+
+// The checks of the inlining pass, then room for the added records. The
+// runtime must not fall through into the escape routine.
+let plan_trace :=
+  | (table image entries firsts plan : bytes) (n : u32) : u32 -> (
+    let records := sidecar.check_pair table image n;
+    let _       := functions.check_records image 0 records;
+    let _       := functions.check_untouched table 0;
+    let count   := functions.gather table image entries firsts records;
+    let runtime := meta.load table meta.runtime;
+    let _       := check_end (functions.opcode image (runtime - 1));
+    let _       := set_planned plan function_count count;
+    let _       := set_planned plan runtime_end    runtime;
+    let _       := set_planned plan record_count   records;
+    match true with
+      | _ when sidecar.record_limit < records + added_before count ->
+        say.refuse "trace limit"
+      | _                                                          -> 0
+  )
+
+// Halt, Jump or Return: control never falls through to the next record.
+let check_end :=
+  | (op : u32) : u32 -> match op with
+    | 0  -> 0
+    | 12 -> 0
+    | 15 -> 0
+    | _  -> say.refuse "unexpected function layout"
+
+// Records added in front of function k: the escape routine and the entry
+// codes of the functions before it.
+let added_before :=
+  | (k : u32) : u32 -> codes.escape_records + codes.entries_before k
+
+let emit_instrumented :=
+  | (image entries plan : bytes) : u32 -> (
+    let runtime := planned plan runtime_end;
+    let _       := emit.header plan image;
+    let _       := emit_traced image entries plan 0 runtime;
+    let _       := emit_escape plan runtime 0;
+    emit_entries image entries plan 0
+  )
+
+let planned :=
+  | (plan : bytes) (i : u32) : u32 -> words.load plan (i * 4)
+
+let set_planned :=
+  | (plan : bytes) (i value : u32) : u32 -> words.store plan (i * 4) value
+
+// Records from i up to stop, branch targets moved and every Write turned
+// into a Call of the escape routine at the runtime's end.
+let emit_traced :=
+  | (image entries plan : bytes) (i stop : u32) : u32 -> match stop - i with
+    | 0 -> 0
+    | _ -> (
+      let op      := functions.opcode  image i;
+      let operand := functions.operand image i;
+      let escape  := planned plan runtime_end;
+      let _       := match op with
+        | 19                 -> emit.record plan 14 escape
+        | _ when op - 12 < 3 -> emit.record plan op (landing entries plan operand)
+        | _                  -> emit.record plan op operand;
+      emit_traced image entries plan (i + 1) stop
+    )
+
+// Where record t lands. The runtime stays. Function k moves by the records
+// added in front of it, except that its first record's callers now reach
+// its entry code.
+let landing :=
+  | (entries plan : bytes) (t : u32) : u32 ->
+    match true with
+      | _ when t < planned plan runtime_end -> t
+      | _ -> (
+        let k     := functions.holding entries 0 (planned plan function_count) t;
+        let moved := t + added_before k;
+        match t - functions.load entries k 0 with
+          | 0 -> moved
+          | _ -> moved + codes.entry_records k
+      )
+
+let emit_escape :=
+  | (plan : bytes) (base i : u32) : u32 -> match codes.escape_records - i with
+    | 0 -> 0
+    | _ -> (
+      let (op, operand) := codes.escape_record base i;
+      let _ := emit.record plan op operand;
+      emit_escape plan base (i + 1)
+    )
+
+// Each function behind its entry code.
+let emit_entries :=
+  | (image entries plan : bytes) (k : u32) : u32 ->
+    match planned plan function_count - k with
+      | 0 -> 0
+      | _ -> (
+        let _     := emit_entry plan k 0;
+        let start := functions.load entries k 0;
+        let _     := emit_traced image entries plan start (functions.load entries k 1);
+        emit_entries image entries plan (k + 1)
+      )
+
+let emit_entry :=
+  | (plan : bytes) (k i : u32) : u32 -> match codes.entry_records k - i with
+    | 0 -> 0
+    | _ -> (
+      let (op, operand) := codes.entry_record k i;
+      let _ := emit.record plan op operand;
+      emit_entry plan k (i + 1)
+    )
+
+// Run the image through the sums first, so the identity is the one of
+// the image that request i writes. The escape routine belongs to the
+// runtime, which no declaration owns.
+let say_traced_sidecar :=
+  | (table image entries plan : bytes) : u32 -> (
+    let _       := emit_instrumented image entries plan;
+    let added   := added_before (planned plan function_count);
+    let records := planned plan record_count + added;
+    let runtime := planned plan runtime_end + codes.escape_records;
+    let _       := emit.sidecar_head records (emit.checksum plan) runtime;
+    let _       := say_traced_subjects table 0 0;
+    say.text "end\n"
+  )
+
+let say_traced_subjects :=
+  | (table : bytes) (k f : u32) : u32 ->
+    match meta.load table meta.subjects - k with
+      | 0 -> 0
+      | _ -> (
+        let _     := sidecar.say_subject table k;
+        let first := sidecar.subject table k 3;
+        let next  := say_traced_rows table first (sidecar.rows_stop table k) f;
+        say_traced_subjects table (k + 1) next
+      )
+
+// The rows of one subject from row r. Body rows are functions in order,
+// from function f on, so body f starts behind the records added in front
+// of it and grows by its own entry code.
+let say_traced_rows :=
+  | (table : bytes) (r stop f : u32) : u32 -> match stop - r with
+    | 0 -> f
+    | _ -> match sidecar.kind_of table r with
+      | sidecar.inlined_row -> say.refuse "unsupported sidecar"
+      | sidecar.body_row    -> (
+        let start   := sidecar.row table r 1 + added_before f;
+        let stop_at := sidecar.row table r 2 + added_before (f + 1);
+        let _       := say.text "body ";
+        let _       := say.pair start stop_at;
+        say_traced_rows table (r + 1) stop (f + 1)
+      )
+      | sidecar.removed_row -> (
+        let _ := say.text "removed\n";
+        say_traced_rows table (r + 1) stop f
+      )

@@ -50,37 +50,32 @@ let {public} row_kind := (
 
 let {public} end_of_input := 4294967295
 
-// The row keywords, allocated once: every literal evaluation takes arena.
-let keywords := new (bytes, bytes, bytes, bytes, bytes, bytes)
+// The records after an image's header, a whole number from 1 to 65,536,
+// or no image.
+let framing := (
+  | framed u32
+  | unframed
+)
 
-let row_keywords :=
-  | (_ : u32) : keywords ->
-    keywords ("subject", "span", "body", "inlined", "removed", "end")
+// The number of a subject, or none.
+let {public} owner := (
+  | subject_number u32
+  | no_subject
+)
 
 let {public} subject :=
   | (table : bytes) (k i : u32) : u32 ->
     words.load table (subjects_at + (k * 32 + i * 4))
 
-let set_subject :=
-  | (table : bytes) (k i value : u32) : u32 ->
-    words.store table (subjects_at + (k * 32 + i * 4)) value
-
 let {public} row :=
   | (table : bytes) (r i : u32) : u32 ->
     words.load table (rows_at + (r * 16 + i * 4))
-
-let set_row :=
-  | (table : bytes) (r i value : u32) : u32 ->
-    words.store table (rows_at + (r * 16 + i * 4)) value
 
 let {public} kind_of :=
   | (table : bytes) (r : u32) : row_kind -> match row table r 0 with
     | 0 -> removed_row
     | 1 -> body_row
     | _ -> inlined_row
-
-let records :=
-  | (table : bytes) : u32 -> (meta.load table meta.image_bytes - 4) / 5
 
 // subject OFFSET NAME and span START STOP for subject k.
 let {public} say_subject :=
@@ -101,11 +96,78 @@ let {public} rows_stop :=
       | 1 -> meta.load table meta.rows
       | _ -> subject table (k + 1) 3
 
-let malformed :=
-  | (at : u32) : u32 -> say.refuse_at "malformed sidecar@" at
+let {public} declared_at :=
+  | (table : bytes) (offset : u32) : owner ->
+    find_subject table 0 (meta.load table meta.subjects) offset
 
-let over_limit :=
-  | (at : u32) : u32 -> say.refuse_at "sidecar limit@" at
+// The subject declared at offset, by bisection over the ascending offsets.
+let find_subject :=
+  | (table : bytes) (low high offset : u32) : owner -> match high - low with
+    | 0 -> no_subject
+    | _ -> (
+      let middle := (low + high) / 2;
+      let place  := subject table middle 0;
+      match true with
+        | _ when place = offset -> subject_number middle
+        | _ when place < offset -> find_subject table (middle + 1) high offset
+        | _                     -> find_subject table low middle offset
+    )
+
+// The subject whose declaration holds position, or none when position
+// lies before, after or between declarations.
+let {public} holding :=
+  | (table : bytes) (position : u32) : owner -> (
+    let before := starting_by table 0 (meta.load table meta.subjects) position;
+    match before with
+      | 0 -> no_subject
+      | _ when position < subject table (before - 1) 5 -> subject_number (before - 1)
+      | _                                              -> no_subject
+  )
+
+// How many declarations start at or before position. Spans ascend.
+let starting_by :=
+  | (table : bytes) (low high position : u32) : u32 -> match high - low with
+    | 0 -> low
+    | _ -> (
+      let middle := (low + high) / 2;
+      match true with
+        | _ when position < subject table middle 4 ->
+          starting_by table low middle position
+        | _ -> starting_by table (middle + 1) high position
+    )
+
+// The row keywords, allocated once: every literal evaluation takes arena.
+let keywords := new (bytes, bytes, bytes, bytes, bytes, bytes)
+
+// Read a whole sidecar into a fresh table. The header's first filled
+// bytes are already in line.
+let {public} load :=
+  | (line cell : bytes) (filled : u32) : bytes -> (
+    let table := alloc table_size;
+    let _     := read_header   line cell filled;
+    let _     := read_identity line cell table;
+    let _     := read_runtime  line cell table;
+    let _     := read_entries line cell table (row_keywords 0);
+    table
+  )
+
+// The fixed header. Its first filled bytes were read before the caller
+// knew the input held a sidecar. Revision 1 knows only the target b0, the
+// records of a B0 image.
+let read_header :=
+  | (line cell : bytes) (filled : u32) : u32 -> (
+    let where  := words.load cell 0;
+    let length := next_line line cell filled;
+    let _      := match true with
+      | _ when line_is line "lyren-inspect 1" length -> 0
+      | _                                            -> malformed where;
+    let target_at := words.load cell 0;
+    let target    := next_line line cell 0;
+    match true with
+      | _ when line_is line "target b0" target -> 0
+      | _ when line_has line "target" target   -> say.refuse "rejected target"
+      | _                                      -> malformed target_at
+  )
 
 // The cell holds the input offset of the first unread byte. Read up to
 // the next LF into line after its first filled bytes, and return the
@@ -127,18 +189,21 @@ let next_line :=
       )
   )
 
-let same_from :=
-  | (line text : bytes) (k : u32) : bool -> match size text - k with
-    | 0 -> true
-    | _ -> match get (line, k) - get (text, k) with
-      | 0 -> same_from line text (k + 1)
-      | _ -> false
+let malformed :=
+  | (at : u32) : u32 -> say.refuse_at "malformed sidecar@" at
 
 // Whether the line is text exactly.
 let line_is :=
   | (line text : bytes) (length : u32) : bool -> match length - size text with
     | 0 -> same_from line text 0
     | _ -> false
+
+let same_from :=
+  | (line text : bytes) (k : u32) : bool -> match size text - k with
+    | 0 -> true
+    | _ -> match get (line, k) - get (text, k) with
+      | 0 -> same_from line text (k + 1)
+      | _ -> false
 
 // Whether the line starts with text followed by a space.
 let line_has :=
@@ -147,6 +212,17 @@ let line_has :=
       | 32 -> same_from line text 0
       | _  -> false
     | _                         -> false
+
+// image BYTES CHECKSUM
+let read_identity :=
+  | (line cell table : bytes) : u32 -> (
+    let (length, where)   := titled_line line cell "image";
+    let (total, checksum) := number_pair line 6 length where;
+    let _ := match framing_of total with
+      | framed _ -> meta.store table meta.image_bytes total
+      | unframed -> malformed where;
+    meta.store table meta.checksum checksum
+  )
 
 // The next line, which starts with text and a space, as its length and
 // its input offset.
@@ -159,24 +235,14 @@ let titled_line :=
       | _                                -> (malformed where, where)
   )
 
-// Adding a digit keeps the value within 4294967295.
-let digit_fits :=
-  | (value digit : u32) : bool -> match true with
-    | _ when value < 429496729 -> true
-    | _ when value = 429496729 -> digit < 6
-    | _                        -> false
-
-let digits_from :=
-  | (line : bytes) (i stop value where : u32) : (u32, u32) -> (
-    let digit := match stop - i with
-      | 0 -> 10
-      | _ -> get (line, i) - 48;
-    match true with
-      | _ when 9 < digit -> (value, i)
-      | _ when digit_fits value digit -> (
-        digits_from line (i + 1) stop (value * 10 + digit) where
-      )
-      | _                             -> (malformed where, i)
+// Two numbers from the given index to the end of the line.
+let number_pair :=
+  | (line : bytes) (from stop where : u32) : (u32, u32) -> (
+    let (first, after_first) := number_field line from stop where;
+    let gap := space_field line after_first stop where;
+    let (second, after_second) := number_field line gap stop where;
+    let _ := line_ends after_second stop where;
+    (first, second)
   )
 
 // A decimal field without a leading zero. Returns its value and the
@@ -192,6 +258,26 @@ let number_field :=
         | _  -> (value, next)
   )
 
+let digits_from :=
+  | (line : bytes) (i stop value where : u32) : (u32, u32) -> (
+    let digit := match stop - i with
+      | 0 -> 10
+      | _ -> get (line, i) - 48;
+    match true with
+      | _ when 9 < digit -> (value, i)
+      | _ when digit_fits value digit -> (
+        digits_from line (i + 1) stop (value * 10 + digit) where
+      )
+      | _                             -> (malformed where, i)
+  )
+
+// Adding a digit keeps the value within 4294967295.
+let digit_fits :=
+  | (value digit : u32) : bool -> match true with
+    | _ when value < 429496729 -> true
+    | _ when value = 429496729 -> digit < 6
+    | _                        -> false
+
 // The single space that separates two fields.
 let space_field :=
   | (line : bytes) (at stop where : u32) : u32 -> match stop - at with
@@ -205,41 +291,6 @@ let line_ends :=
     | 0 -> 0
     | _ -> malformed where
 
-// Two numbers from the given index to the end of the line.
-let number_pair :=
-  | (line : bytes) (from stop where : u32) : (u32, u32) -> (
-    let (first, after_first) := number_field line from stop where;
-    let gap := space_field line after_first stop where;
-    let (second, after_second) := number_field line gap stop where;
-    let _ := line_ends after_second stop where;
-    (first, second)
-  )
-
-// The fixed header. Its first filled bytes were read before the caller
-// knew the input held a sidecar. Revision 1 knows only the target b0, the
-// records of a B0 image.
-let read_header :=
-  | (line cell : bytes) (filled : u32) : u32 -> (
-    let where  := words.load cell 0;
-    let length := next_line line cell filled;
-    let _      := match true with
-      | _ when line_is line "lyren-inspect 1" length -> 0
-      | _                                            -> malformed where;
-    let target_at := words.load cell 0;
-    let target    := next_line line cell 0;
-    match true with
-      | _ when line_is line "target b0" target -> 0
-      | _ when line_has line "target" target   -> say.refuse "rejected target"
-      | _                                      -> malformed target_at
-  )
-
-// The records after an image's header, a whole number from 1 to 65,536,
-// or no image.
-let framing := (
-  | framed u32
-  | unframed
-)
-
 let framing_of :=
   | (total : u32) : framing -> (
     let count := (total - 4) / 5;
@@ -249,17 +300,6 @@ let framing_of :=
       | _ -> match (total - 4) % 5 with
         | 0 -> framed count
         | _ -> unframed
-  )
-
-// image BYTES CHECKSUM
-let read_identity :=
-  | (line cell table : bytes) : u32 -> (
-    let (length, where)   := titled_line line cell "image";
-    let (total, checksum) := number_pair line 6 length where;
-    let _ := match framing_of total with
-      | framed _ -> meta.store table meta.image_bytes total
-      | unframed -> malformed where;
-    meta.store table meta.checksum checksum
   )
 
 // runtime 0 STOP: the code before the first function, never empty.
@@ -272,18 +312,29 @@ let read_runtime :=
       | _                               -> malformed where
   )
 
-// Copy a name to the names from at on and return where it ends. A name
-// is 1 to 255 printable bytes without a space.
-let copy_name :=
-  | (line table : bytes) (i stop at where : u32) : u32 -> match stop - i with
-    | 0 -> at
-    | _ -> (
-      let x := get (line, i);
-      let _ := match true with
-        | _ when x - 33 < 94 -> put (table, names_at + at, x)
-        | _                  -> malformed where;
-      copy_name line table (i + 1) stop (at + 1) where
-    )
+let records :=
+  | (table : bytes) : u32 -> (meta.load table meta.image_bytes - 4) / 5
+
+// Subject and row lines up to end.
+let read_entries :=
+  | (line cell table : bytes) (keys : keywords) : u32 -> (
+    let keywords (_, _, _, _, _, end_key) := keys;
+    let where  := words.load cell 0;
+    let length := next_line line cell 0;
+    match true with
+      | _ when line_is line end_key length -> close table where
+      | _ -> (
+        let _ := read_entry line table keys length where;
+        read_entries line cell table keys
+      )
+  )
+
+// end closes the last subject, which must own a row.
+let close :=
+  | (table : bytes) (where : u32) : u32 -> (
+    let _ := check_closed table where;
+    check_callers table 0 where
+  )
 
 // The previous subject, if any, must own at least one row.
 let check_closed :=
@@ -295,28 +346,38 @@ let check_closed :=
       | _                                                          -> malformed where
   )
 
-// Offsets ascend, so a subject appears once and bisection finds it.
-let check_order :=
-  | (table : bytes) (offset where : u32) : u32 -> (
-    let n := meta.load table meta.subjects;
-    match n with
+// Every inlined row names a caller that the sidecar declares.
+let check_callers :=
+  | (table : bytes) (r where : u32) : u32 ->
+    match meta.load table meta.rows - r with
       | 0 -> 0
-      | _ when subject table (n - 1) 0 < offset -> 0
-      | _                                       -> malformed where
-  )
+      | _ -> (
+        let _ := match kind_of table r with
+          | inlined_row -> check_caller table r where
+          | body_row    -> 0
+          | removed_row -> 0;
+        check_callers table (r + 1) where
+      )
 
-let open_subject :=
-  | (table : bytes) (offset used length : u32) : u32 -> (
-    let n := meta.load table meta.subjects;
-    let _ := set_subject table n 0 offset;
-    let _ := set_subject table n 1 used;
-    let _ := set_subject table n 2 length;
-    let _ := set_subject table n 3 (meta.load table meta.rows);
-    let _ := meta.store table meta.names (used + length);
-    let _ := meta.store table meta.next_start (meta.load table meta.runtime);
-    let _ := meta.store table meta.removed  0;
-    let _ := meta.store table meta.span_due 1;
-    meta.store table meta.subjects (n + 1)
+let check_caller :=
+  | (table : bytes) (r where : u32) : u32 ->
+    match declared_at table (row table r 3) with
+      | subject_number _ -> 0
+      | no_subject       -> malformed where
+
+// One subject, span or row line. A subject's span comes right after it.
+let read_entry :=
+  | (line table : bytes) (keys : keywords) (length where : u32) : u32 -> (
+    let keywords (subject_key, span_key, body_key, inlined_key, removed_key, _) := keys;
+    match meta.load table meta.span_due with
+      | 1 -> match true with
+        | _ when line_has line span_key length -> read_span line table length where
+        | _                                    -> malformed where
+      | _ when line_has line subject_key length -> read_subject line table length where
+      | _ when line_has line body_key length    -> read_body    line table length where
+      | _ when line_has line inlined_key length -> read_inlined line table length where
+      | _ when line_is line removed_key length  -> read_removed table where
+      | _                                       -> malformed where
   )
 
 // span START STOP right after its subject: the declaration holds its own
@@ -337,6 +398,10 @@ let read_span :=
     meta.store table meta.span_due 0
   )
 
+let set_subject :=
+  | (table : bytes) (k i value : u32) : u32 ->
+    words.store table (subjects_at + (k * 32 + i * 4)) value
+
 // subject OFFSET NAME
 let read_subject :=
   | (line table : bytes) (length where : u32) : u32 -> (
@@ -354,6 +419,68 @@ let read_subject :=
     let _ := check_order table offset where;
     let _ := copy_name line table name_at length used where;
     open_subject table offset used name_length
+  )
+
+let over_limit :=
+  | (at : u32) : u32 -> say.refuse_at "sidecar limit@" at
+
+// Offsets ascend, so a subject appears once and bisection finds it.
+let check_order :=
+  | (table : bytes) (offset where : u32) : u32 -> (
+    let n := meta.load table meta.subjects;
+    match n with
+      | 0 -> 0
+      | _ when subject table (n - 1) 0 < offset -> 0
+      | _                                       -> malformed where
+  )
+
+// Copy a name to the names from at on and return where it ends. A name
+// is 1 to 255 printable bytes without a space.
+let copy_name :=
+  | (line table : bytes) (i stop at where : u32) : u32 -> match stop - i with
+    | 0 -> at
+    | _ -> (
+      let x := get (line, i);
+      let _ := match true with
+        | _ when x - 33 < 94 -> put (table, names_at + at, x)
+        | _                  -> malformed where;
+      copy_name line table (i + 1) stop (at + 1) where
+    )
+
+let open_subject :=
+  | (table : bytes) (offset used length : u32) : u32 -> (
+    let n := meta.load table meta.subjects;
+    let _ := set_subject table n 0 offset;
+    let _ := set_subject table n 1 used;
+    let _ := set_subject table n 2 length;
+    let _ := set_subject table n 3 (meta.load table meta.rows);
+    let _ := meta.store table meta.names (used + length);
+    let _ := meta.store table meta.next_start (meta.load table meta.runtime);
+    let _ := meta.store table meta.removed  0;
+    let _ := meta.store table meta.span_due 1;
+    meta.store table meta.subjects (n + 1)
+  )
+
+// body START STOP
+let read_body :=
+  | (line table : bytes) (length where : u32) : u32 -> (
+    let (start, stop) := number_pair line 5 length where;
+    add_range table body_row start stop 0 where
+  )
+
+// A range lies after the runtime and inside the image, starts after the
+// subject's previous range starts and precedes its removed rows. A range
+// can contain the next one when the subject's code was inlined into one
+// of its own functions.
+let add_range :=
+  | (table : bytes) (kind : row_kind) (start stop caller where : u32) : u32 -> (
+    let _ := match true with
+      | _ when meta.load table meta.removed = 1        -> malformed where
+      | _ when start < meta.load table meta.next_start -> malformed where
+      | _ when records table < stop -> malformed where
+      | _ when start < stop         -> meta.store table meta.next_start (start + 1)
+      | _                           -> malformed where;
+    add_row table kind start stop caller where
   )
 
 let add_row :=
@@ -374,27 +501,9 @@ let add_row :=
     meta.store table meta.rows (r + 1)
   )
 
-// A range lies after the runtime and inside the image, starts after the
-// subject's previous range starts and precedes its removed rows. A range
-// can contain the next one when the subject's code was inlined into one
-// of its own functions.
-let add_range :=
-  | (table : bytes) (kind : row_kind) (start stop caller where : u32) : u32 -> (
-    let _ := match true with
-      | _ when meta.load table meta.removed = 1        -> malformed where
-      | _ when start < meta.load table meta.next_start -> malformed where
-      | _ when records table < stop -> malformed where
-      | _ when start < stop         -> meta.store table meta.next_start (start + 1)
-      | _                           -> malformed where;
-    add_row table kind start stop caller where
-  )
-
-// body START STOP
-let read_body :=
-  | (line table : bytes) (length where : u32) : u32 -> (
-    let (start, stop) := number_pair line 5 length where;
-    add_range table body_row start stop 0 where
-  )
+let set_row :=
+  | (table : bytes) (r i value : u32) : u32 ->
+    words.store table (rows_at + (r * 16 + i * 4)) value
 
 // inlined START STOP CALLER: a copy of the subject's code inside a
 // function of the subject whose name sits at CALLER.
@@ -412,118 +521,9 @@ let read_removed :=
     add_row table removed_row 0 0 0 where
   )
 
-// The number of a subject, or none.
-let {public} owner := (
-  | subject_number u32
-  | no_subject
-)
-
-// The subject declared at offset, by bisection over the ascending offsets.
-let find_subject :=
-  | (table : bytes) (low high offset : u32) : owner -> match high - low with
-    | 0 -> no_subject
-    | _ -> (
-      let middle := (low + high) / 2;
-      let place  := subject table middle 0;
-      match true with
-        | _ when place = offset -> subject_number middle
-        | _ when place < offset -> find_subject table (middle + 1) high offset
-        | _                     -> find_subject table low middle offset
-    )
-
-let {public} declared_at :=
-  | (table : bytes) (offset : u32) : owner ->
-    find_subject table 0 (meta.load table meta.subjects) offset
-
-// How many declarations start at or before position. Spans ascend.
-let starting_by :=
-  | (table : bytes) (low high position : u32) : u32 -> match high - low with
-    | 0 -> low
-    | _ -> (
-      let middle := (low + high) / 2;
-      match true with
-        | _ when position < subject table middle 4 ->
-          starting_by table low middle position
-        | _ -> starting_by table (middle + 1) high position
-    )
-
-// The subject whose declaration holds position, or none when position
-// lies before, after or between declarations.
-let {public} holding :=
-  | (table : bytes) (position : u32) : owner -> (
-    let before := starting_by table 0 (meta.load table meta.subjects) position;
-    match before with
-      | 0 -> no_subject
-      | _ when position < subject table (before - 1) 5 -> subject_number (before - 1)
-      | _                                              -> no_subject
-  )
-
-let check_caller :=
-  | (table : bytes) (r where : u32) : u32 ->
-    match declared_at table (row table r 3) with
-      | subject_number _ -> 0
-      | no_subject       -> malformed where
-
-// Every inlined row names a caller that the sidecar declares.
-let check_callers :=
-  | (table : bytes) (r where : u32) : u32 ->
-    match meta.load table meta.rows - r with
-      | 0 -> 0
-      | _ -> (
-        let _ := match kind_of table r with
-          | inlined_row -> check_caller table r where
-          | body_row    -> 0
-          | removed_row -> 0;
-        check_callers table (r + 1) where
-      )
-
-// end closes the last subject, which must own a row.
-let close :=
-  | (table : bytes) (where : u32) : u32 -> (
-    let _ := check_closed table where;
-    check_callers table 0 where
-  )
-
-// One subject, span or row line. A subject's span comes right after it.
-let read_entry :=
-  | (line table : bytes) (keys : keywords) (length where : u32) : u32 -> (
-    let keywords (subject_key, span_key, body_key, inlined_key, removed_key, _) := keys;
-    match meta.load table meta.span_due with
-      | 1 -> match true with
-        | _ when line_has line span_key length -> read_span line table length where
-        | _                                    -> malformed where
-      | _ when line_has line subject_key length -> read_subject line table length where
-      | _ when line_has line body_key length    -> read_body    line table length where
-      | _ when line_has line inlined_key length -> read_inlined line table length where
-      | _ when line_is line removed_key length  -> read_removed table where
-      | _                                       -> malformed where
-  )
-
-// Subject and row lines up to end.
-let read_entries :=
-  | (line cell table : bytes) (keys : keywords) : u32 -> (
-    let keywords (_, _, _, _, _, end_key) := keys;
-    let where  := words.load cell 0;
-    let length := next_line line cell 0;
-    match true with
-      | _ when line_is line end_key length -> close table where
-      | _ -> (
-        let _ := read_entry line table keys length where;
-        read_entries line cell table keys
-      )
-  )
-
-// Read a whole sidecar into a fresh table. The header's first filled
-// bytes are already in line.
-let {public} load :=
-  | (line cell : bytes) (filled : u32) : bytes -> (
-    let table := alloc table_size;
-    let _     := read_header   line cell filled;
-    let _     := read_identity line cell table;
-    let _     := read_runtime  line cell table;
-    let _     := read_entries line cell table (row_keywords 0);
-    table
-  )
+let row_keywords :=
+  | (_ : u32) : keywords ->
+    keywords ("subject", "span", "body", "inlined", "removed", "end")
 
 // The image follows the sidecar up to the end of input. Reading stops at
 // the first byte past the largest B0 image.
