@@ -235,7 +235,10 @@ not matter here. An imported memory is no function. The others are
 malformed: a type or an import beyond the count of its section, a second
 import section, an unknown section, a count that the section cannot hold or
 that has more than 32 bits, a cut module, a cut header, a component and
-another magic word.
+another magic word. So is an import after a type that takes a reference.
+The reference has two bytes. A reader that took it for one byte, as it takes
+a lane, would look for the type of the import in the wrong place and could
+find one that is granted.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the

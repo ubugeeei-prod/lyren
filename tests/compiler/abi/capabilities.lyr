@@ -142,7 +142,10 @@ let chained :=
     | []              -> ""
     | [first, ..rest] -> joined first (chained rest)
 
-// Modules that no emitter writes, each as what follows its header.
+// Modules that no emitter writes, each as what follows its header. A
+// reference takes two bytes, here 63 04 in a type that names itself. Read as
+// one byte it moves the types after it, so env.read would seem to have the
+// type of the last one, which is granted, and not the empty type before it.
 let section_case :=
   | (k : u32) : (bytes, bytes) -> match k with
     | 0 -> ("no import section", "")
@@ -152,11 +155,20 @@ let section_case :=
       let import := "\x02\x0c\x01\x03env\x04read\x00\x00";
       ("an import of a type beyond the count", joined types import)
     )
-    | 3 -> ("two import sections", "\x02\x01\x00\x02\x01\x00")
-    | 4 -> ("an import beyond the count", "\x02\x0c\x00\x03env\x04read\x00\x00")
-    | 5 -> ("four billion imports in five bytes", "\x02\x05\xff\xff\xff\xff\x0f")
-    | 6 -> ("2^32 imports in five bytes", "\x02\x05\x80\x80\x80\x80\x10")
-    | 7 -> ("an unknown section", "\x0e\x01\x00")
+    | 3 -> (
+      let empty  := "\x60\x00\x00";
+      let itself := "\x60\x01\x63\x04\x00";
+      let to_i32 := "\x60\x00\x01\x7f";
+      let types  := chained [empty, empty, empty, empty, itself, empty, to_i32];
+      let import := "\x02\x0c\x01\x03env\x04read\x00\x05";
+      ("an import after a type with a reference",
+       chained ["\x01\x19\x07", types, import])
+    )
+    | 4 -> ("two import sections", "\x02\x01\x00\x02\x01\x00")
+    | 5 -> ("an import beyond the count", "\x02\x0c\x00\x03env\x04read\x00\x00")
+    | 6 -> ("four billion imports in five bytes", "\x02\x05\xff\xff\xff\xff\x0f")
+    | 7 -> ("2^32 imports in five bytes", "\x02\x05\x80\x80\x80\x80\x10")
+    | 8 -> ("an unknown section", "\x0e\x01\x00")
     | _ -> (
       let custom := "\x00\x02\x01x";
       let types  := "\x01\x08\x01\x60\x04\x7f\x7e\x7d\x7c\x00";
@@ -185,7 +197,7 @@ let line_of :=
     -> (label, resolution_words (imports.resolve granted binary))
 
 // The native import, nine grants to the WASI command, four to the core
-// module, then nine modules with sections of their own and four files.
+// module, then ten modules with sections of their own and four files.
 let adjacent_case :=
   | (command core : bytes) (k : u32) : (bytes, bytes) -> match true with
     | _ when k = 0  -> ("a native import, nothing granted", native_words 0)
@@ -197,13 +209,13 @@ let adjacent_case :=
       let (label, granted) := core_case (k - 10);
       line_of (joined "the core module, " label) granted core
     )
-    | _ when k < 23 -> (
+    | _ when k < 24 -> (
       let (label, sections) := section_case (k - 14);
       let binary := joined "\x00asm\x01\x00\x00\x00" sections;
       line_of label [read_byte, write_byte, mix] binary
     )
     | _ -> (
-      let (label, file) := file_case command (k - 23);
+      let (label, file) := file_case command (k - 24);
       line_of label [read_byte, write_byte, mix] file
     )
 
@@ -216,7 +228,7 @@ let adjacent_rows :=
 
 let case_rows :=
   | (command core : bytes) (k : u32) : u32 -> match k with
-    | 27 -> 0
+    | 28 -> 0
     | _  -> (
       let (label, seen) := adjacent_case command core k;
       let _ := adjacent_line label seen;
