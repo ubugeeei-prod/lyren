@@ -283,7 +283,7 @@ products to read, and in case pattern_image_small `1e-1000000000`, which
 led to a digit far before the first. Both trapped without a verdict and now
 end as an unsupported tree, as every pattern whose spelling cannot have the
 size it claims by its exponent does. In a third image 40 numerals each claim
-the same 60,000 bytes. A numeral of 64 bytes or more takes a step for each,
+the same 50,000 bytes. A numeral of 64 bytes or more takes a step for each,
 so the match ends with `limit steps` instead of running out of native fuel.
 
 ```text
