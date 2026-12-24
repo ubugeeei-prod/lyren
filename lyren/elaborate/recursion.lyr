@@ -239,6 +239,183 @@ let group_unit :=
     verdict e
   )
 
+// Stages, chapter 09. comptime e is evaluated at build time, so e names no
+// local that is bound outside it: an input of the program is unknown there.
+// An input (x : comptime t) asks each call for an argument that is known
+// there. Both rules read names alone, so they are this filter's, which keeps
+// them out of the checker. Register 24, the checker's guard floor, holds the
+// bindings outside the innermost comptime e plus one, or zero.
+let rule_stage := 14
+
+// How a binding came into scope, in its third word: as an input of a clause,
+// whose argument is known at build time or not, or in any other way.
+let bound_at_run   := 1
+
+let bound_at_build := 2
+
+let bound_as :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (binding_row index + 8)
+
+let mark_bound :=
+  | (e : bytes) (index how : u32) : u32 -> match index = binding_count e with
+    | true  -> 0
+    | false -> (
+      let _ := store_word e (binding_row index + 8) how;
+      mark_bound e (index + 1) how
+    )
+
+let walk_stage :=
+  | (b e g : bytes) (expression : u32) : u32 -> (
+    let outer := load_word e 24;
+    let _     := store_word e 24 (binding_count e + 1);
+    let _     := walk b e g expression;
+    store_word e 24 outer
+  )
+
+// A name in comptime e that an outer input binds is unknown at build time.
+// The value of an outer let or of an arm's name may be known, and that of a
+// comptime input is at each call, but no filter follows either yet. A
+// function with a comptime input that is not called, as in let g := f, would
+// lose what it asks of a call.
+let stage_name :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let found := find_local b e node;
+    let at    := node_start b node;
+    match true with
+      | _ when 0 < staged_inputs b e g node -> unsupported e missing_expression at
+      | _ when found = 0 -> 0
+      | _ when opposite (found < load_word e 24)     -> 0
+      | _ when bound_as e (found - 1) = bound_at_run -> reject_rule e rule_stage at
+      | _ -> unsupported e missing_expression at
+  )
+
+// The first input from pattern on whose argument is known at build time, or
+// zero.
+let staged_from :=
+  | (b : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when 0 < stage_mark b (input_type b pattern) -> pattern
+    | _ -> staged_from b (next_sibling b pattern)
+
+// The first input of the function that a name refers to, when some input of
+// it is a comptime one, or zero. Only the pass that reads each declaration
+// once asks.
+let staged_inputs :=
+  | (b e g : bytes) (name : u32) : u32 -> (
+    let found := match load_word g 28 with
+      | 0 -> referent b e name
+      | _ -> 0;
+    let clause := match found with
+      | 0 -> 0
+      | _ -> only_clause b (declaration_value e (found - 1));
+    let first := first_child b (first_child b clause);
+    match true with
+      | _ when clause = 0              -> 0
+      | _ when staged_from b first = 0 -> 0
+      | _                              -> first
+  )
+
+// A comptime input belongs to the one clause of a declared function without
+// a signature, so that a name of the function tells its calls what they
+// need. The other places wait for function types that say so.
+let place_stage :=
+  | (b e g : bytes) (list clause : u32) : u32 -> (
+    let staged   := staged_from b (first_child b (first_child b clause));
+    let index    := load_word g 16;
+    let declared := match true with
+      | _ when opposite (list = declaration_value e index)            -> false
+      | _ when 0 < declaration_signature b (declaration_name e index) -> false
+      | _ -> 0 < only_clause b list;
+    match staged with
+      | 0               -> 0
+      | _ when declared -> 0
+      | _               -> unsupported e missing_binder_type (node_start b staged)
+  )
+
+let walk_staged :=
+  | (b e g : bytes) (node name pattern : u32) : u32 -> (
+    let _ := refer b e g name;
+    walk_supplied b e g node pattern (next_sibling b (first_child b node))
+  )
+
+let walk_supplied :=
+  | (b e g : bytes) (node pattern argument : u32) : u32 -> match pattern with
+    | 0 -> walk_children b e g argument
+    | _ when braced b pattern ->
+      walk_supplied b e g node (next_sibling b pattern) argument
+    | _ -> (
+      let staged := 0 < stage_mark b (input_type b pattern);
+      let _      := match argument with
+        | 0 when staged_from b pattern = 0 -> 0
+        | 0             -> unsupported e missing_expression (node_start b node)
+        | _ when staged -> walk_known b e g argument
+        | _             -> walk b e g argument;
+      match argument with
+        | 0 -> 0
+        | _ -> (
+          let rest := next_sibling b argument;
+          walk_supplied b e g node (next_sibling b pattern) rest
+        )
+    )
+
+// An argument that is known at build time: a value written out, comptime e, a
+// comptime input or a declared value that is one of the first two. Inside
+// comptime any expression is, since the whole of it runs then. Elsewhere one
+// without a run-time input may be known, but nothing asks for its value, so
+// it is unsupported until its source says comptime.
+let walk_known :=
+  | (b e g : bytes) (argument : u32) : u32 -> (
+    let known := known_value b e argument;
+    let _     := match known with
+      | true  -> walk b e g argument
+      | false -> walk_stage b e g argument;
+    match true with
+      | _ when known              -> 0
+      | _ when 0 < load_word e 24 -> 0
+      | _ -> unsupported e missing_expression (node_start b argument)
+  )
+
+let known_value :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let inner := first_child b node;
+    let word  := word_code b node;
+    match node_kind b node with
+      | 1 when 0 < find_local b e node ->
+        bound_as e (find_local b e node - 1) = bound_at_build
+      | 1 -> match find_declaration b e node with
+        | 0 when word = 3 -> true
+        | 0               -> word = 4
+        | _ -> written_value b (declaration_value e (find_declaration b e node - 1))
+      | 8 when alone b node = node   -> written_value b node
+      | 8 when stage_mark b node = 0 -> known_value b e inner
+      | _                            -> written_value b node
+  )
+
+// A number, comptime e, true or false.
+let written_value :=
+  | (b : bytes) (node : u32) : bool -> (
+    let inner := first_child b node;
+    match node_kind b node with
+      | 1  -> word_code b node - 3 < 2
+      | 2  -> true
+      | 8  -> match stage_mark b node with
+        | 0 when alone b node = node -> false
+        | 0 -> written_value b inner
+        | _ -> true
+      | 27 -> match node_detail b node with
+        | 45 -> node_kind b inner = tree_number
+        | _  -> false
+      | _  -> false
+  )
+
+// Whether a unit has a comptime expression or input, which request K of the
+// evaluator takes out of the tree that the generator reads.
+let has_stage :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when 0 < stage_mark b node            -> true
+    | _                                       -> has_stage b (node + 20)
+
 let main :=
   | (_ : u32) -> (
     let request := read 0;
@@ -250,6 +427,9 @@ let main :=
         | 0 -> (
           let _ := print_text "accepted" 0;
           let _ := print_groups b e g 0 (declaration_count e);
+          let _ := match has_stage b syntax_node_base with
+            | true  -> print_text " comptime" 0
+            | false -> 0;
           write 10
         )
         | _ -> print_verdict e
