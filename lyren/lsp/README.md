@@ -279,9 +279,14 @@ range must lie in the text, the start first.
 ## Bootstrap interface
 
 Within a frame the B0 router accepts at most 256 KiB of JSON, 20,000
-records and 64 levels of nesting. A snapshot holds at most 128 KiB of
-UTF-8 text. An edit batch exceeding that bound leaves the snapshot
-unchanged. These limits keep the parser and two edit buffers in 1 MiB.
+records and 64 levels of nesting. That is room for about 1,100 edits in
+one notification. A snapshot holds at most 128 KiB of UTF-8 text. An edit
+batch exceeding that bound leaves the snapshot unchanged. These limits
+keep the parser and two edit buffers in 1 MiB.
+
+An edit costs its distance from the one before it and not the whole text,
+so a batch from the top down or from the bottom up also fits the
+instruction budget of the process.
 
 Both S0 filters start with `common.lyr`. Join files with newlines.
 They share UTF-16 coordinates, hover ranges and snapshot framing.
