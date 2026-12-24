@@ -4,8 +4,8 @@ Suite 38 checks and runs the
 [guard scenarios](../../../lyren/.x/tests/guards.jsonl) as a user would,
 with the [next-dialect checker](../../../lyren/elaborate/) and the
 [reference evaluator](../../../lyren/interpret/). [replay.lyr](replay.lyr)
-builds five programs: the parse filter, the checker's two filters, the
-evaluator's filter and a comparator made of the parser,
+builds six programs: the parse filter, the checker's two filters, the
+evaluator's two filters and a comparator made of the parser,
 [rows.lyr](rows.lyr) and [check.lyr](check.lyr). Only the parse filter and
 the comparator carry the parser. Each unit goes through `bind_input.lyr`,
 which drops comments and needless blanks.
@@ -140,6 +140,7 @@ printf C | cat - checked image | "$t/lsp_settle"
 printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
-The trimmed units have 58,904, 135,564, 93,943 and 32,947 of the
-wide compiler's 655,359 input bytes. The whole suite took 8.0 s on Darwin, including
+The pages of the [checker](../../../lyren/elaborate/README.md) and the
+[evaluator](../../../lyren/interpret/README.md#limits-and-cost) give the sizes
+of the trimmed filters. The whole suite took 8.0 s on Darwin, when it had
 four compilations, 46 parses, 46 checks and 20 runs.

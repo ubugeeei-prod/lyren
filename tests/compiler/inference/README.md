@@ -205,7 +205,7 @@ a rejection.
 | [scope_word](cases/scope_word.lyr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |
 | [type_binder](cases/type_binder.lyr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
 | [two_owners](cases/two_owners.lyr) | inference_import | Two declarations named `describe` each own a set: the group filter rejects the second for `scope`, never one set of both. |
-| [two_imports](cases/two_imports.lyr) | inference_import | `describe` from two unrelated owners stops at the first import as unsupported `import`, since no module but env.std.default is in this fragment. |
+| [two_imports](cases/two_imports.lyr) | inference_import | `describe` from two unrelated owners stops at the first import as unsupported `import`, since the unit has no module `env.metric`. |
 | [lone_guard](cases/lone_guard.lyr) | inference_guard | A function of one guarded clause covers no input: a coverage error at the guard. |
 | [always_guard](cases/always_guard.lyr) | inference_guard | So is `when true`: a guard that always holds still covers nothing. |
 | [guard_fallback](cases/guard_fallback.lyr) | inference_guard | An unguarded u8 clause after the guarded one completes the u8 group, so the set is accepted. |
@@ -245,11 +245,12 @@ inference.jsonl, which has none for string holes.
 The next-dialect checker chooses a candidate by an expected function
 type only where a set splits at its first input, so the arrow row, whose
 candidates split at their second input, is decided by the dependent
-checker alone. Rows inference_import, inference_cache and inference_hole
-need imports, edit sessions and previews: cases two_owners and
-two_imports show what this fragment does with two owners of one name
-instead. The inference_producer_ rows need separate packages, as the
-note at the top says.
+checker alone. Row inference_import needs a program of two
+[modules](../../../lyren/elaborate/README.md#modules), which the checker
+links. Until then cases two_owners and two_imports show two owners of one
+name in one module and an import without its module. Rows inference_cache and
+inference_hole need edit sessions and previews. The inference_producer_ rows
+need separate packages, as the note at the top says.
 
 ## Controls
 

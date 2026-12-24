@@ -499,7 +499,7 @@ Each of these changes made the replay fail when it was tried.
 Build `bind` and `link` as in [native_darwin.md](../../../lyren/build/native_darwin.md)
 and a native C0 from the seed. In a private copy of
 [bootstrap.lyr](../native/bootstrap.lyr), replace `compile` with C0, the
-lowerer and `/usr/bin/ld`. Keep the 8,424 bytes that the Linux `build`
+lowerer and `/usr/bin/ld`. Keep the bytes that the Linux `build`
 allocates to inspect each executable, since the suite shares one B0
 arena of 1 MiB: before each row ran in a child, 87 rows exhausted it on
 Linux, silently, while a Darwin `compile` without them still passed.

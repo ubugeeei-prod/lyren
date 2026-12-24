@@ -127,7 +127,7 @@ Inspect the reported phase in main.lyr and the retained files in DIR.
 | 15 | Rebuild the packer, digit and decimal images, verify the decimal listing and reject malformed word pairs with exact output prefixes. |
 | 16–24 | Check all 256 input bytes, EOF, non-digit suffixes, integer limits and leading zeroes. Compare emitted records and observe the native value with Eq and Write. |
 | 25–28 | Inspect slot fuel, interior targets, stack checks, branch displacements, every opcode block, fallback after mutations, and exactly 4,091 live operands. |
-| 29–31 | Compare unary overloads with explicit calls, run the full byte domain and deep tail recursion, check 24 rejections on three paths and verify type facts and diagnostic output. |
+| 29–31 | Compare unary overloads with explicit calls, run the full byte domain and deep tail recursion, check 32 rejections on three paths and verify type facts and diagnostic output. |
 | 32–33 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
 | 34–36 | Compare the compatibility and build models, and trap on a modified finite reference. |
 | 37 | Check declaration visibility. |

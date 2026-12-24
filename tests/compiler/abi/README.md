@@ -452,7 +452,8 @@ processor's side of the adjacent call that a record of the two would
 not match. Exported, `digest` takes a span from C as a copy in the
 arena, the processor's side of `abi_empty`, a null span with length 0
 as the empty value, and of `abi_length`, a null span with length 1
-refused before any access. S0 has no unit type, so `note`, `ready` and
+refused before any access. The adapters do not take the S0 type `()`, so
+`note`, `ready` and
 `bell` each have a word that stands for no parameters or no result, and
 the runs show that it never crosses: `note` returns after the adapter
 drops its word, `ready` sees 0 rather than the caller's edi, and `bell`'s

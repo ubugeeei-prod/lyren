@@ -50,5 +50,5 @@ fallback instead, which the checker accepts and the evaluator runs.
 * `execution_assume` needs an optimizer that consumes assumptions.
 * `execution_foreign` and `execution_safe` need a trust manifest and an
   unsafe boundary.
-* The other twelve rows need the `lyren test --interpret` mode of
-  [chapter 30](../../spec/30-execution.md#integrated-mode).
+* The other twelve `execution_` rows need the `lyren test --interpret` mode
+  of [chapter 30](../../spec/30-execution.md#integrated-mode).

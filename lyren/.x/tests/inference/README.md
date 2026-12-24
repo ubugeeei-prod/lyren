@@ -24,6 +24,8 @@ the verdict each row's words call for.
 Rows inference_partial and inference_arrow need candidates that split at
 their second input, which only the [dependent checker](../../../compiler/dependent/)
 reads. The replay runs them there and reports that pipeline apart. The
-other rows have no program yet: no checker here keeps several modules,
-edit sessions or previews, and the inference_producer_ rows need packages
-built apart.
+other rows have no program yet. Row inference_import needs two modules of
+one unit, which the next-dialect checker
+[links](../../../elaborate/README.md#modules). No checker here keeps edit
+sessions or previews, and the inference_producer_ rows need packages built
+apart.

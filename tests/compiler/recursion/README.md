@@ -5,7 +5,7 @@ of [recursive groups and productivity](../../../lyren/.x/spec/08-recursion.md)
 as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 [group filter](../../../lyren/elaborate/recursion.md), the next-dialect
 checker's two filters and the [reference evaluator](../../../lyren/interpret/)'s
-filter. Each unit goes through `bind_input.lyr`, which drops comments
+two filters. Each unit goes through `bind_input.lyr`, which drops comments
 and needless blanks.
 [reader.lyr](reader.lyr) then reads each shard of the family as data, in
 the order of the family README.
@@ -35,7 +35,7 @@ TYP.REC.003 recursion_negative: rejected positivity@142: names another rule
 It also requires each serial from TYP.REC.001 to the count once, each
 legacy id once, and each neighbor to be a scenario. A pending case has
 no source, so nothing runs for it. The checker reads declared sums of at
-most one parameter and payloads of at most two unlabeled parts. Two rows
+most one parameter and payloads without labels. Two rows
 stay pending until it reads `lazy` fields, and recursion_prefix until it
 has paths and conversion. The adjacent cases record where each accepted
 group stops today, and the comment above each pending row names one of
@@ -182,10 +182,10 @@ printf C | cat - checked image | "$t/lsp_settle"
 printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
-The trimmed group filter takes 82,300 of the wide compiler's 655,359 input
-bytes and 22,200 of its 163,838 tokens. A change to any of its files, the
-shared ones included, must stay within them, or the suite stops at
-`recursion tools exit 1`.
+The trimmed [group filter](../../../lyren/elaborate/recursion.md) must stay
+within the 655,359 input bytes and 163,838 tokens of the wide compiler. After
+a change to any of its files, the shared ones included, that exceeds them, the
+suite stops at `recursion tools exit 1`.
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about 12 s,

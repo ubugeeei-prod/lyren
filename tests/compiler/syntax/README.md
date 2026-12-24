@@ -86,7 +86,8 @@ errors in that section and must stay recovered: `true = true = true`,
 reason, such as an update without write permission, parses completely.
 
 The [identity cases](../../../lyren/.x/tests/types/identity/origins.lyr)
-keep the other rows, whose elaboration stays pending. [corpora.lyr](corpora.lyr)
+keep the other rows. The checker decides four of them. The two of the draft
+dialect and the two that only state an identity stay pending. [corpora.lyr](corpora.lyr)
 lays out their 6 next-dialect sources, each of which must parse completely
 and lay out at a fixed point with the same tree:
 `corpora: 6 next rows settle, 0 rejected at parse`.

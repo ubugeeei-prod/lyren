@@ -5,7 +5,7 @@ Suite 48 checks the
 [partial moves and destruction](../../../lyren/.x/spec/26-destruction.md)
 as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 [next-dialect checker](../../../lyren/elaborate/README.md)'s two filters, the
-[reference evaluator](../../../lyren/interpret/)'s filter and a
+[reference evaluator](../../../lyren/interpret/)'s two filters and a
 comparator made of the parser, the shared row reading of
 [rows.lyr](../guards/rows.lyr) and [check.lyr](check.lyr). Each unit goes
 through `bind_input.lyr`, which drops comments and needless blanks.
