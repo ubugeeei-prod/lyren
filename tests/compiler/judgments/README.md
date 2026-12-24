@@ -274,6 +274,23 @@ it gave its verdict, so this ring ran until `limit types@0`, and a ring
 of the one hole of `"count=${count ()}"` ran out of native fuel with no
 verdict at all.
 
+## Numeral images
+
+An image also gives each number the size of its value, which a load does
+not check. The suite gives the numeral pattern of two images a size of one
+bit. In case pattern_image it is `1e1000000000`, whose value took as many
+products to read, and in case pattern_image_small `1e-1000000000`, which
+led to a digit far before the first. Both trapped without a verdict and now
+end as an unsupported tree, as every pattern whose spelling cannot have the
+size it claims by its exponent does. In a third image 40 numerals each claim
+the same 60,000 bytes. A numeral of 64 bytes or more takes a step for each,
+so the match ends with `limit steps` instead of running out of native fuel.
+
+```text
+a numeral with a false size ends as an unsupported tree
+numerals that share one long span end with limit steps
+```
+
 ## Text verdicts
 
 Then the suite checks three cases next to

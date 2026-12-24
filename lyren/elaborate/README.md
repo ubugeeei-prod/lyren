@@ -61,8 +61,8 @@ and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
-Trimmed, the filter takes 131,752 of its 135,167 input bytes and about
-34,300 of its 35,998 tokens, and the parse filter 58,904 bytes and about
+Trimmed, the filter takes 132,912 of its 135,167 input bytes and about
+34,700 of its 35,998 tokens, and the parse filter 58,904 bytes and about
 16,500 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -247,6 +247,15 @@ before it, so the ring ends as `unsupported tree` at the first arm met
 again. A parenthesized expression whose child
 links back to it is unwrapped without a budget and still runs out of
 native fuel.
+
+The size that an image gives a number is not checked when it loads
+either. Reading the value of a numeral pattern takes a product for each
+power that its exponent adds, so `1e1000000000` with a size of one bit ran
+out of native fuel. A numeral pattern of at most 256 bits must lie in the
+source, add fewer than 256 powers and keep a digit after a negative
+exponent, and one that does not ends as `unsupported tree`. Many numerals
+may claim one long span, so one of 64 bytes or more also takes a `steps`
+step for each byte before it is read.
 
 The arena takes 102,528 bytes beside the syntax arena. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
