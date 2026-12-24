@@ -59,7 +59,9 @@ let renewed :=
 // belongs to the use. An unknown, 11, still open there, as in a domain of
 // cell.set that it returns, stays shared, since copying each occurrence
 // apart would split it, and a set stays as it is. The second word of an
-// arrow is a type too, and that of a loan is its region.
+// arrow is a type too, and that of a loan is its region. An applied
+// parameter, 48, becomes what its constructor makes of the argument, see
+// apply_type.
 let instantiate :=
   | (e : bytes) (ty base at : u32) : u32 -> (
     let t    := resolve e ty;
@@ -69,6 +71,7 @@ let instantiate :=
       | 42 -> match type_effects e t < base with
         | false -> type_effects e t
         | true  -> store_word e (t + 12) (fresh_meta e at)
+      | 11 when waits e t                 -> waiting_copy e t base at
       | _ when opposite (holds_part kind) -> t
       | _ when walked e ty                -> type_effects e ty
       | _ when opposite (walk_into e at)  -> 0
@@ -86,15 +89,29 @@ let instantiate :=
           | _ when opposite (latent = type_effects e t)          -> false
           | _ when holds_second kind -> second = resolve e (type_second e t)
           | _                        -> true;
-        let made := match kept with
-          | true  -> t
-          | false -> new_type e (load_word e t) first second latent at;
+        let made := match kind with
+          | _ when kept -> t
+          | 48          -> reapply e t second first at
+          | _           -> new_type e (load_word e t) first second latent at;
         let copy := match type_kind e ty with
           | 11 when opposite kept -> new_type e type_meta made 0 0 at
           | _                     -> made;
         ascend_by e 2 (keep_walked e ty copy)
       )
   )
+
+// The copy of an unknown that waits for its constructor. It waits for the
+// same one, and only what it applies may belong to the use.
+let waiting_copy :=
+  | (e : bytes) (t base at : u32) : u32 -> match walk_into e at with
+    | false -> 0
+    | true  -> (
+      let applied := type_second e t;
+      let copy    := ascend_by e 2 (instantiate e applied base at);
+      match copy = applied with
+        | true  -> t
+        | false -> copy
+    )
 
 // The effects of a type that a use copies. A payload is a part of the type,
 // and each effect variable that a call may solve becomes one of this use, so
@@ -181,8 +198,9 @@ let same_word :=
 // to fit, and the contents of cells, 15, agree both ways. A fin agrees
 // with the same bound and an array, 46, with one of its length. A type
 // parameter, 42, agrees with no other, since the body of its function cannot
-// choose it, and the fields of a record, 16, agree with those of no other
-// record.
+// choose it, and f a, 48, only with an application of f. Two unknown types,
+// 11, are what recover let pass. The fields of a record, 16, agree with those
+// of no other record.
 let unify_same :=
   | (e : bytes) (left right : u32) : bool -> (
     let kind       := type_kind e left;
@@ -190,6 +208,7 @@ let unify_same :=
     match kind with
       | _ when opposite (kind = type_kind e right) -> unlike_kinds e left right
       | 6  -> same_first
+      | 11 -> true
       | 13 -> same_first
       | 16 -> false
       | 36 -> same_first
@@ -210,6 +229,7 @@ let unify_same :=
       | _ when kind - type_provider < 2 -> true
       | 33 -> unify_results e left right
       | 45 -> true
+      | 48 -> unify_applied e left right
       | 55 -> true
       | 51 when type_second e left = type_second e right -> unify_futures e left right
       | 51 -> 0 < unsupported e missing_region nowhere
@@ -509,6 +529,8 @@ let unify_arrows :=
 // left by an earlier verdict, unifies with nothing, and an overload set
 // only with itself or, found where a function is expected, through the
 // candidate the expected domain chooses, so no unknown stands for a set.
+// An unknown that applies an unknown constructor meets a type by the rule
+// of chapter 42, see recover.
 let unify :=
   | (e : bytes) (first second : u32) : bool -> match descend e 0 with
     | false -> false
@@ -521,12 +543,13 @@ let unify :=
         | _ when left = right -> true
         | _ when type_kind e left = type_candidate  -> unselected e
         | _ when type_kind e right = type_candidate -> select_by_domain e left right
-        | _ when type_kind e left = type_meta       -> solves e left  right
-        | _ when type_kind e right = type_meta      -> solves e right left
-        | _ when is_open e left          -> meet_type e left  right
-        | _ when is_open e right         -> meet_type e right left
-        | _ when unify_same e left right -> true
-        | _                              -> differ e first second;
+        | _ when stands_free e left                 -> solves e left  right
+        | _ when stands_free e right                -> solves e right left
+        | _ when is_open e left  -> meet_type e left  right
+        | _ when is_open e right -> meet_type e right left
+        | _ when opposite (recover e left right)                 -> false
+        | _ when unify_same e (resolve e left) (resolve e right) -> true
+        | _ -> differ e first second;
       let _ := ascend e 0;
       result
     )

@@ -51,6 +51,9 @@ serves the box, or at the pattern that takes it out of a value:
 - The arena is that of a scope whose provider a call made, as in
   `with (alloc (mk ())) (…)`, or a field of a record that has no other field
   to keep one.
+- A call gives a type parameter one type, and a parameter that stands for `box`
+  one region. So `pick old new` for `pick : f a -> f a -> f a` gives a box of the
+  arena that ends first, see [higher kinds](declarations.md#higher-kinds).
 
 ## What is unsupported
 
