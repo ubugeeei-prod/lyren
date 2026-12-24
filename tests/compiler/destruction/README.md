@@ -204,12 +204,14 @@ long as its call, which every loan of the fragment does, so none of
 them tests a region that ends between two calls.
 [storage_double](../../../lyren/.x/tests/destruction/storage_double.lyr) and
 [storage_raw](../../../lyren/.x/tests/destruction/storage_raw.lyr) are the
-first two `storage_` rows: a box moves into the call that releases it, so
-a second release is rejected, and a copied address is no box. A single
-release is MEM.ALLOC.004 of the
-[storage shard](../../../lyren/.x/tests/ownership/allocation/storage.lyr),
-and RUN.STORE.002 of its
-[runs](../../../lyren/.x/tests/evaluation/units/storage.lyr) drops one.
+two rejected `storage_` rows: a box moves into the call that releases it, so
+a second release is rejected, and a copied address is no box.
+[storage_transfer](../../../lyren/.x/tests/destruction/storage_transfer.lyr)
+runs a single release after two moves, and
+[storage_partial](../../../lyren/.x/tests/destruction/storage_partial.lyr)
+a record whose second box fails. The
+[runs of boxes](../../../lyren/.x/tests/evaluation/units/storage.lyr) cover
+scopes, arenas and trees.
 The [writers case](cases/writers.lyr) already rejects two exclusive inputs
 to one call. Compare [readers](cases/readers.lyr) and [reservation](../../../lyren/.x/tests/destruction/destruction_reserve.lyr).
 A passing call matrix alone does not verify region solving or reclamation.

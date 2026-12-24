@@ -33,7 +33,9 @@ everything its body would consume, and none of it has moved on yet.
 | nll_later_use | [nll_later_use.lyr](nll_later_use.lyr): `measure stream (append stream)`, a write inside the argument of the read that still holds the stream | rejected ownership at the inner `stream`, and run anyway, `append` never starts: invalid 6 |
 | nll_reborrow | [nll_reborrow.lyr](nll_reborrow.lyr): `(bump stream; size stream)` through a `mut` input, the parent, after the child reborrow of `bump` ended | accepted, and `own` destroys the stream once |
 | nll_parent | [nll_parent.lyr](nll_parent.lyr): `reserve stream (bump stream)` through that parent while `reserve`'s child reborrow is reserved | rejected ownership at the inner `stream`, and run anyway, `bump` never starts: invalid 6 |
+| storage_transfer | [storage_transfer.lyr](storage_transfer.lyr): `keep (make 7)`, where `make` gives its caller a box that `keep` takes | accepted, `make` releases nothing, and `keep` destroys the payload, then the box, once each |
 | storage_double | [storage_double.lyr](storage_double.lyr): `(release block; release block)`, two calls that each take the same box | rejected ownership at the second `block`: the first call took the box and its duty to release the block. Run anyway, it ends as invalid 1 at the same `block`, a value used after its move |
+| storage_partial | [storage_partial.lyr](storage_partial.lyr): the fields `a` and `b` of a record take a box each, and the payload of the second fails | accepted, `build` destroys the payload of `a`, then its box, once each, and frees nothing for `b` |
 | storage_raw | [storage_raw.lyr](storage_raw.lyr): `release (address block)`, where `address` copies the box's address as a `ptr` | rejected type at the argument: a pointer names the block but does not own it |
 
 These rows are pending until the feature in the second column exists.
@@ -47,4 +49,4 @@ These rows are pending until the feature in the second column exists.
 | destruction_linear | Linear values. |
 | destruction_indices, destruction_split | Arrays, indexed places and checked splits. |
 | The other `nll_` rows | Loans held by locals or captures past a call, loops, suspension and region bounds, which the [borrow contract](../../spec/26-destruction.md#borrow-checking) ends at a last use. In the fragment a loan lives as long as its call, so the five `nll_` rows above have no loan outside a call. nll_capture's clause value, which holds an exclusive reborrow while the owner is read, is accepted by the checker today. |
-| The other `storage_` rows | Storage providers that a program writes, and the operations that move, grow, reset or pin their blocks. |
+| The other `storage_` rows | Storage providers that a program writes, operations that grow, reset or pin a block, weak owners and cancellation. |
