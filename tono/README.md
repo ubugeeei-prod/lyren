@@ -375,8 +375,10 @@ one fact, or of `0 <= v` for one variable, costs one step.
 If the goal does not follow, the search repeats its passes with the negated
 goal. They end with values for every variable, which refute the goal unless a
 fact of another shape fails or a value reaches 2^28. Then the assignments below
-go on as in the earlier versions. Contradictory facts have no countermodel and no certificate can cite
-that yet, so search stops there with reason 3.
+go on as in the earlier versions. Contradictory facts have no countermodel, and
+a goal such as `n < m` needs the rule for falsity, which is a later step. So
+search stops there with reason 3. It leaves `1 <= 0` open as well, although
+rule 2 can prove that goal from the same facts.
 
 ### Assignments
 
