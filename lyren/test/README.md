@@ -179,8 +179,9 @@ a string literal and removes the mark before it reads the suite. It imports
 the runtime at the start of the module. The import ends at its first blank
 line and the source around it up to env.test is unchanged, which is how
 `--profile` finds the line of a function. T1 lines still count from the start
-of the input, which for a label suite includes its libraries. Without a mark
-the report gives LINE:COLUMN alone.
+of the input, which for a label suite includes its libraries. A mark that names
+a line behind the start of the suite is a T1. Without a mark the report gives
+LINE:COLUMN alone.
 
 A hand-written program can join the runtime and check its own steps
 with suite_ok and suite_eq, as the [document replay](../../tests/compiler/document/)
