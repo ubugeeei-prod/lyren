@@ -49,33 +49,36 @@ files. The second starts with the first six of them.
 10. [scope.lyr](scope.lyr) finds declarations and locals.
 11. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
     places to calls and keeps the moved states that match arms start from.
-12. [effects.lyr](effects.lyr) solves effect variables per call, unifies
+12. [borrows.lyr](borrows.lyr) keeps the loans of the elements that a
+    [slice](#slices) borrows, also past the call or name that took them.
+13. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
-13. [expressions.lyr](expressions.lyr) checks names, applications, groups,
+14. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
-14. [operators.lyr](operators.lyr) checks the infix operators on integers
+15. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
-15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
+16. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+17. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
     element `xs[i]`.
-17. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
-18. [conversions.lyr](conversions.lyr) converts between integer types and
+18. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
+19. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
+20. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-19. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-20. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-21. [declarations.lyr](declarations.lyr) checks clauses and declarations
+21. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+22. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+23. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-22. [records.lyr](records.lyr) checks record declarations with field
+24. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-23. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+25. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-24. [variants.lyr](variants.lyr) checks the patterns on a sum.
-25. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+26. [variants.lyr](variants.lyr) checks the patterns on a sum.
+27. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-26. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+28. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -104,8 +107,9 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-153,300 bytes and 39,500 tokens, the settling filter 56,400 bytes
-and 15,400 tokens, and the parse filter 81,800 bytes and 22,900 tokens.
+173,500 bytes and 45,000 tokens, the settling filter 57,000 bytes
+and 15,500 tokens, and the parse filter 82,400 bytes and 23,000 tokens.
+The checker emits 54,897 of the 65,536 instructions that a unit may have.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -211,7 +215,7 @@ used that way.
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
 `option t`, `result t e`, `never`, which has no value, `ref t`, `mut t`,
-`cell t`, `array t n`, `slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum
+`cell t`, `array t n`, `slice t`, `slice t n`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum
 with its argument, `provider`, `fin n`, `layout packed t` for a
 record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
 loan, which the effect `state r` may name after it.
@@ -299,6 +303,42 @@ checks a bound at run time yet. Indexing a text is a type error, by
 whether an array copies, so a second use by value is unsupported, as it is for
 a sum. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
 
+### Slices
+
+`xs[a..b]` borrows the elements of an array or a slice from `a` up to `b`,
+without `b`, by [chapter
+21](../.x/spec/21-resources.md#places-bits-and-raw-memory). It copies none. With
+two numeral bounds its type is `slice t n` for their difference `n`, so
+`xs[1..4]` of an `array u8 5` is a `slice u8 3`, and `xs[5..5]` is empty.
+Otherwise the length is hidden, a `slice t`, which a `slice t n` also passes
+for. `mut xs[a..b]` borrows the elements exclusively and gives a `mut (slice t
+n)`. Of a shared loan or a shared slice that is a type error. An input `mut
+(slice t)` takes `xs[a..b]` exclusively without the word, as any `mut` input
+does.
+
+A range past the length or one that runs backwards is a type error. Besides
+numerals, the forms `0..n` and `i..c` with a numeral `c` are checked when a
+mask, a `fin` or a guard proves the bound, as for `xs[i]`. Any other bound is
+unsupported. Chapter 30 lets `xs[i]` request `fail bounds` and names no failure
+for a range, so an unproven range waits for a rule. The bounds may have any
+integer type, as an index may.
+
+A slice keeps its elements borrowed as long as a name that holds it is used, by
+[chapter 21](../.x/spec/21-resources.md#usage-and-lifetime) and the conflict
+table of [chapter 26](../.x/spec/26-destruction.md#borrow-checking). Ranges that
+share no element do not conflict. An access that conflicts makes the name stale,
+and a later use of that name is an ownership error at the access. Copies of a
+shared slice, a slice of a slice and the result of a call with one argument
+borrow the same elements. No slice of an array leaves the scope of the array. A
+call with several arguments does not say which loan its result keeps, so a
+conflict with one is unsupported, and so are a clause value or a future that
+uses a name that holds a slice, a match whose arms give slices, a range of a
+field, of a text or of an array without a name, and `length`, `slice.at` and
+`slice.split_at`. An array where a slice is expected is unsupported too, since
+[chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
+until user views exist. [TYP.SLICE](../.x/tests/types/slice/ranges.lyr) and
+[MEM.BORROW](../.x/tests/ownership/borrows/slices.lyr) show each case.
+
 ## Verdicts
 
 The first verdict wins and carries the source offset where it arose.
@@ -316,7 +356,7 @@ or an exhausted limit is never a rejection.
 | Limit | Bound |
 | --- | --- |
 | `declarations` | 1,024 in 1,024 name buckets |
-| `bindings` | 512 in scope, and 512 distinct numerals in a match |
+| `bindings` | 512 in scope, 512 distinct numerals in a match, and 128 loans of elements |
 | `types` | 4,096 records of 16 bytes |
 | `steps` | 400,000 in each filter |
 | `depth` | 48 nested checks of expressions, unifications, type expressions and parameter summaries, a stage of a pipeline counted twice |
@@ -374,7 +414,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 103,444 bytes beside the syntax arena, and that of the
+The arena takes 107,560 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
@@ -534,11 +574,12 @@ defaults the literal. Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
-application can, and a clause value or a future that uses a place keeps
-no loan of it: both need regions. Only a raise reads the loan that a
+application can, unless it lends an [array or a slice](#slices), and a
+clause value or a future that uses a place keeps no loan of it: both need
+regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
-runs a program. No unit can construct a slice or a vec yet, and the
+runs a program. No unit can construct a vec yet, and the
 evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
 operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the

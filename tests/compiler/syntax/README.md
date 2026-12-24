@@ -172,7 +172,8 @@ single clause, a header broken by a comment and a header one byte past
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
 block that a `with` binding scopes over. Seven more lay out the
-[brackets](#brackets) forms, ten the [rows of effects](#effects), nine
+[brackets](#brackets) forms, one the bounds of a range, ten the
+[rows of effects](#effects), nine
 the complete handler neighbors of scopes.lyr, `new u8 with` among the
 first nine, and three the [constructor results](#constructors). The
 book's console record, a product, stays on its line, its `read_text` joins its
@@ -182,7 +183,7 @@ its line, nested and in a pipeline, and four break one: two clauses, a match
 in its body, a comment and braces. It prints no tree: each layout must also keep its
 source's tree, as [laid.lyr](laid.lyr) checks, and a copy of the layout that
 glues a name to the next token fails `table` with `tree changed`. The runner
-checks `aligned: 45 layouts at a fixed point`.
+checks `aligned: 46 layouts at a fixed point`.
 
 [fixtures.lyr](fixtures.lyr) reads the 11 next-dialect fixtures at the top of
 [tests/dependent](../../dependent/) in a third process. Each must parse
@@ -444,9 +445,10 @@ spreads from rule 16: `(..base, y := 2)` from [R169](../../../lyren/.x/tests/typ
 `buf (..x, data := [1, 2, 3])` from [R178](../../../lyren/.x/tests/types/products/spreads.lyr#L137) and
 named arguments `f {..defaults, size := 4}` complete, while a lone
 `(..a)` misses its comma, `(..a; b)` and `[..xs, 1]` keep the dots as an
-error, and `(.., a)` misses the spread operand. Every complete case also
-lays out at a fixed point. The runner checks the summary line,
-`brackets: 29 cases at a fixed point`.
+error, and `(.., a)` misses the spread operand. Four read the ranges of
+rule 14: `xs[1..4]`, `mut xs[i..i + k]`, a cut `xs[1..]` and `[1..4]`, which
+is no index. Every complete case also lays out at a fixed point. The runner
+checks `brackets: 33 cases at a fixed point`.
 
 [operators.lyr](operators.lyr) pins 13 more in a process of its own. Three
 read rule 15: `(request ()?; finish x)` from

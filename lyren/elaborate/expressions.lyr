@@ -1,6 +1,8 @@
 // Synthesize the type of an expression and add the effects of evaluating
 // it to the current computation. A place uses the given mode. Any other
-// expression yields a fresh temporary, which the caller may consume.
+// expression yields a fresh temporary, which the caller may consume. What it
+// borrows ends with it unless its type may hold a loan. An element that is
+// only lent has its own type, not one of a loan, so its loan stays.
 let synth :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let at := node_start b node;
@@ -8,7 +10,18 @@ let synth :=
       | false -> 0
       | true  -> match descend e at with
         | false -> 0
-        | true  -> ascend e (synth_node b e node how)
+        | true  -> (
+          let mark  := borrow_count e;
+          let ty    := ascend e (synth_node b e node how);
+          let whole := unwrapped b node;
+          let lends := match how with
+            | 1 -> node_kind b whole = tree_index
+            | _ -> false;
+          let _ := match lends with
+            | true  -> 0
+            | false -> settle_borrows e mark ty;
+          ty
+        )
   )
 
 // Without an expected type a numeral is a u32 in this fragment, where full
@@ -32,8 +45,9 @@ let synth_node :=
     | 27 when node_detail b node = 126 -> synth_complement b e node
     | 28 -> synth_scope b e node how
     | 29 -> synth_array b e node 0
+    | 30 when selects_range b node -> synth_range b e node how
     | 30 -> synth_index b e node how
-    | 31 -> propagate   b e node
+    | 31 -> propagate b e node
     | _  -> unsupported e missing_expression (node_start b node)
 
 // The word before .add in the head of a call to checked.add,
@@ -120,6 +134,7 @@ let local_scope :=
     let ty    := synth_sequence b e (first_child b node) (node_detail b node) expected;
     let kind  := type_kind e (resolve e ty);
     let bound := mark < binding_count e;
+    let _     := leave_scope e mark ty (result_start b node) scope_ends;
     let _     := pop_bindings e mark;
     match true with
       | _ when opposite bound      -> ty
@@ -152,12 +167,17 @@ let bind_local :=
     let value     := declaration_body b patterns;
     let signature := declaration_signature b patterns;
     let kept      := swap_loans e 0;
+    let mark      := borrow_count e;
     let plain     := match true with
       | _ when node_detail b binding = 7               -> false
       | _ when 0 < next_sibling b name                 -> false
       | _ when opposite (node_kind b name = tree_name) -> false
-      | _ when node_kind b value = tree_apply ->
-        opposite (word_code b (first_child b value) = 10)
+      | _ when node_kind b value = tree_apply -> (
+        let head := first_child b value;
+        match word_code b head = word_mut with
+          | true  -> explicit_slice b e head (next_sibling b head)
+          | false -> true
+      )
       | _ when 0 < signature -> true
       | _                    -> opposite (numeral_node b (unwrapped b value));
     let deferred := runs_later b e value;
@@ -182,9 +202,13 @@ let bind_local :=
       )
       | false -> 0;
     match wildcard b name with
-      | true  -> ty
+      | true  -> (
+        let _ := drop_pending e mark;
+        ty
+      )
       | false -> (
         let index := push_binding b e name ty;
+        let _     := hold_borrows e mark index (index + 1) 0;
         let row   := binding_row index;
         let _     := store_half e (row + 10) newest;
         let _     := store_half e (row + 14) later;
@@ -202,11 +226,13 @@ let synth_sequence :=
   | (b e : bytes) (element trailing expected : u32) : u32 -> (
     let next := next_sibling b element;
     let kept := load_word e 52;
+    let mark := borrow_count e;
     let ty   := match true with
       | _ when node_kind b element = tree_binding -> bind_local b e element
       | _ when 0 < next + trailing -> (
         let dropped := synth b e element use_discard;
         let _       := swap_loans e kept;
+        let _       := drop_pending e mark;
         dropped
       )
       | _ when expected = 0 -> synth b e element use_consume
@@ -288,7 +314,8 @@ let check_against :=
     let bounded := match numeral_type e target with
       | true  -> numeral_node b inner
       | false -> false;
-    match node_kind b inner with
+    let mark := borrow_count e;
+    let fits := match node_kind b inner with
       | _ when bounded -> match true with
         | _ when kind = type_fin     -> fin_fits b e inner (type_first e target)
         | _ when float_type e target -> true
@@ -305,9 +332,13 @@ let check_against :=
       | 29 when kind = type_array           -> check_array  b e inner target
       | _ when kind = type_record           -> check_record b e node  target
       | _ when kind = type_pair             -> check_pair   b e node  target
+      | _ when kind = type_slice            -> check_slice b e node target how
       | 7 when descend e (node_start b inner) ->
         unify e expected (ascend e (synth_apply b e inner expected))
-      | _                                     -> unify e expected (synth b e node how)
+      | _ when kind = type_ref -> check_slice b e node target how
+      | _                      -> unify e expected (synth b e node how);
+    let _ := settle_borrows e mark expected;
+    fits
   )
 
 // A declaration gives the type of its value, which the use treats in the
@@ -339,66 +370,6 @@ let synth_name :=
         let _ := use_loans e (found - 1) (node_start b node);
         binding_type e (found - 1)
       )
-  )
-
-// A loan input lends its argument in the given mode. An argument that is
-// already a loan of the input's kind passes as it is. An exclusive loan
-// that a shared input cannot take whole is reborrowed for reading, and a
-// shared loan never becomes exclusive.
-// The state that a write through a lent argument has. A loan has that of
-// its region and a place behind a loan that of the loan. An owned place of
-// this computation or a new value has none, since no one else observes it.
-// An owner that a guard only reads, or that a clause value or a future
-// captured, outlives the computation, so its state stays.
-let lent_state :=
-  | (b e : bytes) (argument lent : u32) : u32 -> (
-    let whole := unwrapped b argument;
-    let place := projected_place b e whole;
-    let found := match node_kind b place with
-      | 1 -> find_local b e place
-      | _ -> 0;
-    let owner := match found with
-      | 0 -> lent
-      | _ -> resolve e (binding_type e (found - 1));
-    match type_kind e owner with
-      | 8  -> state_of (type_second e owner)
-      | 9  -> state_of (type_second e owner)
-      | 11 -> effect_state
-      | _ when type_kind e lent = type_meta -> effect_state
-      | _ when 0 < found     -> match true with
-        | _ when found - 1 < capture_floor e -> effect_state
-        | _ when found - 1 < guard_floor e   -> effect_state
-        | _                                  -> 0
-      | _ when place = whole -> 0
-      | _                    -> effect_state
-  )
-
-let lend_input :=
-  | (b e : bytes) (loan argument how : u32) : bool -> (
-    let lent   := resolve e (synth b e argument how);
-    let region := type_second e loan;
-    let _      := match true with
-      | _ when opposite (is_region region) -> false
-      | _ when region_bound e region       -> false
-      | _ -> solve e region (lent_state b e argument lent);
-    let kind  := type_kind  e lent;
-    let inner := type_first e loan;
-    match true with
-      | _ when kind = type_kind e loan -> unify_loans e loan lent
-      | _ when unify e inner lent      -> true
-      | _ when kind = type_mut         -> unify e inner (type_first e lent)
-      | _                              -> false
-  )
-
-// The domain decides how the argument is used: a shared loan for ref,
-// kind 8, an exclusive loan for mut, kind 9, or a consuming use.
-let pass_argument :=
-  | (b e : bytes) (domain argument : u32) : bool -> (
-    let d := resolve e domain;
-    match type_kind e d with
-      | 8 -> lend_input b e d argument use_shared
-      | 9 -> lend_input b e d argument use_exclusive
-      | _ -> check_against b e argument d use_consume
   )
 
 // Apply a function type to one argument: an overload set, kind 12, selects
@@ -628,7 +599,8 @@ let synth_apply :=
         let _ := store_word e 64 top;
         default_call b e node argument
       )
-      | _ when converts b e head argument -> convert b e head argument
+      | _ when converts b e head argument       -> convert b e head argument
+      | _ when explicit_slice b e head argument -> synth_exclusive b e argument
       | _ when nominal = 0 -> (
         let callee := synth b e head use_shared;
         let _      := store_word e 64 top;

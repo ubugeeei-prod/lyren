@@ -42,15 +42,16 @@ between files. For the run filter, then join these files in this order.
 9. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
 10. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
 11. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-12. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+12. [slices.lyr](slices.lyr) makes the slices `xs[a..b]`.
+13. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-13. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
+14. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-14. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+15. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-15. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-16. [main.lyr](main.lyr) is the run filter.
+16. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+17. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -319,6 +320,13 @@ is selected before `i` runs, and an index that is not below the length ends
 the run as unsupported, although the checker accepts none. A report spells
 an array as its literal, `value [7, 5, 12]`. An element that is an owner or
 holds a loan or a future is unsupported.
+
+A slice `xs[a..b]` is a loan of an array value that shares the records of
+`xs` from `a` up to `b`, so making one copies no element, and `mut` changes
+nothing about it. `xs` is selected first, then `a` and `b` run. Bounds that
+are out of order or past the length end the run as unsupported, although the
+checker accepts none. As other loans, a slice inside an option, a cell or a
+record, or as the result of `main`, is unsupported.
 
 ## Text
 
@@ -593,10 +601,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 113,632 of the
-655,359 bytes and about 30,200 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 115,433 of the
+655,359 bytes and about 30,700 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 38,949 bytes and about 11,100 tokens. A written byte
+the lexer's text decoder, 38,966 bytes and about 11,100 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.

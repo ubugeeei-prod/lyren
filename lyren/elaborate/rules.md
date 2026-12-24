@@ -273,9 +273,11 @@ inputs, type parameters, sums, records and overload sets.
   [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory) says.
   By [chapter 43](../.x/spec/43-operations.md#storage-text-and-services)
   `slice.get : u32 -> ref (slice A) -> option (ref A)` is total and adds no
-  failure effect, so a pure guard may use it. `slice.at`, `slice.split_at`
-  and the view of an [array](README.md#arrays) are missing, so no slice can
-  be made yet. A local or declaration named `slice` hides the word.
+  failure effect, so a pure guard may use it. The chapter gives it the index
+  type of the target, for which this stage takes `u32`, as TYP.SLICE.005 to
+  TYP.SLICE.008 fix. `slice.at` and `slice.split_at` are missing. A range of
+  an array makes a [slice](README.md#slices). A local or declaration named
+  `slice` hides the word.
 - **Storage.** `box t` and `vec t` own what they hold and never copy, so
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and

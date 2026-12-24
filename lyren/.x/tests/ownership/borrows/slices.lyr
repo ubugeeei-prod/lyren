@@ -1,0 +1,430 @@
+// MEM.BORROW - 21, Usage and lifetime: a part of an array borrows the elements
+// that it selects until the last use of what holds it. Shared parts may
+// overlap, an exclusive one excludes every other use of its elements, and none
+// outlives the array.
+
+// Two exclusive parts that share no element stand side by side.
+let halves := (
+  id := "MEM.BORROW.060",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let b := mut xs[2..4];
+        a[0] + b[1]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5"),
+)
+
+// Two exclusive parts that share the element 1 do not.
+let overlap := (
+  id := "MEM.BORROW.061",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let b := mut xs[1..4];
+        a[0] + b[1]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[1..4]"),
+    message := "a holds the element 1 exclusively.",
+  ),
+)
+
+// Shared parts may overlap.
+let shared_overlap := (
+  id := "MEM.BORROW.062",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := xs[0..3];
+        let b := xs[1..4];
+        a[0] + b[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// An exclusive part does not stand beside a shared one that is read later.
+let shared_exclusive := (
+  id := "MEM.BORROW.063",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := xs[0..3];
+        let b := mut xs[1..4];
+        a[0] + b[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[1..4]"),
+    message := "a still reads the elements 1 and 2.",
+  ),
+)
+
+// A loan ends at the last use of its holder, so the same parts pass in turn.
+let ended := (
+  id := "MEM.BORROW.064",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..3];
+        let n := a[0];
+        let b := mut xs[1..4];
+        n + b[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The owner cannot be read where an exclusive part holds the element.
+let owner_read := (
+  id := "MEM.BORROW.065",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let n := xs[1];
+        a[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[1]"),
+    message := "a holds the element 1 exclusively.",
+  ),
+)
+
+// An element outside the part stays readable.
+let owner_beside := (
+  id := "MEM.BORROW.066",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let n := xs[2];
+        a[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4"),
+)
+
+// And so is every element once the part has no later use.
+let owner_later := (
+  id := "MEM.BORROW.067",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let n := a[0];
+        n + xs[1]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// An owner does not move away under a part that is read later.
+let moved_owner := (
+  id := "MEM.BORROW.068",
+  source := raw """
+    let eat :=
+      | (a : array u8 4) : u8 -> a[0]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := xs[0..2];
+        let n := eat xs;
+        a[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "eat xs"),
+    message := "a still borrows from xs.",
+  ),
+)
+
+// A loan of the whole array overlaps every part of it.
+let whole_owner := (
+  id := "MEM.BORROW.069",
+  source := raw """
+    let whole :=
+      | (a : mut (array u8 4)) : u8 -> 1
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := xs[0..1];
+        let n := whole xs;
+        a[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "whole xs"),
+    message := "a still reads the element 0.",
+  ),
+)
+
+// A part of an exclusive part leaves the rest of it usable.
+let reborrow := (
+  id := "MEM.BORROW.070",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..3];
+        let b := mut a[0..2];
+        b[1] + a[2]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5"),
+)
+
+// But not the elements it took.
+let reborrow_overlap := (
+  id := "MEM.BORROW.071",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..3];
+        let b := mut a[0..2];
+        let n := a[1];
+        b[1] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 6, text := "a[1]"),
+    message := "b holds the element 1 exclusively.",
+  ),
+)
+
+// A copy of a shared part keeps its loan.
+let shared_copy := (
+  id := "MEM.BORROW.072",
+  source := raw """
+    let whole :=
+      | (a : mut (array u8 4)) : u8 -> 1
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := xs[0..2];
+        let b := a;
+        let n := whole xs;
+        b[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 9, text := "whole xs"),
+    message := "b still reads the owner.",
+  ),
+)
+
+// An exclusive part moves, so its first name is spent.
+let exclusive_moves := (
+  id := "MEM.BORROW.073",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let b := a;
+        a[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 6, text := "a[0]"),
+    message := "a moved to b.",
+  ),
+)
+
+// A part that a call returns keeps the loan of its argument.
+let call_result := (
+  id := "MEM.BORROW.074",
+  source := raw """
+    let head :=
+      | (s : ref (slice u8 2)) : slice u8 1 -> s[0..1]
+
+    let whole :=
+      | (a : mut (array u8 4)) : u8 -> 1
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := head xs[0..2];
+        let n := whole xs;
+        a[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "whole xs"),
+    message := "a still reads xs through head.",
+  ),
+)
+
+// One call cannot lend an element twice when one loan is exclusive.
+let reached_argument := (
+  id := "MEM.BORROW.075",
+  source := raw """
+    let both :=
+      | (s : mut (slice u8 2)) (r : ref (slice u8 2)) : u8 -> 1
+
+    let main :=
+      | () -> (let xs : array u8 4 := [1, 2, 3, 4]; both (mut xs[0..2]) xs[1..3])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[1..3]"),
+    message := "The call holds the element 1 exclusively.",
+  ),
+)
+
+// Disjoint parts of one array pass to one call.
+let beside_argument := (
+  id := "MEM.BORROW.076",
+  source := raw """
+    let both :=
+      | (s : mut (slice u8 2)) (r : ref (slice u8 2)) : u8 -> s[1] + r[0]
+
+    let main :=
+      | () -> (let xs : array u8 4 := [1, 2, 3, 4]; both (mut xs[0..2]) xs[2..4])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5"),
+)
+
+// A part of a local array does not outlive the function.
+let escape := (
+  id := "MEM.BORROW.077",
+  source := raw """
+    let leak : () -> slice u8 2 :=
+      | () -> (let xs : array u8 4 := [1, 2, 3, 4]; xs[0..2])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 2, text := "xs[0..2]"),
+    message := "xs ends with the call.",
+  ),
+)
+
+// Nor does it under a name of its own.
+let escape_name := (
+  id := "MEM.BORROW.078",
+  source := raw """
+    let leak : () -> slice u8 2 :=
+      | () -> (let xs : array u8 4 := [1, 2, 3, 4]; let a := xs[0..2]; a)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 2, text := "a)"),
+    message := "xs ends with the call.",
+  ),
+)
+
+// A part of what the caller lent may return to it.
+let lent_result := (
+  id := "MEM.BORROW.079",
+  source := raw """
+    let head : ref (array u8 4) -> slice u8 2 :=
+      | xs -> xs[1..3]
+
+    let main :=
+      | () -> (let xs : array u8 4 := [1, 2, 3, 4]; let a := head xs; a[0])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)

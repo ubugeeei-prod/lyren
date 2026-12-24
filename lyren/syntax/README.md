@@ -82,7 +82,8 @@ handler     = (name | group) ("." (name | number | group))*
 binder      = postfix ["@" quantity]          -- @ only after a plain name
 postfix     = (atom | "." name) suffix*
 suffix      = "." (name | number | group) | index
-index       = "[" [elements] "]"              -- no space or comment before [
+index       = "[" [range | elements] "]"      -- no space or comment before [
+range       = element ".." expression [("," | ";") elements]
 atom        = name | number | string | group
 string      = text ("${" hole "}" text)*      -- one token, read by rule 17
 hole        = expression junk*               -- a standalone expression
@@ -290,6 +291,10 @@ any other scalar outside these sets is one error token.
     chapters and the rule corpus spell both readings this way, and the
     layout keeps an index against its operand and a space before a
     bracket argument. A declaration name and a handler take no index.
+    An index may hold a range, `xs[1..4]`, which prints as
+    `(index xs (brackets (.. 1 4)))`. Its dots are looser than any operator,
+    both bounds are written, and the layout glues the dots to them. No other
+    brackets and no later element hold one.
 15. A postfix `?` [takes the success payload or requests
     failure](../.x/spec/21-resources.md). It applies to a whole
     application or scope, so `request ()?` tries `request ()`, and it

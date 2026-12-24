@@ -457,9 +457,9 @@ them generate and 120 run out of the native fuel of B0 code, without a
 verdict.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 106,434 of the 655,359 input bytes and
+The generator's trimmed unit has 106,440 of the 655,359 input bytes and
 about 28,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,733 bytes and about 12,000 tokens with the
+reads, and the collect filter's 43,739 bytes and about 12,000 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,

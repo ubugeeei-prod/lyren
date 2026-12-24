@@ -82,16 +82,24 @@ let known_index :=
   | (b e : bytes) (index held : u32) : u32 -> (
     let ty    := resolve e (synth b e index use_consume);
     let at    := node_start b index;
-    let bound := new_type e type_fin (type_second e held) 0 0 at;
+    let count := stated_extent e held;
+    let bound := new_type e type_fin (count - 1) 0 0 at;
     match true with
-      | _ when elaborate_failed e -> 0
-      | _ when opposite (type_kind e held = type_array) -> ty
+      | _ when elaborate_failed e    -> 0
+      | _ when count = 0             -> ty
       | _ when integer_form e ty = 0 -> ty
       | _ when evidence_fits b e (unwrapped b index) ty bound -> bound
       | _                                                     -> ty
   )
 
-// xs[i] selects an element in place, also through a loan of the array. It
+// The element that a numeral names as a range, or every one.
+let constant_index :=
+  | (b : bytes) (index : u32) : (u32, u32) -> match plain_bound b index with
+    | true  -> (digits_of b (unwrapped b index), digits_of b (unwrapped b index) + 1)
+    | false -> (0, most_word)
+
+// xs[i] selects an element in place, also through a loan of the array or a
+// slice. It
 // lends xs while the index runs, as a call lends an argument for a ref input
 // while the later ones run. Read by value the element must copy, and a
 // shared use, as a hole of a text or an input that takes a ref, reads it
@@ -102,8 +110,9 @@ let synth_index :=
     let index   := first_child b (next_sibling b operand);
     let at      := node_start b node;
     let kept    := load_word e 52;
-    let found   := resolve e (synth b e operand use_shared);
-    let held    := match type_kind e found with
+    let (low, high) := constant_index b index;
+    let found := resolve e (synth_part b e operand use_shared low high);
+    let held  := match type_kind e found with
       | 8 -> resolve e (type_first e found)
       | 9 -> resolve e (type_first e found)
       | _ -> found;
@@ -116,12 +125,16 @@ let synth_index :=
       | _ when numeral_node b (unwrapped b index) -> held
       | _                                         -> known_index b e index held;
     let _ := defer b e (reads_array index) (new_type e type_pair held ty 0 at);
-    let _ := match type_kind e held = type_array with
-      | true  -> end_loans e lent element
-      | false -> unsupported e missing_expression at;
+    let _ := match type_kind e held with
+      | 45 -> end_loans e lent element
+      | 28 -> end_loans e lent element
+      | _  -> unsupported e missing_expression at;
     match how with
       | _ when elaborate_failed e -> 0
-      | 1 -> element
+      | 1 -> (
+        let _ := borrow_part e (local_operand b e operand) low high use_shared at;
+        element
+      )
       | 2 -> unsupported e missing_expression at
       | _ when copyable e element -> (
         let _ := settle_loans e kept element;

@@ -37,6 +37,16 @@ let use_binding :=
     let read_only := match index < guard_floor e with
       | true  -> true
       | false -> 0 < get (e, binding_row index + 9);
+    let part := match how with
+      | _ when copies -> use_shared
+      | 2             -> use_exclusive
+      | _             -> use_consume;
+    let _ := match binding_state e index with
+      | 0 when copies             -> use_elements e index part at
+      | 0 when opposite read_only -> use_elements e index part at
+      | 0 -> 0
+      | 1 -> 0
+      | _ -> stale_use e 0 index at;
     match true with
       | _ when binding_moved e index -> moved_again e index at
       | _ when copies                -> 0
@@ -57,7 +67,8 @@ let use_binding :=
 // then, but another argument of the same call lives as long and
 // conflicts. lent lists the call's first loans so far, each binding plus
 // one, linked through the half 3 bytes after the loan byte. Return the
-// list with this place in front when this is its first loan.
+// list with this place in front when this is its first loan. An element or a
+// range of a local array lends no more than itself, see borrows.lyr.
 let lend_argument :=
   | (b e : bytes) (callee argument lent : u32) : u32 -> (
     let domain := type_kind e (resolve e (type_first e (resolve e callee)));
@@ -65,6 +76,9 @@ let lend_argument :=
     let found  := match node_kind b place with
       | 1 -> find_local b e place
       | _ -> 0;
+    let part := match node_kind b (unwrapped b argument) = tree_index with
+      | true  -> 0 < local_operand b e (first_child b (unwrapped b argument))
+      | false -> false;
     let row       := binding_row (found - 1) + 9;
     let exclusive := 2 + load_word e 40;
     let loan      := match domain with
@@ -76,6 +90,7 @@ let lend_argument :=
       | _ when loan = 0  -> lent
       | _ when get (e, row) = exclusive ->
         reject_rule e rule_ownership (node_start b argument)
+      | _ when part             -> lent
       | _ when 0 < get (e, row) -> lent
       | _ -> (
         let _ := put (e, row, loan);
@@ -91,19 +106,30 @@ let end_loans :=
   | (e : bytes) (lent result : u32) : u32 -> match lent with
     | 0 -> result
     | _ -> (
-      let row := binding_row (lent - 1) + 9;
-      let _   := put (e, row, 0);
-      let _   := match owned_loan e (lent - 1) result with
-        | true  -> keep_loan e lent
-        | false -> 0;
+      let row  := binding_row (lent - 1) + 9;
+      let mode := match get (e, row) with
+        | 1 -> borrow_shared
+        | _ -> borrow_exclusive;
+      let _    := put (e, row, 0);
+      let kind := type_kind e (resolve e (binding_type e (lent - 1)));
+      let _    := match owned_loan e (lent - 1) result with
+        | false -> 0
+        | true  -> (
+          let _ := match kind with
+            | 45 -> add_borrow e lent 0 most_word mode 0 0
+            | _  -> 0;
+          keep_loan e lent
+        );
       end_loans e (load_half e (row + 3)) result
     )
 
-// Whether a type holds a loan: a ref or a mut, kind 8 or 9.
+// Whether a type holds a loan: a ref or a mut, kind 8 or 9, or a slice, 28.
 let holds_loan :=
   | (e : bytes) (ty : u32) : bool -> match holds_kind e ty type_ref with
     | true  -> true
-    | false -> holds_kind e ty type_mut
+    | false -> match holds_kind e ty type_mut with
+      | true  -> true
+      | false -> holds_kind e ty type_slice
 
 // Whether a result may keep the loan of a binding: the binding owns its
 // place and the result holds a loan.
@@ -239,18 +265,21 @@ let word_fail := 15
 let apply_call :=
   | (b e : bytes) (head callee payload input : u32) : u32 -> (
     let kept := swap_loans e 0;
+    let mark := borrow_count e;
     let (made, lent) := match input with
       | 0 -> apply_arguments b e head callee payload 0 0
       | _ -> apply_input b e head callee payload input;
     let result := end_loans e lent made;
+    let single := next_sibling b payload + input = 0;
+    let _      := result_borrows e mark result single;
     let newest := swap_loans e kept;
     let _      := keep_loan e newest;
     let _      := settle_loans e kept result;
     match true with
       | _ when newest = 0 -> result
       | _ when opposite (effect_bits (type_effects e callee) = effect_fail) -> result
-      | _ when opposite (holds_loan e (type_first e callee))  -> result
-      | _ when opposite (prelude_head b e head word_fail)     -> result
+      | _ when opposite (holds_loan e (type_first e callee))                -> result
+      | _ when opposite (prelude_head b e head word_fail) -> result
       | _ -> (
         let _ := raise_loans e newest (node_start b payload);
         result
@@ -379,7 +408,7 @@ let copy_states :=
         | 1 -> put (e, state, get (e, saved))
         | _ -> match get (e, state) with
           | 0 -> 0
-          | _ -> put (e, saved, 1);
+          | _ -> put (e, saved, get (e, state));
       copy_states e row from (i + 1) end how
     )
 
@@ -414,3 +443,83 @@ let moved_again :=
     match holds_kind e (binding_type e index) type_parameter with
       | true  -> unsupported e missing_generic at
       | false -> uncopied e (binding_type e index) at
+
+// A loan input lends its argument in the given mode. An argument that is
+// already a loan of the input's kind passes as it is. An exclusive loan
+// that a shared input cannot take whole is reborrowed for reading, and a
+// shared loan never becomes exclusive.
+// The state that a write through a lent argument has. A loan has that of
+// its region and a place behind a loan that of the loan. An owned place of
+// this computation or a new value has none, since no one else observes it.
+// An owner that a guard only reads, or that a clause value or a future
+// captured, outlives the computation, so its state stays.
+let lent_state :=
+  | (b e : bytes) (argument lent : u32) : u32 -> (
+    let whole := unwrapped b argument;
+    let place := projected_place b e whole;
+    let found := match node_kind b place with
+      | 1 -> find_local b e place
+      | _ -> 0;
+    let owner := match found with
+      | 0 -> lent
+      | _ -> resolve e (binding_type e (found - 1));
+    match type_kind e owner with
+      | 8  -> state_of (type_second e owner)
+      | 9  -> state_of (type_second e owner)
+      | 11 -> effect_state
+      | _ when type_kind e lent = type_meta -> effect_state
+      | _ when 0 < found     -> match true with
+        | _ when found - 1 < capture_floor e -> effect_state
+        | _ when found - 1 < guard_floor e   -> effect_state
+        | _                                  -> 0
+      | _ when place = whole -> 0
+      | _                    -> effect_state
+  )
+
+let lend_input :=
+  | (b e : bytes) (loan argument how : u32) : bool -> (
+    let lent   := resolve e (synth b e argument how);
+    let region := type_second e loan;
+    let _      := match true with
+      | _ when opposite (is_region region) -> false
+      | _ when region_bound e region       -> false
+      | _ -> solve e region (lent_state b e argument lent);
+    let kind  := type_kind  e lent;
+    let inner := type_first e loan;
+    let given := match kind - type_ref < 2 with
+      | true  -> type_first e lent
+      | false -> lent;
+    let view  := type_kind e (resolve e inner) = type_slice;
+    let part  := selects_range b argument;
+    let fixed := match kind with
+      | 28 when opposite part -> how = use_exclusive
+      | _                     -> false;
+    let open := match kind = type_kind e loan with
+      | true  -> opposite (region_bound e region)
+      | false -> false;
+    match true with
+      | _ when elaborate_failed e -> false
+      | _ when lacks_view e inner given ->
+        0 < unsupported e missing_expression (node_start b argument)
+      | _ when fixed -> match view with
+        | true  -> false
+        | false -> 0 < unsupported e missing_expression (node_start b argument)
+      | _ when open  -> match hides_length e inner given with
+        | true  -> true
+        | false -> unify_loans e loan lent
+      | _ when kind = type_kind e loan -> unify_loans e loan lent
+      | _ when fits_slice e inner lent -> true
+      | _ when kind = type_mut         -> fits_slice e inner given
+      | _                              -> false
+  )
+
+// The domain decides how the argument is used: a shared loan for ref,
+// kind 8, an exclusive loan for mut, kind 9, or a consuming use.
+let pass_argument :=
+  | (b e : bytes) (domain argument : u32) : bool -> (
+    let d := resolve e domain;
+    match type_kind e d with
+      | 8 -> lend_input b e d argument use_shared
+      | 9 -> lend_input b e d argument use_exclusive
+      | _ -> check_against b e argument d use_consume
+  )

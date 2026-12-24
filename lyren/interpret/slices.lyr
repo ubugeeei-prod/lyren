@@ -1,0 +1,60 @@
+// Slices: xs[a..b] and mut xs[a..b]. A slice is a loan of an array value whose
+// records are those of the elements it borrows, so it copies none of them, and
+// what the evaluator says of a loan holds for it, see arena.lyr.
+
+// The two bounds of the range in xs[a..b], or two zeros for any other node.
+let range_bounds :=
+  | (b : bytes) (node : u32) : (u32, u32) -> (
+    let index := inside_parentheses b node;
+    let range := first_child b (next_sibling b (first_child b index));
+    let from  := first_child b range;
+    match true with
+      | _ when opposite (node_kind b index = tree_index) -> (0, 0)
+      | _ when node_with b range tree_infix 23           -> (from, next_sibling b from)
+      | _                                                -> (0, 0)
+  )
+
+// Whether a call is mut xs[a..b], which only says that the loan is exclusive.
+let lends_slice :=
+  | (b v : bytes) (head argument : u32) : bool -> (
+    let (from, _) := range_bounds b argument;
+    match true with
+      | _ when from = 0 -> false
+      | _ when opposite (word_code b head = word_mut) -> false
+      | _ when local_place b v head -> false
+      | _                           -> lookup_declaration b v head = 0
+  )
+
+// The array is selected first, then the bounds run from left to right. The
+// checker has proven them, and the run never leaves the array.
+let evaluate_range :=
+  | (b v : bytes) (node from to : u32) : u32 -> (
+    let at    := node_start b node;
+    let array := lent_value v (evaluate b v (first_child b node) take_loan);
+    let first := bound_value b v from;
+    let last  := bound_value b v to;
+    let count := value_second v array;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (value_kind v array = value_array) ->
+        lacking v lacking_expression at
+      | _ when count < last -> lacking v lacking_expression (node_start b to)
+      | _ when last < first -> lacking v lacking_expression (node_start b from)
+      | _ -> (
+        let row  := element_row v array first;
+        let part := new_value v value_array row (last - first) 0 at;
+        plain_value v value_loan part at
+      )
+  )
+
+// A bound that no word holds is past every length.
+let bound_value :=
+  | (b v : bytes) (bound : u32) : u32 -> (
+    let value := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v bound take_consume;
+    match true with
+      | _ when run_halted v            -> 0
+      | _ when 0 < value_third v value -> 4294967295
+      | _                              -> value_first v value
+  )

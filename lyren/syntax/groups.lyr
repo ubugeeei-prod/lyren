@@ -133,10 +133,12 @@ let parse_elements :=
 
 // The form of a group decides the token that closes it and what a spread,
 // an assignment and a comma in it mean. A selection stands in parentheses
-// after a dot: its commas separate names and its assignments rename.
+// after a dot: its commas separate names and its assignments rename. A
+// subscript is the brackets of an index, which may hold a range.
 let group_form := (
   | parentheses
   | brackets
+  | subscript
   | braces
   | selection
 )
@@ -145,6 +147,7 @@ let closing_kind :=
   | (form : group_form) : u32 -> match form with
     | parentheses -> 41
     | brackets    -> 93
+    | subscript   -> 93
     | braces      -> 125
     | selection   -> 41
 
@@ -153,6 +156,7 @@ let named_role :=
   | (form : group_form) : u32 -> match form with
     | parentheses -> role_field
     | brackets    -> role_field
+    | subscript   -> role_field
     | braces      -> role_field
     | selection   -> role_rename
 
@@ -161,6 +165,7 @@ let settle_spreads :=
   | (b : bytes) (form : group_form) (first : u32) : u32 -> match form with
     | parentheses -> 0
     | brackets    -> refuse_spreads b first
+    | subscript   -> refuse_spreads b first
     | braces      -> 0
     | selection   -> refuse_spreads b first
 
@@ -169,12 +174,32 @@ let settle_spreads :=
 let parse_items :=
   | (b : bytes) (form : group_form) : (u32, u32) -> (
     let start := cursor_start b;
-    let first := parse_element b;
+    let first := parse_range b form (parse_element b);
     match cursor_kind b with
       | 44 -> parse_product b start first form
       | 59 -> parse_sequence b start first
       | _  -> parse_single   b first form
   )
+
+// xs[a..b] selects a range, whose dots join its two bounds. They are looser
+// than every operator, so xs[i..i + k] ends at i + k. Only the first element
+// of a subscript can be one, and both bounds are written.
+let parse_range :=
+  | (b : bytes) (form : group_form) (from : u32) : u32 -> match form with
+    | parentheses -> from
+    | brackets    -> from
+    | braces      -> from
+    | selection   -> from
+    | subscript -> match cursor_kind b with
+      | 23 -> (
+        let _    := cursor_skip b;
+        let to   := parse_expression b mode_arrows missing_operand;
+        let end  := cursor_after b;
+        let node := new_node b tree_infix token_spread (node_start b from) end;
+        let _    := link_after b from to;
+        adopt b node from
+      )
+      | _  -> from
 
 let parse_single :=
   | (b : bytes) (first : u32) (form : group_form) : (u32, u32) -> (
@@ -197,6 +222,7 @@ let lone_component :=
   | (b : bytes) (component : u32) (form : group_form) : u32 -> match form with
     | parentheses -> link_after b component (parse_missing b missing_comma)
     | brackets    -> link_after b component (parse_missing b missing_comma)
+    | subscript   -> link_after b component (parse_missing b missing_comma)
     | braces      -> component
     | selection   -> component
 
