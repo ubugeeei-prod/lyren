@@ -292,7 +292,9 @@ fails shows its exit status, never a verdict.
   `missing_awaitable` is type at the `.await` of a value that is no
   future, as INF.PROJ.011 observes. A postfix `?` after a value that is no
   result is `type` at the operand, so `expected_result` is type, as
-  EFF.FAIL.015 observes. A label that a record does not
+  EFF.FAIL.015 and INF.PIPE.015 observe. A stage that does not take the
+  input of its pipeline is `type` at the stage, so `domain_mismatch` is
+  type, as INF.PIPE.021 observes. A label that a record does not
   declare, in a projection or a pattern, and a field of a scalar are
   `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
   and TYP.MATCH.017 observe, and a record pattern by position is `type`
