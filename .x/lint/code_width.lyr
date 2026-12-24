@@ -1,5 +1,6 @@
-// A line of Lyren code has at most 88 columns. Give one diagnostic for each
-// line and ignore comments and quoted bytes.
+// A line of Lyren code has at most 88 columns, in a source and in a block of
+// Markdown that is marked as Lyren. Give one diagnostic for each line and
+// ignore comments and quoted bytes.
 let limit := 88
 
 let main :=
@@ -12,9 +13,10 @@ let files :=
     | 0 -> 0
     | _ -> (
       let n := read_path name x 0;
-      let _ := match ends_in name n ".lyr" with
-        | true  -> scan code (next 0) 1 1 0
-        | false -> skip (next 0);
+      let _ := match true with
+        | _ when ends_in name n ".lyr" -> source (next 0) 1
+        | _ when ends_in name n ".md"  -> prose (next 0) 1
+        | _                            -> skip (next 0);
       let _ := write 0;
       files name (next 0)
     )
@@ -52,6 +54,75 @@ let skip :=
     | 0 -> 0
     | _ -> skip (next 0)
 
+// The lines come one by one. Each step returns the first byte of the next one.
+let source :=
+  | (x line : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> source (scan code x line 1 0) (line + 1)
+
+// Three or more equal marks open a block of Markdown.
+let prose :=
+  | (x line : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> (
+      let (mark, count, after, _) := fence x 1;
+      match count < 3 with
+        | true  -> prose (rest after) (line + 1)
+        | false -> (
+          let (lyren, below) := marked after 0;
+          block mark count lyren below (line + 1)
+        )
+    )
+
+let block :=
+  | (mark count : u32) (lyren : bool) (x line : u32) : u32 -> match x with
+    | 0 -> 0
+    | _ -> (
+      let (found, n, after, col) := fence x 1;
+      match closes mark count found n after with
+        | true  -> prose (rest after) (line + 1)
+        | false -> (
+          let below := match lyren with
+            | true  -> scan code after line col (col - 1)
+            | false -> rest after;
+          block mark count lyren below (line + 1)
+        )
+    )
+
+// The mark of the block ends it, at least as often and alone on its line.
+let closes :=
+  | (mark count found n after : u32) : bool -> match true with
+    | _ when n < count    -> false
+    | _ when found = mark -> after < 14
+    | _                   -> false
+
+// Skip the spaces of a line and count the marks behind them. Return the mark,
+// their number, the byte behind them and its column.
+let fence :=
+  | (x col : u32) : (u32, u32, u32, u32) -> match x with
+    | 32  -> fence (next 0) (col + 1)
+    | 96  -> marks x 1 (next 0) (col + 1)
+    | 126 -> marks x 1 (next 0) (col + 1)
+    | _   -> (0, 0, x, col)
+
+let marks :=
+  | (mark count x col : u32) : (u32, u32, u32, u32) -> match x = mark with
+    | true  -> marks mark (count + 1) (next 0) (col + 1)
+    | false -> (mark, count, x, col)
+
+// Is the word behind the marks that of Lyren? Return the next line too.
+let marked :=
+  | (x i : u32) : (bool, u32) -> match true with
+    | _ when i = 5                -> (x < 33, rest x)
+    | _ when x = get ("lyren", i) -> marked (next 0) (i + 1)
+    | _                           -> (false, rest x)
+
+let rest :=
+  | (x : u32) : u32 -> match x with
+    | 0  -> 0
+    | 10 -> next 0
+    | _  -> rest (next 0)
+
 let state := (
   | code
   | string
@@ -62,16 +133,16 @@ let state := (
 )
 
 // One byte of lookahead distinguishes a slash at column 89 from a comment.
-// The byte 0 ends the file, so nothing looks behind it.
+// The byte 0 ends the file, so nothing looks behind it. CR ends a line too.
 let scan :=
   | (mode : state) (x line col before : u32) : u32 -> match x with
     | 0 -> 0
     | _ -> (
       let ahead := next 0;
       match x with
-        | 13 when ahead = 10 -> scan code (next 0) (line + 1) 1 0
-        | 13                 -> scan code ahead (line + 1) 1 0
-        | 10                 -> scan code ahead (line + 1) 1 0
+        | 13 when ahead = 10 -> next 0
+        | 13                 -> ahead
+        | 10                 -> ahead
         | _ -> (
           let width := before + byte_columns x;
           let after := follow mode x ahead line col width;

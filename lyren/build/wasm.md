@@ -21,7 +21,10 @@ and install wasm-tools on the build host, then add these declarations.
 ~~~lyren
 let adapt_wasip2 : task = (
   action = action.exec,
-  argv = ["wasm-tools", "component", "new", "--adapt", "wasi_snapshot_preview1.command.wasm"],
+  argv = [
+    "wasm-tools", "component", "new", "--adapt",
+    "wasi_snapshot_preview1.command.wasm",
+  ],
 )
 
 let component_wit : task = (

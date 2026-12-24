@@ -137,7 +137,8 @@ These ceilings never suppress other lint rules or change CLI output.
 
 This repository enables [code width](../../.x/lint/code_width.lyr) with
 the `lint_code_width` task in [the workspace](../../.config.lyr). It reports
-L8 without per-file settings. Run `./x lint_code_width` or `./x check`.
+L8 without per-file settings, in every `.lyr` file and in the blocks of
+Markdown whose fence names `lyren`. Run `./x lint_code_width` or `./x check`.
 
 For standalone L6 feedback, put `// lint: width=88` exactly on the first line of a source file to enable
 L6. Use the usual `lyren lint FILE` command. The directive is an ordinary comment

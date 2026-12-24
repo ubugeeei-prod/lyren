@@ -193,7 +193,8 @@ bindings that merely pass a result along.
 - Aim for **88 columns** of code. Break long calls at argument boundaries.
   Keep a line intact when wrapping would change exact bytes in a fixture.
 - The workspace task `lint_code_width` runs the [width rule](../.x/lint/code_width.lyr).
-  No source directive is needed. Keep new files free of lint headers.
+  It reads the `lyren` blocks of Markdown too. No source directive is needed.
+  Keep new files free of lint headers.
 
 ## Read what ships
 
