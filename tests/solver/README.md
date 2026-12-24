@@ -24,6 +24,9 @@ solver outputs of earlier phases on stdin.
    its first phase A frame, unchanged unless the operation mutates it.
 3. `R` prints one line per row and a summary. Any FAIL exits nonzero.
 
+Phase `F` reads no row. It writes the [forged frames](#kernel-checks) for
+the kernel adapter.
+
 From the repository root, with the client and solver built in `.work`:
 
 ```sh
@@ -36,8 +39,9 @@ From the repository root, with the client and solver built in `.work`:
   .work/client
 ```
 
-Build the client from `json`, `formula`, `problem`, `phases`, `judge`
-and `main` in that order, as described for the solver.
+Build the client from `json`, `formula`, `logic`, `paths`, `problem`,
+`phases`, `forged`, `judge` and `main` in that order, as described for the
+solver.
 
 ## Observations
 
@@ -125,6 +129,13 @@ rule (U3), the large numerals of `double` (U7) and the pair of
 is refused as a whole (U3), because the adapter rebuilds none of the rules
 8 to 10. The input is one little-endian frame index followed by the phase
 B frames.
+
+[forged.txt](forged.txt) holds the lines for the frames of
+[forged.lyr](forged.lyr), which only the adapter reads. In the one frame the
+first goal is larger than the room for a form (U8), and the certificate of
+the second goal proves another path. The kernel must still see the second
+goal as it was stated and refuse the proof (E38). The adapter once let the
+first form run over the second goal and answered `K`.
 
 ## Wire checks
 

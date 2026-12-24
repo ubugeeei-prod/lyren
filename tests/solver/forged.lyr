@@ -1,0 +1,89 @@
+// Frames for the kernel adapter alone, which phase F writes. No solver
+// answers with them. The adapter states every goal itself, so what one
+// replay leaves behind must not change the statement of the next one.
+let forged_frames :=
+  | (ctx commands : bytes) : u32 -> (
+    let _ := overflow ctx commands;
+    0
+  )
+
+// The first goal needs more words than a form may have. The part behind the
+// limit repeats the element z. The second goal is the false path y = z, and
+// its certificate proves z = z. It passes only when the first goal has
+// written z over y.
+let overflow :=
+  | (ctx commands : bytes) : u32 -> (
+    let _     := open_forged ctx commands 4;
+    let _     := emit_sort ctx commands 4 4;
+    let x     := declare ctx commands 4;
+    let y     := declare ctx commands 4;
+    let _     := declare ctx commands 4;
+    let _     := declare ctx commands 4;
+    let z     := declare ctx commands 4;
+    let f     := declare ctx commands 16;
+    let wrong := emit_term ctx commands 13 14 y z 3;
+    let deep  := repeat_apply ctx commands f    x 200;
+    let wide  := repeat_path  ctx commands deep z 5;
+    let _     := replay_same ctx commands wide  4;
+    let _     := replay_same ctx commands wrong 4;
+    emit_frame ctx commands
+  )
+
+let open_forged :=
+  | (ctx commands : bytes) (version : u32) : u32 -> (
+    let _ := reset_context ctx 4;
+    let _ := emit ctx commands 1;
+    let _ := emit ctx commands 1;
+    emit ctx commands version
+  )
+
+let emit_sort :=
+  | (ctx commands : bytes) (domain codomain : u32) : u32 -> (
+    let _ := emit ctx commands 16;
+    let _ := emit ctx commands domain;
+    emit ctx commands codomain
+  )
+
+let declare :=
+  | (ctx commands : bytes) (sort_id : u32) : u32 ->
+    emit_term ctx commands 2 sort_id 0 0 1
+
+// f (f (.. x)) with n applications.
+let repeat_apply :=
+  | (ctx commands : bytes) (f x n : u32) : u32 -> match n with
+    | 0 -> x
+    | _ -> repeat_apply ctx commands f (emit_term ctx commands 15 f x 0 2) (n - 1)
+
+// path (path (.. x) z) z with n paths. The adapter leaves sorts to the kernel.
+let repeat_path :=
+  | (ctx commands : bytes) (x z n : u32) : u32 -> match n with
+    | 0 -> x
+    | _ -> repeat_path ctx commands (emit_term ctx commands 13 14 x z 3) z (n - 1)
+
+// Replay a goal with a certificate of one node, the path from a variable of
+// sort 4 to itself by rule 4.
+let replay_same :=
+  | (ctx commands : bytes) (goal slot : u32) : u32 -> (
+    let _ := emit ctx commands 12;
+    let _ := emit ctx commands goal;
+    let _ := emit ctx commands 15;
+    let _ := emit_bytes ctx commands "\x01\x01\x04\x01\x04\x00\x00\x07\x0e" 0;
+    let _ := emit_variable ctx commands slot;
+    emit_variable ctx commands slot
+  )
+
+let emit_variable :=
+  | (ctx commands : bytes) (slot : u32) : u32 -> (
+    let _ := emit ctx commands 1;
+    let _ := emit ctx commands 4;
+    emit ctx commands slot
+  )
+
+// Each byte of the literal is one word.
+let emit_bytes :=
+  | (ctx commands words : bytes) (i : u32) : u32 -> match i = size words with
+    | true  -> 0
+    | false -> (
+      let _ := emit ctx commands (get (words, i));
+      emit_bytes ctx commands words (i + 1)
+    )
