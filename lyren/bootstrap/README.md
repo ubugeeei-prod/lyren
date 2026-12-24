@@ -1,10 +1,12 @@
 # Self-hosting C0
 
-On Apple silicon, [start from MLIR](b0/mlir/#apple-silicon) to build
-native C0 and the Mach-O backend. On Linux x86-64 the checked-in
-[static lowerer](b0/mlir/#first-boot-with-the-fixed-linux-seed)
-translates [compiler.b0](c0/core/compiler.b0) into a native compiler.
-That compiler reads Lyren from stdin and writes B0 records on stdout.
+A checked-in lowerer translates [compiler.b0](c0/core/compiler.b0) into a
+native compiler, which reads Lyren from stdin and writes B0 records on
+stdout. On Linux x86-64 the lowerer is a
+[static executable](b0/mlir/#first-boot-with-the-fixed-linux-seed). On
+Apple silicon it is an [object](b0/native/) for the system linker. The
+[MLIR recipe](b0/mlir/) builds both again from their sources. `./x boot`
+does not need it.
 
 1. [Rebuild C0](c0/core/) twice and compare each image with the original.
 2. Compile the Linux backend and use it to reproduce both executables.
@@ -53,11 +55,14 @@ It launches processes through the [native host](../../.x/native_host.lyr).
 The [corpus checks](../../.x/corpus.lyr) run the build, compatibility and
 finite models as native Lyren programs.
 
-Track the remaining host dependencies in #233. The driver, editor and test
-harnesses are Lyren programs. The only source exceptions are the three small comparison
-inputs in [tests/bench](../../tests/bench/). Keep their orchestration and
-result checking in Lyren. MLIR belongs only in the initial seed. Retain
-workflow metadata for the CI provider and keep its logic in Lyren.
+Track the remaining host dependencies in #233. The compiler, driver,
+editor and test harnesses are Lyren programs. Shell scripts still start the
+boot and the tasks and draw their progress, and the workflows contain Bash.
+The [language report](../../.x/languages.md) counts the source files of each
+language. Three small comparison inputs stay in
+[tests/bench](../../tests/bench/). Keep their orchestration and result
+checking in Lyren. MLIR belongs only in the initial seed. Retain workflow
+metadata for the CI provider and keep its logic in Lyren.
 
 Publish the machine-level starting artifact, its provenance and a
 reconstruction from independently checked sources (#29). A successful
