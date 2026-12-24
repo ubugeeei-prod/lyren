@@ -124,4 +124,4 @@ let grow_2 :=
 
 `lyren build --next` takes 0.16 to 0.19 s of CPU for such a program and 0.03 s
 for one that has not changed, against 0.04 to 0.06 s of `lyren exec --next`. The
-programs have 67 to 117 KB on a Mac.
+programs have 67 to 117 KB on a Mac and 15 to 42 KB on Linux.
