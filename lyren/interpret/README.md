@@ -45,8 +45,10 @@ between files. For the run filter, then join these files in this order.
     pipeline waits for it as a hidden local.
 11. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-12. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-13. [main.lyr](main.lyr) is the run filter.
+12. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+    the types that `result t e` writes.
+13. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+14. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -160,6 +162,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   value nested in more than 16 levels of sums and pairs is `limit 7`.
   Dropping or matching one takes native frames for each level, so once a
   value of n levels exists, the run nests n / 2 levels less, rounded up.
+- A value of a result, `ok v` or `err x`, owns its payload as a value of a
+  declared sum does, moves, drops and counts levels like one, and prints as
+  its constructor applies, as in `value err 7`. A type written as
+  `result u8 u32` gives the numbers in either payload their width.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the

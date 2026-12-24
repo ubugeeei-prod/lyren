@@ -369,7 +369,8 @@ inputs, type parameters, sums, records and overload sets.
   is an effect error, while a `log` inside the scope still reaches the
   signature. A known value that is no handler, as `u32 3` in
   `with (u32 3) (e)`, is a type error at it. An `alloc p` scope has the
-  type and effects of `e`, see storage. An `attempt` scope gives `result t e`, which this fragment cannot hold, so it
+  type and effects of `e`, see storage. An `attempt` scope gives
+  `result t e`, and the fragment does not track the `e` of a failure, so it
   supports only a scope that a sequence discards: any element but the
   last, and the last before a trailing semicolon. A body whose effects
   hold an effect variable is unsupported too, since the variable may
