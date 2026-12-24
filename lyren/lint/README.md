@@ -144,8 +144,8 @@ block calls, of a macro template, and of the first of functions that call each
 other. It takes a name in a comment, in a text, behind a dot or before a colon
 for no call, and it does not look for calls in the holes of a text.
 
-The tree moves to this order one directory at a time. The rule has a table of
-the places that follow it, and a change that converts a directory adds it there.
+The tree moves to this order one directory at a time. The rule has a list of the
+places that follow it, and a change that converts a directory adds it there.
 The [tooling suite](../../tests/compiler/tooling/layout.lyr) runs the rule on
 [one file](../../tests/tooling/order.input) with each of these cases.
 

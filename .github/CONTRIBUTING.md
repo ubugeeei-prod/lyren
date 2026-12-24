@@ -224,7 +224,7 @@ used or explained above.
   files for it go from the bottom up until it reads the whole top level first.
 - The workspace task `lint_file_order` runs the [order rule](../.x/lint/order.lyr)
   in the directories that follow this. When you convert another one, add it to
-  the table in the rule.
+  the list in the rule.
 
 ## Read what ships
 
