@@ -87,3 +87,8 @@ future work.
 [WebAssembly specification](https://webassembly.github.io/spec/core/) · [MLIR](https://mlir.llvm.org/docs/LangRef/) · [Cranelift](https://cranelift.dev/)
 
 See the [execution semantics and pass obligations](.x/spec/semantics.md).
+
+## Design documents
+
+Read the [English specification](.x/spec/README.md). The [stage contracts](.x/spec/contracts.md)
+distinguish the upstream JSON graph format from the proposed extension.
