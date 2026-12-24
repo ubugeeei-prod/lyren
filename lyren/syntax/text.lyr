@@ -19,12 +19,12 @@ let contents_bytes   := 2
 let contents_put :=
   | (out : bytes) (c : u32) : u32 -> (
     let at := load_word out 0;
-    match at < size out with
-      | true  -> (
+    match at with
+      | _ when at < size out -> (
         let _ := put (out, at, c);
         store_word out 0 (at + 1)
       )
-      | false -> store_word out 4 1
+      | _                    -> store_word out 4 1
   )
 
 // A scalar as UTF-8.
@@ -107,18 +107,14 @@ let contents_escape :=
   | (b out : bytes) (i mode : u32) : u32 -> (
     let e      := source_byte b (i + 1);
     let simple := contents_simple e;
-    match true with
+    match e with
       | _ when simple < 256 -> (
         let _ := contents_put out simple;
         i + 2
       )
-      | _ when e = 117 -> match source_byte b (i + 2) with
-        | 123 -> contents_hex b out (i + 3) 0 0
-        | _   -> 0
-      | _ when e = 120 -> match mode = contents_bytes with
-        | true  -> contents_octet b out (i + 2)
-        | false -> 0
-      | _              -> 0
+      | 117 when source_byte b (i + 2) = 123 -> contents_hex b out (i + 3) 0 0
+      | 120 when mode = contents_bytes       -> contents_octet b out (i + 2)
+      | _                                    -> 0
   )
 
 // The end of the valid UTF-8 sequence at i, or i itself for a malformed
@@ -150,21 +146,21 @@ let contents_tail :=
     | _                                       -> i + 4
 
 let contents_span :=
-  | (b out : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> i
-    | true  -> (
+  | (b out : bytes) (i end : u32) : u32 -> match i with
+    | _ when i < end -> (
       let _ := contents_put out (source_byte b i);
       contents_span b out (i + 1) end
     )
+    | _              -> i
 
 // A scalar of the source at i, which is malformed source unless it is
 // valid UTF-8: copy it and return the offset after it, or zero.
 let contents_source :=
   | (b out : bytes) (i : u32) : u32 -> (
     let end := contents_sequence_end b i;
-    match end = i with
-      | true  -> 0
-      | false -> contents_span b out i end
+    match end with
+      | _ when end = i -> 0
+      | _              -> contents_span b out i end
   )
 
 // An ASCII byte that stands for itself. Return the offset after it.
@@ -180,9 +176,8 @@ let contents_byte :=
 // itself, so it runs in constant call depth: when the step of a scalar
 // beyond ASCII called the loop again, 200 of U+00E9 exhausted the stack.
 let contents_text :=
-  | (b out : bytes) (i stop mode : u32) : bool -> match i < stop with
-    | false -> true
-    | true  -> (
+  | (b out : bytes) (i stop mode : u32) : bool -> match i with
+    | _ when i < stop -> (
       let c    := source_byte b i;
       let next := match c with
         | _ when 127 < c             -> contents_source b   out i
@@ -194,6 +189,7 @@ let contents_text :=
         | 0 -> false
         | _ -> contents_text b out next stop mode
     )
+    | _               -> true
 
 let contents_run :=
   | (b : bytes) (i : u32) : u32 -> match source_byte b i with
@@ -203,31 +199,47 @@ let contents_run :=
 // A line of spaces, tabs and carriage returns alone is blank, as lex_blank
 // in lyren/syntax/lexer.lyr reads it when it checks the indentation.
 let contents_blank :=
-  | (b : bytes) (i stop : u32) : bool -> match i < stop with
-    | false -> true
-    | true  -> match source_byte b i with
+  | (b : bytes) (i stop : u32) : bool -> match i with
+    | _ when i < stop -> match source_byte b i with
       | 9  -> contents_blank b (i + 1) stop
       | 13 -> contents_blank b (i + 1) stop
       | 32 -> contents_blank b (i + 1) stop
       | _  -> false
+    | _               -> true
 
 let contents_prefixed :=
   | (b : bytes) (at prefix width : u32) : bool -> match width with
     | 0 -> true
-    | _ -> match source_byte b at = source_byte b prefix with
-      | true  -> contents_prefixed b (at + 1) (prefix + 1) (width - 1)
-      | false -> false
+    | _ when source_byte b at = source_byte b prefix ->
+      contents_prefixed b (at + 1) (prefix + 1) (width - 1)
+    | _                                              -> false
 
 let contents_line_end :=
   | (b : bytes) (i : u32) : u32 -> match source_byte b i with
     | 10 -> i
     | _  -> contents_line_end b (i + 1)
 
+// Where the text of the line from at stops: at its line break, which ends
+// at the line feed at lf and is CRLF after a carriage return.
+let contents_stop :=
+  | (b : bytes) (at lf : u32) : u32 -> match lf with
+    | _ when lf = at -> lf
+    | _ -> match source_byte b (lf - 1) with
+      | 13 -> lf - 1
+      | _  -> lf
+
+// The line break from stop to lf stays in the text, unless it ends the
+// last content line before the closing line at close.
+let contents_break :=
+  | (b out : bytes) (stop lf close : u32) : u32 -> match lf with
+    | _ when lf + 1 < close -> contents_span b out stop (lf + 1)
+    | _                     -> lf
+
 // One content line from at to its line break at stop: empty when blank,
 // else without the closing indentation, which it must start with.
 let contents_line :=
   | (b out : bytes) (at stop prefix width mode : u32) : bool ->
-    match true with
+    match at with
       | _ when contents_blank b at stop -> true
       | _ when contents_prefixed b at prefix width ->
         contents_text b out (at + width) stop mode
@@ -237,29 +249,17 @@ let contents_line :=
 // its own line ending except the last, whose line break is framing.
 let contents_lines :=
   | (b out : bytes) (at close prefix width mode : u32) : bool ->
-    match at < close with
-      | false -> true
-      | true  -> (
+    match at with
+      | _ when at < close -> (
         let lf   := contents_line_end b at;
-        let crlf := match at < lf with
-          | true  -> source_byte b (lf - 1) = 13
-          | false -> false;
-        let stop := match crlf with
-          | true  -> lf - 1
-          | false -> lf;
+        let stop := contents_stop b at lf;
         let kept := contents_line b out at stop prefix width mode;
-        let _    := match lf + 1 < close with
-          | false -> 0
-          | true  -> match crlf with
-            | true  -> (
-              let _ := contents_put out 13;
-              contents_put out 10
-            )
-            | false -> contents_put out 10;
-        match kept with
-          | true  -> contents_lines b out (lf + 1) close prefix width mode
-          | false -> false
+        let _    := contents_break b out stop lf close;
+        match lf with
+          | _ when kept -> contents_lines b out (lf + 1) close prefix width mode
+          | _           -> false
       )
+      | _                 -> true
 
 // The start of the line that holds the closing run at run, after its
 // spaces and tabs.
@@ -290,12 +290,12 @@ let contents_of :=
     let _       := store_word out 0 8;
     let _       := store_word out 4 0;
     let width   := contents_run b quote - quote;
-    let decoded := match width < 3 with
-      | true  -> contents_text b out (quote + 1) (end - 1) mode
-      | false -> contents_block b out quote end width mode;
-    match decoded with
-      | true  -> true
-      | false -> (
+    let decoded := match width with
+      | _ when width < 3 -> contents_text b out (quote + 1) (end - 1) mode
+      | _                -> contents_block b out quote end width mode;
+    match width with
+      | _ when decoded -> true
+      | _ -> (
         let _ := store_word out 0 8;
         false
       )
