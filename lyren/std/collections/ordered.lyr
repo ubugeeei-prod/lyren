@@ -68,20 +68,31 @@ let key_at :=
 // The first entry in [low, high) whose key is not below key: a binary
 // search, so a lookup reads about log2 of the count keys.
 let lower_bound :=
-  | (region : bytes) (stride key low high : u32) : u32 -> match low < high with
-    | false -> low
-    | true  -> (
+  | (region : bytes) (stride key low high : u32) : u32 -> match low with
+    | _ when low < high -> (
       let middle := low + (high - low) / 2;
-      match key_at region stride middle < key with
-        | true  -> lower_bound region stride key (middle + 1) high
-        | false -> lower_bound region stride key low middle
+      match middle with
+        | _ when key_at region stride middle < key ->
+          lower_bound region stride key (middle + 1) high
+        | _ -> lower_bound region stride key low middle
     )
+    | _                 -> low
 
-// Whether entry index exists and holds key.
-let holds_key :=
-  | (region : bytes) (stride index count key : u32) : bool -> match index < count with
-    | false -> false
-    | true  -> key_at region stride index = key
+// Where a key stands, or the entry before which it can go in.
+let key_place := (
+  | resident_at u32
+  | room_at u32
+)
+
+let place_of :=
+  | (region : bytes) (stride key : u32) : key_place -> (
+    let count := ordered_word region 0;
+    let index := lower_bound region stride key 0 count;
+    match index with
+      | _ when index = count -> room_at index
+      | _ when key_at region stride index = key -> resident_at index
+      | _                                       -> room_at index
+  )
 
 // Move the words of entries [from, count) one entry up, last word first,
 // so the entry at from can be written without losing any.
@@ -107,17 +118,17 @@ let entry_room :=
   | (region : bytes) (stride : u32) : u32 -> (size region / 4 - 1) / stride
 
 let {public} map_in :=
-  | (region : bytes) : map_made -> match size region < 4 with
-    | true  -> map_too_small
-    | false -> (
+  | (region : bytes) : map_made -> match size region with
+    | _ when size region < 4 -> map_too_small
+    | _ -> (
       let _ := store_ordered_word region 0 0;
       map_ready (ordered_map region)
     )
 
 let {public} set_in :=
-  | (region : bytes) : set_made -> match size region < 4 with
-    | true  -> set_too_small
-    | false -> (
+  | (region : bytes) : set_made -> match size region with
+    | _ when size region < 4 -> set_too_small
+    | _ -> (
       let _ := store_ordered_word region 0 0;
       set_ready (ordered_set region)
     )
@@ -130,58 +141,58 @@ let {public} map_capacity :=
 
 // map.get
 let {public} map_get :=
-  | (key : u32) (ordered_map region : ordered_map) : map_lookup -> (
-    let count := ordered_word region 0;
-    let index := lower_bound region 2 key 0 count;
-    match holds_key region 2 index count key with
-      | true  -> map_found (ordered_word region (2 + index * 2))
-      | false -> map_missing
-  )
+  | (key : u32) (ordered_map region : ordered_map) : map_lookup ->
+    match place_of region 2 key with
+      | resident_at index -> map_found (ordered_word region (2 + index * 2))
+      | room_at _         -> map_missing
 
 // map.insert: replace the value of a resident key, keeping that key and
 // returning the previous value, even in a full map; otherwise add the
 // entry in key order, or return both inputs and change nothing.
 let {public} map_insert :=
-  | (key value : u32) (ordered_map region : ordered_map) : map_insertion -> (
-    let count := ordered_word region 0;
-    let index := lower_bound region 2 key 0 count;
-    let slot  := 2 + index * 2;
-    match true with
-      | _ when holds_key region 2 index count key -> (
+  | (key value : u32) (ordered_map region : ordered_map) : map_insertion ->
+    match place_of region 2 key with
+      | resident_at index -> (
+        let slot     := 2 + index * 2;
         let previous := ordered_word region slot;
         let _        := store_ordered_word region slot value;
         map_replaced previous
       )
-      | _ when count = entry_room region 2 -> map_full (key, value)
-      | _ -> (
-        let _ := open_entry region 2 index count;
-        let _ := store_ordered_word region (slot - 1) key;
-        let _ := store_ordered_word region slot value;
-        map_inserted
+      | room_at index     -> (
+        let slot  := 2 + index * 2;
+        let count := ordered_word region 0;
+        match count with
+          | _ when count = entry_room region 2 -> map_full (key, value)
+          | _ -> (
+            let _ := open_entry region 2 index count;
+            let _ := store_ordered_word region (slot - 1) key;
+            let _ := store_ordered_word region slot value;
+            map_inserted
+          )
       )
-  )
 
 // set.contains
 let {public} set_contains :=
-  | (key : u32) (ordered_set region : ordered_set) : bool -> (
-    let count := ordered_word region 0;
-    holds_key region 1 (lower_bound region 1 key 0 count) count key
-  )
+  | (key : u32) (ordered_set region : ordered_set) : bool ->
+    match place_of region 1 key with
+      | resident_at _ -> true
+      | room_at _     -> false
 
 // Add a key, report one already present, or return it when full.
 let {public} set_insert :=
-  | (key : u32) (ordered_set region : ordered_set) : set_insertion -> (
-    let count := ordered_word region 0;
-    let index := lower_bound region 1 key 0 count;
-    match true with
-      | _ when holds_key region 1 index count key -> set_present
-      | _ when count = entry_room region 1        -> set_full key
-      | _ -> (
-        let _ := open_entry region 1 index count;
-        let _ := store_ordered_word region (1 + index) key;
-        set_added
+  | (key : u32) (ordered_set region : ordered_set) : set_insertion ->
+    match place_of region 1 key with
+      | resident_at _ -> set_present
+      | room_at index -> (
+        let count := ordered_word region 0;
+        match count with
+          | _ when count = entry_room region 1 -> set_full key
+          | _ -> (
+            let _ := open_entry region 1 index count;
+            let _ := store_ordered_word region (1 + index) key;
+            set_added
+          )
       )
-  )
 
 let {public} set_length :=
   | (ordered_set region : ordered_set) : u32 -> ordered_word region 0
