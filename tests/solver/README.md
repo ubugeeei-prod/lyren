@@ -178,8 +178,8 @@ which the adapter does not rebuild (U4). `chain_strict` has room, and its inner
 node states only `j <= n`. The rows with `or` are valid but refused, because the
 adapter states no disjunction (U6). `join_escaped` has popped that fact, and
 rule 12 is unknown there (U3). So is rule 11 in the rows with bounds, unless a
-constant above 24 stops the adapter before (U7). `chain_three` needs 4.4,
-`chain_strict` 4.9 and `chain_steep` 5.4 of the 10 billion fuel units of a
+constant above 24 stops the adapter before (U7). `chain_three` needs 4.5,
+`chain_strict` 4.9 and `chain_steep` 5.5 of the 10 billion fuel units of a
 process. If a change makes the adapter much dearer, they may end without a line. The input is one little-endian frame index followed by the
 phase B frames.
 

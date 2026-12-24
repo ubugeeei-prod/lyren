@@ -36,7 +36,7 @@ premise that several nodes share is written once per use. The kernel's
 depth guard of 40 limits numerals to 24 and nested path rules to about as
 many. A chain of ten facts passes, since it nests four rules deep. Each
 run checks one selected frame, so one obligation never uses the fuel of
-another. The costliest frame of the scenarios takes 5.4 of the 10 billion fuel
+another. The costliest frame of the scenarios takes 5.5 of the 10 billion fuel
 units of the adapter, which is less than 0.2 s on Apple silicon. Propositions have no
 reconstruction: their connectives become terms every printer refuses, so a
 replay that states one is refused with reason 6. That includes a disjunction of
@@ -100,7 +100,7 @@ cause of each gap.
 
 | Certificate | Refusal | Cause |
 | --- | --- | --- |
-| A chain of four or more natural facts | E39 | Capacity, as for the weights below. A chain of three passes and needs 4.3 to 5.4 billion fuel units, for which the adapter asks for 2 MiB. More facts in scope or larger numerals can also fill the arena. |
+| A chain of four or more natural facts | E39 | Capacity, as for the weights below. A chain of three passes and needs 4.4 to 5.5 billion fuel units, for which the adapter asks for 2 MiB. More facts in scope or larger numerals can also fill the arena. |
 | A node of bounds, rule 11 | U3 | Arithmetic on naturals: sums and products with their laws, their order, and that a comparison holds or fails. The adapter would need a proof that the terms add up to less than zero. |
 | A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n`, or the inner node `j + 1 < n` of `chain_tight` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
 | Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |

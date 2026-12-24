@@ -340,14 +340,14 @@ occurrences and every run must restore the original arena cursor.
 | 62 | Hide a mistyped result by sharing the next call's entry | 1, E38@30 and LF |
 | 63 | Assign the inner result to the outer call | 1, E38@30 and LF |
 | 64 | Keep distinct entries for two identical results | 0, K |
-| 65 | Hide the only call as an ordinary substitution | 1, E38@4 and LF |
-| 66 | Hide a call inside an unused declaration | 1, E38@18 and LF |
-| 67 | Hide a call before another declaration | 1, E38@4 and LF |
-| 68 | Clear the result link and hide the call | 1, E38@4 and LF |
-| 69–70 | Change a global to a local, without and with a call | 1, E38@4 and LF |
-| 71 | Change a call into a declaration | 1, E38@4 and LF |
-| 72 | Clear the registration of a nested call | 1, E38@30 and LF |
-| 73 | Clear the registration of a global | 1, E38@4 and LF |
+| 65 | Hide the only call as an ordinary substitution | 1, E38@0 and LF |
+| 66 | Hide a call inside an unused declaration | 1, E38@0 and LF |
+| 67 | Hide a call before another declaration | 1, E38@0 and LF |
+| 68 | Clear the result link and hide the call | 1, E38@0 and LF |
+| 69–70 | Change a global to a local, without and with a call | 1, E38@0 and LF |
+| 71 | Change a call into a declaration | 1, E38@0 and LF |
+| 72 | Clear the registration of a nested call | 1, E38@0 and LF |
+| 73 | Clear the registration of a global | 1, E38@0 and LF |
 | 74 | Append a call with no enclosing declaration | 1, E38@0 and LF |
 | 75 | Recheck 4,294,967,295 with a full arena | 0, K |
 | 76 | Raise that number to 4,294,967,296 | 1, E38@4 and LF |
@@ -490,13 +490,24 @@ declaration of `nil`. Several checks refuse case 146.
 
 A filter of its own holds [evidence that no source leads to](../../../lyren/compiler/dependent/tests/cases.records.lyr), so
 that a fault of the elaborator could not pass either. Each run must exit 1 with
-E38@4 and LF.
+E38 at the position that [replay.lyr](replay.lyr) lists and LF.
 
 | Byte | Evidence |
 | --- | --- |
 | 0 | Prove `q 0` from `p k` by a term that is older than its key |
 | 1 | Declare a sum of type `∀ (a : type 0) -> a` in the group of another |
 | 2 | Declare one whose type is a pair of that type and `type 0` |
+| 3 | State `type 5294967295 : type 1000000000` with a limb above a billion |
+| 4 | Hide the limb of a `u32` |
+| 5 | State `5 : u32` for a numeral that bears the mark of a `nat` |
+| 6 | Mark a numeral with a hidden `nat` |
+| 7 | Give a binder a usage that lies in the source text |
+| 8 | Prove `∀ (a : type 0) -> a` with a hidden sum of that type |
+| 9–11 | Hide the entry of `main`, the argument of a call or the type of a constructor |
+| 12–13 | Hide the entry of a local at a call or an argument in a type |
+| 14–16 | Take a limb for the entry of `main`, of an overload or of a local at a call |
+| 17–18 | Take the sum of case 8 or the limb of case 4 from above the end of the records |
+| 19 | Apply a lambda in a value that should be normal |
 
 Case 0 starts from a rule `p k -> q k` for each k and a proof of `p k` for one k.
 It makes a new key for k and stores it in the older application `p k`.
@@ -507,6 +518,15 @@ finds a term with a newer part. Without that the case gives K.
 The sums of cases 1 and 2 have no constructor of their own. Both cases give K if
 only the constructors of a sum have its family checked, and case 2 if a pair
 type can take a parameter.
+
+The kernel finds each declaration, sum and call by a walk over all records. A
+hidden record starts inside of another one, so the walk does not come to it and
+no rule would check a hidden sum. That is why each reference has to name a
+record below the end. The walk looks at them, so most of these cases fail before
+the first declaration, at offset 0. A limb counts modulo a billion. Otherwise the
+sum of two could wrap around, which case 3 needs for its small type. A rule that
+takes a value and its type from a record asks whether it is an entry. Each case
+from 3 on gives K without the one check that it is for.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
@@ -547,9 +567,10 @@ open body catches each error while the parameter is still symbolic.
 Cases 65–74 change the records used to discover obligations. Each
 declaration, declared sum or reducing call reserves a second byte beside
 its tag. The kernel checks their agreement while rebuilding the list. It
-cannot detect coordinated changes that erase both bytes. An orphan has no
-declaration name, so the diagnostic uses offset zero.
+cannot detect coordinated changes that erase both bytes. It has no declaration
+at hand then, so the diagnostic uses offset zero.
 
-The input is an internal graph with valid record references and
-natural encodings. This check does not validate serialized bytes, prove
-that every source call was recorded, or check effects or ownership.
+The input is a graph of records in memory, whose references and numbers the
+kernel checks. It takes the end of the records from the header. This check does
+not validate serialized bytes, prove that every source call was recorded, or
+check effects or ownership.
