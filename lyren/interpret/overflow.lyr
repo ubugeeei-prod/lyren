@@ -32,11 +32,11 @@ let evaluate_bounded :=
       | false -> operate v operator first second width at;
     let least := match run_halted v with
       | true  -> false
-      | false -> toward_least v operator first second width;
+      | false -> toward_least v operator first second;
     let passed := match true with
       | _ when run_halted v  -> false
-      | _ when operator = 42 -> passes_product v first second width least at
-      | _                    -> passes_range v operator first second wrapped width;
+      | _ when operator = 42 -> passes_product v first second wrapped at
+      | _                    -> passes_range v operator first second wrapped;
     match word_code b family with
       | _ when run_halted v -> 0
       | 60 when passed      -> shared_value shared_none
@@ -50,11 +50,11 @@ let evaluate_bounded :=
 // sum with a negative number, a difference with any other one and a product
 // of numbers of which one is negative.
 let toward_least :=
-  | (v : bytes) (operator first second width : u32) : bool -> (
-    let negative := below_zero v second width;
+  | (v : bytes) (operator first second : u32) : bool -> (
+    let negative := number_negative v second;
     let product  := match negative with
-      | true  -> opposite (below_zero v first width)
-      | false -> below_zero v first width;
+      | true  -> opposite (number_negative v first)
+      | false -> number_negative v first;
     match operator with
       | 43 -> negative
       | 45 -> opposite negative
@@ -66,60 +66,25 @@ let toward_least :=
 // negative, and one that wrapped lies on the other side. A difference that
 // fits lies above its first operand just then.
 let passes_range :=
-  | (v : bytes) (operator first second wrapped width : u32) : bool -> (
+  | (v : bytes) (operator first second wrapped : u32) : bool -> (
     let lies := match operator with
-      | 43 -> below v wrapped first width
-      | _  -> below v first wrapped width;
-    match below_zero v second width with
+      | 43 -> number_order v wrapped first = order_below
+      | _  -> number_order v first wrapped = order_below;
+    match number_negative v second with
       | true  -> opposite lies
       | false -> lies
   )
 
-// Whether the exact product of two numbers leaves their type: it needs more
-// than 64 bits, or it lies further from zero than the end of the range on
-// its side.
+// Whether the exact product of two numbers leaves their type. A number
+// without a scalar keeps as many words as it needs, so the exact product is
+// one, and it fits just when wrapping it changed nothing.
 let passes_product :=
-  | (v : bytes) (first second width : u32) (least : bool) (at : u32) : bool -> (
-    let (x, x_high) := distance v first  width;
-    let (y, y_high) := distance v second width;
-    let (cross, beyond) := match x_high with
-      | 0 -> wide_product x y_high
-      | _ -> wide_product x_high y;
-    let (low, upper) := wide_product x y;
-    let high := upper + cross;
-    let (end_low, end_high) := distance v (range_end v least width at) width;
-    let both := match x_high with
-      | 0 -> 0
-      | _ -> y_high;
-    match true with
-      | _ when 0 < both     -> true
-      | _ when 0 < beyond   -> true
-      | _ when high < cross -> true
-      | _                   -> further low high end_low end_high
+  | (v : bytes) (first second wrapped at : u32) : bool -> (
+    let exact := wide_product v first second 0 at;
+    match run_halted v with
+      | true  -> false
+      | false -> opposite (number_order v exact wrapped = order_same)
   )
-
-let further :=
-  | (low high end_low end_high : u32) : bool -> match high = end_high with
-    | true  -> end_low < low
-    | false -> end_high < high
-
-// How far a number lies from zero, as its low and high words.
-let distance :=
-  | (v : bytes) (value width : u32) : (u32, u32) -> (
-    let low    := value_first v value;
-    let high   := value_third v value;
-    let borrow := match low with
-      | 0 -> 0
-      | _ -> 1;
-    match below_zero v value width with
-      | true  -> (0 - low, 0 - high - borrow)
-      | false -> (low, high)
-  )
-
-let below_zero :=
-  | (v : bytes) (value width : u32) : bool -> match signed_word width with
-    | true  -> 2147483647 < value_third v value
-    | false -> false
 
 // The least number of the scalar that the word width names, or its
 // greatest one. The least one of a signed scalar has its sign bit alone,
@@ -135,12 +100,17 @@ let range_end :=
     let borrow := match low with
       | 0 -> 1
       | _ -> 0;
-    match least with
-      | true  -> fixed v width low high at
-      | false -> fixed v width (low - 1) (high - borrow) at
+    match true with
+      | _ when opposite (kept_word width) -> wide_end v least width at
+      | _ when least -> fixed v width low high at
+      | _            -> fixed v width (low - 1) (high - borrow) at
   )
 
+// A loop takes no native frame for each doubling.
 let power_of_two :=
-  | (n : u32) : u32 -> match n with
-    | 0 -> 1
-    | _ -> 2 * power_of_two (n - 1)
+  | (n : u32) : u32 -> doubled 1 n
+
+let doubled :=
+  | (power n : u32) : u32 -> match n with
+    | 0 -> power
+    | _ -> doubled (power * 2) (n - 1)

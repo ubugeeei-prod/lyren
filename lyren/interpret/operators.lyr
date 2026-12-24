@@ -44,11 +44,10 @@ let evaluate_numbers :=
 // word of their scalar. The left operand runs first, then the right one.
 // Both have one scalar, so either shows it: where the left operand is
 // written, or else in its value, and for a numeral on the left, as in
-// 0 < n, the same way on the right. An operation at u128 or i128, of more
-// bits than the evaluator keeps, or at a scalar that neither operand shows
-// is unsupported, never run at a guess. An equality, which only a guard
-// and decide_bool ask for, also takes two truth values, which show no
-// scalar.
+// 0 < n, the same way on the right. An operation at a scalar that neither
+// operand shows is unsupported, never run at a guess. An equality, which
+// only a guard and decide_bool ask for, also takes two truth values, which
+// show no scalar.
 let operands :=
   | (b v : bytes) (left at : u32) : (u32, u32, u32) -> (
     let right   := next_sibling b left;
@@ -90,23 +89,22 @@ let settled_operand :=
 // What the operator gives for two numbers of the scalar that the word
 // width names. A number is wrapped at its width and carries its scalar on.
 let operate :=
-  | (v : bytes) (operator first second width at : u32) : u32 -> (
-    let (low, high) := match operator with
-      | 43  -> sum_words v first second
-      | 45  -> difference_words v first second
-      | 42  -> product_words v first second
-      | 38  -> joined_words v operator first second
-      | 124 -> joined_words v operator first second
-      | 94  -> joined_words v operator first second
-      | _   -> (0, 0);
-    match operator with
-      | 60 -> truth_value (below v first  second width)
-      | 62 -> truth_value (below v second first  width)
-      | 15 -> truth_value (opposite (below v second first  width))
-      | 16 -> truth_value (opposite (below v first  second width))
-      | 61 -> truth_value (same_number v first second)
-      | _  -> fixed v width low high at
-  )
+  | (v : bytes) (operator first second width at : u32) : u32 -> match operator with
+    | 60 -> truth_value (number_order v first second = order_below)
+    | 62 -> truth_value (number_order v first second = order_above)
+    | 15 -> truth_value (opposite (number_order v first second = order_above))
+    | 16 -> truth_value (opposite (number_order v first second = order_below))
+    | 61 -> truth_value (number_order v first second = order_same)
+    | _ when kept_word width -> (
+      let (low, high) := match operator with
+        | 43 -> sum_words v first second
+        | 45 -> difference_words v first second
+        | 42 -> product_words v first second
+        | _  -> joined_words v operator first second;
+      fixed v width low high at
+    )
+    | 42 -> wide_product v first second width at
+    | _  -> wide_joined v operator first second width at
 
 let truth_value :=
   | (truth : bool) : u32 -> match truth with
@@ -140,13 +138,13 @@ let product_words :=
   | (v : bytes) (first second : u32) : (u32, u32) -> (
     let x := value_first v first;
     let y := value_first v second;
-    let (low, upper) := wide_product x y;
-    (low, upper + value_third v first * y + x * value_third v second)
+    let (low, high) := word_product x y;
+    (low, high + value_third v first * y + x * value_third v second)
   )
 
-// The whole product of two words as its low and high words. They multiply
-// in 16-bit halves, whose products fit a word.
-let wide_product :=
+// The low and high words of a product of two words, which multiply in
+// 16-bit halves, whose products fit a word.
+let word_product :=
   | (x y : u32) : (u32, u32) -> (
     let bottom := low_half x * low_half y;
     let left   := x / 65536 * low_half y;
@@ -194,29 +192,50 @@ let extended :=
       | false -> (kept, 0)
   )
 
-// Whether the first number is less than the second at their scalar. The
-// high words decide unless they are equal. Both words hold a signed number
-// extended by its sign bit, so adding 2^31 to its high word, which moves
-// the negative numbers below the others, orders it at any width.
-let below :=
-  | (v : bytes) (first second width : u32) : bool -> (
-    let bias := match signed_word width with
-      | true  -> 2147483648
-      | false -> 0;
-    let left  := value_third v first  + bias;
-    let right := value_third v second + bias;
-    match left = right with
-      | true  -> value_first v first < value_first v second
-      | false -> left < right
+// How two numbers of one scalar are ordered, or a number and a numeral.
+let order_same  := 0
+
+let order_below := 1
+
+let order_above := 2
+
+// A negative number lies below any other, and of two numbers of one sign
+// the one that keeps more words lies further from zero. Otherwise their
+// highest words that differ decide, as two's complement orders them. This
+// takes a step for each four words.
+let number_order :=
+  | (v : bytes) (first second : u32) : u32 -> (
+    let negative := number_negative v first;
+    let count    := number_count    v first;
+    let other    := number_count    v second;
+    let same     := match negative with
+      | true  -> number_negative v second
+      | false -> opposite (number_negative v second);
+    match true with
+      | _ when opposite same -> below_when negative
+      | _ when count < other -> below_when (opposite negative)
+      | _ when other < count -> below_when negative
+      | _ -> (
+        let _ := take_steps v (count / 4);
+        words_order v first second count
+      )
   )
 
-// Whether two numbers of one scalar are equal. Both words hold a number
-// extended to 64 bits, so equal numbers have equal words at any width.
-let same_number :=
-  | (v : bytes) (first second : u32) : bool ->
-    match value_first v first = value_first v second with
-      | true  -> value_third v first = value_third v second
-      | false -> false
+let below_when :=
+  | (truth : bool) : u32 -> match truth with
+    | true  -> order_below
+    | false -> order_above
+
+let words_order :=
+  | (v : bytes) (first second i : u32) : u32 -> match i with
+    | 0 -> order_same
+    | _ -> (
+      let left  := number_word v first  (i - 1);
+      let right := number_word v second (i - 1);
+      match left = right with
+        | true  -> words_order v first second (i - 1)
+        | false -> below_when (left < right)
+    )
 
 // Whether a head is the prelude's decide_bool, which it is unless a local
 // or a declaration takes the name.

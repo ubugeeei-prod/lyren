@@ -45,6 +45,7 @@ between files. For the run filter, then join these files in this order.
 11. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
 12. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+10. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
 13. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
 14. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
 15. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
@@ -54,7 +55,7 @@ between files. For the run filter, then join these files in this order.
     payload the widths that its declaration writes.
 17. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree.
-18. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+19. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
 19. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
@@ -69,8 +70,8 @@ between files. For the run filter, then join these files in this order.
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
 literal as the lexer reads it, then [observe.lyr](observe.lyr), which
-reports a run in one line, and [report.lyr](report.lyr), the observer
-filter.
+reports a run in one line, [float_text.lyr](float_text.lyr), which spells
+its floating numbers, and [report.lyr](report.lyr), the observer filter.
 
 Request `R` runs the unit in the image that follows it, and request `L`
 runs it the same way and also lists the text of each log entry, in
@@ -194,10 +195,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   whole subject for a lone name. A record pattern, as `(width := w)`,
   binds views of its fields and `_` none, and the hidden owner keeps the
   record. A numeral pattern matches the number it names and binds nothing:
-  both words of the two are compared, and their signs where a number has
-  no scalar, since an `i128` -1 and 18446744073709551615 share their words.
-  A numeral that the evaluator does not read as a value either, as `1e2` or
-  one past 64 bits, is unsupported 1 once an arm with it is tried. Once the
+  the signs and all words of the two are compared, since an `i128` -1 and
+  18446744073709551615 share their first two words. A numeral that the
+  evaluator does not read as a value either, as `1e2`, is unsupported 1
+  once an arm with it is tried. Once the
   arm is taken, a binder of a field that holds a
   resource takes it out of the record, as chapter 26 moves `h` alone out
   of `s`: the arm drops it, or what it was given to does, and the hidden
@@ -597,7 +598,9 @@ made at its first use and shared by every later one, so a call or a
 discarded result takes no record and reading a top-level value never
 runs its initializer again.
 Each capture takes a value record, so making a clause value in a frame
-of n named bindings takes n records.
+of n named bindings takes n records. A number that needs more than two
+words takes a record more for each four of them, so 2^65535 - 1 takes 513,
+see [Wide numbers](operators.md#wide-numbers).
 
 A name lookup compares only the declarations whose names hash to the
 same bucket, as the checker's lookups do. Before that, each lookup took
@@ -640,8 +643,7 @@ than `log` and `fail`, handlers other than `attempt`, destructors with
 effects, constructor clauses and top-level values that hold resources are
 missing, and so is the checker's choice between heads that one value class
 does not tell apart, as `u8` and `u32` inputs, for a numeral that no written
-type reached. So are `float 128`, numbers beyond 64 bits, a number at a wider
-integer type, as `u65` or `u128`, a comparison chain, an integer written with
+type reached. So are `float 128`, a comparison chain, an integer written with
 a point or an exponent, a choice between heads by any other integer type, and
 the loan that a clause value bound in the caller's frame keeps while a later
 call takes the same place exclusively, which needs the liveness of that
