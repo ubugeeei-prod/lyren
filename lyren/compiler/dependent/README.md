@@ -337,6 +337,12 @@ of a clause do, so the chapter's `id` can be declared as
 `∀ {u : level} -> ∀ {a : type u} -> ∀ (x : a) -> a` with
 the clause `| (x : a) -> x`. Schemas convert binder by binder.
 
+The expected type comes first for a constructor of a [declared sum](sums.md).
+In `let xs : vec nat (succ zero) := cons (1, nil)` it fixes `a` and `n`, so
+the payload checks against `(nat, vec nat zero)`, the numeral as a `nat` and
+`nil` at `vec nat zero`. Any value whose inputs are all implicit, such as
+`nil`, takes them from the type that is expected of it.
+
 [Eligible signature names](../../.x/spec/10-elaboration.md#which-names-can-be-omitted)
 abbreviate level binders. While a declaration's signature checks, a
 one-letter name `a` to `z` in a level that no local or global binds

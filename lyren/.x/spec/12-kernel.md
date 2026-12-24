@@ -204,7 +204,8 @@ m      : ∀ {y : c} -> ∀ (w : (z : t a j, e)) -> p j w.0 -> p k (d {y := y} w
 ```
 
 - A constructor takes the parameters as implicit inputs, then those that
-  the alternative binds in braces. A parameter can be a level.
+  the alternative binds in braces. A parameter can be a level. The type
+  expected of a constructor's call fixes them before its payload checks.
 - Every occurrence of t in the declaration has the parameters a, so one
   induction is about a single a. Only the index differs. Neither j nor k
   can mention t.
