@@ -56,10 +56,11 @@ Apply this rule uniformly at every use, including generic bodies.
    one read does not authorize a different read. Track [place evidence](26-destruction.md#evidence-across-mutation)
    through every effect. Preserve every operand effect.
 2. A checked proof discharges this obligation. Introduce neither a guard
-   nor its failure effect. A checked refutation under consistent source
-   facts rejects the operation even under a handler. Check intrinsically
-   invalid constants in every arm. Never infer refutation from failed
-   search. Reject invalid submitted evidence.
+   nor its failure effect. A checked refutation under
+   [consistent source facts](13-solver.md#contradictory-facts) rejects the
+   operation even under a handler. Check intrinsically invalid constants in
+   every arm. Never infer refutation from failed search. Reject invalid
+   submitted evidence.
 3. If undecided, insert the declared check before the operation and infer
    its failure effect. The success edge supplies evidence for this use.
    The failure edge requests the declared failure before any invalid
