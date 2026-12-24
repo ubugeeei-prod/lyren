@@ -138,8 +138,8 @@ changes once the evaluator can run it.
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
 | [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
-| [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` checks, and the run is unsupported. |
-| [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits: the run is unsupported, never `true`. |
+| [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` checks and runs. |
+| [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits and are not equal: the run gives `false`. |
 | [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` has no operand with a type: unsupported, as `4294967295 + 1` is. |
 | [decided_moves](cases/decided_moves.lyr) | decided | An operand that consumes `h` is unsupported: a proposition that names an owner does not consume it. |
 | [decided_effect](cases/decided_effect.lyr) | decided | An operand that logs is unsupported outside a guard. In a guard it is an effect error, see PRF.REL.030. |
