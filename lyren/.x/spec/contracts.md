@@ -33,16 +33,16 @@ import contract. No stable compiler release exists.
 | Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](core.lyr), [contracts](contracts.lyr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
 | Visibility, nominal identity and standard library | pp. 102–116, 130–199 | Book examples and design proposals. No complete executable module or standard library contract. |
 | Numbers, text, precedence and syntax extensions | pp. 290–294; R096–R138, R189–R269 | S0 accepts ASCII only. Its named types and reserved words are local to that dialect. |
-| Coda, editor, ABI, packages and builds | pp. 295–320; [architecture](00-design.md), [IR](../../../coda/), [models](../../../tests/) | Standalone Wasm emitter and restricted document prototype. Native ABI, editions and incremental builds are not implemented end to end. |
+| Coda, editor, ABI, packages and builds | pp. 295–320; [architecture](00-design.md), [IR](../../../coda/), [models](../../../tests/) | Coda verifies, interprets and optimizes its own modules and emits Wasm and arm64 objects. No compiler of Lyren lowers to it yet. The editor reads S0 and the next dialect. Native ABI, editions and incremental builds are not implemented end to end. |
 
 ## Differences to keep visible
 
 - S0 revision 7 accepts unsigned integer slash and traps on division by
   zero. [decimal.lyr](../../../tests/bootstrap/c0/decimal.lyr) uses this operation.
   Full-language [R127](index.json) rejects slash on resolved
-  integers. Treat S0 slash as an explicit dialect exception until a versioned
-  migration to an integer quotient is specified. Do not infer general
-  Lyren syntax from the S0 parser.
+  integers. Treat S0 slash as an explicit dialect exception until its
+  [migration](16-division.md#bootstrap-transition) to an integer quotient. Do
+  not infer general Lyren syntax from the S0 parser.
 - Both dialects bind with `:=` and write equality as `=`. In S0 it compares
   two u32 values and gives a bool. In the next dialect it forms a
   [path type](10-elaboration.md#binding-update-and-equality), which a guard

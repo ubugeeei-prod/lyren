@@ -4,10 +4,10 @@
 
 **Accepted direction for the next dialect.** This contract resolves the
 definition and free-name choices in [#223](https://github.com/ubugeeei-prod/lyren/issues/223)
-and [#66](https://github.com/ubugeeei-prod/lyren/issues/66). The
-[implemented fragment](../../compiler/dependent/) still requires explicit
-parameters. [Acceptance cases](../../../tests/elaboration/) distinguish that fragment
-from the target. No edition number or release date is implied.
+and [#66](https://github.com/ubugeeei-prod/lyren/issues/66). The [dependent
+checker](../../compiler/dependent/) inserts only one-letter levels. The
+[next-dialect checker](../../elaborate/) implements more of this contract. See
+the [cases](../tests/README.md). No edition number or release date is implied.
 
 ## Binding and identity
 

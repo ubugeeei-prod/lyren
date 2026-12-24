@@ -72,4 +72,6 @@ match subject with
 
 Both payload bodies consume once. For accepted rows check evaluator
 entries and the selected body. For rejection check the violated rule
-without matching diagnostic text. These scenarios await an adapter.
+without matching diagnostic text. The
+[guard suite](../../../tests/compiler/guards/README.md) replays them. Two rows
+still [wait for the checker](../tests/guards/README.md).
