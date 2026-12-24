@@ -337,7 +337,8 @@ code "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,em
   "$native"/{process_entry,process}.lyr > "$package/bind.lyr"
 cat lyren/cli/memory.lyr "$native"/{process,host_process,report_process}.lyr \
   lyren/build/native/records.lyr .x/native_host.lyr \
-  .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr > "$package/pack.lyr"
+  .x/{build_steps,workspace,darwin_sources,darwin_units,darwin_pack}.lyr \
+  > "$package/pack.lyr"
 "$work/bind" < "$package/bind.lyr" > "$package/bind.lrp"
 "$package/link" < "$package/bind.lrp" > "$package/bind.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -355,11 +356,13 @@ cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
 The [builder](../../.x/darwin_pack.lyr) binds the compiler and lowerer as
 buffered native processes. It reproduces the checked-in compiler image,
 then builds the [shared filters](../../.x/workspace.lyr), editor, toolchain
-and workspace driver. Each filter is also a buffered LRP1 process, as on
-Linux, after the [input filter](native/bind_input.lyr) keeps it within
-C0's source limit. Plain lowering would read and write one byte per
-system call. On a busy Mac a plain input filter took 3.7 seconds for the
-driver's source, and the buffered one takes 0.03 seconds.
+and workspace driver. Their [list](../../.x/darwin_units.lyr) gives the text
+of each unit, which a [suite](tests/darwin_units.lyr) also compiles on Linux
+in CI. Each filter is also a buffered LRP1 process, as on Linux, after the
+[input filter](native/bind_input.lyr) keeps it within C0's source limit.
+Plain lowering would read and write one byte per system call. On a busy Mac
+a plain input filter took 3.7 seconds for the driver's source, and the
+buffered one takes 0.03 seconds.
 
 The builder runs `bind` and `link` for every tool, so
 [boot.sh](../../.x/boot.sh) builds the two as buffered processes too, with a

@@ -1,0 +1,57 @@
+// The programs that a boot on Apple silicon binds. darwin_pack.lyr builds them,
+// and lyren/build/tests/darwin_units.lyr compiles the same texts on Linux,
+// because no Mac runs in CI. Only lyren-tools is missing here: its text holds
+// the digest of the checker that the boot has just built.
+
+// lyren names some tools in the keys of its caches. Such a tool has its digest
+// beside it.
+let digest := (
+  | digested
+  | undigested
+)
+
+let darwin_unit_count := 8 + filter_count + next_editor_count + inspector_count
+
+// The name of a unit and its joined text. The pack asks for the first three by
+// their number.
+let darwin_unit :=
+  | (i : u32) : (bytes, digest, u32) -> match i with
+    | 0 -> ("trim", digested, filter_text (trim_source    0))
+    | 1 -> ("c0",   digested, filter_text (compiler_paths 0))
+    | 2 -> ("darwin_arm64", digested, filter_text (darwin_sources 0))
+    | 3 -> ("lyren", undigested, unit_text (driver_inputs false "native/darwin.lyr\t"))
+    | 4 -> ("lsp",      undigested, process_text (lsp_sources    0))
+    | 5 -> ("editor",   undigested, process_text (editor_sources 0))
+    | 6 -> ("fmt_next", digested,   filter_text  (next_formatter 0))
+    | 7 -> ("lower", digested, filter_text (lowerer_unit "program_entry.lyr"))
+    | _ -> (
+      let (name, paths) := listed_unit (i - 8);
+      (name, digested, filter_text paths)
+    )
+
+let listed_unit :=
+  | (i : u32) : (bytes, u32) -> match i < filter_count with
+    | true  -> filter_spec i
+    | false -> next_unit (i - filter_count)
+
+let next_unit :=
+  | (i : u32) : (bytes, u32) -> match i < next_editor_count with
+    | true  -> next_editor_spec i
+    | false -> inspector (i - next_editor_count)
+
+// A filter is a buffered LRP1 process, as the Linux filter emitter buffers its
+// streams. Plain lowering spends one system call per byte of input and output.
+// The binder looks for main in the last module, so the five process imports
+// stand first. They stay unused. The join keeps a line that asks for memory on
+// top of them.
+let filter_text :=
+  | (paths : u32) : u32 -> (
+    let imports := literal "lyren/compiler/backends/native/process.lyr\t";
+    unit_text (append imports paths)
+  )
+
+let process_text :=
+  | (paths : u32) : u32 -> unit_text (append (process_sources 0) paths)
+
+let compiler_paths :=
+  | (_ : u32) : u32 -> cat (core_inputs 0) (literal "\t") (core_file "b0_entry.lyr")
