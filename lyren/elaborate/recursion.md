@@ -86,8 +86,11 @@ positively.
   must keep that parameter strictly positive. The filter checks the
   parameter at the type's own declaration: `list a` with `cons (a, list
   a)` keeps it, while `test a` with `check (a -> bool)` and an alias
-  family `| a -> (a -> bool)` do not. The prelude's `option`, `future`
-  and `lazy` keep theirs. `ref`, `mut`, `cell`, a declaration that is no
+  family `| a -> (a -> bool)` do not. The prelude's `option`,
+  `result`, `array`, `box`, `vector`, `future` and `lazy` keep theirs, as
+  [chapter 08](../.x/spec/08-recursion.md#inductive-declarations) lists,
+  so `node (array tree 2)` is a field of `tree` and `array (tree -> u8) 2`
+  is none. `ref`, `mut`, `cell`, a declaration that is no
   sum or alias family, such as a function, and any parameter of the
   type being declared, such as `f` in `| (f : type -> type) -> ...`,
   have no summary, so the group may not occur inside them: covariance
