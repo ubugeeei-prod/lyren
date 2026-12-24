@@ -347,14 +347,18 @@ then builds the [shared filters](../../.x/workspace.lyr), editor, toolchain
 and workspace driver. Each filter is also a buffered LRP1 process, as on
 Linux, after the [input filter](native/bind_input.lyr) keeps it within
 C0's source limit. Plain lowering would read and write one byte per
-system call. `bind_wide` binds the next dialect's filters: it is `bind`
-with the [wide layout](../bootstrap/c0/core/README.md#units-with-more-tokens).
+system call. On a busy Mac a plain input filter took 3.7 seconds for the
+driver's source, and the buffered one takes 0.03 seconds.
 
-The builder runs these binders and `link` for every tool, so
-[boot.sh](../../.x/boot.sh) builds the three as buffered processes too, with
-a plain pair that it uses only for this. The plain programs write to a pipe,
-where a system call per byte costs little. On a file it takes most of the
-time of a boot.
+The builder runs `bind` and `link` for every tool, so
+[boot.sh](../../.x/boot.sh) builds the two as buffered processes too, with a
+plain pair that it uses only for this. The seed lowers that pair. The plain
+programs write to a pipe, where a system call per byte costs little. On a file
+it takes most of the time of a boot. `bind` has the
+[wide layout](../bootstrap/c0/core/README.md#units-with-more-tokens), which the
+next dialect's filters need. It writes the same table as the ordinary layout
+for every unit that fits both. The Linux bootstrap checks that all other units
+fit the ordinary limits.
 
 Once the input filter is ready, four workers build independent tools.
 Each has its own record file and writes distinct outputs. The parent

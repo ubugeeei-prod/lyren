@@ -60,34 +60,43 @@ darwin_cache() {
 
 # The first programs have no buffers and make one system call for each byte.
 # That costs little on a pipe and much on a file, so cat writes their files.
+darwin_plain() {
+    "$w/c0" < "$w/$1.lyr" | "$w/seed" | cat > "$w/plain_$1.o"
+    mach "plain_$1"
+}
+
+# A process has buffers. The plain pair is there only to build this one.
+darwin_buffered() {
+    cat "$w/$1.lyr" "$n/process.lyr" | code |
+        "$w/plain_bind" | "$w/plain_link" | cat > "$w/$1.o"
+    mach "$1"
+}
+
+# Build the binder and the linker at the same time.
+darwin_pair() {
+    "$1" bind &
+    "$1" link
+    wait "$!"
+}
+
 darwin_tools() {
     echo 'Compiling c0' >&2
     cp "$seed" "$w/seed.o"
     mach seed
     "$w/seed" < "$c/compiler.b0" | cat > "$w/c0.o"
     mach c0
-    echo 'Compiling lower' >&2
-    cat "$n"/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr \
-        > "$w/lower.lyr"
-    "$w/c0" < "$w/lower.lyr" | "$w/seed" | cat > "$w/lower.o"
-    mach lower
     cat "$n"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$w/arm64.lyr"
     sed '/^let main :/,$d' "$n/darwin_arm64.lyr" >> "$w/arm64.lyr"
     cat "$n/darwin_host.lyr" >> "$w/arm64.lyr"
     cat "$w/arm64.lyr" "$n"/{darwin_threads,darwin_process}.lyr | code \
         > "$w/link.lyr"
-    for tool in bind link; do
-        "$w/c0" < "$w/$tool.lyr" | "$w/lower" | cat > "$w/plain_$tool.o"
-        mach "plain_$tool"
-    done
-    # A process has buffers. The packer runs these three for every tool. The
-    # header of layout_wide.lyr must stay at the top of its unit.
-    for tool in bind bind_wide link; do
-        printf 'Building %s\n' "$tool" >&2
-        cat "$w/$tool.lyr" "$n/process.lyr" | code |
-            "$w/plain_bind" | "$w/plain_link" | cat > "$w/$tool.o"
-        mach "$tool"
-    done
+    echo 'Compiling bind and link' >&2
+    darwin_pair darwin_plain
+    # The packer binds every unit with the wide limits of C0. The header of
+    # layout_wide.lyr must stay at the top.
+    mv "$w/bind_wide.lyr" "$w/bind.lyr"
+    echo 'Building bind and link' >&2
+    darwin_pair darwin_buffered
     echo 'Building workspace packer' >&2
     cat "$w/api.lyr" .x/{build_steps,workspace,darwin_sources,darwin_pack}.lyr |
         "$w/bind" | "$w/link" > "$w/pack.o"
@@ -120,7 +129,7 @@ case $(uname -s)-$(uname -m) in
         darwin_cache
         if [[ -n $previous ]]; then
             echo 'Reusing native toolchain' >&2
-            cp "$previous"/{bind,bind_wide,link,pack,arm64.lyr} "$w/"
+            cp "$previous"/{bind,link,pack,arm64.lyr} "$w/"
         else
             darwin_tools
         fi
@@ -148,7 +157,7 @@ fi
 echo 'Checking lyren tasks' >&2
 "$w/lyren" tasks >/dev/null
 if [[ -f $w/toolchain ]]; then
-    (cd "$w" && /usr/bin/shasum -a 256 bind bind_wide link pack arm64.lyr lyren \
+    (cd "$w" && /usr/bin/shasum -a 256 bind link pack arm64.lyr lyren \
         units/* workspace-tools/* > outputs)
 fi
 printf '%s\n' "$w/lyren" > "$w/current"
