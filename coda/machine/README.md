@@ -194,7 +194,9 @@ cc "$P/main.c" "$P/sum.o" -o "$P/sum" && "$P/sum"
 This prints `0 5050`. The answers of the tool are those for the
 [spots](#print-the-spots), with an object file in the place of the lines.
 `unsupported number of inputs` means that a function has more than 15 inputs or
-results. The file is written last, so a refused module leaves no part of one.
+results, and `unsupported instruction` that the module has an
+[action](../graph/README.md#actions). The file is written last, so a refused
+module leaves no part of one.
 
 ## Measurement
 
@@ -203,7 +205,7 @@ checker of the next dialect, 128,603 bytes of source, a profile counts 418,813
 calls and a third of all instructions there.
 
 [save.json](../examples/save.json) is this function in Wire v1, written by hand
-with every check of the source. Coda has no memory yet, so it returns the four
+with every check of the source. Coda had no memory then, so it returns the four
 places and the four bytes. The lowerer makes 34 instructions of it, and the
 [passes](../graph/README.md#optimize-a-module) change none of them.
 
@@ -229,8 +231,8 @@ its time. There the gain is 8 % of the instructions (2,499.6 M to 2,301.3 M) and
 
 This is one function without calls or loops, and it says nothing about a whole
 program. No tool of Lyren has changed. The next functions in the profile have
-8 % and 6 % of the instructions. They read or write memory in between, so Coda
-needs [memory](../optimizations/order.md) before it can take them.
+8 % and 6 % of the instructions. They read or write memory in between, so the
+lowerer needs [actions](../graph/README.md#actions) before it can take them.
 
 ## x86-64
 

@@ -72,13 +72,16 @@ of the semantics. Lyren code reaches it only at the boundaries that
 | Float to integer, not finite or out of range | The failure edge | chapter 15 |
 | Switch on something other than an `i32` | Does not verify | [Wire v1](../graph/README.md#endings) |
 | Switch on a value without a case | The default. No default only if the type has no other value | F15 |
+| Load or store outside the memory of a module | Trap before anything changes | [semantics](../.x/spec/semantics.md#actions) |
+| Load of a byte of that memory that was never written | 0 | semantics |
 | Load or store outside a live, aligned, permitted interval | Trap before anything changes | [semantics](../.x/spec/semantics.md#memory) |
-| Load of a byte that was never written | Trap, as above. With a state token the verifier usually refuses it | semantics |
+| Load of a byte of an allocation that was never written | Trap, as above. With a state token the verifier usually refuses it | semantics |
 | Allocation without room | The failure edge | [chapter 21](../../lyren/.x/spec/21-resources.md#placement-and-costs) |
 | Second free, free of a borrowed slot | Does not verify | semantics |
 | Call without room for a frame | Open, see [Q6](order.md#questions) | [chapter 31](../../lyren/.x/spec/31-cost.md#stack-capacity) |
 | A cycle that never ends | It runs forever. That is a behaviour, not an error | semantics |
-| Fuel ends in an interpreter | `inconclusive`. Neither a trap nor divergence | [semantics](../.x/spec/semantics.md#execution) |
+| Fuel ends in an interpreter | `inconclusive`. Neither a trap nor divergence | [semantics](../.x/spec/semantics.md#fuel) |
+| The budget of a program ends at a `spend` | The run ends exhausted. That is no trap | [semantics](../.x/spec/semantics.md#actions) |
 
 Checks and their operations stay separate instructions. `load` states its
 interval and its check. A pass that proves the interval replaces the pair with

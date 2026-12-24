@@ -54,17 +54,54 @@ let module_of_rows :=
     run dir (append_bytes dir "rows") input (append_bytes dir leaf) 0
   )
 
-// Write a file with the request and then the module, whose text is too long
-// to keep in this small arena. Return its path.
+// Write a file with the request, then the module, whose text is too long to
+// keep in this small arena, and then what the program reads. Return its path.
 let with_request :=
   | (dir request input : bytes) : bytes -> (
-    let path := append_bytes dir     "request";
-    let line := append_bytes request "\n";
+    let path := append_bytes dir "request";
+    let line := append_bytes (command_of request) "\n";
+    let text := behind request 60;
     let fd   := checked (open_file path 577 384) path;
     let _    := write_part fd line 0 (size line);
     let _    := source_part fd (alloc 4096) input;
+    let _    := write_part fd text 0 (size text);
     let _    := checked (host_close fd) path;
     path
+  )
+
+// A request in a table can end with `< TEXT` for what the program reads, and
+// then with `> TEXT` for what it writes. This is the part before them.
+let command_of :=
+  | (request : bytes) : bytes -> (
+    let stop := find (slice request 0 (find request 60 0)) 62 0;
+    match stop with
+      | _ when stop = size request -> request
+      | _                          -> slice request 0 (stop - 1)
+  )
+
+// The text behind a mark, up to the next mark or the end.
+let behind :=
+  | (request : bytes) (mark : u32) : bytes -> (
+    let from := find request mark 0;
+    match from with
+      | _ when from = size request -> alloc 0
+      | _ -> (
+        let text := slice request (from + 2) (size request);
+        let stop := find text 62 0;
+        match stop with
+          | _ when stop = size text -> text
+          | _                       -> slice text 0 (stop - 1)
+      )
+  )
+
+// The whole output for a request: what the program writes, on a line of its
+// own, and then the lines of the answer.
+let output_of :=
+  | (request answer : bytes) : bytes -> (
+    let text := behind request 62;
+    match size text with
+      | 0 -> lines_of answer
+      | _ -> append_bytes (append_bytes text "\n") (lines_of answer)
   )
 
 // A tool of coda/graph, whose last file is LEAF_main.lyr.

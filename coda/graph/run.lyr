@@ -16,9 +16,12 @@ let env.package.graph.check
 
 let env.package.graph.number
 
+let env.package.graph.state
+
 let {public} outcome := (
   | returned
   | trapped
+  | exhausted
   | out_of_fuel
   | out_of_room
 )
@@ -44,7 +47,8 @@ let stack          := places.types + 1024
 let value :=
   | (frame n : u32) : u32 -> frame + 16 + 8 * n
 
-// Whether there is room for all blocks of the module, or for a frame.
+// Whether there is room for the blocks and the memory of the module, or for
+// a frame.
 let {public} space := (
   | fits
   | overflows
@@ -52,7 +56,9 @@ let {public} space := (
 
 // Check every function and give each of its blocks a row.
 let {public} link :=
-  | (b : bytes) : space -> link_from b places.code 0
+  | (b : bytes) : space -> match cells.load b places.memory with
+    | _ when state.most_pages < cells.load b places.memory -> overflows
+    | _                                                    -> link_from b places.code 0
 
 let link_from :=
   | (b : bytes) (at first : u32) : space -> match at with
@@ -162,12 +168,42 @@ let step :=
             )
             | overflows -> out_of_room
         )
+        | words.acting   -> (
+          let count := words.taken op;
+          let x     := operand b frame at 0 count;
+          match operand b frame at 1 count |> state.act b op x with
+            | state.trapped -> trapped
+            | state.done n  ->
+              define b op frame next n |> step b (fuel - 1) frame (at + 2 + 2 * count)
+        )
+        | words.spending -> match cells.load4 b (at + 2) |> state.spend b with
+          | state.paid      -> step b (fuel - 1) frame (at + 6) next
+          | state.exhausted -> exhausted
         | words.formless -> (
           let (end, to, start, first) := ending b frame op at;
           match to with
             | 0 -> end
             | _ -> step b (fuel - 1) to start first
         )
+    )
+
+// The word of operand k of an action that takes so many, or 0.
+let operand :=
+  | (b : bytes) (frame at k count : u32) : u32 -> match k with
+    | _ when k < count ->
+      cells.load b (at + 2 + 2 * k) |> value frame |> cells.load4 b
+    | _                -> 0
+
+// Give an action its result if it has one. Return the value that the next
+// instruction defines.
+let define :=
+  | (b : bytes) (op frame next n : u32) : u32 -> match words.given op with
+    | 0 -> next
+    | _ -> (
+      let to := value frame next;
+      let _  := cells.store4 b to n;
+      let _  := cells.store4 b (to + 4) 0;
+      next + 1
     )
 
 // Take the ending of a block. Return the frame in which the run goes on,
