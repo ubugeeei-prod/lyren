@@ -115,7 +115,7 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
-A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
+A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
 `ptr t`, `ptr_mut t`, `provider`, `fin n`, `layout packed t` for a
 record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
@@ -131,12 +131,15 @@ supplies `true`, `false`, `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
-as `u8 : u8 -> u8` in `u8 3`, the storage words
+as `u8 : u8 -> u8` in `u8 3`, the constructors
+`f32 : f32 -> f32` and `f64 : f64 -> f64`, the storage words
 `box` and `box.init : a -> box a / alloc, fail`,
 `arena : u32 -> provider` and `alloc`, which makes a handler of a
 provider, the members of `ptr`, see the [rules](rules.md), the failure
 handler `attempt` and the boundary `unsafe`. The integer types are
 `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`.
+The floating types are `float 16`, `float 32`, `float 64` and
+`float 128`; `f32` and `f64` are short names of the middle two.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
