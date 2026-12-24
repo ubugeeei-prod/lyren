@@ -72,13 +72,20 @@ the following declared files coexist.
 | `src/json/parser.lyr` | `env.package.json.parser` |
 | `src/json/parser/token.lyr` | `env.package.json.parser.token` |
 
+A package `kit` that depends on this one as `text` reaches its modules as
+`env.deps.text.json.parser`, and those of the standard library as
+`env.std.num.bits`. A file with the name of its directory is the module of that
+directory, so `json/json.lyr` is `env.package.json`. Reject a second file for
+the same path.
+
 Adding the first child leaves the parent's file, path and declaration
 identities unchanged. The parent file owns its declarations and can
 selectively re-export public child bindings. For example, in `json.lyr`,
 `let {public} env.package.json.parser.parse` exposes `json.parse` without
 also exposing the `json.parser` path. Adding a file alone grants no access
 and creates no public binding. A directory without a corresponding file
-contributes only a namespace. Never probe for a directory entry file.
+contributes only a namespace. Never probe for a file that the target does not
+declare.
 The basename `mod` has no special role. A declared `json/mod.lyr` denotes
 `env.package.json.mod`, never an alternate source for `env.package.json`.
 

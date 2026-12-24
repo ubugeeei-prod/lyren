@@ -49,9 +49,10 @@ which copies of a small function.
 The sources with short names are
 [modules](../.x/spec/s0/README.md#modules-and-imports), the next form of the
 whole library. A program imports `env.std.text.find` and writes
-`find.first`. The packages have no target for them until `lyren build` closes a
-source as a module, so [suite 53](../../tests/compiler/std/README.md) runs their
-suites. They keep three rules.
+`find.first`. A target can name them as any other source, see
+[modules](../build/packages.md#modules). Those that no package names yet run
+their suites in [suite 53](../../tests/compiler/std/README.md). They keep three
+rules.
 
 - A function has an answer for every input, or a sum names what can go
   wrong. Only an index past the end of a region stops the program, as it

@@ -1,0 +1,599 @@
+// The module form of a unit. Each file is a module: it sees its own names
+// and those that it imports at its top. This pass checks the imports, then
+// closes every file but the last one with the header that names its module.
+// C0 resolves the names.
+//
+// The path of a module follows from its package and its file. The planner
+// writes std:num/bits.lyr for a file of the package std, whose module is
+// env.std.num.bits. The one of kit:shapes/round.lyr is
+// env.deps.kit.shapes.round. A file x/x.lyr is the module x. Field 15 of a
+// record leads to this path without env, up to an LF.
+//
+// The names of all files share one table at 400000. A row holds the place
+// of the name, the record of its file, a kind, a scope, the file that a name
+// of kind 2 or 3 comes from and the next {public} name of the file:
+//
+//   1  a declaration
+//   2  a name that an import with a scope passes on
+//   3  an imported module, by the last name of its path
+//
+// A scope is 0 for {self} and 1 for {public}. Any other is 2 more than the
+// length of the path whose module and subtree it reaches.
+//
+// Imports come before every declaration, so the first let of a file tells
+// whether it has any. A unit without imports has the older form.
+let {super} modular :=
+  | (b : bytes) (p : u32) : bool -> match p with
+    | 0 -> false
+    | _ -> match import_at b (load b (p + 9)) with
+      | 0 -> modular b (load b p)
+      | _ -> true
+
+let {super} join_modules :=
+  | (b : bytes) (mode root : u32) : u32 -> (
+    let _ := name_files b 12 531072;
+    let _ := enter_files b 12;
+    let _ := check_files b 12;
+    let _ := match mode with
+      | 76 -> (
+        let _ := print_functions b (load b (root + 18));
+        print_functions b (load b (root + 18))
+      )
+      | _  -> 0;
+    let _ := print_files b 12;
+    match mode with
+      | 84 -> (
+        let start := 2 + lines_above b 12 root 0;
+        mark_suite b root start start
+      )
+      | _  -> 0
+  )
+
+let name_files :=
+  | (b : bytes) (p to : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let file := load b (p + 12);
+      let name := last_name b (file - 1);
+      let _    := store b (p + 15) to;
+      let from := match is_word b name "std" with
+        | true  -> to
+        | false -> write_bytes b to "deps." 0;
+      let head := write_word b name from;
+      let end  := write_names b file head name;
+      let _    := put (b, end, 10);
+      name_files b (load b p) (end + 1)
+    )
+
+// Write the names of the path at i, each behind a dot. The last one is left
+// out when it repeats the one before.
+let write_names :=
+  | (b : bytes) (i to before : u32) : u32 -> (
+    let end := finish b i;
+    match get (b, end) with
+      | 47 -> (
+        let _ := put (b, to, 46);
+        write_names b (end + 1) (write_word b i (to + 1)) i
+      )
+      | _ when equal b i before -> to
+      | _ -> (
+        let _ := put (b, to, 46);
+        write_word b i (to + 1)
+      )
+  )
+
+let write_word :=
+  | (b : bytes) (i to : u32) : u32 -> match part (get (b, i)) with
+    | false -> to
+    | true  -> (
+      let _ := put (b, to, get (b, i));
+      write_word b (i + 1) (to + 1)
+    )
+
+let write_bytes :=
+  | (b : bytes) (to : u32) (text : bytes) (i : u32) : u32 -> match i = size text with
+    | true  -> to
+    | false -> (
+      let _ := put (b, to, get (text, i));
+      write_bytes b (to + 1) text (i + 1)
+    )
+
+let enter_files :=
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let start := enter_imports b p (load b (p + 9));
+      let _     := enter_declarations b p start 0 0;
+      enter_files b (load b p)
+    )
+
+// Enter what the imports at i name, except the names that only the file
+// itself uses. The result is the place after the imports.
+let enter_imports :=
+  | (b : bytes) (p i : u32) : u32 -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> i
+      | _ -> (
+        let end   := path_end b path;
+        let from  := file_at b p path end 12;
+        let list  := names_at b end;
+        let scope := scope_at b p (skip b i);
+        let _     := match list with
+          | 0                -> enter b p (last_name b end) 3 0 from
+          | _ when scope = 0 -> 0
+          | _                -> enter_names b p list scope from;
+        enter_imports b p (import_end b end)
+      )
+  )
+
+let enter_names :=
+  | (b : bytes) (p i scope from : u32) : u32 -> match initial (get (b, i)) with
+    | false -> 0
+    | true  -> (
+      let _ := enter b p i 2 scope from;
+      enter_names b p (next_name b i) scope from
+    )
+
+// Enter the declarations from start on. depth counts the open brackets.
+// After the header of a sum each name behind a bar is a variant, and
+// variants is 1 more than the scope of the sum, else 0.
+let enter_declarations :=
+  | (b : bytes) (p start depth variants : u32) : u32 -> (
+    let i := skip b start;
+    let x := get (b, i);
+    match x with
+      | 0  -> 0
+      | 40 -> enter_declarations b p (i + 1) (depth + 1) variants
+      | 41 -> enter_declarations b p (i + 1) (depth - 1) variants
+      | 34 -> enter_declarations b p (quoted b (i + 1)) depth variants
+      | 124 when 0 < variants -> (
+        let name := skip b (i + 1);
+        let _    := enter b p name 1 (variants - 1) 0;
+        enter_declarations b p (finish b name) depth variants
+      )
+      | _ when initial x -> (
+        let end    := finish b i;
+        let header := match depth with
+          | 0 -> is_let b i end
+          | _ -> false;
+        match header with
+          | false -> enter_declarations b p end depth variants
+          | true  -> (
+            let scope := scope_at b p i;
+            let name  := after_scope b (skip b end);
+            let after := finish b name;
+            let _     := enter b p name 1 scope 0;
+            match is_sum b (skip b after) with
+              | true  -> enter_declarations b p after depth (scope + 1)
+              | false -> enter_declarations b p after depth 0
+          )
+      )
+      | _                -> enter_declarations b p (i + 1) depth variants
+  )
+
+// The first of two rows for a name stays, since C0 reports the second one.
+let enter :=
+  | (b : bytes) (p name kind scope from : u32) : u32 -> (
+    let row := name_row b p name;
+    match load b row with
+      | 0 -> (
+        let _ := store b row name;
+        let _ := store b (row + 3) p;
+        let _ := put (b, row + 6, kind);
+        let _ := store b (row + 7)  scope;
+        let _ := store b (row + 10) from;
+        match scope with
+          | 1 -> chain b p row
+          | _ -> 0
+      )
+      | _ -> 0
+  )
+
+// Fields 18 and 21 of a file lead to its first and last {public} name.
+let chain :=
+  | (b : bytes) (p row : u32) : u32 -> (
+    let last := load b (p + 21);
+    let _    := match last with
+      | 0 -> store b (p + 18) row
+      | _ -> store b (last + 13) row;
+    store b (p + 21) row
+  )
+
+let name_row :=
+  | (b : bytes) (p name : u32) : u32 -> probe_name b p name (hash b name p) 0
+
+let probe_name :=
+  | (b : bytes) (p name h n : u32) : u32 -> (
+    let _     := require (n < 8192);
+    let row   := 400000 + h % 8192 * 16;
+    let place := load b row;
+    let found := match place with
+      | 0 -> true
+      | _ when load b (row + 3) = p -> equal b name place
+      | _                           -> false;
+    match found with
+      | true  -> row
+      | false -> probe_name b p name (h + 1) (n + 1)
+  )
+
+let check_files :=
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let start := check_imports b p (load b (p + 9));
+      let _     := check_uses b p start;
+      check_files b (load b p)
+    )
+
+// An import needs a file at its path, an edge to it from another package,
+// and names that reach this file.
+let check_imports :=
+  | (b : bytes) (p i : u32) : u32 -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> i
+      | _ -> (
+        let end  := path_end b path;
+        let from := file_at b p path end 12;
+        let list := names_at b end;
+        let _    := match depends b p from with
+          | true  -> 0
+          | false -> hidden b p (last_name b end);
+        let _ := match list with
+          | 0 -> 0
+          | _ -> check_names b p from list (scope_at b p (skip b i));
+        check_imports b p (import_end b end)
+      )
+  )
+
+let check_names :=
+  | (b : bytes) (p from i scope : u32) : u32 -> match initial (get (b, i)) with
+    | false -> 0
+    | true  -> (
+      let _ := reach b p from i;
+      let _ := match passes (load b (name_row b from i + 7)) scope with
+        | true  -> 0
+        | false -> hidden b p i;
+      check_names b p from (next_name b i) scope
+    )
+
+// A name that a file passes on reaches no further than where it is from.
+let passes :=
+  | (own scope : u32) : bool -> match own with
+    | 1 -> true
+    | _ -> match scope with
+      | 0 -> true
+      | 1 -> false
+      | _ -> own < scope + 1
+
+// Check each name that stands behind an imported module, as in bits.count.
+// A dot after anything else than a name selects a field.
+let check_uses :=
+  | (b : bytes) (p start : u32) : u32 -> (
+    let i := skip b start;
+    let x := get (b, i);
+    match x with
+      | 0  -> 0
+      | 34 -> check_uses b p (quoted b (i + 1))
+      | 46 -> match get (b, i + 1) with
+        | 46 -> check_uses b p (i + 2)
+        | _  -> check_uses b p (path_end b (i + 1))
+      | _ when initial x -> (
+        let end := path_end b i;
+        let dot := finish b i;
+        let _   := match end - dot with
+          | 0 -> 0
+          | _ -> check_member b p i (dot + 1);
+        check_uses b p end
+      )
+      | _                -> check_uses b p (i + 1)
+  )
+
+let check_member :=
+  | (b : bytes) (p i member : u32) : u32 -> (
+    let row := name_row b p i;
+    match get (b, row + 6) with
+      | 3 -> reach b p (load b (row + 10)) member
+      | _ -> 0
+  )
+
+// Refuse the name at i in the file p unless the file from offers it there.
+let reach :=
+  | (b : bytes) (p from i : u32) : u32 -> (
+    let row   := name_row b from i;
+    let scope := load b (row + 7);
+    let open  := match get (b, row + 6) with
+      | 0                -> false
+      | 3                -> false
+      | _ when p = from  -> true
+      | _ when scope < 2 -> scope = 1
+      | _                -> inside b (load b (from + 15)) (load b (p + 15)) (scope - 2);
+    match open with
+      | true  -> 0
+      | false -> hidden b p i
+  )
+
+// Whether the path to leads into the first n bytes of the path from.
+let inside :=
+  | (b : bytes) (from to n : u32) : bool -> match common_prefix b from to n with
+    | false -> false
+    | true  -> match part (get (b, to + n)) with
+      | true  -> false
+      | false -> true
+
+// Within a package the import itself is the dependency.
+let depends :=
+  | (b : bytes) (p from : u32) : bool -> match from with
+    | 0 -> false
+    | _ when load b (p + 3) = load b (from + 3) -> true
+    | _ -> has_edge b (load b (p + 6)) (number b (from + 24) 0)
+
+let has_edge :=
+  | (b : bytes) (i id : u32) : bool -> match get (b, i) with
+    | 10 -> false
+    | _ when get (b, i + 1) = 64 -> match number b (i + 2) 0 = id with
+      | true  -> true
+      | false -> has_edge b (stop b (i + 1)) id
+    | _                          -> has_edge b (stop b (i + 1)) id
+
+// The file whose module the path from i to end names in the file p.
+let file_at :=
+  | (b : bytes) (p i end q : u32) : u32 -> match q with
+    | 0 -> 0
+    | _ -> match names_file b p i end q with
+      | true  -> q
+      | false -> file_at b p i end (load b q)
+
+// The word package stands for the package of p.
+let names_file :=
+  | (b : bytes) (p i end q : u32) : bool -> (
+    let own  := load b (p + 15);
+    let path := load b (q + 15);
+    let n    := package_length b own;
+    match is_word b i "package" with
+      | false -> same_path b i end path
+      | true  -> match common_prefix b own path n with
+        | true  -> same_path b (i + 7) end (path + n)
+        | false -> false
+  )
+
+let same_path :=
+  | (b : bytes) (i end j : u32) : bool -> match true with
+    | _ when i = end                 -> get (b, j) = 10
+    | _ when get (b, i) = get (b, j) -> same_path b (i + 1) end (j + 1)
+    | _                              -> false
+
+// The length of std or deps.NAME, with which the path starts.
+let package_length :=
+  | (b : bytes) (path : u32) : u32 -> match is_word b path "deps" with
+    | true  -> finish b (path + 5) - path
+    | false -> finish b path - path
+
+// The scope that the let at i gives to its names.
+let scope_at :=
+  | (b : bytes) (p i : u32) : u32 -> (
+    let brace := skip b (i + 3);
+    match get (b, brace) with
+      | 123 -> (
+        let (scope, end) := named_scope b p (skip b (brace + 1));
+        match get (b, skip b end) with
+          | 125 -> scope
+          | _   -> hidden b p (skip b (brace + 1))
+      )
+      | _   -> 0
+  )
+
+let named_scope :=
+  | (b : bytes) (p i : u32) : (u32, u32) -> (
+    let path := load b (p + 15);
+    match true with
+      | _ when is_word b i "self"    -> (0, i + 4)
+      | _ when is_word b i "public"  -> (1, i + 6)
+      | _ when is_word b i "package" -> (2 + package_length b path, i + 7)
+      | _ when starts b i "env." 0   -> ancestor b p i
+      | _                            -> parent b p i (stop b path - path)
+  )
+
+// Each super takes the last name off the path, down to that of the package.
+let parent :=
+  | (b : bytes) (p i n : u32) : (u32, u32) -> (
+    let path := load b (p + 15);
+    let up   := last_name b (path + n) - 1 - path;
+    match true with
+      | _ when n = package_length b path -> (hidden b p i, i)
+      | _ when is_word b i "super" -> match get (b, i + 5) with
+        | 46 -> parent b p (i + 6) up
+        | _  -> (2 + up, i + 5)
+      | _                          -> (hidden b p i, i)
+  )
+
+// A path from the package has to be the one of the file's own module or of
+// a module around it.
+let ancestor :=
+  | (b : bytes) (p i : u32) : (u32, u32) -> (
+    let path  := load b (p + 15);
+    let root  := package_length b path;
+    let start := i + 11;
+    let end   := path_end b i;
+    let own   := match is_word b (i + 4) "package" with
+      | true  -> inside b start (path + root) (end - start)
+      | false -> false;
+    match own with
+      | true  -> (2 + root + end - start, end)
+      | false -> (hidden b p i, i)
+  )
+
+// The path after env. in the import at i, or 0 when there is none.
+let import_at :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let start := skip b i;
+    let end   := finish b start;
+    match is_let b start end with
+      | false -> 0
+      | true  -> (
+        let env := after_scope b (skip b end);
+        match starts b env "env." 0 with
+          | true  -> env + 4
+          | false -> 0
+      )
+  )
+
+let after_scope :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 123 -> skip b (brace_end b i)
+    | _   -> i
+
+let brace_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0   -> i
+    | 125 -> i + 1
+    | _   -> brace_end b (i + 1)
+
+// The end of the names and the dots between them from i on.
+let path_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := finish b i;
+    match get (b, end) with
+      | 46 when initial (get (b, end + 1)) -> path_end b (end + 1)
+      | _                                  -> end
+  )
+
+// The start of the name that ends at end.
+let last_name :=
+  | (b : bytes) (end : u32) : u32 -> match part (get (b, end - 1)) with
+    | true  -> last_name b (end - 1)
+    | false -> end
+
+// The first name of the list after a path that ends at end, or 0.
+let names_at :=
+  | (b : bytes) (end : u32) : u32 -> (
+    let open := skip b (end + 1);
+    match get (b, end) with
+      | 46 when get (b, open) = 40 -> skip b (open + 1)
+      | _                          -> 0
+  )
+
+let next_name :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := skip b (finish b i);
+    match get (b, end) with
+      | 44 -> skip b (end + 1)
+      | _  -> end
+  )
+
+// The place after an import whose path ends at end.
+let import_end :=
+  | (b : bytes) (end : u32) : u32 -> (
+    let list := names_at b end;
+    match list with
+      | 0 -> end
+      | _ -> (
+        let close := list_end b list;
+        match get (b, close) with
+          | 41 -> close + 1
+          | _  -> close
+      )
+  )
+
+let list_end :=
+  | (b : bytes) (i : u32) : u32 -> match initial (get (b, i)) with
+    | true  -> list_end b (next_name b i)
+    | false -> i
+
+let is_word :=
+  | (b : bytes) (i : u32) (word : bytes) : bool -> match starts b i word 0 with
+    | false -> false
+    | true  -> match part (get (b, i + size word)) with
+      | true  -> false
+      | false -> true
+
+// i is the place after a declared name, where := or a signature starts.
+let is_sum :=
+  | (b : bytes) (i : u32) : bool -> (
+    let open := skip b (i + 2);
+    match starts b i ":=" 0 with
+      | false -> false
+      | true  -> match get (b, open) with
+        | 40 -> get (b, skip b (open + 1)) = 124
+        | _  -> false
+  )
+
+let is_function :=
+  | (b : bytes) (i : u32) : bool -> match starts b i ":=" 0 with
+    | true  -> get (b, skip b (i + 2)) = 124
+    | false -> has_arrow b (skip b i)
+
+let has_arrow :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 0  -> false
+    | 61 -> false
+    | 45 -> true
+    | _  -> has_arrow b (skip b (i + 1))
+
+// The public functions of the file from this row on, one on each line. A
+// library exports no other kind of name.
+let print_functions :=
+  | (b : bytes) (row : u32) : u32 -> match row with
+    | 0 -> write 10
+    | _ -> (
+      let name := declaration b row 255;
+      let _    := match is_function b (skip b (finish b name)) with
+        | false -> 0
+        | true  -> (
+          let _ := emit_name b name;
+          write 10
+        );
+      print_functions b (load b (row + 13))
+    )
+
+// Follow a name that is passed on to its declaration.
+let declaration :=
+  | (b : bytes) (row left : u32) : u32 -> match get (b, row + 6) with
+    | 2 -> (
+      let _ := require (0 < left);
+      declaration b (name_row b (load b (row + 10)) (load b row)) (left - 1)
+    )
+    | _ -> load b row
+
+let print_files :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let start := load b (p + 9);
+    let next  := load b p;
+    let _     := write 10;
+    let _     := print_file b p start start;
+    match next with
+      | 0 -> 0
+      | _ -> (
+        let path := load b (p + 15);
+        let _    := emit "\nlet env.module := env." 0 23;
+        let _    := emit b path (stop b path);
+        print_files b next
+      )
+  )
+
+// Print from the place from on. The imports start at i, and in them the word
+// package becomes the path of the package.
+let print_file :=
+  | (b : bytes) (p i from : u32) : u32 -> (
+    let path := import_at b i;
+    let next := import_end b (path_end b path);
+    match true with
+      | _ when path = 0 -> verbatim b from
+      | _ when is_word b path "package" -> (
+        let own := load b (p + 15);
+        let _   := emit b from path;
+        let _   := emit b own (own + package_length b own);
+        print_file b p next (path + 7)
+      )
+      | _                               -> print_file b p next from
+  )
+
+// A closed file has one more line than its own and the LF before it.
+let lines_above :=
+  | (b : bytes) (p root n : u32) : u32 -> match p = root with
+    | true  -> n
+    | false -> (
+      let own := 2 + feeds b (load b (p + 9)) 0;
+      lines_above b (load b p) root (n + own)
+    )

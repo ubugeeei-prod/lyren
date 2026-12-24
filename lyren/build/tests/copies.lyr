@@ -1,0 +1,72 @@
+// Commands on edited copies of a fixture workspace. nested.lyr and
+// modules.lyr are joined after this file.
+
+// Copy the workspace of that name to the directory work/case.
+let copy_fixture :=
+  | (work : u32) (name case : bytes) : u32 -> (
+    let dir   := under work case;
+    let files := append (literal "lyren/build/tests/") (literal name);
+    let _     := system_call "/bin/cp\t-R\t" (cat files (literal "\t") dir);
+    dir
+  )
+
+// Run lyren with the tab-led arguments in dir. Return its stdout and stderr,
+// read before another command replaces them.
+let answered :=
+  | (driver dir : u32) (args : bytes) (expected : u32) : (u32, u32) -> (
+    let status  := capture_in (append driver (literal args)) 0 dir;
+    let printed := stream 1;
+    let err     := stream 2;
+    match status with
+      | _ when status = expected -> (printed, err)
+      | _ -> (
+        let _ := log printed;
+        let _ := log err;
+        let _ := fail "Unexpected status of a command.\n";
+        (printed, err)
+      )
+  )
+
+let prints :=
+  | (driver dir : u32) (args expected : bytes) : u32 -> (
+    let (printed, _) := answered driver dir args 0;
+    match printed with
+      | _ when is printed expected -> 0
+      | _ -> (
+        let _ := log printed;
+        fail "Unexpected output of a command.\n"
+      )
+  )
+
+let refuses :=
+  | (driver dir : u32) (args reason : bytes) : u32 -> (
+    let (_, err) := answered driver dir args 1;
+    reports err reason
+  )
+
+let reports :=
+  | (h : u32) (text : bytes) : u32 -> match text_at (buffer h) text 0 < length h with
+    | true  -> 0
+    | false -> (
+      let _ := log h;
+      let _ := log (cat (literal "Expected: ") (literal text) (lf 0));
+      fail "Unexpected diagnostics of a command.\n"
+    )
+
+// The first offset of text in b from i on, or size b without one.
+let text_at :=
+  | (b text : bytes) (i : u32) : u32 -> match i with
+    | _ when size b < i + size text             -> size b
+    | _ when equal_chunk b i text 0 (size text) -> i
+    | _                                         -> text_at b text (i + 1)
+
+// Replace the only occurrence of old in one file of dir.
+let edit :=
+  | (dir : u32) (leaf old new : bytes) : u32 -> (
+    let path := under dir leaf;
+    let h    := file path;
+    let at   := text_at (buffer h) old 0;
+    let _    := ensure (at < length h) "Missing fixture text.\n";
+    let rest := slice h (at + size old) (length h);
+    save path (cat (slice h 0 at) (literal new) rest)
+  )
