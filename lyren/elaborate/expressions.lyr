@@ -392,34 +392,48 @@ let pass_argument :=
 
 // Apply a function type to one argument: an overload set, kind 12, selects
 // a candidate, and an arrow, kind 10, takes an argument its domain admits.
-// Each arrow carries the effects of the call that saturates it.
+// The input of a pipeline is found wrong at the stage that head starts.
 let apply_argument :=
-  | (b e : bytes) (callee argument : u32) : u32 -> (
+  | (b e : bytes) (head callee argument : u32) : u32 -> (
     let f := resolve e callee;
     match type_kind e f with
       | _ when elaborate_failed e -> 0
       | 12 -> apply_candidate b e f argument
-      | 10 when pass_argument b e (type_first e f) argument -> (
-        let _ := add_effect_word e (call_effects e (type_effects e f));
-        type_second e f
-      )
+      | 10 when pass_argument b e (type_first e f) argument -> pass_arrow e f
+      | _ when node_start b argument < node_start b head    ->
+        reject_rule e rule_type (node_start b head)
       | _ -> reject_rule e rule_type (node_start b argument)
   )
 
+// Each arrow carries the effects of the call that saturates it.
+let pass_arrow :=
+  | (e : bytes) (arrow : u32) : u32 -> (
+    let _ := add_effect_word e (call_effects e (type_effects e arrow));
+    type_second e arrow
+  )
+
+// Apply a callee to the arguments up to stop, or to all of them for zero.
 // An argument's loan lasts while the later ones and the call are checked.
-// lent collects the call's first loans, which end after the last argument,
-// so the walk is a tail call and a long list of arguments nests no frames.
-// It ends at the first verdict, so arguments linked into a ring stop at
-// the type error of the first one too many.
+// lent collects the call's first loans, which end_loans ends after the last
+// argument, so the walk is a tail call and a long list of arguments nests
+// no frames. It ends at the first verdict, so arguments linked into a ring
+// stop at the type error of the first one too many.
 let apply_arguments :=
-  | (b e : bytes) (callee argument lent : u32) : u32 -> match argument with
-    | 0 -> end_loans e lent callee
-    | _ when elaborate_failed e -> 0
-    | _ -> (
-      let result := apply_argument b e callee argument;
-      let more   := lend_argument b e callee argument lent;
-      apply_arguments b e result (next_sibling b argument) more
-    )
+  | (b e : bytes) (head callee argument stop lent : u32) : (u32, u32) ->
+    match true with
+      | _ when argument = stop    -> (callee, lent)
+      | _ when elaborate_failed e -> (0, lent)
+      | _ -> (
+        let result := apply_argument b e head callee argument;
+        let more   := lend_argument b e callee argument lent;
+        apply_arguments b e head result (next_sibling b argument) stop more
+      )
+
+let apply_all :=
+  | (b e : bytes) (head callee argument : u32) : u32 -> (
+    let (result, lent) := apply_arguments b e head callee argument 0 0;
+    end_loans e lent result
+  )
 
 // An argument selects a constructor as it selects a candidate of an
 // overload set, so retry_count 256 fails at u8 and never reaches the unit
@@ -598,10 +612,15 @@ let meet_result :=
 // argument, and the value takes any further ones. The call's solutions of
 // effect variables start above those of the call around it and end with
 // it. A call checked against a type meets it first, see meet_result.
+// synth_piped checks a call whose input comes before the rest. The parser
+// nests few calls but many stages of a pipeline, whose call_piped takes a
+// level of depth of its own.
 let synth_apply :=
   | (b e : bytes) (node expected : u32) : u32 -> (
     let head     := first_child b node;
     let argument := next_sibling b head;
+    let depth    := load_word e 40;
+    let _        := store_word e 40 (depth + node_detail b node);
     let base     := load_word e 64;
     let top      := load_word e 60;
     let generic  := names_default b e head;
@@ -610,7 +629,9 @@ let synth_apply :=
       | false -> constructing_type b e head;
     let retained := prelude_head b e head word_future;
     let sum      := sum_form b e head;
+    let input    := earlier_input b e node;
     let result   := match true with
+      | _ when 0 < input   -> synth_piped b e node input expected
       | _ when 0 < sum     -> synth_sum b e argument sum
       | _ when retained    -> retain b e argument
       | _ when generic     -> (
@@ -623,14 +644,15 @@ let synth_apply :=
         let _      := match expected with
           | 0 -> false
           | _ -> meet_result b e callee argument expected 64;
-        apply_call b e head callee argument
+        apply_call b e head callee argument 0
       )
       | _ -> (
         let _     := store_word e 64 top;
         let value := construct b e nominal argument;
-        apply_arguments b e value (next_sibling b argument) 0
+        apply_all b e head value (next_sibling b argument)
       );
     let _ := store_word e 60 top;
     let _ := store_word e 64 base;
+    let _ := store_word e 40 depth;
     result
   )

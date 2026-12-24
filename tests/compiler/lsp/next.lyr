@@ -475,7 +475,8 @@ let parent_of :=
 
 // selectionRange grows a selection from the innermost node around each
 // position through every larger span. A clause list and its only clause
-// share one step. A position past the text, inside a surrogate pair or
+// share one step. A node that ends at the position counts, also the last
+// one in its line. A position past the text, inside a surrogate pair or
 // beyond 64 positions is invalid, and a parse limit gives null.
 let selection_queries :=
   | (path : bytes) -> (
@@ -490,9 +491,12 @@ let selection_queries :=
     let sum         := parent_of (line_span 0 17 22) group;
     let inner       := parent_of (line_span 0 17 18) sum;
     let name        := parent_of (line_span 0 4  5)  declaration;
-    let both        := cat (literal "[") inner (cat (literal ",") name (literal "]"));
-    let asked       := cat (point (0, 17)) (literal ",") (point (0, 4));
-    let _           := exact (selection_request c "1" asked) (outline_result "1" both);
+    let comma       := literal ",";
+    let both        := cat inner comma name;
+    let all         := cat (literal "[") both (cat comma group (literal "]"));
+    let asked       := cat (point (0, 17)) comma (point (0, 4));
+    let three       := cat asked comma (point (0, 23));
+    let _           := exact (selection_request c "1" three) (outline_result "1" all);
 
     let split    := selection_request c "2" (point (1, 4));
     let _        := contains split "\"code\":-32602";
@@ -510,7 +514,29 @@ let selection_queries :=
     let _      := receive c;
     let failed := selection_request c "7" (point (0, 1));
     let _      := exact failed (outline_result "7" (literal "null"));
+    let _      := change c "x" 3 (replacement "let f := | x -> x |> g 1");
+    let _      := receive c;
+    let _      := pipeline_selection c 0;
     finish c 0
+  )
+
+// The tree holds x |> g 1 as the call g 1 x. A selection still grows in the
+// order of the source, from x, g or 1 through the stage to the pipeline.
+let pipeline_selection :=
+  | (c : client) (_ : u32) : u32 -> (
+    let whole    := selected (span (point (0, 0), point (0, 24)), 0);
+    let clauses  := parent_of (line_span 0 9  24) whole;
+    let pipeline := parent_of (line_span 0 16 24) clauses;
+    let stage    := parent_of (line_span 0 21 24) pipeline;
+    let input    := parent_of (line_span 0 16 17) pipeline;
+    let head     := parent_of (line_span 0 21 22) stage;
+    let last     := parent_of (line_span 0 23 24) stage;
+    let comma    := literal ",";
+    let found    := cat input comma (cat head comma last);
+    let list     := cat (literal "[") found (literal "]");
+    let asked    := cat (point (0, 17)) comma (point (0, 21));
+    let three    := cat asked comma (point (0, 24));
+    exact (selection_request c "8" three) (outline_result "8" list)
   )
 
 // Formatting runs fmt_next, the filter of lyren fmt --next. A complete tree

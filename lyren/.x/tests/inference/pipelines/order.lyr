@@ -1,0 +1,308 @@
+// INF.PIPE - 02, Checking and evaluation: the input of a pipeline runs
+// once and before its stage, and the stage takes it last, so x |> f a is
+// the call f a x in another order. What the input moves or borrows comes
+// before the uses in the stage. A mismatch is reported at the stage.
+
+// Each input runs before the arguments of its stage.
+let input_first := (
+  id := "INF.PIPE.025",
+  source := raw """
+    let input :=
+      | (n : u32) -> (
+        log "input";
+        n
+      )
+
+    let stage :=
+      | (n : u32) -> (
+        log "stage";
+        n
+      )
+
+    let join : u32 -> u32 -> u32 :=
+      | a b -> a * 10 + b
+
+    let main :=
+      | () -> input 1 |> join (stage 2) |> join (stage 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("input", "stage", "stage"),
+    native := pass,
+  ),
+)
+
+// The stage gives the numeral its type, as an argument in its place does.
+let numeral_input := (
+  id := "INF.PIPE.026",
+  source := raw """
+    let direct : u32 -> u32 -> u32 :=
+      | a b -> a - b
+
+    let main :=
+      | () -> 3 |> direct 10
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// A group is a stage that gives the function to call.
+let grouped_stage := (
+  id := "INF.PIPE.027",
+  source := raw """
+    let add : u32 -> u32 -> u32 :=
+      | a b -> a + b
+
+    let main :=
+      | () -> 3 |> (add 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pending),
+)
+
+// A constructor is a stage too.
+let constructor_stage := (
+  id := "INF.PIPE.028",
+  source := raw """
+    let or_value : u32 -> option u32 -> u32 :=
+      | other found -> match found with
+        | none   -> other
+        | some n -> n
+
+    let main :=
+      | () -> 7 |> some |> or_value 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// The tail is a part of the list, so the call through the pipeline ends.
+let recursive_stage := (
+  id := "INF.PIPE.029",
+  source := raw """
+    let list := (
+      | empty
+      | node (u32, list)
+    )
+
+    let sum : u32 -> list -> u32 :=
+      | seen rest -> match rest with
+        | empty          -> seen
+        | node (n, tail) -> tail |> sum (seen + n)
+
+    let main :=
+      | () -> node (3, node (4, empty)) |> sum 10
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "17", native := pass),
+)
+
+// The input lends h only until read gives its number, and then the stage
+// takes it. The call keep h (read h) is an error.
+let lent_first := (
+  id := "INF.PIPE.030",
+  source := raw """
+    let handle := new u32
+
+    let read : ref handle -> u32 :=
+      | h -> 5
+
+    let keep : handle -> u32 -> u32 :=
+      | h n -> n
+
+    let main :=
+      | () -> (
+        let h := handle 7;
+        read h |> keep h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// The same call without the pipeline takes h before it reads it.
+let taken_first := (
+  id := "INF.PIPE.031",
+  source := raw """
+    let handle := new u32
+
+    let read : ref handle -> u32 :=
+      | h -> 5
+
+    let keep : handle -> u32 -> u32 :=
+      | h n -> n
+
+    let main :=
+      | () -> (
+        let h := handle 7;
+        keep h (read h)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 12, text := "h)"),
+    message := "keep takes h, so read has no handle to borrow.",
+  ),
+)
+
+// The input takes h, so the stage finds it gone.
+let moved_input := (
+  id := "INF.PIPE.032",
+  source := raw """
+    let handle := new u32
+
+    let read : ref handle -> u32 :=
+      | h -> 5
+
+    let keep : u32 -> handle -> u32 :=
+      | n h -> n
+
+    let main :=
+      | () -> (
+        let h := handle 7;
+        h |> keep (read h)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 12, text := "h)"),
+    message := "The pipeline takes h before its stage reads it.",
+  ),
+)
+
+// The stage takes a number, so it is wrong for a truth value.
+let wrong_input := (
+  id := "INF.PIPE.033",
+  source := raw """
+    let join : u32 -> u32 -> u32 :=
+      | a b -> a * 10 + b
+
+    let main :=
+      | () -> true |> join 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := input_mismatch,
+    at := (line := 5, text := "join 3"),
+    message := "join takes a u32 last, not a bool.",
+  ),
+)
+
+// join 3 7 is a number, which takes no input.
+let full_stage := (
+  id := "INF.PIPE.034",
+  source := raw """
+    let join : u32 -> u32 -> u32 :=
+      | a b -> a * 10 + b
+
+    let main :=
+      | () -> 1 |> join 3 7
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := input_mismatch,
+    at := (line := 5, text := "join 3 7"),
+    message := "join has both of its inputs already.",
+  ),
+)
+
+// The input fails, so nothing of the stage runs.
+let failed_input := (
+  id := "INF.PIPE.035",
+  source := raw """
+    let input :=
+      | (n : u32) : u32 -> (
+        log "input";
+        fail n
+      )
+
+    let stage :=
+      | (n : u32) -> (
+        log "stage";
+        n
+      )
+
+    let join : u32 -> u32 -> u32 :=
+      | a b -> a * 10 + b
+
+    let main :=
+      | () -> (
+        with attempt (input 1 |> join (stage 2));
+        log "end";
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("input", "end"), native := pending),
+)
+
+// The stage fails while the handle waits, so main drops it.
+let failed_stage := (
+  id := "INF.PIPE.036",
+  source := raw """
+    let handle := new u32
+
+    let stage :=
+      | (n : u32) : u32 -> fail n
+
+    let keep : u32 -> handle -> u32 :=
+      | n h -> n
+
+    let main :=
+      | () -> (
+        with attempt (handle 7 |> keep (stage 1));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)

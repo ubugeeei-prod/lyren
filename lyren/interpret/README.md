@@ -41,7 +41,8 @@ between files. For the run filter, then join these files in this order.
    `saturating.add`.
 9. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
 10. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
-    them when they end.
+    them when they end. An application runs there too, since the input of a
+    pipeline waits for it as a hidden local.
 11. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
 12. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
@@ -237,6 +238,10 @@ A call evaluates its callee, then its arguments once, left to right, in
 the caller's scope, then runs the clause in a frame of its own. As
 [functions](../.x/spec/28-computation.md#functions) describe:
 
+- The input of a pipeline `x |> f a` runs before `f` and `a` and waits as
+  a temporary owner of the caller's frame until the call takes it as its
+  last argument, so it drops once if the stage fails first. A place runs
+  nothing: the call lends or takes it in its turn.
 - Too few arguments make a partial application. The call does not start,
   and the partial application keeps the function or clause value and the
   values supplied so far. A later call binds those first, then its own
@@ -539,7 +544,7 @@ goes to the CLI diagnostics.
 | depth | 31, less what the deepest declared sum reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 104,516 bytes beside the syntax arena. A value is never
+The arena takes 104,520 bytes beside the syntax arena. A value is never
 freed during a run. Unit, the Booleans, none and each prelude word have
 one shared value, and a function, a constructor or a top-level value is
 made at its first use and shared by every later one, so a call or a
@@ -567,10 +572,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 102,000 of the
-655,359 bytes and about 27,200 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 103,300 of the
+655,359 bytes and about 27,500 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 37,200 bytes and about 10,500 tokens. A written byte
+the lexer's text decoder, 37,500 bytes and about 10,600 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
