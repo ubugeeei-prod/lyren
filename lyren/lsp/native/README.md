@@ -32,7 +32,7 @@ in the order of its README.
 | `lsp_settle` | the same up to `masks.lyr`, then the files up to `settle.lyr` in that order |
 | `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
-| `next_collect`, `next_generate` | the two filters of the [generator](../../generate/), which writes S0 for a unit |
+| `next_collect`, `next_generate` | the two filters of the [generator](../../generate/), for `lyren build --next` alone |
 | `fmt_next` | `fmt/table.lyr` and `fmt/align.lyr` with the modules of `std` that they import, then behind `--` as one module `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr` and `fmt/next.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |

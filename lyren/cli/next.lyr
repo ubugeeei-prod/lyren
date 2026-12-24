@@ -3,7 +3,7 @@
 // next_groups checks scopes and recursion, and lsp_check types, effects
 // and ownership, whose verdict lsp_settle completes. An accepted unit runs
 // in the reference evaluator, whose two filters are next_run and
-// next_observe.
+// next_observe. program.lyr makes a native program of one instead.
 //
 // The files of a unit are the arguments from the position files on, joined
 // in that order. Each file is a module, and any other imports from it by the
@@ -16,7 +16,7 @@
 // and next_observe those of a run.
 let check_next :=
   | (files : u32) : u32 -> (
-    let _ := accepted_unit files;
+    let _ := accepted_unit files (joined_source files);
     0
   )
 
@@ -24,7 +24,7 @@ let check_next :=
 // did. The checker resolves the default calls that the evaluator runs.
 let exec_next :=
   | (files : u32) : u32 -> (
-    let (image, known) := accepted_unit files;
+    let (image, known) := accepted_unit files (joined_source files);
     let resolved := execute ("lsp_settle", cat (literal "E") known image);
     match ask "next_run" "P" (append image resolved) with
       | stopped _ -> fail "The evaluator stopped without a result."
@@ -41,10 +41,8 @@ let exec_next :=
 // The tree image of the unit and what lsp_check found of it, once every
 // check accepts it. A finding ends lyren.
 let accepted_unit :=
-  | (files : u32) : (u32, u32) -> (
-    let _      := ensure (0 < option files) "Expected a source file after --next.";
-    let source := joined_source files;
-    let image  := match ask "lsp_parse" "I" source with
+  | (files source : u32) : (u32, u32) -> (
+    let image := match ask "lsp_parse" "I" source with
       | finished tree -> tree
       | stopped line  -> explain files (framed "f" line source);
     let _     := accept files image (ask "next_groups" "G" image);
@@ -60,13 +58,26 @@ let accepted_unit :=
 // the unit as it is.
 let joined_source :=
   | (files : u32) : u32 -> (
-    let source := source_file (option files);
-    match option (files + 1) with
+    let _      := ensure (0 < unit_file files) "Expected a source file after --next.";
+    let source := source_file (unit_file files);
+    match unit_file (files + 1) with
       | 0 -> source
       | _ -> (
         let rest := append (literal "\n") (joined_source (files + 1));
         cat source (closing files source) rest
       )
+  )
+
+// The file at a position, or 0 behind the last one. The files of lyren build
+// end at --out too.
+let unit_file :=
+  | (i : u32) : u32 -> (
+    let path := option i;
+    match matches path "--out" with
+      | false -> path
+      | true  -> match matches (option 1) "build" with
+        | true  -> 0
+        | false -> path
   )
 
 // How the text of a file ends: with the header of its module, or with a
@@ -80,12 +91,14 @@ let text_end := (
 // of its own, or else a header with the path of the file, as lyren build has
 // it.
 let closing :=
-  | (files source : u32) : u32 -> match option (files + 1) with
+  | (files source : u32) : u32 -> match unit_file (files + 1) with
     | 0 -> literal ""
     | _ -> match end_of_text (buffer source) 0 closed_text with
       | closed_text -> literal ""
-      | open_text   ->
-        append (literal "\nlet env.module := env") (module_names (option files))
+      | open_text   -> (
+        let header := literal "\nlet env.module := env";
+        append header (module_names (unit_file files))
+      )
 
 // A declaration starts a line with let. The last one tells how the text ends.
 let end_of_text :=
@@ -228,7 +241,7 @@ let explain :=
 // its end.
 let explain_files :=
   | (files rows start : u32) : u32 -> (
-    let path := option files;
+    let path := unit_file files;
     match path with
       | 0 -> 0
       | _ -> (
@@ -270,8 +283,8 @@ let byte_after :=
     | _ -> byte_after b (i + 1) x
 
 // 1 for a rejected source or a failed run, 2 for what the tools do not
-// support yet, N31 and N35, and 3 for a limit: N21 to N28 of the parser,
-// N32 of the checker and N36 of the evaluator.
+// support yet, N31, N35 and N38, and 3 for a limit: N21 to N28 of the parser,
+// N32 of the checker, N36 of the evaluator and N39 of the generator.
 let row_status :=
   | (tens ones : u32) : u32 -> match tens with
     | 50 when ones - 49 < 8 -> 3
@@ -280,5 +293,7 @@ let row_status :=
       | 50 -> 3
       | 53 -> 2
       | 54 -> 3
+      | 56 -> 2
+      | 57 -> 3
       | _  -> 1
     | _  -> 1

@@ -1,7 +1,8 @@
 # Programs of a user
 
 The [generator](README.md) writes two kinds of programs. That of a test prints
-each request, drop and heap count. This page describes the other one. It
+each request, drop and heap count. This page describes the other one, which
+[lyren build --next](../build/next.md#native-programs) makes. It
 prints what `lyren exec --next` prints: each log entry on a line, spelled as a
 value's text is, and then `value` with main's value.
 
@@ -80,3 +81,42 @@ chmod 700 "$work/program" && "$work/program"
 On Linux `link` writes the executable. On a Mac it writes an object, which the
 system linker takes with the options that
 [native_darwin.md](../build/native_darwin.md#build-lyren) shows.
+
+## Speed
+
+CPU time on an Apple M5 Pro, the least of 12 to 40 runs, without the 2 ms of a
+process that prints a numeral. The evaluator is `next_run` alone, and it stops
+at 31 [nested evaluations](../interpret/README.md#limits-and-cost):
+
+| Program | Evaluator | Native |
+| --- | --- | --- |
+| `fib 10`, 177 calls | 5.6 ms | 0.06 ms |
+| `fib 32`, 7,049,155 calls | stops | 105 ms |
+| a tree of 255 nodes, built and folded | 15.6 ms | 0.28 ms |
+| a tree of 131,071 nodes | stops | 78 ms |
+| `mix 12`, a loop on `u64` | 1.0 ms | less than 0.01 ms |
+| `mix 10000000` | stops | 567 ms |
+
+So a call takes 15 ns instead of 32 µs, a node 0.6 µs instead of 61 µs and a
+round of the loop 57 ns instead of 86 µs. The programs are these, and
+`sum` folds the tree that functions such as `grow_2` double:
+
+```lyren
+let fib : u32 -> u32 / diverge :=
+  | (n : u32) -> match n with
+    | 0 -> 0
+    | 1 -> 1
+    | _ -> fib (n - 1) + fib (n - 2)
+
+let mix : u32 -> u64 -> u64 / diverge :=
+  | (n : u32) (x : u64) -> match n with
+    | 0 -> x
+    | _ -> mix (n - 1) (x * 6364136223846793005 + 1442695040888963407)
+
+let grow_2 :=
+  | (n : u32) -> node (grow_1 n, grow_1 (n + 2))
+```
+
+`lyren build --next` takes 0.15 s of CPU for such a program and 0.02 s for one
+that has not changed, against 0.04 to 0.06 s of `lyren exec --next`. The
+programs have 51 to 117 KB on a Mac.
