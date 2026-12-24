@@ -3,14 +3,6 @@
 // delimited block there. Every byte outside the block stays as it was. A
 // file without the block gets it appended after one blank line.
 
-let block_begin : block_style -> bytes :=
-  | toml_block -> "# >>> lyren editor setup >>>\n"
-  | lisp_block -> ";; >>> lyren editor setup >>>\n"
-
-let block_end : block_style -> bytes :=
-  | toml_block -> "# <<< lyren editor setup <<<\n"
-  | lisp_block -> ";; <<< lyren editor setup <<<\n"
-
 // Start the block in a private anonymous file. block_close adds the end
 // marker and copies the block into the record store.
 let block_open :=
@@ -26,10 +18,24 @@ let block_open :=
     fd
   )
 
+let block_begin : block_style -> bytes :=
+  | toml_block -> "# >>> lyren editor setup >>>\n"
+  | lisp_block -> ";; >>> lyren editor setup >>>\n"
+
 let block_close :=
   | (fd : u32) (style : block_style) : u32 -> (
     let _ := text_part fd (block_end style);
     read_fd fd
+  )
+
+let block_end : block_style -> bytes :=
+  | toml_block -> "# <<< lyren editor setup <<<\n"
+  | lisp_block -> ";; <<< lyren editor setup <<<\n"
+
+let quote_path :=
+  | (fd path : u32) : u32 -> (
+    let _ := text_part fd "\"";
+    quoted_path fd (buffer path) 0 (length path)
   )
 
 // Quote a path as a TOML basic string or an Emacs Lisp string. Setup has
@@ -45,68 +51,19 @@ let quoted_path :=
       quoted_path fd b (i + 1) n
     )
 
-let quote_path :=
-  | (fd path : u32) : u32 -> (
-    let _ := text_part fd "\"";
-    quoted_path fd (buffer path) 0 (length path)
-  )
-
-let next_line :=
-  | (b : bytes) (i n : u32) : u32 -> match true with
-    | _ when i = n           -> n
-    | _ when get (b, i) = 10 -> i + 1
-    | _                      -> next_line b (i + 1) n
-
-// A marker matches a whole line. The last line may lack its LF.
-let marker_at :=
-  | (b : bytes) (i n : u32) (text : bytes) : bool -> (
-    let k := size text;
-    match true with
-      | _ when k < n - i + 1 -> equal_chunk b i text 0 k
-      | _ when k - 1 = n - i -> equal_chunk b i text 0 (k - 1)
-      | _                    -> false
-  )
-
-// Return the first line at or after line start i that equals text, or n.
-let marker_line :=
-  | (b : bytes) (i n : u32) (text : bytes) : u32 -> match true with
-    | _ when i = n                -> n
-    | _ when marker_at b i n text -> i
-    | _                           -> marker_line b (next_line b i n) n text
-
-let has_text :=
-  | (b : bytes) (i end : u32) (text : bytes) : bool -> match true with
-    | _ when end - i < size text                -> false
-    | _ when equal_chunk b i text 0 (size text) -> true
-    | _                                         -> has_text b (i + 1) end text
-
-let line_starts :=
-  | (b : bytes) (i end : u32) (text : bytes) : bool -> match true with
-    | _ when end < i + 1         -> false
-    | _ when end - i < size text -> false
-    | _ when equal_chunk b i text 0 (size text) -> true
-    | _ -> line_starts b (next_line b i end) end text
-
-// Helix rejects a second lyren language or server table, and TOML cannot
-// extend a language array or server table written inline. Look outside
-// the block only. Emacs Lisp claims nothing.
-let claimed_between :=
-  | (b : bytes) (i end : u32) (style : block_style) : bool -> match style with
-    | lisp_block -> false
-    | toml_block -> match true with
-      | _ when has_text b i end "\"lyren\""             -> true
-      | _ when has_text b i end "language-server.lyren" -> true
-      | _ when line_starts b i end "language ="         -> true
-      | _ when line_starts b i end "language="          -> true
-      | _ when line_starts b i end "language-server ="  -> true
-      | _ -> line_starts b i end "language-server="
-
-// Append after a blank line, completing a last line that lacks its LF.
-let appended :=
-  | (current : u32) (b : bytes) (n block : u32) : u32 -> match true with
-    | _ when n = 0               -> block
-    | _ when get (b, n - 1) = 10 -> cat current (literal "\n")   block
-    | _                          -> cat current (literal "\n\n") block
+// Only the editor itself creates its registry.
+let setup_verdict :=
+  | (state : target_state) (wanted : u32) (place : placement) : verdict ->
+    match state with
+      | blocked_target -> refuse unreadable_file
+      | absent_target  -> match place with
+        | own_file       -> allow (create wanted)
+        | user_block _   -> allow (create wanted)
+        | registry_entry -> refuse missing_registry
+      | present_target current -> match place with
+        | own_file         -> owned_setup current wanted
+        | user_block style -> block_setup current wanted style
+        | registry_entry   -> registry_setup current wanted
 
 // Setup does not edit a file over 256 KiB.
 let block_setup :=
@@ -125,6 +82,15 @@ let block_place := (
   | broken_block
 )
 
+let merge_lines :=
+  | (current : u32) (b : bytes) (n block : u32) (style : block_style) : verdict ->
+    match find_block b n style with
+      | broken_block             -> refuse ambiguous_block
+      | one_block (begin, after) -> replaced current b n block begin after style
+      | no_block -> match current with
+        | _ when claimed_between b 0 n style -> refuse claimed_elsewhere
+        | _ -> allow (update (appended current b n block))
+
 // The first end marker must follow the first begin marker. Either marker
 // alone leaves the extent unknown, so setup stops instead of guessing.
 let find_block :=
@@ -137,6 +103,29 @@ let find_block :=
       | _ when begin < stop -> only_block b n begin stop style
       | _                   -> broken_block
   )
+
+// Return the first line at or after line start i that equals text, or n.
+let marker_line :=
+  | (b : bytes) (i n : u32) (text : bytes) : u32 -> match true with
+    | _ when i = n                -> n
+    | _ when marker_at b i n text -> i
+    | _                           -> marker_line b (next_line b i n) n text
+
+// A marker matches a whole line. The last line may lack its LF.
+let marker_at :=
+  | (b : bytes) (i n : u32) (text : bytes) : bool -> (
+    let k := size text;
+    match true with
+      | _ when k < n - i + 1 -> equal_chunk b i text 0 k
+      | _ when k - 1 = n - i -> equal_chunk b i text 0 (k - 1)
+      | _                    -> false
+  )
+
+let next_line :=
+  | (b : bytes) (i n : u32) : u32 -> match true with
+    | _ when i = n           -> n
+    | _ when get (b, i) = 10 -> i + 1
+    | _                      -> next_line b (i + 1) n
 
 // Another marker inside or after the block makes it ambiguous too.
 let only_block :=
@@ -152,15 +141,6 @@ let only_block :=
       | _                   -> one_block (begin, after)
   )
 
-let merge_lines :=
-  | (current : u32) (b : bytes) (n block : u32) (style : block_style) : verdict ->
-    match find_block b n style with
-      | broken_block             -> refuse ambiguous_block
-      | one_block (begin, after) -> replaced current b n block begin after style
-      | no_block -> match current with
-        | _ when claimed_between b 0 n style -> refuse claimed_elsewhere
-        | _ -> allow (update (appended current b n block))
-
 // Replace the only block in place.
 let replaced :=
   | (current : u32) (b : bytes) (n block begin after : u32) (style : block_style) :
@@ -173,18 +153,91 @@ let replaced :=
         | _                                      -> allow (update edited)
     )
 
-let blank_byte :=
-  | 9  -> true
-  | 10 -> true
-  | 13 -> true
-  | 32 -> true
-  | _  -> false
+// Helix rejects a second lyren language or server table, and TOML cannot
+// extend a language array or server table written inline. Look outside
+// the block only. Emacs Lisp claims nothing.
+let claimed_between :=
+  | (b : bytes) (i end : u32) (style : block_style) : bool -> match style with
+    | lisp_block -> false
+    | toml_block -> match true with
+      | _ when has_text b i end "\"lyren\""             -> true
+      | _ when has_text b i end "language-server.lyren" -> true
+      | _ when line_starts b i end "language ="         -> true
+      | _ when line_starts b i end "language="          -> true
+      | _ when line_starts b i end "language-server ="  -> true
+      | _ -> line_starts b i end "language-server="
+
+let has_text :=
+  | (b : bytes) (i end : u32) (text : bytes) : bool -> match true with
+    | _ when end - i < size text                -> false
+    | _ when equal_chunk b i text 0 (size text) -> true
+    | _                                         -> has_text b (i + 1) end text
+
+let line_starts :=
+  | (b : bytes) (i end : u32) (text : bytes) : bool -> match true with
+    | _ when end < i + 1         -> false
+    | _ when end - i < size text -> false
+    | _ when equal_chunk b i text 0 (size text) -> true
+    | _ -> line_starts b (next_line b i end) end text
+
+// Append after a blank line, completing a last line that lacks its LF.
+let appended :=
+  | (current : u32) (b : bytes) (n block : u32) : u32 -> match true with
+    | _ when n = 0               -> block
+    | _ when get (b, n - 1) = 10 -> cat current (literal "\n")   block
+    | _                          -> cat current (literal "\n\n") block
+
+let registry_setup :=
+  | (current entry : u32) : verdict -> (
+    let n := length current;
+    match n with
+      | _ when 262144 < n -> refuse oversized_file
+      | _                 -> registry_merge current (buffer current) n entry
+  )
+
+// The brackets of a file that holds one JSON array.
+let array_place := (
+  | no_array
+  | array_at (u32, u32)
+)
+
+// VS Code and its forks list installed extensions in extensions.json, one
+// JSON array written as a single value. Setup adds one entry and keeps the
+// rest.
+let registry_merge :=
+  | (current : u32) (b : bytes) (n entry : u32) : verdict -> match find_array b n with
+    | no_array -> refuse malformed_registry
+    | array_at (open, close) -> (
+      let ours := "\"relativeLocation\":\"lyren.lyren-0.1.0\"";
+      match current with
+        | _ when has_text b open close ours              -> allow unchanged
+        | _ when has_text b open close "\"lyren.lyren\"" -> refuse other_extension
+        | _ -> allow (update (registry_insert current b open close entry))
+    )
+
+let find_array :=
+  | (b : bytes) (n : u32) : array_place -> (
+    let open  := first_visible b 0 n;
+    let close := last_visible b n n;
+    match close with
+      | _ when close = n -> no_array
+      | _ -> match get (b, open) with
+        | 91 when get (b, close) = 93 -> array_at (open, close)
+        | _                           -> no_array
+  )
 
 let first_visible :=
   | (b : bytes) (i n : u32) : u32 -> match true with
     | _ when i = n -> n
     | _ when blank_byte (get (b, i)) -> first_visible b (i + 1) n
     | _                              -> i
+
+let blank_byte : u32 -> bool :=
+  | 9  -> true
+  | 10 -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false
 
 // Scan backward from i. Return n when every byte before i is blank.
 let last_visible :=
@@ -203,56 +256,3 @@ let registry_insert :=
     let head := slice current 0 close;
     cat head (append separator entry) (slice current close (length current))
   )
-
-// The brackets of a file that holds one JSON array.
-let array_place := (
-  | no_array
-  | array_at (u32, u32)
-)
-
-let find_array :=
-  | (b : bytes) (n : u32) : array_place -> (
-    let open  := first_visible b 0 n;
-    let close := last_visible b n n;
-    match close with
-      | _ when close = n -> no_array
-      | _ -> match get (b, open) with
-        | 91 when get (b, close) = 93 -> array_at (open, close)
-        | _                           -> no_array
-  )
-
-// VS Code and its forks list installed extensions in extensions.json, one
-// JSON array written as a single value. Setup adds one entry and keeps the
-// rest.
-let registry_merge :=
-  | (current : u32) (b : bytes) (n entry : u32) : verdict -> match find_array b n with
-    | no_array -> refuse malformed_registry
-    | array_at (open, close) -> (
-      let ours := "\"relativeLocation\":\"lyren.lyren-0.1.0\"";
-      match current with
-        | _ when has_text b open close ours              -> allow unchanged
-        | _ when has_text b open close "\"lyren.lyren\"" -> refuse other_extension
-        | _ -> allow (update (registry_insert current b open close entry))
-    )
-
-let registry_setup :=
-  | (current entry : u32) : verdict -> (
-    let n := length current;
-    match n with
-      | _ when 262144 < n -> refuse oversized_file
-      | _                 -> registry_merge current (buffer current) n entry
-  )
-
-// Only the editor itself creates its registry.
-let setup_verdict :=
-  | (state : target_state) (wanted : u32) (place : placement) : verdict ->
-    match state with
-      | blocked_target -> refuse unreadable_file
-      | absent_target  -> match place with
-        | own_file       -> allow (create wanted)
-        | user_block _   -> allow (create wanted)
-        | registry_entry -> refuse missing_registry
-      | present_target current -> match place with
-        | own_file         -> owned_setup current wanted
-        | user_block style -> block_setup current wanted style
-        | registry_entry   -> registry_setup current wanted
