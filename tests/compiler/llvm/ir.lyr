@@ -14,16 +14,15 @@ let ir_line :=
 
 let same_line :=
   | (line : bytes, n : u32, expected : bytes) : bool ->
-    match n = size expected with
-      | true  -> equal_prefix line expected n
-      | false -> false
+    match size expected - n with
+      | 0 -> equal_prefix line expected n
+      | _ -> false
 
 let ir_expect :=
-  | (text : bytes) (i : u32) : bool -> match i = size text with
-    | true  -> true
-    | false -> match read 0 = get (text, i) with
-      | true  -> ir_expect text (i + 1)
-      | false -> false
+  | (text : bytes) (i : u32) : bool -> match size text - i with
+    | 0 -> true
+    | _ when read 0 = get (text, i) -> ir_expect text (i + 1)
+    | _                             -> false
 
 // Outside the one required call per block, reject the substring even
 // if indentation or surrounding text changes.
@@ -46,20 +45,18 @@ let ir_find :=
 
 // Recognize b0: through b65536: without allocating decimal strings.
 let ir_digits :=
-  | (line : bytes) (i pc : u32) : bool -> match i = 1 with
-    | true  -> false
-    | false -> match get (line, i - 1) = 48 + pc % 10 with
-      | false -> false
-      | true  -> match pc < 10 with
-        | true  -> i = 2
-        | false -> ir_digits line (i - 1) (pc / 10)
+  | (line : bytes) (i pc : u32) : bool -> match i with
+    | 1 -> false
+    | _ when get (line, i - 1) = 48 + pc % 10 -> match pc / 10 with
+      | 0 -> i = 2
+      | _ -> ir_digits line (i - 1) (pc / 10)
+    | _                                       -> false
 
 let ir_label :=
-  | (line : bytes) (n pc : u32) : bool -> match n < 3 with
-    | true  -> false
-    | false -> match get (line, n - 1) = 58 with
-      | true  -> ir_digits line (n - 1) pc
-      | false -> false
+  | (line : bytes) (n pc : u32) : bool -> match n with
+    | _ when n < 3 -> false
+    | _ when get (line, n - 1) = 58 -> ir_digits line (n - 1) pc
+    | _                             -> false
 
 // Fixed answers for representative instruction bodies and return tables.
 // Check these in order even on machines without an LLVM consumer.
@@ -107,9 +104,9 @@ let ir_answers :=
 let advance :=
   | (line : bytes) (n : u32) (pending : answers) : answers -> match pending with
     | done -> done
-    | want (text, rest) -> match same_line (line, n, text) with
-      | true  -> rest
-      | false -> pending
+    | want (text, rest) -> match n with
+      | _ when same_line (line, n, text) -> rest
+      | _                                -> pending
 
 let ir_rows :=
   | (line tick end : bytes) (pending : answers) : bool -> (
@@ -118,18 +115,18 @@ let ir_rows :=
       | _ when extra_tick line n tick 0 0 -> false
       | _ when same_line (line, n, end)   -> match pending with
         | want _ -> false
-        | done   -> match ir_expect "}\n" 0 with
-          | false -> false
-          | true  -> read 0 = 4294967295
+        | done   -> match n with
+          | _ when ir_expect "}\n" 0 -> read 0 = 4294967295
+          | _                        -> false
       | _ -> ir_rows line tick end (advance line n pending)
   )
 
 let ir_end :=
   | (line tick : bytes) (pending : answers) : bool -> (
     let resume := "  ret i32 1\nresume:\n  %r = call i32 @pop(ptr @calls, ptr @rp)\n";
-    match ir_expect resume 0 with
-      | false -> false
-      | true  -> ir_rows line tick "  ]" pending
+    match true with
+      | _ when ir_expect resume 0 -> ir_rows line tick "  ]" pending
+      | _                         -> false
   )
 
 // Each numbered instruction block must start with exactly one tick.
@@ -177,7 +174,8 @@ let inspect_ir :=
     let _    := ir_find line "  %ok = icmp ult i32 %v, 256" tick;
     let _    := ir_find line "  %result = select i1 %eof, i32 -1, i32 %x" tick;
     let _    := ir_find line "define i32 @main() {" tick;
-    match ir_expect "entry:\n  br label %b0\n" 0 with
-      | false -> false
-      | true  -> ir_blocks line tick call 0 count (ir_answers id)
+    match count with
+      | _ when ir_expect "entry:\n  br label %b0\n" 0 ->
+        ir_blocks line tick call 0 count (ir_answers id)
+      | _                                             -> false
   )
