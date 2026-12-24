@@ -1,0 +1,409 @@
+// Random images. Most of their records follow the rules of a program of C0:
+// they find the operands that they take, use its helpers for slots and indexes
+// and move the frame. Then some records change. So a group of records is only
+// nearly one that a lowerer knows, or a branch enters it behind its start.
+//
+// A drawing is a region with the image and behind it the state of the dice, the
+// place of the next record, the number of routines and where they start.
+let draw_dice     := 32768
+
+let draw_next     := 32772
+
+let draw_count    := 32776
+
+let draw_routines := 32780
+
+// The imports of a process have the records from 1 on. Four records behind them
+// select the standard output, which a process has to do. Another program jumps
+// over them. The helpers follow.
+let draw_select := 26
+
+let draw_load   := 30
+
+let draw_word   := 35
+
+let draw_store  := 61
+
+let draw_trap   := 122
+
+let draw_index  := 124
+
+let draw_show   := 134
+
+let draw_image :=
+  | (seed : u32) : bytes -> (
+    let b     := new_drawing (seed * 2654435769 + 1);
+    let _     := draw_routine b (roll b 4);
+    let _     := start_here b;
+    let _     := move_frame b 5 0 1;
+    let depth := draw_pieces b (deep_start b (roll b 12)) (4 + roll b 30);
+    let _     := show_state b depth 6;
+    let _     := change_records b (roll b 2 * (1 + roll b 3));
+    drawn_image b
+  )
+
+let new_drawing :=
+  | (dice : u32) : bytes -> (
+    let b := alloc 32792;
+    let _ := copy_into b 0 "LB0\x01" 0;
+    let _ := put_word b draw_dice dice;
+    let _ := roll b 2 + roll b 2;
+    let _ := draw_helpers b;
+    b
+  )
+
+// The upper half of a linear congruence, for a number below 65,536.
+let roll :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let state := word b draw_dice * 1664525 + 1013904223;
+    let _     := put_word b draw_dice state;
+    state / 65536 % n
+  )
+
+// The last helper writes a word as four bytes.
+let draw_helpers :=
+  | (b : bytes) : u32 -> (
+    let _ := zeros b 1 draw_select;
+    let _ := record (b, draw_select, 1, 1);
+    let _ := record (b, draw_select + 1, 14, 4);
+    let _ := record (b, draw_select + 2, 2,  0);
+    let _ := spell b load_text  draw_load  0;
+    let _ := spell b store_text draw_store 0;
+    let _ := record (b, draw_trap, 1, 1048576);
+    let _ := record (b, draw_trap + 1, 16, 0);
+    let _ := spell_index b draw_index draw_store draw_load draw_trap;
+    let _ := match roll b 4 with
+      | 0 -> other_offsets b (roll b 5) 1
+      | 1 -> other_offsets b (roll b 5) 256
+      | _ -> 0;
+    put_word b draw_next (spell b "DbRObQDbRObQDbRObQOr" draw_show 0)
+  )
+
+// Two wrong offsets in the helper for indexes, whose errors cancel out in a
+// weighted sum.
+let other_offsets :=
+  | (b : bytes) (n weight : u32) : u32 -> (
+    let _ := record (b, draw_index + 1, 1, 252 - n);
+    record (b, draw_index + 6, 1, 252 + n * weight)
+  )
+
+// A routine moves the frame, draws something and leaves both as they were.
+let draw_routine :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let start := word b draw_next;
+      let _     := move_frame b 5 0 1;
+      let _     := level b (draw_pieces b 0 (1 + roll b 6)) 0;
+      let _     := move_frame b 6 0 1;
+      let _     := draw_record b 15 0;
+      let count := word b draw_count;
+      let _     := put_word b (draw_routines + 4 * count) start;
+      let _     := put_word b draw_count (count + 1);
+      draw_routine b (left - 1)
+    )
+
+// Add n to a byte or subtract it. With the address 0 and 1 this moves the frame.
+let move_frame :=
+  | (b : bytes) (op address n : u32) : u32 -> (
+    let _ := draw_record b 1  address;
+    let _ := draw_record b 3  0;
+    let _ := draw_record b 16 0;
+    let _ := draw_record b 1  n;
+    let _ := draw_record b op 0;
+    draw_record b 17 0
+  )
+
+let draw_record :=
+  | (b : bytes) (op value : u32) : u32 -> (
+    let at := word b draw_next;
+    let _  := record (b, at, op, value);
+    put_word b draw_next (at + 1)
+  )
+
+// Reach a number of operands.
+let level :=
+  | (b : bytes) (depth wanted : u32) : u32 -> match true with
+    | _ when depth < wanted -> level b (push b depth (some_number b)) wanted
+    | _ when wanted < depth -> (
+      let _ := draw_record b 2 0;
+      level b (depth - 1) wanted
+    )
+    | _                     -> depth
+
+// A function that draws takes the number of operands that a program has at this
+// place, and returns the number behind what it drew.
+let push :=
+  | (b : bytes) (depth n : u32) : u32 -> (
+    let _ := draw_record b 1 n;
+    depth + 1
+  )
+
+// Numbers at which an instruction or a check of a lowerer takes another form.
+let some_number :=
+  | (b : bytes) : u32 -> match roll b 8 with
+    | 0 -> roll b 65536 * 65536 + roll b 65536
+    | 1 -> 1048576 - roll b 4
+    | 2 -> 4294967295 - roll b 3
+    | 3 -> 2147483647 + roll b 3
+    | 4 -> 127 + roll b 3
+    | 5 -> 255 + roll b 3
+    | _ -> roll b 300
+
+let draw_pieces :=
+  | (b : bytes) (depth left : u32) : u32 -> match left with
+    | 0 -> depth
+    | _ -> draw_pieces b (draw_piece b depth) (left - 1)
+
+let draw_piece :=
+  | (b : bytes) (depth : u32) : u32 -> match roll b 18 with
+    | 0  -> push b depth (some_number b)
+    | 1  -> push_slot b depth
+    | 2  -> store_slot b (at_least b depth 1)
+    | 3  -> store_slot b (push b depth (some_number b))
+    | 4  -> operate b depth (2 + roll b 6)
+    | 5  -> operate b (push_slot b (at_least b depth 1)) (5 + roll b 3)
+    | 6  -> operate b (push b (at_least b depth 1) (1 + roll b 999)) (5 + roll b 7)
+    | 7  -> operate b (push b depth (some_address b)) 16
+    | 8  -> use_helper b (push b depth (some_address b)) draw_word
+    | 9  -> draw_byte    b depth
+    | 10 -> draw_checked b depth
+    | 11 -> draw_frame   b depth
+    | 12 -> nearly_frame b depth
+    | 13 -> draw_call   b depth
+    | 14 -> draw_branch b depth
+    | 15 -> draw_branch b depth
+    | 16 -> draw_loop   b depth
+    | _  -> draw_stream b depth
+
+let push_slot :=
+  | (b : bytes) (depth : u32) : u32 ->
+    use_helper b (push b depth (some_offset b)) draw_load
+
+// Call a helper that replaces what it takes.
+let use_helper :=
+  | (b : bytes) (depth helper : u32) : u32 -> (
+    let _ := draw_record b 14 helper;
+    depth
+  )
+
+let some_offset :=
+  | (b : bytes) : u32 -> match roll b 8 with
+    | 0 -> 4 * roll b 64
+    | 1 -> roll b 300
+    | _ -> 4 * roll b 6
+
+let store_slot :=
+  | (b : bytes) (depth : u32) : u32 ->
+    use_helper b (push b depth (some_offset b)) draw_store - 2
+
+let at_least :=
+  | (b : bytes) (depth wanted : u32) : u32 -> match depth < wanted with
+    | true  -> level b depth wanted
+    | false -> depth
+
+let operate :=
+  | (b : bytes) (depth op : u32) : u32 -> (
+    let ready := at_least b depth (takes op);
+    let _     := draw_record b op 0;
+    ready + leaves op - takes op
+  )
+
+// Most addresses are in the first slots of a frame, some in the two bytes that
+// hold the frame and the offset, and some around the end of the memory.
+let some_address :=
+  | (b : bytes) : u32 -> match roll b 8 with
+    | 0 -> 1048577 - roll b 9
+    | 1 -> roll b 4
+    | _ -> 256 * roll b 4 + roll b 24
+
+// Store a number or the low byte of a slot.
+let draw_byte :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let at    := push b depth (some_address b);
+    let ready := match roll b 2 with
+      | 0 -> push b at (roll b 256)
+      | _ -> operate b (push b (push_slot b at) 256) 9;
+    operate b ready 17
+  )
+
+// Check an index. A few are not below the length.
+let draw_checked :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let n     := 1 + roll b 300;
+    let index := match roll b 20 with
+      | 0 -> some_number b
+      | _ -> roll b n;
+    let below := push b (push b depth (some_number b)) n;
+    use_helper b (push b below index) draw_index - 2
+  )
+
+let draw_frame :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let _     := move_frame b 5 0 1;
+    let after := draw_piece b depth;
+    let _     := move_frame b 6 0 1;
+    after
+  )
+
+// Another byte than that of the frame, or a move by more than one. Half of
+// these have errors that cancel out in a sum of both numbers.
+let nearly_frame :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let address := match roll b 12 with
+      | 0 -> 2147483648
+      | _ -> roll b 4;
+    let n := match roll b 4 with
+      | 0 -> 1 - address
+      | 1 -> 1 - 2 * address
+      | _ -> roll b 4;
+    let _ := operate b (push b (push b depth (address % 65536)) (roll b 256)) 17;
+    let _ := move_frame b (5 + roll b 2) address n;
+    depth
+  )
+
+let draw_call :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let count := word b draw_count;
+    match count with
+      | 0 -> push b depth (some_number b)
+      | _ -> use_helper b depth (word b (draw_routines + 4 * roll b count))
+  )
+
+// Branch around a piece, or to the trap.
+let draw_branch :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let value := at_least b depth 1;
+    let ready := match roll b 3 with
+      | 0 -> value
+      | _ -> operate b (push b value (some_number b)) (10 + roll b 2);
+    let hole  := word b draw_next;
+    let after := operate b ready 13;
+    match roll b 20 with
+      | 0 -> (
+        let _ := record (b, hole, 13, draw_trap);
+        after
+      )
+      | _ -> (
+        let _ := level b (draw_piece b after) after;
+        let _ := record (b, hole, 13, word b draw_next);
+        after
+      )
+  )
+
+// Do something up to four times. It can change the number of rounds, too.
+let draw_loop :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let ready := push b depth (1 + roll b 4);
+    let start := word b draw_next;
+    let _     := level b (draw_piece b ready) ready;
+    let _     := operate b (push b ready 1) 6;
+    let _     := draw_record b 3 0;
+    let _     := draw_record b 13 (word b draw_next + 2);
+    let _     := draw_record b 12 start;
+    ready
+  )
+
+let draw_stream :=
+  | (b : bytes) (depth : u32) : u32 -> match roll b 3 with
+    | 0 -> operate b depth 18
+    | _ -> use_helper b (at_least b depth 1) draw_show - 1
+
+let start_here :=
+  | (b : bytes) : u32 -> (
+    let start := word b draw_next;
+    let _     := record (b, 0, 12, start);
+    record (b, draw_select + 3, 12, start)
+  )
+
+// Some programs start near the end of one of the stacks.
+let deep_start :=
+  | (b : bytes) (kind : u32) : u32 -> match kind with
+    | 0 -> (
+      let n     := 4080 + roll b 24;
+      let _     := push b 0 n;
+      let start := word b draw_next;
+      let _     := draw_record b 3 0;
+      let _     := operate b (push b 2 1) 6;
+      let _     := draw_record b 3 0;
+      let _     := draw_record b 13 (word b draw_next + 2);
+      let _     := draw_record b 12 start;
+      level b (n + 1) (n + 1 - roll b 8)
+    )
+    | 1 -> (
+      let hole := nest b (4084 + roll b 14);
+      let _    := level b (draw_pieces b 1 (1 + roll b 4)) 1;
+      unwind b hole
+    )
+    | _ -> 0
+
+// Nest so many calls with a number that each of them counts down. What follows
+// runs in the last one with that number as its operand, up to unwind.
+let nest :=
+  | (b : bytes) (calls : u32) : u32 -> (
+    let _     := push b 0 calls;
+    let start := word b draw_next + 2;
+    let _     := draw_record b 14 start;
+    let hole  := word b draw_next;
+    let _     := draw_record b 12 0;
+    let _     := operate b (push b 1 1) 6;
+    let _     := draw_record b 3 0;
+    let _     := draw_record b 13 (word b draw_next + 3);
+    let _     := draw_record b 14 start;
+    let _     := draw_record b 15 0;
+    hole
+  )
+
+let unwind :=
+  | (b : bytes) (hole : u32) : u32 -> (
+    let _ := draw_record b 15 0;
+    let _ := record (b, hole, 12, word b draw_next);
+    1
+  )
+
+// Write the top of the operands and the first slots of the frame, and halt.
+let show_state :=
+  | (b : bytes) (depth left : u32) : u32 -> match true with
+    | _ when left = 0  -> show_slots b 0
+    | _ when depth = 0 -> show_slots b 0
+    | _                -> show_state b (use_helper b depth draw_show - 1) (left - 1)
+
+let show_slots :=
+  | (b : bytes) (offset : u32) : u32 -> match offset with
+    | 24 -> draw_record b 0 0
+    | _  -> (
+      let _ := use_helper b (push b 0 offset) draw_load;
+      let _ := draw_record b 14 draw_show;
+      show_slots b (offset + 4)
+    )
+
+// Change a number, a target or an instruction, also in a helper.
+let change_records :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let last := word b draw_next - draw_load;
+      let at   := draw_load + roll b last;
+      let op   := get (b, 4 + 5 * at);
+      let _    := match op with
+        | 1 -> record (b, at, 1, some_number b)
+        | _ when op - 12 < 3 -> record (b, at, op, draw_load + roll b last)
+        | _                  -> record (b, at, 2 + roll b 10, 0);
+      change_records b (left - 1)
+    )
+
+let drawn_image :=
+  | (b : bytes) : bytes -> slice b 0 (4 + 5 * word b draw_next)
+
+// Read a byte and write it inside so many calls. Neither takes an entry of the
+// return stack.
+let nested_streams :=
+  | (calls : u32) : bytes -> (
+    let b    := new_drawing 0;
+    let _    := start_here b;
+    let hole := nest b calls;
+    let _    := operate b (operate b 1 18) 19;
+    let _    := unwind b hole;
+    let _    := draw_record b 0 0;
+    drawn_image b
+  )

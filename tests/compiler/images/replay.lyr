@@ -1,0 +1,115 @@
+// Suite 63 compares what programs do with a machine that follows the definition
+// of B0. A lowerer for Linux may treat many records as one, but the output and
+// the exit status stay those of the image, whatever its records say and wherever
+// its fuel ends.
+let main :=
+  | (_ : u32) : u32 -> (
+    let _   := select_output 2;
+    let dir := append_bytes (path_arg 2) "/";
+    let _   := compact_lowerer dir "program" "program_entry.lyr";
+    let _   := compact_lowerer dir "filter"  "filter_entry.lyr";
+    let n   := check_images dir 0 0;
+    let _   := require (80 < n) "too few images write something";
+    let _   := show (digits n);
+    show " of 204 images write something, and all programs agree\n"
+  )
+
+// Neither the drawing nor the machine gives its memory back, so each image has a
+// process of its own. Return how many of them write something. An image that only
+// traps says little about its programs.
+let check_images :=
+  | (dir : bytes) (n writing : u32) : u32 -> match n with
+    | 204 -> writing
+    | _   -> (
+      let pid := checked (host_fork 0) "fork";
+      match pid with
+        | 0 -> process_exit (2 + check_image dir n)
+        | _ -> (
+          let code := match wait_process pid with
+            | exited status -> status
+            | signaled _    -> 0
+            | failed _      -> 0;
+          let _ := require (code - 2 < 2) (append_bytes "image " (digits n));
+          check_images dir (n + 1) (writing + code - 2)
+        )
+    )
+
+let image_input := "\x00A\xff\x80z"
+
+// Each image goes through the plain lowerer, one of the compact ones and the
+// process linker, with the imports of LRP4 or those of LRP5. Its records do not
+// call an import. With the tools for macOS there is no compact lowerer. Return 1
+// if the image writes something.
+let check_image :=
+  | (dir : bytes) (n : u32) : u32 -> (
+    let image := match n < 200 with
+      | true  -> draw_image n
+      | false -> nested_streams (4096 + n % 2);
+    let path  := append_bytes dir "image.b0";
+    let table := append_bytes dir "image.lrp";
+    let (compact, imports) := match n % 4 with
+      | 0 -> ("program", 21)
+      | 1 -> ("filter",  21)
+      | 2 -> ("program", 25)
+      | _ -> ("filter",  25);
+    let _     := save path image;
+    let _     := save table (linked_image image imports);
+    let _     := save (append_bytes dir "image.in") image_input;
+    let b     := alloc machine_size;
+    let end   := run_image image image_input b 0 0 0 0 0 0;
+    let _     := check_program dir "./link" table b end n 5;
+    let magic := check_program dir (append_bytes dir "lower3") path b end n 0;
+    let _     := match magic with
+      | 1179403647 -> check_program dir (append_bytes dir compact) path b end n 0
+      | _          -> 0;
+    let run_end (_, _, written) := end;
+    match written with
+      | 0 -> 0
+      | _ -> 1
+  )
+
+// The same image as a process, which selects its output first. That takes five
+// instructions more, one of them in place of the import.
+let linked_image :=
+  | (image : bytes) (imports : u32) : bytes -> (
+    let b := append_bytes (alloc 0) image;
+    let _ := record (b, 0, 12, draw_select);
+    append_bytes (import_table imports) b
+  )
+
+// Run the program with all the fuel that it needs, with one unit less and with
+// some of it. The program needs a few units more than the image, or none. The
+// result is the first word of its file.
+let check_program :=
+  | (dir tool input b : bytes) (end : run_end) (n more : u32) : u32 -> (
+    let exe   := append_bytes dir "image";
+    let _     := make_program dir tool input exe;
+    let file  := alloc 262144;
+    let count := checked (read_file exe file) exe;
+    let code  := slice file 0 count;
+    let run_end (_, steps, _) := end;
+    let _ := check_fuel dir tool code b end steps more;
+    let _ := check_fuel dir tool code b end (steps - 1) more;
+    let _ := check_fuel dir tool code b end (n * 40503 % steps) more;
+    word code 0
+  )
+
+let check_fuel :=
+  | (dir tool code b : bytes) (end : run_end) (fuel more : u32) : u32 -> (
+    let exe    := append_bytes dir "image-run";
+    let output := append_bytes dir "image.out";
+    let _      := change_budget code (fuel + more, 0);
+    let fd     := checked (open_file exe 577 448) exe;
+    let _      := write_part fd code 0 (size code);
+    let _      := checked (host_close fd) exe;
+    let (ok, text) := with_fuel b end fuel;
+    let status := match ok with
+      | true  -> 0
+      | false -> 1;
+    let input := append_bytes dir "image.in";
+    let error := append_bytes dir "stderr";
+    let pid   := spawn (arg (exe, no_args)) input output error false;
+    let name  := append_bytes tool (append_bytes " with fuel " (digits fuel));
+    let _     := expect_exit pid status name;
+    expect name output text
+  )

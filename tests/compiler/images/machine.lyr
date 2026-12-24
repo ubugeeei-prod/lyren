@@ -1,0 +1,149 @@
+// B0 as its definition says, with one MiB of memory and 4,096 entries on each
+// stack. The programs of a lowerer have to do what this machine does.
+//
+// A run takes one region with the memory, both stacks, the output and, for each
+// byte of the output, the number of instructions up to its Write.
+let machine_operands := 1048576
+
+let machine_returns  := 1064960
+
+let machine_output   := 1081344
+
+let machine_moments  := 1121344
+
+let machine_size     := 1281344
+
+// A run without an end stops after this many instructions.
+let machine_steps := 40000
+
+// Whether a run halts, after how many instructions it ends and how many bytes
+// it writes. An instruction that traps counts.
+let run_end := new (bool, u32, u32)
+
+let run_image :=
+  | (image input b : bytes) (at depth calls steps taken written : u32) : run_end -> (
+    let p  := 4 + 5 * at;
+    let op := match size image - p with
+      | 0 -> 20
+      | _ -> get (image, p);
+    let value := match op with
+      | 20 -> 0
+      | _  -> word image (p + 1);
+    let top   := machine_operands + 4 * depth;
+    let y     := word b (top - 4);
+    let x     := word b (top - 8);
+    let after := depth + leaves op - takes op;
+    let more  := steps + 1;
+    match op with
+      | _ when steps = machine_steps -> run_end (false, steps, written)
+      | _ when depth < takes op      -> run_end (false, more,  written)
+      | _ when 4096 < after          -> run_end (false, more,  written)
+      | _ when faults op x y calls   -> run_end (false, more,  written)
+      | 0             -> run_end (true,  more,  written)
+      | 12            -> run_image image input b value depth calls more taken written
+      | 13 when y = 0 -> run_image image input b value after calls more taken written
+      | 14 -> (
+        let _ := put_word b (machine_returns + 4 * calls) (at + 1);
+        run_image image input b value depth (calls + 1) more taken written
+      )
+      | 15 -> (
+        let back := word b (machine_returns + 4 * calls - 4);
+        run_image image input b back depth (calls - 1) more taken written
+      )
+      | 18 -> (
+        let _ := put_word b top (byte_of input taken);
+        run_image image input b (at + 1) after calls more (taken + 1) written
+      )
+      | 19 -> (
+        let _ := put (b, machine_output + written, y);
+        let _ := put_word b (machine_moments + 4 * written) more;
+        run_image image input b (at + 1) after calls more taken (written + 1)
+      )
+      | _  -> (
+        let _ := change_memory b op value top x y;
+        run_image image input b (at + 1) after calls more taken written
+      )
+  )
+
+let change_memory :=
+  | (b : bytes) (op value top x y : u32) : u32 -> match op with
+    | 1  -> put_word b top value
+    | 2  -> 0
+    | 3  -> put_word b top y
+    | 4  -> put_word b (top - 4) x + put_word b (top - 8) y
+    | 13 -> 0
+    | 16 -> put_word b (top - 4) (get (b, y))
+    | 17 -> put (b, x, y)
+    | _  -> put_word b (top - 8) (calculated op x y)
+
+// How many operands an instruction takes, and how many it leaves.
+let takes :=
+  | 2                -> 1
+  | 3                -> 1
+  | 13               -> 1
+  | 16               -> 1
+  | 19               -> 1
+  | 4                -> 2
+  | 17               -> 2
+  | (op : u32) : u32 -> 2 * calculates op
+
+let leaves :=
+  | 1                -> 1
+  | 16               -> 1
+  | 18               -> 1
+  | 3                -> 2
+  | 4                -> 2
+  | (op : u32) : u32 -> calculates op
+
+// Add to Lt are the instructions 5 to 11.
+let calculates :=
+  | (op : u32) : u32 -> match op - 5 < 7 with
+    | true  -> 1
+    | false -> 0
+
+let calculated :=
+  | (op x y : u32) : u32 -> match op with
+    | 5             -> x + y
+    | 6             -> x - y
+    | 7             -> x * y
+    | 8             -> x / y
+    | 9             -> x % y
+    | 10 when x = y -> 1
+    | 11 when x < y -> 1
+    | _             -> 0
+
+// Whether an instruction with enough operands and room traps. Behind the last
+// record is no instruction, which counts as 20 here.
+let faults :=
+  | (op x y calls : u32) : bool -> match op with
+    | 8               -> y = 0
+    | 9               -> y = 0
+    | 14              -> calls = 4096
+    | 15              -> calls = 0
+    | 16              -> 1048575 < y
+    | 17 when 255 < y -> true
+    | 17              -> 1048575 < x
+    | 19              -> 255 < y
+    | 20              -> true
+    | _               -> false
+
+let byte_of :=
+  | (input : bytes) (at : u32) : u32 -> match at < size input with
+    | true  -> get (input, at)
+    | false -> 4294967295
+
+// What a program with this much fuel writes, and whether it halts.
+let with_fuel :=
+  | (b : bytes) (run_end (ok, steps, written) : run_end) (fuel : u32)
+    : (bool, bytes) -> match fuel < steps with
+    | true  -> (false, machine_text b (written_by b fuel written))
+    | false -> (ok, machine_text b written)
+
+let machine_text :=
+  | (b : bytes) (n : u32) : bytes -> slice b machine_output (machine_output + n)
+
+let written_by :=
+  | (b : bytes) (fuel n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ when fuel < word b (machine_moments + 4 * n - 4) -> written_by b fuel (n - 1)
+    | _                                                  -> n
