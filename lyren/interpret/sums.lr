@@ -100,8 +100,9 @@ let value_height :=
 
 // A field owns its value, so it keeps no loan. A number takes the width of
 // the scalar that the field writes, see written_as, unless the field's
-// type is the sum's parameter, which names no scalar here. Such a number of
-// more than 32 bits, or below zero, has no width to print by, so it is
+// type is the sum's parameter, which names no scalar here. A type written
+// for the sum gives it one later, see sized_within. Such a number of more
+// than 32 bits, or below zero, has no width to print by, so it is
 // unsupported.
 let field_value :=
   | (b v : bytes) (sum ty argument : u32) : u32 -> (
@@ -125,6 +126,76 @@ let field_value :=
         | _ -> lacking v lacking_expression at
       | 19 -> lacking v lacking_loan at
       | _  -> held
+  )
+
+// The argument that a type gives a declared sum and the sum's declaration,
+// plus one, or zeros for any other type.
+let sum_argument :=
+  | (b v : bytes) (ty : u32) : (u32, u32) -> (
+    let head  := first_child b ty;
+    let found := match node_kind b ty == tree_apply with
+      | true  -> lookup_declaration b v head
+      | false -> 0;
+    match found with
+      | 0 -> (0, 0)
+      | _ -> match sum_declared b (run_declaration_value v (found - 1)) with
+        | 0 -> (0, 0)
+        | _ -> (next_sibling b head, found)
+  )
+
+// A type written for a sum, as shape u32, gives the numbers in fields of
+// the sum's parameter their scalar, as written_as gives a number its own,
+// so r + 1 adds as the checker typed it for the r of leaf r. The type ty
+// stands where the name bound, if not zero, means the type argument. A
+// field that names no parameter got its scalar where it was made. Only the
+// left part of a pair takes a native frame. Return whole.
+let sized_within :=
+  | (b v : bytes) (written bound argument value whole : u32) : u32 -> (
+    let ty := match written with
+      | 0 -> 0
+      | _ -> inside_parentheses b written;
+    let named := match true with
+      | _ when bound == 0 -> false
+      | _ when ty == 0    -> false
+      | _ when node_kind b ty == tree_name -> same_name b bound ty
+      | _                                  -> false;
+    match value_kind v value with
+      | _ when run_halted v -> whole
+      | _ when ty == 0      -> whole
+      | _ when named        -> sized_within b v argument 0 0 value whole
+      | 2 when bound == 0 -> match scalar_width b v ty with
+        | 0 -> whole
+        | _ -> (
+          let _ := written_as b v ty value;
+          whole
+        )
+      | 22 -> (
+        let _ := take_steps v 1;
+        let (given, sum) := sum_argument b v ty;
+        let known := match true with
+          | _ when bound == 0 -> given
+          | _ when given == 0 -> 0
+          | _ when opposite (node_kind b given == tree_name) -> 0
+          | _ when same_name b bound given -> argument
+          | _                              -> given;
+        let payload := value_second v value;
+        match sum with
+          | 0 -> whole
+          | _ when payload == 0 -> whole
+          | _ -> (
+            let field  := payload_written b v (value_first v value);
+            let clause := first_clause b (run_declaration_value v (sum - 1));
+            sized_within b v field (first_input b clause) known payload whole
+          )
+      )
+      | 23 -> (
+        let types := pair_in b ty;
+        let first := value_first v value;
+        let _     := sized_within b v types bound argument first whole;
+        let other := next_sibling b types;
+        sized_within b v other bound argument (value_second v value) whole
+      )
+      | _  -> whole
   )
 
 // The product in parentheses, or zero for any other node.

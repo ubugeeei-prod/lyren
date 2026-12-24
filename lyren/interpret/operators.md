@@ -78,7 +78,11 @@ not the first one. The width goes into the record, as `u8 n` writes it,
 so a call takes no new record, and the 5,555 calls of call_values still
 fit the 4,096 records. An input that writes its scalar gives the
 numeral it binds that width the same way, so `g 255 + 1` is an octet
-addition for `| (x : u8) -> x` too, which writes no result type. A
+addition for `| (x : u8) -> x` too, which writes no result type.
+A type written for a declared sum, as `shape u8`, also gives the numbers
+in fields of the sum's parameter their width, so `r + 1` for the r of
+`leaf r` wraps 255 to 0 at `shape u8` and gives 256 at `shape u32`
+([TYP.MATCH.129 to 131](../.x/tests/types/matches/payloads.lr)). A
 numeral carries no width of its own, as the checker types it by its
 context. When the left value is a numeral that no written type reached,
 as in `0 < n`, the right operand shows the width in the same ways, since
