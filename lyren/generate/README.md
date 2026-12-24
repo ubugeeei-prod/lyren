@@ -47,7 +47,8 @@ files follow in this order, one LF between files.
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option or a sum, read in place or consumed, one group per arm. |
-| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option or a sum, decides between arms that look inside a payload and binds an arm's names. |
+| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option or a sum and binds an arm's names. |
+| | [decisions.lyr](decisions.lyr) decides between arms that look inside a payload. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
