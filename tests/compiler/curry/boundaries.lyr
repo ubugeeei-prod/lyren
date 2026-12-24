@@ -1,7 +1,27 @@
+let case_count := 46
+
+let sample :=
+  | (id : u32) : (bytes, action, bytes) -> match id with
+    | _ when id < 5  -> calls id
+    | _ when id < 14 -> prefixes id
+    | _ when id < 23 -> locals id
+    | _ when id < 27 -> entries id
+    | _ when id = 27 -> facts 0
+    | _ when id < 32 -> widths id
+    | _ when id < 38 -> effects id
+    | _              -> types id
+
+let widths :=
+  | (id : u32) : (bytes, action, bytes) -> match id with
+    | 28 -> program (wide "") "A"
+    | 29 -> (wide "let spare := 0; ", reject, "E16@218\n")
+    | 30 -> program (regions 30) "D"
+    | _  -> (regions 31, reject, "E16@90\n")
+
 // first + 60 wildcards + last fills the callee. The caller stores its
 // own argument and a 61-word prefix. One more local must fail there.
 let wide :=
-  | (extra : bytes) -> (
+  | (extra : bytes) : bytes -> (
     let head := join
       "let add := | (first "
       (repeat "_ " 60)
@@ -14,7 +34,7 @@ let wide :=
 // The byte regions each occupy two words. A shared argument list can
 // fit 30 of them and two scalars, but 31 leave no room for a scalar.
 let regions :=
-  | (count : u32) -> (
+  | (count : u32) : bytes -> (
     let head := join
       "let sum := | (buf "
       (repeat "_ " (count - 1))
@@ -26,17 +46,19 @@ let regions :=
     append_bytes head call
   )
 
-let widths :=
+let effects :=
   | (id : u32) : (bytes, action, bytes) -> match id with
-    | 28 -> program (wide "") "A"
-    | 29 -> (wide "let spare := 0; ", reject, "E16@218\n")
-    | 30 -> program (regions 30) "D"
-    | _  -> (regions 31, reject, "E16@90\n")
+    | 32 -> program (branches 0) "ABCDEABEFACFABG"
+    | 33 -> run_with (unused 0) "A\x00" "\x00\xff"
+    | 34 -> program (mutation 0) "BCA"
+    | 35 -> (failing 0, execute ("", 1), "A")
+    | 36 -> run_with (failing 0) "C" "ACBB"
+    | _  -> program (tail 0) "B"
 
 // Writes A, B and C happen at capture time, before D. Each final
 // argument is evaluated before the body writes its three stored bytes.
 let branches :=
-  | (_ : u32) -> (
+  | (_ : u32) : bytes -> (
     let head := join
       "let show := | (x y z : u32) -> (\n"
       "  let a := write x;\n  let b := write y;\n  write z\n)\n"
@@ -53,13 +75,13 @@ let branches :=
   )
 
 let unused :=
-  | (_ : u32) -> join
+  | (_ : u32) : bytes -> join
     "let add := | (x y : u32) -> write (x + y)\n"
     "let main := | (_ : u32) -> (let f := add (read 0);\n"
     "  let byte := write (read 0); write ((read 0) % 256))"
 
 let mutation :=
-  | (_ : u32) -> (
+  | (_ : u32) : bytes -> (
     let head := join
       "let at := | (buf : bytes) (i : u32) -> get (buf, i)\n"
       "let main := | (_ : u32) -> (\n"
@@ -71,13 +93,13 @@ let mutation :=
 
 // At EOF the second argument traps before the third argument or the body.
 let failing :=
-  | (_ : u32) -> join
+  | (_ : u32) : bytes -> join
     "let send := | (x y z : u32) -> write z\n"
     "let main := | (_ : u32) -> (let f := send (write 65);\n"
     "  f (write (read 0)) (write 66))"
 
 let tail :=
-  | (_ : u32) -> (
+  | (_ : u32) : bytes -> (
     let head := join
       "let swap := | (n x y : u32) : u32 ->\n"
       "  match n = 0 with\n"
@@ -86,32 +108,6 @@ let tail :=
       "    | false -> (let next := swap (n - 1) y; next x)\n"
       "let main := | (_ : u32) -> write (swap 10001 65 66)"
   )
-
-let effects :=
-  | (id : u32) : (bytes, action, bytes) -> match id with
-    | 32 -> program (branches 0) "ABCDEABEFACFABG"
-    | 33 -> run_with (unused 0) "A\x00" "\x00\xff"
-    | 34 -> program (mutation 0) "BCA"
-    | 35 -> (failing 0, execute ("", 1), "A")
-    | 36 -> run_with (failing 0) "C" "ACBB"
-    | _  -> program (tail 0) "B"
-
-// Same width is insufficient. Keep both nominal identities and the
-// grouping and order of fields when the last argument is supplied.
-let wrapped :=
-  | (value : bytes) -> (
-    let head := join
-      "let a := new u32\nlet b := new u32\n"
-      "let add := | (a x : a) (a y : a) -> x + y\n"
-      "let main := | (_ : u32) -> (let f := add (a 64); write (f ";
-    join head value "))"
-  )
-
-let grouped :=
-  | (value : bytes) -> join
-    "let pick := | (x : u32) (ok : bool, y : u32) -> x + y\n"
-    "let main := | (_ : u32) -> (let f := pick 64; write (f "
-    (append_bytes value "))")
 
 let types :=
   | (id : u32) : (bytes, action, bytes) -> match id with
@@ -124,15 +120,19 @@ let types :=
     | 44 -> (grouped "(true, false)", reject, "E11@122\n")
     | _  -> (grouped "(1, true)", query 1, "E11@118\n")
 
-let case_count := 46
+// Same width is insufficient. Keep both nominal identities and the
+// grouping and order of fields when the last argument is supplied.
+let wrapped :=
+  | (value : bytes) : bytes -> (
+    let head := join
+      "let a := new u32\nlet b := new u32\n"
+      "let add := | (a x : a) (a y : a) -> x + y\n"
+      "let main := | (_ : u32) -> (let f := add (a 64); write (f ";
+    join head value "))"
+  )
 
-let sample :=
-  | (id : u32) : (bytes, action, bytes) -> match id with
-    | _ when id < 5  -> calls id
-    | _ when id < 14 -> prefixes id
-    | _ when id < 23 -> locals id
-    | _ when id < 27 -> entries id
-    | _ when id = 27 -> facts 0
-    | _ when id < 32 -> widths id
-    | _ when id < 38 -> effects id
-    | _              -> types id
+let grouped :=
+  | (value : bytes) : bytes -> join
+    "let pick := | (x : u32) (ok : bool, y : u32) -> x + y\n"
+    "let main := | (_ : u32) -> (let f := pick 64; write (f "
+    (append_bytes value "))")

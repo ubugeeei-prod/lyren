@@ -5,25 +5,6 @@ let action := (
   | query u32
 )
 
-let join :=
-  | (a b c : bytes) -> append_bytes a (append_bytes b c)
-
-let run_with :=
-  | (source input answer : bytes) -> (source, execute (input, 0), answer)
-
-let program :=
-  | (source answer : bytes) -> run_with source "" answer
-
-let addition :=
-  | (parameters arguments : bytes) -> (
-    let head := join
-      "let add := | ("
-      parameters
-      " : u32) : u32 -> x + y\n";
-    join head "let main := | (_ : u32) -> write (add "
-      (append_bytes arguments ")")
-  )
-
 // The first three must also produce identical images. Products take
 // one argument even when the frame layout is identical to two inputs.
 let calls :=
@@ -34,8 +15,40 @@ let calls :=
     | 3 -> (addition "x : u32, y" "1 2", reject, "E11@87\n")
     | _ -> (addition "x y" "(1, 2)", reject, "E11@84\n")
 
+let program :=
+  | (source answer : bytes) : (bytes, action, bytes) -> run_with source "" answer
+
+let run_with :=
+  | (source input answer : bytes) : (bytes, action, bytes) ->
+    (source, execute (input, 0), answer)
+
+let addition :=
+  | (parameters arguments : bytes) : bytes -> (
+    let head := join
+      "let add := | ("
+      parameters
+      " : u32) : u32 -> x + y\n";
+    join head "let main := | (_ : u32) -> write (add "
+      (append_bytes arguments ")")
+  )
+
+let join :=
+  | (a b c : bytes) : bytes -> append_bytes a (append_bytes b c)
+
+let prefixes :=
+  | (id : u32) : (bytes, action, bytes) -> match id with
+    | 5  -> run_with (reuse "+") "\x01\x02\x03" "\x03\x04\x05"
+    | 6  -> run_with (reuse "-") "FD\x03" "DCA"
+    | 7  -> program (scopes 0) "\x08"
+    | 8  -> program (staged "alias " "2") "DA"
+    | 9  -> (staged "alias " "false", reject, "E11@347\n")
+    | 10 -> (staged "" "2", reject, "E11@290\n")
+    | 11 -> program (forward " : u32" "answer") "A"
+    | 12 -> (forward "" "answer", reject, "E28@45\n")
+    | _  -> (forward " : u32" "false", reject, "E11@177\n")
+
 let reuse :=
-  | (op : bytes) -> (
+  | (op : bytes) : bytes -> (
     let head    := join "let add := | (x y : u32) -> x " op " y\n";
     let capture := join
       "let main := | (_ : u32) -> (\n"
@@ -48,7 +61,7 @@ let reuse :=
   )
 
 let scopes :=
-  | (_ : u32) -> (
+  | (_ : u32) : bytes -> (
     let functions := append_bytes
       "let add := | (x y : u32) : u32 -> x + y\n"
       "let sub := | (x y : u32) : u32 -> x - y\n";
@@ -60,7 +73,7 @@ let scopes :=
   )
 
 let staged :=
-  | (constructor second : bytes) -> (
+  | (constructor second : bytes) : bytes -> (
     let signature := join
       "let payload := new (bytes, u32)\nlet alias := payload\n"
       "let pick := | (payload (buf, pos) : alias) (x y : u32) "
@@ -81,7 +94,7 @@ let staged :=
   )
 
 let forward :=
-  | (result value : bytes) -> (
+  | (result value : bytes) : bytes -> (
     let head := join
       "let main := | (_ : u32) -> (let run := count 10000; write (run 65))\n"
       "let count := | (n answer : u32)"
@@ -91,26 +104,6 @@ let forward :=
       value
       "\n  | false -> count (n - 1) answer";
     append_bytes head body
-  )
-
-let prefixes :=
-  | (id : u32) : (bytes, action, bytes) -> match id with
-    | 5  -> run_with (reuse "+") "\x01\x02\x03" "\x03\x04\x05"
-    | 6  -> run_with (reuse "-") "FD\x03" "DCA"
-    | 7  -> program (scopes 0) "\x08"
-    | 8  -> program (staged "alias " "2") "DA"
-    | 9  -> (staged "alias " "false", reject, "E11@347\n")
-    | 10 -> (staged "" "2", reject, "E11@290\n")
-    | 11 -> program (forward " : u32" "answer") "A"
-    | 12 -> (forward "" "answer", reject, "E28@45\n")
-    | _  -> (forward " : u32" "false", reject, "E11@177\n")
-
-let invalid :=
-  | (body diagnostic : bytes) -> (
-    let head := append_bytes
-      "let add := | (x y : u32) -> x + y\n"
-      "let main := | (inc : u32) -> (";
-    (join head body ")", reject, diagnostic)
   )
 
 let locals :=
@@ -125,10 +118,13 @@ let locals :=
     | 21 -> invalid "write (add 1)" "E21@77\n"
     | _  -> invalid "let pair := (add 1, 2); 0" "E21@84\n"
 
-let repeat :=
-  | (piece : bytes) (n : u32) : bytes -> match n with
-    | 0 -> ""
-    | _ -> append_bytes piece (repeat piece (n - 1))
+let invalid :=
+  | (body diagnostic : bytes) : (bytes, action, bytes) -> (
+    let head := append_bytes
+      "let add := | (x y : u32) -> x + y\n"
+      "let main := | (inc : u32) -> (";
+    (join head body ")", reject, diagnostic)
+  )
 
 let entries :=
   | (id : u32) : (bytes, action, bytes) -> match id with
@@ -140,6 +136,11 @@ let entries :=
       let source := join "let main := | (" names ": u32) -> 0";
       (source, reject, "E16@141\n")
     )
+
+let repeat :=
+  | (piece : bytes) (n : u32) : bytes -> match n with
+    | 0 -> ""
+    | _ -> append_bytes piece (repeat piece (n - 1))
 
 // Check both occurrences of pick and f, including their source offsets.
 let facts :=
