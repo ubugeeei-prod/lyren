@@ -1,3 +1,19 @@
+let json_phase := (
+  | need_value
+  | need_key
+  | after_value
+)
+
+let parse_json :=
+  | (source : bytes) -> (
+    let stack := alloc 128;
+
+    // A scalar root has no closing delimiter. Collections overwrite
+    // slot zero once, even when they close immediately.
+    let _ := put (stack, 0, 0);
+    json_walk source stack need_value 0 0 0
+  )
+
 // Lab H only needs the number of direct children of the root array.
 // Lab A can revisit the original bytes in order after a successful scan.
 let json_result := (
@@ -5,46 +21,6 @@ let json_result := (
   | other_json
   | invalid_json (u32, bytes)
 )
-
-let json_spaces :=
-  | (source : bytes) (i : u32) : u32 -> match json_byte source i with
-    | 9  -> json_spaces source (i + 1)
-    | 10 -> json_spaces source (i + 1)
-    | 13 -> json_spaces source (i + 1)
-    | 32 -> json_spaces source (i + 1)
-    | _  -> i
-
-// Leave repeated keys in the input. The exercise represents an object
-// as an ordered list of pairs, so a later key never replaces an earlier one.
-let json_key :=
-  | (source : bytes) (i : u32) -> match json_byte source i with
-    | 34 -> (
-      let step := json_string source (i + 1);
-      match step with
-        | json_error _  -> step
-        | token_end end -> (
-          let colon := json_spaces source end;
-          match json_byte source colon with
-            | 58 -> token_end (colon + 1)
-            | _  -> json_error (colon, "colon")
-        )
-    )
-    | _  -> json_error (i, "quote")
-
-let json_phase := (
-  | need_value
-  | need_key
-  | after_value
-)
-
-let child_phase :=
-  | (125 : u32) -> need_key
-  | (_   : u32) -> need_value
-
-let closing_byte :=
-  | (91  : u32) -> 93
-  | (123 : u32) -> 125
-  | (_   : u32) -> 0
 
 // One byte per open collection keeps the 128-level limit independent
 // of call stack space. Count a child only when it has finished at depth 1.
@@ -94,12 +70,36 @@ let json_walk :=
         )
   )
 
-let parse_json :=
-  | (source : bytes) -> (
-    let stack := alloc 128;
+let json_spaces :=
+  | (source : bytes) (i : u32) : u32 -> match json_byte source i with
+    | 9  -> json_spaces source (i + 1)
+    | 10 -> json_spaces source (i + 1)
+    | 13 -> json_spaces source (i + 1)
+    | 32 -> json_spaces source (i + 1)
+    | _  -> i
 
-    // A scalar root has no closing delimiter. Collections overwrite
-    // slot zero once, even when they close immediately.
-    let _ := put (stack, 0, 0);
-    json_walk source stack need_value 0 0 0
-  )
+// Leave repeated keys in the input. The exercise represents an object
+// as an ordered list of pairs, so a later key never replaces an earlier one.
+let json_key :=
+  | (source : bytes) (i : u32) : json_step -> match json_byte source i with
+    | 34 -> (
+      let step := json_string source (i + 1);
+      match step with
+        | json_error _  -> step
+        | token_end end -> (
+          let colon := json_spaces source end;
+          match json_byte source colon with
+            | 58 -> token_end (colon + 1)
+            | _  -> json_error (colon, "colon")
+        )
+    )
+    | _  -> json_error (i, "quote")
+
+let closing_byte : u32 -> u32 :=
+  | 91  -> 93
+  | 123 -> 125
+  | _   -> 0
+
+let child_phase : u32 -> json_phase :=
+  | 125 -> need_key
+  | _   -> need_value

@@ -5,32 +5,23 @@ let json_step := (
   | json_error (u32, bytes)
 )
 
+let json_scalar :=
+  | (source : bytes) (i : u32) -> (
+    let byte := json_byte source i;
+    match byte with
+      | 34  -> json_string source (i + 1)
+      | 45  -> json_number source i
+      | 102 -> json_literal source "false" i 0
+      | 110 -> json_literal source "null"  i 0
+      | 116 -> json_literal source "true"  i 0
+      | _ when (byte - 48) < 10 -> json_number source i
+      | _                       -> json_error (i, "value")
+  )
+
 let json_byte :=
-  | (source : bytes) (i : u32) -> match i with
+  | (source : bytes) (i : u32) : u32 -> match i with
     | _ when i < size source -> get (source, i)
     | _                      -> 256
-
-// Four hex digits spell a code unit. When one of them is wrong, the caller
-// names the start of the escape, not the digit.
-let hex_digits := (
-  | code_unit u32
-  | wrong_digit
-)
-
-let json_hex :=
-  | (source : bytes) (i left value : u32) : hex_digits -> match left with
-    | 0 -> code_unit value
-    | _ -> (
-      let byte  := json_byte source i;
-      let digit := match byte with
-        | _ when (byte - 48) < 10 -> byte - 48
-        | _ when (byte - 65) < 6  -> byte - 55
-        | _ when (byte - 97) < 6  -> byte - 87
-        | _                       -> 16;
-      match digit with
-        | 16 -> wrong_digit
-        | _  -> json_hex source (i + 1) (left - 1) ((value * 16) + digit)
-    )
 
 // Return both the scalar and the next source position. A pair consumes
 // twelve source bytes but represents one character in the decoded text.
@@ -38,44 +29,6 @@ let json_escape := (
   | decoded (u32, u32)
   | bad_escape (u32, bytes)
 )
-
-let low_surrogate :=
-  | (source : bytes) (i high : u32) -> match json_hex source i 4 0 with
-    | wrong_digit   -> bad_escape (i, "hex")
-    | code_unit low -> (
-      let base := 65536 + ((high - 55296) * 1024);
-      match low with
-        | _ when (low - 56320) < 1024 -> decoded (base + (low - 56320), i + 4)
-        | _                           -> bad_escape (i, "low surrogate")
-    )
-
-let unicode_escape :=
-  | (source : bytes) (i : u32) -> match json_hex source i 4 0 with
-    | wrong_digit    -> bad_escape (i, "hex")
-    | code_unit high -> (
-      let next := i + 4;
-      match high with
-        | _ when (high - 56320) < 1024 -> bad_escape (i, "unpaired surrogate")
-        | _ when (high - 55296) < 1024 ->
-          match json_byte source next with
-            | 92 when (json_byte source (next + 1)) = 117 ->
-              low_surrogate source (next + 2) high
-            | _ -> bad_escape (next, "low surrogate")
-        | _                            -> decoded (high, next)
-    )
-
-let read_escape :=
-  | (source : bytes) (i : u32) -> match json_byte source i with
-    | 34  -> decoded (34, i + 1)
-    | 47  -> decoded (47, i + 1)
-    | 92  -> decoded (92, i + 1)
-    | 98  -> decoded (8,  i + 1)
-    | 102 -> decoded (12, i + 1)
-    | 110 -> decoded (10, i + 1)
-    | 114 -> decoded (13, i + 1)
-    | 116 -> decoded (9,  i + 1)
-    | 117 -> unicode_escape source (i + 1)
-    | _   -> bad_escape (i, "escape")
 
 let json_string :=
   | (source : bytes) (i : u32) : json_step -> (
@@ -96,33 +49,70 @@ let json_string :=
       )
   )
 
-let json_digits :=
-  | (source : bytes) (i : u32) : u32 -> match i with
-    | _ when json_byte source i - 48 < 10 -> json_digits source (i + 1)
-    | _                                   -> i
+let read_escape :=
+  | (source : bytes) (i : u32) : json_escape -> match json_byte source i with
+    | 34  -> decoded (34, i + 1)
+    | 47  -> decoded (47, i + 1)
+    | 92  -> decoded (92, i + 1)
+    | 98  -> decoded (8,  i + 1)
+    | 102 -> decoded (12, i + 1)
+    | 110 -> decoded (10, i + 1)
+    | 114 -> decoded (13, i + 1)
+    | 116 -> decoded (9,  i + 1)
+    | 117 -> unicode_escape source (i + 1)
+    | _   -> bad_escape (i, "escape")
 
-let json_exponent :=
-  | (source : bytes) (i : u32) -> (
-    let start := match json_byte source i with
-      | 43 -> i + 1
-      | 45 -> i + 1
-      | _  -> i;
-    let end := json_digits source start;
-    match end - start with
-      | 0 -> json_error (start, "digit")
-      | _ -> token_end end
-  )
+// Four hex digits spell a code unit. When one of them is wrong, the caller
+// names the start of the escape, not the digit.
+let hex_digits := (
+  | code_unit u32
+  | wrong_digit
+)
 
-let after_mantissa :=
-  | (source : bytes) (end : u32) -> match json_byte source end with
-    | 69  -> json_exponent source (end + 1)
-    | 101 -> json_exponent source (end + 1)
-    | _   -> token_end end
+let unicode_escape :=
+  | (source : bytes) (i : u32) : json_escape -> match json_hex source i 4 0 with
+    | wrong_digit    -> bad_escape (i, "hex")
+    | code_unit high -> (
+      let next := i + 4;
+      match high with
+        | _ when (high - 56320) < 1024 -> bad_escape (i, "unpaired surrogate")
+        | _ when (high - 55296) < 1024 ->
+          match json_byte source next with
+            | 92 when (json_byte source (next + 1)) = 117 ->
+              low_surrogate source (next + 2) high
+            | _ -> bad_escape (next, "low surrogate")
+        | _                            -> decoded (high, next)
+    )
+
+let json_hex :=
+  | (source : bytes) (i left value : u32) : hex_digits -> match left with
+    | 0 -> code_unit value
+    | _ -> (
+      let byte  := json_byte source i;
+      let digit := match byte with
+        | _ when (byte - 48) < 10 -> byte - 48
+        | _ when (byte - 65) < 6  -> byte - 55
+        | _ when (byte - 97) < 6  -> byte - 87
+        | _                       -> 16;
+      match digit with
+        | 16 -> wrong_digit
+        | _  -> json_hex source (i + 1) (left - 1) ((value * 16) + digit)
+    )
+
+let low_surrogate :=
+  | (source : bytes) (i high : u32) : json_escape -> match json_hex source i 4 0 with
+    | wrong_digit   -> bad_escape (i, "hex")
+    | code_unit low -> (
+      let base := 65536 + ((high - 55296) * 1024);
+      match low with
+        | _ when (low - 56320) < 1024 -> decoded (base + (low - 56320), i + 4)
+        | _                           -> bad_escape (i, "low surrogate")
+    )
 
 // A leading zero ends the integer part immediately. The caller checks
 // the following delimiter, so 01 fails at the second digit.
 let json_number :=
-  | (source : bytes) (i : u32) -> (
+  | (source : bytes) (i : u32) : json_step -> (
     let start := match json_byte source i with
       | 45 -> i + 1
       | _  -> i;
@@ -141,22 +131,32 @@ let json_number :=
       | _                                    -> after_mantissa source decimal
   )
 
+let json_digits :=
+  | (source : bytes) (i : u32) : u32 -> match i with
+    | _ when json_byte source i - 48 < 10 -> json_digits source (i + 1)
+    | _                                   -> i
+
+let after_mantissa :=
+  | (source : bytes) (end : u32) : json_step -> match json_byte source end with
+    | 69  -> json_exponent source (end + 1)
+    | 101 -> json_exponent source (end + 1)
+    | _   -> token_end end
+
+let json_exponent :=
+  | (source : bytes) (i : u32) : json_step -> (
+    let start := match json_byte source i with
+      | 43 -> i + 1
+      | 45 -> i + 1
+      | _  -> i;
+    let end := json_digits source start;
+    match end - start with
+      | 0 -> json_error (start, "digit")
+      | _ -> token_end end
+  )
+
 let json_literal :=
   | (source word : bytes) (start j : u32) : json_step -> match j with
     | _ when j = (size word) -> token_end (start + j)
     | _ when (json_byte source (start + j)) = (get (word, j)) ->
       json_literal source word start (j + 1)
     | _ -> json_error (start, "value")
-
-let json_scalar :=
-  | (source : bytes) (i : u32) -> (
-    let byte := json_byte source i;
-    match byte with
-      | 34  -> json_string source (i + 1)
-      | 45  -> json_number source i
-      | 102 -> json_literal source "false" i 0
-      | 110 -> json_literal source "null"  i 0
-      | 116 -> json_literal source "true"  i 0
-      | _ when (byte - 48) < 10 -> json_number source i
-      | _                       -> json_error (i, "value")
-  )
