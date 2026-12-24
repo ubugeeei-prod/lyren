@@ -369,14 +369,15 @@ status.
   rejected compile, a failed or a trapped program, `fail oom`, another
   value, other entries or any other event before `heap` never earn a
   pass.
-- The generator reports a word in decimal, unit as `()`, an option of a
+- The generator reports an integer in decimal, unit as `()`, an option of a
   word as its constructor applies and text between quotes, and refuses
   any other value. It runs a text literal, decoded, rendered and spelled
-  as the evaluator decodes, renders and spells it, with holes of a word
-  or a text, as in
+  as the evaluator decodes, renders and spells it, with holes of an
+  integer or a text, as in
   `native heap 0 success value "hello Lyren", native pass` for
-  RUN.UNIT.002, so a native run of text stays `pending` only for a hole
-  of another type, as the `u8` of RUN.UNIT.020.
+  RUN.UNIT.002. Integers of at most 32 bits run, as the `u8` hole of
+  RUN.UNIT.020, and wider ones stay `pending`, as the `u64` of
+  RUN.NUM.648.
 
 ## The dependent checker
 
@@ -461,7 +462,7 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report}.lyr \
   lyren/syntax/{text,fragments}.lyr "$g/collect.lyr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
 cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.lyr \
-  "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,comparisons,bits,main}.lyr |
+  "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,comparisons,bits,integers,main}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
@@ -493,7 +494,7 @@ while read -r leaf <&3; do
         head -n 1 "$work/table" >> "$work/observed"
       elif printf V | cat - "$work/image" "$work/table" |
         "$work/generate" > "$work/program"; then
-        cat "$g/runtime.lyr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
+        cat "$g"/runtime{,_integers}.lyr "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
         "$work/native" | paste -s -d ' ' - >> "$work/observed"
       else

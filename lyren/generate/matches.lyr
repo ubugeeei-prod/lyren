@@ -5,8 +5,8 @@
 // the enclosing code holds. A destination therefore threads through the
 // selected arm, and no other arm requests anything.
 //
-// A word is matched against u32 numerals, then a final _ or name, which
-// binds the value for its arm. A bool is matched against true and false. An
+// An integer is matched against numerals of its type, then a final _ or name,
+// which binds the value for its arm. A bool is matched against true and false. An
 // option of a word is matched by its tag against some, whose name binds a
 // copy of the payload, and none. A local
 // of a declared sum is read through a shared loan: an arm names a
@@ -45,7 +45,7 @@ let match_value :=
     let _  := match true with
       | _ when generation_failed g -> 0
       | _ when first = 0           -> lacking g lacking_expression at
-      | _ when ty = type_word      -> check_arms g b first first
+      | _ when integer_type ty     -> check_arms g b ty first first
       | _ when ty = type_bool      -> check_options g b ty first 0 at
       | _ when ty = type_option    -> check_options g b ty first 0 at
       | _ when sum_kind ty -> check_variants g b (ty - type_sum_base) first first 0
@@ -157,30 +157,31 @@ let pattern_fields :=
     (left, sibling_of b left)
   )
 
-// Every arm of a word match is unguarded and has one pattern: a u32
-// numeral that no earlier arm names, or _ or a name, which must come
-// last. C0 refuses a repeated or an unreachable arm. A match that misses
-// a value is rejected for coverage, and a constructor, which matches no
-// word, for type.
+// Every arm of a match on an integer of type ty is unguarded and has one
+// pattern: a numeral of the type that no earlier arm names, or _ or a name,
+// which must come last. C0 refuses a repeated or an unreachable arm. A match
+// without that last arm misses a value and is rejected for coverage: the
+// 256 numerals that would cover a u8 are more than the generator's fuel
+// lets it compare. A constructor matches no number, a type error.
 let check_arms :=
-  | (g b : bytes) (first clause : u32) : u32 -> (
+  | (g b : bytes) (ty first clause : u32) : u32 -> (
     let stepped := generation_step g (node_start b clause);
     match stepped with
       | false -> 0
-      | true  -> check_arm g b first clause
+      | true  -> check_arm g b ty first clause
   )
 
 let check_arm :=
-  | (g b : bytes) (first clause : u32) : u32 -> (
+  | (g b : bytes) (ty first clause : u32) : u32 -> (
     let patterns := child_of b clause;
     let pattern  := child_of b patterns;
     let body     := sibling_of b patterns;
     let next     := sibling_of b clause;
     let at       := node_start b pattern;
-    let numeral  := node_kind b pattern = tree_number;
-    let (fit, _) := match numeral with
-      | true  -> literal_value b at (node_end b pattern) 0
-      | false -> (literal_fits, 0);
+    let numeral  := numeral_node b (unwrapped b pattern);
+    let fit      := match numeral with
+      | true  -> numeral_fit b ty (unwrapped b pattern)
+      | false -> literal_fits;
     let again := match numeral with
       | true  -> repeated g b pattern first clause
       | false -> false;
@@ -194,7 +195,7 @@ let check_arm :=
       | _ when opposite (fit = literal_fits)   -> lacking g lacking_expression at
       | _ when again    -> lacking g lacking_expression at
       | _ when next = 0 -> refuse g violated_coverage at
-      | _               -> check_arms g b first next
+      | _               -> check_arms g b ty first next
   )
 
 // A catch-all must be the last arm: C0 refuses the arms after it.
@@ -213,7 +214,7 @@ let repeated :=
       | false -> false
       | true  -> (
         let earlier := child_of b (child_of b clause);
-        let same    := match node_kind b earlier = tree_number with
+        let same    := match numeral_node b (unwrapped b earlier) with
           | false -> same_spelling b (denoted_name b earlier) (denoted_name b pattern)
           | true  -> same_numeral b earlier pattern;
         match same with
@@ -223,9 +224,9 @@ let repeated :=
 
 let same_numeral :=
   | (b : bytes) (left right : u32) : bool -> (
-    let (_, first) := literal_value b (node_start b left) (node_end b left) 0;
-    let (_, second) := literal_value b (node_start b right) (node_end b right) 0;
-    match node_kind b right = tree_number with
+    let (_, first) := numeral_bits b (unwrapped b left);
+    let (_, second) := numeral_bits b (unwrapped b right);
+    match numeral_node b (unwrapped b right) with
       | true  -> first = second
       | false -> false
   )
@@ -429,6 +430,7 @@ let lower_arms :=
     match clause with
       | 0 -> agreed
       | _ -> (
+        let _        := expect g b (sibling_of b (child_of b clause)) agreed;
         let ty       := lower_arm g b subject operand clause value;
         let body     := sibling_of b (child_of b clause);
         let at       := node_start b body;
@@ -478,7 +480,7 @@ let lower_arm :=
     let _ := store_word g 32 (unwind_count g);
     let _ := store_word g 40 (groups + 1);
     let _ := match true with
-      | _ when subject = type_word   -> bind_pattern g b pattern subject operand
+      | _ when integer_type subject  -> bind_pattern g b pattern subject operand
       | _ when subject = type_bool   -> bind_option  g b pattern subject operand
       | _ when subject = type_option -> bind_option  g b pattern subject operand
       | _ when consuming             -> hold_subject g b pattern operand takes
@@ -499,16 +501,17 @@ let lower_arm :=
       | false -> lacking g lacking_expression (node_start b body)
   )
 
-// S0 matches a numeral by its spelling, a constructor by its tag and a bool
+// S0 matches a numeral by its word, a constructor by its tag and a bool
 // by its word. The last arm, a catch-all or the last constructor that the
 // arms cover, is _ in S0, which needs no more: a name in a word match reads
 // the subject's operand instead of an S0 binding.
 let emit_pattern :=
   | (g b : bytes) (pattern next : u32) : u32 -> (
     let declared := find_declared g b pattern;
+    let numeral  := unwrapped b pattern;
     match true with
-      | _ when next = 0 -> emit_byte g 95
-      | _ when node_kind b pattern = tree_number -> emit_spelling g b pattern
+      | _ when next = 0               -> emit_byte g 95
+      | _ when numeral_node b numeral -> emit_operand g b numeral
       | _ when 0 < declared ->
         emit_decimal g (constructor_tag (declared_meaning g (declared - 1)))
       | _ when some_word b pattern -> emit_decimal g option_some

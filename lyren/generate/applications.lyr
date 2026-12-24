@@ -1,6 +1,6 @@
 // Applications: a constructor with its payload, a call with its arguments,
-// u32 of a word, the handler alloc of a provider and alloc.in with a
-// provider and an expression.
+// an integer type of a value of it, the handler alloc of a provider and
+// alloc.in with a provider and an expression.
 let lower_application :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let head      := first_child b node;
@@ -30,7 +30,8 @@ let lower_application :=
       | _                              -> apply_declared g b node
   )
 
-// A call takes all of its arguments. A constructor and u32 take one.
+// A call takes all of its arguments. A constructor and an integer type take
+// one.
 let apply_declared :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let head     := first_child b node;
@@ -42,24 +43,25 @@ let apply_declared :=
     let kind     := match declared with
       | 0 -> 0
       | _ -> declared_kind g index;
+    let scalar := integer_word b head;
     match true with
       | _ when kind = kind_function -> call_function g b index node
       | _ when 0 < more             -> failed_pair (lacking g lacking_input at)
       | _ when kind = kind_constructor -> match nullary g index with
         | true  -> mistyped g b argument
         | false -> construct g b index argument at
-      | _ when 0 < declared -> not_lowered g at
-      | _ when spelled b head 3 (packed 117 51 50 0) 0 -> lower_word g b argument
-      | _ when some_word b head  -> lower_some g b head     argument
-      | _ when log_word b head   -> lower_log  g b argument at
-      | _ when box_word b head   -> lower_box  g b argument at
+      | _ when 0 < declared      -> not_lowered g at
+      | _ when 0 < scalar        -> lower_integer g b argument scalar
+      | _ when some_word b head  -> lower_some    g b head     argument
+      | _ when log_word b head   -> lower_log     g b argument at
+      | _ when box_word b head   -> lower_box     g b argument at
       | _ when alloc_word b head -> alloc_handler g b argument
       | _                        -> failed_pair (out_of_scope g b head)
   )
 
-// Addition, subtraction and multiplication of two words wrap modulo 2^32,
-// as chapter 14 reduces unsigned operations modulo two to the width, and
-// so do S0's. The operands run left to right. Division, whose zero divisor
+// Addition, subtraction and multiplication of two integers of one type wrap
+// at its width, as chapter 14 asks, and S0's do so for a u32. The operands
+// run left to right. Division, whose zero divisor
 // chapter 16 traps or excludes by a nonzero witness, and the operators that
 // comparisons.lyr does not lower either are not read yet.
 let lower_infix :=
@@ -75,13 +77,15 @@ let lower_infix :=
       | _ when shifts operator              -> lower_shift      g b node
       | _ when opposite (wrapping operator) -> not_lowered g at
       | _ -> (
-        let (left_type, first) := lower g b left;
-        let (right_type, second) := lower g b right;
+        let ((left_type, first), (right_type, second)) := lower_operands g b left;
         match true with
           | _ when generation_failed g               -> (0, 0)
-          | _ when opposite (left_type = type_word)  -> mistyped g b left
-          | _ when opposite (right_type = type_word) -> mistyped g b right
-          | _ -> word_operation g b operator first second at
+          | _ when opposite (integer_type left_type) -> mistyped g b left
+          | _ when opposite (right_type = left_type) ->
+            failed_pair (mismatched g b right right_type left_type)
+          | _ when left_type = type_word ->
+            word_operation g b operator first second at
+          | _ -> sized_operation g b left_type operator first second at
       )
   )
 
@@ -158,8 +162,8 @@ let text_value :=
     | _                             -> (type_string, node)
 
 // A literal with holes renders each hole's value between its fragments, as
-// chapter 14 asks. The values come first, left to right, a word in decimal
-// as text_word renders it into a text of its own and a text as it is, and
+// chapter 14 asks. The values come first, left to right, an integer in
+// decimal as rendered_integer makes a text of its own and a text as it is, and
 // each waits on the unwind stack as a dead entry. Then text_open starts the
 // string, text_put copies each fragment and each value in source order and
 // text_close ends it, so nothing else builds in between. A hole of another
@@ -201,21 +205,11 @@ let hole_values :=
       let text := match true with
         | _ when generation_failed g -> 0
         | _ when is_text ty          -> operand
-        | _ when ty = type_word      -> rendered_word g b operand at
+        | _ when integer_type ty     -> rendered_integer g b ty operand at
         | _                          -> lacking g lacking_expression at;
       let _ := push_unwind g 0 text at;
       hole_values g b (next_sibling b hole) (count + 1)
     )
-
-let rendered_word :=
-  | (g b : bytes) (operand at : u32) : u32 -> (
-    let text := fresh_variable g at;
-    let _    := emit_binding g text;
-    let _    := emit_text g "text_word m ";
-    let _    := emit_operand g b operand;
-    let _    := emit_byte g 59;
-    text
-  )
 
 // text_put of the fragment before hole, then of the hole's value, the
 // unwind stack's entry, and so on, then of the last fragment. A fragment
@@ -250,16 +244,6 @@ let emit_put :=
   | (g : bytes) (at : u32) : u32 -> (
     let _ := reserve_wildcard g at;
     emit_on_line g 0 "let _ := text_put m "
-  )
-
-// u32 applied to a word is that word. It requests nothing.
-let lower_word :=
-  | (g b : bytes) (argument : u32) : (u32, u32) -> (
-    let (ty, operand) := lower g b argument;
-    match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when ty = type_word      -> (ty, operand)
-      | _                          -> mistyped g b argument
   )
 
 // A declared provider used as a value is its number in a variable.
@@ -451,6 +435,7 @@ let lower_arguments :=
     | _ when argument = 0 -> lacking g lacking_input at
     | _ -> (
       let (_, expected) := typed_input g b pattern;
+      let _ := expect g b argument expected;
       let (ty, operand) := argument_value g b argument early;
       let words  := words_of ty;
       let action := held_action ty;

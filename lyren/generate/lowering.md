@@ -70,6 +70,31 @@ value. Status 1 means it failed and already dropped what it held.
   negates `b < a`:
   `let v3 := match v2 < v1 with | true -> 0 | false -> 1;`. `!a` is
   `1 - a`.
+- **Integers.** A value of `u8`, `u16`, `i8`, `i16` or `i32` is one S0
+  word, so it passes, returns and binds as a `u32` does. An unsigned one
+  is its number. A signed one is its bits in two's complement, extended by
+  copies of its sign bit to the whole word: -3 is 4294967293 at all three
+  types. Equal numbers have equal words, so a match compares words. The low
+  bits of a sum, a difference and a product do not depend on the bits above
+  them, so S0's operator gives them and the result is cut to the width:
+  `(v1 + v2) % 256` for a `u8` and `(v1 + v2 + 128) % 256 - 128` for an
+  `i8`, which moves its numbers up by half the range, cuts and moves them
+  back. An `i32` fills the word. Adding 2147483648 to both operands of a
+  signed comparison puts the negative numbers below the others for S0's
+  unsigned `<`: `match v1 + 2147483648 < v2 + 2147483648 with`.
+- **Numerals.** A numeral has the type it is checked against, and its sign
+  counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
+  while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,
+  an input, a local's written type and an integer type such as `u8` check
+  their value, through parentheses, the end of a sequence, the body of a
+  scope and the arms of a match. Of two operands one that is no numeral
+  gives the type, as `u8` in `256 - u8 1`, a type error at `256`. A later
+  arm of a match is checked against the type of the earlier ones. A numeral
+  that nothing types is a `u32`, as is `1 + 2`, and a negative one is
+  unsupported. The checker does not read `let n := 3;` and `1 + 2`, since
+  full Lyren solves their types from their uses. The generator reads them
+  as words, and once it did, two integer types that differ are unsupported
+  instead of rejected, as in `u8 1 + n`.
 - **Bits.** S0 has no operator on bits, so they become its arithmetic.
   `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
   mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,
@@ -104,8 +129,9 @@ value. Status 1 means it failed and already dropped what it held.
   `(text_of m N "a\x09b")`.
 - **Holes.** A literal with holes makes a new `string` each time it runs,
   each hole's value rendered between its fragments, as chapter 14 asks.
-  The values come first, left to right: a word in decimal, which
-  `text_word` renders into a text of its own, and a text as it is. Then
+  The values come first, left to right: an integer in decimal,
+  which `text_word` or `text_signed` renders into a text of its own, and a
+  text as it is. Then
   `text_open` starts the string, `text_put` copies each fragment and each
   value in source order and `text_close` ends it, so nothing else builds
   in between and the string lies in one piece. A fragment is a text under

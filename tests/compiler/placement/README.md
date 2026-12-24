@@ -323,6 +323,26 @@ generator refuses is listed with its verdict, as a case is.
 | bit_width | `u32 1 << 32`. | rejected type at `32` |
 | bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
 | bit_right | `u32 1 & true`. | rejected type at `true` |
+| int_wrap | `+`, `-` and `*` at each width, through inputs and results. | eight logs from `log 44` to `log 2147483647`, then `value -128` |
+| int_order | Signed and unsigned orders of the same bits, with a numeral on either side. | `value true` |
+| int_match | Negative numeral patterns and a final name of an `i8`. | `log 127`, `log 0`, `log -100`, then `value 97` |
+| int_numerals | A numeral typed through parentheses, a sequence, a match and a written local. | five logs, then `value 65535` |
+| int_tail | 256 tail calls that count a `u8` round to zero. | `value 256` |
+| int_wide | `i8 128`. | rejected type at `128` |
+| int_negative | `u16 (-1)`. | rejected type at the numeral |
+| int_mixed | `i8 1 * u8 2`. | rejected type at `u8` |
+| int_word | `u8 (u32 3)`. | rejected type at `u32` |
+| int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
+| int_guessed | `u8 1 + n` after `let n := 3;`. | unsupported expression at `n` |
+| int_arm | The pattern `(-129)` of an `i8`. | rejected type at the pattern |
+| int_twice | The patterns `0` and `(-0)`. | unsupported expression at the second |
+| int_cover | One arm of an `i8`. | rejected coverage at `3` |
+| int_option | `some (u8 3)`. | unsupported instance at `u8` |
+| int_hex | `u8 0xff`. | unsupported expression at `0xff` |
+| int_field | A constructor's field of type `u8`. | unsupported field at `u8` |
+| int_bits | `u8 5 & 1`: bits are read at `u32` alone. | unsupported expression at `u8` |
+| int_not | `~(i16 5)`. | unsupported expression at `i16` |
+| int_shift | `u8 5 << 1`. | unsupported expression at `u8` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -344,7 +364,14 @@ match's type. text_applied and text_hole_str are unsupported there too,
 at the same offsets. It accepts typed_word, typed_text, typed_match and
 typed_provider, and the runs of the first two give the same values and
 log, and it rejects typed_mismatch and typed_string at the generator's
-offsets. text_built matches its numerals, which the checker
+offsets. It accepts the first four int programs, int_option, int_hex and
+int_field, whose runs give the same values and logs, does not read the
+recursion of int_tail, and rejects
+int_wide, int_negative, int_mixed, int_word and int_arm at the
+generator's offsets, or at the parenthesis before one, and int_cover at
+its `match`. int_two and int_twice are unsupported there too, and so is
+int_guessed, already at its `let`. It leaves int_bits, int_not and
+int_shift unsupported as well. text_built matches its numerals, which the checker
 does not read yet. It accepts signed_texts and signed_word, whose runs
 give the same values, and signed_effects, whose effects the generator
 does not read, and rejects signed_input and signed_result for type at
@@ -375,6 +402,10 @@ Each of these changes made the replay fail when it was tried.
 - A local's written type goes unchecked: typed_mismatch prints
   `value 4`.
 - A sum's argument goes unread: typed_instance prints `value 3`.
+- A signed result is cut like an unsigned one: int_wrap logs 200 for -56.
+- Signed numbers compare as they are: int_order prints `value false`.
+- Two integer types that differ are always rejected: int_guessed is
+  rejected for type.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
