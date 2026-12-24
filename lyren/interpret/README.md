@@ -624,8 +624,9 @@ choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes
 the same place exclusively, which needs the liveness of that binding,
 since a clause value that no later use reaches keeps no live loan. The
-checker accepts the kept readers that the evaluator ends with invalid 6,
+checker rejects the kept readers that the evaluator ends with invalid 6,
 a call's own input and a pending future of its caller or of a moved
 place's frame. Nor does the evaluator see that a local which views `x`
 is read after `bump x` took `x` exclusively, as in `let v := view x;
-bump x; size v`, which the checker accepts too, so that run completes.
+bump x; size v`, so that run completes, although the checker
+[rejects it](../elaborate/loans.md) at `x`.
