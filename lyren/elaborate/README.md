@@ -102,7 +102,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-145,100 bytes and 37,600 tokens, the settling filter 54,600 bytes
+146,400 bytes and 37,800 tokens, the settling filter 54,900 bytes
 and 15,100 tokens, and the parse filter 81,400 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -284,9 +284,11 @@ element of another yet.
 lends `xs` while the index runs. By
 [chapter 30](../.x/spec/30-execution.md#operation-preconditions) the index is
 below the length. A numeral or a `fin m` settles that: `xs[3]` of an
-`array u8 3` is a type error, also where the program never reads it. A
-`u32` index is unsupported, since no guard gives evidence here and nothing
-checks a bound at run time. Indexing a text is a type error, by
+`array u8 3` is a type error, also where the program never reads it. Any
+other integer needs a guard around it or a mask that proves the bound, as
+an explicit conversion does: `n when n < 4 -> xs[n]`, `xs[i & 3]`, and for a
+signed `n` also `n >= 0`. Without a proof it is unsupported, since nothing
+checks a bound at run time yet. Indexing a text is a type error, by
 [chapter 14](../.x/spec/14-data.md#text-representations). No chapter says
 whether an array copies, so a second use by value is unsupported, as it is for
 a sum. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
