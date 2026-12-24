@@ -1,39 +1,55 @@
 // Recover immutable snapshots from the host by URI. The two edit buffers
 // alternate so a failed range or stale version cannot modify saved bytes.
-// Snapshot addresses are nonzero. Zero means outside the document or
-// inside a surrogate pair, which invalidates edits but gives no hover.
-let offset :=
-  | (b : bytes) (i end line col : u32) : u32 -> match true with
-    | _ when end < i        -> 0
-    | _ when line + col = 0 -> i
-    | _ when i = end        -> 0
-    | _ -> (
-      let advance := line_break b i end;
-      let x       := get (b, i);
-      match line with
-        | 0 when 0 < advance   -> 0
-        | 0 when col < units x -> 0
-        | 0 -> offset b (i + stride x) end 0 (col - units x)
-        | _ when advance = 0 -> offset b (i + 1) end line col
-        | _                  -> offset b (i + advance) end (line - 1) col
-    )
 
-let position : (bytes, u32, u32, u32) -> u32 :=
+// Where a position of a request points: nowhere, since its fields are no
+// line and column, outside the document or inside a surrogate pair, which
+// invalidates edits but gives no hover, or at an address of the snapshot.
+let place_in_text := (
+  | malformed
+  | outside
+  | inside u32
+)
+
+let offset :=
+  | (b : bytes) (i end line col : u32) : place_in_text -> match line with
+    | _ when end < i        -> outside
+    | _ when line + col = 0 -> inside i
+    | _ when i = end        -> outside
+    | 0 -> (
+      let x := get (b, i);
+      match x with
+        | 10 -> outside
+        | 13 -> outside
+        | _ when col < units x -> outside
+        | _                    -> offset b (i + stride x) end 0 (col - units x)
+    )
+    | _ -> match get (b, i) with
+      | 10 -> offset b (i + 1) end (line - 1) col
+      | 13 -> offset b (i + line_break b i end) end (line - 1) col
+      | _  -> offset b (i + 1) end line col
+
+let position : (bytes, u32, u32, u32) -> place_in_text :=
   | (b, src, end, pos) -> (
     let line := unsigned b (field b pos (bytes "line"));
     let col  := unsigned b (field b pos (bytes "character"));
-    match true with
-      | _ when 2147483647 < line -> 4294967295
-      | _ when 2147483647 < col  -> 4294967295
+    match line with
+      | _ when 2147483647 < line -> malformed
+      | _ when 2147483647 < col  -> malformed
       | _                        -> offset b src end line col
   )
 
+// The address of a position that must point into the text.
+let address_of :=
+  | (at : place_in_text) : u32 -> match at with
+    | inside i  -> i
+    | outside   -> write 256
+    | malformed -> write 256
+
 let patch :=
   | (b : bytes) (src end dst range replacement : u32) : u32 -> (
-    let start        := position (b, src, end, field b range (bytes "start"));
-    let stop         := position (b, src, end, field b range (bytes "end"));
-    let valid        := require (0 < start);
-    let ordered      := require (start < stop + 1);
+    let start   := address_of (position (b, src, end, field b range (bytes "start")));
+    let stop    := address_of (position (b, src, end, field b range (bytes "end")));
+    let ordered := require (start < stop + 1);
     let bounded_stop := require (stop  < end  + 1);
     let n            := length b replacement;
     let new_size     := start - src + n + (end - stop);
@@ -114,12 +130,13 @@ let config_uri :=
 
 let snapshot : (bytes, u32, u32, u32, u32) -> u32 :=
   | (b, uri, version, src, end) -> (
-    let check := match true with
-      | _ when config_uri b uri           -> 7
-      | _ when next_source b uri          -> next_operation b
-      | _ when dependent_source b src end -> 8
-      | _ when suite_at b src end (bytes "env.test (") true -> 14
-      | _                                                   -> 6;
+    let check := match reader_of b uri with
+      | manifest_reader -> 7
+      | next_dialect    -> next_operation b
+      | first_dialect   -> match src with
+        | _ when dependent_source b src end -> 8
+        | _ when suite_at b src end (bytes "env.test (") true -> 14
+        | _                                                   -> 6;
     let action := write check;
     let stamp  := write_word version;
     send (b, src, end - src)
@@ -329,12 +346,11 @@ let symbols :=
 
 let math_reply :=
   | (b : bytes) (id params end : u32) -> (
-    let pos    := field b params (bytes "position");
-    let cursor := position (b, 520000, end, pos);
-    match cursor with
-      | 4294967295 -> invalid_position b id
-      | 0          -> success b 1 id (bytes "[]")
-      | _ -> (
+    let pos := field b params (bytes "position");
+    match position (b, 520000, end, pos) with
+      | malformed -> invalid_position b id
+      | outside   -> success b 1 id (bytes "[]")
+      | inside cursor -> (
         let start := mnemonic b cursor 0;
         match start with
           | 0 -> success b 1 id (bytes "[]")
@@ -378,32 +394,35 @@ let query_flags :=
     rich + asked * 2 + include
   )
 
+// The renderer gives the rows of a dependent source, and lyren types those
+// of any other.
+let rows_operation :=
+  | (b : bytes) (end : u32) : u32 -> match end with
+    | _ when dependent_source b 520000 end -> 13
+    | _                                    -> 12
+
 // Every query reads the rows of the name under the cursor. A cursor fits
 // in 17 bits and the query flags follow it. A definition or references
 // reply also needs the document URI after the ID and a tab.
 let query :=
-  | (b : bytes) (id params end uri asked : u32) : u32 -> (
-    let cursor := position (b, 520000, end, field b params (bytes "position"));
-    match cursor with
-      | 4294967295 -> invalid_position b id
-      | 0          -> success b 1 id (bytes "null")
-      | _ when cursor = end -> success b 1 id (bytes "null")
-      | _ -> (
-        let op := match dependent_source b 520000 end with
-          | true  -> 13
-          | false -> 12;
-        let _     := write op;
-        let flags := query_flags b params asked;
-        let _     := write_word (cursor - 520000 + flags * 131072);
-        let _     := identifier b id;
-        match asked - 1 < 2 with
-          | true  -> (
-            let _ := write 9;
-            quote b (start_at b uri + 1) (length b uri)
-          )
-          | false -> 0
-      )
-  )
+  | (b : bytes) (id params end uri asked : u32) : u32 ->
+    match position (b, 520000, end, field b params (bytes "position")) with
+      | malformed -> invalid_position b id
+      | outside   -> success b 1 id (bytes "null")
+      | inside cursor -> match cursor with
+        | _ when cursor = end -> success b 1 id (bytes "null")
+        | _ -> (
+          let _     := write (rows_operation b end);
+          let flags := query_flags b params asked;
+          let _     := write_word (cursor - 520000 + flags * 131072);
+          let _     := identifier b id;
+          match asked with
+            | _ when asked - 1 < 2 -> (
+              let _ := write 9;
+              quote b (start_at b uri + 1) (length b uri)
+            )
+            | _                    -> 0
+        )
 
 // Inlay hints read every row of the snapshot. Their cursor word holds
 // only the flags, and the first and last requested lines follow the
@@ -421,10 +440,7 @@ let hint_query :=
     match valid with
       | false -> failure b 1 id 32602 (bytes "Invalid range")
       | true  -> (
-        let op := match dependent_source b 520000 end with
-          | true  -> 13
-          | false -> 12;
-        let _ := write op;
+        let _ := write (rows_operation b end);
         let _ := write_word (query_flags b params 4 * 131072);
         let _ := identifier b id;
         let _ := write 9;
@@ -452,18 +468,19 @@ let fact_request :=
 // Neither a manifest nor a next-dialect source has facts to show yet.
 // next_hover answers hover for a next-dialect source before this.
 let unanswered :=
-  | (b : bytes) (uri method : u32) : bool -> match true with
-    | _ when next_source b uri -> fact_request b method
-    | _ when config_uri b uri  -> fact_request b method
-    | _                        -> false
+  | (b : bytes) (uri method : u32) : bool -> match reader_of b uri with
+    | manifest_reader -> fact_request b method
+    | next_dialect    -> fact_request b method
+    | first_dialect   -> false
 
 // Each dialect has its formatter: operation 10 runs fmt, and operation 17
 // runs fmt_next, the filter of lyren fmt --next.
 let format_request :=
   | (b : bytes) (uri id : u32) : u32 -> (
-    let _ := match next_source b uri with
-      | true  -> write 17
-      | false -> write 10;
+    let _ := match reader_of b uri with
+      | next_dialect    -> write 17
+      | manifest_reader -> write 10
+      | first_dialect   -> write 10;
     identifier b id
   )
 
