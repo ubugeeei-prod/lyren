@@ -85,13 +85,13 @@ let escaped :=
 // quote and the backslash stays as it is. Any other byte becomes a \x
 // escape, so no path can end the literal and continue as code.
 let path_literal :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
       let x := get (b, i);
-      let _ := match true with
-        | _ when x = 34      -> escaped x
-        | _ when x = 92      -> escaped x
+      let _ := match x with
+        | 34                 -> escaped x
+        | 92                 -> escaped x
         | _ when x - 32 < 95 -> write x
         | _                  -> escaped x;
       path_literal b (i + 1) end
@@ -160,9 +160,9 @@ let skip :=
     | _  -> i
 
 let trim :=
-  | (b : bytes) (p end : u32) : u32 -> match end = p with
-    | true  -> p
-    | false -> match get (b, end - 1) with
+  | (b : bytes) (p end : u32) : u32 -> match end - p with
+    | 0 -> p
+    | _ -> match get (b, end - 1) with
       | 32 -> trim b p (end - 1)
       | 9  -> trim b p (end - 1)
       | 13 -> trim b p (end - 1)
@@ -180,23 +180,28 @@ let title :=
   | (b : bytes) (name line : u32) : u32 ->
     print.part b name (title_end b (name + 1) line)
 
+// A quoted literal hides its bytes from the search for a token.
+let region := (
+  | code
+  | quoted
+)
+
 // Find the infix token outside quoted literals and nested expressions.
 let separator :=
-  | (b : bytes) (i end line depth : u32) (quoted : bool) : u32 -> (
+  | (b : bytes) (i end line depth : u32) (at : region) : u32 -> (
     let _ := require (i < end) line;
-    let x := get (b, i);
-    match x with
-      | 34 -> match quoted with
-        | true  -> separator b (i + 1) end line depth false
-        | false -> separator b (i + 1) end line depth true
-      | _ when quoted -> match x with
-        | 92 -> separator b (i + 2) end line depth true
-        | _  -> separator b (i + 1) end line depth true
-      | 40               -> separator b (i + 1) end line (depth + 1) false
-      | 41               -> separator b (i + 1) end line (depth - 1) false
-      | _ when 0 < depth -> separator b (i + 1) end line depth false
-      | 32 when find.is_at " to_be " b i -> i
-      | _                                -> separator b (i + 1) end line depth false
+    match at with
+      | quoted -> match get (b, i) with
+        | 34 -> separator b (i + 1) end line depth code
+        | 92 -> separator b (i + 2) end line depth quoted
+        | _  -> separator b (i + 1) end line depth quoted
+      | code   -> match get (b, i) with
+        | 34               -> separator b (i + 1) end line depth quoted
+        | 40               -> separator b (i + 1) end line (depth + 1) code
+        | 41               -> separator b (i + 1) end line (depth - 1) code
+        | _ when 0 < depth -> separator b (i + 1) end line depth code
+        | 32 when find.is_at " to_be " b i -> i
+        | _                                -> separator b (i + 1) end line depth code
   )
 
 // Every step of the suite is one arm of the generated table suite_step:
@@ -220,7 +225,7 @@ let assertion :=
     let start := skip b (p + 1);
     let _     := require (find.is_at "expect " b start) line;
     let left  := skip b (start + 7);
-    let to_be := separator b left end line 0 false;
+    let to_be := separator b left end line 0 code;
     let right := skip b (to_be + 7);
     let _     := require (right < end) line;
     let _     := print.text    "    | ";
@@ -245,15 +250,23 @@ let open_case :=
     print.text "\n"
   )
 
-// Close the open case, which needs an assertion, and return the next
-// step index.
+// What the suite has opened so far. Only a case with an assertion may end.
+let progress := (
+  | no_case
+  | bare_case
+  | checked_case
+)
+
+// Close the open case and return the next step index.
 let finish_case :=
-  | (line : u32) (seen : bool) (index : u32) : u32 -> (
-    let _ := require seen line;
-    let _ := arm index;
-    let _ := print.text "suite_close suite_run\n";
-    index + 1
-  )
+  | (line : u32) (open : progress) (index : u32) : u32 -> match open with
+    | no_case   -> invalid line
+    | bare_case -> invalid line
+    | checked_case -> (
+      let _ := arm index;
+      let _ := print.text "suite_close suite_run\n";
+      index + 1
+    )
 
 // The last arm passes over a filtered case's expectations and ends the
 // table after its steps. The loop runs the table from index 0 until a
@@ -270,45 +283,45 @@ let finish_suite :=
     print.text "      | false -> suite_total suite_run\n"
   )
 
-// name is the offset of the open quote of the current case title, or 0
-// before the first case. seen records whether that case has an assertion,
 // index is the next step and base the first line of the suite's file.
 let body :=
-  | (b : bytes) (pos line name : u32) (seen : bool) (index base : u32) : u32 -> (
+  | (b : bytes) (pos line : u32) (open : progress) (index base : u32) : u32 -> (
     let p         := skip b pos;
     let raw       := line_stop b p;
     let end       := trim b p raw;
     let next      := raw + 1;
     let following := line + 1;
     let _         := require (0 < get (b, p)) line;
-    let blank     := match p = end with
-      | true  -> true
-      | false -> find.is_at "//" b p;
-    match true with
-      | _ when blank -> body b next following name seen index base
+    match end - p with
+      | 0 -> body b next following open index base
+      | _ when find.is_at "//" b p -> body b next following open index base
       | _ when find.is_slice ")" b p end -> (
-        let steps := finish_case line seen index;
+        let steps := finish_case line open index;
         let _     := trailing b next following;
         finish_suite steps
       )
       | _ when find.is_at "| it \"" b p  -> (
         // Close the previous case, then require a nonempty title of at
         // most 255 bytes that ends the line.
-        let opened := match name with
-          | 0 -> index
-          | _ -> finish_case line seen index;
+        let opened := match open with
+          | no_case      -> index
+          | bare_case    -> invalid line
+          | checked_case -> finish_case line open index;
         let _           := require (p + 7 < end) line;
         let after       := title_end b (p + 6) line;
         let title_bytes := after - p - 7;
         let _           := require (after = end) line;
         let _           := require (title_bytes < 256) line;
         let _           := open_case b (p + 5) line opened;
-        body b next following (p + 5) false (opened + 1) base
+        body b next following bare_case (opened + 1) base
       )
       | _ -> (
-        let _ := require (0 < name) line;
+        let _ := match open with
+          | no_case      -> invalid line
+          | bare_case    -> 0
+          | checked_case -> 0;
         let _ := assertion b pos p end line index base;
-        body b next following name true (index + 1) base
+        body b next following checked_case (index + 1) base
       )
   )
 
@@ -329,9 +342,8 @@ let suite :=
     let raw := line_stop b p;
     let end := trim b p raw;
     let _   := require (0 < get (b, p)) line;
-    match find.is_slice "env.test (" b p end with
-      | false -> suite (b, raw + 1, line + 1, base, module)
-      | true  -> (
+    match p with
+      | _ when find.is_slice "env.test (" b p end -> (
         // A mark that is right names a module which starts before its suite.
         let _        := require (module < pos + 1) line;
         let start    := skip b (raw + 1);
@@ -347,8 +359,9 @@ let suite :=
         let _ := print.text "\nlet suite_step :=\n";
         let _ := print.text "  | (suite_run : bytes, suite_index : u32) : bool -> ";
         let _ := print.text "match suite_index with\n";
-        body b (last + 1) (line + 2) 0 false 0 base
+        body b (last + 1) (line + 2) no_case 0 base
       )
+      | _ -> suite (b, raw + 1, line + 1, base, module)
   )
 
 // Read the mark, then hide it from every later scan.
