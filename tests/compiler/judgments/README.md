@@ -193,6 +193,7 @@ changes once the evaluator can run it.
 | [operator_divided](cases/operator_divided.lyr) | divided | `(_ / _) n` of an octet is an operator error like `n / 2`. |
 | [operator_connective](cases/operator_connective.lyr) | both | `(_ ∧ _)` keeps its second input delayed, by [chapter 02](../../../lyren/.x/spec/02-language.md#operators-as-functions), which `bool -> bool -> bool` does not say: unsupported. |
 | [operator_braces](cases/operator_braces.lyr) | plus_numeral | Only parentheses name an operator, so `{_ + _}` is a group in braces and unsupported. |
+| [operator_effects](cases/operator_effects.lyr) | operator_untyped | The call `(_ / _) u8 log` divides and is no type with effects, as `u8 / log` is. |
 | [convert_dynamic](cases/convert_dynamic.lyr) | difference | A narrowing that nothing proves needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
 | [convert_sign](cases/convert_sign.lyr) | convert_dynamic | A wider unsigned type holds no negative number, so the conversion is undecided. |
 | [convert_shadow](cases/convert_shadow.lyr) | convert_dynamic | A guard proves nothing about a newer binding of the same name. |

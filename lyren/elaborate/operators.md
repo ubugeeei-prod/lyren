@@ -33,6 +33,10 @@ keeps the delay when it is saved.
 `(_ = _)`, `(_ → _)` and `(_ |> _)` name nothing, since these keep their own
 judgments, and neither does `(_ - 1)`: a lone `_` is an unknown name there.
 
+In a type a call of an operator is unsupported, also `(_ / _) u8 log`, which
+names no effects. The parse filter makes it an infix expression, which starts
+before its operands. That tells it from the type `u8 / log`.
+
 ## Faulty operands
 
 An operator reports a mismatch at the operand, past its parentheses, so
