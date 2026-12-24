@@ -4,17 +4,9 @@
 // can wrap, but wrapping removes 2^32, so each bit's parity survives.
 let env.deps.editor.common.(save)
 
-let exclusive :=
-  | (a b place limit result : u32) : u32 -> match limit - place with
-    | 0 -> result
-    | _ -> (
-      let bit := (a / place + b / place) % 2;
-      exclusive a b (place * 2) limit (result + bit * place)
-    )
-
-// The place doubles past bit 31 to zero, which ends a full word.
-let xor32 :=
-  | (a b : u32) : u32 -> exclusive a b 1 0 0
+let {public} prepare :=
+  | (_ : u32) : (bytes, bytes) ->
+    (byte_xors (alloc 65536) 0, entries (alloc 1024) 0)
 
 // Walking bits for every input byte exhausts B0's fuel on a module, so
 // the exclusive or of two bytes comes from a 64 KiB table, row a, column
@@ -31,17 +23,6 @@ let byte_xors :=
       byte_xors xors (i + 1)
     )
 
-let byte_xor :=
-  | (xors : bytes) (a b : u32) : u32 -> get (xors, a * 256 + b)
-
-// Eight reflected shifts of one byte value through the polynomial.
-let entry :=
-  | (c round : u32) : u32 -> match round with
-    | 8 -> c
-    | _ -> match c % 2 with
-      | 1 -> entry (xor32 3988292384 (c / 2)) (round + 1)
-      | _ -> entry (c / 2) (round + 1)
-
 // One little-endian word per byte value.
 let entries :=
   | (table : bytes) (n : u32) : bytes -> match n with
@@ -51,9 +32,31 @@ let entries :=
       entries table (n + 1)
     )
 
-let {public} prepare :=
-  | (_ : u32) : (bytes, bytes) ->
-    (byte_xors (alloc 65536) 0, entries (alloc 1024) 0)
+// Eight reflected shifts of one byte value through the polynomial.
+let entry :=
+  | (c round : u32) : u32 -> match round with
+    | 8 -> c
+    | _ -> match c % 2 with
+      | 1 -> entry (xor32 3988292384 (c / 2)) (round + 1)
+      | _ -> entry (c / 2) (round + 1)
+
+// The place doubles past bit 31 to zero, which ends a full word.
+let xor32 :=
+  | (a b : u32) : u32 -> exclusive a b 1 0 0
+
+let exclusive :=
+  | (a b place limit result : u32) : u32 -> match limit - place with
+    | 0 -> result
+    | _ -> (
+      let bit := (a / place + b / place) % 2;
+      exclusive a b (place * 2) limit (result + bit * place)
+    )
+
+// Inverting each byte is 255 minus it, which never borrows. Only the
+// first n bytes of data count, so a reader need not copy its input.
+let {public} prefix :=
+  | (tables : (bytes, bytes)) (data : bytes) (n : u32) : u32 ->
+    extend tables data 0 n 255 255 255 255
 
 // The running value is four bytes, low first. Shifting it right by eight
 // moves each byte down one place, then the table word for the low byte
@@ -75,11 +78,8 @@ let extend :=
         extend tables data (i + 1) end n0 n1 n2 (get (table, at + 3))
       )
 
-// Inverting each byte is 255 minus it, which never borrows. Only the
-// first n bytes of data count, so a reader need not copy its input.
-let {public} prefix :=
-  | (tables : (bytes, bytes)) (data : bytes) (n : u32) : u32 ->
-    extend tables data 0 n 255 255 255 255
+let byte_xor :=
+  | (xors : bytes) (a b : u32) : u32 -> get (xors, a * 256 + b)
 
 let {package} of :=
   | (tables : (bytes, bytes)) (data : bytes) : u32 ->

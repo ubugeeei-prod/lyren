@@ -12,59 +12,6 @@ let env.package.crc
 let env.package.vsix.(content_types, package_manifest)
 let env.package.zip.(archive, entry, no_entries, write_archive)
 
-let first_digit :=
-  | (octet : u32) : u32 -> match octet with
-    | _ when octet - 48 < 10 -> octet - 48
-    | _                      -> write 256
-
-// Refuse a count over the limit before allocating its buffer.
-let frame_count :=
-  | (limit n digits : u32) : u32 -> (
-    let octet := read 0;
-    let digit := octet - 48;
-    match true with
-      | _ when limit < n  -> write 256
-      | _ when octet = 10 -> n
-      | _ when digits = 7 -> write 256
-      | _ when digit < 10 -> frame_count limit (n * 10 + digit) (digits + 1)
-      | _                 -> write 256
-  )
-
-let frame_fill :=
-  | (buffer : bytes) (i : u32) : bytes -> match size buffer - i with
-    | 0 -> buffer
-    | _ -> (
-      let octet := read 0;
-      let _     := match octet with
-        | 4294967295 -> write 256
-        | _          -> put (buffer, i, octet);
-      frame_fill buffer (i + 1)
-    )
-
-let frame :=
-  | (limit : u32) : bytes -> (
-    let n := frame_count limit (first_digit (read 0)) 1;
-    frame_fill (alloc n) 0
-  )
-
-let wasm_header :=
-  | (module : bytes) (i : u32) : u32 -> (
-    let header := "\x00asm\x01\x00\x00\x00";
-    match i with
-      | _ when i = size header -> 0
-      | _ when get (module, i) = get (header, i) -> wasm_header module (i + 1)
-      | _                                        -> write 256
-  )
-
-let input_end :=
-  | (_ : u32) : u32 -> match read 0 with
-    | 4294967295 -> 0
-    | _          -> write 256
-
-let packed :=
-  | (tables : (bytes, bytes)) (name data : bytes) (rest : archive) : archive ->
-    entry (name, data, crc.of tables data, rest)
-
 // Installers read extension/package.json. The content types and the
 // manifest come first, as packagers write them.
 let main :=
@@ -85,3 +32,56 @@ let main :=
     let types          := content_types 0;
     write_archive (packed t "[Content_Types].xml" types manifest_entry)
   )
+
+let frame :=
+  | (limit : u32) : bytes -> (
+    let n := frame_count limit (first_digit (read 0)) 1;
+    frame_fill (alloc n) 0
+  )
+
+// Refuse a count over the limit before allocating its buffer.
+let frame_count :=
+  | (limit n digits : u32) : u32 -> (
+    let octet := read 0;
+    let digit := octet - 48;
+    match true with
+      | _ when limit < n  -> write 256
+      | _ when octet = 10 -> n
+      | _ when digits = 7 -> write 256
+      | _ when digit < 10 -> frame_count limit (n * 10 + digit) (digits + 1)
+      | _                 -> write 256
+  )
+
+let first_digit :=
+  | (octet : u32) : u32 -> match octet with
+    | _ when octet - 48 < 10 -> octet - 48
+    | _                      -> write 256
+
+let frame_fill :=
+  | (buffer : bytes) (i : u32) : bytes -> match size buffer - i with
+    | 0 -> buffer
+    | _ -> (
+      let octet := read 0;
+      let _     := match octet with
+        | 4294967295 -> write 256
+        | _          -> put (buffer, i, octet);
+      frame_fill buffer (i + 1)
+    )
+
+let wasm_header :=
+  | (module : bytes) (i : u32) : u32 -> (
+    let header := "\x00asm\x01\x00\x00\x00";
+    match i with
+      | _ when i = size header -> 0
+      | _ when get (module, i) = get (header, i) -> wasm_header module (i + 1)
+      | _                                        -> write 256
+  )
+
+let input_end :=
+  | (_ : u32) : u32 -> match read 0 with
+    | 4294967295 -> 0
+    | _          -> write 256
+
+let packed :=
+  | (tables : (bytes, bytes)) (name data : bytes) (rest : archive) : archive ->
+    entry (name, data, crc.of tables data, rest)
