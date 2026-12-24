@@ -147,11 +147,12 @@ let synth_sequence :=
   )
 
 // A constructor from any type into the type of the given kind around it,
-// as some : a -> option a and cell : a -> cell a.
+// as some : a -> option a, cell : a -> cell a and box : a -> box a, with
+// the effects that the call may request.
 let wrapping :=
-  | (e : bytes) (kind at : u32) : u32 -> (
+  | (e : bytes) (kind requested at : u32) : u32 -> (
     let inner := fresh_meta e 0;
-    new_type e type_arrow inner (new_type e kind inner 0 0 0) 0 at
+    new_type e type_arrow inner (new_type e kind inner 0 0 0) requested at
   )
 
 // The prelude's values: true, false, none, the constructors some and
@@ -168,10 +169,18 @@ let prelude_value :=
       | 3  -> prim type_bool
       | 4  -> prim type_bool
       | 2  -> new_type e type_option (fresh_meta e 0) 0 0 at
-      | 1  -> wrapping e type_option at
-      | 22 -> wrapping e type_cell at
+      | 1  -> wrapping e type_option 0 at
+      | 22 -> wrapping e type_cell 0 at
       | 12 -> new_type e type_arrow (prim type_string) (prim type_unit) effect_log 0
       | 15 -> new_type e type_arrow (fresh_meta e 0) (fresh_meta e 0) effect_fail 0
+      | _ when (word_code b node) == word_box ->
+        wrapping e type_box (effect_alloc + effect_fail) at
+      | _ when (word_code b node) == word_arena ->
+        new_type e type_arrow (prim type_u32)
+          (new_type e type_provider 0 0 0 at) 0 at
+      | _ when (word_code b node) == word_alloc ->
+        new_type e type_arrow (new_type e type_provider 0 0 0 at)
+          (new_type e type_alloc 0 0 0 at) 0 at
       | _ when integer_type e scalar -> new_type e type_arrow scalar scalar 0 0
       | _  -> unknown_name b e node at
   )
@@ -470,18 +479,21 @@ let retain :=
     new_type e type_future ty 0 latent at
   )
 
-// Whether a name node spells get, the member of the slice.get path.
-let spelled_get :=
-  | (b : bytes) (node : u32) : bool -> (
-    let length := (node_end b node) - (node_start b node);
-    match length == 3 with
+// Whether a member is spelled with the given length and first word. A
+// member of three letters leaves the word's last byte zero.
+let member_spells :=
+  | (b : bytes) (node length word : u32) : bool -> (
+    let found := spelled_word b node 0;
+    match ((node_end b node) - (node_start b node)) == length with
       | false -> false
-      | true -> ((spelled_word b node 0) % 16777216) == (packed 103 101 116 0)
+      | true  -> match length with
+        | 3 -> (found % 16777216) == word
+        | _ -> found == word
   )
 
 // A selection after a dot. The postfix await of a future, member word 21,
-// the prelude's cell.set, word 23, and slice.get are part of this
-// fragment, and any other member projects a field of a record, see
+// the prelude's cell.set, word 23, slice.get and box.init are part of
+// this fragment, and any other member projects a field of a record, see
 // records.lr.
 let synth_select :=
   | (b e : bytes) (node how : u32) : u32 -> (
@@ -491,8 +503,15 @@ let synth_select :=
       | 21 -> await_future b e atom at
       | 23 when prelude_head b e atom word_cell -> cell_write e at
       | _ when prelude_head b e atom word_slice -> (
-        match spelled_get b (next_sibling b atom) with
+        let get_word := packed 103 101 116 0;
+        match member_spells b (next_sibling b atom) 3 get_word with
           | true  -> slice_get e at
+          | false -> project_field b e node how
+      )
+      | _ when prelude_head b e atom word_box -> (
+        let init_word := packed 105 110 105 116;
+        match member_spells b (next_sibling b atom) 4 init_word with
+          | true  -> wrapping e type_box (effect_alloc + effect_fail) at
           | false -> project_field b e node how
       )
       | _  -> project_field b e node how

@@ -116,22 +116,24 @@ used that way.
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t`, `slice t`, `layout packed t` for
-a record `t` or a function `a -> b`. The packed layout is a distinct type whose
-representation is the record's, so `wire_header (magic := 1,)`
-constructs one, but a `header` and a `layout packed header` do not
-convert. Only the packed modifier is read here; `layout c` and
-`layout (align n)` remain unsupported. A
+`option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
+`provider`, `layout packed t` for a record `t` or a function `a -> b`.
+The packed layout is a distinct type whose representation is the
+record's, so `wire_header (magic := 1,)` constructs one, but a `header`
+and a `layout packed header` do not convert. Only the packed modifier is
+read here; `layout c` and `layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
-`fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
-`some`, `none`, `cell : a -> cell a`,
+`fail`, `diverge`, `random` and `alloc`. The prelude supplies `true`,
+`false`, `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
-as `u8 : u8 -> u8` in `u8 3`, and the failure handler `attempt`. The
-integer types are `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`,
-`i64` and `i128`.
+as `u8 : u8 -> u8` in `u8 3`, the storage words
+`box` and `box.init : a -> box a / alloc, fail`,
+`arena : u32 -> provider` and `alloc`, which makes a handler of a
+provider, and the failure handler `attempt`. The integer types are
+`u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
@@ -141,8 +143,8 @@ An expression is a name, a number, a string, an application, an
 addition `a + b`, `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
-`p.name`, a match or a handler scope `with attempt (e)` whose value a
-sequence discards. An arm's pattern is a name for what it matches, `_`,
+`p.name`, a match or a handler scope `with h (e)`, whose value a
+sequence discards if `h` is `attempt`. An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
 as in `some (some n)` or `some none`, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
@@ -282,7 +284,7 @@ Effect rows of several variables, recursion without a signature,
 the group filter's certificates in the checker, reading a cell, `sync`,
 isolated local state,
 written future types, results and the scopes that keep them, handler
-values outside a scope, `alloc` and its providers, the sequence form
+values outside a scope, the regions of providers, the sequence form
 `let _ := with h;`, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, projections that move
@@ -303,7 +305,8 @@ application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
-runs a program, and no unit can construct a slice yet. The
+runs a program. No unit can construct a slice or a vec yet, and the
+evaluator cannot run `box`, `box.init`, `arena` or `alloc`. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
