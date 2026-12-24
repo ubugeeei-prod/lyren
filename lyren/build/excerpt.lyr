@@ -1,0 +1,156 @@
+// The line of source under a message and the caret below it.
+//
+// A terminal gives most characters one cell. A letter of East Asia and an
+// emoji take two, and a mark that joins the letter before it takes none. The
+// caret stands below its character when both lines count the same cells.
+
+let env.deps.editor.common.(emit)
+let env.std.text.utf8.(utf8_advance)
+
+// The column of a point counts the characters of its line from one.
+let {public} column_of :=
+  | (b : bytes) (start point : u32) -> characters b start point 1
+
+let characters :=
+  | (b : bytes) (i point n : u32) : u32 -> (
+    let next := behind b i;
+    match next with
+      | _ when point < next -> n
+      | _                   -> characters b next point (n + 1)
+  )
+
+// The index behind a character. A byte that begins none stands alone.
+let behind :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let next := utf8_advance b i;
+    match next with
+      | _ when next = i -> i + 1
+      | _               -> next
+  )
+
+// Show the line from start to end. A long one begins 72 cells before the
+// point, and at most 144 cells are shown.
+let {public} excerpt :=
+  | (b : bytes) (start point end : u32) -> (
+    let before := cells b start point 0;
+    let first  := match before with
+      | _ when 72 < before -> skip b start (before - 72)
+      | _                  -> start;
+    let _ := emit "\n  | ";
+    let _ := draw b first end 144;
+    let _ := emit "\n  | ";
+    let _ := blanks (cells b first point 0);
+    write 94
+  )
+
+let cells :=
+  | (b : bytes) (i point n : u32) : u32 -> (
+    let next := behind b i;
+    match next with
+      | _ when point < next -> n
+      | _                   -> cells b next point (n + cells_of b i next)
+  )
+
+let cells_of :=
+  | (b : bytes) (i next : u32) : u32 -> character b i next |> visible |> width
+
+let skip :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let next := behind b i;
+    let wide := cells_of b i next;
+    match n with
+      | _ when wide < n -> skip b next (n - wide)
+      | _               -> next
+  )
+
+let draw :=
+  | (b : bytes) (i end room : u32) : u32 -> match i with
+    | _ when i < end -> (
+      let next := behind b i;
+      let wide := cells_of b i next;
+      match wide with
+        | _ when room < wide -> 0
+        | _ -> (
+          let _ := show_character b i next;
+          draw b next end (room - wide)
+        )
+    )
+    | _              -> 0
+
+let show_character :=
+  | (b : bytes) (i next : u32) : u32 -> (
+    let x := character b i next |> visible;
+    match x with
+      | _ when x < 127 -> write x
+      | _              -> copy b i next
+  )
+
+let copy :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := write (get (b, i));
+      copy b (i + 1) end
+    )
+
+let blanks :=
+  | 0 : u32 -> 0
+  | n -> (
+    let _ := write 32;
+    blanks (n - 1)
+  )
+
+// The code of the character between two indices. A stray byte gives DEL.
+let character :=
+  | (b : bytes) (i next : u32) : u32 -> (
+    let lead := get (b, i);
+    match next - i with
+      | 1 when lead < 128 -> lead
+      | 1                 -> 127
+      | 2                 -> joined b (i + 1) next (lead - 192)
+      | 3                 -> joined b (i + 1) next (lead - 224)
+      | _                 -> joined b (i + 1) next (lead - 240)
+  )
+
+let joined :=
+  | (b : bytes) (i next x : u32) : u32 -> match i with
+    | _ when i = next -> x
+    | _               -> joined b (i + 1) next (x * 64 + get (b, i) - 128)
+
+// A terminal must not get a control character or a mark that turns the order
+// of the line around. A blank or a question mark stands for them.
+let visible : u32 -> u32 :=
+  | x -> match x with
+    | _ when x < 32        -> 32
+    | _ when x - 127 < 33  -> 63 // to 9F
+    | 1564                 -> 63 // 61C
+    | _ when x - 8206 < 2  -> 63 // 200E, 200F
+    | _ when x - 8232 < 7  -> 63 // 2028 to 202E
+    | _ when x - 8288 < 16 -> 63 // 2060 to 206F
+    | 65279                -> 63 // FEFF
+    | _ when x - 917504 < 128 -> 63 // E0000 to E007F
+    | _                       -> x
+
+// The ranges of Unicode that hold whole blocks of wide or joining characters.
+let width : u32 -> u32 :=
+  | x -> match x with
+    | _ when x < 768             -> 1
+    | _ when x < 880             -> 0 // 300 to 36F
+    | _ when x - 4352 < 96       -> 2 // 1100 to 115F
+    | _ when x - 8203 < 3        -> 0 // 200B to 200D
+    | _ when x - 8400 < 33       -> 0 // 20D0 to 20F0
+    | _ when x - 11904 < 447     -> 2 // 2E80 to 303E
+    | _ when x - 12441 < 2       -> 0 // 3099, 309A
+    | _ when x - 12353 < 7551    -> 2 // 3041 to 4DBF
+    | _ when x - 19968 < 22215   -> 2 // 4E00 to A4C6
+    | _ when x - 44032 < 11172   -> 2 // AC00 to D7A3
+    | _ when x - 63744 < 512     -> 2 // F900 to FAFF
+    | _ when x - 65024 < 16      -> 0 // FE00 to FE0F
+    | _ when x - 65072 < 60      -> 2 // FE30 to FE6B
+    | _ when x - 65281 < 96      -> 2 // FF01 to FF60
+    | _ when x - 65504 < 7       -> 2 // FFE0 to FFE6
+    | _ when x - 127744 < 848    -> 2 // 1F300 to 1F64F
+    | _ when x - 128640 < 128    -> 2 // 1F680 to 1F6FF
+    | _ when x - 129280 < 512    -> 2 // 1F900 to 1FAFF
+    | _ when x - 131072 < 131070 -> 2 // 20000 to 3FFFD
+    | _                          -> 1

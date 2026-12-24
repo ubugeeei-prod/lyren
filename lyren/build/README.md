@@ -502,8 +502,9 @@ lock verification and a two-package example.
 ## CLI diagnostics
 
 Run `lyren help check` or `lyren check --help` for command usage.
-By default a source diagnostic includes a path, a one-based line and
-byte column, a code, a source excerpt, a caret and a suggested fix.
+By default a source diagnostic includes a path, a line and a column, a code, a
+source excerpt, a caret and a suggested fix. Lines and columns start at one, and
+a column counts characters.
 Use `lyren --ai check FILE` or `lyren --ai lint FILE` for one JSON object per
 diagnostic on stderr. The exit status records failure in both modes. It
 is 1 except for [next-dialect sources](next.md).
@@ -511,12 +512,14 @@ Program bytes, formatted source, task plans and help stay on stdout.
 
 Located records carry severity, code, path, line, column, offset and message.
 Dependent diagnostics also carry a hint. E37 and E38 include the expected
-and inferred types in the message. The byte offset is zero-based. Excerpts
-show up to 144 bytes and use a question mark for non-ASCII input.
+and inferred types in the message. The byte offset is zero-based. An excerpt
+shows up to 144 cells of the line. A question mark stands for a byte that is no
+UTF-8 and for a character that would change what the terminal shows, such as a
+control character or a mark that turns the line around.
 For E19 the caret points at the unresolved identifier. Lint displays up to 200
-findings per file and reports truncation. Workspace build positions refer to the concatenated
-target source. Type errors in generated test code refer to the expanded
-suite. Host failures without a source location carry the CLI code. Their
+findings per file and reports truncation. Workspace build positions refer to
+the concatenated target source. Type errors in generated test code refer to the
+expanded suite. Host failures without a source location carry the CLI code. Their
 message names a source that lyren cannot read or that a tool stopped on. A tool
 without fuel first writes a plain line such as `fmt: Out of fuel`.
 
@@ -528,7 +531,9 @@ Build the renderer in this order.
    the dependent messages shared with the editor.
 3. [messages.lyr](messages.lyr) maps compiler, configuration, lint and test
    codes to titles and hints.
-4. [diagnostics.lyr](diagnostics.lyr) locates the source span and renders
+4. [utf8.lyr](../std/text/utf8.lyr) and [excerpt.lyr](excerpt.lyr) show the
+   line and place the caret below a character, which can take two cells or none.
+5. [diagnostics.lyr](diagnostics.lyr) locates the source span and renders
    the message and any type details as text or JSON.
 
 The renderer reads H or J followed by path, source and diagnostic packets. Each
