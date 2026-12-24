@@ -352,12 +352,12 @@ offset: without a written result the first arm's string fixes the
 match's type. text_applied and text_hole_str are unsupported there too,
 at the same offsets. It accepts typed_word, typed_text, typed_match and
 typed_provider, and the runs of the first two give the same values and
-log, and it rejects typed_mismatch and typed_string at the generator's
-offsets. It accepts the first four int programs, int_option, int_hex and
-int_field, whose runs give the same values and logs, does not read the
-recursion of int_tail, and rejects
-int_wide, int_negative, int_mixed and int_arm at the generator's
-offsets, or at the parenthesis before one, and int_cover at its `match`.
+log, and that of typed_provider gives 4. It rejects typed_mismatch and
+typed_string at the generator's offsets. It accepts the first four int
+programs, int_option, int_hex and int_field, whose runs give the same values
+and logs, does not read the recursion of int_tail, and rejects int_wide,
+int_negative, int_mixed and int_arm at the generator's offsets, or at the
+parenthesis before one, and int_cover at its `match`.
 int_word, int_two and int_twice are unsupported there too, and so are
 int_guessed, int_outside, int_below, int_masked and int_count, already at
 their `let`. It accepts int_bits, int_not, int_shift, int_width and
@@ -371,8 +371,9 @@ product_width, whose run gives 255, and rejects difference_left at the same
 offset. It accepts library_bits, library_function and library_option after the
 file of their module, and the runs give the same values and logs.
 It accepts wide_wrap, wide_order and
-wide_match, whose runs give the same values, and wide_option, wide_box,
-wide_more, wide_field, wide_bits, wide_inputs and wide_beyond, does not read
+wide_match, whose runs give the same values, wide_box, whose run gives
+`box 3`, and wide_option, wide_more, wide_field, wide_bits, wide_inputs and
+wide_beyond, does not read
 the recursion of wide_flow, rejects wide_over, wide_under, wide_negative,
 wide_joined and wide_payload as the generator does and leaves wide_twice and
 wide_word unsupported. The `.out` files of the
@@ -415,7 +416,7 @@ come from the rules, worked out by hand. With one it accepts cycle_main and cycl
 
 It accepts divide_model, divide_dynamic, divide_piped and divide_width, whose
 runs give the same values and 28, and divide_failure and divide_refused, whose
-arena the evaluator does not read. It rejects divide_zero and divide_truth at
+runs fail as the programs do. It rejects divide_zero and divide_truth at
 the same offsets, or at the parenthesis before one. divide_value and divide_guard are
 unsupported there too, and so is divide_ordered, whose divisor is a call:
 nothing says whether it may give zero.
@@ -426,16 +427,17 @@ the 16th cell or node, so their events come from the rules, worked out by hand.
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
 pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,
 whose runs give the same values, and
-pattern_failure, whose arena the evaluator does not read. The events come
-from the rules, worked out by hand. It rejects pattern_cover,
+pattern_failure, whose run fails with `oom` as the program does. The events
+come from the rules, worked out by hand. It rejects pattern_cover,
 pattern_foreign, pattern_wide, pattern_missed and pattern_below at the same
 offsets, and leaves pattern_binders, pattern_payload, pattern_spare and the
 recursion of pattern_deep unsupported. It accepts pattern_deeper and
 pattern_steps, whose runs give 0 and 9999, since the limits are the
 generator's own.
 The checker accepts name_float, float_relation, name_input, name_held and
-name_passed. It leaves name_exact unsupported and rejects name_member and
-name_value at the same offsets.
+name_passed, whose run gives a function, which prints as `other`. It leaves
+name_exact unsupported and rejects name_member and name_value at the same
+offsets.
 
 The checker accepts cell_region, cell_second, cell_give, cell_contents,
 cell_unmade and cell_piped, whose runs give the same values and log, and
@@ -454,11 +456,13 @@ recursion nothing certifies, and generic_moved, region and foreign, and
 accepts every other generic program. The evaluator gives the values and logs
 above for generic_same, signed, unit, option, names, unused, unread, deep,
 piped, cell and plain, and values for generic_product, lent, none, result,
-field, many, guessed and loan, whose verdicts are the generator's own. It runs no constructor under
-`with (alloc r)`, so the events of generic_owned and generic_failure come from
-the rules of [lowering](../../../lyren/generate/lowering.md).
+field, many, guessed and loan, whose verdicts are the generator's own. It
+gives 9 for generic_owned and fails with `oom` for generic_failure, as the
+programs do. The events of both come from the rules of
+[lowering](../../../lyren/generate/lowering.md).
 
-The checker accepts arena_hex and arena_hex_local.
+The checker accepts arena_hex and arena_hex_local, and the evaluator gives 3
+for both.
 
 The checker accepts every closure program but six. It leaves closure_tail and
 closure_growth unsupported, whose recursion nothing certifies, closure_failure
