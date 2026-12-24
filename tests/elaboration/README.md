@@ -186,9 +186,10 @@ it is [recorded apart](../solver/README.md#kernel-checks), and `chain_full` and
 `two_routes` are `checked` there although the kernel adapter refuses them.
 
 `join_crossed`, `divisor_zero` and `divisor_large` give evidence that replay
-must refuse. `divisor_zero` takes only the facts and the goal of `dead_branch`,
-so it waits for step 2 alone. Nothing but the bound on the divisor refuses its
-node, because these facts contradict each other.
+must refuse. The divisor is the weight of the negated goal, and divisor zero
+leaves that goal out. Then only facts that contradict each other give a proof.
+Those of `dead_branch` do, so its proof has divisor zero. Those of `cancel` do
+not, so `divisor_zero` is refused.
 
 A case `x_gap` weakens a fact or strengthens the goal of `x`, and its
 `counterexample` shows that no proof may exist.
