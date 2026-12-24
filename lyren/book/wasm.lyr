@@ -1,31 +1,56 @@
 // Embed a trusted build artifact. Check the envelope before writing HTML.
 // The browser validates the module itself before exposing the controls.
-let module_input :=
-  | (buf : bytes) (i : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295          -> i
-      | _ when i = size buf -> write 256
-      | _ -> (
-        let _ := put (buf, i, x);
-        module_input buf (i + 1)
-      )
-  )
 
 // A section shares the module buffer but cannot read past its own end.
 let wasm_input := new (bytes, u32)
 
+// The wasm1 backend's helpers follow the two imports: its runtime and the
+// two whole calls of C0's slot helpers, as helper_count in
+// lyren/compiler/backends/wasm/lower.lyr counts them. One nullary
+// function per B0 instruction follows.
+let wasm_helpers := 9
+
+let {public} checked_module :=
+  | (buf : bytes) (n : u32) -> (
+    let input := wasm_input (buf, n);
+    let (count, table) := wasm_functions input (wasm_imports input);
+    let elements    := wasm_exports  input table    count;
+    let code_offset := wasm_elements input elements count;
+    let (bodies, start) := wasm_section input code_offset 10;
+    let first := wasm_field bodies start (count + wasm_helpers);
+    wasm_end input (wasm_bodies bodies first (count + wasm_helpers))
+  )
+
+let wasm_functions :=
+  | (input : wasm_input) (i : u32) : (u32, u32) -> (
+    let (section, start) := wasm_section input i 3;
+    let (count, first) := wasm_number section start 0 1;
+    let helpers      := "\x01\x00\x01\x00\x03\x03\x02\x01\x01";
+    let ops          := wasm_expect section first helpers 0;
+    let instructions := count - wasm_helpers;
+    match instructions with
+      | 0 -> (0, write 256)
+      | _ when 65536 < instructions -> (0, write 256)
+      | _ -> (instructions, wasm_operations section ops instructions)
+  )
+
+let wasm_section :=
+  | (input : wasm_input) (i section_id : u32) : (wasm_input, u32) -> (
+    let wasm_input (buf, end) := input;
+    let _ := match wasm_byte input i - section_id with
+      | 0 -> 0
+      | _ -> write 256;
+    let (payload_size, start) := wasm_number input (i + 1) 0 1;
+    let limit := start + payload_size;
+    match limit with
+      | _ when end < limit -> (input, write 256)
+      | _                  -> (wasm_input (buf, limit), start)
+  )
+
 let wasm_byte :=
-  | (wasm_input (buf, end) : wasm_input) (i : u32) -> match i with
+  | (wasm_input (buf, end) : wasm_input) (i : u32) : u32 -> match i with
     | _ when i < end -> get (buf, i)
     | _              -> write 256
-
-let wasm_expect :=
-  | (input : wasm_input) (i : u32) (pattern : bytes) (j : u32) : u32 -> match j with
-    | _ when j = size pattern -> i
-    | _ when wasm_byte input i = get (pattern, j) ->
-      wasm_expect input (i + 1) pattern (j + 1)
-    | _                                           -> write 256
 
 // Sizes and indices in a 256 KiB module fit in three unsigned LEB bytes.
 // Require the shortest encoding used by the wasm1 backend.
@@ -40,34 +65,27 @@ let wasm_number :=
       | _                    -> wasm_number input (i + 1) next (scale * 128)
   )
 
-let wasm_field :=
-  | (input : wasm_input) (i expected : u32) -> (
-    let (value, next) := wasm_number input i 0 1;
-    match value with
-      | _ when value = expected -> next
-      | _                       -> write 256
-  )
+let wasm_expect :=
+  | (input : wasm_input) (i : u32) (pattern : bytes) (j : u32) : u32 -> match j with
+    | _ when j = size pattern -> i
+    | _ when wasm_byte input i = get (pattern, j) ->
+      wasm_expect input (i + 1) pattern (j + 1)
+    | _                                           -> write 256
 
-let wasm_section :=
-  | (input : wasm_input) (i section_id : u32) -> (
-    let wasm_input (buf, end) := input;
-    let _ := match wasm_byte input i - section_id with
-      | 0 -> 0
-      | _ -> write 256;
-    let (payload_size, start) := wasm_number input (i + 1) 0 1;
-    let limit := start + payload_size;
-    match limit with
-      | _ when end < limit -> (input, write 256)
-      | _                  -> (wasm_input (buf, limit), start)
-  )
+let wasm_operations :=
+  | (input : wasm_input) (i left : u32) : u32 -> match left with
+    | 0 -> wasm_end input i
+    | _ -> match wasm_byte input i with
+      | 2 -> wasm_operations input (i + 1) (left - 1)
+      | _ -> write 256
 
 let wasm_end :=
-  | (wasm_input (_, end) : wasm_input) (next : u32) -> match next with
+  | (wasm_input (_, end) : wasm_input) (next : u32) : u32 -> match next with
     | _ when next = end -> end
     | _                 -> write 256
 
 let wasm_imports :=
-  | (input : wasm_input) -> (
+  | (input : wasm_input) : u32 -> (
     let magic    := "\x00asm\x01\x00\x00\x00";
     let types    := wasm_expect input 0 magic 0;
     let io       := "\x01\x11\x04\x60\x00\x01\x7f\x60\x01\x7f\x00";
@@ -78,42 +96,8 @@ let wasm_imports :=
     wasm_expect input imports bindings 0
   )
 
-// The wasm1 backend's helpers follow the two imports: its runtime and the
-// two whole calls of C0's slot helpers, as helper_count in
-// lyren/compiler/backends/wasm/lower.lyr counts them. One nullary
-// function per B0 instruction follows.
-let wasm_helpers := 9
-
-let wasm_operations :=
-  | (input : wasm_input) (i left : u32) : u32 -> match left with
-    | 0 -> wasm_end input i
-    | _ -> match wasm_byte input i with
-      | 2 -> wasm_operations input (i + 1) (left - 1)
-      | _ -> write 256
-
-let wasm_functions :=
-  | (input : wasm_input) (i : u32) -> (
-    let (section, start) := wasm_section input i 3;
-    let (count, first) := wasm_number section start 0 1;
-    let helpers      := "\x01\x00\x01\x00\x03\x03\x02\x01\x01";
-    let ops          := wasm_expect section first helpers 0;
-    let instructions := count - wasm_helpers;
-    match instructions with
-      | 0 -> (0, write 256)
-      | _ when 65536 < instructions -> (0, write 256)
-      | _ -> (instructions, wasm_operations section ops instructions)
-  )
-
-let wasm_globals :=
-  | (input : wasm_input) (cell : bytes) (i left : u32) : u32 -> match left with
-    | 0 -> wasm_end input i
-    | _ -> (
-      let next := wasm_expect input i cell 0;
-      wasm_globals input cell next (left - 1)
-    )
-
 let wasm_exports :=
-  | (input : wasm_input) (i count : u32) -> (
+  | (input : wasm_input) (i count : u32) : u32 -> (
     let (table, start) := wasm_section input i 4;
     let minimum := wasm_expect table start "\x01\x70\x00" 0;
     let memory  := wasm_end table (wasm_field table minimum count);
@@ -124,6 +108,30 @@ let wasm_exports :=
     wasm_expect input exports "\x07\x07\x01\x03run\x00\x08" 0
   )
 
+let wasm_field :=
+  | (input : wasm_input) (i expected : u32) : u32 -> (
+    let (value, next) := wasm_number input i 0 1;
+    match value with
+      | _ when value = expected -> next
+      | _                       -> write 256
+  )
+
+let wasm_globals :=
+  | (input : wasm_input) (cell : bytes) (i left : u32) : u32 -> match left with
+    | 0 -> wasm_end input i
+    | _ -> (
+      let next := wasm_expect input i cell 0;
+      wasm_globals input cell next (left - 1)
+    )
+
+let wasm_elements :=
+  | (input : wasm_input) (i count : u32) : u32 -> (
+    let (section, start) := wasm_section input i 9;
+    let count_at := wasm_expect section start "\x01\x00\x41\x00\x0b" 0;
+    let first    := wasm_field section count_at count;
+    wasm_indices section first (2 + wasm_helpers) count
+  )
+
 let wasm_indices :=
   | (input : wasm_input) (i index left : u32) : u32 -> match left with
     | 0 -> wasm_end input i
@@ -131,14 +139,6 @@ let wasm_indices :=
       let next := wasm_field input i index;
       wasm_indices input next (index + 1) (left - 1)
     )
-
-let wasm_elements :=
-  | (input : wasm_input) (i count : u32) -> (
-    let (section, start) := wasm_section input i 9;
-    let count_at := wasm_expect section start "\x01\x00\x41\x00\x0b" 0;
-    let first    := wasm_field section count_at count;
-    wasm_indices section first (2 + wasm_helpers) count
-  )
 
 // Check the framing and final end opcode. The engine checks instructions.
 let wasm_bodies :=
@@ -154,32 +154,21 @@ let wasm_bodies :=
         | _                                      -> write 256
     )
 
-let {public} checked_module :=
-  | (buf : bytes) (n : u32) -> (
-    let input := wasm_input (buf, n);
-    let (count, table) := wasm_functions input (wasm_imports input);
-    let elements    := wasm_exports  input table    count;
-    let code_offset := wasm_elements input elements count;
-    let (bodies, start) := wasm_section input code_offset 10;
-    let first := wasm_field bodies start (count + wasm_helpers);
-    wasm_end input (wasm_bodies bodies first (count + wasm_helpers))
-  )
-
-let module_size :=
-  | (buf : bytes) -> checked_module buf (module_input buf 0)
-
-// Base64 uses no quotes or markup delimiters. Stream one group at a time
-// without allocating a second module-sized buffer.
-let base64_digit :=
-  | (n : u32) -> match true with
-    | _ when n < 26 -> write (65 + n)
-    | _ when n < 52 -> write (71 + n)
-    | _ when n < 62 -> write (n - 4)
-    | _ when n = 62 -> write 43
-    | _             -> write 47
+let {public} base64 :=
+  | (buf : bytes) (i left : u32) : u32 -> match left with
+    | 0 -> 0
+    | 1 -> base64_group (get (buf, i)) 0 0 left
+    | 2 -> base64_group (get (buf, i)) (get (buf, i + 1)) 0 left
+    | _ -> (
+      let a := get (buf, i);
+      let b := get (buf, i + 1);
+      let c := get (buf, i + 2);
+      let _ := base64_group a b c left;
+      base64 buf (i + 3) (left - 3)
+    )
 
 let base64_group :=
-  | (a b c left : u32) -> (
+  | (a b c left : u32) : u32 -> (
     let high := a % 4 * 16;
     let low  := b % 16 * 4;
     let _    := base64_digit (a / 4);
@@ -193,15 +182,27 @@ let base64_group :=
       | _ -> base64_digit (c % 64)
   )
 
-let {public} base64 :=
-  | (buf : bytes) (i left : u32) : u32 -> match left with
-    | 0 -> 0
-    | 1 -> base64_group (get (buf, i)) 0 0 left
-    | 2 -> base64_group (get (buf, i)) (get (buf, i + 1)) 0 left
-    | _ -> (
-      let a := get (buf, i);
-      let b := get (buf, i + 1);
-      let c := get (buf, i + 2);
-      let _ := base64_group a b c left;
-      base64 buf (i + 3) (left - 3)
-    )
+// Base64 uses no quotes or markup delimiters. Stream one group at a time
+// without allocating a second module-sized buffer.
+let base64_digit :=
+  | (n : u32) : u32 -> match true with
+    | _ when n < 26 -> write (65 + n)
+    | _ when n < 52 -> write (71 + n)
+    | _ when n < 62 -> write (n - 4)
+    | _ when n = 62 -> write 43
+    | _             -> write 47
+
+let module_size :=
+  | (buf : bytes) -> checked_module buf (module_input buf 0)
+
+let module_input :=
+  | (buf : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295          -> i
+      | _ when i = size buf -> write 256
+      | _ -> (
+        let _ := put (buf, i, x);
+        module_input buf (i + 1)
+      )
+  )

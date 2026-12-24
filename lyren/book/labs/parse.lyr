@@ -1,49 +1,31 @@
 // Check each chapter against its visible numbering and the lab table.
 // A download keeps its chapter letter, the lab title and its source.
+
+let read_labs :=
+  | (out : bytes) -> (
+    let buf := alloc 327681;
+    let _   := seek_marker "<section id=\"partA1\"" 0;
+    let end := read_pages buf "</section>" 0 0 76;
+    let _   := put (buf, end, 0);
+    collect_labs buf out (highlight_tags 0) 0 0 65
+  )
+
 let downloads := (
   | download (u32, bytes, fragment, downloads)
   | end_downloads
 )
 
-let expect_byte :=
-  | (buf : bytes) (i byte : u32) -> match i with
-    | _ when get (buf, i) = byte -> i + 1
-    | _                          -> write 256
-
-let anchor_end :=
-  | (buf : bytes) (i : u32) : u32 -> (
-    let byte := get (buf, i);
-    match byte with
-      | 34 -> i + 1
-      | _ when byte - 48 < 10 -> anchor_end buf (i + 1)
-      | _ when byte - 65 < 26 -> anchor_end buf (i + 1)
-      | _ when byte - 97 < 26 -> anchor_end buf (i + 1)
-      | _                     -> write 256
-  )
-
-let find_heading :=
-  | (buf token : bytes) (i : u32) : u32 -> match get (buf, i) with
-    | 0 -> write 256
-    | 60 when matches_at buf token i 0        -> i + size token
-    | 60 when matches_at buf "</section>" i 0 -> write 256
-    | _                                       -> find_heading buf token (i + 1)
-
-let heading_start :=
-  | (buf : bytes) (i letter ordinal : u32) -> (
-    let attr := match i with
-      | 0 -> 0
-      | _ -> anchor_end buf (consume buf i "<section id=\"");
-    let value  := consume buf attr " data-ch=\"";
-    let header := consume buf (expect_byte buf value letter) "\"><header>";
-    let start  := find_heading buf "</header><article><h2><em>" header;
-    let number := expect_byte buf (expect_byte buf start letter) 46;
-    let tens   := ordinal / 10;
-    let units  := match tens with
-      | 0 -> number
-      | _ -> expect_byte buf number (48 + tens);
-    let end := expect_byte buf units (48 + ordinal % 10);
-    (start, end)
-  )
+let collect_labs :=
+  | (buf out : bytes) (tags : highlights) (i n letter : u32)
+    : downloads -> match letter with
+    | 73 -> end_downloads
+    | _  -> (
+      let lab (_, anchor, _, _) := lab_spec letter;
+      let title := lab_title buf anchor i letter;
+      let (next, end) := collect_lab buf out tags i n letter 1 0;
+      let rest := collect_labs buf out tags next end (letter + 1);
+      download (letter, title, fragment (n, end), rest)
+    )
 
 // The running header of the first page names the lab. The page links to
 // that section of the draft, so check its anchor as well. Seeking the
@@ -67,18 +49,27 @@ let lab_title :=
     copy_range buf start end
   )
 
-let save_button :=
-  | (buf name : bytes) (i letter : u32) -> (
-    let start := match letter with
-      | 67 -> consume buf i "<button id=\"download\""
-      | _  -> consume buf i "<button";
-    let value := consume buf start " class=\"save\" data-save=\"";
-    let file  := consume buf (expect_byte buf value letter) "\" data-file=\"";
-    consume buf (consume buf file name) "\">"
+let expect_byte :=
+  | (buf : bytes) (i byte : u32) : u32 -> match i with
+    | _ when get (buf, i) = byte -> i + 1
+    | _                          -> write 256
+
+let collect_lab :=
+  | (buf out : bytes) (tags : highlights) (i n letter ordinal block_count : u32)
+    : (u32, u32) -> (
+    let lab (name, _, pages, expected) := lab_spec letter;
+    let (body, offset) := collect_heading buf out name i n letter ordinal;
+    let (next, count, added) := collect_blocks buf out tags body offset 0;
+    let total := block_count + added;
+    match true with
+      | _ when ordinal < pages  ->
+        collect_lab buf out tags next count letter (ordinal + 1) total
+      | _ when total = expected -> (next, add_byte out count 10)
+      | _                       -> (write 256, 0)
   )
 
 let collect_heading :=
-  | (buf out name : bytes) (i n letter ordinal : u32) -> (
+  | (buf out name : bytes) (i n letter ordinal : u32) : (u32, u32) -> (
     let (start, end) := heading_start buf i letter ordinal;
     let title  := consume buf end "</em>";
     let prefix := match ordinal with
@@ -96,15 +87,50 @@ let collect_heading :=
     (next, add_byte out count 10)
   )
 
-// Ignore prose, worked samples and playground inputs. Only pre.impl belongs
-// in the file. The first block follows the heading newline directly.
-let next_block :=
-  | (buf pre opening closing : bytes) (i : u32) : u32 -> match get (buf, i) with
+let heading_start :=
+  | (buf : bytes) (i letter ordinal : u32) : (u32, u32) -> (
+    let attr := match i with
+      | 0 -> 0
+      | _ -> anchor_end buf (consume buf i "<section id=\"");
+    let value  := consume buf attr " data-ch=\"";
+    let header := consume buf (expect_byte buf value letter) "\"><header>";
+    let start  := find_heading buf "</header><article><h2><em>" header;
+    let number := expect_byte buf (expect_byte buf start letter) 46;
+    let tens   := ordinal / 10;
+    let units  := match tens with
+      | 0 -> number
+      | _ -> expect_byte buf number (48 + tens);
+    let end := expect_byte buf units (48 + ordinal % 10);
+    (start, end)
+  )
+
+let anchor_end :=
+  | (buf : bytes) (i : u32) : u32 -> (
+    let byte := get (buf, i);
+    match byte with
+      | 34 -> i + 1
+      | _ when byte - 48 < 10 -> anchor_end buf (i + 1)
+      | _ when byte - 65 < 26 -> anchor_end buf (i + 1)
+      | _ when byte - 97 < 26 -> anchor_end buf (i + 1)
+      | _                     -> write 256
+  )
+
+let find_heading :=
+  | (buf token : bytes) (i : u32) : u32 -> match get (buf, i) with
     | 0 -> write 256
-    | 60 when matches_at buf pre     i 0 -> i
-    | 60 when matches_at buf closing i 0 -> i
-    | 60 when matches_at buf opening i 0 -> write 256
-    | _                                  -> next_block buf pre opening closing (i + 1)
+    | 60 when matches_at buf token i 0        -> i + size token
+    | 60 when matches_at buf "</section>" i 0 -> write 256
+    | _                                       -> find_heading buf token (i + 1)
+
+let save_button :=
+  | (buf name : bytes) (i letter : u32) : u32 -> (
+    let start := match letter with
+      | 67 -> consume buf i "<button id=\"download\""
+      | _  -> consume buf i "<button";
+    let value := consume buf start " class=\"save\" data-save=\"";
+    let file  := consume buf (expect_byte buf value letter) "\" data-file=\"";
+    consume buf (consume buf file name) "\">"
+  )
 
 let collect_blocks :=
   | (buf out : bytes) (tags : highlights) (i n block_count : u32)
@@ -127,37 +153,12 @@ let collect_blocks :=
       )
   )
 
-let collect_lab :=
-  | (buf out : bytes) (tags : highlights) (i n letter ordinal block_count : u32)
-    : (u32, u32) -> (
-    let lab (name, _, pages, expected) := lab_spec letter;
-    let (body, offset) := collect_heading buf out name i n letter ordinal;
-    let (next, count, added) := collect_blocks buf out tags body offset 0;
-    let total := block_count + added;
-    match true with
-      | _ when ordinal < pages  ->
-        collect_lab buf out tags next count letter (ordinal + 1) total
-      | _ when total = expected -> (next, add_byte out count 10)
-      | _                       -> (write 256, 0)
-  )
-
-let collect_labs :=
-  | (buf out : bytes) (tags : highlights) (i n letter : u32)
-    : downloads -> match letter with
-    | 73 -> end_downloads
-    | _  -> (
-      let lab (_, anchor, _, _) := lab_spec letter;
-      let title := lab_title buf anchor i letter;
-      let (next, end) := collect_lab buf out tags i n letter 1 0;
-      let rest := collect_labs buf out tags next end (letter + 1);
-      download (letter, title, fragment (n, end), rest)
-    )
-
-let read_labs :=
-  | (out : bytes) -> (
-    let buf := alloc 327681;
-    let _   := seek_marker "<section id=\"partA1\"" 0;
-    let end := read_pages buf "</section>" 0 0 76;
-    let _   := put (buf, end, 0);
-    collect_labs buf out (highlight_tags 0) 0 0 65
-  )
+// Ignore prose, worked samples and playground inputs. Only pre.impl belongs
+// in the file. The first block follows the heading newline directly.
+let next_block :=
+  | (buf pre opening closing : bytes) (i : u32) : u32 -> match get (buf, i) with
+    | 0 -> write 256
+    | 60 when matches_at buf pre     i 0 -> i
+    | 60 when matches_at buf closing i 0 -> i
+    | 60 when matches_at buf opening i 0 -> write 256
+    | _                                  -> next_block buf pre opening closing (i + 1)

@@ -1,126 +1,3 @@
-// Every path has a second dot. Adjacent equal prefixes form a single
-// group because validation requires strict byte order.
-let group_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 46 -> i
-    | _  -> group_end b (i + 1)
-
-let entry_style := (
-  | plain_names
-  | checkboxes
-)
-
-// The group index links to each group. An entry list opens a section
-// per group and lists its entries there.
-let directory_part := (
-  | group_index
-  | entry_list entry_style
-)
-
-let group_link :=
-  | (b : bytes) (start n : u32) (part : directory_part) -> (
-    let _ := match part with
-      | group_index  -> emit "<a href=\"#"
-      | entry_list _ -> emit "<section>\n<h2 id=\"";
-    let _ := send (b, start, n);
-    let _ := emit "\">";
-    let _ := send (b, start, n);
-    match part with
-      | group_index  -> emit "</a>\n"
-      | entry_list _ -> emit "</h2>\n<ul>\n"
-  )
-
-let write_group :=
-  | (b : bytes) (previous start : u32) (part : directory_part) -> (
-    let n := group_end b (start + 4) - start;
-    match true with
-      | _ when previous = 0 -> group_link b start n part
-      | _ when equal b previous b start (n + 1) -> 0
-      | _ -> (
-        let _ := match part with
-          | group_index  -> 0
-          | entry_list _ -> emit "</ul>\n</section>\n";
-        group_link b start n part
-      )
-  )
-
-let field_text :=
-  | (b : bytes) (p : u32) -> send (b, string_start b p, length b p)
-
-let write_reference :=
-  | (b : bytes) (label link : u32) -> match length b link with
-    | 0 -> 0
-    | _ -> (
-      let _ := emit " <a href=\"";
-      let _ := field_text b link;
-      let _ := emit "\">";
-      let _ := field_text b label;
-      emit "</a>"
-    )
-
-let write_example :=
-  | (section : u32) -> match section with
-    | 0 -> 0
-    | _ -> (
-      let _ := emit " <a href=\"language-design.html#std";
-      let _ := decimal section;
-      let _ := emit "\">§14.";
-      let _ := decimal section;
-      emit "</a>"
-    )
-
-// Validation limits paths to dotted ASCII identifiers. Use the same
-// bytes for the anchor, the checkbox value and its visible label.
-let entry_label :=
-  | (b : bytes) (path : u32) (style : entry_style) -> (
-    let _ := match style with
-      | plain_names -> 0
-      | checkboxes  -> (
-        let _ := emit "<label><input type=\"checkbox\" value=\"";
-        let _ := field_text b path;
-        emit "\"> "
-      );
-    let _ := emit "<code>";
-    let _ := field_text b path;
-    match style with
-      | plain_names -> emit "</code>"
-      | checkboxes  -> emit "</code></label>"
-  )
-
-let write_entry :=
-  | (b : bytes) (item : std_item) (style : entry_style) -> (
-    let std_item (path, label, status, caution, link, example) := item;
-    let _ := emit "<li id=\"";
-    let _ := field_text b path;
-    let _ := emit "\">";
-    let _ := entry_label b path style;
-    let _ := match status with
-      | stable       -> 0
-      | experimental -> emit " ~";
-    let _ := match caution with
-      | safe   -> 0
-      | unsafe -> emit " !";
-    let _ := write_example example;
-    let _ := write_reference b label link;
-    emit "</li>\n"
-  )
-
-let write_rows :=
-  | (b : bytes) (row end previous : u32) (part : directory_part) : u32 -> match row with
-    | _ when row = end -> match part with
-      | group_index  -> emit "</nav>\n"
-      | entry_list _ -> emit "</ul>\n</section>\n"
-    | _ -> (
-      let item := entry_at b row;
-      let std_item (path, _, _, _, _, _) := item;
-      let start := string_start b path;
-      let _     := write_group b previous start part;
-      let _     := match part with
-        | group_index      -> 0
-        | entry_list style -> write_entry b item style;
-      write_rows b (following b row) end start part
-    )
-
 // The page head and its stylesheet. Each step writes one line of the
 // sheet, so the steps read as it.
 let directory_start :=
@@ -150,9 +27,132 @@ let directory_heading :=
     emit "草案で取り込む定義を選ぶ</a></p>\n"
   )
 
+let entry_style := (
+  | plain_names
+  | checkboxes
+)
+
+// The group index links to each group. An entry list opens a section
+// per group and lists its entries there.
+let directory_part := (
+  | group_index
+  | entry_list entry_style
+)
+
 // Name the group index so a landmark list can tell it apart.
 let directory_index :=
   | (directory (b, first, end) : directory) -> (
     let _ := emit "<nav aria-label=\"グループの一覧\">\n";
     write_rows b first end 0 group_index
   )
+
+let write_rows :=
+  | (b : bytes) (row end previous : u32) (part : directory_part) : u32 -> match row with
+    | _ when row = end -> match part with
+      | group_index  -> emit "</nav>\n"
+      | entry_list _ -> emit "</ul>\n</section>\n"
+    | _ -> (
+      let item := entry_at b row;
+      let std_item (path, _, _, _, _, _) := item;
+      let start := string_start b path;
+      let _     := write_group b previous start part;
+      let _     := match part with
+        | group_index      -> 0
+        | entry_list style -> write_entry b item style;
+      write_rows b (following b row) end start part
+    )
+
+let write_group :=
+  | (b : bytes) (previous start : u32) (part : directory_part) : u32 -> (
+    let n := group_end b (start + 4) - start;
+    match true with
+      | _ when previous = 0 -> group_link b start n part
+      | _ when equal b previous b start (n + 1) -> 0
+      | _ -> (
+        let _ := match part with
+          | group_index  -> 0
+          | entry_list _ -> emit "</ul>\n</section>\n";
+        group_link b start n part
+      )
+  )
+
+// Every path has a second dot. Adjacent equal prefixes form a single
+// group because validation requires strict byte order.
+let group_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 46 -> i
+    | _  -> group_end b (i + 1)
+
+let group_link :=
+  | (b : bytes) (start n : u32) (part : directory_part) : u32 -> (
+    let _ := match part with
+      | group_index  -> emit "<a href=\"#"
+      | entry_list _ -> emit "<section>\n<h2 id=\"";
+    let _ := send (b, start, n);
+    let _ := emit "\">";
+    let _ := send (b, start, n);
+    match part with
+      | group_index  -> emit "</a>\n"
+      | entry_list _ -> emit "</h2>\n<ul>\n"
+  )
+
+let write_entry :=
+  | (b : bytes) (item : std_item) (style : entry_style) : u32 -> (
+    let std_item (path, label, status, caution, link, example) := item;
+    let _ := emit "<li id=\"";
+    let _ := field_text b path;
+    let _ := emit "\">";
+    let _ := entry_label b path style;
+    let _ := match status with
+      | stable       -> 0
+      | experimental -> emit " ~";
+    let _ := match caution with
+      | safe   -> 0
+      | unsafe -> emit " !";
+    let _ := write_example example;
+    let _ := write_reference b label link;
+    emit "</li>\n"
+  )
+
+let field_text :=
+  | (b : bytes) (p : u32) : u32 -> send (b, string_start b p, length b p)
+
+// Validation limits paths to dotted ASCII identifiers. Use the same
+// bytes for the anchor, the checkbox value and its visible label.
+let entry_label :=
+  | (b : bytes) (path : u32) (style : entry_style) : u32 -> (
+    let _ := match style with
+      | plain_names -> 0
+      | checkboxes  -> (
+        let _ := emit "<label><input type=\"checkbox\" value=\"";
+        let _ := field_text b path;
+        emit "\"> "
+      );
+    let _ := emit "<code>";
+    let _ := field_text b path;
+    match style with
+      | plain_names -> emit "</code>"
+      | checkboxes  -> emit "</code></label>"
+  )
+
+let write_example :=
+  | (section : u32) : u32 -> match section with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit " <a href=\"language-design.html#std";
+      let _ := decimal section;
+      let _ := emit "\">§14.";
+      let _ := decimal section;
+      emit "</a>"
+    )
+
+let write_reference :=
+  | (b : bytes) (label link : u32) : u32 -> match length b link with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit " <a href=\"";
+      let _ := field_text b link;
+      let _ := emit "\">";
+      let _ := field_text b label;
+      emit "</a>"
+    )

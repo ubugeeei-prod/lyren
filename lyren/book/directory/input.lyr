@@ -1,103 +1,4 @@
-// The draft states both marks of an entry as JSON booleans.
-let stability := (
-  | stable
-  | experimental
-)
-
-let safety := (
-  | safe
-  | unsafe
-)
-
-// Each row has six primitive fields. Keep the JSON record positions of
-// the three strings, which borrow their bytes from the original arena.
-let std_item  := new (u32, u32, stability, safety, u32, u32)
-
 let row_width := 84
-
-let stability_at :=
-  | (b : bytes) (p : u32) : stability -> match kind (b, p) with
-    | 116 -> experimental
-    | _   -> (
-      let _ := require (kind (b, p) = 102);
-      stable
-    )
-
-let safety_at :=
-  | (b : bytes) (p : u32) : safety -> match kind (b, p) with
-    | 116 -> unsafe
-    | _   -> (
-      let _ := require (kind (b, p) = 102);
-      safe
-    )
-
-let section_number :=
-  | (b : bytes) (p : u32) -> match kind (b, p) with
-    | 110 -> 0
-    | _   -> (
-      let n := unsigned b p;
-      let _ := require (n - 1 < 44);
-      n
-    )
-
-let entry_at :=
-  | (b : bytes) (row : u32) -> (
-    let _       := require (kind (b, row) = 91);
-    let _       := require (following b row = row + row_width);
-    let status  := stability_at b (row + 36);
-    let caution := safety_at b (row + 48);
-    let example := section_number b (row + 72);
-    std_item (row + 12, row + 24, status, caution, row + 60, example)
-  )
-
-let check_path :=
-  | (b : bytes) (path : u32) ->
-    require (directory_key b (string_start b path) (length b path))
-
-let reference_part := (
-  | link_label
-  | url_suffix
-)
-
-// Restrict both the link label and the URL suffix to the spellings used
-// in the draft. Neither field can contain an HTML delimiter or an entity.
-let reference_char :=
-  | (x : u32) (part : reference_part) -> match part with
-    | link_label -> match x with
-      | 58                 -> true
-      | _ when x - 65 < 26 -> true
-      | _                  -> name_byte x
-    | url_suffix -> match x with
-      | 35                 -> true
-      | 45                 -> true
-      | 46                 -> true
-      | 47                 -> true
-      | _ when x - 65 < 26 -> true
-      | _                  -> name_byte x
-
-let reference_chars :=
-  | (b : bytes) (i end : u32) (part : reference_part) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let _ := require (reference_char (get (b, i)) part);
-      reference_chars b (i + 1) end part
-    )
-
-let check_reference :=
-  | (b base : bytes) (label link : u32) -> (
-    let start  := string_start b label;
-    let width  := length b label;
-    let target := string_start b link;
-    let n      := length b link;
-    match width with
-      | 0 -> require (n = 0)
-      | _ -> (
-        let _ := reference_chars b start (start + width) link_label;
-        let _ := require (size base < n);
-        let _ := require (equal b target base 0 (size base));
-        reference_chars b (target + size base) (target + n) url_suffix
-      )
-  )
 
 // Binary search in the picker shares the validator's ordering, including
 // a shorter path that is a prefix of another.
@@ -106,16 +7,6 @@ let path_order := (
   | same_path
   | later
 )
-
-let compare_paths :=
-  | (a b : bytes) (i end j stop : u32) : path_order -> match true with
-    | _ when i = end  -> match stop - j with
-      | 0 -> same_path
-      | _ -> earlier
-    | _ when j = stop -> later
-    | _ when get (a, i) < get (b, j) -> earlier
-    | _ when get (b, j) < get (a, i) -> later
-    | _                              -> compare_paths a b (i + 1) end (j + 1) stop
 
 // Find the key spelled by keys[i..end] among the validated rows. Every
 // row takes seven 12-byte JSON records, and the first string follows the
@@ -132,6 +23,48 @@ let find_row :=
       | same_path -> mid
       | later     -> find_row b keys i end first (mid + 1) high
   )
+
+let compare_paths :=
+  | (a b : bytes) (i end j stop : u32) : path_order -> match true with
+    | _ when i = end  -> match stop - j with
+      | 0 -> same_path
+      | _ -> earlier
+    | _ when j = stop -> later
+    | _ when get (a, i) < get (b, j) -> earlier
+    | _ when get (b, j) < get (a, i) -> later
+    | _                              -> compare_paths a b (i + 1) end (j + 1) stop
+
+let directory := new (bytes, u32, u32)
+
+let read_directory :=
+  | (count : u32) -> (
+    let _     := seek_line "const items=" 0;
+    let b     := alloc 510000;
+    let root  := json_line b 0;
+    let _     := require (kind (b, root) = 91);
+    let first := root + 12;
+    let end   := following b root;
+    let _     := require (end - first = count * row_width);
+    let base  := "https://doc.rust-lang.org/1.100.1/std/";
+
+    let _ := check_entries b base first end 0;
+    directory (b, first, end)
+  )
+
+// The draft states both marks of an entry as JSON booleans.
+let stability := (
+  | stable
+  | experimental
+)
+
+let safety := (
+  | safe
+  | unsafe
+)
+
+// Each row has six primitive fields. Keep the JSON record positions of
+// the three strings, which borrow their bytes from the original arena.
+let std_item := new (u32, u32, stability, safety, u32, u32)
 
 let check_entries :=
   | (b base : bytes) (row end previous : u32) : u32 -> match row with
@@ -155,19 +88,86 @@ let check_entries :=
       check_entries b base (following b row) end path
     )
 
-let directory := new (bytes, u32, u32)
-
-let read_directory :=
-  | (count : u32) -> (
-    let _     := seek_line "const items=" 0;
-    let b     := alloc 510000;
-    let root  := json_line b 0;
-    let _     := require (kind (b, root) = 91);
-    let first := root + 12;
-    let end   := following b root;
-    let _     := require (end - first = count * row_width);
-    let base  := "https://doc.rust-lang.org/1.100.1/std/";
-
-    let _ := check_entries b base first end 0;
-    directory (b, first, end)
+let entry_at :=
+  | (b : bytes) (row : u32) : std_item -> (
+    let _       := require (kind (b, row) = 91);
+    let _       := require (following b row = row + row_width);
+    let status  := stability_at b (row + 36);
+    let caution := safety_at b (row + 48);
+    let example := section_number b (row + 72);
+    std_item (row + 12, row + 24, status, caution, row + 60, example)
   )
+
+let stability_at :=
+  | (b : bytes) (p : u32) : stability -> match kind (b, p) with
+    | 116 -> experimental
+    | _   -> (
+      let _ := require (kind (b, p) = 102);
+      stable
+    )
+
+let safety_at :=
+  | (b : bytes) (p : u32) : safety -> match kind (b, p) with
+    | 116 -> unsafe
+    | _   -> (
+      let _ := require (kind (b, p) = 102);
+      safe
+    )
+
+let section_number :=
+  | (b : bytes) (p : u32) : u32 -> match kind (b, p) with
+    | 110 -> 0
+    | _   -> (
+      let n := unsigned b p;
+      let _ := require (n - 1 < 44);
+      n
+    )
+
+let check_path :=
+  | (b : bytes) (path : u32) : u32 ->
+    require (directory_key b (string_start b path) (length b path))
+
+let reference_part := (
+  | link_label
+  | url_suffix
+)
+
+let check_reference :=
+  | (b base : bytes) (label link : u32) : u32 -> (
+    let start  := string_start b label;
+    let width  := length b label;
+    let target := string_start b link;
+    let n      := length b link;
+    match width with
+      | 0 -> require (n = 0)
+      | _ -> (
+        let _ := reference_chars b start (start + width) link_label;
+        let _ := require (size base < n);
+        let _ := require (equal b target base 0 (size base));
+        reference_chars b (target + size base) (target + n) url_suffix
+      )
+  )
+
+let reference_chars :=
+  | (b : bytes) (i end : u32) (part : reference_part) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := require (reference_char (get (b, i)) part);
+      reference_chars b (i + 1) end part
+    )
+
+// Restrict both the link label and the URL suffix to the spellings used
+// in the draft. Neither field can contain an HTML delimiter or an entity.
+let reference_char :=
+  | (x : u32) (part : reference_part) : bool -> match part with
+    | link_label -> match x with
+      | 58                 -> true
+      | _ when x - 65 < 26 -> true
+      | _                  -> name_byte x
+    | url_suffix -> match x with
+      | 35                 -> true
+      | 45                 -> true
+      | 46                 -> true
+      | 47                 -> true
+      | _ when x - 65 < 26 -> true
+      | _                  -> name_byte x

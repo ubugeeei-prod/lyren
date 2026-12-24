@@ -1,5 +1,6 @@
 // Each page borrows one reusable input buffer. Copy just the fields
 // needed after reading the next section. Keep draft IDs case-sensitive.
+
 let heading_html := new bytes
 
 let page_entry   := new (bytes, heading_html, heading_html)
@@ -9,100 +10,18 @@ let contents     := (
   | listed (page_entry, contents)
 )
 
-let anchor_char :=
-  | (x : u32) -> match true with
-    | _ when x - 65 < 26 -> true
-    | _ when x - 97 < 26 -> true
-    | _                  -> x - 48 < 10
-
-let anchor_end :=
-  | (buf : bytes) (i : u32) : u32 -> match i with
-    | _ when anchor_char (get (buf, i)) -> anchor_end buf (i + 1)
-    | _                                 -> i
-
-let page_anchor :=
-  | (buf : bytes) -> (
-    let start := consume buf 0 "<section id=\"";
-    let end   := anchor_end buf start;
-    let _     := require (start < end);
-    let next  := consume buf end "\"";
-    let _     := match get (buf, next) with
-      | 62 -> 0
-      | _  -> (
-        let ch := consume buf next " data-ch=\"";
-        let _  := require (get (buf, ch) - 65 < 8);
-        consume buf (ch + 1) "\">"
-      );
-    copy_range buf start end
-  )
-
-let heading_start :=
-  | (buf marker : bytes) (i : u32) : u32 -> match get (buf, i) with
-    | 0 -> write 256
-    | 60 when matches_at buf marker i 0 -> i + size marker
-    | _                                 -> heading_start buf marker (i + 1)
-
-// field_end accepts only UTF-8 text and the three draft entities.
-// Preserve their original spelling when rendering in text context.
-let page_title :=
-  | (buf : bytes) (start : u32) (closing : bytes) -> (
-    let end   := field_end buf start running_text;
-    let _     := consume buf end closing;
-    let title := copy_range buf start end;
-    let _     := require (doc_content title);
-    heading_html title
-  )
-
-let footer_start :=
-  | (buf : bytes) (pos n : u32) : u32 -> match true with
-    | _ when n = 0   -> pos
-    | _ when pos = 0 -> write 256
-    | _ when get (buf, pos - 1) = 48 + n % 10 ->
-      footer_start buf (pos - 1) (n / 10)
-    | _                                       -> write 256
-
-let check_footer :=
-  | (buf : bytes) (end n : u32) -> (
-    let prefix := "<footer>";
-    let suffix := "</footer></section>";
-    let pos    := match end with
-      | _ when end < size prefix + size suffix -> write 256
-      | _                                      -> end - size suffix;
-    let _     := consume buf pos suffix;
-    let start := footer_start buf pos n;
-    match start with
-      | _ when start < size prefix -> write 256
-      | _                          -> consume buf (start - size prefix) prefix
-  )
-
-let page_info :=
-  | (buf : bytes) (end n : u32) -> (
-    let _  := put (buf, end, 0);
-    let id := page_anchor buf;
-    match n with
-      | 1 -> (
-        let _     := consume buf 0 "<section id=\"top\">";
-        let start := heading_start buf "<h1>" 0;
-        page_entry (id, heading_html "", page_title buf start "</h1>")
-      )
-      | _ -> (
-        let _     := check_footer buf end n;
-        let start := heading_start buf "<h2><em>" 0;
-        let stop  := field_end buf start running_text;
-        let label := heading_html (copy_range buf start stop);
-        let title := consume buf stop "</em>";
-        page_entry (id, label, page_title buf title "</h2>")
-      )
-  )
-
-let unique_anchor :=
-  | (id : bytes) (remaining : contents) : u32 -> match remaining with
-    | end_contents -> 0
-    | listed (entry, rest) -> (
-      let page_entry (other, _, _) := entry;
-      match size id - size other with
-        | 0 when doc_id_equal id other 0 -> write 256
-        | _                              -> unique_anchor id rest
+let read_contents :=
+  | (buf close : bytes) (n last : u32) (seen : contents) : contents -> match n with
+    | _ when last < n -> (
+      let _ := expect_boundary "<script>" 0;
+      reading_order seen end_contents
+    )
+    | _ -> (
+      let end   := section_bytes buf close 0;
+      let entry := page_info buf end n;
+      let page_entry (id, _, _) := entry;
+      let _ := unique_anchor id seen;
+      read_contents buf close (n + 1) last (listed (entry, seen))
     )
 
 // A new or missing section must not silently truncate the directory.
@@ -138,16 +57,98 @@ let ends_with :=
     | _ when n < 9 -> false
     | _            -> matches_at buf close (n - 9) 0
 
-let read_contents :=
-  | (buf close : bytes) (n last : u32) (seen : contents) : contents -> match n with
-    | _ when last < n -> (
-      let _ := expect_boundary "<script>" 0;
-      reading_order seen end_contents
-    )
-    | _ -> (
-      let end   := section_bytes buf close 0;
-      let entry := page_info buf end n;
-      let page_entry (id, _, _) := entry;
-      let _ := unique_anchor id seen;
-      read_contents buf close (n + 1) last (listed (entry, seen))
+let page_info :=
+  | (buf : bytes) (end n : u32) : page_entry -> (
+    let _  := put (buf, end, 0);
+    let id := page_anchor buf;
+    match n with
+      | 1 -> (
+        let _     := consume buf 0 "<section id=\"top\">";
+        let start := heading_start buf "<h1>" 0;
+        page_entry (id, heading_html "", page_title buf start "</h1>")
+      )
+      | _ -> (
+        let _     := check_footer buf end n;
+        let start := heading_start buf "<h2><em>" 0;
+        let stop  := field_end buf start running_text;
+        let label := heading_html (copy_range buf start stop);
+        let title := consume buf stop "</em>";
+        page_entry (id, label, page_title buf title "</h2>")
+      )
+  )
+
+let page_anchor :=
+  | (buf : bytes) : bytes -> (
+    let start := consume buf 0 "<section id=\"";
+    let end   := anchor_end buf start;
+    let _     := require (start < end);
+    let next  := consume buf end "\"";
+    let _     := match get (buf, next) with
+      | 62 -> 0
+      | _  -> (
+        let ch := consume buf next " data-ch=\"";
+        let _  := require (get (buf, ch) - 65 < 8);
+        consume buf (ch + 1) "\">"
+      );
+    copy_range buf start end
+  )
+
+let anchor_end :=
+  | (buf : bytes) (i : u32) : u32 -> match i with
+    | _ when anchor_char (get (buf, i)) -> anchor_end buf (i + 1)
+    | _                                 -> i
+
+let anchor_char :=
+  | (x : u32) : bool -> match true with
+    | _ when x - 65 < 26 -> true
+    | _ when x - 97 < 26 -> true
+    | _                  -> x - 48 < 10
+
+let heading_start :=
+  | (buf marker : bytes) (i : u32) : u32 -> match get (buf, i) with
+    | 0 -> write 256
+    | 60 when matches_at buf marker i 0 -> i + size marker
+    | _                                 -> heading_start buf marker (i + 1)
+
+// field_end accepts only UTF-8 text and the three draft entities.
+// Preserve their original spelling when rendering in text context.
+let page_title :=
+  | (buf : bytes) (start : u32) (closing : bytes) : heading_html -> (
+    let end   := field_end buf start running_text;
+    let _     := consume buf end closing;
+    let title := copy_range buf start end;
+    let _     := require (doc_content title);
+    heading_html title
+  )
+
+let check_footer :=
+  | (buf : bytes) (end n : u32) : u32 -> (
+    let prefix := "<footer>";
+    let suffix := "</footer></section>";
+    let pos    := match end with
+      | _ when end < size prefix + size suffix -> write 256
+      | _                                      -> end - size suffix;
+    let _     := consume buf pos suffix;
+    let start := footer_start buf pos n;
+    match start with
+      | _ when start < size prefix -> write 256
+      | _                          -> consume buf (start - size prefix) prefix
+  )
+
+let footer_start :=
+  | (buf : bytes) (pos n : u32) : u32 -> match true with
+    | _ when n = 0   -> pos
+    | _ when pos = 0 -> write 256
+    | _ when get (buf, pos - 1) = 48 + n % 10 ->
+      footer_start buf (pos - 1) (n / 10)
+    | _                                       -> write 256
+
+let unique_anchor :=
+  | (id : bytes) (remaining : contents) : u32 -> match remaining with
+    | end_contents -> 0
+    | listed (entry, rest) -> (
+      let page_entry (other, _, _) := entry;
+      match size id - size other with
+        | 0 when doc_id_equal id other 0 -> write 256
+        | _                              -> unique_anchor id rest
     )
