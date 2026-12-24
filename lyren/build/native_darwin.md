@@ -452,14 +452,22 @@ driver lowers the image and starts [lyren-run](native/tools/darwin_run.lyr),
 which calls the program from memory.
 
 - `lyren-run NAME ARGUMENT...` reads the program on descriptor 3 and closes
-  it. Three little-endian words come first, the length of the object and the
-  two halves of its digest. The driver's cache keys use the same digest.
-- A program with another length or digest, or one that is no arm64 Mach-O
-  object, is refused as damaged before anything of it runs. The loader then
-  writes a message to stderr and exits with 126.
+  it. Four little-endian words come first: the length of the object, the two
+  halves of its digest, and 1 if the program can have buffers, otherwise 0.
+  The driver's cache keys use the same digest.
+- A program with another length or digest, one that is no arm64 Mach-O object,
+  or another last word is refused as damaged before anything of it runs. The
+  loader then writes a message to stderr and exits with 126.
 - The loader gives each library call of the object a stub behind it, with the
   address from `dlsym`. The memory is writable until then. Afterwards it is
   executable and no longer writable. macOS allows no memory that is both.
+- A generated program reads and writes one byte with each system call. If the
+  last word is 1, the loader gives it buffers instead, 16,352 bytes for its
+  input and 16,384 for its output. It writes the output when that is full,
+  before it reads more input, and after the program has ended, also with a trap.
+  If a write fails, the status is 1. This needs streams that nobody else uses
+  before the program ends. The driver always asks for it, since each program
+  gets its input as a file of its own and leaves its output in another one.
 - The program gets NAME as its name and has its arguments, its environment,
   its streams and its exit status to itself. A signal ends it as it ends a
   linked program. Only `proc_pidpath` tells the difference, since the file of

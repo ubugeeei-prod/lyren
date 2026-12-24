@@ -3,10 +3,12 @@
 // first start, and that takes longer than most tests run.
 //
 // lyren-run NAME ARGUMENT... reads the program on descriptor 3 and closes
-// it. First come three little-endian words, the length of the object and
-// the pair that hash_start gives for it, then the object. The program gets
-// NAME as its name and finds its arguments, its environment and the other
-// descriptors as if it had been started from a file.
+// it. First come four little-endian words, then the object. The words are the
+// length of the object, the pair that hash_start gives for it, and 1 or 0. A
+// program with 1 reads its input and writes its output one byte at a time, and
+// nobody else uses them before it ends, so it can have buffers. The program
+// gets NAME as its name and finds its arguments, its environment and the
+// other descriptors as if it had been started from a file.
 
 // These branches and PC-relative addresses have an imm19 field, which
 // condition and resolve fill. cbz on the zero register always branches.
@@ -20,15 +22,31 @@ let zero_x0      := 3019898880
 
 let nonzero_w0   := 889192448
 
-let load_x9      := 1476395017
+let zero_w10     := 872415242
+
+let nonzero_x0   := 3036676096
+
+let zero_x20     := 3019898900
+
+let load_q0      := 2617245696
+
+let address_x0   := 268435456
 
 let address_x1   := 268435457
+
+// bl to a place in this text.
+let call_to :=
+  | (b : bytes) (target : u32) -> (
+    let words := (target - host_position b) / 4;
+    instruction b (2483027968 + words % 67108864)
+  )
 
 // Save the frame, x19 to x24 and the four arguments of main. The ways out
 // come first: write(2, message, length) and status 126 for a damaged program
 // or for one that cannot be loaded, then the epilogue, to which a program
-// returns as well. The result holds these three places and that of
-// ldr x16, br x16, which begins each stub.
+// returns as well. The result holds these three places and that of the four
+// instructions of a stub. They load x17 and x16 from the 16 bytes behind them
+// and jump to x16.
 let way_out :=
   | (b : bytes) -> (
     let _       := arm b "\xfd\x7b\xb9\xa9\xfd\x03\x00\x91\xf3\x53\x01\xa9";
@@ -50,7 +68,8 @@ let way_out :=
     let _       := arm b "\xf7\x63\x43\xa9\xf5\x5b\x42\xa9\xf3\x53\x41\xa9";
     let _       := arm b "\xfd\x7b\xc7\xa8\xc0\x03\x5f\xd6";
     let stub    := host_position b;
-    let _       := arm b "\x50\x00\x00\x58\x00\x02\x1f\xd6";
+    let _       := arm b "\x91\x00\x00\x58\xb0\x00\x00\x58";
+    let _       := arm b "\x00\x02\x1f\xd6\x1f\x20\x03\xd5";
     let _       := resolve b message;
     let _       := arm b "lyren-run: The program is damaged.\n\x00";
     let _       := resolve b reason;
@@ -59,28 +78,115 @@ let way_out :=
     (damaged, failed, leave, stub)
   )
 
-// x19 is the length of the object and x20 its place in memory.
+// A program that has its streams to itself gets take_byte and keep_byte for
+// read and write. Without them each byte costs a system call. x17 points to
+// 32 KiB: the places of the next byte of input and of its end at 0 and 8, the
+// number of bytes of output at 16, the input from 32 and the output from 16384
+// on.
+let streams :=
+  | (b : bytes) -> (
+    let over   := pending b always;
+    let flush  := write_out b;
+    let reads  := take_byte b flush;
+    let writes := keep_byte b flush;
+    let _      := resolve b over;
+    (flush, reads, writes)
+  )
+
+// Write all output. Return 0, or -1 if that fails.
+let write_out :=
+  | (b : bytes) : u32 -> (
+    let flush := host_position b;
+    let _     := arm b "\xfd\x7b\xbe\xa9\xfd\x03\x00\x91\xf3\x53\x01\xa9";
+    let _     := arm b "\x33\x12\x40\x91\x34\x0a\x40\xf9\x3f\x0a\x00\xf9";
+    let more  := host_position b;
+    let done  := pending b zero_x20;
+    let _     := arm b "\x20\x00\x80\xd2\xe1\x03\x13\xaa\xe2\x03\x14\xaa";
+    let _     := library_call b 6;
+    let _     := arm b "\x1f\x04\x00\xf1";
+    let lost  := pending b signed_below;
+    let _     := arm b "\x73\x02\x00\x8b\x94\x02\x00\xcb";
+    let _     := jump_to b more;
+    let _     := resolve b lost;
+    let _     := arm b "\x14\x00\x80\x92";
+    let _     := resolve b done;
+    let _     := arm b "\xe0\x03\x14\xaa\xf3\x53\x41\xa9";
+    let _     := arm b "\xfd\x7b\xc2\xa8\xc0\x03\x5f\xd6";
+    flush
+  )
+
+// Store the next byte at x1 and return 1. Without one, write all output first,
+// since the other side may wait for it. That leaves 0 in x0, the descriptor.
+// An end or an error goes to the program as read returns it.
+let take_byte :=
+  | (b : bytes) (flush : u32) : u32 -> (
+    let reads := host_position b;
+    let _     := arm b "\x29\x2a\x40\xa9\x3f\x01\x0a\xeb";
+    let empty := pending b equal;
+    let _     := arm b "\x2a\x02\x09\x8b\x4a\x81\x40\x39\x2a\x00\x00\x39";
+    let _     := arm b "\x29\x05\x00\x91\x29\x02\x00\xf9";
+    let _     := arm b "\x20\x00\x80\xd2\xc0\x03\x5f\xd6";
+    let _     := resolve b empty;
+    let _     := arm b "\xfd\x7b\xbe\xa9\xfd\x03\x00\x91\xe1\x47\x01\xa9";
+    let _     := call_to b flush;
+    let fails := pending b nonzero_x0;
+    let _     := arm b "\xe1\x0f\x40\xf9\x21\x80\x00\x91\x02\xfc\x87\xd2";
+    let _     := library_call b 1;
+    let _     := resolve b fails;
+    let _     := arm b "\xe1\x47\x41\xa9\xfd\x7b\xc2\xa8";
+    let _     := arm b "\x3f\x7e\x00\xa9\x1f\x04\x00\xf1";
+    let ended := pending b signed_below;
+    let _     := arm b "\x20\x06\x00\xf9";
+    let _     := jump_to b reads;
+    let _     := resolve b ended;
+    let _     := arm b "\xc0\x03\x5f\xd6";
+    reads
+  )
+
+// Keep the byte at x1 and return 1. The last one of 16 KiB writes them all and
+// returns -1 if that fails.
+let keep_byte :=
+  | (b : bytes) (flush : u32) : u32 -> (
+    let writes  := host_position b;
+    let _       := arm b "\x2a\x00\x40\x39\x29\x0a\x40\xf9";
+    let _       := arm b "\x2b\x12\x40\x91\x6a\x69\x29\x38";
+    let _       := arm b "\x29\x05\x00\x91\x29\x0a\x00\xf9";
+    let _       := arm b "\x20\x00\x80\xd2\x3f\x11\x40\xf1";
+    let partial := pending b unequal;
+    let _       := arm b "\xfd\x7b\xbf\xa9\xfd\x03\x00\x91";
+    let _       := call_to b flush;
+    let _       := arm b "\xfd\x7b\xc1\xa8\x1f\x00\x00\xf1\x00\x14\x80\x9a";
+    let _       := resolve b partial;
+    let _       := arm b "\xc0\x03\x5f\xd6";
+    writes
+  )
+
+// x19 is the length of the object, x20 its place in memory and x24 that of the
+// buffers.
 let load_object :=
   | (b : bytes) (damaged failed : u32) -> (
     // The name of the program is the second argument.
     let _ := arm b "\x1f\x08\x00\x71";
     let _ := condition b signed_below failed;
 
-    // read(3, sp + 64, 12)
-    let _ := arm b "\x60\x00\x80\x52\xe1\x03\x01\x91\x82\x01\x80\xd2";
+    // read(3, sp + 64, 16)
+    let _ := arm b "\x60\x00\x80\x52\xe1\x03\x01\x91\x02\x02\x80\xd2";
     let _ := library_call b 1;
-    let _ := arm b "\x1f\x30\x00\xf1";
+    let _ := arm b "\x1f\x40\x00\xf1";
     let _ := condition b unequal damaged;
 
-    // mmap(0, x19 + 16384, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE).
-    // The space behind the object is for the stubs of its library calls.
-    let _ := arm b "\xf3\x43\x40\xb9\x00\x00\x80\xd2\x61\x12\x40\x91";
+    // mmap(0, x19 + 65536, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE).
+    // Behind the object are 16 KiB for the stubs of its library calls. The
+    // buffers begin at the next page, which stays writable.
+    let _ := arm b "\xf3\x43\x40\xb9\x00\x00\x80\xd2\x61\x42\x40\x91";
     let _ := arm b "\x62\x00\x80\x52\x43\x00\x82\x52\x04\x00\x80\x12";
     let _ := arm b "\x05\x00\x80\xd2";
     let _ := library_call b 2;
     let _ := arm b "\x1f\x04\x00\xb1";
     let _ := condition b equal failed;
     let _ := arm b "\xf4\x03\x00\xaa\x15\x00\x80\xd2";
+    let _ := arm b "\x98\x02\x13\x8b\x18\x1f\x40\x91";
+    let _ := arm b "\x18\xff\x3f\x91\x18\xc7\x72\x92";
 
     // read(3, x20 + x21, x19 - x21) until x21 reaches x19, then close(3).
     let more := host_position b;
@@ -116,7 +222,9 @@ let check_object :=
     let _    := arm b "\x40\x01\x4c\x7a";
     let _    := condition b unequal damaged;
     let _    := arm b "\x89\x0e\x40\xb9\x3f\x05\x00\x71";
-    condition b unequal damaged
+    let _    := condition b unequal damaged;
+    let _    := arm b "\xe9\x4f\x40\xb9\x3f\x05\x00\x71";
+    condition b above damaged
   )
 
 // Give each library call a stub behind the object and aim its branch there.
@@ -124,35 +232,54 @@ let check_object :=
 // of the text at 152, of the relocations at 160 and their number at 164, of
 // the symbols at 216 and of the names at 224.
 let bind_calls :=
-  | (b : bytes) (failed stub : u32) -> (
+  | (b : bytes) (failed stub reads writes : u32) -> (
     // x21 is the next stub, x22 the next relocation, w23 the number left.
     let _    := arm b "\x95\x02\x13\x8b\xb5\x3e\x00\x91\xb5\xee\x7c\x92";
     let _    := arm b "\x96\x5e\x54\x29\x96\x02\x16\x8b";
     let each := host_position b;
     let done := pending b zero_w23;
 
-    // dlsym(RTLD_DEFAULT, the name of the symbol without its underscore)
-    let _ := arm b "\xc9\x06\x40\xb9\x29\x5d\x00\x53\x8a\xda\x40\xb9";
-    let _ := arm b "\x8a\x02\x0a\x8b\x4a\x11\x09\x8b\x49\x01\x40\xb9";
-    let _ := arm b "\x8a\xe2\x40\xb9\x8a\x02\x0a\x8b\x41\x01\x09\x8b";
-    let _ := arm b "\x21\x04\x00\x91\x20\x00\x80\x92";
+    // x1 is the name of the symbol without its underscore.
+    let _      := arm b "\xc9\x06\x40\xb9\x29\x5d\x00\x53\x8a\xda\x40\xb9";
+    let _      := arm b "\x8a\x02\x0a\x8b\x4a\x11\x09\x8b\x49\x01\x40\xb9";
+    let _      := arm b "\x8a\xe2\x40\xb9\x8a\x02\x0a\x8b\x41\x01\x09\x8b";
+    let _      := arm b "\x21\x04\x00\x91\xea\x4f\x40\xb9";
+    let shared := pending b zero_w10;
+
+    // Compare its first six bytes with write, then five with read.
+    let _      := arm b "\x29\x00\x40\xb9\x2a\x08\x40\x79\x29\x81\x0a\xaa";
+    let _      := arm b "\xeb\x4e\x8e\xd2\x2b\x8d\xae\xf2\xab\x0c\xc0\xf2";
+    let _      := condition b address_x0 writes;
+    let _      := arm b "\x3f\x01\x0b\xeb";
+    let output := pending b equal;
+    let _      := arm b "\x29\x9d\x40\xd3\x4b\xae\x8c\x52\x2b\x8c\xac\x72";
+    let _      := condition b address_x0 reads;
+    let _      := arm b "\x3f\x01\x0b\xeb";
+    let input  := pending b equal;
+
+    // dlsym(RTLD_DEFAULT, x1)
+    let _ := resolve b shared;
+    let _ := arm b "\x20\x00\x80\x92";
     let _ := library_call b 3;
     let _ := condition b zero_x0 failed;
 
-    // Store the two instructions of the stub with the address in x0. Then
-    // put the distance to it in the low 26 bits of the branch.
-    let _ := condition b load_x9 stub;
-    let _ := arm b "\xa9\x02\x00\xa9\x89\x9a\x40\xb9\xca\x86\x40\xb8";
+    // Store the instructions of the stub, the address of the buffers and the
+    // one in x0. Then put the distance to it in the low 26 bits of the branch.
+    let _ := resolve b input;
+    let _ := resolve b output;
+    let _ := condition b load_q0 stub;
+    let _ := arm b "\xa0\x02\x80\x3d\xb8\x02\x01\xa9";
+    let _ := arm b "\x89\x9a\x40\xb9\xca\x86\x40\xb8";
     let _ := arm b "\x29\x01\x0a\x8b\x89\x02\x09\x8b\xaa\x02\x09\xcb";
     let _ := arm b "\x4a\xfd\x42\xd3\x2b\x01\x40\xb9\x4b\x65\x00\x33";
-    let _ := arm b "\x2b\x01\x00\xb9\xb5\x42\x00\x91\xf7\x06\x00\x51";
+    let _ := arm b "\x2b\x01\x00\xb9\xb5\x82\x00\x91\xf7\x06\x00\x51";
     let _ := jump_to b each;
     resolve b done
   )
 
 // Memory is writable or executable, never both.
 let start_object :=
-  | (b : bytes) (failed leave : u32) -> (
+  | (b : bytes) (failed leave flush : u32) -> (
     // mprotect(x20, x19 + 16384, PROT_READ | PROT_EXEC)
     let _ := arm b "\x73\x12\x40\x91\xe0\x03\x14\xaa\xe1\x03\x13\xaa";
     let _ := arm b "\xa2\x00\x80\x52";
@@ -166,21 +293,27 @@ let start_object :=
     let _ := library_call b 8;
 
     // The first symbol is _main. Call it with NAME and what follows it, the
-    // environment and the fourth argument of main, and pass on its status.
+    // environment and the fourth argument of main.
     let _ := arm b "\x89\xda\x40\xb9\x89\x02\x09\x8b\x29\x05\x40\xf9";
     let _ := arm b "\x8a\x9a\x40\xb9\x8a\x02\x0a\x8b\x49\x01\x09\x8b";
     let _ := arm b "\xe0\x2b\x40\xf9\x00\x04\x00\xd1\xe1\x03\x15\xaa";
     let _ := arm b "\xe2\x0f\x46\xa9\x20\x01\x3f\xd6";
+
+    // Write the rest of its output and pass on its status, or 1 if that fails.
+    let _ := arm b "\xf3\x03\x00\xaa\xf1\x03\x18\xaa";
+    let _ := call_to b flush;
+    let _ := arm b "\x1f\x00\x00\xf1\x60\x06\x9f\x1a";
     jump_to b leave
   )
 
 let loader :=
   | (b : bytes) -> (
     let (damaged, failed, leave, stub) := way_out b;
+    let (flush, reads, writes) := streams b;
     let _ := load_object b damaged failed;
     let _ := check_object b damaged;
-    let _ := bind_calls b failed stub;
-    start_object b failed leave
+    let _ := bind_calls b failed stub reads writes;
+    start_object b failed leave flush
   )
 
 let loader_names :=
