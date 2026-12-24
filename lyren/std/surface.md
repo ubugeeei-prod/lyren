@@ -63,7 +63,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | Name | What is missing | Observed | Issue |
 | --- | --- | --- | --- |
 | `base` | Generic functions in generated code. The checker and the evaluator read them. | gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
-| `parameters` | Types with two or more parameters, as `result a e` and `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
+| `parameters` | Declared types with two or more parameters, as `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Function inputs and clause values in generated code | checker and eval run them, gen `unsupported input` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |
 | `failure` | Failure effects with a payload type, as `fail oom`, and the postfix `?` | `unsupported effects`, `unsupported expression` | [#11](https://github.com/ubugeeei-prod/lyren/issues/11) |
@@ -87,7 +87,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `option` | null pointers, Go's `v, ok` | Next dialect: [`map`, `and_then`, `fold` and four more](next/README.md#optional-values). Prelude: [`option`, `some`, `none`](../elaborate/README.md#fragment) | `closures`, `views` for an option of a loan | caller's | small |
-| `result` | `errno.h` | None | `parameters`, `closures`, `failure` | caller's | small |
+| `result` | `errno.h` | Next dialect: the type of the prelude with [`ok` and `err`](../elaborate/results.md) | `closures`, `failure` | caller's | small |
 | `error` | `errno.h` (messages), Go `errors` | None | `parameters`, `dictionaries` | none | medium |
 | `function` | none, [chapter 2](../.x/spec/02-language.md) names it | None | `closures` | caller's | small |
 | `cmp` | Go `cmp` | Library: [order of words and texts](cmp/README.md) | `dictionaries`, `integers` | none | small |
@@ -400,7 +400,7 @@ features in bold have landed. `base` is in progress.
 | 17 | `simd`, `inspect`, `syntax`, `ffi.library` | **`lanes`** for `simd`, an answer to questions 12 and 14 | A sum over lanes equals the sum over items |
 
 - **What the three `base` features do not cover.** `option` can start with
-  them. `result` also needs `parameters`, and `vector`, `text` and `iter`
+  them. `result` also needs `failure`, and `vector`, `text` and `iter`
   need `storage`, `views` and `dictionaries`. So the features of steps 2 to
   6 are the critical path of the library.
 - Steps 7, 8, 9 and 11 are many small modules that do not touch each other,
