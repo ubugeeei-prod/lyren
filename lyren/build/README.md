@@ -228,7 +228,8 @@ of every module came from the cache. Any edit to a `.config.lyr` plans
 again, even one that keeps the rows, and the actions can still be reused.
 `lyren pkg` and `--frozen` lock checks always run the planner.
 
-A successful lint task records one digest per input in `.work/lint.key`.
+A successful lint task records one digest per input in `.work/lint.key`,
+behind one for the lint tool.
 Each digest covers the lint tool, path and file contents. The next run
 reads every file and checks changed entries again. Missing or unwritable
 cache files are harmless. Standalone `lyren lint` always runs the linter.

@@ -83,6 +83,13 @@ file outside a checkout. A failed task publishes nothing. The built-in linter
 keeps its digests in `.work/lint.key`. They cover the path and the contents of
 each input.
 
+The first digest of a stamp names the linter alone. After a change of the
+linter a task looks for no other digest in it. The rest follow the order of the
+files. If a digest is not where the last one ended, the task looks behind the
+ones that have not been found, and then through more and more of the next
+2,048. It can check an unchanged file again after others are removed, but the
+search stays cheap however much of the tree has changed.
+
 The [rule checks](../build/tests/rules.lyr) run a rule task in copies of the
 package fixture. They cover findings in human and JSON form, a dry run,
 the cache, each refused declaration and source, a product build beside a

@@ -52,19 +52,23 @@ let lint_rule :=
 
 // The rule's stamp is named after its path. The rule leaves nothing else on
 // disk, because its program runs from memory.
-let rule_stamp :=
+let stamp_path :=
   | (dir : u32) -> (
     let rows  := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*") 0 dir;
     let found := length rows;
     let _     := ensure (0 < found) "Missing rule stamp.\n";
-    file (join dir (slice rows 0 (found - 1)))
+    join dir (slice rows 0 (found - 1))
   )
 
-// A stamp has 16 bytes for each tracked file, and so has this list.
+let rule_stamp :=
+  | (dir : u32) -> file (stamp_path dir)
+
+// A stamp has 16 bytes for its rule and for each tracked file, and so has this
+// list.
 let expect_keys :=
   | (dir keys : u32) : u32 -> (
     let files := git dir "ls-files\t--format=fifteen letters";
-    ensure (length keys = length files) "Expected one key per file.\n"
+    ensure (length keys = length files + 16) "Expected one key per file.\n"
   )
 
 // The keys also hold what starts the rule. Only a Darwin package has the
@@ -261,15 +265,88 @@ let changed_files :=
 
 // The key of an unchanged file holds its object, so nobody opens the file.
 // Here Git takes an edited one for unchanged, and only a task without the
-// stamp finds what is in it.
+// stamp of its rule finds what is in it. The start of a stamp names the rule.
 let object_key :=
   | (driver dir : u32) ((long, fits) : (u32, u32)) : u32 -> (
     let short := under dir "short.md";
     let _     := git dir "update-index\t--assume-unchanged\tshort.md";
     let _     := save short long;
     let _     := run_tabs driver dir 0;
+    let keys  := rule_stamp dir;
+    let other := cat (slice keys 16 32) (slice keys 16 (length keys)) 0;
+    let _     := save (stamp_path dir) other;
+    let _     := one_finding (run_tabs driver dir 1) "short.md:667:1";
     let _     := system_call "/bin/rm\t-r\t" (under dir ".work");
     let _     := one_finding (run_tabs driver dir 1) "short.md:667:1";
     let _     := save short fits;
     git dir "update-index\t--no-assume-unchanged\tshort.md"
+  )
+
+// Forty files whose keys end the stamp, since their names end the list.
+let save_notes :=
+  | (dir text i : u32) : u32 -> match i with
+    | 50 -> 0
+    | _  -> (
+      let _ := save (join (under dir "zz") (digits i)) text;
+      save_notes dir text (i + 1)
+    )
+
+let note_names :=
+  | (names i : u32) : u32 -> match i with
+    | 50 -> names
+    | _  -> note_names (cat names (literal "\tzz/") (digits i)) (i + 1)
+
+let count_findings :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let next := offset b "warning[" i;
+    match next = size b with
+      | true  -> 0
+      | false -> 1 + count_findings b (next + 1)
+  )
+
+let four_notes :=
+  | (found : u32) : u32 -> (
+    let _ := expect_text found "zz/20:1:1";
+    let _ := expect_text found "zz/21:1:1";
+    let _ := expect_text found "zz/22:1:1";
+    let _ := expect_text found "zz/23:1:1";
+    ensure (count_findings (buffer found) 0 = 4) "Expected four findings.\n"
+  )
+
+// The keys of a stamp follow the list of the files. All notes have a finding,
+// but Git takes them for unchanged, so a task reports only those whose key it
+// does not find. Other keys stand for files that are gone or have changed.
+let moved_keys :=
+  | (driver work : u32) : u32 -> (
+    let dir   := fixture_copy work "moved keys";
+    let _     := install_rule dir (tab_rule 0);
+    let _     := declare_rule dir ".x/lint/tabs.lyr";
+    let _     := system_call "/bin/mkdir\t" (under dir "zz");
+    let _     := save_notes dir (literal "clean\n") 10;
+    let _     := git dir "init\t-q";
+    let _     := git dir "add\t.\t:!lyren.lock";
+    let _     := run_tabs driver dir 0;
+    let stamp := stamp_path dir;
+    let keys  := file stamp;
+    let mark  := literal "/usr/bin/git\tupdate-index\t--assume-unchanged";
+    let _     := must_run (note_names mark 10) 0 dir;
+    let _     := save_notes dir (literal "\ttab\n") 10;
+    let end   := length keys;
+    let head  := slice keys 0 (end - 480);
+    let notes := slice keys (end - 480) end;
+    let other := blank_lines 320;
+
+    // The first search looks at eight keys, the second one at 32.
+    let _ := save stamp (cat head (slice other 0 112) notes);
+    let _ := run_tabs driver dir 0;
+    let _ := ensure (same (file stamp) keys) "Seven files that are gone hide keys.\n";
+    let _ := save stamp (cat head other notes);
+    let _ := one_finding (run_tabs driver dir 1) "zz/20:1:1";
+
+    // Four files have changed, or they are new. No search comes after them.
+    let later := slice notes 64 480;
+    let _     := save stamp (cat head (slice other 0 64) later);
+    let _     := four_notes (run_tabs driver dir 1);
+    let _     := save stamp (append head later);
+    four_notes (run_tabs driver dir 1)
   )
