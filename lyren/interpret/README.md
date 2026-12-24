@@ -35,24 +35,25 @@ between files. For the run filter, then join these files in this order.
    a numeral the scalar that a written type names.
 6. [literals.lyr](literals.lyr) reads the exact value of a numeral that no
    integer of 64 bits holds, see [floats](floats.md).
-7. [records.lyr](records.lyr) constructs nominal values, through their
+7. [reals.lyr](reals.lyr) runs the operators on floating numbers.
+8. [records.lyr](records.lyr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
-8. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
-9. [operators.lyr](operators.lyr) runs the operators on integers and truth
-   values.
-10. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
+9. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
+10. [operators.lyr](operators.lyr) runs the operators on integers and truth
+    values.
+11. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
-11. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-12. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+12. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+13. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-13. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
+14. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-14. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+15. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-15. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-16. [main.lyr](main.lyr) is the run filter.
+16. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+17. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -609,7 +610,7 @@ other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are
-`float 128`, operators on [floating numbers](floats.md), numbers beyond
+`float 128`, division of [floating numbers](floats.md), numbers beyond
 64 bits, a number at a wider integer type, as
 `u65` or `u128`, a comparison chain, an integer written with a point or an
 exponent, a

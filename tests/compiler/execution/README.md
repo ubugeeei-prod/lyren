@@ -249,6 +249,7 @@ Each case changes one thing next to a row or another case.
 | [float_literals](cases/float_literals.lyr) | bits_widths | 27 drawn numerals at `float 16`, `f32` and `f64`, ties and subnormal numbers among them, round as Python's rationals do. |
 | [shift_literal](cases/shift_literal.lyr) | bits_widths | A count written `1.0` beside a floating type: `unsupported 1`, never a shift by the low word of its bits, which gave 3. |
 | [set_float](cases/set_float.lyr) | set_widths | Of an `f32` and a `result u8 u8` candidate only the second takes a result: 2. |
+| [float_operators](cases/float_operators.lyr) | float_literals | 18 drawn sums, differences and products and six comparisons at `float 16`, `f32` and `f64`, among them close neighbors, subnormal numbers and overflow, give what Python's rationals do. |
 | [less_unshown](cases/less_unshown.lyr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
 | [future_skipped](cases/future_skipped.lyr) | future_own | An awaited future whose `∧` skips the operand that consumes its captured handle drops the handle as its run ends. |
 | [bits_widths](cases/bits_widths.lyr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width that the evaluator runs, against Python's integers. |
