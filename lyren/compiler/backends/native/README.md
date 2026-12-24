@@ -9,7 +9,9 @@ For records that cross a C boundary, see [C boundary records](abi/README.md).
 [linux_x64.lyr](linux_x64.lyr) translates validated
 [B0](../../../bootstrap/b0/) records to machine code. Pass a B0 image on standard input. A malformed image stops before
 the first output byte. Always check the process result before using output.
-This is a Linux x86-64 prototype with the same input limits as the seed.
+It takes 131,072 instructions, twice as many as the seed. The
+[table of lengths](../../../bootstrap/b0/README.md#length) names what the other
+tools take.
 
 The ELF has three program headers. The first maps the file read/execute at
 0x400000. The second reserves zeroed read/write memory for the byte storage
@@ -138,7 +140,7 @@ exception: a segment that has less fuel left than all its records take ends
 there with `Out of fuel`, even if one of its records would have trapped
 first. Both exit with 1, and what the program wrote before is the same.
 
-An image has at most 65,536 records. The generator is a B0 program with a
+These lowerers take at most 65,536 records. The generator is a B0 program with a
 budget of its own. Dense images of that size, such as one of calls or of
 divisions only, take less than 4.6 of its five billion instructions.
 

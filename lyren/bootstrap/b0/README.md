@@ -1,7 +1,7 @@
 # B0 draft 1
 
 An image starts with the bytes 4c 42 30, then the [memory](#memory) of its
-program in MiB and 1 to 65,536 instructions.
+program in MiB and 1 to [262,144](#length) instructions.
 Each instruction has one opcode byte and a little-endian u32 operand. Only
 Const and the three branch instructions use the operand. All other operands
 must be zero. Targets are absolute, zero-based instruction indices.
@@ -46,6 +46,35 @@ The backends below stop it after five billion instructions for each MiB.
 C0 writes 1 unless the unit [asks for more](../../.x/spec/s0/README.md#memory).
 The [memory suite](../../../tests/compiler/memory/) runs programs at the bounds
 of 1, 4 and 15 MiB.
+
+## Length
+
+An image holds at most 262,144 instructions. A tool may take fewer. LLVM, the
+WebAssembly lowerer, constant folding and the inspector refuse a longer image
+with the line `image limit`. The others refuse it as any malformed image.
+
+| Tools | Most instructions |
+| --- | --- |
+| The [process linker](../../build/native_darwin.md#process-boundary) for Apple silicon | 262,144 |
+| The plain [Linux lowerer](../../compiler/backends/native/README.md#linux-x86-64-lowering) | 131,072 |
+| The [compact lowerers and the process linker](../../compiler/backends/native/README.md#compact-linux-programs) for Linux, the seeds, the plain [lowerer for Apple silicon](../../compiler/backends/native/darwin_arm64.md), [LLVM](../../compiler/backends/llvm/), the [WebAssembly lowerer](../../compiler/backends/wasm/), [constant folding](../../compiler/README.md#optional-constant-folding), the [inspector](../../compiler/inspect/README.md#limits-and-cost), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 65,536 |
+| The [wide C0](../c0/core/README.md#units-with-more-tokens), as output | 65,536 |
+| C0, as output | 51,136 |
+
+The limit has room for a unit with as many tokens as the wide C0 reads. Such
+a unit gets about 213,000 instructions, 1.3 for each token. Three things depend
+on the length, so check them before you raise a number of the table.
+
+* **Memory of the tool.** It keeps five bytes and one or two table entries for
+  each instruction. 262,144 of them need 3.7 MB in the linker for Apple silicon,
+  so [memory.lyr](../../compiler/backends/native/memory.lyr) asks for 4 MiB. A
+  tool that the seed lowers has one MiB.
+* **Budget of the tool.** The plain lowerer and the linker for Apple silicon
+  spend 33,000 to 51,000 instructions on each one that they read, and the compact
+  lowerers for Linux up to 70,000. One MiB of memory pays for five billion.
+* **Addresses.** The memory of a Linux program starts at 16 MiB, and its code
+  has to end below that. The plain lowerer writes 64 bytes for an instruction. It
+  refuses an image whose code is too long.
 
 ## Native first boot
 

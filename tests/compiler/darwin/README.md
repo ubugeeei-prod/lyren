@@ -167,8 +167,8 @@ the linker itself exits 1 with no object bytes.
 | G, H | Runtime exit 1 | Argument underflow or full stack before clock |
 | I, J, K | Runtime exit 1 | Wrapped or out-of-arena scratch slice |
 | L | Runtime exit 0 | One byte at the last legal offset |
-| M | Runtime exit 0 | Exactly 65536 records |
-| N | Reject | 65537 records |
+| M | Runtime exit 0 | Exactly 262144 records |
+| N | Reject | 262145 records |
 
 Also truncate each valid table one byte before its B0 header, at 23,
 63, 67, 83 and 99 bytes respectively. Each prefix must be rejected.
