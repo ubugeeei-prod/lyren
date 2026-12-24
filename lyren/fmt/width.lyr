@@ -346,6 +346,160 @@ let fmt_group :=
     fmt_wrap b content
   )
 
+// Whether a type starts with a quantifier over binders and an arrow.
+let fmt_quantified :=
+  | (b : bytes) (node : u32) : bool -> match token_kind b (first_token b node) with
+    | 18 -> true
+    | 19 -> true
+    | _  -> false
+
+let fmt_function :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_infix with
+    | true  -> node_detail b node = token_arrow
+    | false -> false
+
+// The arrow after the first step of a type, or last for a type of one step.
+let fmt_step_end :=
+  | (b : bytes) (node last : u32) : u32 -> match fmt_function b node with
+    | true  -> first_token b (next_sibling b (first_child b node)) - 1
+    | false -> last
+
+// Whether the line that holds token i passes the limit by token end.
+let fmt_passes :=
+  | (b : bytes) (i end : u32) : bool -> match fmt_too_wide b i with
+    | true  -> load_word b fmt_stop < end + 2
+    | false -> false
+
+// The binders of a quantifier whose own line passes the limit fill lines
+// one level past the steps after it.
+let fmt_binders :=
+  | (b : bytes) (node end level : u32) : u32 -> (
+    let first := first_token b node;
+    match node_kind b node = tree_apply with
+      | false -> 0
+      | true  -> match fmt_passes b first end with
+        | false -> 0
+        | true  -> (
+          let head := first_child b node;
+          let _    := fmt_spend b (end - first);
+          fmt_items b head 0 (end + 1) (level + 1) (fmt_first b first) true
+        )
+  )
+
+// The steps of a type that passes the limit fill lines at level. The line
+// ends after the arrow of a quantifier and before one that follows a
+// premise, so each quantifier starts a line, unless all that follows it
+// fits there too. The type ends its line with token last.
+let fmt_steps_of :=
+  | (b : bytes) (node level last : u32) : u32 -> match fmt_function b node with
+    | false -> 0
+    | true  -> (
+      let left  := first_child b node;
+      let right := next_sibling b left;
+      let start := fmt_line_start b (first_token b left);
+      let next  := first_token b right;
+      match fmt_passes b start last with
+        | false -> 0
+        | true  -> (
+          let _ := match fmt_quantified b left with
+            | true  -> fmt_binders b left (next - 1) level
+            | false -> 0;
+          let breaks := match true with
+            | _ when fmt_quantified b left  -> true
+            | _ when fmt_quantified b right -> true
+            | _ -> fmt_passes b start (fmt_step_end b right last);
+          let _ := match breaks with
+            | true  -> set_layout b next layout_line level
+            | false -> 0;
+          fmt_steps_of b right level last
+        )
+    )
+
+// The last token from i on that has to share the line of a value's := with
+// it: the first one that opens a group, which can break, or the last one
+// before end or before a token that starts a line.
+let fmt_shared_end :=
+  | (b : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end        -> end - 1
+    | _ when fmt_starts b i -> i - 1
+    | _ -> match token_kind b i with
+      | 40 -> i
+      | 91 -> i
+      | _  -> fmt_shared_end b (i + 1) end
+
+// Move the rows from i to end by levels.
+let fmt_shift_by :=
+  | (b : bytes) (i end levels : u32) : u32 -> match levels with
+    | 0 -> 0
+    | _ -> (
+      let _ := fmt_shift b i end;
+      fmt_shift_by b i end (levels - 1)
+    )
+
+// A declared type leaves the line of its name once it passes the limit
+// there, with its := and a value of one token. It starts the next line one
+// level in, and one that still passes the limit breaks after its arrows,
+// one level further in.
+let fmt_signature :=
+  | (b : bytes) (node value : u32) : u32 -> (
+    let kind  := first_child b node;
+    let first := first_token b kind;
+    let start := first_token b value;
+    let short := token_at b (node_end b value) 0 (token_count b) = start + 1;
+    let last  := match true with
+      | _ when fmt_starts b start -> start - 1
+      | _ when short              -> start
+      | _                         -> start - 1;
+    match fmt_passes b first last with
+      | false -> 0
+      | true  -> (
+        let _ := fmt_spend b (last - first);
+        let _ := set_layout b first layout_line 1;
+        fmt_steps_of b kind 2 (start - 1)
+      )
+  )
+
+// A value starts the line after its := when it passes the limit there
+// before a group opens that can break. A function type as a value has to
+// fit there whole, and breaks like a declared type otherwise. The lines
+// inside a value that stays move in with the last line of its type.
+let fmt_value :=
+  | (b : bytes) (value : u32) : u32 -> (
+    let start  := first_token b value;
+    let after  := token_at b (node_end b value) 0 (token_count b);
+    let sign   := start - 1;
+    let shared := match fmt_function b value with
+      | true  -> after - 1
+      | false -> fmt_shared_end b start after;
+    match true with
+      | _ when fmt_starts b start -> 0
+      | _ when opposite (token_kind b sign = token_define) -> 0
+      | _ -> (
+        let line := fmt_line_start b sign;
+        match fmt_passes b line shared with
+          | false -> fmt_shift_by b (start + 1) after (fmt_level b line)
+          | true  -> (
+            let _ := fmt_spend b (after - start);
+            let _ := fmt_shift b (start + 1) after;
+            let _ := set_layout b start layout_line 1;
+            fmt_steps_of b value 2 (after - 1)
+          )
+      )
+  )
+
+// Break the lines of a declaration before those inside its parts: the
+// children are its scope and name, then its type, if any, and the value.
+let fmt_declared :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> fmt_value b node
+    | _ -> (
+      let next := next_sibling b node;
+      let _    := match node_kind b node = tree_signature with
+        | true  -> fmt_signature b node next
+        | false -> 0;
+      fmt_declared b next
+    )
+
 let fmt_children :=
   | (b : bytes) (node : u32) : u32 -> match node with
     | 0 -> 0

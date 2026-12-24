@@ -342,6 +342,17 @@ does not count, as in the [width rule](../../.x/lint/code_width.lyr). A
 line ends wherever the layout writes a break, also before a string that
 follows the name `raw`, which the layout keeps on a line of its own.
 
+- The type of a declaration leaves the line of the name once the line
+  passes the limit up to the `:=`, or up to a value of one token. It
+  starts the next line one level in.
+- A type that does not fit there either breaks after its arrows, one level
+  further in. Each quantifier starts a line and ends it with its arrow,
+  unless all that follows fits on the line, and the other steps fill
+  lines. The binders of a quantifier that is too long fill lines one more
+  level in.
+- A value starts the line after its `:=` once the line passes the limit
+  before a group opens that could break. A function type as a value breaks
+  like the type of a declaration.
 - A clause list whose lines do not all fit gives up its arrow alignment.
 - A clause header that passes the limit fills its line pattern by
   pattern, then with the result type and the guard. The item that would
@@ -370,6 +381,9 @@ For example, [wide.lyr](../../tests/compiler/fmt/wide.lyr) holds
 let hangs := | (value : u32) -> combine value (value + 1) (value + 2) (value + 3) (value + 4) value1
 let record := | () -> (port := 8080, retries := default_retry_count, timeout := default_timeout_in_milliseconds,)
 let boundary := | (count : u32) (format : integer) (x y : u32) (expected : (u32, u32, u32, u32)) : u32 -> match check_divisor y with | zero_divisor -> mismatch format x y | nonzero evidence -> count + 1
+let euclidean : ∀ (v u : level) (a : type v) (r : a -> a -> type u) -> symmetric v u a r -> transitive v u a r -> ∀ (x y z : a) -> r x y -> r x z -> r y z := | v u a r s t x y z p q -> t y x z (s x y p) q
+let ill_typed_branch : infer (choose (bit true, number 2, bit false)) = no_result := refl
+let combined := combine first_value second_value third_value fourth_value fifth_value sixth_value sum
 ```
 
 among other declarations, and `lyren fmt --next` prints them as
@@ -391,10 +405,22 @@ let boundary :=
     : u32 -> match check_divisor y with
       | zero_divisor     -> mismatch format x y
       | nonzero evidence -> count + 1
+
+let euclidean :
+  ∀ (v u : level) (a : type v) (r : a -> a -> type u) ->
+    symmetric v u a r -> transitive v u a r ->
+    ∀ (x y z : a) -> r x y -> r x z -> r y z :=
+  | v u a r s t x y z p q -> t y x z (s x y p) q
+
+let ill_typed_branch :
+  infer (choose (bit true, number 2, bit false)) = no_result := refl
+
+let combined :=
+  combine first_value second_value third_value fourth_value fifth_value sixth_value sum
 ```
 
-A single pattern, result type or guard longer than the limit and an
-expression without a group keep their line.
+A single pattern, result type or guard longer than the limit keeps its
+line. So does an expression without a group in a clause or a local binding.
 
 The pass reads at most 65,536 token steps per source. Each line it
 measures, each header it fills and each body it moves pays for the
