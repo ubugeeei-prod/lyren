@@ -73,9 +73,18 @@ let sum_within :=
       | _                         -> 0
   )
 
-// Whether only the sums in a type may keep it from copying. No chapter
-// says whether a sum copies when each payload does. A recursive sum is a
-// unique handle and never copies.
+let array_within :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 45 -> true
+      | 7 when elaborate_step e 0 -> array_within e (type_first e t)
+      | _                         -> false
+  )
+
+// Whether only the sums and arrays in a type may keep it from copying. No
+// chapter says whether one copies when each payload or element does. A
+// recursive sum is a unique handle and never copies.
 let may_copy :=
   | (e : bytes) (ty : u32) : bool -> (
     let t := resolve e ty;
@@ -83,6 +92,7 @@ let may_copy :=
       | _ when elaborate_failed e -> false
       | _ when copyable e t       -> true
       | 11 -> true
+      | 45 -> may_copy e (type_first  e t)
       | 7  -> may_copy e (type_first  e t)
       | 27 -> may_copy e (type_first  e t)
       | 44 when may_copy e (type_first e t) -> may_copy e (type_second e t)
@@ -114,9 +124,9 @@ let payloads_copy :=
 // A use that needs a copy of a value that does not copy.
 let uncopied :=
   | (e : bytes) (ty at : u32) : u32 -> match sum_within e ty with
-    | 0 -> reject_rule e rule_ownership at
-    | _ when may_copy e ty -> unsupported e missing_generic at
-    | _                    -> reject_rule e rule_ownership at
+    | 0 when opposite (array_within e ty) -> reject_rule e rule_ownership at
+    | _ when may_copy e ty                -> unsupported e missing_generic at
+    | _                                   -> reject_rule e rule_ownership at
 
 // The arms of a match must cover its subject. One that holds a declared sum
 // needs the walk over its constructors.
@@ -147,9 +157,10 @@ let settle_check :=
     | names_constructor name -> keep_name e name about
     | reads_numeral numeral  -> settle_numeral b e numeral
     | covers_subject node    -> settle_match b e node about
-    | declares_record index  ->
+    | reads_array node       -> settle_array b e node about
+    | declares_record index ->
       check_external b e index (declaration_value e index) about
-    | escapes_text start     -> (
+    | escapes_text start    -> (
       let _ := text_body b e start about;
       0
     )
@@ -164,6 +175,7 @@ let unsettled_at :=
       | 3 -> escapes_text start
       | 4 -> covers_subject start
       | 5 -> declares_record start
+      | 6 -> reads_array start
       | _ -> reads_numeral (write 256)
   )
 
