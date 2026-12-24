@@ -36,8 +36,8 @@ walk reads the arguments before that one as they are written, as `size` in
 `(| () -> apply size h)`: a function or a loan that the maker holds, a
 declared function, alone or with some of its arguments, or a constructor.
 Any other argument that may show the loan, as `view r` in
-`(| () -> left (view r) h)`, and a name that a pattern of the body binds
-leave the use untold. The walk goes past
+`(| () -> left (view r) h)`, a loan that the call writes in braces and a
+name that a pattern of the body binds leave the use untold. The walk goes past
 a local of the body, as `n` in `(| () -> (let n := size h; n + 1))`,
 unless its name is the owner's, a declaration's or `cell`. It stops at
 any other pattern inside the body, which could bind the callee, and at a

@@ -227,6 +227,11 @@ Each case changes one thing next to a row or another case.
 | [letter_frames](cases/letter_frames.lyr) | lend_frames | The walk to such a letter fits in the frames at the depth limit, and the call then ends with `limit 7`. |
 | [letter_types](cases/letter_types.lyr) | call_budget | Calls that search long function types for a letter end with `limit 6` while native fuel is left. |
 | [letter_inputs](cases/letter_inputs.lyr) | call_budget | So do calls that search the arguments of 24 inputs for one. |
+| [letter_named](cases/letter_named.lyr) | letter_lend | Names that braces bind stand for loans as letters do, in calls, a partial application and clause values, so `own` keeps its handle: `value 27`. |
+| [letter_written](cases/letter_written.lyr) | letter_named | No argument shows the loan that a call writes in braces as `{item := ref handle}`: `unsupported 2`. |
+| [letter_identity](cases/letter_identity.lyr) | letter_written | Nor that a function in braces gives its own input, which may be a loan: `unsupported 2`. |
+| [letter_inside](cases/letter_inside.lyr) | letter_untold | The walk cannot tell how a call takes the handle that writes in braces a function to a loan: `unsupported 5`. |
+| [letter_given](cases/letter_given.lyr) | letter_inside | Nor how `apply` does when such a call is its first argument: `unsupported 5`. |
 | [set_order](cases/set_order.lyr) | argument_order | An overload set's argument runs first, then its value, a seconds handle, selects the seconds candidate, which runs and gives 2. |
 | [set_failure](cases/set_failure.lyr) | argument_failure | A failing argument of a set ends the call before any candidate is selected. |
 | [set_widths](cases/set_widths.lyr) | set_order | `u8 7` carries its width, so of a u8 and a u32 candidate only the u8 one takes it, as the checker chose by the type: 1. |

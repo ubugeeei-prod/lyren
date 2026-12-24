@@ -338,7 +338,7 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   name in braces as a binder, and the name before `:=` as that of a parameter,
   so neither is a reference to a declaration. The
   [reference evaluator](../interpret/) runs such a function as any other,
-  since it reads no type, but not a call with arguments in braces yet. The
+  since it reads no type, and passes over the arguments in braces. The
   [generator](../generate/) makes instances only for letters that stand for
   types. A unit may declare a function with a constructor or with names in
   braces, and only a use of it is unsupported there.

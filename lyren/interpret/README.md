@@ -140,13 +140,16 @@ frame ends, in reverse order of acquisition, and a view never does.
   view. Any other argument moves, and the callee owns it. A temporary
   lent to such an input belongs to the callee's frame, which drops it as
   the call ends, while the input only lends it. An implicit input such as
-  `{e : effect}` takes no argument, since effects are not values.
+  `{e : effect}` takes no argument and one in braces, as `{f := option}`, gives
+  none, since effects and types are not values.
 - A type letter may stand for a loan. In `apply size h`, for `apply` of type
   `(a -> b) -> a -> b` and a `size` that takes a `ref`, the checker solves `a`
   from `size` and lends `h`. The evaluator reads that off the arguments before
   `h`: a function that lends where its type names the letter, or a loan for an
   input that the letter types itself. A partial application keeps it for its
-  next 32 inputs.
+  next 32 inputs. A name that braces bind works as a letter does. A call that
+  writes a loan in braces, as `{a := ref t}`, or a function that may give one,
+  as `{f := (| t -> t)}`, is unsupported 2, since no argument shows it.
 - A view lends what its owner holds only while that lives. Using a view
   whose resource was dropped, as when a clause value or a partial
   application keeps the view longer than the owner, ends the run as

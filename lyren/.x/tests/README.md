@@ -51,7 +51,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lyr), [Owner A](ownership/resources/own_a.lyr), [Owner B](ownership/resources/own_b.lyr), [Weak A](ownership/resources/weak_a.lyr), [Frames](ownership/resources/frames.lyr), [Reuse](ownership/resources/reuse.lyr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lyr), [constraints](inference/application/constraints.lyr), [boundaries](inference/application/boundaries.lyr) |
 | INF.NUM | [Literal elaboration](../spec/14-data.md#literal-elaboration), [solving order](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Open types](inference/numerals/open.lyr) |
-| INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lyr), [recovery](inference/constructors/recovery.lyr), [constraints](inference/constructors/constraints.lyr) |
+| INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lyr), [recovery](inference/constructors/recovery.lyr), [constraints](inference/constructors/constraints.lyr), [functions](inference/constructors/functions.lyr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lyr), [squares](inference/indices/squares.lyr), [systems](inference/indices/systems.lyr), [symbolic](inference/indices/symbolic.lyr), [retention](inference/indices/retention.lyr) |
 | INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lyr), [conflicts](inference/rank/conflicts.lyr) |
 | INF.DOMAIN | [Check a known domain](../spec/10-elaboration.md#check-a-known-domain) | [Names](inference/domains/names.lyr) |
@@ -344,9 +344,12 @@ fails shows its exit status, never a verdict.
   universe where braces take a type of level zero is `type` at it, so
   `level_mismatch` is type, as INF.KIND.008 observes, and an argument whose
   type disagrees with what braces gave a constructor is `type` within it, so
-  `constructor_argument` is type, as INF.KIND.024 observes. A use
-  of a place that an earlier use moved is `ownership` at
-  that use, so `use_after_move` is ownership, as INF.PROJ.020 and
+  `constructor_argument` is type, as INF.KIND.024 observes. An argument that
+  proposes another constructor than an earlier one is `type` at it, so
+  `constructor_conflict` is type, as INF.KIND.030 observes, and a name in
+  braces that the function does not bind is an `input_mismatch` at that name,
+  as INF.KIND.031 observes. A use of a place that an earlier use moved is
+  `ownership` at that use, so `use_after_move` is ownership, as INF.PROJ.020 and
   TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline moved
   the place, as INF.PIPE.011 observes, and `moved_future`, where a scope took
   the future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an
