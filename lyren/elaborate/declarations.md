@@ -1,0 +1,170 @@
+# Rules of declarations in the next-dialect checker
+
+What the [checker](README.md) asks of signatures, the inputs of clauses,
+type parameters, sums, records and overload sets. The [other rules](rules.md)
+hold inside them.
+
+- **Signatures.** A written signature is the type every use sees. The
+  declaration's effects must fit within the written ones, so a pure
+  signature cannot hide a `log` of its body, and a mismatch only in
+  effects is an effect error. Function types compare their domains the
+  other way round: where a caller of a logging test is expected, a
+  function that needs a pure test does not fit.
+- **Recursion.** A recursive use sees the written signature. The checker
+  certifies no termination itself. In a unit that declares no sum nothing
+  shrinks structurally, so the signature must admit `diverge` on the
+  arrow its clause saturates. In a unit that declares one, the
+  [group filter](README.md#recursive-groups), which runs first, has
+  already certified each group that asks to be total. A recursion without a signature is
+  unsupported, since it would need monomorphic inference of the group.
+- **Sums.** `let shape := | a -> ( | leaf a | empty )` declares a sum of
+  at most one type parameter and its constructors, which are names of the
+  unit like any other declaration, so a second `leaf` is a scope error. A
+  constructor has no payload, one field or a parenthesized pair. Of a
+  second parameter, a third field, a labeled field, a stated result, a
+  `lazy` field and a payload that holds a loan or a cell, none is read.
+  Each use of a constructor instantiates the parameter afresh, and its
+  arguments, the expected type and a match subject unify with it, so
+  `leaf true` is no `shape u32`. No chapter gives the variance of a
+  parameter, so two instances must agree both ways: where only one
+  direction holds, as with a pure and a logging function, the unit is
+  unsupported `effects`.
+
+  A pattern `leaf p` matches the payload against `p`, and `node (l, r)`
+  binds both parts. A constructor of another sum is a type error. A name
+  for a whole pair, a payload that the pattern leaves out or adds, one
+  name bound twice in a pair, and a constructor matched through a loan
+  have no meaning in a chapter yet, so they are unsupported `pattern`.
+
+  A sum that names itself directly in a payload holds a unique handle, as
+  [chapter 25](../.x/spec/25-placement.md) says, so constructing a payload
+  requests storage and may fail. The checker infers `alloc` and `fail` for
+  it. Chapter 08 builds such values under pure signatures, so where only
+  this storage breaks a signature, a bound, a guard or a top-level value,
+  the unit is unsupported `effects`, not rejected. Mutually recursive sums
+  and a sum that recurs only behind a function or another type may be
+  declared and matched. Which member holds the handle is open, so
+  constructing a payload of one is unsupported `recursion`.
+
+  A sum that is recursive or holds an owner moves when it is used, so a
+  second use is an ownership error. Whether another sum copies is open, so
+  its second use is unsupported `generic`. A match moves the payloads that
+  its arm binds out of the subject, and what the arm does not bind is
+  dropped there.
+- **Generalization.** Full Lyren generalizes a pure binding whose type
+  keeps an unknown, as `let v := none`, and each use instantiates it.
+  Apart from the type parameters of a function, below, this checker has
+  no generalization, so a use of such a declaration whose value, option,
+  nominal representation or function result is
+  still unknown is unsupported `generic`, never checked at the first
+  use's type: `let f := | (x : u32) -> none` used at `option u32` and
+  `option bool` is no type error. The declaration alone still checks,
+  and a result annotation leaves nothing unknown. The search follows a
+  function's result through any number of inputs as a loop, so a
+  function of 50 inputs ends with `generic`, not `limit depth`.
+- **Type parameters.** An unbound letter from `a` to `z` or from `α` to
+  `ω` introduces a type parameter where it first occurs in the written
+  signature of a function, as in `let same : a -> a := ...`, or, without a
+  signature, in the typed inputs and the result of its one clause, as in
+  `let same := | (x : a) : a -> x`. Its scope is the declaration, as
+  chapter 10 says, so the later ones share it, and under a signature an
+  `a` in the clause is the `a` of the signature. The clause must fit the
+  signature for every choice, so `| (x : u32) : u32 -> x` is no
+  `a -> a`. The body cannot choose a parameter: it agrees
+  only with itself, so `| (x : a) : u32 -> x` is a type error at `x`,
+  and a value of its type never copies, since it may stand for a nominal
+  value. Each use instantiates every parameter with an unknown of its
+  own, a recursive use under a signature included, so
+  `(same true; same 3)` checks `same` at `bool` and at `u32`, and
+  `map double (some 21)` checks both parameters of
+  `map : (a -> b) -> option a -> option b` at `u32`. A call checked
+  against a type meets it first, so `same 255` in the body of
+  `| () : u8 -> same 255` is an octet and `same 256` a type error there.
+  Using a moved value of a parameter's type again is unsupported
+  `generic`, since chapter 10 copies it under an obligation on the
+  parameter, as INF.USE.014 says, which this fragment does not infer. A
+  new letter anywhere else stays unsupported `generic`: in a clause under
+  a signature, which full Lyren compares with it up to the names of the
+  parameters, in the signature of a value, in several clauses, a body, a
+  clause value, a record field or a nominal representation, and as the
+  name of an input, as `a` in `(x : a) (a : u32)`, since chapter 10
+  reserves later binder names. A letter that a local binds names that
+  value, which no type of this fragment reads: unsupported `type`. A
+  parameter named as a value is unsupported `expression`, and several
+  clauses under a generic signature or inside a generic function are
+  unsupported `generic`, since a use would have to instantiate every
+  candidate.
+- **Construction.** Constructor clauses after `with` take one input
+  each, and each body checks against the representation. They replace
+  the representation constructor, so a type with only a unit entry
+  rejects `only 5`. No two take an input of the same head, so a second
+  unit entry is a coverage error. Applying the type selects a clause as
+  an application selects a candidate of an overload set, below, and gives
+  the nominal type: `retry_count 256` fails at `u8` without trying the
+  unit clause. A nominal identity belongs to its declaration: an alias
+  keeps it, and a second `new` with the same clauses is another type.
+- **Overload sets.** Clauses whose first inputs have several heads are a
+  set of candidates, one per head, each checked as a function of its own.
+  Chapter 42 splits a set at its leftmost input that tells the candidates
+  apart. This fragment splits at the first, so a candidate may take more
+  inputs and `combine true` is the bool candidate's function of the rest;
+  a clause of several inputs that repeats a first head would split later:
+  unsupported. A clause of one input with the head of an earlier
+  unguarded clause could never be selected, a coverage error, also when
+  an alias names the same nominal or scalar type. An application selects
+  by its first argument. A numeral takes the one candidate whose input is
+  a number and checks there, so `widen (u8 256)` fails at the numeral.
+  Any other argument is synthesized once and takes the candidate whose
+  input has its head, and the call adds that candidate's effects. A
+  numeral that two candidates take is ambiguous, even 256 or `(256)`
+  between `u8` and `u32`, and so is an argument whose type is still
+  unknown or that is itself a set: neither range nor a result annotation
+  chooses. A set has no type of its own, so naming one without applying
+  it is ambiguous unless a function type is expected of it, as a written
+  type, a function input or a result annotation is. The domain of that
+  type chooses the candidate whose input has its head, and the
+  candidate's arrow, effects included, must then fit it, so
+  `let chosen : meters -> u32 := describe` takes the meters clause. A
+  known domain that no candidate takes, and a known type that is no
+  function, leave no candidate: a type error. An unknown domain, or an
+  unknown in place of the function, as the argument of `some` is, blocks
+  the choice: unsupported.
+- **Groups.** A clause may have a guard, checked as in a match arm before
+  its body. A guard covers nothing, so chapter 42 checks the group of
+  each head apart: a later clause of a head that only guarded clauses
+  have reached joins that group, in source order, as one function whose
+  clauses' arrows must agree, and an unguarded one completes it, as
+  `| (x : u8) when small x -> 1 | (y : u8) -> 2` does. A group that no
+  unguarded clause completes, a lone guarded clause included, is a
+  coverage error at its last guard, and a clause after an unguarded one
+  of its head is unreachable. A call may run any clause of the group, so
+  the group's effects join theirs: a fallback that logs after a pure
+  guarded clause makes the group log, and its pure callers are effect
+  errors. Functions in the clauses' results must still agree with their
+  effects, or the check is unsupported. Clauses that all share one head
+  are one ordinary function, as chapter 04 prefers, not a set.
+- **Records.** A field is `name : type`, `name : type := value` or
+  `name := value`, whose initializer then fixes the type. Each
+  initializer is checked once, in declaration order, with the earlier
+  fields in scope, so reading a later field or its own is a scope error,
+  and it may not move an earlier field away. A record is constructed by
+  label, as in `size (width := 512,)`, or from `()`. An unknown label, a
+  label given twice, a value of another type and a required field left
+  out are type errors. A field left out runs its initializer, whose
+  effects join the call, and a given field suppresses it.
+- **Record patterns.** A record pattern follows the declaration order as
+  construction does, as
+  [chapter 02](../.x/spec/02-language.md#labels-spread-and-assignment)
+  asks of both: `(width := w, height := h)` gives every field of the
+  subject's record, each label with a name that binds that field, or
+  `_`. The match owns the subject, so the names own their fields, and a
+  later use of a subject that does not copy is an ownership error. An
+  unknown or repeated label and a positional element are type errors, as
+  in construction. A field left out, also by a label out of order, is
+  unsupported for now: chapter 02 rejects a missing required field but
+  does not say what a pattern without a field that has an initializer
+  means, and the checker does not tell the two apart yet. So is a field
+  with a pattern of its own, such as `limit := some n`, which coverage
+  would have to check field by field, and a subject that is no record, a
+  loan of one or still unknown, as
+  [TYP.MATCH](../.x/tests/types/matches/records.lyr) shows.
