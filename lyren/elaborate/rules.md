@@ -140,10 +140,22 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `async` and its latent effects.
 - **Cells.** A cell owns its contents and never copies. `cell.set`
   needs only a shared loan, yet it replaces the contents, so it adds
-  `state`: shared access does not make interior mutation pure. A cell's
+  `state`: shared access does not make interior mutation pure, see
+  regions for the writes that hide. A cell's
   contents agree both ways when cell types unify. Every thread shares a
   top-level value, so one that holds a cell would need `sync`, which is
   unsupported.
+- **Regions.** A loan of `ref {r} t` or `mut {r} t` names its region, and
+  a write through it has the effect `state r`. The coarse `state` is that
+  of any region: it covers `state r`, which does not cover it, and a
+  write through a loan without a region has it, as do writes to two
+  regions together. A callee's region stands for the state of what the
+  call lends, so a write to the caller's loan of `q` is `state q` there.
+  A write to an owned cell of the computation or to a new one hides, as
+  [chapter 21](../.x/spec/21-resources.md) allows, since no one else
+  observes it. A cell that a clause value or a future captured, or that a
+  guard only reads, keeps the coarse effect. Where a declaration names a
+  region, only a loan of that region fits it.
 - **Slices.** `slice A` borrows a contiguous initialized range of `A`,
   as [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory)
   describes. The fragment has no length index, so `slice A` is the only

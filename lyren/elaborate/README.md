@@ -118,15 +118,16 @@ used that way.
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
 `ptr t`, `ptr_mut t`, `provider`, `layout packed t` for a record `t` or
-a function `a -> b`.
+a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
+loan, which the effect `state r` may name after it.
 The packed layout is a distinct type whose representation is the
 record's, so `wire_header (magic := 1,)` constructs one, but a `header`
 and a `layout packed header` do not convert. Only the packed modifier is
 read here; `layout c` and `layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
-result: `a -> b / log`. The effect names are `log`, `state`, `async`,
-`fail`, `diverge`, `random`, `alloc` and `unsafe`. The prelude supplies
-`true`, `false`, `some`, `none`, `cell : a -> cell a`,
+result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
+`async`, `fail`, `diverge`, `random`, `alloc` and `unsafe`. The prelude
+supplies `true`, `false`, `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
@@ -284,7 +285,6 @@ each case.
 
 Effect rows of several variables, recursion without a signature,
 the group filter's certificates in the checker, reading a cell, `sync`,
-isolated local state,
 written future types, results and the scopes that keep them, handler
 values outside a scope, the regions of providers, the sequence form
 `let _ := with h;`, randomness, usage annotations,
