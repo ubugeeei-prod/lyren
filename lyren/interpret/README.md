@@ -539,8 +539,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 92,024 of the
-135,167 bytes and about 24,300 of the 35,998 tokens that the
+Trimmed as the replays build them, the run filter takes 93,943 of the
+135,167 bytes and 24,833 of the 35,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 32,935 bytes and about 9,300 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
@@ -555,8 +555,9 @@ view of a future, suspension itself, loans kept inside other values, the
 exclusivity of a `mut` loan taken as a value, products other than
 records, moving a field that does not copy out by value, the leading-dot
 projection function `.name`, a pair whose right name is a scalar alias, a
-number without a known width in a field of a sum's parameter type where
-arithmetic needs the width, a `result` that a
+number in a field of a sum's parameter type, or under `some`, that no
+written type gives the width that arithmetic needs, as in
+`match leaf 3 with | leaf r -> r + 1`, a `result` that a
 scope keeps, effects other than `log` and `fail`, handlers
 other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice

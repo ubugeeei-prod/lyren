@@ -143,6 +143,6 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator | ./observer
 ```
 
-The trimmed units have 58,904, 129,827, 85,727 and 32,550 of the
+The trimmed units have 58,904, 132,912, 93,943 and 32,947 of the
 wide compiler's 135,167 input bytes. The whole suite took 8.0 s on Darwin, including
 four compilations, 46 parses, 46 checks and 20 runs.
