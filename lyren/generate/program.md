@@ -47,11 +47,15 @@ test. The heap serves as long as a slot is left and fails with `oom` then.
 The machine takes 15 MiB, the most that a program may ask for, and touches
 only what it uses. It holds 262,144 slots, 262,144 built texts with 8 MiB of
 bytes, 65,536 cells and 256 providers. A full table is a limit, but a heap
-without slots is `oom`, which an `attempt` handles. Two limits of B0 stay
-whatever the memory: 255 nested calls, beyond which the program stops with
-status 1 and no word, and 75 billion instructions of fuel, after which it
-says `Out of fuel`. A tail call takes no frame, see
-[lowering](lowering.md).
+without slots is `oom`, which an `attempt` handles.
+
+Two limits of B0 stay whatever the memory. It has 255 frames, so about 230
+calls may wait for one another. Every generated function first counts the
+frames that are left, and with less than 20 the program ends with
+`Not completed: the call stack is full`. The runtime needs 15 of them to write
+out a log entry. A tail call takes no frame, see [lowering](lowering.md). And B0
+has fuel for 75 billion instructions, after which the program says
+`Out of fuel` and has status 1.
 
 ## Packaged tools
 
@@ -84,22 +88,23 @@ system linker takes with the options that
 
 ## Speed
 
-CPU time on an Apple M5 Pro, the least of 12 to 40 runs, without the 2 ms of a
+CPU time on an Apple M5 Pro, the least of 20 to 60 runs, without the 2 ms of a
 process that prints a numeral. The evaluator is `next_run` alone, and it stops
 at 31 [nested evaluations](../interpret/README.md#limits-and-cost):
 
 | Program | Evaluator | Native |
 | --- | --- | --- |
-| `fib 10`, 177 calls | 5.6 ms | 0.06 ms |
-| `fib 32`, 7,049,155 calls | stops | 105 ms |
-| a tree of 255 nodes, built and folded | 15.6 ms | 0.28 ms |
-| a tree of 131,071 nodes | stops | 78 ms |
-| `mix 12`, a loop on `u64` | 1.0 ms | less than 0.01 ms |
-| `mix 10000000` | stops | 567 ms |
+| `fib 10`, 177 calls | 5.6 ms | 0.1 ms |
+| `fib 32`, 7,049,155 calls | stops | 125 ms |
+| a tree of 255 nodes, built and folded | 15 ms | 0.3 ms |
+| a tree of 131,071 nodes | stops | 79 ms |
+| `mix 12`, a loop on `u64` | 0.9 ms | below 0.1 ms |
+| `mix 10000000` | stops | 588 ms |
 
-So a call takes 15 ns instead of 32 µs, a node 0.6 µs instead of 61 µs and a
-round of the loop 57 ns instead of 86 µs. The programs are these, and
-`sum` folds the tree that functions such as `grow_2` double:
+So a call takes 18 ns instead of 32 µs, 3 ns of them for the count of the
+frames, a node 0.6 µs instead of 59 µs and a round of the loop 59 ns instead of
+78 µs. The programs are these, and `sum` folds the tree that functions such as
+`grow_2` double:
 
 ```lyren
 let fib : u32 -> u32 / diverge :=
@@ -117,6 +122,6 @@ let grow_2 :=
   | (n : u32) -> node (grow_1 n, grow_1 (n + 2))
 ```
 
-`lyren build --next` takes 0.15 s of CPU for such a program and 0.02 s for one
-that has not changed, against 0.04 to 0.06 s of `lyren exec --next`. The
-programs have 51 to 117 KB on a Mac.
+`lyren build --next` takes 0.16 to 0.19 s of CPU for such a program and 0.03 s
+for one that has not changed, against 0.04 to 0.06 s of `lyren exec --next`. The
+programs have 67 to 117 KB on a Mac.

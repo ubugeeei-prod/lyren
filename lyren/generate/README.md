@@ -499,8 +499,9 @@ B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
 generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
-A generated program runs in the same 255 frames, and nothing counts its
-calls yet. A tail call takes none, but every other call takes one: on
+A generated program runs in the same 255 frames. A tail call takes none, but
+every other call takes one. That of a user
+[asks for their room](program.md), and that of a test does not: on
 Apple silicon `count (n + 1) + 0` from `0` up to `252` under `main`
 returned, and one level more trapped silently with exit status 1.
 A scope holds its handler, the previous provider and a live entry that
@@ -545,7 +546,7 @@ so eight arms that each test other places of three levels reach limit 4. Each
 numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
-The arena takes 78,356 bytes beside the syntax arena in each filter.
+The arena takes 78,360 bytes beside the syntax arena in each filter.
 The generator's trimmed unit has 167,700 of the 655,359 input bytes and
 about 44,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 52,900 bytes and about 14,500 tokens with the
@@ -601,5 +602,5 @@ Recursion through a function without a written result type is
 unsupported, as is an effect other than `log`, `state` and `diverge` that a
 signature writes. The checker asks for `diverge`, as in
 `u32 -> u32 / diverge`, of recursion that nothing certifies. Termination is
-not checked here, and no generated program bounds its own call depth. See the
+not checked here, and the program of a test does not bound its call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

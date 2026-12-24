@@ -92,10 +92,10 @@ The program ends with the status that the table above gives a run. A failure
 that reaches the caller of `main` is 1 with `main failed with oom`, and a full
 table of its [machine](../generate/program.md) is 3 with
 `Not completed: the text space is full`. It names no place, since a program
-does not know its source. Two more limits end it with status 1: about 250 calls
-that wait for one another, without a message, and 75 billion instructions, with
-`Out of fuel`. A function that calls itself last is a loop and waits for
-nothing.
+does not know its source. About 230 calls may wait for one another, and one
+more is 3 with `Not completed: the call stack is full`. A function that calls
+itself last is a loop and waits for nothing. After 75 billion instructions the
+program ends with 1 and `Out of fuel`.
 
 The generator compiles less than the evaluator runs. It says N38 at the first
 part that it lacks, and N39 where it reaches one of its
