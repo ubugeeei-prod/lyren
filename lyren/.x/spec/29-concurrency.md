@@ -178,7 +178,7 @@ cause, all cleanup and wake obligations, and the resulting resource
 bounds. Flattening nested races can change which cleanup finishes before
 a parent sees a report. Require equivalence before such a rewrite.
 
-See the [finite arbitration matrix](../tests/README.md#scope-model) and
+See the [finite arbitration matrix](../tests/models.md#scope-model) and
 the [timeline scenarios](../tests/concurrency.jsonl) for distinct
 observations of ordering, recovery and diagnostic retention.
 

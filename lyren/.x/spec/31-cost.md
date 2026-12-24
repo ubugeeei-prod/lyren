@@ -161,7 +161,7 @@ Never use a second fallible growth request as the only failure path.
 Without a proved bound or sufficient protocol reject the call. A dynamic
 check cannot establish a promise to complete within a fixed budget.
 
-[Reference observations](../tests/README.md#resource-models) distinguish
+[Reference observations](../tests/models.md#resource-models) distinguish
 counted retention and discharge, peak composition and exact capacity.
 
 ## Validation and display
