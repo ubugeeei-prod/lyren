@@ -323,11 +323,11 @@ inputs, type parameters, sums, records and overload sets.
   length and are missing. No slice can be constructed yet, because the
   array view of [chapter 10](../.x/spec/10-elaboration.md#application)
   needs an array. A local or declaration named `slice` hides the word.
-- **Storage.** `box t` and `vec t` own what they hold and never copy, so
+- **Storage.** `box t` and `vector t` own what they hold and never copy, so
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and
   `fail` effects, so a pure signature does not admit them. Here the
-  direct initializer `box.init` has the same type as `box`. `vec t` has
+  direct initializer `box.init` has the same type as `box`. `vector t` has
   no construction form yet. `arena n` makes a `provider` from a `u32`
   capacity, and `alloc p` makes a handler from a provider. A `with` scope
   of that handler checks its body as it is, as
