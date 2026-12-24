@@ -3,7 +3,7 @@
 These programs test the [syntax library](../../../lyren/syntax/) against
 the [clause boundary rules](../../../lyren/.x/spec/05-bars.md). The
 [document runner](../document/runner.lyr) builds and runs them in the
-Linux bootstrap job. Each program starts with the twelve library sources
+Linux bootstrap job. Each program starts with the thirteen library sources
 in their documented order, then [checks.lyr](checks.lyr).
 
 [units.md](units.md) lists the sources and standard input of every

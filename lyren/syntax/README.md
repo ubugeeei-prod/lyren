@@ -17,17 +17,18 @@ for the filter. Pass units over 122,879 bytes through
 2. [tokens.lyr](tokens.lyr) holds the kinds of the tokens, their table, the
    failure and depth registers and the limits, which only a parse uses.
 3. [lexer.lyr](lexer.lyr) splits the source into tokens.
-4. [blocks.lyr](blocks.lyr) adds the signs that [blocks](#blocks) leave out.
-5. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
-6. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
+4. [names.lyr](names.lyr) reads names, the reserved glyphs and their scalars.
+5. [blocks.lyr](blocks.lyr) adds the signs that [blocks](#blocks) leave out.
+6. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
+7. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
    and holds the node builders, the repair count and the loop budget,
    which only a parser needs.
-7. [clauses.lyr](clauses.lyr) reads clause lists, matches and declarations.
-8. [output.lyr](output.lyr) holds the output buffer for trees and layouts.
-9. [observe.lyr](observe.lyr) prints a tree as an S-expression.
-10. [layout.lyr](layout.lyr) decides where each token of a source goes.
-11. [writer.lyr](writer.lyr) writes the tokens and comments there.
-12. [declarations.lyr](declarations.lyr) keeps the declarations that did not parse.
+8. [clauses.lyr](clauses.lyr) reads clause lists, matches and declarations.
+9. [output.lyr](output.lyr) holds the output buffer for trees and layouts.
+10. [observe.lyr](observe.lyr) prints a tree as an S-expression.
+11. [layout.lyr](layout.lyr) decides where each token of a source goes.
+12. [writer.lyr](writer.lyr) writes the tokens and comments there.
+13. [declarations.lyr](declarations.lyr) keeps the declarations that did not parse.
 
 A unit that prints no tree can leave out observe.lyr, about 7 KB.
 
@@ -582,12 +583,10 @@ three files refuses.
 ## Not yet
 
 Declared precedence graphs and ranges with `..` are missing, and only
-the editor's hover asks for IEEE bits. lexer.lyr is close to the 666-line
-limit, so the next lexical form, such as a character literal, needs a
-second lexer file, which every parser unit list then names. The tree
-keeps a string with lines or the raw prefix as one leaf, and a string with
-holes as one token with a child per hole. Only the editor's hover reads
-literal contents, and no consumer reads fragments yet: the next-dialect
+the editor's hover asks for IEEE bits. The tree keeps a string with
+lines or the raw prefix as one leaf, and a string with holes as one
+token with a child per hole. Only the editor's hover reads literal
+contents, and no consumer reads fragments yet: the next-dialect
 checker types the expression in each hole and checks the escapes between
 the holes itself, and the reference evaluator logs a string's source
 bytes. No consumer reads a constructor's result either: the next-dialect

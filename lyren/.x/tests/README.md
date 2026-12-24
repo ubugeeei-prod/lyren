@@ -451,8 +451,9 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 chmod 700 "$work/trim"
-lexer=(lyren/syntax/{arena,tokens,lexer}.lyr)
-common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lyr)
+lexer=(lyren/syntax/{arena,tokens,lexer,names}.lyr)
+common=("${lexer[@]}" lyren/syntax/{blocks,expressions,groups,clauses}.lyr
+  lyren/syntax/{output,observe}.lyr)
 helpers=(tests/compiler/syntax/{checks,trees}.lyr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lyr tests/compiler/syntax/checks.lyr \
   lyren/.x/runner/{ir,claims,cases,lists,runs,pairs}.lyr |
