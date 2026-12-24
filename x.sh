@@ -33,6 +33,8 @@ fi
 lyren=${LYREN:-lyren}
 if [ -z "${LYREN:-}" ] && [ -f .work/boot-path ]; then
     IFS= read -r lyren < .work/boot-path
+    # A boot from before the command was called lyren recorded the driver lr.
+    [ "${lyren##*/}" = lyren ] || lyren=lyren
 fi
 if ! command -v "$lyren" >/dev/null 2>&1; then
     echo 'Run ./x boot first or set LYREN to an existing lyren.' >&2

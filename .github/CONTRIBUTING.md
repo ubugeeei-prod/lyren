@@ -80,14 +80,21 @@ Commit your work, then run this on the branch:
 git fetch origin && bash -c "$(git show origin/main:.x/move_branch.sh)"
 ```
 
-In a clone of a fork, fetch the remote of this repository and add
-`- upstream/main`, with its name, to the end of the command. The
-[script](../.x/move_branch.sh) rebuilds each commit on the renamed tree and
-gives the files and texts of the branch the new names. It prints the old tip,
-so `git reset --hard` with that commit undoes the move. Read the files that it
-lists, run `git rebase origin/main` and `./x boot`, then format the changed
-sources, because the longer names can move an alignment. Offsets and sizes
-that a new test pins to a text with such a name need a second look.
+In a clone of a fork, `origin` is the fork. Name the remote of this
+repository instead, here `upstream`, in all three places:
+
+```sh
+git fetch upstream &&
+  bash -c "$(git show upstream/main:.x/move_branch.sh)" - upstream/main
+```
+
+The [script](../.x/move_branch.sh) rebuilds each commit on the renamed tree
+and gives the files and texts of the branch the new names. It prints the old
+tip, so `git reset --hard` with that commit undoes the move. Read the files
+that it lists and run `git rebase origin/main`, or `git rebase upstream/main`
+in a clone of a fork. Then run `./x boot` and format the changed sources,
+because the longer names can move an alignment. Offsets and sizes that a new
+test pins to a text with such a name need a second look.
 
 ## Keep decisions reproducible
 

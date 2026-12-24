@@ -1,8 +1,9 @@
 # Historical packed CLI latency on macOS
 
 These measurements predate the [native workspace package](../../lyren/build/#run-lyren).
-They describe retired executables. Use the [workspace probe](workspace.md)
-for new measurements.
+They describe retired executables, from when the command was called `lr` and
+sources ended in `.lr`. This page writes the new names. Use the
+[workspace probe](workspace.md) for new measurements.
 
 On 2026-12-21, the C0 slot helpers accounted for 94.3% of the B0
 instructions that checked the compiler. Computing each load address once,

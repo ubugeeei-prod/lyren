@@ -15,7 +15,7 @@ the type mismatch E11 and only at a byte inside the program, never inside
 the library. The listing records the byte offset within the program:
 
 ```text
-integer rejected E11 at program byte 556
+integer rejected E11 at program byte 557
 ```
 
 A program's first line must repeat its row's id and scenario. A row

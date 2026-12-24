@@ -9,10 +9,10 @@
 #
 #   bash -c "$(git show upstream/main:.x/move_branch.sh)" - upstream/main
 #
-# Each commit of the branch keeps its message, author and dates. Its files
-# take the new names, and main's text of the rename is merged into every file
-# that the branch changed. Where both changed a line, the line of the branch
-# stays, with the new names in it. The old tip is printed first, so
+# Each commit of the branch keeps its message, author and author date. Its
+# files take the new names, and main's text of the rename is merged into every
+# file that the branch changed. Where both changed a line, the line of the
+# branch stays, with the new names in it. The old tip is printed first, so
 # git reset --hard OLD_TIP takes everything back. Nothing is pushed.
 set -euo pipefail
 main=${1:-origin/main}
