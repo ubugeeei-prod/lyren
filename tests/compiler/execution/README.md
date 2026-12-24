@@ -227,6 +227,7 @@ Each case changes one thing next to a row or another case.
 | [group_implicit](cases/group_implicit.lr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
 | [capture_set](cases/capture_set.lr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
 | [capture_set_modes](cases/capture_set_modes.lr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
+| [sum_frames](cases/sum_frames.lr) | depth_within | A sum of 7 levels passed down a chain of 28 functions ends with `limit 7`: its levels reserve native frames for the walks of it. Before, the filter ran out of them and printed nothing. |
 | [add_set_result](cases/add_set_result.lr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
 | [add_group_result](cases/add_group_result.lr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
 | [add_set_mixed](cases/add_set_mixed.lr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call unwritten, but the hours candidate's `u32 255` carries its width: 256. |

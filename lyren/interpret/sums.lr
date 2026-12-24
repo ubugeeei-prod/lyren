@@ -5,9 +5,22 @@
 let tree_alternative := 23
 
 // Walks of a value, such as its drop, nest a native frame for each level of
-// a pair, and B0 code has 255, of which 31 levels of evaluation take most,
-// see run_enter. So a value of more levels than this ends the run.
+// a pair, and matching a nested pattern three. A value of more levels than
+// this ends the run.
 let run_height_limit := 16
+
+// B0 code has 255 native frames, of which 31 levels of evaluation take
+// most, see run_enter. A value of height levels can be walked at any later
+// level, so from here on the run keeps half as many levels free, of seven
+// frames each. Whether that leaves the present one.
+let reserve_levels :=
+  | (v : bytes) (height : u32) : bool -> (
+    let levels := (height + 1) / 2;
+    let _      := match get (v, 2) < levels with
+      | true  -> put (v, 2, levels)
+      | false -> 0;
+    levels + load_word v 28 < run_depth_limit + 1
+  )
 
 // The sum that a declaration's value declares, in parentheses and after a
 // clause of its type parameters or not, or zero.
@@ -175,13 +188,16 @@ let build_sum :=
       | _ when parts == 0      -> lacking v lacking_call at
       | _                      -> pair_value b v sum types parts;
     let height := value_height v payload + 1;
+    let fits   := match height < run_height_limit + 1 with
+      | true  -> reserve_levels v height
+      | false -> false;
     match true with
-      | _ when run_halted v -> 0
-      | _ when run_height_limit < height -> (
+      | _ when run_halted v  -> 0
+      | _ when opposite fits -> (
         let _ := exceeded v exceeded_depth at;
         drop_value v payload at
       )
-      | _ -> new_value v value_sum index payload height at
+      | _                    -> new_value v value_sum index payload height at
   )
 
 // The constructor that a pattern's head names, as a declaration plus one,
