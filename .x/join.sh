@@ -11,6 +11,10 @@
 # The path of a module follows from the member of .config.lyr that holds the
 # file, or else from the path of the file below the root. See
 # lyren/build/packages.md#modules for the rules.
+#
+# A list names the files of one tool. The modules of lyren/std that a file
+# imports, and those that these import, come right before it without being
+# listed. That is the order of lyren build, so both make the same image.
 set -euo pipefail
 
 awk '
@@ -35,14 +39,50 @@ function locate(path, dir, best, last) {
     return path
 }
 
-# The first file that stays open is the one behind --.
+# Return the file of the module of std that this row imports, or nothing.
+function library(row, path, probe) {
+    if (row !~ /^let ([{][^}]*[}] )?env[.]std[.]/) return ""
+    sub(/^let ([{][^}]*[}] )?env[.]std[.]/, "", row)
+    sub(/[.]?[^a-z0-9_.].*$/, "", row)
+    path = row
+    gsub(/[.]/, "/", path)
+    sub(/.*[.]/, "", row)
+    if ((getline probe < ("lyren/std/" path ".lyr")) < 0) path = path "/" row
+    else close("lyren/std/" path ".lyr")
+    return "lyren/std/" path ".lyr"
+}
+
+# Collect the modules of std that a file imports, each behind its own imports.
+function follow(path, row, file) {
+    while ((getline row < path) > 0) {
+        if (row !~ /^let /) continue
+        if (row !~ /^let ([{][^}]*[}] )?env[.]/) break
+        if (path ~ /^lyren\/std\//) sub(/env[.]package/, "env.std", row)
+        file = library(row)
+        if (file == "" || file in known) continue
+        known[file] = 1
+        follow(file)
+        unit[++units] = file
+    }
+    close(path)
+}
+
+# The first file that stays open is the one behind --. No module can come
+# between the open files.
 BEGIN {
-    for (i = 1; i < ARGC; i++)
+    for (i = 2; i < ARGC; i++) known[ARGV[i]] = 1
+    for (i = 2; i < ARGC; i++) {
         if (ARGV[i] == "--") {
-            open = i - 1
+            for (j = i + 1; j < ARGC; j++) follow(ARGV[j])
+            open = units + 1
             modular = 1
-            ARGV[i] = ""
+        } else {
+            if (!open) follow(ARGV[i])
+            unit[++units] = ARGV[i]
         }
+    }
+    for (i = 1; i <= units; i++) ARGV[i + 1] = unit[i]
+    ARGC = units + 2
 }
 
 # The first file is the configuration of the workspace.
