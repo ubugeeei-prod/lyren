@@ -1,8 +1,9 @@
 // Check the operators on integers and truth values, whose nodes words.lyr
 // sorts by what they do. x = y is the type of the paths from x to y, which
-// this fragment reads as the condition of a guard only, see below. bits.lyr
-// checks the operators on bits. Division, ^^ and a chain of comparisons, a
-// node of its own, stay unsupported.
+// this fragment reads as the condition of a guard or the argument of
+// decide_bool only, see below. bits.lyr checks the operators on bits.
+// Division, ^^ and a chain of comparisons, a node of its own, stay
+// unsupported.
 
 let synth_infix :=
   | (b e : bytes) (node : u32) : u32 -> (
@@ -121,17 +122,22 @@ let truth_operand :=
   | (b e : bytes) (node : u32) : u32 -> (
     let at    := node_start b node;
     let ty    := resolve e (synth b e node use_consume);
-    let plain := match true with
-      | _ when integer_type e ty         -> true
-      | _ when float_type e ty           -> true
-      | _ when type_kind e ty = type_str -> true
-      | _                                -> type_kind e ty < type_nominal;
+    let plain := plain_value e ty;
     match true with
       | _ when elaborate_failed e  -> 0
       | _ when ty = prim type_bool -> ty
       | _ when plain               -> reject_rule e rule_type at
       | _                          -> unsupported e missing_expression at
   )
+
+// Whether a type holds truth values, numbers, texts or unit.
+let plain_value :=
+  | (e : bytes) (ty : u32) : bool -> match true with
+    | _ when elaborate_failed e        -> false
+    | _ when integer_type e ty         -> true
+    | _ when float_type e ty           -> true
+    | _ when type_kind e ty = type_str -> true
+    | _                                -> type_kind e ty < type_nominal
 
 // What the condition of a guard is once it is checked: a truth value, a
 // proposition with a decision procedure, as chapter 10 asks, or faulty
@@ -226,4 +232,88 @@ let misread :=
   | (b e : bytes) (node : u32) : condition -> (
     let _ := reject_rule e rule_type (node_start b node);
     faulty
+  )
+
+// Whether a bool is expected of an equality. Once its operands check that
+// is a type error at it.
+let path_for_bool :=
+  | (b e : bytes) (node kind : u32) : bool -> match kind = type_bool with
+    | false -> false
+    | true  -> match equality_node b node with
+      | 0 -> false
+      | _ -> (
+        let left := first_child b (equality_node b node);
+        let _    := synth_operands b e left equated;
+        let _    := reject_rule e rule_type (node_start b node);
+        true
+      )
+
+// decide_bool p runs the decision of the proposition p and gives its tag.
+// The decision is a total pure computation, and a type consumes nothing
+// that it names, so an operand with an effect or one that moves a place is
+// unsupported. It nests more native frames than a call, so it takes a level
+// of depth of its own.
+let synth_decision :=
+  | (b e : bytes) (argument at : u32) : u32 -> match descend e at with
+    | false -> 0
+    | true  -> ascend e (decide_argument b e argument at)
+
+let decide_argument :=
+  | (b e : bytes) (argument at : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument = 0;
+    match single with
+      | false -> unsupported e missing_expression at
+      | true  -> match shape_of b (unwrapped b argument) with
+        | tests_truth      -> refuse_proposition b e argument
+        | states_equality  -> decide_purely b e argument
+        | joins_conditions -> decide_purely b e argument
+        | denies_condition -> decide_purely b e argument
+  )
+
+let decide_purely :=
+  | (b e : bytes) (argument : u32) : u32 -> (
+    let at     := node_start b argument;
+    let from   := scope_floor e;
+    let states := open_snapshot b e at;
+    let saved  := own_effects e;
+    let found  := match states with
+      | 0 -> faulty
+      | _ -> check_condition b e argument;
+    let ty := match found with
+      | proposition -> prim type_bool
+      | boolean     -> unsupported e missing_expression at
+      | faulty      -> 0;
+    let _ := match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 0 < effects e + effect_variable_of e ->
+        unsupported e missing_effect_set at
+      | _ when moved_since e states from from (binding_count e) ->
+        unsupported e missing_expression at
+      | _ -> close_snapshot e states;
+    let _ := restore_effects e saved;
+    ty
+  )
+
+// Whether a binding of [i, end) has moved since its state was saved.
+let moved_since :=
+  | (e : bytes) (row from i end : u32) : bool -> match i = end with
+    | true  -> false
+    | false -> match get (e, row + (i - from)) = get (e, binding_row i + 8) with
+      | true  -> moved_since e row from (i + 1) end
+      | false -> true
+
+// A truth value, a number, a text or unit is no proposition, a type error.
+// An order may form one, as i < n does in chapter 10, and so may anything
+// whose type is not surely that of a value.
+let refuse_proposition :=
+  | (b e : bytes) (argument : u32) : u32 -> (
+    let at    := node_start b argument;
+    let infix := node_kind b (unwrapped b argument) = tree_infix;
+    match true with
+      | _ when infix -> unsupported e missing_expression at
+      | _ when plain_value e (resolve e (synth b e argument use_consume)) ->
+        reject_rule e rule_type at
+      | _ -> unsupported e missing_expression at
   )

@@ -35,7 +35,9 @@
 //   112 the written result type of the current function, or 0
 //   116 the texts that the literals decode to, and 120 their bytes
 //   124 1 once the program joins the bits of two words, see bits.lyr, and the
-//       byte 125 1 once a numeral became a u32 that no written type asks for
+//       byte 125 1 once a numeral became a u32 that no written type asks for,
+//       and the byte 126 1 once the current function did what no guard may, see
+//       note_effect
 let generate_declaration_limit := 256
 
 let generate_bucket_count      := 256
@@ -199,10 +201,18 @@ let note_first :=
     | 0 -> store_word g register (at + 1)
     | _ -> 0
 
+// A guard and a decision are total and pure. A request, a log entry, a
+// built text, a local provider and a call of a function that does one of
+// them or that calls itself, whose termination nothing here checks, are
+// not, so each leaves its mark.
+let note_effect :=
+  | (g : bytes) : u32 -> put (g, 126, 1)
+
 // A slot request at offset at. Without a provider that the function
 // installed itself, the provider its caller selected serves it.
 let note_request :=
   | (g : bytes) (at : u32) : u32 -> (
+    let _ := note_effect g;
     let _ := note_first g 72 at;
     match load_word g 68 with
       | 0 -> note_first g 76 at
@@ -210,9 +220,12 @@ let note_request :=
   )
 
 // A call reaches the requests of its callee, as recorded in the callee's
-// two field words.
+// two field words, and what its state says of its effects.
 let note_call :=
   | (g : bytes) (index at : u32) : u32 -> (
+    let _ := match declared_state g index with
+      | 2 -> 0
+      | _ -> note_effect g;
     let _ := match declared_field g index 1 with
       | 0 -> 0
       | _ -> note_first g 72 at;
@@ -319,6 +332,8 @@ let declared_meaning :=
 let declared_kind :=
   | (g : bytes) (index : u32) : u32 -> get (g, declaration_record index + 12)
 
+// The state of a function: 0 before it is typed, 1 while it is lowered, and
+// then 2, or 3 when a guard may not call it.
 let declared_state :=
   | (g : bytes) (index : u32) : u32 -> get (g, declaration_record index + 13)
 
