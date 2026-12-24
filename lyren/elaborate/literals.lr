@@ -9,23 +9,50 @@ let decimal_spelling :=
       | true  -> decimal_spelling b (i + 1) end
       | false -> false
 
-// A name spelled as an integer scalar of another width, as u24 or i7, is
-// not in this fragment.
+// Whether a name is spelled as an integer scalar of any width, as u24 or
+// i7.
 let integer_scalar :=
   | (b : bytes) (node : u32) : bool -> (
     let start := node_start b node;
     let end := node_end b node;
-    match source_byte b start with
+    let lettered := match source_byte b start with
+      | 105 -> true
+      | 117 -> true
+      | _   -> false;
+    match true with
       | _ when (end - start) < 2 -> false
-      | 105 -> decimal_spelling b (start + 1) end
-      | 117 -> decimal_spelling b (start + 1) end
-      | _   -> false
+      | _ when lettered -> decimal_spelling b (start + 1) end
+      | _ -> false
   )
 
-// The scalar type a prelude word names, or zero.
+// The width that digits spell, or 65536 for any past 65535.
+let spelled_width :=
+  | (b : bytes) (i end value : u32) : u32 -> match true with
+    | _ when 65535 < value -> 65536
+    | _ when i == end -> value
+    | _ -> spelled_width b (i + 1) end ((value * 10) + ((source_byte b i) - 48))
+
+// The type u<width> or i<width> of a width that no prelude word names.
+// Widths go from 1 to 65535, and any other is a type error at the name. A
+// width that starts with a zero, as in u08, is unsupported.
+let other_integer :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let at := node_start b node;
+    let width := spelled_width b (at + 1) (node_end b node) 0;
+    let sign := match source_byte b at with
+      | 105 -> integer_signed
+      | _   -> 0;
+    match true with
+      | _ when opposite ((width - 1) < 65535) -> reject_rule e rule_type at
+      | _ when (source_byte b (at + 1)) == 48 -> unsupported e missing_type_form at
+      | _ -> new_scalar e type_integer (width + sign) at
+  )
+
+// The scalar type a name outside the unit's declarations gives, or zero.
 let scalar_named :=
-  | (b : bytes) (node : u32) : u32 -> (
+  | (b e : bytes) (node : u32) : u32 -> (
     let code := word_code b node;
+    let at := node_start b node;
     match code with
       | 5  -> prim type_bool
       | 6  -> prim type_u32
@@ -33,36 +60,33 @@ let scalar_named :=
       | 18 -> prim type_u8
       | 27 -> later_scalar type_str
       | 28 -> later_scalar type_u64
+      | 58 -> new_scalar e type_f32 0 at
+      | 59 -> new_scalar e type_f64 0 at
       | _ when (code - word_i8) < 7 -> later_scalar (type_i8 + (code - word_i8))
+      | _ when opposite ((node_kind b node) == tree_name) -> 0
+      | _ when integer_scalar b node -> other_integer b e node
       | _  -> 0
   )
 
-// The kind of the format that f32 or f64 names, or zero.
-let short_float :=
-  | (code : u32) : u32 -> match code with
-    | 58 -> type_f32
-    | 59 -> type_f64
+// The width of an integer type, plus integer_signed if it has a sign, or
+// zero for any other type.
+let integer_form :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 5  -> 8
+    | 22 -> 16
+    | 2  -> 32
+    | 19 -> 64
+    | 26 -> 128
+    | 20 -> integer_signed + 8
+    | 21 -> integer_signed + 16
+    | 23 -> integer_signed + 32
+    | 24 -> integer_signed + 64
+    | 25 -> integer_signed + 128
+    | 41 -> type_first e t
     | _  -> 0
 
-// The row of an integer type, by width with the unsigned types first. The
-// signed types start at row 5, and row 10 stands for a type that is no
-// integer.
-let limit_row :=
-  | (kind : u32) : u32 -> match kind with
-    | 5  -> 0
-    | 22 -> 1
-    | 2  -> 2
-    | 19 -> 3
-    | 26 -> 4
-    | 20 -> 5
-    | 21 -> 6
-    | 23 -> 7
-    | 24 -> 8
-    | 25 -> 9
-    | _  -> 10
-
 let integer_type :=
-  | (e : bytes) (t : u32) : bool -> (limit_row (type_kind e t)) < 10
+  | (e : bytes) (t : u32) : bool -> 0 < (integer_form e t)
 
 // A numeral may be checked against an integer or floating type or a fin.
 let numeral_type :=
@@ -85,13 +109,6 @@ let numeral_node :=
     )
     | _  -> false
 
-// The width of the integer type at a limit_row row: 8, 16, 32, 64 or 128.
-let integer_width :=
-  | (row : u32) : u32 -> match row with
-    | 0 -> 8
-    | 5 -> 8
-    | _ -> 2 * (integer_width (row - 1))
-
 // The bits that the value of a number has up to its highest one, zero for
 // zero. Two codes end the range: 65534 for an integer whose bits
 // lyren/syntax/integers.lr does not count, or of that many, which passes
@@ -101,31 +118,42 @@ let integer_width :=
 let number_size :=
   | (b : bytes) (node : u32) : u32 -> ((node_detail b node) * 256) + (node_fact b node)
 
-// Whether the integer type of this kind holds a numeral, by the rule of
-// numeral_integer in lyren/syntax/integers.lr. parse.lr has counted the bits
-// of its number, and both codes of number_size that are no count pass any
-// width here. -0 is zero, which every type holds. The least value of a signed
-// type is a power of two that takes the whole width, which the minus records.
+// Whether an integer type holds a numeral, by the rule of numeral_integer
+// in lyren/syntax/integers.lr. parse.lr has counted the bits of its number.
+// Both codes of number_size that are no count pass every width up to 256,
+// and at a wider one an uncounted integer is unsupported. -0 is zero, which
+// every type holds. The least value of a signed type is a power of two that
+// takes the whole width, which the minus records.
 let numeral_fits :=
-  | (b : bytes) (node kind : u32) : bool -> (
+  | (b e : bytes) (node ty : u32) : bool -> (
     let negative := (node_kind b node) == tree_prefix;
     let number := match negative with
       | true  -> first_child b node
       | false -> node;
     let bits := number_size b number;
-    let row := limit_row kind;
-    let width := integer_width row;
+    let form := integer_form e ty;
+    let width := form % integer_signed;
     match true with
       | _ when bits == 0 -> true
-      | _ when row < 5 -> match negative with
-        | true  -> false
-        | false -> bits < (width + 1)
+      | _ when bits == 65535 -> false
+      | _ when form < integer_signed -> match true with
+        | _ when negative -> false
+        | _ when undecided bits width ->
+          0 < (unsupported e missing_expression (node_start b node))
+        | _ -> bits < (width + 1)
+      | _ when undecided bits width ->
+        0 < (unsupported e missing_expression (node_start b node))
       | _ when bits < width -> true
       | _ when negative -> match bits == width with
         | true  -> (node_fact b node) == 1
         | false -> false
       | _ -> false
   )
+
+let undecided :=
+  | (bits width : u32) : bool -> match bits == 65534 with
+    | true  -> 256 < width
+    | false -> false
 
 // The value of the decimal digits from i on, which fit a word.
 let digits_value :=
