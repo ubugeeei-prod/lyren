@@ -9,6 +9,7 @@ log=.work/x.log
 clear=$'\r\033[J' hide=$'\033[?25l' show=$'\033[?25h'
 source .x/strings.sh
 source .x/lyre.sh
+source .x/play.sh
 
 # The last 20 lines that each step wrote, and how many it wrote in all.
 notes=() noted=()
@@ -50,7 +51,9 @@ hush() {
     printf "%s" "$hide" >&2
 }
 
+# Give the terminal back. With a word, also what was typed meanwhile.
 unhush() {
+    play_stop "$1"
     if [[ -n $terminal ]]; then stty "$terminal" <&2; fi
     printf '%s' "$show" >&2
 }
@@ -70,8 +73,10 @@ interrupt() {
     for ((i = 0; i < ${#names[@]}; i++)); do
         if [[ ${states[i]} == run ]]; then rest "$i" broken interrupted; fi
     done
+    # The terminal drops what was typed before Ctrl-C, and so does this.
+    if [[ $1 == INT || $1 == QUIT ]]; then play_stop ''; fi
     settle ''
-    unhush
+    unhush back
     print_notes
     echo >&2
     halt "$job"
@@ -83,13 +88,13 @@ interrupt() {
 # Stop with the work on Ctrl-Z, and fit the strings to a new window.
 react() {
     case $1 in
-        TSTP) printf '%s' "$clear" >&2; unhush; kill -STOP $$; hush ;;
+        TSTP) printf '%s' "$clear" >&2; unhush ''; kill -STOP $$; hush ;;
         WINCH) tune ;;
         *) interrupt "$1" ;;
     esac
     shown=
-    if [[ -z $lyre ]]; then printf '%s' "$clear" >&2
-    elif lyre_fits; then lyre_room
+    if [[ -z $lyre ]]; then printf '%s' "$clear" >&2; lyre_try
+    elif lyre_fits; then lyre_room; play_start
     else lyre_stop; fi
 }
 
@@ -103,7 +108,9 @@ clock_start() {
     exec 4<> "$pipe"
     if ((BASH_VERSINFO[0] > 3)); then
         idle() {
-            if [[ -n $lyre ]]; then read -r -t .025 <&4; else read -r -t .06 <&4; fi
+            if [[ -n $playing ]]; then play_idle
+            elif [[ -n $lyre ]]; then read -r -t .025 <&4
+            else read -r -t .06 <&4; fi
         }
     elif [[ -x /bin/zsh ]]; then
         exec 7> >(trap '' TSTP; exec /bin/zsh -fc 'zmodload zsh/zselect
@@ -126,7 +133,7 @@ follow() {
     # A new file, because another ./x may still write to the old one.
     rm -f "$log"
     : > "$log" || return
-    trap 'printf "%s" "$clear" >&2; unhush' EXIT
+    trap 'printf "%s" "$clear" >&2; unhush back' EXIT
     "$@" <&0 >> "$log" 2>&1 &
     job=$!
     # The loop acts on a signal, so that no frame is on its way then.
@@ -155,7 +162,7 @@ follow() {
 finale() {
     if [[ -n $2 && ${LYREN_MOTION-} != reduced ]]; then chord; fi
     settle "$2"
-    unhush
+    unhush back
     trap - EXIT
     print_notes
     printf '\n  %s\n\n' "$1" >&2

@@ -377,8 +377,10 @@ Once the binder and the linker work, the boot compiles the program in
 the strings as a lyre, for the boot and for tasks with three to ten strings.
 [lyre.sh](../../.x/lyre.sh) sends it the state of the strings, one command per
 line, and waits for each frame. The window needs 80 columns and 20 rows. The
-shell draws the plain strings if there is no room, if the locale has no braille
-dots or if the painter ends or gives no answer for three seconds.
+shell draws the plain strings until the painter has finished a trial run,
+because macOS can hold up the first start of a program for seconds. It goes
+back to them if there is no room, if the locale has no braille dots or if the
+painter ends or gives no answer for three seconds.
 
 Each string is a loop of 96 samples that solves the wave equation. Tools pluck
 it at different places, and the bridge passes a part of the wave on to the
@@ -398,6 +400,32 @@ cat "$native"/{process,host_process,report_process,thread_process}.lyr \
 "$work/lyre" 3</dev/null 4>/dev/null 5>/dev/null |
   sed 's/ *$//' | cmp - .x/lyre/still.txt
 ```
+
+### Playing
+
+[play.sh](../../.x/play.sh) reads the keyboard and the mouse while the boot
+runs, and the painter plucks the strings that they meet. Tasks can read the
+keyboard themselves, so only the boot does this. It must not lose or invent
+input:
+
+- Every key other than a string's number is kept. At the end it goes back to
+  the terminal with `TIOCSTI`, in front of what is typed later. The shell first
+  tries this with one byte and leaves the keyboard alone if it fails.
+- A number that follows other text or is followed by more within 0.4 seconds
+  belongs to that text.
+- Ctrl-C and Ctrl-Z are signals as before, and drop the kept text as the
+  terminal does.
+- The terminal sends the mouse only after it has told the position of the
+  cursor. The same question at the end shows that no report is left on its way.
+- A report can arrive in parts. Its first part waits for the rest and is never
+  taken for text.
+- If the painter stops, the shell restores the terminal. If the shell is
+  killed, the painter switches the mouse off and the cursor on.
+
+After a change, move the mouse over the strings, press numbers and type a
+command during a boot. Do this once more with Ctrl-Z and `fg`, with Ctrl-C, and
+with `kill -9` for `.work/lyre` and for the shell. The prompt must read the
+command, and `stty -a` must show `icanon` and `echo`.
 
 The private `lyren` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.

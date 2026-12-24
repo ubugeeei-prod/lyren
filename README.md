@@ -66,10 +66,13 @@ On a terminal the launcher draws each step as a string of a lyre. A thin
 string waits, a vibrating one runs, a solid one is done and a broken one has
 failed. Each finished tool or test plucks the strings, so a string that hangs
 falls quiet. On Apple silicon the first boot compiles a small painter as soon
-as the new tools can, and the strings turn into a lyre. `LYREN_MOTION=reduced`
-keeps the strings plain and still. `.work/x.log` has the full output of the
-last run. The launcher prints plain lines in CI, with `NO_COLOR=1` or
-`TERM=dumb` and when stdout or stderr is redirected.
+as the new tools can, and the strings turn into a lyre. With Bash 5 you can
+play it during the boot: the mouse strums the strings and the number keys
+pluck them. A click or the wheel leaves the mouse to the terminal until the
+next number. Text that you type goes to the next prompt.
+`LYREN_MOTION=reduced` keeps the strings plain and still. `.work/x.log` has
+the full output of the last run. The launcher prints plain lines in CI, with
+`NO_COLOR=1` or `TERM=dumb` and when stdout or stderr is redirected.
 
 See the [first project guide](lyren/build/#native-binaries-in-new-projects)
 to build an executable or the [Linux replay guide](.x/checks.md) to
