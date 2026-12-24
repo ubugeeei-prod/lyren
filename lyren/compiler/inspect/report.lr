@@ -35,111 +35,101 @@ let hot_limit := 10
 
 // Exactly n bytes of the image, or fewer at the end of input.
 let read_exactly :=
-  | (image : bytes) (i n : u32) : u32 -> match i == n with
-    | true  -> n
-    | false -> (
+  | (image : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> n
+    | _ -> (
       let x := read 0;
-      match x == sidecar.end_of_input with
-        | true  -> i
-        | false -> (
+      match true with
+        | _ when x == sidecar.end_of_input -> i
+        | _ -> (
           let _ := put (image, i, x);
           read_exactly image (i + 1) n
         )
     )
 
-let record_is :=
-  | (image : bytes) (at op operand : u32) : bool ->
-    match functions.opcode image at == op with
-      | true  -> functions.operand image at == operand
-      | false -> false
+// A record that a code of codes.lr holds.
+let check_record :=
+  | (image : bytes) (at op operand : u32) : u32 ->
+    match functions.opcode image at - op with
+      | 0 -> match functions.operand image at - operand with
+        | 0 -> 0
+        | _ -> say.refuse "not instrumented"
+      | _ -> say.refuse "not instrumented"
 
-// Whether the records at base from i on hold the escape routine.
-let escape_at :=
-  | (image : bytes) (base i : u32) : bool -> match i == codes.escape_records with
-    | true  -> true
-    | false -> (
+// The records at base from i on hold the escape routine.
+let check_escape :=
+  | (image : bytes) (base i : u32) : u32 -> match codes.escape_records - i with
+    | 0 -> 0
+    | _ -> (
       let (op, operand) := codes.escape_record base i;
-      match record_is image (base + i) op operand with
-        | true  -> escape_at image base (i + 1)
-        | false -> false
+      let _ := check_record image (base + i) op operand;
+      check_escape image base (i + 1)
     )
 
-// Whether the records at start from i on hold function k's entry code.
-let entry_at :=
-  | (image : bytes) (start k i : u32) : bool -> match i == codes.entry_records k with
-    | true  -> true
-    | false -> (
+// The records at start from i on hold function k's entry code.
+let check_entry :=
+  | (image : bytes) (start k i : u32) : u32 -> match codes.entry_records k - i with
+    | 0 -> 0
+    | _ -> (
       let (op, operand) := codes.entry_record k i;
-      match record_is image (start + i) op operand with
-        | true  -> entry_at image start k (i + 1)
-        | false -> false
+      let _ := check_record image (start + i) op operand;
+      check_entry image start k (i + 1)
     )
 
-// Whether t avoids the records of a code at start past its first, where
-// only the code's own branches lead.
-let outside :=
-  | (t start extent : u32) : bool -> match start < t with
-    | true  -> start + extent < t + 1
-    | false -> true
+// A branch to t must not reach the records of a code at start past its
+// first, where only the code's own branches lead.
+let check_outside :=
+  | (t start extent : u32) : u32 -> match true with
+    | _ when t - start - 1 < extent - 1 -> say.refuse "not instrumented"
+    | _                                 -> 0
 
-let branch_clean :=
-  | (entries : bytes) (base count t : u32) : bool ->
-    match t < base + codes.escape_records with
-      | true  -> outside t base codes.escape_records
-      | false -> (
-        let k := functions.holding entries 0 count t;
-        outside t (functions.load entries k 0) (codes.entry_records k)
-      )
+let check_target :=
+  | (entries : bytes) (base count t : u32) : u32 -> match true with
+    | _ when t < base + codes.escape_records ->
+      check_outside t base codes.escape_records
+    | _ -> (
+      let k := functions.holding entries 0 count t;
+      check_outside t (functions.load entries k 0) (codes.entry_records k)
+    )
 
-// Whether records i up to stop hold no Write and no branch into the
-// escape routine at base or into an entry code.
-let plain_records :=
-  | (image entries : bytes) (base count i stop : u32) : bool ->
-    match i == stop with
-      | true  -> true
-      | false -> (
-        let op     := functions.opcode  image i;
-        let target := functions.operand image i;
-        let clean  := match true with
-          | _ when op == 19    -> false
-          | _ when op - 12 < 3 -> branch_clean entries base count target
-          | _                  -> true;
-        match clean with
-          | true  -> plain_records image entries base count (i + 1) stop
-          | false -> false
-      )
+// Records i up to stop hold no Write and no branch into the escape
+// routine at base or into an entry code.
+let check_plain :=
+  | (image entries : bytes) (base count i stop : u32) : u32 -> match stop - i with
+    | 0 -> 0
+    | _ -> (
+      let op := functions.opcode image i;
+      let _  := match op with
+        | 19 -> say.refuse "not instrumented"
+        | _ when op - 12 < 3 ->
+          check_target entries base count (functions.operand image i)
+        | _                  -> 0;
+      check_plain image entries base count (i + 1) stop
+    )
 
 // Function k from on starts with its entry code and holds no other code.
-let entries_in_place :=
-  | (image entries : bytes) (base k count : u32) : bool -> match k == count with
-    | true  -> true
-    | false -> (
-      let start  := functions.load entries k 0;
-      let body   := start + codes.entry_records k;
-      let stop   := functions.load entries k 1;
-      let marked := match entry_at image start k 0 with
-        | true  -> plain_records image entries base count body stop
-        | false -> false;
-      match marked with
-        | true  -> entries_in_place image entries base (k + 1) count
-        | false -> false
+let check_functions :=
+  | (image entries : bytes) (base k count : u32) : u32 -> match count - k with
+    | 0 -> 0
+    | _ -> (
+      let start := functions.load entries k 0;
+      let body  := start + codes.entry_records k;
+      let _     := check_entry image start k 0;
+      let _ := check_plain image entries base count body (functions.load entries k 1);
+      check_functions image entries base (k + 1) count
     )
 
 // The escape routine closes the runtime, the runtime before it neither
 // writes nor branches into a code, and every function starts with its
 // entry code.
-let instrumented :=
-  | (image entries : bytes) (runtime count : u32) : bool -> (
-    let base    := runtime - codes.escape_records;
-    let routine := match runtime < codes.escape_records with
-      | true  -> false
-      | false -> escape_at image base 0;
-    let runtime_plain := match routine with
-      | true  -> plain_records image entries base count 0 base
-      | false -> false;
-    match runtime_plain with
-      | true  -> entries_in_place image entries base 0 count
-      | false -> false
+let check_instrumented :=
+  | (image entries : bytes) (runtime count : u32) : u32 -> (
+    let base := runtime - codes.escape_records;
+    let _    := match true with
+      | _ when runtime < codes.escape_records -> say.refuse "not instrumented"
+      | _                                     -> check_escape image base 0;
+    let _ := check_plain image entries base count 0 base;
+    check_functions image entries base 0 count
   )
 
 // Function k's entries take word k of counts. Adding one to the lowest
@@ -149,28 +139,34 @@ let carry :=
   | (counts : bytes) (slot : u32) : u32 -> (
     let next := get (counts, slot + 1) + 1;
     let _    := put (counts, slot, 0);
-    match next < 256 with
-      | true  -> put (counts, slot + 1, next)
-      | false -> carry counts (slot + 1)
+    match next with
+      | 256 -> carry counts (slot + 1)
+      | _   -> put (counts, slot + 1, next)
   )
 
 let count_entry :=
   | (counts : bytes) (k : u32) : u32 -> (
     let slot := k * 4;
-    match get (counts, slot) < 255 with
-      | true  -> put (counts, slot, get (counts, slot) + 1)
-      | false -> carry counts slot
+    match get (counts, slot) with
+      | 255 -> carry counts slot
+      | _   -> put (counts, slot, get (counts, slot) + 1)
   )
 
-// The code that starts with 255 at offset at. Returns the program's own
-// byte 128 + y, or 256 once it counted the entry of function
-// 127 + (y - 128) * 128 + z.
-let escaped :=
-  | (counts : bytes) (count at : u32) : u32 -> (
+// What a code that starts with 255 stood for: the program's own byte
+// 128 + y, or the entry of function 127 + (y - 128) * 128 + z.
+let escape := (
+  | own_byte u32
+  | counted
+)
+
+// The code at offset at, with its entry counted.
+let read_escape :=
+  | (counts : bytes) (count at : u32) : escape -> (
     let y := read 0;
     match true with
-      | _ when y == sidecar.end_of_input -> say.refuse_at "malformed trace@" at
-      | _ when y < 128 -> 128 + y
+      | _ when y == sidecar.end_of_input ->
+        own_byte (say.refuse_at "malformed trace@" at)
+      | _ when y < 128 -> own_byte (128 + y)
       | _ -> (
         let z := read 0;
         let k := codes.short_entries + (y - 128) * 128 + z;
@@ -178,7 +174,7 @@ let escaped :=
           | _ when 127 < z       -> say.refuse_at "malformed trace@"  at
           | _ when count < k + 1 -> say.refuse_at "unexpected trace@" at
           | _                    -> count_entry counts k;
-        256
+        counted
       )
   )
 
@@ -199,40 +195,39 @@ let split_run :=
         split_run counts count request (at + 1) (own + 1)
       )
       | _ when x == codes.escape_code -> (
-        let code := escaped counts count at;
-        match code < 256 with
-          | true  -> (
+        match read_escape counts count at with
+          | own_byte code -> (
             let _ := match request with
               | 111 -> write code
               | _   -> 0;
             split_run counts count request (at + 2) (own + 1)
           )
-          | false -> split_run counts count request (at + 3) own
+          | counted -> split_run counts count request (at + 3) own
       )
       | _ when count < x - 127 -> say.refuse_at "unexpected trace@" at
       | _ -> (
         let slot := (x - 128) * 4;
-        let _    := match get (counts, slot) < 255 with
-          | true  -> put (counts, slot, get (counts, slot) + 1)
-          | false -> carry counts slot;
+        let _    := match get (counts, slot) with
+          | 255 -> carry counts slot
+          | _   -> put (counts, slot, get (counts, slot) + 1);
         split_run counts count request (at + 1) own
       )
   )
 
 // The entries of the functions from k up to stop added to total.
 let entries_from :=
-  | (counts : bytes) (k stop total : u32) : u32 -> match k == stop with
-    | true  -> total
-    | false -> (
+  | (counts : bytes) (k stop total : u32) : u32 -> match stop - k with
+    | 0 -> total
+    | _ -> (
       let count := words.load counts (k * 4);
       entries_from counts (k + 1) stop (total + count)
     )
 
 // The entries of subject k from on at word k of totals.
 let total_subjects :=
-  | (counts firsts totals : bytes) (k subjects : u32) : u32 -> match k == subjects with
-    | true  -> 0
-    | false -> (
+  | (counts firsts totals : bytes) (k subjects : u32) : u32 -> match subjects - k with
+    | 0 -> 0
+    | _ -> (
       let first := words.load firsts (k * 4);
       let last  := words.load firsts ((k + 1) * 4);
       let _     := words.store totals (k * 4) (entries_from counts first last 0);
@@ -244,9 +239,9 @@ let say_entries :=
   | (firsts totals : bytes) (k total : u32) : u32 -> (
     let first := words.load firsts (k * 4);
     let last  := words.load firsts ((k + 1) * 4);
-    match first == last with
-      | true  -> say.text "removed\n"
-      | false -> (
+    match last - first with
+      | 0 -> say.text "removed\n"
+      | _ -> (
         let _ := say.text "entered ";
         let _ := say.number (words.load totals (k * 4));
         let _ := say.text   " of ";
@@ -257,39 +252,35 @@ let say_entries :=
 
 let say_subjects :=
   | (table firsts totals : bytes) (k total : u32) : u32 ->
-    match k == meta.load table meta.subjects with
-      | true  -> 0
-      | false -> (
+    match meta.load table meta.subjects - k with
+      | 0 -> 0
+      | _ -> (
         let _ := sidecar.say_subject table k;
         let _ := say_entries firsts totals k total;
         say_subjects table firsts totals (k + 1) total
       )
 
-// Whether e entries of subject k rank after the pick of pe entries of
-// subject pk: fewer entries, or as many and declared later.
-let ranks_after :=
-  | (e k pe pk : u32) : bool -> match e == pe with
-    | true  -> pk < k
-    | false -> e < pe
+// Whether e entries of subject k rank before other entries of subject
+// rival: more entries, or as many and declared earlier.
+let leads :=
+  | (e k other rival : u32) : bool -> match e - other with
+    | 0 -> k < rival
+    | _ -> other < e
 
-// The entered subject that ranks first after the pick, from k on, or
-// subjects when none is left.
+// The entered subject that ranks first after the pick, pe entries of
+// subject pk, from k on, or subjects when none is left.
 let next_hot :=
-  | (totals : bytes) (k subjects pe pk best : u32) : u32 -> match k == subjects with
-    | true  -> best
-    | false -> (
-      let e        := words.load totals (k * 4);
-      let eligible := match e with
-        | 0 -> false
-        | _ -> ranks_after e k pe pk;
-      let leads := match best == subjects with
-        | true  -> eligible
-        | false -> match eligible with
-          | true  -> ranks_after (words.load totals (best * 4)) best e k
-          | false -> false;
-      let chosen := match leads with
-        | true  -> k
-        | false -> best;
+  | (totals : bytes) (k subjects pe pk best : u32) : u32 -> match subjects - k with
+    | 0 -> best
+    | _ -> (
+      let e      := words.load totals (k * 4);
+      let chosen := match e with
+        | 0 -> best
+        | _ when leads pe pk e k -> match subjects - best with
+          | 0 -> k
+          | _ when leads e k (words.load totals (best * 4)) best -> k
+          | _                                                    -> best
+        | _                      -> best;
       next_hot totals (k + 1) subjects pe pk chosen
     )
 
@@ -344,39 +335,24 @@ let say_report :=
 // The checks of the passes, then that the image carries the trace.
 let check_traced :=
   | (table image entries firsts : bytes) (n : u32) : u32 -> (
-    let records := (n - 4) / 5;
-    let runtime := meta.load table meta.runtime;
-    let whole   := match n == meta.load table meta.image_bytes with
-      | true  -> sidecar.image_framed image n
-      | false -> false;
-    let _ := match whole with
-      | true  -> 0
-      | false -> say.refuse "malformed image";
-    let _ := match sidecar.identity_matches table image n with
-      | true  -> 0
-      | false -> say.refuse "rejected identity";
-    let _ := match functions.records_valid image 0 records with
-      | true  -> 0
-      | false -> say.refuse "malformed image";
-    let _ := match functions.inlined_rows table 0 with
-      | true  -> say.refuse "unsupported sidecar"
-      | false -> 0;
-    let count := functions.collect table entries firsts 0 0;
-    let _     := match functions.layout_fits image entries 0 count runtime records with
-      | true  -> 0
-      | false -> say.refuse "unexpected function layout";
-    match instrumented image entries runtime count with
-      | true  -> count
-      | false -> say.refuse "not instrumented"
+    let _ := match meta.load table meta.image_bytes - n with
+      | 0 -> 0
+      | _ -> say.refuse "malformed image";
+    let records := sidecar.check_pair table image n;
+    let _       := functions.check_records image 0 records;
+    let _       := functions.check_untouched table 0;
+    let count   := functions.gather table image entries firsts records;
+    let _ := check_instrumented image entries (meta.load table meta.runtime) count;
+    count
   )
 
 let main :=
   | (_ : u32) -> (
     let request := read 0;
-    let _       := match true with
-      | _ when request == 111 -> 0
-      | _ when request == 112 -> 0
-      | _                     -> say.refuse_at "malformed request@" 0;
+    let _       := match request with
+      | 111 -> 0
+      | 112 -> 0
+      | _   -> say.refuse_at "malformed request@" 0;
     let cell     := alloc 4;
     let _        := words.store cell 0 1;
     let line     := alloc sidecar.line_capacity;
@@ -389,7 +365,7 @@ let main :=
     let count    := check_traced table image entries firsts n;
     let counts   := alloc (count * 4);
     let own      := split_run counts count request 0 0;
-    match request == 112 with
-      | true  -> say_report table counts firsts count own
-      | false -> 0
+    match request with
+      | 112 -> say_report table counts firsts count own
+      | _   -> 0
   )

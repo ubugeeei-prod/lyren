@@ -43,26 +43,26 @@ let read_query :=
 
 let say_row :=
   | (table : bytes) (r : u32) : u32 -> (
-    let kind  := sidecar.row table r 0;
     let start := sidecar.row table r 1;
-    match true with
-      | _ when kind == sidecar.removed_row -> say.text "removed\n"
-      | _ when kind == sidecar.body_row    -> (
+    let stop  := sidecar.row table r 2;
+    match sidecar.kind_of table r with
+      | sidecar.removed_row -> say.text "removed\n"
+      | sidecar.body_row    -> (
         let _ := say.text "body ";
-        say.pair start (sidecar.row table r 2)
+        say.pair start stop
       )
-      | _ -> (
+      | sidecar.inlined_row -> (
         let _ := say.text   "inlined ";
         let _ := say.number start;
         let _ := write 32;
-        say.pair (sidecar.row table r 2) (sidecar.row table r 3)
+        say.pair stop (sidecar.row table r 3)
       )
   )
 
 let say_rows :=
-  | (table : bytes) (r stop : u32) : u32 -> match r == stop with
-    | true  -> 0
-    | false -> (
+  | (table : bytes) (r stop : u32) : u32 -> match stop - r with
+    | 0 -> 0
+    | _ -> (
       let _ := say_row table r;
       say_rows table (r + 1) stop
     )
@@ -81,23 +81,17 @@ let answer :=
 // the lookup refuses it instead of moving to a neighbour.
 let answer_checked :=
   | (table image : bytes) (n position : u32) : u32 -> (
-    let k := sidecar.subject_at table position;
-    match sidecar.image_framed image n with
-      | false -> say.refuse "malformed image"
-      | true  -> match sidecar.identity_matches table image n with
-        | false -> say.refuse "rejected identity"
-        | true  -> match k < meta.load table meta.subjects with
-          | true  -> answer table k
-          | false -> say.refuse_at "no declaration at " position
+    let _ := sidecar.check_pair table image n;
+    match sidecar.holding table position with
+      | sidecar.subject_number k -> answer table k
+      | sidecar.no_subject       -> say.refuse_at "no declaration at " position
   )
 
 // An image without a sidecar runs, but nothing can be said about it.
 let answer_stripped :=
   | (image : bytes) : u32 -> (
-    let n := sidecar.read_image image 1;
-    match sidecar.image_framed image n with
-      | true  -> say.text   "unavailable\n"
-      | false -> say.refuse "malformed image"
+    let _ := sidecar.check_image image (sidecar.read_image image 1);
+    say.text "unavailable\n"
   )
 
 let main :=
