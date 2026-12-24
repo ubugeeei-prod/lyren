@@ -67,7 +67,7 @@ are the ones of a functor:
 let container :=
   | (f : type -> type) -> (
     map   : ∀ {a b : type} {e : effect} -> (a -> b / e) -> f a -> f b / e,
-    keeps : ∀ (xs : f a) -> map identity xs = xs,
+    keeps : ∀ (xs : f a) -> map same xs = xs,
     fuses : ∀ g h (xs : f a) -> map g (map h xs) = map (compose g h) xs,
   )
 ```

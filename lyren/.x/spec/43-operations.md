@@ -221,6 +221,46 @@ See the [traversal fixtures](../tests/operations/traversal/) and
 full-language obligations. The [word library](../../std/iter/)
 implements a stage-specific subset.
 
+## Functions
+
+These functions fit others together. None of them inspects a value.
+[Chapter 2](02-language.md#curried-calls-and-product-adapters) adds curry
+and uncurry.
+
+| Path | Inputs | Result |
+| --- | --- | --- |
+| function.same | A | A |
+| function.constant | A, B | A |
+| function.compose | B to C / F, A to B / E, A | C / E union F |
+| function.flip | A to B to C / F, B, A | C / F |
+| function.on | A to B / E, B to B to C / F, A, A | C / E union F |
+| function.tap | ref A to unit / F, A | A / F |
+
+Compose runs its second function first. On takes the part of its first value
+before that of the second one. Tap lends its value to the callback and then
+gives the same one.
+
+```text
+compose g f x = g (f x)
+on part f x y = f (part x) (part y)
+
+compose same f = f
+compose f same = f
+compose (compose h g) f = compose h (compose g f)
+compose (constant x) f = constant x
+compose f (constant x) = constant (f x)
+flip (flip f) = f
+on same f = f
+on (compose q p) f = on p (on q f)
+tap (constant ()) = same
+```
+
+The two laws of constant drop a call of f or move it, and the last law of on
+changes the order of the calls. These three hold for pure functions that end.
+The others hold with effects too. The
+[laws](../../../tests/next/function_laws.lyr) of the
+[module](../../std/next/README.md#functions) run in the reference evaluator.
+
 ## Optional values
 
 An option holds one value or none. A callback runs at most once, and an
@@ -238,7 +278,7 @@ input that the result does not hold is dropped.
 
 Fold takes one answer for each constructor, in their order. Or_else runs its
 callback only for none. Filter lends the value to its callback and gives the
-same one. With `same x = x` and `compose g f x = g (f x)`:
+same one. With the [functions](#functions) above:
 
 ```text
 map f      = fold none (compose some f)
@@ -254,6 +294,8 @@ and_then some = same
 and_then (compose (and_then g) f) = compose (and_then g) (and_then f)
 or_else nothing = same
 or_else (compose (or_else g) f) = compose (or_else g) (or_else f)
+filter (constant true) = same
+filter (constant false) = constant none
 ```
 
 Here `nothing ()` is none. Both sides of a law run the same callbacks in the

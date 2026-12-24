@@ -110,6 +110,11 @@ Plain words win where they are as exact as the established name.
 | `outcome`, `held`, `broken` | `Result`, passed, falsified | "Passed" would claim too much. |
 | `bag` | multiset | Plain and exact. |
 | `path`, `refl`, `symm`, `trans`, `cong` | the same | Kept from the [proofs about paths](proof/README.md#proofs-about-paths). |
+| `same` | `id`, identity | A plain word. "Identity" is also a proof and a unit. |
+| `constant`, `flip` | `const`, `flip` | Kept, in whole words. |
+| `compose g f` | `.`, `∘` | Kept, with the last step first, as in `g (f x)`. A pipeline has the first step first. |
+| `on part f` | ``f `on` part`` | Kept. The part comes first, as in `by .age nat.ranking`, so `equals \|> on age` reads aloud. |
+| `tap` | `tap` in Scala, `inspect` in Rust | Kept. It touches a value and changes nothing. |
 | none | monad, applicative, transformer, natural transformation | The idea is an effect, or an ordinary function. |
 
 ## Questions for the owner
