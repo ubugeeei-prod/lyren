@@ -43,15 +43,26 @@ let check_initializer :=
         | _ -> unsupported e missing_effect_set (node_start b value)
     )
 
-// Bind each field after checking its initializer, in declaration order. A
-// second field of the same name is a scope error.
+// Bind each field after checking its initializer, in declaration order. first
+// and last are the ends of the chain so far, zero for none.
 let record_fields :=
-  | (b e : bytes) (element mark : u32) : u32 -> match element with
-    | 0 -> 0
-    | _ -> match field_name b element with
-      | 0 -> unsupported e missing_type_form (node_start b element)
-      | _ -> record_field b e element mark
+  | (b e : bytes) (element mark first last : u32) : u32 -> match element with
+    | 0 -> first
+    | _ -> (
+      let next  := next_sibling b element;
+      let field := match field_name b element with
+        | 0 -> unsupported e missing_type_form (node_start b element)
+        | _ -> record_field b e element mark;
+      match last with
+        | _ when field = 0 -> 0
+        | 0                -> record_fields b e next mark field field
+        | _ -> (
+          let _ := store_word e (last + 12) field;
+          record_fields b e next mark first field
+        )
+    )
 
+// A second field of the same name is a scope error.
 let record_field :=
   | (b e : bytes) (element mark : u32) : u32 -> (
     let name    := field_name b element;
@@ -62,8 +73,7 @@ let record_field :=
       | true  -> reject_rule e rule_scope (node_start b name)
       | false -> 0;
     let _     := push_binding b e name ty;
-    let rest  := record_fields b e (next_sibling b element) mark;
-    let field := new_type e type_field element ty rest (node_start b element);
+    let field := new_type e type_field element ty 0 (node_start b element);
     let _     := match field with
       | 0 -> 0
       | _ -> put (e, field + 1, word);
@@ -84,7 +94,7 @@ let record_type :=
   | (b e : bytes) (index value : u32) : u32 -> (
     let _      := store_word e 80 0;
     let mark   := binding_count e;
-    let first  := record_fields b e (record_elements b value) mark;
+    let first  := record_fields b e (record_elements b value) mark 0 0;
     let _      := fields_kept b e mark;
     let _      := pop_bindings e mark;
     let _      := defer b e (declares_record index) first;

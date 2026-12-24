@@ -136,6 +136,8 @@ Each case changes one thing next to a row or another case.
 | [depth_within](cases/depth_within.lyr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
 | [depth_calls](cases/depth_calls.lyr) | depth_within | A chain of 34 ends with `limit 7`, where it used to run out of B0's native frames and print nothing. |
 | [depth_records](cases/depth_records.lyr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
+| [depth_locals](cases/depth_locals.lyr) | depth_within | A local that the last of 30 calls binds ends with `limit 7`, where the frames of the calls left none for it. |
+| [record_wide](cases/record_wide.lyr) | depth_records | A record of 130 fields made below 22 calls is accepted and read, where the checker and the evaluator each nested frames for every field and ended without a line. |
 | [call_values](cases/call_values.lyr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
 | [call_budget](cases/call_budget.lyr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
 | [capture_budget](cases/capture_budget.lyr) | call_budget | Placing ten owned captures by their first uses in a long body spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
@@ -320,6 +322,10 @@ Each of these changes made the replay fail when its cases were added.
   natively, and the evaluator's filter exits 1 with no line.
 - Not counting a construction as a level. Case depth_records then traps
   the same way.
+- Applying a callee in a function of its own on the call's path, which
+  makes eight native frames of a level. Case depth_locals then traps too.
+- Building the chain of a record's fields from the last one back, in the
+  checker or in the evaluator. Case record_wide then traps in either.
 - Letting a capture share a future. Case capture_future then completes
   with `value 1`, as it did on the evaluator of #779, although the
   second call awaits the future again.
