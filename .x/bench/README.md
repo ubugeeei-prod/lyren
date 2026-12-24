@@ -20,7 +20,7 @@ Run from the workspace root on Linux x86-64 with GNU time, Hyperfine
 temporary directory without spaces for the Hyperfine command.
 
 ```
-# Build "$work/probes" as in the repository README (Run the checks).
+# Build "$work/probes" with the commands of .x/checks.md.
 mkdir -p reports
 "$work/probes" native "$work"
 ```

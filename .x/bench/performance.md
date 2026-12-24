@@ -56,11 +56,17 @@ miss/hit timings and [synthetic graphs](scale.md).
 
 ## Proof checking
 
-**0 of 4** [corpus](../../tests/cases.jsonl) entries with `observe == "prove"`
-have kernel evidence. Running `lr192 --ai check tests/cases/ID.lyr` gave E13
-for R036, R058 and R114, and E10 for R064. These are frontend diagnostics.
-R114 also needs scenario context. [Adapter matches](../coverage.md)
-and passing assertions give no proof credit.
+**0 of 4** [legacy cases](../../lyren/.x/runner/legacy/README.md) that ask for a
+checked proof have kernel evidence. They are the cases of
+[R036, R064](../../lyren/.x/tests/types/proofs/proofs.lyr),
+[R058](../../lyren/.x/tests/types/conversion/conversion.lyr) and
+[R114](../../lyren/.x/tests/evaluation/numbers/approximation.lyr), which say
+`prove := "checked"`. They keep the draft grammar, so no checker reads them.
+[Adapter matches](../coverage.md) and passing assertions give no proof credit.
+
+The [dependent checker](../../lyren/compiler/dependent/README.md) has a kernel,
+which rechecks every program that it accepts. The cases that name this checker
+count apart from these four.
 
 Count only independently kernel-checked terms. Keep unsupported cases,
 holes and timeouts in the denominator. Track invalid proofs rejected
