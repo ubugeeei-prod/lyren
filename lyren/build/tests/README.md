@@ -87,6 +87,9 @@ megabytes with a wrong key, which is more to hash than one process has fuel
 for, and builds without a label. Then it checks that a failed target ends
 the build with one diagnostic, that a process without fuel says so and lyren
 names its target, and that a lint task sees what the task before it wrote.
+In a second workspace, [lanes](lanes/.config.lyr), this program is the linker
+too. It waits until as many targets are linked at once as `--jobs` allows and
+fails if there are more. Any number of jobs must give the same report.
 
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and

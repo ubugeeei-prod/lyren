@@ -198,6 +198,91 @@ let open_workspace :=
     (source, planning (dir, graph, pending, unchanged))
   )
 
+// Without a label, build every binary of the graph. Each one uses the plan
+// slot, key and product of its own label, so a labeled request for the same
+// target reuses them. Hashing them all can take more fuel than one process has,
+// so each target gets a process, several at a time in lanes (lanes.lyr). Plans
+// are staged here, all of them before the first target is built.
+let build_all :=
+  | (inputs : planning) (source profile : u32) (choice : lane_choice) : u32 -> (
+    let planning (dir, graph, _, _) := inputs;
+    let b       := buffer graph;
+    let count   := binaries b 0 0;
+    let targets := alloc (count * 4);
+    let plans   := alloc (count * 4);
+    let _       := plan_binaries inputs profile (b, targets, plans) 0 0 0;
+    match count with
+      | 0 -> 0
+      | _ -> (
+        let work  := builds (dir, source, profile);
+        let lanes := lanes_for choice count;
+        let (results, built) := run_lanes work targets plans count lanes;
+        match built = count with
+          | true  -> 0
+          | false -> (
+            let code := load_word results (built * 8);
+            let text := load_word results (built * 8 + 4);
+            failed_build (load_word targets (built * 4)) text code
+          )
+      )
+  )
+
+let binaries :=
+  | (b : bytes) (i n : u32) : u32 -> match true with
+    | _ when get (b, i) = 0         -> n
+    | _ when column_is b i "binary" -> binaries b (line_end b i + 1) (n + 1)
+    | _                             -> binaries b (line_end b i + 1) n
+
+// Store the label and the plan of each binary in graph order.
+let plan_binaries :=
+  | (inputs : planning) (profile : u32) ((b, targets, plans) : (bytes, bytes, bytes))
+    (i owner n : u32) : u32 -> (
+    let rest := (b, targets, plans);
+    let end  := line_end b i;
+    match true with
+      | _ when get (b, i) = 0 -> n
+      | _ when column_is b i "package" ->
+        plan_binaries inputs profile rest (end + 1) (column b (stop b i + 1)) n
+      | _ when column_is b i "binary"  -> (
+        let id     := append (literal ":") (column b (stop b i + 1));
+        let target := cat (literal "//") owner id;
+        let _      := store_word targets (n * 4) target;
+        let _      := store_word plans (n * 4) (target_plan inputs target profile);
+        plan_binaries inputs profile rest (end + 1) owner (n + 1)
+      )
+      | _ -> plan_binaries inputs profile rest (end + 1) owner n
+  )
+
+// A failed build has written its reason. A trap says at most that the fuel
+// ran out, so name the target then. The code is that of ending_code.
+let failed_build :=
+  | (target text code : u32) : u32 -> (
+    let _ := log text;
+    match code with
+      | 2 when says_why text -> process_exit 1
+      | _ -> (
+        let place := append target (literal ".");
+        fatal 0 0 (append (literal "Stopped while building ") place)
+      )
+  )
+
+let says_why :=
+  | (text : u32) : bool -> (
+    let line := ": Out of fuel\n";
+    let n    := length text;
+    match true with
+      | _ when n = 0         -> false
+      | _ when n < size line -> true
+      | _ when matches (slice text (n - size line) n) line -> false
+      | _                                                  -> true
+  )
+
+// lyren build [--jobs N] has no label, so the option takes its place.
+let build_lanes :=
+  | (_ : u32) : lane_choice -> match matches (option 2) "--jobs" with
+    | true  -> lanes_given (lane_count (option 3))
+    | false -> from_machine
+
 // Options start at argument base, after the command and its target.
 let workspace :=
   | (cmd target base : u32) : u32 -> (
@@ -246,7 +331,7 @@ let workspace :=
           | 0 -> literal "dev"
           | _ -> profile_arg flag (offset + 1);
         match target with
-          | 0 -> build_all inputs source mode (buffer graph) 0 0
+          | 0 -> build_all inputs source mode (build_lanes 0)
           | _ -> build dir source (target_plan inputs target mode) target mode
       )
       | _ when matches cmd "plan"  -> (
