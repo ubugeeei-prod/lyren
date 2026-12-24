@@ -92,15 +92,17 @@ let initialize :=
     let options := field b params (bytes "initializationOptions");
     let dialect := field b options (bytes "dialect");
     match kind (b, dialect) with
-      | 0   -> capabilities b id params options 0
-      | 110 -> capabilities b id params options 0
-      | _ when matches b dialect (bytes "next") -> capabilities b id params options 4
+      | 0   -> capabilities b id params options first_dialect
+      | 110 -> capabilities b id params options first_dialect
+      | _ when matches b dialect (bytes "next") ->
+        capabilities b id params options next_dialect
       | _ -> failure b 0 id 32602 (bytes "Unknown dialect")
   )
 
-// A session of the next dialect passes its flag, 4, and any other one 0.
+// Write the state of a session whose sources take this dialect, then the
+// reply. Only the next dialect sets flag 4 and has outline requests.
 let capabilities :=
-  | (b : bytes) (id params options next : u32) : u32 -> (
+  | (b : bytes) (id params options : u32) (dialect : reader) : u32 -> (
     let caps      := field b params (bytes "capabilities");
     let doc       := field b caps   (bytes "textDocument");
     let info      := field b doc    (bytes "hover");
@@ -108,8 +110,12 @@ let capabilities :=
     let hinted    := flag_when b (field b options (bytes "inlayHints")) 2;
     let published := field b doc (bytes "publishDiagnostics");
     let related   := flag_when b (field b published (bytes "relatedInformation")) 8;
-    let _         := write (session_state (rich + hinted + next + related));
-    let _         := envelope b id;
+    let next      := match dialect with
+      | next_dialect    -> 4
+      | first_dialect   -> 0
+      | manifest_reader -> 0;
+    let _ := write (session_state (rich + hinted + next + related));
+    let _ := envelope b id;
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
     let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
     let _ := emit ",\"completionProvider\":{\"triggerCharacters\":[\"\\\\\"]}";
