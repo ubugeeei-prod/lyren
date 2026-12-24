@@ -84,6 +84,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | `= MODULE` | Print the text of this module |
 | `! LINE` | Print the line and end with status 1 |
 | `LINE; LINE` | Print these lines, a report |
+| `> LINE` | Print a report that ends with this line |
 
 | Module | Shows |
 | --- | --- |
