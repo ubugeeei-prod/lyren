@@ -1,11 +1,10 @@
-let manifest_error :=
-  | (line : u32) (reason : bytes) -> (
-    let _ := emit "IDL manifest line ";
-    let _ := emit line;
-    let _ := emit ": ";
-    let _ := emit reason;
-    let _ := write 10;
-    write 256
+let {package} read_projection :=
+  | (_ : u32) -> (
+    let names := alloc 4096;
+    let end   := read_manifest names 1 0 0;
+    let api   := begin_projection 0;
+    let _     := project_names api names 1 0 end;
+    api
   )
 
 // The first empty line separates C0's wrapper names from the IDL.
@@ -28,19 +27,28 @@ let read_manifest :=
       )
   )
 
-// Each name ends in LF, which cannot match any part of a wrapper.
-let starts_with :=
-  | (names : bytes) (at : u32) (part : bytes) (i : u32) : bool ->
-    match true with
-      | _ when i = size part -> true
-      | _ when get (names, at + i) = get (part, i) ->
-        starts_with names at part (i + 1)
-      | _                                          -> false
+let manifest_error :=
+  | (line : u32) (reason : bytes) : u32 -> (
+    let _ := emit "IDL manifest line ";
+    let _ := emit line;
+    let _ := emit ": ";
+    let _ := emit reason;
+    let _ := write 10;
+    write 256
+  )
 
-let followed_by :=
-  | (names : bytes) (at : u32) (part : bytes) (delimiter : u32) -> match at with
-    | _ when starts_with names at part 0 -> get (names, at + size part) = delimiter
-    | _                                  -> false
+let project_names :=
+  | (api : projection) (names : bytes) (line at end : u32) : u32 -> match at with
+    | _ when at = end -> 0
+    | _ -> (
+      let owner := wrapper_owner names line at document;
+      let (receiver, prefix) := receiver_names owner;
+      let start := at + size prefix + 1;
+      let (mode, member, next) := wrapper_member names line start 1;
+      let (field, _, _) := member_spec member;
+      let _ := select_binding api mode receiver field;
+      project_names api names (line + 1) next end
+    )
 
 let wrapper_owner :=
   | (names : bytes) (line at owner : u32) : u32 -> (
@@ -50,6 +58,20 @@ let wrapper_owner :=
       | _ when followed_by names at receiver 95 -> owner
       | _ -> wrapper_owner names line at (owner + 1)
   )
+
+let followed_by :=
+  | (names : bytes) (at : u32) (part : bytes) (delimiter : u32) : bool -> match at with
+    | _ when starts_with names at part 0 -> get (names, at + size part) = delimiter
+    | _                                  -> false
+
+// Each name ends in LF, which cannot match any part of a wrapper.
+let starts_with :=
+  | (names : bytes) (at : u32) (part : bytes) (i : u32) : bool ->
+    match true with
+      | _ when i = size part -> true
+      | _ when get (names, at + i) = get (part, i) ->
+        starts_with names at part (i + 1)
+      | _                                          -> false
 
 // Match the operation spelling intact. In particular, get_element_by_id
 // is an operation even though its first four bytes look like a getter.
@@ -71,25 +93,3 @@ let wrapper_member :=
           | _ when followed_by names start field 10 -> (mode, member, end + 1)
           | _ -> wrapper_member names line at (member + 1)
       )
-
-let project_names :=
-  | (api : projection) (names : bytes) (line at end : u32) : u32 -> match at with
-    | _ when at = end -> 0
-    | _ -> (
-      let owner := wrapper_owner names line at document;
-      let (receiver, prefix) := receiver_names owner;
-      let start := at + size prefix + 1;
-      let (mode, member, next) := wrapper_member names line start 1;
-      let (field, _, _) := member_spec member;
-      let _ := select_binding api mode receiver field;
-      project_names api names (line + 1) next end
-    )
-
-let {package} read_projection :=
-  | (_ : u32) -> (
-    let names := alloc 4096;
-    let end   := read_manifest names 1 0 0;
-    let api   := begin_projection 0;
-    let _     := project_names api names 1 0 end;
-    api
-  )
